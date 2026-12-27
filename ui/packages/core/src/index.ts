@@ -396,6 +396,17 @@ export {
   normalizeFieldReferenceKeys,
   normalizeSchemaReferenceKeys,
 } from './utils/reference-keys.js';
+// objectstack#44083 — whether the company of a record is shown, decided once.
+export {
+  applyOwningCompanyOffer,
+  filterValueScopeOf,
+  offersOwningCompany,
+  owningCompanyLabelOf,
+  owningCompanyNameOf,
+  setSeveralCompanies,
+  subscribeSeveralCompanies,
+  withoutOfferedCompany,
+} from './utils/owning-company-offer.js';
 // Binds a fetched record into an expression scope the way the SERVER binds it
 // (a relation is its foreign key, never the expanded record) — see
 // `toPredicateRecord` for why an unnormalized one gives the same predicate

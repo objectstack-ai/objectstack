@@ -45,6 +45,9 @@ import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-c
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
 // Resident before any case, so the zh rows below read synchronously.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 await loadStudioCatalogue('zh');
 
 const CODE: InstalledPackageRow = {
@@ -90,7 +93,7 @@ async function serve(packages: unknown[], ledger: unknown[] = []) {
     vi.fn(async (input: unknown, init?: { method?: string }) => {
       const path = new URL(String(input), 'http://console.test').pathname;
       const method = (init?.method ?? 'GET').toUpperCase();
-      if (path === '/api/v1/packages') {
+      if (path === '/api/v1/packages/summary') {
         packagesRead = true;
         return reply(200, { success: true, data: { packages } });
       }

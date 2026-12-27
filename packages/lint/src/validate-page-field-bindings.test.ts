@@ -846,6 +846,15 @@ describe('validatePageFieldBindings — a page block naming a field its object l
     expect(findings[0].userTextParams).toMatchObject({ page: 'lead_detail', block: row[0], field: G });
   });
 
+  it('[#44219] marks exactly the settings a save writes its lines by, which carry a sentence of their own', () => {
+    const unsaved = WARNED.filter((row) => run(row)[0].userTextParams?.consequence === 'unsaved').map(([type, , path]) => `${type} ${path}`);
+    expect(unsaved).toEqual([
+      'object-master-detail-form details[0].relationshipField',
+      'object-master-detail-form details[0].totalField',
+      'record:line_items totalField',
+    ]);
+  });
+
   it('names the nearest field in the fix', () => {
     const [finding] = run(['object-grid', lead({ columns: ['statsu'] }), '']);
     expect(finding.hint).toBe('Fix the field name, or add "statsu" to crm_lead. Did you mean "status"?');

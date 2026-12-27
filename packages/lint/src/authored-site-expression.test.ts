@@ -133,6 +133,8 @@ const WALK_PUSHES: Record<string, string> = {
   workingDayValueSiteIssues: "a field's expression `defaultValue` and a seed record's expression values: no rule or formula `expression`",
   // [#37909] A translation bundle's `_validations.RULE.message` templates.
   ruleMessageTranslationIssues: "a translated validation-rule message's template holes: no rule or field expression",
+  // [#45979] A translation bundle's sentences of a hook's or an action's declared refusals.
+  refusalTranslationTemplateIssues: "a translated refusal sentence's template holes: no rule or field expression",
 };
 
 /** The passes the walk pushes whole from INSIDE a site's regions: classified with that site's calls, in `SITE_CALLS`. */
@@ -256,6 +258,7 @@ const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
       fixture: { objects: [REQ, BAL], expression: "previous.title > 'x'", severity: 'error', names: '`previous.title`' },
     },
     enclosingGuardKeys: { kind: 'plumbing', why: "the enclosing `conditional`s' proofs a hop or an own field is set" },
+    enclosingOptionalTests: { kind: 'plumbing', why: "the enclosing `when`s' tests on an optional read, for the wording alone" },
     nullableHopMessage: { kind: 'plumbing', why: 'words the nullable-hop finding' },
     nullableReferencesFor: { kind: 'plumbing', why: "the rule's object's optional references, read once per object" },
     // [#37909] The rule's `message` is a `{{ }}` template the rule pass

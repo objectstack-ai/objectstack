@@ -28,6 +28,9 @@ import { PackagesPage, type InstalledPackageRow } from './PackagesPage';
 import '@objectstack/formula';
 import '@objectstack/lint';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 const TOKEN = 'stored-session-token';
 const MARKET: InstalledPackageRow = {
@@ -69,7 +72,7 @@ async function serve({ requireBearer }: { requireBearer: boolean }) {
       const authorization = new Headers(init?.headers).get('Authorization');
       sent.push({ path, credentials: init?.credentials, authorization });
       if (requireBearer && authorization !== `Bearer ${TOKEN}`) return reply(401, ANONYMOUS_DENY);
-      if (path === '/api/v1/packages') return reply(200, { success: true, data: { packages: [MARKET] } });
+      if (path === '/api/v1/packages/summary') return reply(200, { success: true, data: { packages: [MARKET] } });
       if (path === '/api/v1/cloud-connection/installed') return reply(200, { success: true, data: { connected: false } });
       if (path === '/api/v1/marketplace/install-local') return reply(200, { success: true, data: { items: [LEDGER_TODO] } });
       return reply(404, { success: false, error: { code: 'NOT_FOUND', message: `no route ${path}` } });
@@ -88,7 +91,7 @@ function renderInstalledApps() {
 }
 
 /** The package doors this page reads on load. */
-const DOORS = ['/api/v1/packages', '/api/v1/cloud-connection/installed', '/api/v1/marketplace/install-local'];
+const DOORS = ['/api/v1/packages/summary', '/api/v1/cloud-connection/installed', '/api/v1/marketplace/install-local'];
 
 afterEach(() => {
   cleanup();

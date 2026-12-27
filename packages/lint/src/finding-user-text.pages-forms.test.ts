@@ -92,6 +92,18 @@ const visibilityCase = (label: string, stack: AnyRec, params: Record<string, str
 const sortCase = (label: string, page: AnyRec): Case =>
   ({ label, rule: PAGE_FIELD_UNPROVISIONED, stack: sortPage(page), params: SORT_PARAMS, run: (s) => validateSortableFields(s as never) });
 
+/** [#44219] One component per setting whose block opens and then cannot save its lines. */
+const unsavedDetail = (detail: AnyRec) => ({ type: 'object-master-detail-form', properties: {
+  objectName: 'contract', details: [{ childObject: 'contract', relationshipField: 'name', columns: [{ name: 'name' }], amountField: 'status', ...detail }],
+} });
+const unsavedBlocks: readonly (readonly [string, { type: string; properties: AnyRec }])[] = [
+  ['master-detail form linking its lines by a field the child does not have', unsavedDetail({ relationshipField: 'ghost_field' })],
+  ['master-detail form saving its total to a field the object does not have', unsavedDetail({ totalField: 'ghost_field' })],
+  ['line panel saving its total to a field the object does not have', { type: 'record:line_items', properties: {
+    childObject: 'contract', relationshipField: 'name', columns: [{ name: 'name' }], amountField: 'status', totalField: 'ghost_field',
+  } }],
+];
+
 /** [#44030] A page block's own advisories, on a page of `object` holding `component`. */
 const blockCase = (label: string, rule: string, object: AnyRec, component: AnyRec, params: Record<string, string>): Case => ({
   label, rule, params,
@@ -163,6 +175,9 @@ const CASES: readonly Case[] = [
   blockCase('block setting naming a field the object does not have', PAGE_FIELD_UNKNOWN, CONTRACT,
     { type: 'object-kanban', properties: { objectName: 'contract', groupBy: 'ghost_field' } },
     { page: 'customer_page', block: 'object-kanban', object: 'contract', field: 'ghost_field' }),
+  // [#44219] The settings whose block opens and then cannot save its lines.
+  ...unsavedBlocks.map(([label, component]) => blockCase(label, PAGE_FIELD_UNKNOWN, CONTRACT, component,
+    { page: 'customer_page', block: component.type, object: 'contract', field: 'ghost_field', consequence: 'unsaved' })),
   blockCase('block column the external table may not store', PAGE_FIELD_UNPROVISIONED, EXTERNAL,
     { type: 'object-grid', properties: { objectName: 'showcase_ext_customer', columns: ['name', 'created_at'] } },
     { ...SORT_PARAMS, block: 'object-grid' }),
@@ -185,7 +200,7 @@ const findingOf = (c: Case): Finding => {
 
 /** The params that are NAMES the sentence must show (not the variant selectors). */
 const namesOf = (params: Record<string, string>): string[] =>
-  Object.entries(params).filter(([key]) => key !== 'surface' && key !== 'root').map(([, value]) => value);
+  Object.entries(params).filter(([key]) => !['surface', 'root', 'consequence'].includes(key)).map(([, value]) => value);
 
 const DOOR_RULES = {
   form: [FORM_FIELD_UNKNOWN, FORM_SECTION_GROUP_UNKNOWN],
@@ -253,6 +268,17 @@ describe('form, visibility and page-sort advisories user text · rendered from t
       // A real translation, not the English floor standing in for it.
       if (tag !== 'en') expect(text, `${c.rule} · ${tag}`).not.toBe(english);
     }
+  });
+
+  it('[#44219] says the lines cannot be saved where the save is refused, and that the setting does not work elsewhere, in every locale', () => {
+    const finding = findingOf(CASES.find((c) => c.label === unsavedBlocks[0]![0])!);
+    const { consequence: _consequence, ...names } = finding.userTextParams!;
+    for (const tag of PLATFORM_LOCALE_TAGS) {
+      expect(findingUserMessage(finding, [tag]), tag).not.toBe(findingUserMessage({ ...finding, userTextParams: names }, [tag]));
+    }
+    expect(findingUserMessage(finding, ['en'])).toContain('people can open the block, but saving it with lines in it fails');
+    expect(findingUserMessage(finding, ['zh-CN'])).toContain('区块可以打开，但填写了明细行就无法保存');
+    expect(findingUserMessage({ ...finding, userTextParams: names }, ['en'])).toContain('that setting does not work');
   });
 
   it('tells a runtime surface to use record. and a metadata-editing form to use data., in every locale', () => {

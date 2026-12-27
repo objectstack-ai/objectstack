@@ -132,6 +132,7 @@ const atBuild = (collection: 'flows' | 'hooks', item: unknown) => {
 
 const SINCE = "record.created_at > timestamp('2025-01-01T00:00:00Z')";
 const ORDER = 'record.updated_at > record.created_at';
+const SPAN = "now() - record.created_at > duration('1h')";
 
 describe('[#33246] the flow and hook publish doors judge an injected column by what a stored row holds', () => {
     it('a stored row holds the two stamped timestamps and can hold null in the other injected columns', async () => {
@@ -153,9 +154,9 @@ describe('[#33246] the flow and hook publish doors judge an injected column by w
         ['flow', 'flows', flowOn],
         ['hook', 'hooks', hookOn],
     ] as const) {
-        it(`⭐ LIT — a ${type} whose condition orders \`created_at\` / \`updated_at\` with no guard publishes, as \`os build\` accepts it`, async () => {
+        it(`⭐ LIT — a ${type} whose condition orders \`created_at\` / \`updated_at\`, or subtracts one from a timestamp (#41981), with no guard publishes, as \`os build\` accepts it`, async () => {
             const rig = await boot();
-            for (const [name, condition] of [[`${type}_since`, SINCE], [`${type}_order`, ORDER]] as const) {
+            for (const [name, condition] of [[`${type}_since`, SINCE], [`${type}_order`, ORDER], [`${type}_span`, SPAN]] as const) {
                 const item = build(name, condition);
                 expect(atBuild(collection, item), condition).toEqual([]);
                 const err = await rig.publish(type, item);

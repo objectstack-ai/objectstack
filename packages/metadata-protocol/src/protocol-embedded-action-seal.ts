@@ -20,11 +20,14 @@
  * works for such an action: an action of one's own under a new name in a
  * writable package, or the switch. A declared override is
  * not offered: it replaces a package's action item, and this package ships
- * none of the name.
+ * none of the name. [ADR-0150 D3] While the package is disabled, the sentence
+ * does not name it, as the save names no package, and does not offer the
+ * switch: the action is off already.
  */
 
 import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 import { managedItemSealedSentence, regimeCDeclaredSaveSentence } from './packaged-base-regime.js';
+import { hiddenHolderOf, holderPhrase } from './protocol-hidden-rows.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 import type { ProtocolHost } from './protocol-host.js';
 
@@ -52,7 +55,7 @@ export interface EmbeddedActionSaveRequest {
  * not judged here: the sealed-item refusal has answered it before.
  */
 export function embeddedActionSaveRefusal(
-    host: Pick<ProtocolHost, 'declinesStoredRow' | 'isArtifactBacked' | 'shippedArtifactsOf'>,
+    host: Pick<ProtocolHost, 'declinesStoredRow' | 'engine' | 'isArtifactBacked' | 'shippedArtifactsOf'>,
     request: EmbeddedActionSaveRequest,
 ): (Error & { code: 'NOT_OVERRIDABLE'; status: 403 }) | undefined {
     if (canonicalMetaType(request.type) !== 'action') return undefined;
@@ -69,11 +72,13 @@ export function embeddedActionSaveRefusal(
         return Array.isArray(actions) && actions.some((action) => (action as { name?: unknown } | null)?.name === request.name);
     });
     const shipper = (holder as { _packageId?: unknown } | undefined)?._packageId;
-    const named = typeof shipper === 'string' && shipper !== '' ? `object '${object}' of '${shipper}'` : `object '${object}'`;
+    const hidden = typeof shipper === 'string' ? hiddenHolderOf(host.engine, 'action', request.name, [shipper]) : undefined;
+    const named = typeof shipper === 'string' && shipper !== '' ? `object '${object}' of ${holderPhrase(shipper, hidden)}` : `object '${object}'`;
+    const switchable = typeof shipper !== 'string' || hidden?.(shipper) === undefined;
     // Whole at the REST door: the names where they fit, else the sentence without them.
     const sentences = [named, 'its object']
         .map((where) => regimeCDeclaredSaveSentence('action', request.name,
-            `It ships inside ${where}: save your own under a new name in a writable package`))
+            `It ships inside ${where}: save your own under a new name in a writable package`, switchable))
         .filter((text): text is string => text !== undefined);
     const sentence = sentences.find((text) => text.length < REST_MESSAGE_BOUND) ?? sentences[sentences.length - 1]
         ?? managedItemSealedSentence('action', request.name, 'save');

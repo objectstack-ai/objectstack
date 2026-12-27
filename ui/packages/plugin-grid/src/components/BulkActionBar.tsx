@@ -57,6 +57,9 @@ function isBulkDefOffered(
  */
 export const CHANGE_OWNER_BULK_ACTION = 'sys_change_owner';
 
+/** objectstack#44086 — the built-in bulk Move to Another Company, dispatched to the host's `onBulkMoveCompany`. */
+export const MOVE_COMPANY_BULK_ACTION = 'sys_move_company';
+
 /** A legacy string bulk action, with the destructive styling its name implies. */
 export interface LegacyBulkActionItem {
   name: string;
@@ -153,7 +156,9 @@ export function useBulkActionItems(input: {
           ? t('grid.delete', { defaultValue: 'Delete' })
           : action === CHANGE_OWNER_BULK_ACTION
             ? t('grid.changeOwner', { defaultValue: 'Change Owner' })
-            : formatActionLabel(action),
+            : action === MOVE_COMPANY_BULK_ACTION
+              ? t('grid.moveCompany', { defaultValue: 'Move to Another Company' })
+              : formatActionLabel(action),
         destructive: actionStr.includes('delete') || actionStr.includes('remove') || actionStr.includes('destroy'),
       };
     });

@@ -10,8 +10,8 @@
  * Record-surface derivation — now sourced from `@objectstack/spec/data`
  * (objectstack-ai/objectstack#2578 / objectstack-ai/objectstack#2604). The local mirror this file used to carry existed
  * only because objectui pinned a spec that predated the export; with the spec
- * bump to `^12.2.0` the real derivation is available, so we re-export it and
- * delete the copy (restoring the single-source guarantee the mirror stood in
+ * bump to `^12.2.0` the real derivation is available, so we call it and
+ * deleted the copy (restoring the single-source guarantee the mirror stood in
  * for).
  *
  * Only the OVERLAY-SIZE helpers below (`deriveOverlaySize` / `overlayWidthFor`
@@ -24,12 +24,7 @@
  * stays in lockstep with `deriveRecordSurface`.
  */
 
-export {
-  deriveRecordSurface,
-  deriveRecordFlowSurface,
-  countAuthorableFields,
-  RECORD_SURFACE_PAGE_THRESHOLD,
-} from '@objectstack/spec/browser-safe';
+export { RECORD_SURFACE_PAGE_THRESHOLD } from '@objectstack/spec/browser-safe';
 export type {
   RecordSurface,
   RecordSurfaceOptions,
@@ -39,7 +34,22 @@ export type {
   RecordFlowSurface,
 } from '@objectstack/spec/data';
 
-import { countAuthorableFields } from '@objectstack/spec/browser-safe';
+import { withoutOfferedCompany } from '@object-ui/core';
+import {
+  countAuthorableFields as countAuthorableFieldsOf,
+  deriveRecordFlowSurface as deriveRecordFlowSurfaceOf,
+  deriveRecordSurface as deriveRecordSurfaceOf,
+} from '@objectstack/spec/browser-safe';
+
+// objectstack#44083 — the spec's three derivations, over the definition without
+// the company column the Console offers from the second company on: nobody fills
+// it in, so it must not carry an object over the threshold.
+export const countAuthorableFields: typeof countAuthorableFieldsOf = (def) =>
+  countAuthorableFieldsOf(withoutOfferedCompany(def));
+export const deriveRecordSurface: typeof deriveRecordSurfaceOf = (def, options) =>
+  deriveRecordSurfaceOf(withoutOfferedCompany(def), options);
+export const deriveRecordFlowSurface: typeof deriveRecordFlowSurfaceOf = (def, ...rest) =>
+  deriveRecordFlowSurfaceOf(withoutOfferedCompany(def), ...rest);
 
 /**
  * Overlay size bucket for a drawer (the buckets of spec `NavigationConfig.size`

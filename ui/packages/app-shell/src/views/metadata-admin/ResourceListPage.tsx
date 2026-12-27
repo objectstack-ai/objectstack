@@ -944,7 +944,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   );
   const typeLabel = translateMetadataType(type, locale, entry?.label ?? type);
   const setupTitle =
-    (inSetup && navEntryTitle(app, `/apps/${appName}`, location.pathname, location.search, navT, language)) || typeLabel;
+    (inSetup && navEntryTitle(metadataStore.apps, app, `/apps/${appName}`, location.pathname, location.search, navT, language)) || typeLabel;
   // objectstack#27356 — under Setup the label leads the identity cell, with the
   // API name beneath it, in place of a separate Label column.
   // objectstack#37918 (decision 7) — the same in the Studio list, whose object

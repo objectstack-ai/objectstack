@@ -282,7 +282,11 @@ export async function prepareDeclaredRuleBackfill(deps: {
   // No declaration source answers nothing about any name: no marker is judged.
   if (declared === null) return plan;
   const names = new Set(declared.map((r) => r.name));
-  const markers = await readMarkers(engine);
+  // Read together; a failed read of the passes is judged where they are used.
+  const [markers, passRows] = await Promise.all([
+    readMarkers(engine),
+    passes?.rows().then((rows) => ({ rows }), (error: unknown) => ({ error })),
+  ]);
   const recorded = new Map<string, MarkerRow>();
   for (const marker of markers) {
     if (names.has(marker.rule)) {
@@ -300,7 +304,7 @@ export async function prepareDeclaredRuleBackfill(deps: {
     }
   }
 
-  const standing = passes ? await standingPasses(engine, passes, names, logger) : new Map<string, RulePassRow>();
+  const standing = passes && passRows ? await standingPasses(engine, passes, passRows, names, logger) : new Map<string, RulePassRow>();
 
   // A recorded version says the pass for this declaration completed once. A
   // write since then may have taken the grants away and been stopped before
@@ -369,11 +373,13 @@ export async function prepareDeclaredRuleBackfill(deps: {
 async function standingPasses(
   engine: DeclaredRuleBackfillEngine,
   passes: RulePassProgress,
+  read: { rows: ReadonlyMap<string, RulePassRow> } | { error: unknown },
   declared: ReadonlySet<string>,
   logger?: DeclaredRuleBackfillLogger,
 ): Promise<ReadonlyMap<string, RulePassRow>> {
   try {
-    const rows = await passes.rows();
+    if ('error' in read) throw read.error;
+    const { rows } = read;
     const others = [...rows.keys()].filter((rule) => !declared.has(rule));
     const stored = new Set<string>();
     for (let i = 0; i < others.length; i += ID_CHUNK) {

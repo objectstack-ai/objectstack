@@ -641,6 +641,14 @@ describe('Data actions, email, dataset query, external datasources (#3587 gap cl
         expect(typeof (res as any).json).toBe('function');
     });
 
+    it('[#46199] data.export carries fileNamePrefix, in the address and in the body', async () => {
+        const { client, fetchMock } = createMockClient({});
+        await client.data.export('lead', { format: 'csv', fileNamePrefix: '账单 & tax' });
+        expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('fileNamePrefix')).toBe('账单 & tax');
+        await client.data.export('lead', { filter: ['id', 'in', ['x'.repeat(7000)]], fileNamePrefix: '账单' });
+        expect(JSON.parse(fetchMock.mock.calls[1][1].body).fileNamePrefix).toBe('账单');
+    });
+
     it('[#44103] data.export sends a filter too long for an address to POST /data/:object/export', async () => {
         const { client, fetchMock } = createMockClient({});
         const filter = ['id', 'not in', Array.from({ length: 1000 }, (_, i) => `usr_${String(i).padStart(28, '0')}`)];

@@ -3,9 +3,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { AutomationEngine } from '../engine.js';
 import { registerHttpNodes } from './http-nodes.js';
-import { registerTryCatchNode } from './index.js';
+import { registerMapNode, registerSubflowNode, registerTryCatchNode, registerWaitNode } from './index.js';
 import { stubbedFetchEgress } from './stubbed-fetch-egress.testkit.js';
 import { createEgressGuard, createEnvEgressPolicy, egressRefusalText, type EgressGuard } from '@objectstack/core/egress';
+import { defineActionDescriptor } from '@objectstack/spec/automation';
 
 function createTestLogger() {
     return {
@@ -354,9 +355,12 @@ describe('http (canonical node) — a failed call names its host and cause', () 
 // system. A durable `http` node with no messaging HTTP outbox wired used to
 // fall back to the inline call on every path, so on a run after a record
 // change a retry around it held the save through the whole backoff ladder.
-// On the save path (the record-change trigger's after-phase events, which a
-// subflow child inherits) the fallback now sends the request once, in the
+// On the save path (the record-change trigger's after-phase, which a subflow
+// or map child inherits) the fallback now sends the request once, in the
 // background, and the run neither waits for it nor sees its outcome.
+// [#46238] A real run's `event` is the trigger's word (`record-after-update`),
+// never the hook's name; `trigger-record-change`'s `http-save-path.test.ts`
+// holds the pair together over a real save.
 describe('durable http with no outbox on the save path', () => {
     afterEach(() => vi.unstubAllGlobals());
 
@@ -392,7 +396,10 @@ describe('durable http with no outbox on the save path', () => {
         return { engine, logger };
     }
 
-    it.each(['afterInsert', 'afterUpdate', 'afterDelete'])(
+    it.each([
+        'record-after-create', 'record-after-insert', 'record-after-update', 'record-after-delete', 'record-after-write',
+        'afterInsert', 'afterUpdate', 'afterDelete',
+    ])(
         'on %s the run does not wait: one background send, no retry ladder, and a failure is logged at error',
         async (event) => {
             let fail!: (e: Error) => void;
@@ -413,18 +420,124 @@ describe('durable http with no outbox on the save path', () => {
         },
     );
 
-    it('CONTROL: off the save path the fallback stays inline, so a retry around it re-runs it', async () => {
+    it.each<[string, Record<string, unknown>]>([
+        ['before an update', { event: 'record-before-update', object: 'lead', record: { id: 'l1' } }],
+        ['before a create or an update', { event: 'record-before-write', object: 'lead', record: { id: 'l1' } }],
+        ['before a delete', { event: 'record-before-delete', object: 'lead', record: { id: 'l1' } }],
+        ['before an update, by the hook name', { event: 'beforeUpdate', object: 'lead', record: { id: 'l1' } }],
+        ['on a schedule', { event: 'schedule' }],
+        ['by hand', { userId: 'u1' }],
+    ])('CONTROL: a run started %s stays inline, so a retry around the node re-runs it', async (_how, context) => {
         vi.useFakeTimers();
         try {
             const fetchMock = vi.fn(async () => { throw new Error('connect ECONNREFUSED'); });
             vi.stubGlobal('fetch', fetchMock);
             const { engine } = rig();
-            const run = engine.execute('http_flow', { event: 'beforeUpdate', object: 'lead', record: { id: 'l1' } });
+            const run = engine.execute('http_flow', context as never);
             await vi.runAllTimersAsync();
             await run;
             expect(fetchMock, 'one attempt plus three retries').toHaveBeenCalledTimes(4);
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    describe('a flow the run calls, and a run that goes on after a pause', () => {
+        const UPDATED = { event: 'record-after-update', object: 'lead', record: { id: 'l1' } };
+
+        type Step = { id: string; type: string; config?: Record<string, unknown> };
+        function chain(name: string, steps: Step[]) {
+            const nodes = [
+                { id: 'start', type: 'start', label: 'Start' },
+                ...steps.map((step) => ({ label: step.id, ...step })),
+                { id: 'end', type: 'end', label: 'End' },
+            ];
+            return {
+                name, label: name, type: 'autolaunched' as const, nodes,
+                edges: nodes.slice(1).map((node, i) => ({ id: `e${i}`, source: nodes[i].id, target: node.id })),
+            } as never;
+        }
+        const send: Step = { id: 'send', type: 'http', config: { url: 'https://example.test/hook', durable: true } };
+        const call: Step = { id: 'call', type: 'subflow', config: { flowName: 'called' } };
+        const each: Step = { id: 'each', type: 'map', config: { collection: ['a', 'b'], flowName: 'called' } };
+        const wait: Step = { id: 'hold', type: 'wait', config: { eventType: 'signal', signalName: 'go' } };
+        // Stands in for the approvals plugin's node: any type that parks its run.
+        const approval: Step = { id: 'ask', type: 'approval_stand_in' };
+
+        function pausingRig() {
+            const { engine, logger } = rig();
+            const ctx = createCtx();
+            registerSubflowNode(engine, ctx);
+            registerMapNode(engine, ctx);
+            registerWaitNode(engine, ctx);
+            engine.registerNodeExecutor({
+                type: 'approval_stand_in',
+                descriptor: defineActionDescriptor({
+                    type: 'approval_stand_in', version: '1.0.0', name: 'Approval', supportsPause: true, resumeAuthority: 'any',
+                }),
+                async execute() { return { success: true, suspend: true }; },
+            });
+            return { engine, logger };
+        }
+
+        it.each([['subflow', call, 1], ['map', each, 2]] as const)(
+            'a %s child of a run after a record change does not hold it',
+            async (_type, step, sends) => {
+                const fetchMock = vi.fn(() => new Promise(() => {}));
+                vi.stubGlobal('fetch', fetchMock);
+                const { engine } = pausingRig();
+                engine.registerFlow('called', chain('called', [send]));
+                engine.registerFlow('caller', chain('caller', [step]));
+                expect(await engine.execute('caller', UPDATED)).toMatchObject({ success: true });
+                expect(fetchMock).toHaveBeenCalledTimes(sends);
+            },
+        );
+
+        // The save was answered when the run paused. A background send would
+        // lose the outcome that such a run has always recorded.
+        it.each<[string, Step[], Step[]]>([
+            ['an approval', [approval, send], [send]],
+            ['a wait', [wait, send], [send]],
+            ['an approval in the flow it calls, which then sends', [call], [approval, send]],
+            ['an approval in the flow it calls, and sends itself', [call, send], [approval]],
+            ['an approval, and calls a flow that sends', [approval, call], [send]],
+        ])('a run that paused for %s sends inline once it goes on, and fails with the request', async (_what, steps, called) => {
+            const fetchMock = vi.fn(async () => { throw new Error('connect ECONNREFUSED'); });
+            vi.stubGlobal('fetch', fetchMock);
+            const { engine, logger } = pausingRig();
+            engine.registerFlow('called', chain('called', called));
+            engine.registerFlow('caller', chain('caller', steps));
+            const paused = await engine.execute('caller', UPDATED);
+            expect(paused.status).toBe('paused');
+            expect(fetchMock).not.toHaveBeenCalled();
+
+            const result = await engine.resume(paused.runId!, {});
+            expect(result.success).toBe(false);
+            expect(result.error).toContain('ECONNREFUSED');
+            expect(fetchMock).toHaveBeenCalledOnce();
+            expect(logger.error, 'the outcome is the run\'s, not a line in the log').not.toHaveBeenCalled();
+        });
+
+        it('a run after a pause that starts another tree does not mark that tree', async () => {
+            const fetchMock = vi.fn(() => new Promise(() => {}));
+            vi.stubGlobal('fetch', fetchMock);
+            const { engine } = pausingRig();
+            engine.registerFlow('called', chain('called', [send]));
+            let result: unknown;
+            engine.registerNodeExecutor({
+                type: 'save_stand_in',
+                // What a save made by this step sets off: a run of its own, on a context of its own.
+                async execute(_node, _variables, context) {
+                    const { $parentRunId: _parent, ...own } = context as unknown as Record<string, unknown>;
+                    result = await engine.execute('called', { ...own, ...UPDATED } as never);
+                    return { success: true };
+                },
+            });
+            engine.registerFlow('caller', chain('caller', [approval, { id: 'save', type: 'save_stand_in' }]));
+            const paused = await engine.execute('caller', UPDATED);
+            await engine.resume(paused.runId!, {});
+            expect(result).toMatchObject({ success: true });
+            expect(fetchMock).toHaveBeenCalledOnce();
+        });
     });
 });

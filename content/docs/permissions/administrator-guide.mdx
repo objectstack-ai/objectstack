@@ -90,6 +90,40 @@ Company Settings, which could name the wrong province for a subsidiary. Give
 each company unit its own Location. The value is read once per conversation,
 so a change applies from the next conversation.
 
+**Records name their company from the second company on.** The platform records
+on each new record the company it belongs to. As soon as the organization has
+two units of kind `company`, the top one included, the interface shows it as
+**Owning Company**:
+
+- the record header names it;
+- a list of records that have an owner can add it as a column and filter by it,
+  and it stands in no list until someone adds it;
+- a dataset can use it as a dimension, so a report or a dashboard counts per
+  company, with a row of its own for records that have no company.
+
+With one company, or none, nothing changes on any screen, and nothing changes for
+a person who may not read business units, such as an external member. The fields
+of a record page stay as they are, and an object of an external datasource does
+not offer it. An open page shows it after a reload. The company is a record's origin and never a permission: it
+decides nobody's access.
+
+A new record gets the company of its master or of the record it comes from, else
+that of its owner's department. The last field of the form shows it before the
+save, and whoever may create the record may choose another. Where none can be
+told, for somebody who works at the top of the group for example, the form asks
+the person to choose. A record that arrives over the API without one is stored
+without one.
+
+**Move records to another company.** Somebody who may transfer a record finds
+**Move to Another Company** in the `⋯` menu of its page, and on a list with rows
+selected. The dialog shows what would change before anything does: how many
+records move, and how many of the records under them are in the same company. Those
+stay unless you tick them, and what belongs to another company always stays. The
+record's history then says who moved it, when, and from which company to which. A
+move changes only the company: the owner and everybody who can see the record stay
+the same. A record that cannot move is listed with the reason, and the others go
+on. The top unit of a group is no target.
+
 Three similarly-named things, three different jobs — don't mix them up:
 
 | Object | Job |

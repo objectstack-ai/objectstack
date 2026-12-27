@@ -115,7 +115,7 @@ import { shippingPackageIds } from './protocol-environment-rows.js';
 import type { StoredOverlayRow } from './item-lock.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
-import { isPairOfDisabledPackage, shippedByDisabledPackage, shipperBesideHiddenRows, withoutHiddenRows } from './protocol-hidden-rows.js';
+import { ENABLE_PACKAGE, hiddenHolderOf, holderPhrase, holdersPhrase, isPairOfDisabledPackage, shippedByDisabledPackage, shipperBesideHiddenRows, withoutHiddenRows, type HiddenHolderOf } from './protocol-hidden-rows.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import { pairsOf } from '@objectstack/metadata-core';
 import { BatchRowHealError, canJudgeBatchObjects, isBatchObjectType, readActiveBatchRow, settleBatchObjectRows, undoBatchRowWrite, undoOutcomeForLog, type WrittenBatchRow } from './batch-object-registration.js';
@@ -233,10 +233,12 @@ export class ProtocolSaveFacet {
      * row and drop the very views this refusal keeps serving. Runtime words
      * carry no tracker number.
      */
-    static async viewContainerNameCollisionRefusal(host: Pick<ProtocolHost, 'expandRuntimeViewContainer' | 'expandStoredViewContainers' | 'lookupArtifactItem' | 'overlaidShippedContainerViewNames' | 'readActiveOverlayRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'storedOverlayEntries'>, type: string,
+    static async viewContainerNameCollisionRefusal(host: Pick<ProtocolHost, 'engine' | 'expandRuntimeViewContainer' | 'expandStoredViewContainers' | 'lookupArtifactItem' | 'overlaidShippedContainerViewNames' | 'readActiveOverlayRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'storedOverlayEntries'>, type: string,
             item: unknown,
             saveName: string,
-            packageId: string | null | undefined,): Promise<(Error & { code: 'VALIDATION_ERROR'; status: 400 }) | undefined> {
+            packageId: string | null | undefined,
+            /** [ADR-0150 D3] The caller named no package, whatever `packageId` its address resolved to. */
+            namedNoPackage = packageId == null,): Promise<(Error & { code: 'VALIDATION_ERROR'; status: 400 }) | undefined> {
         if (pluralToSingular(type) !== 'view') return undefined;
         if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined;
         const body = item as Record<string, unknown>;
@@ -265,6 +267,10 @@ export class ProtocolSaveFacet {
             const artifact = host.lookupArtifactItem(type, name) as Record<string, unknown> | undefined;
             if (!artifact || !isShippedViewItem(artifact)) return undefined;
             return typeof artifact._packageId === 'string' && artifact._packageId !== '' ? artifact : undefined;
+        };
+        const shipperOf = (name: string, artifact: Record<string, unknown>): string => {
+            const id = String(artifact._packageId);
+            return holderPhrase(id, namedNoPackage ? hiddenHolderOf(host.engine, 'view', name, [id]) : undefined, `the package '${id}'`);
         };
         const refusal = (text: string) => {
             const err = new Error(`Invalid view container: ${text}`) as Error & { code: 'VALIDATION_ERROR'; status: 400 };
@@ -297,8 +303,8 @@ export class ProtocolSaveFacet {
         const shipped = shippedServing(saveName);
         if (shipped) {
             return refusal(
-                `it is saved under '${saveName}', which is the name of the ${kindOn(shipped)} the package `
-                + `'${String(shipped._packageId)}' ships. Save ${viewItem(saveName)} to override the packaged view, or `
+                `it is saved under '${saveName}', which is the name of the ${kindOn(shipped)} `
+                + `${shipperOf(saveName, shipped)} ships. Save ${viewItem(saveName)} to override the packaged view, or `
                 + `save ${ofItsOwn}. A stored row under a packaged view's name takes that view's place, and ${rowHides} `
                 + `the packaged view would no longer be served and no read would answer a view under '${saveName}'.`,
             );
@@ -335,8 +341,8 @@ export class ProtocolSaveFacet {
             const packaged = shippedServing(name);
             if (packaged) {
                 return refusal(
-                    `${taken}, the name of the ${String(packaged.viewKind)} view the package `
-                    + `'${String(packaged._packageId)}' ships. Save ${viewItem(name)} to override the packaged view, or `
+                    `${taken}, the name of the ${String(packaged.viewKind)} view `
+                    + `${shipperOf(name, packaged)} ships. Save ${viewItem(name)} to override the packaged view, or `
                     + `give the member a key of its own that no package ships and no stored container expands. Saved `
                     + `under '${saveName}', this container's view would replace the packaged view on both doors, and `
                     + `nothing would say why.`,
@@ -961,7 +967,12 @@ export class ProtocolSaveFacet {
                 // ({@link packagelessRowHeldBaseAddress}); otherwise refused
                 // naming every package the rows are bound to.
                 const base = await packagelessRowHeldBaseAddress(counted, writeType, request.name, member);
-                if (base === undefined) throw packagelessAddressAmbiguityRefusal('save', request.type, request.name, address.candidates);
+                if (base === undefined) {
+                    throw packagelessAddressAmbiguityRefusal(
+                        'save', request.type, request.name, address.candidates,
+                        hiddenHolderOf(host.engine, writeType, request.name, address.candidates),
+                    );
+                }
                 request = { ...request, packageId: base };
             } else {
                 // [ADR-0150 D3/D5, red line 2, ruling A] …and the holders the
@@ -1206,7 +1217,10 @@ export class ProtocolSaveFacet {
                     : [];
                 throw host.overlayPackageMismatchError(
                     request.name, layer.packageId, layer.ownerPackageId,
-                    { mode, storedPackages, namedNoPackage, strandedDrafts },
+                    {
+                        mode, storedPackages, namedNoPackage, strandedDrafts,
+                        ...(namedNoPackage ? { hidden: hiddenHolderOf(host.engine, singularType, request.name, [layer.packageId, layer.ownerPackageId]) } : {}),
+                    },
                 );
             }
             // [#29673] …and the layer the registry's own refusal of the BODY
@@ -1730,7 +1744,10 @@ export class ProtocolSaveFacet {
                         singularType, request.name, itemDiscriminator(singularType, request.item),
                     );
                     if (address.kind === 'ambiguous') {
-                        throw packagelessAddressAmbiguityRefusal('save', request.type, request.name, address.candidates);
+                        throw packagelessAddressAmbiguityRefusal(
+                            'save', request.type, request.name, address.candidates,
+                            hiddenHolderOf(host.engine, singularType, request.name, address.candidates),
+                        );
                     }
                     landsIn = address.into;
                 }
@@ -1765,7 +1782,7 @@ export class ProtocolSaveFacet {
             // `viewKind` onto it. See {@link viewContainerNameCollisionRefusal}.
             {
                 const containerCollision = await host.viewContainerNameCollisionRefusal(
-                    singularType, request.item, request.name, request.packageId,
+                    singularType, request.item, request.name, request.packageId, namedNoPackage,
                 );
                 if (containerCollision) throw containerCollision;
             }
@@ -2391,7 +2408,10 @@ export class ProtocolSaveFacet {
                 ? followedBase ?? (draftAddress && draftAddress.kind !== 'ambiguous' ? draftAddress.into : null)
                 : request.packageId ?? null;
             if (typeof inheritedPackage === 'string' && inheritedPackage.length > 0) {
-                lateOverrideVerdict = host.overrideWriteVerdict({ ...request, packageId: inheritedPackage });
+                lateOverrideVerdict = host.overrideWriteVerdict({
+                    ...request, packageId: inheritedPackage,
+                    hidden: hiddenHolderOf(host.engine, request.type, request.name, [inheritedPackage]),
+                });
             }
         }
         if (lateOverrideVerdict.verdict === 'refuse') throw overrideWriteRefusalError(lateOverrideVerdict);
@@ -3659,19 +3679,23 @@ async function servedPackagelessSaveAddress(
     const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
     const judged = atObject ? undefined : await servedAddressJudgment(host, type, name, member);
     if (judged?.kind === 'served') return { packageId: judged.packageId };
+    // The ids of a refusal are the holders of the name: a pair of a disabled one is not named.
+    const refusal = (ids: readonly string[]): Error => packagelessAddressAmbiguityRefusal(
+        'save', type, name, ids, hiddenHolderOf(host.engine, type, name, [...ids, ...address.candidates]),
+    );
     if (judged?.kind === 'refused') {
         const served = judged.error.refusal.candidates
             .map((candidate) => (candidate as { packageId?: unknown }).packageId)
             .filter((id): id is string => typeof id === 'string');
-        throw packagelessAddressAmbiguityRefusal('save', type, name, served);
+        throw refusal(served);
     }
     if (!address.candidates.some(disabled)) return undefined;
     const enabled = address.candidates.filter((id) => !disabled(id));
-    if (enabled.length > 1) throw packagelessAddressAmbiguityRefusal('save', type, name, enabled);
+    if (enabled.length > 1) throw refusal(enabled);
     if (enabled.length === 1) return { packageId: enabled[0] ?? null };
     if (address.unbound) return { packageId: null };
     if (atObject) {
-        if (address.candidates.length > 1) throw packagelessAddressAmbiguityRefusal('save', type, name, address.candidates);
+        if (address.candidates.length > 1) throw refusal(address.candidates);
         return { packageId: address.candidates[0] ?? null };
     }
     return undefined;
@@ -3704,7 +3728,7 @@ async function servedPackagelessSaveAddress(
  *    object.
  */
 async function packagelessActionKeyedAddress(
-    host: Pick<ProtocolHost, 'packagelessAddress' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
+    host: Pick<ProtocolHost, 'engine' | 'packagelessAddress' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
     type: string, name: string, item: unknown,
     address: { readonly candidates: readonly string[] },
 ): Promise<'environment' | Awaited<ReturnType<ProtocolHost['packagelessAddress']>> | undefined> {
@@ -3723,7 +3747,7 @@ async function packagelessActionKeyedAddress(
         // holder's customization there is refused, never moved.
         const slot = activeRows.filter((row) => !isPackageBoundRow(row));
         for (const row of slot) {
-            const refusal = environmentActionSlotRefusal('active', type, name, item, storedBodyOf(row.metadata), activeRows);
+            const refusal = environmentActionSlotRefusal('active', type, name, item, storedBodyOf(row.metadata), activeRows, 'save', slotHolderOf(host, type, name, activeRows));
             if (refusal) throw refusal;
         }
         return 'environment';
@@ -3753,7 +3777,8 @@ function storedBodyOf(metadata: unknown): unknown {
  * environment keeps one package-unbound row and one draft per action name, so
  * the write would move that customization off the holder's object, which the
  * ruling forbids ("P's item on A is untouched"). `409 RESOURCE_CONFLICT`,
- * with no new code. `undefined` when the stored row or draft is the
+ * with no new code. [ADR-0150 D3] `hidden` states which holders the sentence
+ * may not name. `undefined` when the stored row or draft is the
  * environment's own (bound to an object no holder binds): the write rewrites
  * it onto the body's object, as a save of a name no package holds does.
  */
@@ -3764,7 +3789,8 @@ export function environmentActionSlotRefusal(
     item: unknown,
     storedBody: unknown,
     activeRows: ReadonlyArray<{ package_id?: unknown; metadata?: unknown }>,
-    verb: 'save' | 'publish' | 'draft-save' = 'save',
+    verb: 'save' | 'publish' | 'draft-save',
+    hidden: HiddenHolderOf | undefined,
 ): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
     const holders = actionCustomizationHoldersOf(storedBody, activeRows);
     if (holders.length === 0) return undefined;
@@ -3776,14 +3802,21 @@ export function environmentActionSlotRefusal(
     const err = new Error(
         `Cannot ${door} ${type} '${name}' naming no package ${where(boundObjectOf(item))}: the environment keeps one `
         + `package-less ${slot} of this name, and the stored one (${stored}) is the customization of `
-        + `${holders.map((id) => `'${id}'`).join(', ')}, so ${mover} would move it. Nothing was written. `
-        + `To edit that customization, save it ${stored === 'unreadable' ? 'naming the package' : stored}; for the `
+        + `${holdersPhrase(holders, hidden)}, so ${mover} would move it. Nothing was written. `
+        + `To edit that customization, ${holders.every((id) => hidden?.(id) !== undefined) ? `enable that package first (${ENABLE_PACKAGE}) and ` : ''}save it ${stored === 'unreadable' ? 'naming the package' : stored}; for the `
         + `environment's own ${type} ${where(boundObjectOf(item))}, `
         + `${verb === 'publish' ? 'discard this draft and save it under another name' : 'use another name'}.`,
     ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
     err.code = 'RESOURCE_CONFLICT';
     err.status = 409;
     return err;
+}
+
+/** {@link hiddenHolderOf} over the packages an action's active rows are bound to: what {@link environmentActionSlotRefusal} may not name. */
+function slotHolderOf(
+    host: Pick<ProtocolHost, 'engine'>, type: string, name: string, activeRows: ReadonlyArray<{ package_id?: unknown }>,
+): HiddenHolderOf | undefined {
+    return hiddenHolderOf(host.engine, type, name, activeRows.filter(isPackageBoundRow).map((row) => String(row.package_id)));
 }
 
 /**
@@ -3796,7 +3829,7 @@ export function environmentActionSlotRefusal(
  * own, and when neither is a holder's customization.
  */
 async function environmentActionDraftSlotRefusal(
-    host: Pick<ProtocolHost, 'getOverlayRepo' | 'readItemActiveRows'>,
+    host: Pick<ProtocolHost, 'engine' | 'getOverlayRepo' | 'readItemActiveRows'>,
     type: string, name: string, member: string | undefined, item: unknown,
 ): Promise<(Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined> {
     if (type !== 'action') return undefined;
@@ -3808,11 +3841,13 @@ async function environmentActionDraftSlotRefusal(
         { state: 'draft', packageId: null, ...(member !== undefined ? { member } : {}) },
     );
     if (stored) {
-        const draftRefusal = environmentActionSlotRefusal('draft', type, name, item, stored.body, activeRows);
+        const draftRefusal = environmentActionSlotRefusal('draft', type, name, item, stored.body, activeRows, 'save', slotHolderOf(host, type, name, activeRows));
         if (draftRefusal) return draftRefusal;
     }
     for (const row of activeRows.filter((candidate) => !isPackageBoundRow(candidate))) {
-        const rowRefusal = environmentActionSlotRefusal('active', type, name, item, storedBodyOf(row.metadata), activeRows, 'draft-save');
+        const rowRefusal = environmentActionSlotRefusal(
+            'active', type, name, item, storedBodyOf(row.metadata), activeRows, 'draft-save', slotHolderOf(host, type, name, activeRows),
+        );
         if (rowRefusal) return rowRefusal;
     }
     return undefined;
@@ -3828,14 +3863,16 @@ async function environmentActionDraftSlotRefusal(
  * when the stored package-unbound row is the environment's own.
  */
 export async function environmentActionPublishSlotRefusal(
-    host: Pick<ProtocolHost, 'readItemActiveRows'>,
+    host: Pick<ProtocolHost, 'engine' | 'readItemActiveRows'>,
     type: string, name: string, draftBody: unknown,
 ): Promise<(Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined> {
     if (type !== 'action' || draftBody === undefined) return undefined;
     const activeRows = await host.readItemActiveRows(type, name);
     if (!actionHeldOnlyOnOtherObjects(type, draftBody, activeRows)) return undefined;
     for (const row of activeRows.filter((candidate) => !isPackageBoundRow(candidate))) {
-        const refusal = environmentActionSlotRefusal('active', type, name, draftBody, storedBodyOf(row.metadata), activeRows, 'publish');
+        const refusal = environmentActionSlotRefusal(
+            'active', type, name, draftBody, storedBodyOf(row.metadata), activeRows, 'publish', slotHolderOf(host, type, name, activeRows),
+        );
         if (refusal) return refusal;
     }
     return undefined;
@@ -4085,10 +4122,8 @@ export async function besideOwnItemHoldersRefusal(
 ): Promise<(Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined> {
     const ownItems = await ownItemHoldersRefusal(host, type, name, member);
     if (!ownItems) return undefined;
-    return packagelessAddressAmbiguityRefusal(
-        verb, requestType, name,
-        ownItems.refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : [])),
-    );
+    const holders = ownItems.refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : []));
+    return packagelessAddressAmbiguityRefusal(verb, requestType, name, holders, hiddenHolderOf(host.engine, type, name, holders));
 }
 
 /**
@@ -4365,7 +4400,9 @@ function enabledHoldersRefusal(
             : [];
         const shippers = shippingPackageIds(host.shippedArtifactsOf(type, name));
         const held = named.filter((id) => bound.includes(id) || shippers.has(id) || !isPairOfDisabledPackage(host.engine, id));
-        if (held.length > 1) return packagelessAddressAmbiguityRefusal(verb, shownType, name, held);
+        if (held.length > 1) {
+            return packagelessAddressAmbiguityRefusal(verb, shownType, name, held, hiddenHolderOf(host.engine, type, name, [...held, ...bound]));
+        }
     }
     return undefined;
 }

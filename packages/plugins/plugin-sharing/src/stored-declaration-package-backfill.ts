@@ -261,25 +261,28 @@ export async function backfillStoredDeclarationPackagesAtBoot(
   if (boot.bareNameHoldersAreSealed !== true) return undefined;
   const holderOf = declaredHolderOf(registry);
   const reports: StoredDeclarationBackfillReport[] = [];
-  for (const reference of STORED_DECLARATION_REFERENCES) {
+  // Side by side: each reference has its own table, and a start waits for this.
+  const runs = await Promise.all(STORED_DECLARATION_REFERENCES.map(async (reference): Promise<StoredDeclarationBackfillReport | undefined> => {
     let carried = false;
     try {
       carried = Boolean(boot.getObject?.(reference.object));
     } catch {
       carried = false; // a registry that cannot answer is not an answer
     }
-    if (!carried) continue;
-    let report: StoredDeclarationBackfillReport;
+    if (!carried) return undefined;
     try {
-      report = await backfillStoredDeclarationPackages(engine as StoredDeclarationBackfillEngine, reference, holderOf);
+      return await backfillStoredDeclarationPackages(engine as StoredDeclarationBackfillEngine, reference, holderOf);
     } catch (e: unknown) {
       logger.warn(
         `[sharing] the ${reference.object}.${reference.packageColumn} backfill did not finish: rows that name no package ` +
           'keep naming none, every reader still reads the name as before, and the next boot tries again.',
         { error: e instanceof Error ? e.message : String(e) },
       );
-      continue;
+      return undefined;
     }
+  }));
+  for (const report of runs) {
+    if (!report) continue;
     reports.push(report);
     logStoredDeclarationBackfill(report, logger);
   }

@@ -22,7 +22,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
+import { MOVE_OWNING_COMPANY, ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
@@ -56,6 +56,8 @@ const USERS = [OWNER, CREATOR, STRANGER, MANAGER, ORG_DEPTH, EDITOR, READER, QUE
 const QUEUE = 'mah_support';
 /** A second queue, the target of a move. */
 const OTHER_QUEUE = 'mah_billing';
+/** Two companies of the organization ([#44086]). */
+const COMPANIES = ['mah_east', 'mah_south'] as const;
 
 /** `private`, owner column. */
 const SECRET = 'qa_mah_secret';
@@ -94,6 +96,7 @@ const setWith = (name: string, extra: Record<string, unknown> = {}) =>
       ...Object.fromEntries([SECRET, NOTICE, MEMO, GUARDED, LINE].map((o) => [o, { ...CRUD, ...extra }])),
       // An owner change names a user: the reference check asks the caller's own read door.
       sys_user: { allowRead: true, viewAllRecords: true },
+      sys_business_unit: { allowRead: true, viewAllRecords: true },
     },
     rowLevelSecurity: [...CLOSED_EDITABLE, GUARDED_POLICY, CLOSED_DELETABLE],
   });
@@ -211,6 +214,9 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
     }
     await ql.insert('sys_queue', { name: QUEUE, label: 'Support', organization_id: ORG }, SYS);
     await ql.insert('sys_queue', { name: OTHER_QUEUE, label: 'Billing', organization_id: ORG }, SYS);
+    for (const id of COMPANIES) {
+      await ql.insert('sys_business_unit', { id, name: id, kind: 'company', active: true, organization_id: ORG }, SYS);
+    }
     for (const recipient of [QUEUER, MODIFY_ALL]) {
       await ql.insert('sys_queue_member', { queue: QUEUE, recipient_type: 'user', recipient_id: recipient, organization_id: ORG }, SYS);
     }
@@ -575,6 +581,67 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
           });
         }
       }
+    }
+  });
+
+  // [#44086] Moving a record to another company asks for the transfer grant, so a
+  // company move is judged like a change of owner on every row above.
+  describe('a company move is judged like a change of owner', () => {
+    const [EAST, SOUTH] = COMPANIES;
+    const move = (object: string, id: string, context: unknown, more: Record<string, unknown> = {}) =>
+      outcomeOf(ql.update(object, { owning_company_id: SOUTH, ...more }, {
+        where: { id }, context, strictReadonlyWrites: true, [MOVE_OWNING_COMPANY]: true,
+      } as never));
+    const companyOf = async (object: string, id: string) =>
+      ((await ql.findOne(object, { where: { id }, context: SYSTEM } as never)) as { owning_company_id?: unknown } | null)?.owning_company_id;
+    /** The row, in {@link EAST}. */
+    const inEast = async (object: string, id: string) => {
+      await ql.update(object, { owning_company_id: EAST }, { where: { id }, context: SYSTEM } as never);
+      expect(await companyOf(object, id)).toBe(EAST);
+      return id;
+    };
+
+    for (const object of OWNED) {
+      for (const [basis, plain] of [['edit share', EDITOR], ['queue', QUEUER]] as const) {
+        it(`${object}: ${basis} alone, no transfer grant: the same refusal for the member and the holder`, async () => {
+          const plainRow = await inEast(object, await basisRow(object, basis, plain));
+          const holderRow = await inEast(object, await basisRow(object, basis, MODIFY_ALL));
+          const plainOut = await move(object, plainRow, member(plain, REP.name));
+          expect(plainOut).toEqual({ kind: 'refused', code: 'PERMISSION_DENIED', status: 403 });
+          expect(await move(object, holderRow, holder())).toEqual(plainOut);
+          expect(await companyOf(object, holderRow)).toBe(EAST);
+        });
+
+        it(`${object}: ${basis} alone, with an explicit transfer grant: landed for both`, async () => {
+          for (const [who, set] of [[plain, REP_TRANSFER], [MODIFY_ALL, ADMIN_TRANSFER]] as const) {
+            const id = await inEast(object, await basisRow(object, basis, who));
+            expect(await move(object, id, member(who, set.name))).toEqual({ kind: 'landed' });
+            expect(await companyOf(object, id)).toBe(SOUTH);
+          }
+        });
+
+        it(`${object}: ${basis} beside a policy that admits the row: the holder moves it, unless the new image leaves the policy`, async () => {
+          const closedRow = async () => {
+            const id = basis === 'queue'
+              ? await seed(object, null, STRANGER, { stage: 'closed', queue: QUEUE })
+              : await seed(object, STRANGER, STRANGER, { stage: 'closed' });
+            if (basis === 'edit share') await share(object, id, MODIFY_ALL, 'edit');
+            return inEast(object, id);
+          };
+          const moved = await closedRow();
+          expect(await move(object, moved, holder())).toEqual({ kind: 'landed' });
+          expect(await companyOf(object, moved)).toBe(SOUTH);
+          const left = await closedRow();
+          expect((await move(object, left, holder(), { stage: 'archived' })).kind).toBe('refused');
+          expect([await companyOf(object, left), await stageOf(object, left)]).toEqual([EAST, 'closed']);
+        });
+      }
+
+      it(`${object}: a row the holder owns moves under the transfer the bit implies`, async () => {
+        const id = await inEast(object, await seed(object, MODIFY_ALL, CREATOR));
+        expect(await move(object, id, holder())).toEqual({ kind: 'landed' });
+        expect(await companyOf(object, id)).toBe(SOUTH);
+      });
     }
   });
 

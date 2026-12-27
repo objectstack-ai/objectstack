@@ -131,6 +131,7 @@ const LEGITIMATE_IDENTITIES: Record<string, string> = {
   'chatbot.questionCard.answerLine': 'Question card answer line — the header hole, a separator and the answer hole, no prose; zh-Hans, zh-Hant and ja set a fullwidth colon, fr its space-before-colon, ko/ru/ar keep `:` as their punctuation.',
   'console.firstRunChecklist.pill.count': 'Sidebar 「Get started」 pill count — the done and total holes joined by a slash, a format string with no word to translate (objectstack#36739).',
   'console.changeOwner.failure': 'Change Owner report row — the row id and the server\'s own sentence joined by a colon, a format string with no word to translate; zh-Hans and fr use their own colon (objectstack#35403).',
+  'console.moveCompany.fromTo': 'Move to another company, the line of one group — the old and the new company\'s name joined by an arrow, two holes and a sign; ar turns the arrow round (objectstack#44086).',
   'setupAccess.members.add.failedLine': 'Members tab, one person who was not added — the name and the server\'s own sentence joined by a colon, a format string with no word to translate; zh-Hans, zh-Hant, ja and fr use their own colon (objectstack#44832).',
   'setupAccess.permissionSets.adj.cell.object': '{{obj}} × {{cell}} — an object and one of its settings, two holes and a sign (objectstack#44832).',
   'setupAccess.permissionSets.adj.cell.field': '{{obj}} · {{field}} × {{cell}} — a field and one of its settings, three holes and two signs (objectstack#44832).',
