@@ -830,8 +830,10 @@ code and sentence its own update was refused with; the others move.
 
 `unchanged` counts the records that were in the company already. One call starts
 at most **500** details of the named objects; the rest are counted in
-`remaining` and are still in the former company. To go on, send the moved
-records again with `from` set to that company (`null` for none).
+`remaining` and are still in the former company. What is under a moved detail is
+always finished and not counted against the 500, so one call can write more
+records than that. To go on, send the moved records again with `from` set to the
+former company (`null` for none).
 
 ### `POST /data/:object/move-company/preview`
 

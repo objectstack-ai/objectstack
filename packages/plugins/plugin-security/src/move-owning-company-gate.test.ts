@@ -22,9 +22,9 @@ const modifyAll = set('can_modify_all', { modifyAllRecords: true });
 
 const ROW = { id: 'a1', owner_id: 'u9', owning_company_id: 'east', organization_id: 'org-1' };
 
-async function boot(sets: PermissionSet[]) {
+async function boot(sets: PermissionSet[], { fieldsKnown = true } = {}) {
   const names = ['id', 'organization_id', 'owner_id', 'owning_company_id', 'name'];
-  const schema: any = { name: 'account', fields: Object.fromEntries(names.map((f) => [f, { name: f }])) };
+  const schema: any = { name: 'account', ...(fieldsKnown ? { fields: Object.fromEntries(names.map((f) => [f, { name: f }])) } : {}) };
   let middleware: any;
   const services: Record<string, any> = {
     manifest: { register: vi.fn() },
@@ -99,6 +99,13 @@ describe('[#44086] moving a record to another company asks for the transfer gran
     const update = await boot([member, transfer]);
     await expect(update(MOVE, { userId: undefined, principalKind: 'guest', permissions: ['can_transfer'] }))
       .rejects.toThrow(/anonymous caller/);
+  });
+
+  it('is asked for also where the fields of the object are not known yet', async () => {
+    const update = await boot([member, transfer], { fieldsKnown: false });
+    expect(await update({ name: 'renamed' }), 'the edit itself is not refused').toBe('reached');
+    await expect(update(MOVE)).rejects.toThrow(REFUSED);
+    expect(await update(MOVE, { permissions: ['can_transfer'] })).toBe('reached');
   });
 
   it('an update that does not ask, or that asks and names no company, is an ordinary edit', async () => {

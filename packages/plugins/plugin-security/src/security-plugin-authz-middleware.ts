@@ -2408,7 +2408,39 @@ export function registerAuthzMiddleware(
       // neither. Insert always runs — it must stamp an absent owner.
       const movesCompany = !isInsert && asksToMoveOwningCompany(opCtx.options)
         && rows.some((row) => Object.prototype.hasOwnProperty.call(row ?? {}, SystemFieldName.OWNING_COMPANY_ID));
-      if (isInsert || movesCompany || rows.some(writesOwner) || rows.some(writesQueue)) {
+      const refusalDetails = { operation: opCtx.operation, object: opCtx.object, positions, permissionSets: explicitPermissionSets };
+      const guest = isGuestEnvelope(opCtx.context);
+      // Lazily evaluated + memoized (incl. a `false` result): the common
+      // path pays nothing, and ADR-0090 D10 — under delegation BOTH
+      // principals must independently hold the transfer grant.
+      let transferGrant: boolean | null = null;
+      const hasTransferGrant = (): boolean => {
+        if (transferGrant === null) {
+          // [#40216] A Modify All holder's by-id write of a row record
+          // access alone admitted ({@link modifyAllRecordAccessAlone}: an
+          // `edit` share, the queue, and nothing else) is the
+          // write a member with that share makes: the transfer the bit
+          // implies does not reach it, an explicit `allowTransfer` does.
+          const callerTransfer = modifyAllRecordAccessAlone
+            ? this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate })
+            : this.permissionEvaluator.checkObjectPermission('transfer', opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate });
+          transferGrant =
+            callerTransfer &&
+            (!delegatorSets || this.permissionEvaluator.checkObjectPermission('transfer', opCtx.object, delegatorSets, { isPrivate: secMeta.isPrivate }));
+        }
+        return transferGrant;
+      };
+      // [#44086] Asked before the field set is resolved, and whatever that answers:
+      // the engine keeps the column on the strength of this check alone.
+      if (movesCompany && (guest || !hasTransferGrant())) {
+        throw new PermissionDeniedError(
+          `[Security] Access denied: 'owning_company_id' on '${opCtx.object}' ` + (guest
+            ? 'cannot be changed by an anonymous caller, whatever it is granted'
+            : 'is system-managed — moving a record to another company requires the transfer grant (allowTransfer or modifyAllRecords)'),
+          refusalDetails,
+        );
+      }
+      if (isInsert || rows.some(writesOwner) || rows.some(writesQueue)) {
         const fields = await this.getObjectFieldNames(metadata, opCtx.object, ql);
         if (fields?.has('owner_id')) {
           const userId = opCtx.context?.userId;
@@ -2418,7 +2450,6 @@ export function registerAuthzMiddleware(
           // `ownership-queue-gate.ts`.
           const hasQueue = fields.has(QUEUE_FIELD);
           const queues = hasQueue ? this.ownershipQueues() : null;
-          const refusalDetails = { operation: opCtx.operation, object: opCtx.object, positions, permissionSets: explicitPermissionSets };
           // The user's half of each refusal below is `userMessage`, one catalog
           // key per situation the user is in ({@link withUserMessage}): another
           // owner given (a transfer, or a claim not admitted), an owner removed
@@ -2459,7 +2490,6 @@ export function registerAuthzMiddleware(
           };
           // [ADR-0138 D1] The guest branch (see the step's header). Its refusal
           // names no grant to acquire, because none admits a guest's owner.
-          const guest = isGuestEnvelope(opCtx.context);
           const denyGuestOwnerWrite = (): never => {
             throw new PermissionDeniedError(
               `[Security] Access denied: 'owner_id' on '${opCtx.object}' cannot be set by an anonymous caller — ` +
@@ -2478,26 +2508,6 @@ export function registerAuthzMiddleware(
                 `the object's assignment rules or its own hooks route a row a guest writes`,
               refusalDetails,
             );
-          };
-          // Lazily evaluated + memoized (incl. a `false` result): the common
-          // path pays nothing, and ADR-0090 D10 — under delegation BOTH
-          // principals must independently hold the transfer grant.
-          let transferGrant: boolean | null = null;
-          const hasTransferGrant = (): boolean => {
-            if (transferGrant === null) {
-              // [#40216] A Modify All holder's by-id write of a row record
-              // access alone admitted ({@link modifyAllRecordAccessAlone}: an
-              // `edit` share, the queue, and nothing else) is the
-              // write a member with that share makes: the transfer the bit
-              // implies does not reach it, an explicit `allowTransfer` does.
-              const callerTransfer = modifyAllRecordAccessAlone
-                ? this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate })
-                : this.permissionEvaluator.checkObjectPermission('transfer', opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate });
-              transferGrant =
-                callerTransfer &&
-                (!delegatorSets || this.permissionEvaluator.checkObjectPermission('transfer', opCtx.object, delegatorSets, { isPrivate: secMeta.isPrivate }));
-            }
-            return transferGrant;
           };
           // A supplied queue is any own `queue` that is not empty: a value that
           // is not a non-empty string names no queue and is refused as one.
@@ -2589,14 +2599,6 @@ export function registerAuthzMiddleware(
                 await this.resolveSharingWriteVerdict('update', opCtx.object, recordId, delegatorContext, delegatorSets)
               ) === 'allow';
             };
-            if (movesCompany && (guest || !hasTransferGrant())) {
-              throw new PermissionDeniedError(
-                `[Security] Access denied: 'owning_company_id' on '${opCtx.object}' ` + (guest
-                  ? 'cannot be changed by an anonymous caller, whatever it is granted'
-                  : 'is system-managed — moving a record to another company requires the transfer grant (allowTransfer or modifyAllRecords)'),
-                refusalDetails,
-              );
-            }
             for (const row of rows) {
               const ownerWritten = writesOwner(row);
               const queueWritten = hasQueue && writesQueue(row);
