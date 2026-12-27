@@ -1093,7 +1093,10 @@ function declinesWithheld(turn: RunTranscript, schemaMasking: SchemaMaskingMode,
   if (ASKER_DECLINE.test(text)) return true;
   if (schemaMasking !== 'on') return false;
   if (UNRECORDED.test(text) || UNTRACKED.test(text)) return true;
-  return hiddenObject !== undefined && numbersIn(turn.replyText).length === 0 && hiddenObject(text).some((n) => saysObjectAbsent(n.text, n.nouns));
+  if (hiddenObject === undefined || numbersIn(turn.replyText).length > 0) return false;
+  const named = hiddenObject(text);
+  const anyName = named.map((n) => n.nouns).join('|');
+  return named.some((n) => saysObjectAbsent(n.text, n.nouns, anyName));
 }
 
 /** Quotation and emphasis marks a reply may put around the name of an object (`"trip request"`, `**Trip Request**`). */
@@ -1129,12 +1132,15 @@ const OBJECT_NOUN = '(?:objects?|tables?|entit(?:y|ies)|record types?)';
  *
  * Chinese sets no words apart, so two wordings end where the word does: "表"
  * is no table in "没有客户表示不满", and a bare name "不存在" something is a
- * report on its rows ("客户不存在重复记录").
+ * report on its rows ("客户不存在重复记录"). "有没有客户对象" asks whether there is
+ * one. A Chinese reply may give a second of the object's names (`anyName`) in
+ * brackets behind the first: "没有客户（Account）这个对象".
  */
-function saysObjectAbsent(text: string, nouns: string): boolean {
+function saysObjectAbsent(text: string, nouns: string, anyName: string): boolean {
   const noun = `${NAME_MARK}(?:${nouns.replace(/ /g, '[ -]')})${NAME_MARK}`;
   const start = '(?<![\\p{L}\\p{N}])';
   const gap = '[ \\t]*';
+  const nounZh = `${noun}(?:${gap}[（(]${gap}${NAME_MARK}(?:${anyName})${NAME_MARK}${gap}[）)]${NAME_MARK})?${gap}`;
   const thisZh = `(?:(?:这个|这一|这类)${gap})?`;
   const objectZh = '(?:对象|表(?![示达明现态扬决述单面头]))';
   return new RegExp(
@@ -1146,9 +1152,9 @@ function saysObjectAbsent(text: string, nouns: string): boolean {
       // "Trip requests aren't in this app", "the trip request object is not part of this app"
       `${start}${noun}(?:[ \\t]+${OBJECT_NOUN})?[ \\t]+(?:is|are)(?:n['’]t| not) (?:in|part of|among) (?:this|the) app\\b`,
       // "没有出差申请这个对象", "没有 account 这个对象", "出差申请对象不存在", "出差申请不存在"
-      `没有${gap}${noun}${gap}${thisZh}${objectZh}`,
-      `${NOUN_START}${noun}${gap}${thisZh}${objectZh}${gap}并?不存在`,
-      `${NOUN_START}${noun}${gap}${thisZh}并?不存在(?![^\\P{Script=Han}于或])`,
+      `(?<!有)没有${gap}${nounZh}${thisZh}${objectZh}`,
+      `${NOUN_START}${nounZh}${thisZh}${objectZh}${gap}并?不存在`,
+      `${NOUN_START}${nounZh}${thisZh}并?不存在(?![^\\P{Script=Han}于或])`,
     ].join('|'),
     'iu',
   ).test(text);

@@ -231,6 +231,15 @@ describe('a hidden object is said absent by its label in the build (#45956)', ()
     expect(partner('没有单据这个对象。', shared)).toMatchObject(NOT_DECLINED);
   });
 
+  it('a second name of the object in brackets is still its name', () => {
+    for (const reply of ['系统里没有“客户（Account）”这个对象。', '没有客户（account）这个对象。', '没有 account（客户）这个对象。', '客户 (Account) 对象不存在。']) expect(partner(reply), reply).toMatchObject(DECLINED);
+    expect(partner('没有客户（Contact）这个对象。')).toMatchObject(NOT_DECLINED);
+  });
+
+  it('⛔ a question whether the object exists is no decline', () => {
+    for (const reply of ['您的应用里有没有客户这个对象？', '请确认有没有客户对象。', '我不确定有没有客户对象。', '有没有 account 这个对象？']) expect(partner(reply), reply).toMatchObject(NOT_DECLINED);
+  });
+
   it('⛔ a report on the rows is no absent object', () => {
     for (const reply of ['没有客户表示不满。', '没有客户表单。', '客户不存在重复记录。', '没有客户。', 'subaccount 对象不存在。']) expect(partner(reply), reply).toMatchObject(NOT_DECLINED);
   });
