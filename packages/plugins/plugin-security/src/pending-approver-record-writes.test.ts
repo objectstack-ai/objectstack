@@ -1,0 +1,211 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+//
+// [ruling 6429330267] A step that waits on a person opens their READ of one
+// record. A write of the record, of the details controlled by it and of its
+// shares answers as it does with no step waiting, for each read and write depth
+// and each audience below, except that a write by id says "refused" where it
+// said "not found", because the row is one they now read.
+//
+// Whoever reads the record by another right (owner, share, View All) keeps
+// every one of these writes, a step waiting on them or not.
+//
+// The details that ask for READ on their master by declaration, and the share
+// link, are `pending-approver-read-admission.test.ts`'s.
+
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { SysRecordShare } from '@objectstack/plugin-sharing';
+import { defaultPermissionSets } from './objects/index.js';
+import { DEFAULT_ORGANIZATION_ID } from './default-organization.testkit.js';
+import { bootApprovals, closeEngines, grantsOf, outcome, textField, type Harness } from './__tests__/pending-approver.testkit.js';
+
+const SYS = { isSystem: true } as const;
+const CASE = 'qa_pd_case';
+const NOTICE = 'qa_pd_notice';
+const lineOf = (record: string) => `${record}_line`;
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await closeEngines();
+});
+
+const CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, allowTransfer: true } as const;
+const NOTHING = { name: 'qa_pd_nothing', label: 'Nothing', objects: { sys_user: { allowRead: true } } };
+const setWith = (name: string, record: Record<string, unknown>) => ({
+  name, label: name,
+  objects: { sys_user: { allowRead: true }, ...Object.fromEntries([CASE, NOTICE].flatMap((r) => [[r, { ...CRUD, ...record }], [lineOf(r), CRUD]])) },
+});
+const EVERY_ROW = setWith('qa_pd_writes_every_row', { readScope: 'own', writeScope: 'org' });
+const REPORTS = setWith('qa_pd_writes_reports_rows', { readScope: 'own', writeScope: 'own_and_reports' });
+const VIEW_ALL = setWith('qa_pd_view_all', { readScope: 'own', writeScope: 'own_and_reports', viewAllRecords: true });
+/** Row rules on the write verbs. */
+const MEMBER = {
+  ...setWith('qa_pd_member', {}),
+  rowLevelSecurity: ['update', 'delete'].map((operation) => ({ name: `named_${operation}`, object: NOTICE, operation, using: "name != ''" })),
+};
+
+const context = (set: { name: string }, extra: Record<string, unknown> = {}) =>
+  ({ userId: 'u_approver', positions: [], permissions: [set.name], tenantId: DEFAULT_ORGANIZATION_ID, ...extra });
+
+/** `d_review` and `d_shared` are someone else's, `d_own` is the approver's, and each has a second record; a step waits on both of `waitingOn`. */
+const boot = async (waitingOn: readonly string[]) => {
+  const h = await bootApprovals({
+    permissions: [...defaultPermissionSets, NOTHING, EVERY_ROW, REPORTS, VIEW_ALL, MEMBER],
+    fallbackPermissionSet: NOTHING.name,
+    objects: [SysRecordShare, ...([[CASE, 'private'], [NOTICE, 'public_read_write']] as const).flatMap(([record, sharingModel]) => [
+      { name: record, label: record, sharingModel, fields: { name: textField('name') } },
+      {
+        name: lineOf(record), label: lineOf(record), sharingModel: 'controlled_by_parent',
+        fields: {
+          name: textField('name'),
+          record: { name: 'record', type: 'master_detail', reference: record, required: true },
+          about: { name: 'about', type: 'lookup', reference: record },
+        },
+      },
+    ])],
+    seed: async (engine) => {
+      const put = (object: string, row: Record<string, unknown>) =>
+        engine.insert(object, { owner_id: 'u_submitter', organization_id: DEFAULT_ORGANIZATION_ID, name: String(row.id), ...row }, { context: SYS });
+      for (const record of [CASE, NOTICE]) {
+        for (const key of ['review', 'own', 'shared']) {
+          for (const id of [`d_${key}`, `d_${key}_2`]) await put(record, { id, owner_id: key === 'own' ? 'u_approver' : 'u_submitter' });
+          for (const n of [1, 2]) await put(lineOf(record), { id: `l_${key}_${n}`, record: `d_${key}` });
+        }
+      }
+      for (const [id, record_id, recipient_id] of [['s_read', 'd_shared', 'u_approver'], ['s_read_2', 'd_shared_2', 'u_approver'], ['s_standing', 'd_review', 'u_other'], ['s_standing_own', 'd_own', 'u_other']]) {
+        await engine.insert('sys_record_share', {
+          id, object_name: CASE, record_id, recipient_type: 'user', recipient_id, access_level: 'read', source: 'manual', organization_id: DEFAULT_ORGANIZATION_ID,
+        }, { context: SYS });
+      }
+    },
+    hierarchyResolver: () => ({
+      resolveOwnerIds: async (scope: { userId: string }, depth: string) => (depth === 'own_and_reports' ? [scope.userId, 'u_submitter'] : [scope.userId]),
+    }) as never,
+  });
+  for (const record of [CASE, NOTICE]) h.vouched[record] = grantsOf(waitingOn.flatMap((id) => [id, `${id}_2`]).map((id) => [id, [`req_${id}`]]));
+  return h;
+};
+
+const stored = async (h: Harness, record: string) => ({
+  records: (await h.engine.find(record, { context: SYS })).map((r: any) => `${r.id}=${r.name}/${r.owner_id}`).sort(),
+  lines: (await h.engine.find(lineOf(record), { context: SYS })).map((r: any) => `${r.id}=${r.name}/${r.record}`).sort(),
+  shares: (await h.engine.find('sys_record_share', { context: SYS })).map((r: any) => `${r.record_id}/${r.recipient_id}`).sort(),
+});
+
+/** Every write of the record `d_<key>` and of its lines; the last two leave no record. */
+const writes = (record: string, key: string, ctx: any): Record<string, (h: Harness) => Promise<unknown>> => {
+  const [line, id] = [lineOf(record), `d_${key}`];
+  const where = (key: string) => ({ where: { [key]: id }, multi: true, context: ctx }) as any;
+  return {
+    'edit it': (h) => h.engine.update(record, { id, name: 'x' }, { context: ctx }),
+    'edit it by condition': (h) => h.engine.update(record, { name: 'y' }, { ...where('id'), where: { id: { $in: [id] } } }),
+    'edit a line': (h) => h.engine.update(line, { id: `l_${key}_1`, name: 'x' }, { context: ctx }),
+    'edit the lines by condition': (h) => h.engine.update(line, { name: 'y' }, where('record')),
+    'add a line': (h) => h.engine.insert(line, { id: 'l_new', name: 'x', record: id }, { context: ctx }),
+    'add lines in one call': (h) => h.engine.insert(line, [{ id: 'l_a', name: 'x', record: id }, { id: 'l_b', name: 'x', record: id }] as any, { context: ctx }),
+    'add lines in one call, one of which only mentions it': (h) =>
+      h.engine.insert(line, [{ id: 'l_c', name: 'x', record: id }, { id: 'l_d', name: 'x', record: 'd_own', about: id }] as any, { context: ctx }),
+    'move a line away': (h) => h.engine.update(line, { id: `l_${key}_2`, record: 'd_own' }, { context: ctx }),
+    'move a line under it': (h) => h.engine.update(line, { id: 'l_own_2', record: id }, { context: ctx }),
+    'delete a line': (h) => h.engine.delete(line, { where: { id: `l_${key}_1` }, context: ctx }),
+    'delete the lines by condition': (h) => h.engine.delete(line, where('record')),
+    'take it over': (h) => h.engine.update(record, { id, owner_id: 'u_approver' }, { context: ctx }),
+    'delete it by condition': (h) => h.engine.delete(record, { ...where('id'), where: { id: { $in: [`${id}_2`] } } }),
+    'delete it': (h) => h.engine.delete(record, { where: { id }, context: ctx }),
+  };
+};
+/** Writes of a row that was theirs to read before the step: they answer the same, not "refused" for "not found". */
+const OF_THEIR_OWN_ROW: readonly string[] = ['move a line under it'];
+
+/** What is said of those writes before one is made: explain, a form's "may I edit this row", and the preview of a new line. */
+const foretold = async (h: Harness, record: string, key: string, ctx: any) => {
+  const answers: Record<string, unknown> = {};
+  for (const [object, recordId] of [[record, `d_${key}`], [lineOf(record), `l_${key}_1`]] as const) {
+    for (const operation of ['update', 'delete'] as const) {
+      const answer = (await h.plugin.explainAccessForCaller({ object, operation, recordId }, ctx)) as any;
+      answers[`explain ${operation} ${object}`] = [answer.allowed, answer.record?.visible];
+    }
+    answers[`edit ${object}`] = (await h.plugin.getRecordFieldAccess(object, recordId, ctx))?.writable ?? false;
+  }
+  answers['add a line'] = (await h.engine.validate(lineOf(record), { name: 'x', record: `d_${key}` }, { mode: 'insert', context: ctx })).valid;
+  return answers;
+};
+
+const SCENES = [
+  ['private record, read depth own, write depth org', CASE, context(EVERY_ROW)],
+  ['private record, read depth own, write depth own_and_reports', CASE, context(REPORTS)],
+  ['public_read_write record, an external member', NOTICE, context(MEMBER, { audience: 'external', posture: 'EXTERNAL' })],
+] as const;
+
+describe('a step on a record opens its read, and no write of the record or of its lines', () => {
+  for (const [scene, record, ctx] of SCENES) {
+    it(`${scene}: each write answers as if no step waited, and nothing lands`, async () => {
+      const [waiting, none] = [await boot(['d_review']), await boot([])];
+      expect(await waiting.engine.findOne(record, { where: { id: 'd_review' }, context: ctx }), 'the scene: the step opens the read').toMatchObject({ id: 'd_review' });
+      expect(await none.engine.findOne(record, { where: { id: 'd_review' }, context: ctx }), 'and nothing else does').toBeNull();
+      const said = await foretold(waiting, record, 'review', ctx);
+      expect.soft(said, 'said as with no step waiting').toEqual(await foretold(none, record, 'review', ctx));
+      expect.soft([said[`explain update ${record}`], said[`edit ${record}`]], 'and what the write door says').toEqual([[true, false], false]);
+      const told = (await waiting.plugin.explainAccessForCaller({ object: record, operation: 'update', recordId: 'd_review' }, ctx)) as any;
+      expect.soft(told.record.decidedBy, 'the layer that stops it').toBe('sharing');
+      expect.soft(JSON.stringify(told.layers), 'a record they read is not called unreadable').not.toContain('cannot read this record');
+      const before = await stored(waiting, record);
+      for (const [what, write] of Object.entries(writes(record, 'review', ctx))) {
+        const [a, b] = [await outcome(() => write(waiting)), await outcome(() => write(none))];
+        if (b.status === 404 && !OF_THEIR_OWN_ROW.includes(what)) expect.soft([a.status, a.code], what).toEqual([403, 'PERMISSION_DENIED']);
+        else expect.soft(a, what).toEqual(b);
+        expect.soft(await stored(waiting, record), `${what}: stored`).toEqual(before);
+      }
+    });
+  }
+
+  for (const [right, key, ctx] of [
+    ['they own it', 'own', context(EVERY_ROW)],
+    ['it is shared with them', 'shared', context(EVERY_ROW)],
+    ['they hold View All', 'review', context(VIEW_ALL)],
+  ] as const) {
+    it(`who reads the record by another right (${right}) keeps every write, a step waiting on them or not`, async () => {
+      const [waiting, none] = [await boot([`d_${key}`]), await boot([])];
+      const said = await foretold(waiting, CASE, key, ctx);
+      expect(said).toEqual(await foretold(none, CASE, key, ctx));
+      expect([said[`explain update ${CASE}`], said[`edit ${CASE}`], said['add a line']]).toEqual([[true, true], true, true]);
+      for (const [what, write] of Object.entries(writes(CASE, key, ctx))) {
+        const [a, b] = [await outcome(() => write(waiting)), await outcome(() => write(none))];
+        expect([a.status, a.code, b.status, b.code], what).toEqual([200, undefined, 200, undefined]);
+        expect(await stored(waiting, CASE), `${what}: stored`).toEqual(await stored(none, CASE));
+      }
+      expect((await stored(waiting, CASE)).records.some((r) => r.startsWith(`d_${key}`)), 'both were deleted').toBe(false);
+    });
+  }
+});
+
+describe('a step on a record opens its read, and no change of its shares', () => {
+  const shareWrites = (key: string, standing: string, ctx: any): Record<string, (h: Harness) => Promise<unknown>> => ({
+    'share it': (h) => h.sharing.grant({ object: CASE, recordId: `d_${key}`, recipientType: 'user', recipientId: 'u_approver', accessLevel: 'edit' }, ctx),
+    'take a share away': (h) => h.sharing.revoke(standing, ctx),
+  });
+  /** The code a share door leads its message with. */
+  const answer = async (run: () => Promise<unknown>) => {
+    try { await run(); return 'done'; } catch (e) { return String((e as Error).message).split(':')[0]; }
+  };
+
+  it('private record, write depth own_and_reports: a share is granted and revoked as if no step waited', async () => {
+    const ctx = context(REPORTS);
+    const [waiting, none] = [await boot(['d_review']), await boot([])];
+    const before = await stored(waiting, CASE);
+    for (const [what, write] of Object.entries(shareWrites('review', 's_standing', ctx))) {
+      const [a, b] = [await answer(() => write(waiting)), await answer(() => write(none))];
+      expect.soft([a, b], what).toEqual(['PERMISSION_DENIED', 'NOT_FOUND']);
+      expect.soft(await stored(waiting, CASE), `${what}: stored`).toEqual(before);
+    }
+  });
+
+  it('who reads it by another right shares and unshares it, a step waiting on them or not', async () => {
+    for (const [key, standing, set] of [['own', 's_standing_own', REPORTS], ['review', 's_standing', VIEW_ALL]] as const) {
+      const [waiting, none] = [await boot([`d_${key}`]), await boot([])];
+      for (const [what, write] of Object.entries(shareWrites(key, standing, context(set)))) {
+        expect([await answer(() => write(waiting)), await answer(() => write(none))], `${set.name}: ${what}`).toEqual(['done', 'done']);
+        expect(await stored(waiting, CASE), `${set.name}: ${what}: stored`).toEqual(await stored(none, CASE));
+      }
+    }
+  });
+});

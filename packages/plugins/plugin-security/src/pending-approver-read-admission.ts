@@ -61,16 +61,23 @@ import { RLS_DENY_FILTER } from './rls-compiler.js';
  * set grants the object the scope above still confines the read to the vouched
  * ids. The master itself is never opened: nothing here scopes a read of it.
  *
- * ⛔ READ only. The master-detail write gate asks the read door about other
- * rows than the one a write addresses by id: masters
- * (`sharing.controlledByParent.writeRequiresMasterRead` and `ownerMayEdit`
- * admit a write on READ of the master), and the rows a predicate write
- * selects, which are then the rows it is narrowed to. The gate runs under
- * `askedByAWrite` (`@objectstack/core`), where every read of this module and
- * the ids plugin-sharing ORs in stand down, whatever the sharing model of the
- * record under review and whatever the caller's grants. So no write is
- * admitted, widened or refused because a step waits on the caller. A master
- * they read by another right (owner, share, rule, View All) answers as ever.
+ * ⛔ READ only. A write asks the read door too, and each of these questions is
+ * asked under `askedByAWrite` (`@objectstack/core`), where every read of this
+ * module and the ids plugin-sharing ORs in stand down, whatever the sharing
+ * model of the record under review and whatever the caller's grants:
+ *
+ *  - the row a write by id addresses (`getCallerPreImage`), and the rows a
+ *    predicate write is narrowed to (`readableRowsScopeForPredicateWrite`);
+ *  - a detail's master, in the master-detail write gate
+ *    (`sharing.controlledByParent.writeRequiresMasterRead` and `ownerMayEdit`
+ *    admit a write on READ of it) and in the engine's reference check of the
+ *    master a detail is put under;
+ *  - the record whose shares are changed or that a share link is made for
+ *    (plugin-sharing).
+ *
+ * The plain read then only chooses "refused" over "not found" for a write by
+ * id, because the row is one the caller reads. A record they read by another
+ * right (owner, share, rule, View All) answers as ever.
  *
  * ## [#44501 · ruling 8067048813] The details directly under that record
  *

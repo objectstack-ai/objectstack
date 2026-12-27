@@ -67,7 +67,7 @@
  *
  * Nothing re-exports this module, so the published surface does not move.
  */
-import { isExternalAudienceContext, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
+import { askedByAWrite, isExternalAudienceContext, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
 import { fixedInnerReadOf } from '@objectstack/spec/data';
 import { OWNERSHIP_QUEUE_SERVICE, type AuthoredRowWriteOperation, type IOwnershipQueueService, type RecordDepth } from '@objectstack/spec/contracts';
 import { resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
@@ -739,6 +739,8 @@ async function explainForCallerSettledOnce(
       // the caller-context by-id read, every data middleware included.
       recordAbsentToCaller: (o: string, rid: string, c: any) =>
         absentUnderCallerRead(() => this.readRowById(o, rid, c)),
+      recordAbsentToWrite: (o: string, rid: string, c: any) =>
+        askedByAWrite(() => absentUnderCallerRead(() => this.readRowById(o, rid, c))),
       // [ADR-0055] The master-detail write check a by-id update, delete or
       // transfer meets at step 2.8, served as
       // `ISecurityService.checkControlledByParentWrite` and asked with the

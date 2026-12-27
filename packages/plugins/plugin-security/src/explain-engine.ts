@@ -91,7 +91,7 @@ import {
 import { grantSetNameOf } from './grant-permission-set-name.js';
 import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-ends.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
-import { isExternalAudienceContext, isUnownedBusinessObject, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { askedByAWrite, isExternalAudienceContext, isUnownedBusinessObject, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
 import { externalGrantHolder } from './external-owd-grant-stamp.js';
 import { unitShareRule, withUnitShareSentences, type UnitShareAnswer, type UnitShareRow } from './explain-unit-shares.js';
 import { owdBaselineSentence, ROW_RULE_MISSING, rowRuleMissingReading, type OwdReading } from './explain-unowned-rows.js';
@@ -757,6 +757,13 @@ export interface ExplainEngineDeps {
    * which a refused read is answered for every record id alike).
    */
   recordAbsentToCaller?: (object: string, recordId: string, context: any) => Promise<boolean>;
+  /**
+   * [ruling 6429330267] The same question as the by-id write doors ask it, on
+   * the write's behalf (`askedByAWrite`, `@objectstack/core`): a record the
+   * principal reads by a right to read alone is absent here, and its write is
+   * refused. Asked of a by-id write whose principal does read the record.
+   */
+  recordAbsentToWrite?: (object: string, recordId: string, context: any) => Promise<boolean>;
 }
 
 export interface ExplainInput {
@@ -3071,7 +3078,11 @@ export async function explainAccessForAsker(
   // by-id write guard, the master leg of a read), and the principal's READ
   // pass below asks it again: each (principal, record) pair is read once.
   const askerOnce = askedOncePerRecord(asker);
-  return explainOnce({ ...deps, recordAbsentToCaller: askedOnce(deps.recordAbsentToCaller) }, input, askerOnce);
+  return explainOnce({
+    ...deps,
+    recordAbsentToCaller: askedOnce(deps.recordAbsentToCaller),
+    recordAbsentToWrite: askedOnce(deps.recordAbsentToWrite),
+  }, input, askerOnce);
 }
 
 /**
@@ -3132,6 +3143,7 @@ export async function explainRecordsForAsker(
       {
         ...recordDeps,
         recordAbsentToCaller: askedOnce(recordDeps.recordAbsentToCaller),
+        recordAbsentToWrite: askedOnce(recordDeps.recordAbsentToWrite),
         ...(recordDeps.sharingReadFilter ? { sharingReadFilter: sharedReadFilter(recordDeps.sharingReadFilter) } : {}),
         ...(recordDeps.resolveFixedReadLeaf ? { resolveFixedReadLeaf: batchedLeafRead(recordDeps.resolveFixedReadLeaf) } : {}),
         ...(recordDeps.resolveReadableParentRecord
@@ -3189,7 +3201,11 @@ function askedOnce(
  * cannot: the write never gets past that read, so the attribution shown is the
  * read's, and it says so.
  */
-function principalReadPreface(operation: ExplainOperation): string {
+function principalReadPreface(operation: ExplainOperation, readsForItself: boolean): string {
+  if (readsForItself) {
+    return `The principal reads this record by a right to read alone, which decides no write, so its by-id ${operation} ` +
+      'is refused. This attribution is of the read without that right: ';
+  }
   return `The principal cannot read this record, so its by-id ${operation} answers 404 RECORD_NOT_FOUND, as an id ` +
     'no row carries does. This attribution is of that read: ';
 }
@@ -3200,12 +3216,12 @@ function principalReadPreface(operation: ExplainOperation): string {
  * read's (prefaced), and the tenant layer's verdict, which its record decides,
  * follows it. The object-level fields stay the write's own.
  */
-function attributeThePrincipalsRead(layers: ExplainLayer[], read: ExplainDecision, operation: ExplainOperation): void {
+function attributeThePrincipalsRead(layers: ExplainLayer[], read: ExplainDecision, operation: ExplainOperation, readsForItself: boolean): void {
   const readLayers = new Map(read.layers.map((l) => [l.layer, l]));
   for (const layer of layers) {
     const readLayer = readLayers.get(layer.layer);
     if (!layer.record || !readLayer?.record) continue;
-    layer.record = { ...readLayer.record, detail: principalReadPreface(operation) + (readLayer.record.detail ?? '') };
+    layer.record = { ...readLayer.record, detail: principalReadPreface(operation, readsForItself) + (readLayer.record.detail ?? '') };
     if (layer.layer === 'tenant_isolation') layer.verdict = readLayer.verdict;
   }
 }
@@ -4127,17 +4143,29 @@ async function explainRecordOnPass(
   // the write. A second, read-operation pass yields it: no write-operation
   // pass composes the read's row-level security, read filter, read depth or
   // view bypass.
-  const principalCannotRead =
+  const addressedByIdWrite =
     !askerCannotRead &&
-    !askerIsPrincipal &&
     (rlsOp === 'update' || rlsOp === 'delete') &&
     !capsDeny &&
     crudAllowed &&
-    Boolean(context?.userId) &&
+    Boolean(context?.userId);
+  const principalCannotRead =
+    addressedByIdWrite &&
+    !askerIsPrincipal &&
     readQuestion !== undefined &&
     (await readQuestion(object, recordId, context));
+  // [ruling 6429330267] The door decides on the read asked on the write's
+  // behalf. A principal who reads the record and is not returned it there, the
+  // asker itself included, reads it by a right to read alone, and the write
+  // stops at that read as it does at the other.
+  const writeQuestion = deps.recordAbsentToWrite;
+  const readsForItself =
+    addressedByIdWrite &&
+    !principalCannotRead &&
+    writeQuestion !== undefined &&
+    (await writeQuestion(object, recordId, context));
   const out = await applyRecordAttribution({
-    deps: askerCannotRead || principalCannotRead ? { ...deps, fetchRecord: async () => null } : deps,
+    deps: askerCannotRead || principalCannotRead || readsForItself ? { ...deps, fetchRecord: async () => null } : deps,
     object, recordId, engineOp: dataOp, rlsOp, context, sets, layers, owd, capsDeny, crudAllowed,
     vamaEffective, vamaSets, declaredColumns, depthScope: scope,
     ...(delegatorSets && delegatorContextForRls ? { delegator: { sets: delegatorSets, context: delegatorContextForRls } } : {}),
@@ -4145,9 +4173,12 @@ async function explainRecordOnPass(
     ...(pendingApproverScope ? { pendingApproverScope } : {}),
   });
   recordVerdict = out.record;
-  if (principalCannotRead) {
-    const read = await explainOnce(deps, { object, operation: 'read', context, recordId }, asker);
-    attributeThePrincipalsRead(layers, read, operation);
+  if (principalCannotRead || readsForItself) {
+    const readPass = { object, operation: 'read', context, recordId } as const;
+    const read = readsForItself
+      ? await askedByAWrite(() => explainOnce({ ...deps, recordAbsentToCaller: writeQuestion }, readPass, asker))
+      : await explainOnce(deps, readPass, asker);
+    attributeThePrincipalsRead(layers, read, operation, readsForItself);
     // A read story that reaches no refusal names no decider: the door's
     // answer stands, `visible: false`, and no layer is credited with it.
     const readDecider = read.record && read.record.visible === false ? read.record.decidedBy : undefined;

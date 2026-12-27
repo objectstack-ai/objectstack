@@ -1,27 +1,31 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // [ruling 6429330267] While an approval step waits on a person they may READ
-// the one record the request is about, and write nothing because of it. This
-// file is the second half, through the REST doors of a real boot with the real
-// approvals service: every write that asks whether the caller reads the record
-// answers as it does with no step waiting on them. What the step lets them read
+// the one record the request is about. This file is about writes, through the
+// REST doors of a real boot with the real approvals service: the writes of the
+// record, of its details and of a share link to it answer as they do with no
+// step waiting on them. What the step lets them read
 // is `approval-pending-approver-record-read`'s and its siblings'.
 //
 // ## What is asserted
 //
 // For an approver whose set grants every right on a record's details, on a
-// private record with a set that grants the record object and on a public one
-// with a set that does not name it:
+// private record with a set that writes every record of the object and reads
+// their own, and on a public one with a set that does not name it:
 //
 //   - the record under review is read, so the step is on them;
 //   - a detail that needs READ on the record (`writeRequiresMasterRead`) is not
 //     edited, added or deleted, a detail they own (`ownerMayEdit`) is not
 //     edited, and no share link to the record is minted: `403`, nothing stored;
+//   - nor are the record itself and a detail that declares neither edited, and
+//     no such detail is added: what the write answers with no step waiting, or
+//     `403` where that is `404`;
 //   - the same record with no step waiting refuses the same writes;
-//   - a record of their own answers every one of them, the step waiting or not.
+//   - a record of their own takes each of them, the step waiting or not.
 //
-// The whole table (by condition, in one call, moved between records, by share,
-// rule and View All) is plugin-security's `pending-approver-read-admission`.
+// The whole table (by condition, in one call, moved between records, the owner
+// and the shares changed, by share, rule and View All) is plugin-security's:
+// `pending-approver-read-admission` and `pending-approver-record-writes`.
 
 import { describe, it, expect } from 'vitest';
 import { bootStack } from '@objectstack/verify';
@@ -38,12 +42,12 @@ const APPROVER = 'apw-approver@verify.test';
 const SUBMITTER = 'apw-submitter@verify.test';
 
 const family = (record: string, sharingModel: 'private' | 'public_read') => {
-  const detail = (name: string, controlledByParent: Record<string, boolean>) => ObjectSchema.create({
-    name, label: name, pluralLabel: name, sharingModel: 'controlled_by_parent', sharing: { controlledByParent },
+  const detail = (name: string, controlledByParent?: Record<string, boolean>) => ObjectSchema.create({
+    name, label: name, pluralLabel: name, sharingModel: 'controlled_by_parent', ...(controlledByParent ? { sharing: { controlledByParent } } : {}),
     fields: { name: Field.text({ label: 'Name', required: true }), record: Field.masterDetail(record, { label: 'Record', required: true }) },
   });
   return {
-    record, memo: `${record}_memo`, task: `${record}_task`,
+    record, memo: `${record}_memo`, task: `${record}_task`, line: `${record}_line`,
     objects: [
       ObjectSchema.create({
         name: record, label: 'Record', pluralLabel: 'Records', sharingModel, publicSharing: { enabled: true },
@@ -51,6 +55,7 @@ const family = (record: string, sharingModel: 'private' | 'public_read') => {
       }),
       detail(`${record}_memo`, { writeRequiresMasterRead: true }),
       detail(`${record}_task`, { ownerMayEdit: true }),
+      detail(`${record}_line`),
     ],
     flow: defineFlow({
       name: `${record}_flow`, label: 'Approval', description: 'Opens one approval step.', type: 'autolaunched', status: 'active',
@@ -68,7 +73,7 @@ const family = (record: string, sharingModel: 'private' | 'public_read') => {
     }),
   };
 };
-/** A private record the approver's set grants, and a public one it does not name. */
+/** A private record whose object the approver's set grants, and a public one it does not name. */
 const PRIVATE = family('apw_case', 'private');
 const PUBLIC = family('apw_notice', 'public_read');
 const FAMILIES = [PRIVATE, PUBLIC];
@@ -84,15 +89,19 @@ const EVERY_RIGHT = { allowRead: true, allowCreate: true, allowEdit: true, allow
 const REQUESTS = { sys_approval_request: { allowRead: true } };
 const approverSet = PermissionSetSchema.parse({
   name: 'apw_approver', label: 'Pending approver writes fixture: approver',
-  objects: { ...REQUESTS, ...Object.fromEntries([PRIVATE.record, ...FAMILIES.flatMap((f) => [f.memo, f.task])].map((name) => [name, EVERY_RIGHT])) },
+  objects: {
+    ...REQUESTS,
+    [PRIVATE.record]: { ...EVERY_RIGHT, readScope: 'own', writeScope: 'org' },
+    ...Object.fromEntries(FAMILIES.flatMap((f) => [f.memo, f.task, f.line]).map((name) => [name, EVERY_RIGHT])),
+  },
 });
 const submitterSet = PermissionSetSchema.parse({
   name: 'apw_submitter', label: 'Pending approver writes fixture: submitter',
-  objects: { ...REQUESTS, ...Object.fromEntries(FAMILIES.flatMap((f) => [f.record, f.memo, f.task]).map((name) => [name, EVERY_RIGHT])) },
+  objects: { ...REQUESTS, ...Object.fromEntries(FAMILIES.flatMap((f) => [f.record, f.memo, f.task, f.line]).map((name) => [name, EVERY_RIGHT])) },
 });
 
-describe('a step waiting on a person opens the read of the record and no write', () => {
-  it('each write that needs READ on the record is refused as with no step, and a record of their own answers as ever', async () => {
+describe('a step waiting on a person opens the read of the record, not a write of it, of its details or of a link to it', () => {
+  it('each of those writes answers as with no step, and a record of their own takes them all', async () => {
     const stack = await bootStack(stackConfig as unknown as Parameters<typeof bootStack>[0], {
       automation: true,
       security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, approverSet, submitterSet] }),
@@ -121,7 +130,7 @@ describe('a step waiting on a person opens the read of the record and no write',
           expect(await ql.count('sys_approval_request', { where: { record_id: record, status: 'pending' }, ...SYS }), 'a step waits').toBe(kind === 'review' ? 1 : 0);
           const put = async (object: string, name: string) =>
             String((await ql.insert(object, { name, record, owner_id: approver.id, organization_id }, SYS)).id);
-          return { record, memo: await put(f.memo, 'memo'), spare: await put(f.memo, 'spare'), task: await put(f.task, 'task') };
+          return { record, memo: await put(f.memo, 'memo'), spare: await put(f.memo, 'spare'), task: await put(f.task, 'task'), line: await put(f.line, 'line') };
         };
         type Scene = Awaited<ReturnType<typeof open>>;
         const as = (method: string, path: string, body?: Record<string, unknown>) => stack.apiAs(approver.token, method, path, body);
@@ -130,14 +139,19 @@ describe('a step waiting on a person opens the read of the record and no write',
           'add a memo': () => as('POST', `/data/${f.memo}`, { name: 'added', record: s.record }),
           'delete a memo': () => as('DELETE', `/data/${f.memo}/${s.spare}`),
           'edit a task they own': () => as('PATCH', `/data/${f.task}/${s.task}`, { name: 'edited' }),
+          'edit the record': () => as('PATCH', `/data/${f.record}/${s.record}`, { name: 'edited' }),
+          'edit a line': () => as('PATCH', `/data/${f.line}/${s.line}`, { name: 'edited' }),
+          'add a line': () => as('POST', `/data/${f.line}`, { name: 'added', record: s.record }),
           'mint a share link': () => as('POST', '/share-links', { object: f.record, recordId: s.record }),
         }).map(async ([what, write]) => [what, (await write()).status])));
         const stored = async (s: Scene) => ({
           memos: (await ql.find(f.memo, { where: { record: s.record }, ...SYS })).map((r: any) => r.name).sort(),
           tasks: (await ql.find(f.task, { where: { record: s.record }, ...SYS })).map((r: any) => r.name),
+          lines: (await ql.find(f.line, { where: { record: s.record }, ...SYS })).map((r: any) => r.name).sort(),
+          record: (await ql.findOne(f.record, { where: { id: s.record }, ...SYS })).name,
           links: await ql.count('sys_share_link', { where: { record_id: s.record }, ...SYS }),
         });
-        const untouched = { memos: ['memo', 'spare'], tasks: ['task'], links: 0 };
+        const untouched = (record: string) => ({ memos: ['memo', 'spare'], tasks: ['task'], lines: ['line'], record, links: 0 });
 
         const [review, plain] = [await open('review', submitter), await open('plain', submitter)];
         expect((await as('GET', `/data/${f.record}/${review.record}`)).status, `${f.record}: the step opens the read`).toBe(200);
@@ -145,11 +159,11 @@ describe('a step waiting on a person opens the read of the record and no write',
 
         const refused = await writes(plain);
         for (const [what, status] of Object.entries(await writes(review))) {
-          expect.soft(refused[what], `${f.record}: ${what}, no step`).toBeGreaterThanOrEqual(403);
-          expect.soft(status, `${f.record}: ${what}, a step waiting`).toBe(403);
+          expect.soft(refused[what], `${f.record}: ${what}, no step`).toBeGreaterThanOrEqual(400);
+          expect.soft(status, `${f.record}: ${what}, a step waiting`).toBe(refused[what] === 404 ? 403 : refused[what]);
         }
-        expect.soft(await stored(review), `${f.record}: nothing landed`).toEqual(untouched);
-        expect(await stored(plain)).toEqual(untouched);
+        expect.soft(await stored(review), `${f.record}: nothing landed`).toEqual(untouched('review'));
+        expect(await stored(plain)).toEqual(untouched('plain'));
 
         if (f === PRIVATE) {
           // Their own record, read as its owner: every write lands, the step waiting on them or not.
@@ -157,8 +171,9 @@ describe('a step waiting on a person opens the read of the record and no write',
             const own = await open(kind, approver);
             expect(await writes(own), `their own, ${kind}`).toEqual({
               'edit a memo': 200, 'add a memo': 201, 'delete a memo': 200, 'edit a task they own': 200, 'mint a share link': 201,
+              'edit the record': 200, 'edit a line': 200, 'add a line': 201,
             });
-            expect(await stored(own), `their own, ${kind}`).toEqual({ memos: ['added', 'edited'], tasks: ['edited'], links: 1 });
+            expect(await stored(own), `their own, ${kind}`).toEqual({ memos: ['added', 'edited'], tasks: ['edited'], lines: ['added', 'edited'], record: 'edited', links: 1 });
           }
         }
       }

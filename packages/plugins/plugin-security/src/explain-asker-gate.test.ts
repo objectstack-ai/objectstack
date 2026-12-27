@@ -582,6 +582,19 @@ describe('the read question, engine level: who it is asked of, and how often', (
     }
   });
 
+  it('[ruling 6429330267] a record the principal reads for itself alone: the write is not admitted, to the principal and to another asker alike, and the read is', async () => {
+    for (const asker of [EXPLAINED, ASKER]) {
+      for (const verb of VERBS) {
+        const onTheWritesBehalf = door(EXPLAINED);
+        const d = await explainFor({ ...deps(door()), recordAbsentToWrite: onTheWritesBehalf }, { object: OBJECT, operation: verb, context: EXPLAINED, recordId: STORED.id }, asker);
+        const write = WRITE_VERBS.includes(verb);
+        expect(d.record, verb).toMatchObject({ recordId: STORED.id, visible: !write });
+        expect(onTheWritesBehalf, `${verb}: asked of a write, once`).toHaveBeenCalledTimes(write ? 1 : 0);
+        if (write) expect(layerRecord(d, 'rls')?.detail, verb).toMatch(/^The principal reads this record by a right to read alone/);
+      }
+    }
+  });
+
   it('[#22851] an asker explaining another principal is answered by its own read\'s classification: a refusal is "cannot read"', async () => {
     for (const verb of VERBS) {
       // The door never answers absent, for anyone: only the asker's classified read can say "cannot read".

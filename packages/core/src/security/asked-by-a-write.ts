@@ -3,9 +3,10 @@
 /**
  * Whether the read being asked decides a write.
  *
- * A write may be admitted because the caller may READ another row: the
- * master-detail write gate of `@objectstack/plugin-security` asks that of a
- * detail's master. The gate asks it inside this scope ({@link askedByAWrite}).
+ * A write may be admitted because the caller may READ a row: the one it
+ * addresses, or a detail's master. `@objectstack/plugin-security`,
+ * `@objectstack/plugin-sharing` and `@objectstack/objectql` each ask such a
+ * question inside this scope ({@link askedByAWrite}).
  * A read that is granted for reading alone answers nothing there
  * ({@link isAskedByAWrite}): the read of a pending approver, which gives them
  * the record under review and no write (`@objectstack/plugin-sharing` and

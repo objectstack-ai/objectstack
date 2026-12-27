@@ -182,6 +182,7 @@ import {
   extractSingleId,
   readableRowsScopeForPredicateWrite,
   readRowById,
+  refusalOfUnreadableRow,
   type AddressedWritesHost,
 } from './security-plugin-addressed-writes.js';
 // [#25223 cut 9] The row-level read scope: the scope the service serves to
@@ -2486,7 +2487,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readResolveKernelService = () => this.resolveKernelService;
       const readTenancyPosture = () => this.tenancyPosture;
-      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
+      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'refusalOfUnreadableRow' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
         addressedByIdWriteId: (...a) => this.addressedByIdWriteId(...a),
         addressedPredicateWrite: (...a) => this.addressedPredicateWrite(...a),
         assertControlledByParentWrite: (...a) => this.assertControlledByParentWrite(...a),
@@ -2520,6 +2521,7 @@ export class SecurityPlugin implements Plugin {
         get ql() { return readQl(); },
         raiseWriteWallRefusal: (...a) => this.raiseWriteWallRefusal(...a),
         readableRowsScopeForPredicateWrite: (...a) => this.readableRowsScopeForPredicateWrite(...a),
+        refusalOfUnreadableRow: (...a) => this.refusalOfUnreadableRow(...a),
         resolveCallerPosture: (...a) => this.resolveCallerPosture(...a),
         resolveOperationPrincipals: (...a) => this.resolveOperationPrincipals(...a),
         resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
@@ -4798,6 +4800,11 @@ export class SecurityPlugin implements Plugin {
     return answer.value == null;
   }
 
+  /** The contract is the docblock of the body, in `security-plugin-addressed-writes.ts`. */
+  private refusalOfUnreadableRow(opCtx: any, id: unknown, refusal: unknown): Promise<unknown> {
+    return refusalOfUnreadableRow(() => this.readRowById(opCtx.object, id, opCtx.context), opCtx, id, refusal);
+  }
+
   /**
    * [#21829] Is this the PREDICATE update or delete the caller addressed — the
    * write whose matched set is narrowed to what the caller can read?
@@ -4927,11 +4934,16 @@ export class SecurityPlugin implements Plugin {
    * indistinguishable (the owner-enumeration oracle). A store fault is neither:
    * it propagates. Nothing is memoized on the fault path, so a retry within the
    * same operation re-probes rather than caching an outage as a verdict.
+   *
+   * [ruling 6429330267] The read decides the write, so it is asked on the
+   * write's behalf (`askedByAWrite`, `@objectstack/core`): a read granted for
+   * reading alone does not return the row here. The memo holds this answer
+   * only; {@link refusalOfUnreadableRow} asks the plain read and keeps nothing.
    */
   private async getCallerPreImage(opCtx: any, id: unknown): Promise<Record<string, unknown> | null> {
     if (id == null) return null;
     if (opCtx.__preImage && opCtx.__preImage.id === id) return opCtx.__preImage.row;
-    const row = await this.readRowById(opCtx.object, id, opCtx.context);
+    const row = await askedByAWrite(() => this.readRowById(opCtx.object, id, opCtx.context));
     opCtx.__preImage = { id, row };
     return row;
   }

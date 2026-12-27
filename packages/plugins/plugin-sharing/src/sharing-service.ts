@@ -42,7 +42,7 @@ import {
 } from '@objectstack/objectql';
 // [Ruling of record 6355206139] The EXTERNAL rung's OWD floor — the stamp
 // plugin-security makes and this service reads, named once in core.
-import { externalNeedsRowRule, isAskedByAWrite, owdForAudience } from '@objectstack/core';
+import { askedByAWrite, externalNeedsRowRule, isAskedByAWrite, owdForAudience } from '@objectstack/core';
 import { MEMBERSHIP_ROLE_EXTERNAL } from '@objectstack/spec/identity';
 import { isUniqueViolationError } from '@objectstack/types';
 import { WRITE_ACCESS_LEVELS, normalizeAccessLevel } from './access-level.js';
@@ -2175,17 +2175,26 @@ export class SharingService implements ISharingService {
    * [ADR-0111 D1/D5] The shared pre-flight for every management verb:
    * invisible/missing record → NOT_FOUND (404); visible but unmanageable →
    * PERMISSION_DENIED (403). System context skips both.
+   *
+   * [ruling 6429330267] A verb that changes the shares (`'change'`) asks the
+   * visibility on the write's behalf: a right to read alone does not open it.
+   * The plain read then only words the refusal, as PERMISSION_DENIED to a
+   * caller who does read the record. Listing the shares is a read and asks the
+   * plain read alone.
    */
   private async assertCanManageShares(
     object: string,
     recordId: string,
     context: ExecutionContext,
+    verb: 'list' | 'change',
   ): Promise<void> {
     if (context?.isSystem) return;
-    if (!(await this.isRecordVisible(object, recordId, context))) {
+    const visible = () => this.isRecordVisible(object, recordId, context);
+    const admitted = verb === 'change' ? await askedByAWrite(visible) : await visible();
+    if (!admitted && (verb === 'list' || !(await visible()))) {
       throw new Error(`NOT_FOUND: ${object}/${recordId} not found`);
     }
-    if (!(await this.canManageShares(object, recordId, context))) {
+    if (!admitted || !(await this.canManageShares(object, recordId, context))) {
       throw new Error(
         `PERMISSION_DENIED: managing shares on ${object}/${recordId} requires record ownership or Modify All Data (ADR-0111 D1)`,
       );
@@ -2735,7 +2744,7 @@ export class SharingService implements ISharingService {
       // of every read, so a refused caller pays nothing.
       assertDirectGrantIsManual(input);
       this.assertSharingEnforced(input.object);
-      await this.assertCanManageShares(input.object, input.recordId, context);
+      await this.assertCanManageShares(input.object, input.recordId, context, 'change');
       organizationId = await this.resolveDirectGrantOrganization(input, context);
       judgeRecipient = true;
     }
@@ -3051,7 +3060,7 @@ export class SharingService implements ISharingService {
     ) {
       throw new Error(`NOT_FOUND: share ${shareId} not found on ${scope.object}/${scope.recordId}`);
     }
-    await this.assertCanManageShares(String(row.object_name), String(row.record_id), context);
+    await this.assertCanManageShares(String(row.object_name), String(row.record_id), context, 'change');
     if (row.source != null && row.source !== 'manual') {
       throw new Error(
         `CONFLICT: share ${shareId} is materialised by source '${row.source}' and would be re-granted `
@@ -3093,7 +3102,7 @@ export class SharingService implements ISharingService {
     context: ExecutionContext,
   ): Promise<RecordShare[]> {
     if (!context?.isSystem) {
-      await this.assertCanManageShares(object, recordId, context);
+      await this.assertCanManageShares(object, recordId, context, 'list');
     }
     const rows = await this.engine.find('sys_record_share', {
       where: { object_name: object, record_id: recordId },
