@@ -18,11 +18,12 @@
  *
  *   1. the package id is derived from the name exactly as that form's default
  *      is (`deriveCreatePackageId`: `com.<org>.<name>`, a Chinese name through
- *      its pinyin), its namespace from the id (`deriveNamespaceFromPackageId`),
- *      version `0.1.0`, type `app`;
- *   2. a free app name is reserved from the namespace before anything is
- *      written (`newAppStep().reserve`), so a taken name refuses the whole
- *      create and writes nothing;
+ *      its pinyin), and so is its namespace (`proposeNamespace`: the name's
+ *      initials), version `0.1.0`, type `app`;
+ *   2. the namespace gets a number when a package already holds it, or when
+ *      no app name is free under it (`newAppStep().reserve`): the person was
+ *      never shown it, so it never refuses the create. Nothing is written
+ *      until an app name is reserved;
  *   3. `POST /api/v1/packages` creates the package (`apiJson`, the form's own
  *      reader of the refusal envelope);
  *   4. the package's app is written and published (`newAppStep().create`).
@@ -43,7 +44,6 @@
 import * as React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
-import { deriveNamespaceFromPackageId } from '@objectstack/spec/browser-safe';
 import { useAuth } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import {
@@ -67,8 +67,8 @@ import {
 import { useMetadataLocale } from '../views/metadata-admin/i18n.js';
 import { useMetadataClient } from '../views/metadata-admin/useMetadata.js';
 import { romanizerPending, useHanRomanizer } from '../views/metadata-admin/romanizeHan.js';
-import { NAMESPACE_RE } from '../views/studio-design/packages-io.js';
-import { newAppStep } from '../views/studio-design/newAppDoor.js';
+import { freeNamespace, proposeNamespace, readTakenNamespaces } from '../views/metadata-admin/newAppNamespace.js';
+import { newAppStep, type NewAppStep } from '../views/studio-design/newAppDoor.js';
 import { withExpectedAdvisory } from '../providers/saveAdvisoryToast.js';
 
 /** The version a new package starts at, the New Package form's default. */
@@ -95,8 +95,26 @@ function deriveBlankAppIdentifiers(
 ): { packageId: string; namespace: string } | null {
   const packageId = deriveCreatePackageId(name, orgSlug);
   if (!packageId) return null;
-  const namespace = deriveNamespaceFromPackageId(packageId);
-  return namespace && NAMESPACE_RE.test(namespace) ? { packageId, namespace } : null;
+  const namespace = proposeNamespace(name, packageId);
+  return namespace ? { packageId, namespace } : null;
+}
+
+/** How many namespaces are tried for one with a free app name, before the dialog says the name is taken. */
+const NAMESPACE_TRIES = 20;
+
+/** The first of `proposed`, `proposed2`, … that no package holds and an app name is free under. */
+async function reserveNamespace(
+  step: NewAppStep,
+  proposed: string,
+): Promise<{ namespace: string; appName: string } | null> {
+  const taken = new Set(await readTakenNamespaces());
+  for (let tries = 0; tries < NAMESPACE_TRIES; tries += 1) {
+    const namespace = freeNamespace(proposed, taken);
+    const reserved = await step.reserve(namespace);
+    if ('name' in reserved) return { namespace, appName: reserved.name };
+    taken.add(namespace);
+  }
+  return null;
 }
 
 export function NewBlankAppDialog({
@@ -146,15 +164,15 @@ export function NewBlankAppDialog({
     setError(null);
     try {
       const step = newAppStep(client, locale);
-      const reserved = await step.reserve(derived.namespace);
-      if ('taken' in reserved) {
+      const reserved = await reserveNamespace(step, derived.namespace);
+      if (!reserved) {
         setError(t('home.build.blankApp.nameTaken'));
         return;
       }
       const manifest: ManifestRecord = {
         id: derived.packageId,
         name: trimmed,
-        namespace: derived.namespace,
+        namespace: reserved.namespace,
         version: NEW_PACKAGE_VERSION,
         type: 'app',
       };
@@ -166,9 +184,9 @@ export function NewBlankAppDialog({
       const packageId = String(created?.manifest?.id ?? manifest.id);
       const label = String(created?.manifest?.name ?? trimmed);
       notifyPackagesChanged();
-      let app: string | null = reserved.name;
+      let app: string | null = reserved.appName;
       try {
-        const appName = reserved.name;
+        const { appName } = reserved;
         await withExpectedAdvisory(
           { door: 'publish', type: 'app', name: appName, rule: NEW_APP_SEED_FINDING },
           () => step.create(packageId, appName, label),

@@ -48,7 +48,7 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (_url: string, init: RequestInit = {}) => {
       const body = init.body ? JSON.parse(init.body as string) : {};
-      posts.push(body.manifest ?? body);
+      if (init.method === 'POST') posts.push(body.manifest ?? body);
       return {
         headers: new Headers(), ok: true,
         status: 201,

@@ -66,7 +66,7 @@ describe('New package form: display name first (objectui#12512)', () => {
     const f = openCreate();
     fireEvent.change(f.name(), { target: { value: 'Studio Test' } });
     expect(f.id().value).toBe('com.studio-test');
-    expect(f.ns().value).toBe('studio_test');
+    expect(f.ns().value).toBe('st');
     expect(f.version().value).toBe('0.1.0');
     expect(f.mark('id')).toBeInTheDocument();
     expect(f.mark('namespace')).toBeInTheDocument();
@@ -89,8 +89,8 @@ describe('a derived field is replaced on edit, not appended to (objectui#12512)'
     const f = openCreate();
     fireEvent.change(f.name(), { target: { value: 'Studio Test' } });
     await user.click(f.ns());
-    await user.keyboard('st');
-    expect(f.ns().value).toBe('st');
+    await user.keyboard('lab');
+    expect(f.ns().value).toBe('lab');
     expect(f.mark('namespace')).toBeNull();
     expect(f.mark('id')).toBeInTheDocument();
     expect(f.mark('version')).toBeInTheDocument();
@@ -108,7 +108,7 @@ describe('a derived field is replaced on edit, not appended to (objectui#12512)'
     expect(f.mark('namespace')).toBeInTheDocument();
   });
 
-  it('clicking into the id and typing replaces it; the namespace keeps following the id', async () => {
+  it('clicking into the id and typing replaces it; the namespace follows the typed id', async () => {
     const user = userEvent.setup();
     const f = openCreate();
     fireEvent.change(f.name(), { target: { value: 'Studio Test' } });
@@ -125,7 +125,7 @@ describe('a derived field is replaced on edit, not appended to (objectui#12512)'
     const f = openCreate();
     fireEvent.change(f.name(), { target: { value: 'Studio Test' } });
     await user.click(f.ns());
-    await user.keyboard('st');
+    await user.keyboard('lab');
     f.ns().blur();
     f.ns().focus();
     expect(f.ns().selectionStart).toBe(f.ns().selectionEnd);
