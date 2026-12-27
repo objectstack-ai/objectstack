@@ -8023,7 +8023,7 @@ export class ObjectStackProtocolImplementation implements
      * naming no package serves ([#23715] {@link strictDraftReadAddress}).
      *
      * The address is the draft save's, read from the item's ACTIVE rows
-     * ({@link packagelessAddress}):
+     * ({@link packagelessAddress}; none but a disabled package's: {@link shipperBesideHiddenRowsOf}):
      *
      *  - [ADR-0150 D4] an `action` whose body (the saved body, else the
      *    stored package-unbound draft's) binds an object none of those rows

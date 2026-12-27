@@ -37,7 +37,7 @@ const TYPED = [
 ];
 
 /** A server that computes `amount` itself, whatever it is sent, and answers each write with the record as stored. */
-function server(expression: string) {
+function server(expression: string, type = 'number') {
   const objects: Record<string, any> = {
     quote: { name: 'quote', fields: { name: { type: 'text', label: 'Name' }, total: { type: 'number', label: 'Total' } } },
     quote_line: {
@@ -47,7 +47,7 @@ function server(expression: string) {
         item: { type: 'text', label: 'Item' },
         qty: { type: 'number', label: 'Qty' },
         price: { type: 'number', label: 'Price', defaultValue: 25 },
-        amount: { type: 'number', label: 'Amount', expression },
+        amount: { type, label: 'Amount', expression },
       },
     },
   };
@@ -183,6 +183,25 @@ describe.each(['form', 'panel'] as const)('the %s', (host) => {
     if (host === 'form') expect(onSuccess).toHaveBeenCalledTimes(1);
     expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1);
   });
+});
+
+it.each(['number', 'formula'])('a second save before the lines are read again writes the total too: a %s amount', async (type) => {
+  const { dataSource, stored, sumOf } = server(LINKED, type);
+  const { container } = hosts.form(dataSource, UNTYPED);
+  await screen.findByDisplayValue('Lamp');
+  await addLine(container, 2);
+  await save('form', container);
+  await waitFor(() => expect(stored.quote.q1.total).toBe(225));
+  const quantity = await waitFor(() => {
+    const cell = container.querySelector<HTMLInputElement>('[data-cell="2-1"]');
+    if (!cell || cell.disabled) throw new Error('the lines take no input yet');
+    return cell;
+  });
+  await act(async () => { fireEvent.change(quantity, { target: { value: '6' } }); });
+  await save('form', container);
+  await waitFor(() => expect(dataSource.batchTransaction).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(stored.quote.q1.total).toBe(275));
+  expect(sumOf('q1')).toBe(275);
 });
 
 it('a create writes the total on the record it created', async () => {

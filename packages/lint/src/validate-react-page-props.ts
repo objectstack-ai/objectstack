@@ -82,6 +82,7 @@ import {
   unprovisionedAnchorVerdict,
 } from './system-fields.js';
 import { collectionEntries } from './collection-entries.js';
+import { FORM_TOTAL_AMOUNT_UNREADABLE, formTotalJudge } from './validate-form-total-visibility.js';
 
 // The TypeScript compiler must NOT be imported at module top level: it is
 // ~9 MB of CJS (~70 ms+ to parse, worse on container cold starts), and
@@ -920,6 +921,30 @@ function subformTotalWithoutAmountFindings(
 }
 
 /**
+ * `<ObjectForm subforms>` entries whose saved parent total some people cannot
+ * keep right, judged by the core `validateFormTotalVisibility` judges the two
+ * page blocks with. Reported here because the entries fall out of this rule's
+ * parse of the page source. Only a static entry is judged.
+ */
+function subformTotalVisibilityFindings(
+  value: unknown,
+  parentObject: string | undefined,
+  judge: ReturnType<typeof formTotalJudge>,
+  basePath: string,
+  where: string,
+): ReactPropFinding[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((sub, i): ReactPropFinding[] => {
+    if (!isRec(sub)) return [];
+    const { childObject, totalField, amountField, relationshipField } = sub;
+    const verdict = judge({ parentObject, childObject, totalField, amountField, relationshipField });
+    if (!verdict) return [];
+    const { message, hint } = verdict;
+    return [{ severity: 'warning', rule: FORM_TOTAL_AMOUNT_UNREADABLE, where, path: `${basePath}[${i}].totalField`, message, hint }];
+  });
+}
+
+/**
  * Field references in an ObjectQL FilterArray, resolved PER POSITION.
  *
  * `staticValue` is all-or-nothing by design: an array containing one unknowable
@@ -1202,6 +1227,7 @@ export function validateReactPageProps(stack: AnyRec): ReactPropFinding[] {
   // so a field an `objectExtensions` entry of the same artifact adds is
   // searchable here too, and the two surfaces still agree.
   const searchTargets = indexServedSearchTargets(stack);
+  let totalJudge: ReturnType<typeof formTotalJudge> | undefined;
   for (const { rec: page, path: pagePath } of collectionEntries(stack.pages, 'pages')) {
     if (!page || page.kind !== 'react') continue;
     const source = page.source;
@@ -1419,6 +1445,14 @@ export function validateReactPageProps(stack: AnyRec): ReactPropFinding[] {
             findings.push(
               ...checkBlockFieldProps(tag, values, objectFields, where, path, unprovisionedAnchors),
             );
+            if (tag === 'ObjectForm' && Array.isArray(values.get('subforms'))) {
+              totalJudge ??= formTotalJudge(stack);
+              findings.push(
+                ...subformTotalVisibilityFindings(
+                  values.get('subforms'), boundObjectName(tag, values), totalJudge, `${path}${PATH_SEP}subforms`, where,
+                ),
+              );
+            }
           }
         }
       }

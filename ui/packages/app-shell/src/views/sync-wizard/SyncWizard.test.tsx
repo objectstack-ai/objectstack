@@ -102,6 +102,7 @@ vi.mock('../metadata-admin/useMetadata.js', async (importOriginal) => ({
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }, Toaster: () => null }));
 
+import { suggestFieldTypeForSqlType } from '@objectstack/spec/data';
 import { toast } from 'sonner';
 import { t, tFormat } from '../metadata-admin/i18n';
 import { emitSaveAdvisories } from '../../providers/saveAdvisoryToast';
@@ -140,6 +141,8 @@ const offered = async (picker: string) => {
   await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
   return names;
 };
+/** The text of every warning on the screen, whatever it says. */
+const warnings = () => [...document.querySelectorAll('.lucide-triangle-alert')].map((icon) => icon.parentElement?.textContent);
 const saved = () => client.save.mock.calls.map(([type, name, item]) => ({ type, name, item: item as Record<string, any> }));
 
 describe('the sync wizard', () => {
@@ -193,16 +196,20 @@ describe('the sync wizard', () => {
     expect(saved()[0].item.fields).toHaveProperty('removed_flag');
   });
 
-  it.each([['postgres', true], ['mysql2', true], ['sqlserver', false], ['sqlite', false]])(
-    'under a yes/no flag of a database, a bit column is warned of where its 0 would mark: %s', async (driver, warned) => {
+  // The driver reads a bit(1) as the yes or no it holds (#45794), and the draft calls it a boolean on both databases.
+  it.each([['postgres', 'postgres'], ['mysql2', 'mysql']] as const)(
+    'a bit(1) column picked as the deletion flag gets no warning: %s', async (driver, dialect) => {
+      expect(suggestFieldTypeForSqlType('bit(1)', dialect)).toBe('boolean');
       doors.driver = driver;
-      await open('tickets');
+      const onCreated = await open('parts');
       click('next'); click('next');
-      expect(screen.queryByText(s('flagBitHint'))).toBeNull();
       await pick('deleted', s('mark'));
-      expect(!!screen.queryByText(s('flagBitHint'))).toBe(warned);
-      await pick('flag', 'Voided');
-      expect(screen.queryByText(s('flagBitHint'))).toBeNull();
+      await pick('flag', 'Removed Flag');
+      expect(screen.getByText(s('flagHint'))).toBeInTheDocument();
+      expect(warnings()).toEqual([]);
+      click('create');
+      await waitFor(() => expect(onCreated).toHaveBeenCalled());
+      expect(saved()[2].item.datasourceSource).toMatchObject({ deletePolicy: 'mark', deletedField: 'removed_flag' });
     });
 
   it('a proposed deletion flag stands picked; without one, each sync reads the whole table as before', async () => {
@@ -232,6 +239,7 @@ describe('the sync wizard', () => {
     click('next'); click('next');
     expect(screen.getByText(t('engine.studio.sync.schedulesOff', L))).toBeInTheDocument();
     expect(screen.getByText(tFormat('engine.studio.sync.noStart', L, { capability: 'setup.write' }))).toBeInTheDocument();
+    expect(warnings()).toHaveLength(2);
     click('createOnly');
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     // No start is asked for that the server would refuse.
