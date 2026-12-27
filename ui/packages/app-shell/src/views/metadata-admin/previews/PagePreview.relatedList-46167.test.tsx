@@ -96,7 +96,7 @@ function makeAdapter() {
             ? { data: [{ id: 'a1', file_id: 'f1', file_name: 'invoice.pdf', uploaded_by: 'u1' }], total: 1 }
             : { data: [], total: 0 }),
     findOne: vi.fn(async () => null),
-    getObjectSchema: vi.fn(async (name: string) => (name === 'receipt' ? RECEIPT : name === 'vendor' ? VENDOR : { name, fields: {} })),
+    getObjectSchema: vi.fn(async (name: string) => (name === 'receipt' ? RECEIPT : name === 'vendor' ? vendorDef : { name, fields: {} })),
     getClient: vi.fn(() => ({ data: {} })),
   };
   for (const name of WRITES) adapter[name] = vi.fn(async () => ({}));
@@ -106,16 +106,18 @@ function makeAdapter() {
 /** What the page asked of the browser's `fetch`, method and address. */
 let fetched: string[];
 let samples: unknown[];
+let vendorDef: Record<string, unknown>;
 
 beforeEach(() => {
   current.adapter = makeAdapter();
   fetched = [];
   samples = [SAMPLE];
+  vendorDef = VENDOR;
   vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     fetched.push(`${(init?.method ?? 'GET').toUpperCase()} ${url}`);
     const reply = (body: unknown) => ({ headers: new Headers(), ok: true, status: 200, json: async () => body }) as any;
-    if (url.startsWith('/api/v1/meta/object/vendor')) return reply({ item: VENDOR });
+    if (url.startsWith('/api/v1/meta/object/vendor')) return reply({ item: vendorDef });
     if (url.startsWith('/api/v1/data/vendor')) return reply({ records: samples });
     return reply({});
   }));
@@ -211,6 +213,66 @@ describe.each(FACES)('a related list on a record page, on %s', (_face, editing) 
     expect(panel.querySelector('input[type="file"]')).toBeNull();
     expect(within(panel).queryByRole('button', { name: /upload|rename|delete/i })).toBeNull();
     fireEvent.drop(panel, { dataTransfer: { files: [new File(['x'], 'x.txt')], types: ['Files'] } });
+    expectNothingWritten();
+  });
+});
+
+/**
+ * Every block that reads the record context's data source, on one page, over a
+ * record that gives each its write: an approval to recall, a stage to move to,
+ * fields to edit, lines to save, a comment box, rows to remove.
+ */
+const EVERY_RECORD_BLOCK = [
+  { type: 'record:highlights', properties: { fields: ['name', 'stage'] } },
+  { type: 'record:path', properties: { statusField: 'stage', allowStageChange: true } },
+  { type: 'record:details', properties: { sections: [{ label: 'Facts', fields: ['name', 'stage'] }] } },
+  { type: 'record:line_items', childObject: 'receipt', relationshipField: 'vendor', columns: [{ name: 'number' }] },
+  { type: 'record:reference_rail', properties: { entries: [{ objectName: 'receipt', relationshipField: 'vendor' }] } },
+  { type: 'record:activity', properties: {} },
+  { type: 'record:chatter', properties: {} },
+  { type: 'record:history', properties: {} },
+  { type: 'record:attachments' },
+  {
+    type: 'page:tabs',
+    properties: { items: [{ label: 'Receipts', children: [withAdd(RELATED.properties)] }] },
+  },
+];
+
+describe('every record block on one page, in Preview', () => {
+  it('writes nothing when every control on the page is pressed', async () => {
+    const vendor = {
+      ...VENDOR,
+      fields: {
+        ...VENDOR.fields,
+        approval_status: { type: 'text', label: 'Approval' },
+        stage: {
+          type: 'select',
+          label: 'Stage',
+          options: [{ value: 'new', label: 'New' }, { value: 'active', label: 'Active' }],
+        },
+      },
+    };
+    samples = [{ ...SAMPLE, stage: 'new', approval_status: 'pending' }];
+    vendorDef = vendor;
+    renderPage(page(EVERY_RECORD_BLOCK), false);
+    expect((await screen.findAllByText('RC-1001')).length).toBeGreaterThan(0);
+    // The line-item table's rows are inputs.
+    expect(await screen.findByDisplayValue('RC-1002')).toBeInTheDocument();
+    expect(await screen.findByText('invoice.pdf')).toBeInTheDocument();
+
+    for (const text of screen.getAllByText('New')) fireEvent.doubleClick(text);
+    // Three rounds: a press may draw the control the write hangs on.
+    const pressed = new Set<Element>();
+    for (let round = 0; round < 3; round += 1) {
+      for (const control of screen.queryAllByRole('button', { hidden: true })) {
+        pressed.add(control);
+        await React.act(async () => { fireEvent.click(control); });
+      }
+      for (const box of screen.queryAllByRole('textbox', { hidden: true })) {
+        await React.act(async () => { fireEvent.change(box, { target: { value: 'typed' } }); });
+      }
+    }
+    expect(pressed.size).toBeGreaterThan(0);
     expectNothingWritten();
   });
 });
