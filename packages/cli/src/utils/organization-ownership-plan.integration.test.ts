@@ -19,6 +19,7 @@ import { join } from 'node:path';
 // them through `dist/`, so a first call would transform the dependency's whole
 // module graph while a `testTimeout` runs (`check:test-source-alias`). This
 // decides only WHERE the load is paid.
+import '@objectstack/cloud-connection';
 import '@objectstack/driver-sql';
 import '@objectstack/driver-turso';
 import '@objectstack/metadata-protocol';
@@ -27,6 +28,7 @@ import '@objectstack/plugin-security';
 import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 import {
   buildOrganizationOwnershipPlan,
   ceremonyDialectOf,
@@ -35,7 +37,7 @@ import {
   type PlanReader,
   type TablePlan,
 } from './organization-ownership-plan.js';
-import { ORGANIZATION_OWNERSHIP_INVENTORY } from './organization-ownership-inventory.js';
+import { inventoryEntryFor, ORGANIZATION_OWNERSHIP_INVENTORY } from './organization-ownership-inventory.js';
 
 let dir: string;
 let file: string;
@@ -458,6 +460,17 @@ describe('[#46141] a stored file only an attachment version names', () => {
         ('att_3', 'org_default', 'file_split', 'crm_deal', 'deal_1');
     `);
   };
+
+  it('the inventory asks its field, then its attachments, then their versions', () => {
+    expect(inventoryEntryFor('sys_file')?.anchors).toEqual([
+      { kind: 'subject', objectColumn: 'ref_object', idColumn: 'ref_id' },
+      { kind: 'holder', holderObject: 'sys_attachment', holderKey: 'file_id' },
+      { kind: 'holder', holderObject: 'sys_attachment_version', holderKey: 'file_id' },
+    ]);
+    expect(inventoryEntryFor('sys_attachment_version')).toMatchObject({
+      fate: 'attribution', anchors: [{ kind: 'parent', childKey: 'attachment_id', parentObject: 'sys_attachment' }],
+    });
+  });
 
   it('takes the organization of its version row, and the version row that of its attachment', async () => {
     seedFiles();
