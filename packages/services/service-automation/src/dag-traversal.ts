@@ -1225,8 +1225,7 @@ export function celScope(
     // whose head names one descends into a copy the scope owns
     // (`bindPath`), so the scope reads the write and the held
     // value — a flow's default, the trigger's record, a value `$record`
-    // shares — keeps what it was. A part of a name is a position in a list
-    // only inside the list or right after its end (`bindPath`, too).
+    // shares — keeps what it was.
     const vars = scopeContainer();
     const owned = new WeakSet<object>([vars]);
     for (const [key, value] of variables) {

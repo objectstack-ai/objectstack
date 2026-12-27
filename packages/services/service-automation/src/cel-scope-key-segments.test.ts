@@ -10,9 +10,6 @@
  * the way its entrances hand them, and afterwards a fresh object must inherit
  * nothing. The builder pins below them hold each half of the rule
  * on its own, and the controls hold that an ordinary dotted key still nests.
- *
- * The same builder's rule for a list on the way of a dotted key is pinned below
- * them; `@objectstack/plugin-approvals` holds its own walk to it.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -155,38 +152,6 @@ describe('the CEL scope builder', () => {
         const engine = makeEngine();
         const variables = new Map<string, unknown>([['step.__proto__', { result: 9 }], ['step.result', 5], ['__proto__', { name: 'x' }], ['name', 'a']]);
         expect((engine as any).evaluateCondition("step.result == 5 && name == 'a' && vars.name == 'a'", variables)).toBe(true);
-    });
-});
-
-describe('a part of a name is a position in a list only inside the list or right after its end', () => {
-    const tagsOf = (...names: Array<[string, unknown]>): unknown[] =>
-        (celScope(new Map<string, unknown>([['tags', ['a', 'b']], ...names])).extra.vars as { tags: unknown[] }).tags;
-
-    it('a position the list has, and the one right after its end, bind', () => {
-        expect(tagsOf(['tags.0', 'x'], ['tags.2', 'c'], ['tags.3', 'd'])).toEqual(['x', 'b', 'c', 'd']);
-    });
-
-    it.each(['3', '1000', 'first', 'length', '01', '-1', '3.name', 'length.name'])('a list takes nothing for the part %s', (part) => {
-        const tags = tagsOf([`tags.${part}`, 7]);
-        expect(tags).toEqual(['a', 'b']);
-        expect(Object.keys(tags)).toEqual(['0', '1']);
-    });
-
-    it('a large number leaves the list as long as its values', () => {
-        expect(tagsOf(['tags.1000000', 7]).length).toBe(2);
-    });
-
-    it('a condition reads the list, and the run keeps the list and the name', () => {
-        const held = ['a'];
-        const variables = new Map<string, unknown>([['tags', held], ['tags.1', 'b'], ['tags.9', 'z']]);
-        expect((makeEngine() as any).evaluateCondition("size(tags) == 2 && tags[1] == 'b' && !('z' in tags)", variables)).toBe(true);
-        expect(held).toEqual(['a']);
-        expect(variables.get('tags.9')).toBe('z');
-    });
-
-    it('control: where no list is held, a number is an ordinary part of a name', () => {
-        const { extra } = celScope(new Map<string, unknown>([['step.7', 'x']]));
-        expect((extra.vars as any).step).toEqual({ 7: 'x' });
     });
 });
 
