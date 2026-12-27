@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, transformSpecTranslations, useObjectTranslation } from '@object-ui/i18n';
 import { ListPackageSummariesResponseSchema, type PackageSummary } from '@objectstack/spec/api';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -230,6 +230,35 @@ describe('the detail sheet reads its package\'s manifest whole (objectstack#4485
       expect(screen.queryByTestId('pkg-detail-manifest-unread')).toBeNull();
       expect(manifestReads('com.acme.desk')).toHaveLength(2);
     });
+  });
+
+  it('a refused read is said beside a translated description too, before and after View info', async () => {
+    const TRANSLATED = 'Who holds which laptop, from the bundle.';
+    function Bundle({ children }: { children: React.ReactNode }) {
+      const { i18n } = useObjectTranslation();
+      i18n.addResourceBundle(
+        'en',
+        'translation',
+        transformSpecTranslations({ packages: { 'com.acme.desk': { description: TRANSLATED } } }),
+        true,
+        true,
+      );
+      return <>{children}</>;
+    }
+    await serve(() => reply(500, { success: false, error: { code: 'INTERNAL_ERROR', message: 'The registry is restarting.' } }));
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <Bundle>{sheetOf(OTHER)}</Bundle>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('pkg-detail-manifest-unread')).toHaveTextContent('The registry is restarting.'));
+    expect(screen.getByText(TRANSLATED)).toBeInTheDocument();
+    expect(screen.getByTestId('pkg-detail-manifest-retry')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: label('detail.viewInfo') }));
+    await waitFor(() => expect(manifestReads('com.acme.desk')).toHaveLength(2));
+    await waitFor(() => expect(screen.getByTestId('pkg-detail-manifest-unread')).toHaveTextContent('The registry is restarting.'));
+    expect(screen.getByText(TRANSLATED)).toBeInTheDocument();
   });
 
   it('an answer that lands after the sheet moved to another package is dropped', async () => {

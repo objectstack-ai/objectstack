@@ -820,15 +820,12 @@ export function PackageDetailSheet({
           <DetailRow label={t('engine.packages.col.status', locale)}>
             <StatusBadge pkg={pkg} />
           </DetailRow>
-          {shownDescription ? (
-            <DetailRow label={t('engine.packages.detail.description', locale)}>{shownDescription}</DetailRow>
-          ) : manifestRead.state === 'reading' ? (
-            <DetailRow label={t('engine.packages.detail.description', locale)}>
-              <Skeleton className="h-4 w-40" data-testid="pkg-detail-description-reading" />
-            </DetailRow>
-          ) : manifestRead.state === 'failed' ? (
+          {/* The refused read comes first: a translated description is drawn
+              from the bundle, without the manifest, and must not hide it. */}
+          {manifestRead.state === 'failed' ? (
             <DetailRow label={t('engine.packages.detail.description', locale)}>
               <div className="flex flex-col items-end gap-2">
+                {shownDescription && <div>{shownDescription}</div>}
                 <div className="font-normal text-destructive" role="alert" data-testid="pkg-detail-manifest-unread">
                   <RefusalMessage text={manifestRead.message ?? t('engine.packages.loadFailed', locale)} />
                 </div>
@@ -836,6 +833,12 @@ export function PackageDetailSheet({
                   {t('engine.studio.translationTable.retry', locale)}
                 </Button>
               </div>
+            </DetailRow>
+          ) : shownDescription ? (
+            <DetailRow label={t('engine.packages.detail.description', locale)}>{shownDescription}</DetailRow>
+          ) : manifestRead.state === 'reading' ? (
+            <DetailRow label={t('engine.packages.detail.description', locale)}>
+              <Skeleton className="h-4 w-40" data-testid="pkg-detail-description-reading" />
             </DetailRow>
           ) : null}
         </div>
