@@ -45,7 +45,8 @@
  *
  * That import is a run-time module cycle (`engine.ts` imports this module,
  * this module imports `engine.ts`). Nothing here runs at module evaluation,
- * only declarations, and `engine.ts` imports this module after every module
+ * only declarations (the two constants beside `resolveOneHopRelated` read no
+ * import), and `engine.ts` imports this module after every module
  * this one imports, so the engine's evaluation order is what it was. The
  * published build bundles both files into one, where the cycle does not
  * exist.
@@ -599,13 +600,50 @@ async function relatedAsCallerReads(
 }
 
 /**
- * [#24197] Resolve the related rows a page of `rows` reads ONE hop through a
- * reference field — the one loader behind both seams that serve a hop:
- * validation predicates ({@link resolvePredicateRelated}, `authority:
- * 'predicate'`) and formula fields ({@link resolveFormulaRelated},
- * `authority: 'caller'`).
+ * [#46116] The hop reads asked for stored computed fields, keyed on the
+ * identity of the `wanted` map the call carries
+ * ({@link markStoredExpressionHops}). {@link resolveOneHopRelated} keeps the
+ * signature of the class method, so the mark travels beside it. A call that
+ * carries none is read as a formula's: under the context it came with.
+ */
+const storedExpressionHops = new WeakSet<object>();
+
+/**
+ * [#46116] Mark `wanted` as the hops of stored computed fields, and hand it
+ * back. {@link resolveOneHopRelated} then reads it under `caller` authority
+ * with the platform's rights, for the write whose context it is handed; its
+ * docblock says what bounds that read.
+ */
+export function markStoredExpressionHops<T extends object>(wanted: T): T {
+  storedExpressionHops.add(wanted);
+  return wanted;
+}
+
+/**
+ * [#46116] The reference types a write that is not a system write may set only
+ * to a row its writer's own read returns: the write's reference check answers
+ * `reference_not_found` for any other row (`assertReferencesResolve`,
+ * #29029). A stored computed field's hop through one of them reads the row as
+ * it stands; through a reference of any OTHER type its rows are the ones the
+ * writer's own read returns ({@link resolveOneHopRelated}).
  *
- * Everything but the AUTHORITY of the value read is shared, so the two seams
+ * ⛔ The bound is the complement, never a list of its own: a reference type
+ * this set does not name is bounded, so a type added later is bounded until
+ * it is named here. The reference check keeps its own set, private to its
+ * module; `stored-expression-linked-record-rights-46116.test.ts` holds the
+ * two together, over every reference type.
+ */
+const WRITER_READ_REFERENCE_TYPES: ReadonlySet<string> = new Set(['master_detail', 'lookup', 'user']);
+
+/**
+ * [#24197] Resolve the related rows a page of `rows` reads ONE hop through a
+ * reference field — the one loader behind every seam that serves a hop:
+ * validation predicates ({@link resolvePredicateRelated}, `authority:
+ * 'predicate'`) and computed fields ({@link resolveFormulaRelated},
+ * `authority: 'caller'`): a `formula` field on a read, a stored computed
+ * field on a write.
+ *
+ * Everything but the AUTHORITY of the value read is shared, so the seams
  * cannot disagree about it: which reference fields and related fields to
  * read ({@link collectReferenceTraversals}), the declared-field intersection
  * and its `undeclared-field` report, the id set (one batched read per
@@ -614,19 +652,32 @@ async function relatedAsCallerReads(
  * declared column the driver omitted, and the per-row
  * {@link RelatedFieldBinding} with its reason when there is no row.
  *
- * ## The authority, and why the two differ
+ * ## The authority, and why the three reads differ
  *
  *  - `predicate`: a rule's output is a pass/fail the SYSTEM enforces, so the
  *    values are read as SYSTEM behind the caller's read doors — see
  *    {@link resolvePredicateRelated} for the whole argument.
- *  - `caller`: a formula's output is DATA handed to the reader. Reading the
- *    hop as SYSTEM would hand any reader of the junction row a related
- *    column it could not read directly, so the hop is read under the
- *    caller's OWN context, through every enforcement layer `find` applies
- *    (row-level security, field-level security, the organization wall). A
- *    related row that read does not return is `unresolved` — whether it
- *    exists nowhere or the reader may not see it, the formula answers the
+ *  - `caller`, for a `formula` field: a formula's output is DATA handed to the
+ *    reader. Reading the hop as SYSTEM would hand any reader of the junction
+ *    row a related column it could not read directly, so the hop is read
+ *    under the reader's OWN context, through every enforcement layer `find`
+ *    applies (row-level security, field-level security, the organization
+ *    wall). A related row that read does not return is `unresolved` — whether
+ *    it exists nowhere or the reader may not see it, the formula answers the
  *    same, so the answer discloses neither.
+ *  - `caller`, for a stored computed field ({@link markStoredExpressionHops};
+ *    ADR-0079, addendum of 2026-12-27): the value is computed once, on a
+ *    write, and read by everyone afterwards, so it is read with the
+ *    platform's rights — `isSystem: true` on the write's own context, so the
+ *    transaction, the organization and the time zone stay the write's. A
+ *    field the writer may not read is read all the same. Which ROWS the read
+ *    may return follows the reference: a `master_detail`, `lookup` or `user`
+ *    value is one the write's reference check already holds to the writer's
+ *    own read, so its row is read as it stands. A reference of any other type
+ *    ({@link WRITER_READ_REFERENCE_TYPES}; `tree` today) is not held that
+ *    way, so its rows are the ones the WRITER's own read returns, asked by
+ *    `id` alone, and a row that read does not return is `unresolved`, as a
+ *    row that exists nowhere is. A system write asks no door.
  */
 export async function resolveOneHopRelated(
   this: Pick<MasterDetailRelatedHost, 'resolveEnginePosture' | '_registry' | 'find' | 'masterDetailHeadersCallerReads' | 'formulaHopReads' | 'logger'>,
@@ -640,10 +691,13 @@ export async function resolveOneHopRelated(
   // ⛔ Every bound below keys on "not SYSTEM", never on `userId`: a public-form
   // submitter or a principal-less caller is bound exactly like a user. Walled
   // posture: such a caller with no `tenantId` cannot be scoped here, so it reads nothing.
-  // [#24197] The caller-authority read applies the wall itself (it IS the
-  // caller's own `find`), so it computes no bound of its own.
+  // [#24197] A formula's read applies the wall itself (it IS the reader's own
+  // `find`), so it computes no bound of its own. [#46116] A stored computed
+  // field's read is the platform's; its one bound is the writer's own read of
+  // the rows, below, for a reference the write's reference check does not hold.
   const caller = context as ExecutionContext | undefined;
   const bound = authority === 'predicate' && !caller?.isSystem;
+  const stored = authority === 'caller' && storedExpressionHops.has(wanted);
   const readsNothing = bound && !carriesOrganization(caller?.tenantId)
     && postureEnforcesWall(this.resolveEnginePosture());
 
@@ -745,6 +799,7 @@ export async function resolveOneHopRelated(
       // through every enforcement layer; any other id is 'unreadable', stored or not.
       let ownRead: Set<string> | undefined;
       let readSet: ReadonlySet<string> = ids;
+      const referenceType = (fields[fk] as { type?: unknown } | undefined)?.type;
       if (bound && (isFederatedObject(targetSchema) || resolveTenantFieldName(targetSchema) === null)) {
         const own = await this.find(target, {
           where: { id: { $in: [...ids] } }, fields: ['id'], context: caller as EngineQueryOptions['context'],
@@ -752,7 +807,10 @@ export async function resolveOneHopRelated(
         ownRead = new Set((Array.isArray(own) ? own : []).flatMap((r) => (r?.id == null ? [] : [String(r.id)])));
         if (ownRead.size === 0) { resolved.set(fk, { object: target, byId: new Map(), ownRead }); continue; }
         readSet = ownRead;
-      } else if (bound && (fields[fk] as { type?: unknown } | undefined)?.type === 'master_detail') {
+      } else if (
+        (bound && referenceType === 'master_detail')
+        || (stored && !WRITER_READ_REFERENCE_TYPES.has(referenceType as string))
+      ) {
         // [#22892] Through a master-detail FK the related row is the detail's
         // HEADER, and ruling A on #22519 holds here as on the write's own
         // header read: the caller's read door first, under the caller's own
@@ -760,6 +818,12 @@ export async function resolveOneHopRelated(
         // `ownRead`, so it is `unresolved`, exactly as a header that exists
         // nowhere is, whatever it holds. A failed door read returned no
         // header, so every header is missing.
+        //
+        // [#46116] The same door, and the same answer, for a stored computed
+        // field's hop through a reference the write's reference check does
+        // not hold to the writer's own read (see the docblock). It asks for
+        // `id` alone: which fields the writer may read is not its question.
+        // A system write has no door to ask, so every id is read.
         readSet = await this.masterDetailHeadersCallerReads(target, [...ids], caller);
         if (readSet.size === 0) { resolved.set(fk, { object: target, byId: new Map() }); continue; }
       }
@@ -767,7 +831,8 @@ export async function resolveOneHopRelated(
         where: { id: { $in: [...readSet] } },
         fields: [...new Set(['id', ...named])],
         // [#24197] A formula's hop is read as the CALLER (see the docblock).
-        context: (authority === 'caller'
+        // [#46116] A stored computed field's hop is read with the platform's rights.
+        context: (authority === 'caller' && !stored
           ? context
           : { ...(context as Record<string, unknown> ?? {}), isSystem: true }) as EngineQueryOptions['context'],
       };

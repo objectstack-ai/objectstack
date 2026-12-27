@@ -21,6 +21,12 @@
  *     the reader's own permissions.
  *  5. The organization wall, the reference check on a write (#29029) and the
  *     one-hop limit are unchanged.
+ *  6. Which rows the hop may read follows the reference. The reference check
+ *     holds a `master_detail`, `lookup` or `user` value to the writer's own
+ *     read, so such a row is read as it stands. A `tree` parent is not held
+ *     that way: its row is read when the writer's own read returns it, asked by
+ *     `id` alone, and computes blank otherwise. A system write asks no door.
+ *  7. A formula of the linked record is computed for the acting user, as before.
  *
  * ## The stacks
  *
@@ -63,6 +69,7 @@ const SUPPLIER = 'qa_ser_supplier';
 const PRODUCT = 'qa_ser_product';
 const ORDER = 'qa_ser_order';
 const LINE = 'qa_ser_line';
+const FOLDER = 'qa_ser_folder';
 const CLERK_SET = 'qa_ser_clerk';
 const GATE = 'qa_ser_cost_gate';
 const ORG_A = 'org_ser_a';
@@ -71,6 +78,10 @@ const ORG_B = 'org_ser_b';
 /** Synthetic: a prime cost, so every amount is distinctive. */
 const COST = 7919;
 const amountOf = (quantity: number) => quantity * COST;
+/** Synthetic: the budget of the folder that is not shared with the clerk, a prime no amount equals. */
+const BUDGET = 104729;
+/** The budget of the folder that is shared with the clerk. */
+const OPEN_BUDGET = 11;
 
 const cel = (source: string) => ({ dialect: 'cel', source });
 const CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
@@ -85,6 +96,8 @@ type Posture = 'single' | 'isolated' | 'group';
 
 interface BootOptions {
   way: Way;
+  /** The clerk's permission set, where it is not {@link clerkSetOf} of the way. */
+  clerkSet?: ReturnType<typeof clerkSetOf>;
   posture?: Posture;
   /** The product object is outside tenancy: it carries no organization column. */
   productOutsideTenancy?: boolean;
@@ -139,8 +152,43 @@ const objectsOf = (opts: Partial<BootOptions> = {}, withIds = true) => {
         ? { validations: [{ name: 'qa_ser_amount_cap', type: 'script', severity: 'error', message: 'The amount is over the cap.', condition: 'record.amount != null && record.amount > 100000.0' }] }
         : {}),
     },
+    {
+      // A tree: `parent` names a folder. `product` is a lookup beside it.
+      name: FOLDER, label: 'Folder', sharingModel: 'public_read_write',
+      fields: {
+        ...id,
+        name: { name: 'name', type: 'text', label: 'Name' },
+        shared: { name: 'shared', type: 'boolean', label: 'Shared' },
+        budget: { name: 'budget', type: 'number', label: 'Budget' },
+        parent: { name: 'parent', type: 'tree', label: 'Parent', reference: FOLDER },
+        product: { name: 'product', type: 'lookup', label: 'Product', reference: PRODUCT },
+        // Formulas of the folder itself: what the acting user may do, and who they are.
+        budget_for_deleters: { name: 'budget_for_deleters', type: 'formula', returnType: 'number', label: 'Budget for deleters', expression: cel(`current_user.can('${FOLDER}', 'delete') ? record.budget : 0.0 - 1.0`) },
+        read_by: { name: 'read_by', type: 'formula', returnType: 'text', label: 'Read by', expression: cel('current_user.id') },
+        // Stored copies: through the tree parent, through the lookup, through both, and of the parent's formulas.
+        parent_budget: { name: 'parent_budget', type: 'number', label: 'Parent budget', expression: cel('record.parent.budget') },
+        product_cost: { name: 'product_cost', type: 'number', label: 'Product cost', expression: cel('record.product.cost') },
+        parent_and_product: { name: 'parent_and_product', type: 'number', label: 'Parent and product', expression: cel('record.parent.budget + record.product.cost') },
+        parent_for_deleters: { name: 'parent_for_deleters', type: 'number', label: 'Parent for deleters', expression: cel('record.parent.budget_for_deleters') },
+        parent_read_by: { name: 'parent_read_by', type: 'text', label: 'Parent read by', expression: cel('record.parent.read_by') },
+      },
+    },
   ];
 };
+
+/** The row rules of the folder tests: a caller who holds them reads the shared rows only. */
+const SHARED_ROWS_ONLY = [
+  { name: 'qa_ser_folder_rows', object: FOLDER, operation: 'select', using: 'record.shared == true' },
+  { name: 'qa_ser_product_rows', object: PRODUCT, operation: 'select', using: 'record.shared == true' },
+];
+/** A clerk who reads only the shared folders and products, may not read `hidden`, and may delete folders or not. */
+const folderClerkSet = (opts: { hidden?: string[]; mayDelete?: boolean } = {}) => PermissionSetSchema.parse({
+  name: CLERK_SET,
+  label: 'Clerk',
+  objects: { [PRODUCT]: CRUD, [FOLDER]: { ...CRUD, allowDelete: opts.mayDelete === true } },
+  fields: Object.fromEntries((opts.hidden ?? []).map((field) => [field, HIDDEN])),
+  rowLevelSecurity: SHARED_ROWS_ONLY,
+});
 
 /** The clerk's permission set, for one way of not reading the cost. */
 const clerkSetOf = (way: Way, extraFields: Record<string, typeof HIDDEN> = {}) => PermissionSetSchema.parse({
@@ -178,7 +226,7 @@ async function boot(opts: BootOptions) {
   await engine.syncSchemas();
   if (posture === 'single') await installDefaultOrganization(engine);
 
-  const all = [MEMBER_DEFAULT, clerkSetOf(opts.way)];
+  const all = [MEMBER_DEFAULT, opts.clerkSet ?? clerkSetOf(opts.way)];
   const services: Record<string, unknown> = {
     manifest: { register: vi.fn() },
     objectql: engine,
@@ -504,6 +552,144 @@ describe.each(['isolated', 'group'] as Posture[])('under the organization wall (
   });
 });
 
+describe('which rows the hop may read follows the reference: a tree parent', () => {
+  /** The folders and products of these tests, written by the system. */
+  async function seedFolders(engine: ObjectQL) {
+    const at = { context: sys() } as never;
+    await engine.insert(PRODUCT, [{ id: 'p1', name: 'Widget', cost: COST, shared: false }], at);
+    await engine.insert(FOLDER, [
+      { id: 'f_closed', name: 'closed', shared: false, budget: BUDGET },
+      { id: 'f_open', name: 'open', shared: true, budget: OPEN_BUDGET },
+    ], at);
+    await engine.insert(FOLDER, [{ id: 'f_mine', name: 'mine', shared: true, parent: 'f_open', product: 'p1' }], at);
+  }
+  const storedFolder = async (engine: ObjectQL, id: string) =>
+    (await engine.findOne(FOLDER, { where: { id }, context: sys() } as never)) as Row | null;
+  const preview = (engine: ObjectQL, data: Row, mode: 'insert' | 'update', context: object) =>
+    (engine as any).validate(FOLDER, data, { mode, context: { ...context } });
+
+  it('the stack is armed: the clerk reads the shared folders only, and a parent is a reference the check lets them name', async () => {
+    const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet() });
+    await seedFolders(engine);
+    const read = (await engine.find(FOLDER, { context: clerkOf() } as never)) as Row[];
+    expect(read.map((r) => r.id).sort()).toEqual(['f_mine', 'f_open']);
+    expect(await storedFolder(engine, 'f_mine')).toMatchObject({ parent_budget: OPEN_BUDGET, product_cost: COST, parent_and_product: OPEN_BUDGET + COST });
+    // The lookup beside it is held to the clerk's own read, as before (#29029).
+    expect(await outcome(engine.insert(FOLDER, { id: 'f_x', name: 'x', shared: true, product: 'p1' }, { context: clerkOf() } as never))).toEqual({ code: 'VALIDATION_FAILED', status: 400 });
+  });
+
+  it('a parent the writer\'s own read does not return computes blank: a create, an update by id and an update by condition', async () => {
+    const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet() });
+    await seedFolders(engine);
+    const clerk = clerkOf();
+    const served: unknown[] = [];
+
+    const made = await outcome(engine.insert(FOLDER, { id: 'f_new', name: 'new', shared: true, parent: 'f_closed' }, { context: clerk } as never));
+    served.push(made);
+    expect(made.landed).toMatchObject({ id: 'f_new', parent: 'f_closed' });
+    expect(await storedFolder(engine, 'f_new')).toMatchObject({ parent: 'f_closed', parent_budget: null, parent_and_product: null });
+
+    const moved = await outcome(engine.update(FOLDER, { parent: 'f_closed' }, { where: { id: 'f_mine' }, context: clerk } as never));
+    served.push(moved);
+    expect(moved.landed).toMatchObject({ id: 'f_mine', parent: 'f_closed' });
+    expect(await storedFolder(engine, 'f_mine')).toMatchObject({ parent: 'f_closed', parent_budget: null, parent_and_product: null });
+
+    await engine.update(FOLDER, { parent: 'f_open' }, { where: { id: 'f_mine' }, context: sys() } as never);
+    expect((await storedFolder(engine, 'f_mine'))!.parent_budget).toBe(OPEN_BUDGET);
+    const many = await outcome(engine.update(FOLDER, { parent: 'f_closed' }, { where: { name: 'mine' }, multi: true, context: clerk } as never));
+    served.push(many);
+    expect(many).toEqual({ landed: 1 });
+    expect(await storedFolder(engine, 'f_mine')).toMatchObject({ parent: 'f_closed', parent_budget: null, parent_and_product: null });
+
+    served.push(await engine.find(FOLDER, { context: clerk } as never));
+    expect(JSON.stringify(served)).not.toContain(String(BUDGET));
+  });
+
+  it('the preview computes what the save computes, whatever the writer supplies for the stored field', async () => {
+    const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet() });
+    await seedFolders(engine);
+    const clerk = clerkOf();
+    const answers: Row[] = [];
+    for (const supplied of [BUDGET, 1]) {
+      answers.push(await preview(engine, { id: 'f_new', name: 'new', shared: true, parent: 'f_closed', parent_budget: supplied }, 'insert', clerk));
+      answers.push(await preview(engine, { id: 'f_mine', parent: 'f_closed', parent_budget: supplied }, 'update', clerk));
+    }
+    for (const answer of answers) expect(answer).toMatchObject({ object: FOLDER, valid: true });
+    // The same answer for either supplied value, on a create and on an update.
+    expect(answers[0]).toEqual(answers[2]);
+    expect(answers[1]).toEqual(answers[3]);
+    // A parent that is shared: the preview computes from it.
+    const open = await preview(engine, { id: 'f_new', name: 'new', shared: true, parent: 'f_open', parent_budget: OPEN_BUDGET }, 'insert', clerk);
+    expect(open).toMatchObject({ valid: true });
+    expect(JSON.stringify(open)).not.toContain('stored_expression');
+    // A preview stores nothing.
+    expect(await storedFolder(engine, 'f_new')).toBeNull();
+  });
+
+  it('a parent that is shared is read whole: a field the writer may not read does not blank the value, and they are not served it', async () => {
+    const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet({ hidden: [`${FOLDER}.budget`] }) });
+    await seedFolders(engine);
+    const clerk = clerkOf();
+    expect(await engine.findOne(FOLDER, { where: { id: 'f_open' }, context: clerk } as never)).not.toHaveProperty('budget');
+
+    const made = await outcome(engine.insert(FOLDER, { id: 'f_new', name: 'new', shared: true, parent: 'f_open' }, { context: clerk } as never));
+    expect(made.landed).toMatchObject({ id: 'f_new', parent: 'f_open' });
+    expect(made.landed).not.toHaveProperty('parent_budget');
+    expect((await storedFolder(engine, 'f_new'))!.parent_budget).toBe(OPEN_BUDGET);
+
+    const renamed = await outcome(engine.update(FOLDER, { name: 'renamed' }, { where: { id: 'f_mine' }, context: clerk } as never));
+    expect(renamed.landed).toMatchObject({ id: 'f_mine', name: 'renamed' });
+    expect(renamed.landed).not.toHaveProperty('parent_budget');
+    expect((await storedFolder(engine, 'f_mine'))!.parent_budget).toBe(OPEN_BUDGET);
+    expect(await engine.findOne(FOLDER, { where: { id: 'f_mine' }, context: clerk } as never)).not.toHaveProperty('parent_budget');
+  });
+
+  it('a system write reads the parent whatever is shared, and a writer the parent is shared with stores its value', async () => {
+    const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet() });
+    await seedFolders(engine);
+    await engine.insert(FOLDER, [{ id: 'f_sys', name: 'by the system', shared: true, parent: 'f_closed' }], { context: sys() } as never);
+    expect((await storedFolder(engine, 'f_sys'))!.parent_budget).toBe(BUDGET);
+    await engine.update(FOLDER, { name: 'renamed by the system' }, { where: { id: 'f_sys' }, context: sys() } as never);
+    expect((await storedFolder(engine, 'f_sys'))!.parent_budget).toBe(BUDGET);
+
+    const made = await outcome(engine.insert(FOLDER, { id: 'f_new', name: 'new', shared: true, parent: 'f_open' }, { context: clerkOf() } as never));
+    expect(made.landed).toMatchObject({ id: 'f_new', parent_budget: OPEN_BUDGET });
+    expect((await storedFolder(engine, 'f_new'))!.parent_budget).toBe(OPEN_BUDGET);
+  });
+
+  it('one plan, two references: the lookup is read as it stands, the tree parent through the writer\'s own read', async () => {
+    const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet() });
+    await seedFolders(engine);
+    const clerk = clerkOf();
+    // The product row is not shared with the clerk; its link stands, set by a write the reference check held.
+    expect(await engine.find(PRODUCT, { where: { id: 'p1' }, context: clerk } as never)).toEqual([]);
+
+    expect((await outcome(engine.update(FOLDER, { name: 'renamed' }, { where: { id: 'f_mine' }, context: clerk } as never))).landed).toMatchObject({ id: 'f_mine' });
+    expect(await storedFolder(engine, 'f_mine')).toMatchObject({ product_cost: COST, parent_budget: OPEN_BUDGET, parent_and_product: OPEN_BUDGET + COST });
+
+    // The same folder under a parent that is not shared with the clerk: each reference decides for itself.
+    await engine.update(FOLDER, { parent: 'f_closed' }, { where: { id: 'f_mine' }, context: sys() } as never);
+    expect(await storedFolder(engine, 'f_mine')).toMatchObject({ product_cost: COST, parent_budget: BUDGET, parent_and_product: BUDGET + COST });
+    expect((await outcome(engine.update(FOLDER, { name: 'renamed again' }, { where: { id: 'f_mine' }, context: clerk } as never))).landed).toMatchObject({ id: 'f_mine' });
+    expect(await storedFolder(engine, 'f_mine')).toMatchObject({ product_cost: COST, parent_budget: null, parent_and_product: null });
+
+    // The next save by someone the parent is shared with computes it again.
+    await engine.update(FOLDER, { name: 'renamed by the system' }, { where: { id: 'f_mine' }, context: sys() } as never);
+    expect(await storedFolder(engine, 'f_mine')).toMatchObject({ product_cost: COST, parent_budget: BUDGET, parent_and_product: BUDGET + COST });
+  });
+
+  it.each([false, true])('a formula of the linked record is computed for the acting user: their permissions and their id (may delete: %s)', async (mayDelete) => {
+    const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet({ mayDelete }) });
+    await seedFolders(engine);
+    const made = await outcome(engine.insert(FOLDER, { id: 'f_new', name: 'new', shared: true, parent: 'f_open' }, { context: clerkOf() } as never));
+    expect(made.landed).toMatchObject({ id: 'f_new' });
+    expect(await storedFolder(engine, 'f_new')).toMatchObject({
+      parent_for_deleters: mayDelete ? OPEN_BUDGET : -1,
+      parent_read_by: 'usr_ser_clerk',
+    });
+  });
+});
+
 describe('at the data door, with the real audit plugin: a save teaches the writer nothing', () => {
   const ORG = 'org_ser_door';
   const CLERK = 'usr_ser_door_clerk';
@@ -512,9 +698,11 @@ describe('at the data door, with the real audit plugin: a save teaches the write
   const DOOR_SET = PermissionSetSchema.parse({
     ...clerkSetOf('field-entry', { [`${ORDER}.total`]: HIDDEN }),
     objects: {
-      [SUPPLIER]: CRUD, [PRODUCT]: CRUD, [ORDER]: CRUD, [LINE]: CRUD,
+      [SUPPLIER]: CRUD, [PRODUCT]: CRUD, [ORDER]: CRUD, [LINE]: CRUD, [FOLDER]: CRUD,
       sys_audit_log: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
     },
+    // The clerk reads the shared folders only.
+    rowLevelSecurity: [SHARED_ROWS_ONLY[0]],
   });
 
   let kernel: ObjectKernel;
@@ -528,7 +716,7 @@ describe('at the data door, with the real audit plugin: a save teaches the write
   /** Everything the clerk was served, searched at the end for a value they may not read. */
   const servedToClerk: unknown[] = [];
   /** Every value the clerk may not read: the cost, and each amount and total the saves below produce. */
-  const withheld = () => [COST, amountOf(3), amountOf(4), amountOf(5), amountOf(6), amountOf(2), amountOf(7), amountOf(9), amountOf(5) + amountOf(2), amountOf(6) + amountOf(2) + amountOf(7) + amountOf(9)].map(String);
+  const withheld = () => [COST, BUDGET, amountOf(3), amountOf(4), amountOf(5), amountOf(6), amountOf(2), amountOf(7), amountOf(9), amountOf(5) + amountOf(2), amountOf(6) + amountOf(2) + amountOf(7) + amountOf(9)].map(String);
 
   const door = async <T>(call: Promise<T>): Promise<T> => {
     const answer = await call;
@@ -669,6 +857,42 @@ describe('at the data door, with the real audit plugin: a save teaches the write
     expect(JSON.stringify(preview)).not.toContain('"amount"');
     // A preview stores nothing.
     expect(await storedAmount(lineId)).toBe(amountOf(6));
+  });
+
+  it('a tree parent the clerk\'s own read does not return computes blank at the door: a create, an update, a batch and the preview', async () => {
+    const closedId = String((await ql.insert(FOLDER, { name: 'closed', shared: false, budget: BUDGET }, { context: SYS } as never)).id);
+    const openId = String((await ql.insert(FOLDER, { name: 'open', shared: true, budget: OPEN_BUDGET }, { context: SYS } as never)).id);
+    const storedFolder = async (id: string) => (await ql.findOne(FOLDER, { where: { id }, context: SYS } as never)) as Row;
+    const listed: any = await door(protocol.findData({ object: FOLDER, query: {}, context: clerk } as never));
+    expect(listed.records.map((r: Row) => r.id)).toEqual([openId]);
+
+    const made: any = await door(protocol.createData({ object: FOLDER, data: { name: 'mine', shared: true, parent: closedId }, context: clerk } as never));
+    const mineId = String(made.record.id);
+    expect(made.record).toMatchObject({ name: 'mine', parent: closedId });
+    expect(await storedFolder(mineId)).toMatchObject({ parent: closedId, parent_budget: null });
+
+    // Under a parent that is shared with the clerk the value is computed, and a move stores blank again.
+    const moved: any = await door(protocol.updateData({ object: FOLDER, id: mineId, data: { parent: openId }, context: clerk } as never));
+    expect(moved.record).toMatchObject({ id: mineId, parent_budget: OPEN_BUDGET });
+    await door(protocol.updateData({ object: FOLDER, id: mineId, data: { parent: closedId }, context: clerk } as never));
+    expect((await storedFolder(mineId)).parent_budget).toBeNull();
+    await door(protocol.updateData({ object: FOLDER, id: mineId, data: { parent: openId }, context: clerk } as never));
+    const batch: any = await door(protocol.updateManyData({ object: FOLDER, records: [{ id: mineId, data: { parent: closedId } }], context: clerk } as never));
+    expect(batch).toMatchObject({ succeeded: 1, failed: 0 });
+    expect((await storedFolder(mineId)).parent_budget).toBeNull();
+
+    const previews: unknown[] = [];
+    for (const supplied of [BUDGET, 1]) {
+      previews.push(await protocol.validateData({ object: FOLDER, mode: 'insert', data: { name: 'next', shared: true, parent: closedId, parent_budget: supplied }, context: clerk } as never));
+    }
+    expect(previews[0]).toMatchObject({ object: FOLDER, valid: true });
+    expect(previews[0]).toEqual(previews[1]);
+
+    // The system's save of the same folder reads the parent.
+    await protocol.updateData({ object: FOLDER, id: mineId, data: { name: 'by the system' }, context: SYS } as never);
+    expect((await storedFolder(mineId)).parent_budget).toBe(BUDGET);
+    await door(protocol.updateData({ object: FOLDER, id: mineId, data: { name: 'by the clerk' }, context: clerk } as never));
+    expect((await storedFolder(mineId)).parent_budget).toBeNull();
   });
 
   it('the audit copies of the saves serve the clerk no amount; the system reads them whole', async () => {

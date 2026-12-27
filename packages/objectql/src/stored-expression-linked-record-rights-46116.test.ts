@@ -21,12 +21,16 @@
  *  - the hop is still one hop, a hop into the stored-metadata-body family is
  *    still never read, and a linked record that is not there still computes
  *    blank with its reason;
- *  - the acting user inside a stored expression is the write's.
+ *  - the acting user inside a stored expression is the write's;
+ *  - which rows the hop may read follows the reference: a type the write's
+ *    reference check holds to the writer's own read is read as it stands, any
+ *    other type through the writer's own read of the row, asked by `id` alone.
  *
  * The rule measured against the real security plugin, and what a reader is
  * then served, is `plugin-security`'s test of the same name.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
+import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/data';
 import { STORED_METADATA_BODY_OBJECTS } from '@objectstack/spec/kernel';
 import { ObjectQL } from './engine.js';
 import { planFormulaProjection, planStoredExpressions } from './engine-top-level.js';
@@ -350,5 +354,150 @@ describe('#46116: a stored computed field reads its one hop with the platform\'s
         expect(JSON.stringify([...d.storeFor(LINE).values()])).not.toContain('PLACEHOLDER');
       });
     }
+  });
+
+  describe('which rows the hop may read follows the reference', () => {
+    const NODE = 'shop_node';
+    /** Every read of the node object: its context, its fields and its filter, in order. */
+    let nodeReads: Array<{ context: any; fields: string[] | undefined; where: unknown }>;
+    const node = (id: string) => d.storeFor(NODE).get(id) as Rec;
+    /** The reads a writer's own door answered: not the system's. */
+    const ownReads = <T extends { context: any }>(reads: T[]): T[] => reads.filter((r) => r.context?.isSystem !== true);
+    const valueReads = () => nodeReads.filter((r) => r.fields?.includes('budget') && r.fields.length === 2);
+
+    beforeEach(() => {
+      // A tree: `parent` names a row of the same object. `product` is a lookup beside it.
+      engine.registry.registerObject({
+        name: NODE,
+        fields: {
+          name: { type: 'text' },
+          shared: { type: 'boolean' },
+          budget: { type: 'number' },
+          parent: { type: 'tree', reference: NODE },
+          product: { type: 'lookup', reference: PRODUCT },
+          parent_budget: { type: 'number', expression: 'record.parent.budget' },
+          product_cost: { type: 'number', expression: 'record.product.cost' },
+        },
+      } as any, 'test-package');
+      d.storeFor(NODE).set('n_open', { id: 'n_open', name: 'open', shared: true, budget: 11 });
+      d.storeFor(NODE).set('n_closed', { id: 'n_closed', name: 'closed', shared: false, budget: 13 });
+      d.storeFor(NODE).set('n_under_open', { id: 'n_under_open', name: 'a', shared: true, parent: 'n_open', product: 'p1' });
+      d.storeFor(NODE).set('n_under_closed', { id: 'n_under_closed', name: 'b', shared: true, parent: 'n_closed', product: 'p1' });
+      nodeReads = [];
+      engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+        if (ctx.object === NODE && ['find', 'findOne'].includes(ctx.operation)) {
+          nodeReads.push({ context: ctx.context, fields: ctx.ast?.fields, where: ctx.ast?.where });
+        }
+        await next();
+      });
+      // A layer that shows a caller that is not the system only the shared rows, of both objects.
+      hideRows();
+      engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+        if (ctx.object === NODE && ['find', 'findOne'].includes(ctx.operation) && !ctx.context?.isSystem) {
+          const scoped = { shared: true };
+          ctx.ast = { ...(ctx.ast ?? {}), where: ctx.ast?.where ? { $and: [ctx.ast.where, scoped] } : scoped };
+        }
+        await next();
+      });
+    });
+
+    it('a tree parent: the writer\'s own read is asked for the row by `id` alone, and the value is read with the platform\'s rights', async () => {
+      await engine.update(NODE, { name: 'renamed' }, { where: { id: 'n_under_open' }, context: { ...WRITER } });
+      expect(node('n_under_open')).toMatchObject({ name: 'renamed', parent_budget: 11 });
+      const asked = ownReads(nodeReads).filter((r) => JSON.stringify(r.where).includes('n_open'));
+      expect(asked.length).toBeGreaterThanOrEqual(1);
+      for (const read of asked) expect(read.fields).toEqual(['id']);
+      expect(valueReads().length).toBeGreaterThanOrEqual(1);
+      for (const read of valueReads()) {
+        expect(read.context).toMatchObject({ isSystem: true, userId: 'u_clerk', tenantId: 'org_1', timezone: 'Asia/Shanghai' });
+      }
+    });
+
+    it('a tree parent the writer\'s own read does not return computes blank, as a row that is not there does, and its value is not read', async () => {
+      d.storeFor(NODE).set('n_under_gone', { id: 'n_under_gone', name: 'c', shared: true, parent: 'n_gone', parent_budget: 5 });
+      d.storeFor(NODE).get('n_under_closed')!.parent_budget = 5;
+      for (const id of ['n_under_closed', 'n_under_gone']) {
+        const answer = await engine.update(NODE, { name: 'renamed' }, { where: { id }, context: { ...WRITER } });
+        expect(answer).toMatchObject({ id, name: 'renamed' });
+        expect(node(id).parent_budget).toBeNull();
+      }
+      // The same answer for both: a fault on the field that names the reference, and no value read.
+      const faults = warns.filter((w) => w.meta?.object === NODE && w.meta?.field === 'parent_budget');
+      expect(faults.length).toBeGreaterThan(0);
+      expect(new Set(faults.map((w) => w.message)).size).toBe(1);
+      expect(valueReads()).toEqual([]);
+
+      // A create and an update that set such a parent store blank too.
+      await engine.insert(NODE, { id: 'n_new', name: 'new', shared: true, parent: 'n_closed' }, { context: { ...WRITER } });
+      expect(node('n_new').parent_budget ?? null).toBeNull();
+      await engine.update(NODE, { parent: 'n_closed' }, { where: { id: 'n_under_open' }, context: { ...WRITER } });
+      expect(node('n_under_open').parent_budget).toBeNull();
+      expect(valueReads()).toEqual([]);
+    });
+
+    it('a system write asks no door, and reads the parent whatever a layer shows', async () => {
+      await engine.update(NODE, { name: 'renamed' }, { where: { id: 'n_under_closed' }, context: { ...SYSTEM } });
+      expect(node('n_under_closed')).toMatchObject({ name: 'renamed', parent_budget: 13 });
+      expect(ownReads(nodeReads)).toEqual([]);
+    });
+
+    it('one plan, two references: the lookup is read as it stands, the tree parent through the writer\'s own read', async () => {
+      productReads.length = 0;
+      await engine.update(NODE, { name: 'renamed' }, { where: { id: 'n_under_closed' }, context: { ...WRITER } });
+      // The product row is one the writer's read does not return either; its link is one the reference check holds.
+      expect(await engine.find(PRODUCT, { where: { id: 'p1' }, context: { ...WRITER } })).toEqual([]);
+      expect(node('n_under_closed')).toMatchObject({ product_cost: 7, parent_budget: null });
+      await engine.update(NODE, { name: 'again' }, { where: { id: 'n_under_open' }, context: { ...WRITER } });
+      expect(node('n_under_open')).toMatchObject({ product_cost: 7, parent_budget: 11 });
+      // No door was asked which product rows the writer reads before the hop read them.
+      expect(hopReads().length).toBeGreaterThanOrEqual(2);
+      expect(hopReads().every((r) => r.context?.isSystem === true)).toBe(true);
+    });
+
+    // The loader bounds a hop by the writer's own read for every reference type the write's
+    // reference check does not hold to that read. The check keeps its set, the loader its own:
+    // this holds the two together, for every reference type there is.
+    it.each([...REFERENCE_VALUE_TYPES])('a `%s` reference: the hop asks the writer\'s own read exactly when the write\'s reference check does not', async (type) => {
+      const HOLDER = 'shop_holder';
+      const target = type === 'user' ? 'sys_user' : type === 'tree' ? HOLDER : 'shop_target';
+      const own = { name: { type: 'text' }, shared: { type: 'boolean' }, cost: { type: 'number' } };
+      if (target !== HOLDER) engine.registry.registerObject({ name: target, fields: own } as any, 'test-package');
+      engine.registry.registerObject({
+        name: HOLDER,
+        fields: { ...own, link: { type, reference: target }, copy: { type: 'number', expression: 'record.link.cost' } },
+      } as any, 'test-package');
+      d.storeFor(target).set('t_closed', { id: 't_closed', name: 'closed', shared: false, cost: 41 });
+      // A standing link, written before: no writer set it in this test.
+      d.storeFor(HOLDER).set('h_old', { id: 'h_old', name: 'old', shared: true, link: 't_closed', copy: 41 });
+      engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+        if ([target, HOLDER].includes(ctx.object) && ['find', 'findOne'].includes(ctx.operation) && !ctx.context?.isSystem) {
+          const scoped = { shared: true };
+          ctx.ast = { ...(ctx.ast ?? {}), where: ctx.ast?.where ? { $and: [ctx.ast.where, scoped] } : scoped };
+        }
+        await next();
+      });
+      expect(await engine.find(target, { where: { id: 't_closed' }, context: { ...WRITER } })).toEqual([]);
+
+      let refused: any;
+      try {
+        await engine.insert(HOLDER, { id: 'h_new', name: 'new', shared: true, link: 't_closed' }, { context: { ...WRITER } });
+      } catch (err) {
+        refused = err;
+      }
+      await engine.update(HOLDER, { name: 'renamed' }, { where: { id: 'h_old' }, context: { ...WRITER } });
+      expect(d.storeFor(HOLDER).get('h_old')).toMatchObject({ name: 'renamed' });
+
+      if (refused) {
+        // The reference check holds this type to the writer's own read: no writer sets such a
+        // link, so a link that stands is read as it stands.
+        expect(refused.fields?.[0]).toMatchObject({ field: 'link', code: 'reference_not_found' });
+        expect(d.storeFor(HOLDER).has('h_new')).toBe(false);
+        expect(d.storeFor(HOLDER).get('h_old')!.copy, `the loader bounds a \`${type}\` hop the reference check already holds`).toBe(41);
+      } else {
+        // The reference check lets the writer name the row: the hop reads the writer's rows only.
+        expect(d.storeFor(HOLDER).get('h_new')!.copy ?? null, `the loader reads a \`${type}\` hop the reference check does not hold`).toBeNull();
+        expect(d.storeFor(HOLDER).get('h_old')!.copy ?? null).toBeNull();
+      }
+    });
   });
 });

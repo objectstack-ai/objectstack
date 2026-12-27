@@ -32,7 +32,9 @@
  * engine.
  *
  * The module imports `engine.ts` for types only, so the two modules form no
- * evaluation cycle. `index.ts` re-exports nothing from this module.
+ * evaluation cycle. It imports one function of `engine-master-detail-related.ts`,
+ * which `engine.ts` imports before this module and whose own header covers
+ * its cycle with `engine.ts`. `index.ts` re-exports nothing from this module.
  */
 
 import { formulaWorkCalendarsFor } from './formula-work-calendars.js';
@@ -52,6 +54,7 @@ import type {
   FieldOwnedFileReadAuthorizer, FormulaFaultSink, FormulaPlanEntry, FormulaRelated, HeldFileResolver,
   ReadableIdsChain, ReadableIdsSecurity, ReadableIdsSecurityResolution, WriteWallVerdict,
 } from './engine-top-level.js';
+import { markStoredExpressionHops } from './engine-master-detail-related.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -373,6 +376,14 @@ export class SecurityResolversFacet {
    * reads a hop is a stored one ({@link FormulaPlanEntry.stored}); a plan
    * holding a `formula` hop too is read under the context it came with.
    *
+   * Which rows that read may return follows the reference. The write's
+   * reference check holds a `master_detail`, `lookup` or `user` value to the
+   * writer's own read, so such a hop reads the row as it stands. A reference
+   * of any other type (`tree` today) is not held that way: its hop reads the
+   * rows the writer's own read returns, and a row that read does not return
+   * computes blank, as a row that does not exist does. The loader decides it
+   * per reference ({@link resolveOneHopRelated}), so one plan can hold both.
+   *
    * The same door either way, so nothing else differs: the read set is the
    * named, declared fields; a hop into a stored metadata body is not read; and
    * the related object's formulas read no hop of their own.
@@ -419,11 +430,12 @@ export class SecurityResolversFacet {
     // [#46116] A stored computed field's hop is read with the platform's rights
     // (see the docblock). The door stays the formula's, so the one-hop mark and
     // the stored-metadata-body refusal hold for it as they do for a formula.
-    const hopContext = storedOnly
-      ? { ...(context as Record<string, unknown> | undefined ?? {}), isSystem: true }
-      : context;
+    // The loader is handed the write's own context beside the mark: it reads
+    // the value with the platform's rights, and it asks the writer's own read
+    // which rows, for a reference the write's reference check does not hold.
+    if (storedOnly) markStoredExpressionHops(wanted);
     const lookup = wanted.size > 0
-      ? await this.resolveOneHopRelated(schema, wanted, rows, hopContext, 'caller')
+      ? await this.resolveOneHopRelated(schema, wanted, rows, context, 'caller')
       : () => undefined;
     return { bindings: (row) => lookup(row), undeclared };
   }

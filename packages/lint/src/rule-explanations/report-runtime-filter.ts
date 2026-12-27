@@ -115,7 +115,9 @@ export const STORED_EXPRESSION_CROSS_RECORD_INPUT_EXPLANATION: RuleExplanation =
       'on every read.',
     'A stored expression may read one relationship hop, `record.employee.daily_hours`, and the write reads ' +
       'that value from the related record when it computes, with the platform\'s rights whoever saves: the ' +
-      'stored value is a fact of the record and does not depend on what the person saving may read. Whoever ' +
+      'stored value is a fact of the record and does not depend on what the person saving may read, with ' +
+      'one limit: a value read through a `tree` parent that is not shared with the person saving is stored ' +
+      'blank. Whoever ' +
       'may read the stored field and the fields it reads is served the stored copy, also for a related record ' +
       'that is not shared with them, so hide the stored field from a permission set that must not see it. ' +
       'Nothing computes the row again ' +

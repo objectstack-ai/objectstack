@@ -779,7 +779,8 @@ A stored computed field can read a field of the record a reference points at:
 `amount` on an order line is `record.quantity * record.product.cost`. Every
 write that computes it reads that linked record with the platform's rights,
 whoever saves. The stored value is a fact of the record, as a roll-up is a fact
-of its parent. It never depends on what the person saving may read.
+of its parent. It does not depend on what the person saving may read, with one
+limit for a `tree` parent (below).
 
 - A clerk who may not read `product.cost` renames a line or changes its
   quantity. `amount` is computed from the cost and stored, as it is when a
@@ -793,9 +794,14 @@ of its parent. It never depends on what the person saving may read.
   field from them. The stored value is a copy this record holds. To keep it
   from a permission set, hide the stored field from that set.
 - No save is refused, and no stored value is replaced by blank, because the
-  person saving may not read an input. A linked record that does not exist
-  still computes blank. A save that sets a reference to a record the person
-  saving may not read is refused as before, by the check on the reference.
+  person saving may not read a field. A linked record that does not exist
+  still computes blank.
+- A save that sets a `lookup`, `master_detail` or `user` field to a record the
+  person saving may not read is refused as before, by the check on the
+  reference. A `tree` parent is not checked that way, so there is one limit: a
+  value read through a tree parent that is not shared with the person saving
+  is stored blank. A field of the parent they may not read does not blank it.
+  The next save by someone the parent is shared with computes the value.
 - `current_user`, `can()` and the clock in a stored expression are those of the
   save.
 - A `formula` field is different. It is computed on each read, with the
