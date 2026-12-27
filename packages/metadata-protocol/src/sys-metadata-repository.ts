@@ -112,6 +112,7 @@ import { draftChangedPaths, mergeDraftChanges, storedDraftChanges, type DraftCha
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { legacyOrganizationRowsRead } from './protocol-legacy-organization-rows.js';
 import { packagelessRowWithheldHolder } from './protocol-withheld-row-holder.js';
+import { hiddenRowsOf, shipperBesideHiddenRowsOf } from './protocol-hidden-rows.js';
 import { lockMetadataName, lockMetadataNames } from './sys-metadata-name-lock.js';
 import { lockEventLogAndReadNewestSeq, releaseEventLogBootstrapLock } from './sys-metadata-event-seq-lock.js';
 
@@ -1296,6 +1297,9 @@ export class SysMetadataRepository implements MetadataRepository {
    *    so does a disabled package's one draft beside the environment's own
    *    published row, which is passed over
    *    ([#42826] {@link draftsWithheldBesideEnvironmentItem}).
+   *  - Beside a disabled package's rows, which are left out of all of the
+   *    above, an item with no active row left that one enabled package ships
+   *    is bound to that package ({@link shipperBesideHiddenRowsOf}).
    *
    * [#22877] A write addresses ONE bundle member of a type whose identity is
    * a pair: `member` is that member as {@link OVERLAY_MEMBER_COLUMN} stores
@@ -1334,10 +1338,29 @@ export class SysMetadataRepository implements MetadataRepository {
       if (member !== undefined) activeWhere[OVERLAY_MEMBER_COLUMN] = member;
       // [#23297] Every active row, never the first one: see this method's
       // header.
-      const activeRows = pickItemRows(rows, activeWhere);
+      // [#43184] …of the rows that count for a write naming no package: the
+      // door's own judgment ({@link hiddenRowsOf}), asked of the rows this
+      // write read, so the draft lands where the door judged it.
+      const stored = { active: pickItemRows(rows, activeWhere), draft: pickItemRows(rows, { ...activeWhere, state: 'draft' }) };
+      const hidden = hiddenRowsOf(this.engine, {
+        type: ref.type, name: ref.name, body,
+        published: stored.active,
+        draftPackages: stored.draft.filter(isPackageBoundRow).map((row) => String(row.package_id)),
+      });
+      const counts = (row: StoredItemRow): boolean => hidden?.hidesRow(row) !== true;
+      const activeRows = stored.active.filter(counts);
       const bindings = new Set<string>();
       for (const activeRow of activeRows) {
         if (typeof activeRow?.package_id === 'string' && activeRow.package_id !== '') bindings.add(activeRow.package_id);
+      }
+      // [Epic ruling 6781691009] …and where the only published rows are ones
+      // that do not count, the one enabled package that ships the item, as the
+      // door's address is ({@link shipperBesideHiddenRowsOf}).
+      if (hidden !== undefined && activeRows.length === 0) {
+        const shipper = shipperBesideHiddenRowsOf(this.engine, {
+          type: ref.type, name: ref.name, member, body, published: stored.active,
+        });
+        if (shipper !== null) bindings.add(shipper);
       }
       // [ADR-0150 D4, ruling 6902014292] An action draft whose body binds an
       // object no package's active row binds the name to is the environment's
@@ -1358,7 +1381,7 @@ export class SysMetadataRepository implements MetadataRepository {
         // drafts is refused by {@link put}, as for two packages' active rows.
         const draftBindings = new Set<string>();
         let unbound = false;
-        for (const draftRow of pickItemRows(rows, { ...activeWhere, state: 'draft' })) {
+        for (const draftRow of stored.draft.filter(counts)) {
           if (typeof draftRow?.package_id === 'string' && draftRow.package_id !== '') draftBindings.add(draftRow.package_id);
           else unbound = true;
         }

@@ -42,8 +42,10 @@ import {
   cn,
 } from '@object-ui/components';
 import { useCapabilityDescription, useCapabilityLabel } from '@object-ui/fields';
+import { useCapabilityWordsNamespace } from '@object-ui/i18n/namespaces/capability-words';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
+import { I18nNamespaceGate } from '../../../components/I18nNamespaceGate.js';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import type { PositionSource } from '../positions/positionsModel.js';
 import { ConfirmWriteDialog } from '../positions/ConfirmWriteDialog.js';
@@ -716,12 +718,24 @@ export interface CapabilityRow {
   source: PositionSource;
 }
 
-export function SystemFunctionsTab({
+type SystemFunctionsTabProps = EditorTabProps & { capabilities: readonly CapabilityRow[] };
+
+/** Waits for the words that say what each platform capability permits (objectstack#46053), then draws the tab. */
+export function SystemFunctionsTab(props: SystemFunctionsTabProps): React.ReactElement {
+  const capabilityWords = useCapabilityWordsNamespace();
+  return (
+    <I18nNamespaceGate name="capability-words" namespace={capabilityWords}>
+      <SystemFunctionsList {...props} />
+    </I18nNamespaceGate>
+  );
+}
+
+function SystemFunctionsList({
   definition,
   onChange,
   capabilities,
   adjust,
-}: EditorTabProps & { capabilities: readonly CapabilityRow[] }): React.ReactElement {
+}: SystemFunctionsTabProps): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   // A platform capability is named and described from the locale pack, any other by its registry entry (objectstack#41608).
   const capabilityLabel = useCapabilityLabel();

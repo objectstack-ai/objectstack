@@ -11,8 +11,9 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import { appAuthoredSystemContext } from '@objectstack/core';
+import { appAuthoredSystemContext, withTriggeringRecord } from '@objectstack/core';
 import { ObjectQL } from './engine.js';
+import { bindHooksToEngine } from './hook-binder.js';
 import { runInSavepoint } from './open-transaction.js';
 import { carriesOwningCompany } from './owning-company-stamp.js';
 
@@ -380,11 +381,142 @@ describe('[ADR-0117] the company of a new record', () => {
     expect(d.storeFor('opportunity').get(opportunity.id)).toMatchObject({ name: 'renamed', owning_company_id: 'east' });
   });
 
-  it('an action body\'s create is a person\'s; any other system write derives nothing', async () => {
-    const action = appAuthoredSystemContext('action', { userId: 'zhang', tenantId: ORG } as any);
-    expect(await marked('opportunity', { name: 'a', owner_id: 'zhang' }, action)).toBe('east');
-    expect(await marked('opportunity', { name: 'b', owner_id: 'zhang' }, SYSTEM)).toBeNull();
-    expect(await marked('opportunity', { name: 'c', owner_id: 'zhang' }, appAuthoredSystemContext('hook', { userId: 'zhang', tenantId: ORG } as any))).toBeNull();
+  describe('a system write', () => {
+    const forRecord = (object: string, id: string, extra: Row = {}) => withTriggeringRecord({ ...SYSTEM, ...extra }, { object, id });
+    const south = async () => (await create('order', { name: 'so', owner_id: 'chen' }, as('chen'))).id as string;
+
+    it('takes its owner\'s company, or the acting person\'s where the record has no owner', async () => {
+      expect(await marked('opportunity', { name: 'a', owner_id: 'zhang' }, SYSTEM)).toBe('east');
+      expect(await marked('opportunity', { name: 'b' }, { ...SYSTEM, userId: 'chen' })).toBe('south');
+      expect(await marked('opportunity', { name: 'c' }, SYSTEM)).toBeNull();
+    });
+
+    it('takes the company of the record that triggered it before its owner\'s', async () => {
+      const order = await south();
+      d.reads.length = 0;
+      expect(await marked('opportunity', { name: 'a', owner_id: 'zhang' }, forRecord('order', order))).toBe('south');
+      expect(d.reads.map((r) => r.object)).toEqual(['sys_business_unit', 'order']);
+      expect(await marked('opportunity', { name: 'b' }, forRecord('order', order, { userId: 'zhang' }))).toBe('south');
+    });
+
+    it('takes a named company, a source document and a master before the triggering record', async () => {
+      const order = await south();
+      const account = await create('account', { name: 'a', owner_id: 'zhang' }, as('zhang'));
+      const east = await create('opportunity', { name: 'o', owner_id: 'zhang' }, as('zhang'));
+      expect(await marked('opportunity', { name: 'n', owning_company_id: 'east' }, forRecord('order', order))).toBe('east');
+      expect(await marked('quote', { name: 'q', account: account.id, opportunity: east.id }, forRecord('order', order))).toBe('east');
+      expect(await marked('contact', { name: 'c', account: account.id }, forRecord('order', order))).toBe('east');
+      // Declared sources that are empty: the triggering record, never the master.
+      expect(await marked('quote', { name: 'q2', account: account.id }, forRecord('order', order))).toBe('south');
+    });
+
+    it('passes over a triggering record that answers nothing: no mark, no such record, no such object, a platform object', async () => {
+      const unmarked = await create('order', { name: 'h', owner_id: 'head' }, as('head'));
+      for (const [object, id] of [['order', unmarked.id], ['order', 'gone'], ['no_such_object', 'x'], ['sys_user', 'chen']]) {
+        expect([object, await marked('opportunity', { name: 'a', owner_id: 'zhang' }, forRecord(object, id))]).toEqual([object, 'east']);
+      }
+    });
+
+    it('judges the triggering record\'s company in the organization the write names', async () => {
+      d.storeFor('order').set('theirs', { id: 'theirs', name: 'x', organization_id: 'org_2', owning_company_id: 'foreign' });
+      d.reads.length = 0;
+      expect(await marked('opportunity', { name: 'a', owner_id: 'zhang' }, forRecord('order', 'theirs'))).toBe('east');
+      for (const read of d.reads.filter((r) => r.object === 'sys_business_unit')) expect(read.ast.where.organization_id).toBe(ORG);
+    });
+
+    it('takes the company a deleted record had, judged as a stored one is', async () => {
+      const after = (deletedCompany: string) => withTriggeringRecord(SYSTEM, { object: 'order', id: 'deleted', deletedCompany });
+      expect(await marked('opportunity', { name: 'a', owner_id: 'zhang' }, after('south'))).toBe('south');
+      expect(await marked('opportunity', { name: 'b', owner_id: 'zhang' }, after('finance'))).toBe('east');
+    });
+
+    it('a person\'s create, an action body\'s among them, never asks the triggering record', async () => {
+      const order = await south();
+      const record = { object: 'order', id: order };
+      const action = appAuthoredSystemContext('action', { userId: 'zhang', tenantId: ORG } as any);
+      expect(await marked('opportunity', { name: 'a', owner_id: 'zhang' }, action)).toBe('east');
+      expect(await marked('opportunity', { name: 'b', owner_id: 'zhang' }, withTriggeringRecord(action, record))).toBe('east');
+      expect(await marked('opportunity', { name: 'c', owner_id: 'zhang' }, withTriggeringRecord(as('zhang'), record))).toBe('east');
+    });
+
+    it('in an organization with no company unit reads the units once and writes nothing', async () => {
+      const order = await south();
+      for (const unit of d.storeFor('sys_business_unit').values()) if (unit.organization_id === ORG) unit.kind = 'department';
+      d.reads.length = 0;
+      expect(await marked('opportunity', { name: 'a', owner_id: 'zhang' }, forRecord('order', order))).toBeNull();
+      expect(d.reads.map((r) => r.object)).toEqual(['sys_business_unit']);
+    });
+  });
+
+  describe('a record an app\'s hook creates as the system', () => {
+    const hooked = (event: string, object: string, body: Row = {}) => {
+      const made: Array<string | null> = [];
+      bindHooksToEngine(engine, [{ name: `h_${event}`, object, events: [event], runAs: 'system', priority: 100, handler: async (ctx: any) => {
+        const row = await ctx.api.object('opportunity').insert({ name: 'made', owner_id: 'zhang', ...body });
+        made.push(markOf('opportunity', row.id));
+      } }] as any, { packageId: 'app' });
+      return made;
+    };
+
+    it.each(['afterInsert', 'beforeUpdate', 'afterUpdate', 'beforeDelete', 'afterDelete'])('%s: takes the company of the record that fired it', async (event) => {
+      const made = hooked(event, 'order');
+      const order = await create('order', { name: 'so', owner_id: 'chen' }, as('chen'));
+      if (event.endsWith('Update')) await engine.update('order', { id: order.id, name: 'n' } as any, { context: as('chen') } as any);
+      if (event.endsWith('Delete')) await engine.delete('order', { where: { id: order.id }, context: as('chen') } as any);
+      expect(made).toEqual(['south']);
+    });
+
+    it('beforeInsert: its record has no company yet, so the owner\'s; under a flow\'s write, the flow\'s record', async () => {
+      const made = hooked('beforeInsert', 'order');
+      await create('order', { name: 'so', owner_id: 'chen' }, as('chen'));
+      expect(made).toEqual(['east']);
+      const south = d.storeFor('order').values().next().value!.id;
+      await create('order', { name: 'so2', owner_id: 'zhang' }, withTriggeringRecord(SYSTEM, { object: 'order', id: south }));
+      expect(made).toEqual(['east', 'south']);
+    });
+
+    it('takes the record as stored, whatever an earlier hook left on the context', async () => {
+      bindHooksToEngine(engine, [{ name: 'shapes', object: 'order', events: ['afterInsert'], priority: 10,
+        handler: async (ctx: any) => { ctx.result = { ok: true }; } }] as any, { packageId: 'other_app' });
+      const made = hooked('afterInsert', 'order');
+      await create('order', { name: 'so', owner_id: 'chen' }, as('chen'));
+      expect(made).toEqual(['south']);
+    });
+
+    describe('with `batch: true`', () => {
+      const batchHooked = (work: (ctx: any) => Promise<unknown> = async () => undefined) => {
+        const sizes: number[] = [];
+        bindHooksToEngine(engine, [{ name: 'batch', object: 'order', events: ['afterInsert'], runAs: 'system', batch: true,
+          handler: async (ctx: any) => { sizes.push(ctx.records.length); await work(ctx); } }] as any, { packageId: 'app' });
+        return sizes;
+      };
+      const makes = (ctx: any) => ctx.api.object('opportunity').insert({ name: 'made', owner_id: 'zhang' });
+      const madeOnes = () => [...d.storeFor('opportunity').values()].map((r) => r.owning_company_id ?? null);
+      const two = [{ name: 'a', owner_id: 'chen' }, { name: 'b', owner_id: 'chen' }];
+
+      it('a hook that creates nothing runs, for one record and for more, and the insert is stored', async () => {
+        const sizes = batchHooked();
+        await create('order', { name: 'one', owner_id: 'chen' }, as('chen'));
+        await engine.insert('order', two as any, { context: as('chen') } as any);
+        expect(sizes).toEqual([1, 2]);
+        expect(d.storeFor('order').size).toBe(3);
+      });
+
+      it('a batch of one: the company of its record', async () => {
+        batchHooked(makes);
+        await create('order', { name: 'one', owner_id: 'chen' }, as('chen'));
+        expect(madeOnes()).toEqual(['south']);
+      });
+
+      it('a batch of more names no one record: the owner\'s, and under a flow\'s write the flow\'s record', async () => {
+        const order = (await create('order', { name: 'so', owner_id: 'chen' }, as('chen'))).id;
+        batchHooked(makes);
+        await engine.insert('order', two as any, { context: as('chen') } as any);
+        expect(madeOnes()).toEqual(['east']);
+        await engine.insert('order', two as any, { context: withTriggeringRecord(SYSTEM, { object: 'order', id: order }) } as any);
+        expect(madeOnes()).toEqual(['east', 'south']);
+      });
+    });
   });
 
   describe('a company the write names', () => {

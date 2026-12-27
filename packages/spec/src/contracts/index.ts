@@ -61,6 +61,8 @@ export * from './rls-membership-resolver.js';
 export * from './ownership-queue-service.js';
 // [ADR-0157 D1/D2] The working-calendar service (registered as `work-calendar`).
 export * from './work-calendar-service.js';
+// The screen watermark's switch (registered as `screen-watermark`; the open edition registers none).
+export * from './screen-watermark-service.js';
 export * from './share-link-service.js';
 // './report-service.js' (the saved-report contract and its seven types) removed
 // (#20102): the saved-report stack it described had zero callers in any repo.

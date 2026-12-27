@@ -3985,6 +3985,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.landing.dupDefaultName': '{name} 副本',
   'engine.studio.landing.dupNamePlaceholder': '副本名称',
   'engine.studio.landing.dupIdPlaceholder': '副本包 ID',
+  'engine.studio.landing.dupIdTaken': '此软件包 ID 或其对应的对象命名空间已被占用，请换一个软件包 ID。',
   // objectstack#36748 — the package dialog's new-app step, run by 「同时创建应用」 (objectstack#37134).
   'engine.studio.newApp.nameTaken': '应用「{label}」已经在用标识「{name}」。请在“高级”中换一个命名空间。',
   'engine.studio.newApp.appFailed': '「{name}」已创建，但应用没能上线：{reason}。可以在软件包菜单里打开「应用」，点「新建」重试。',
@@ -5605,7 +5606,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.flag': '用哪一列判断有没有删除',
   'engine.studio.sync.flagHint': '这一列有内容的记录会标记为“已删除”，内容是 0 或“否”的除外。',
   'engine.studio.sync.flagEmptyHint': '试读的记录里，这一列都是空的。以后只要有内容，记录就会标记为“已删除”，哪怕内容是文字“0”或“否”。',
-  'engine.studio.sync.flagBitHint': '如果这一列在数据库里是 bit 类型，请先换一列，否则同步会把所有记录都标记为“已删除”。',
   'engine.studio.sync.flagNeededHint': '选好这一列才能创建同步。如果没有哪一列能说明记录已删除，请选择保留对方删掉的记录，或回到第 2 步改为读取全部记录。',
   'engine.studio.sync.flagNone': '没有这样的列，每次读取全部记录',
   'engine.studio.sync.markFullHint': '每次读取全部记录，把源系统里已经找不到的标记为“已删除”。如果源系统只是给删掉的记录做个标记、记录还在，请选择做标记的那一列。',

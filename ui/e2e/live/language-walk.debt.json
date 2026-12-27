@@ -32,25 +32,7 @@
  {
   "page": "/studio/com.example.showcase/metadata/email_template/new",
   "rule": "english",
-  "text": "Display label",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/email_template/new",
-  "rule": "english",
   "text": "html",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/email_template/new",
-  "rule": "internal",
-  "text": "HTML body template. Holes are `{{ path }}` or `{{ path | formatter[:arg] }}` over the send's `data`, with at most one formatter per hole (a second, chained form…",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/email_template/new",
-  "rule": "internal",
-  "text": "Subject template. Holes are `{{ path }}` or `{{ path | formatter[:arg] }}` over the send's `data`, with at most one formatter per hole (a second, chained format…",
   "from": "platform metadata"
  },
  {

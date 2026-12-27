@@ -25,7 +25,7 @@ import { noopHookMetricsRecorder, type HookMetricsRecorder, type HookMetricOutco
 import { materializeDeclaredFields } from './declared-fields.js';
 import { describeCelFault, type CelFault } from './cel-fault.js';
 import { nullPreviousReadDetail, ruleScope, type PreviousBinding } from './validation/rule-validator.js';
-import { hookRunAs, deriveHookApi, deriveAppAuthoredHookApi, seedHookUserGrants, seedHookUnreadMembership, type HookRunAs } from './hook-run-as.js';
+import { hookRunAs, deriveHookApi, deriveAppAuthoredHookApi, recordFiringHook, seedHookUserGrants, seedHookUnreadMembership, type HookRunAs } from './hook-run-as.js';
 import { batchHookRows, keepBatchRows, openBatchContext, reportBatchRefusal } from './batch-hooks.js';
 import { markHookTimeLimit } from './hook-time-limit.js';
 import { runDetachedHook, UNIT_ROLLED_BACK, waitsForUnitCommit } from './unit-detach.js';
@@ -663,7 +663,7 @@ function installRunAsApi(
   // [#25653] App-authored: derive the api that carries the hook's provenance
   // BEFORE the `runAs` derivation, which keeps it. Synchronous, and the only
   // step an `'inherit'` hook takes.
-  const base = appAuthored ? deriveAppAuthoredHookApi(original, owner) : original;
+  const base = appAuthored ? deriveAppAuthoredHookApi(original, owner, recordFiringHook(ctx)) : original;
   const install = (api: unknown) => {
     if (api === original) return noRestore;
     ctx.api = api as HookContext['api'];

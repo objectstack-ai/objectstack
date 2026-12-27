@@ -527,9 +527,13 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: 'read and written back unchanged on those same objects, where the object has the field; never a federated one',
   },
+  'hook-run-as.ts#recordFiringHook :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'the company on the pre-image of the delete in hand; the stamp asks it only for an object that carries the mark',
+  },
   'owning-company-stamp.ts#<module> :: owning_company_id': {
     disposition: 'writer',
-    why: 'stamps the company onto a record the caller writes, only where `carriesOwningCompany` answers; a source or a master is read for its mark on the same condition, so a federated one is not',
+    why: 'stamps the company onto a record the caller writes, only where `carriesOwningCompany` answers; a source, a master or the record an automation runs for is read for its mark on the same condition, so a federated one is not',
   },
   'owning-company-stamp.ts#carriesOwningCompany :: resolveInjectedColumnProvenance()': {
     disposition: 'excludes',

@@ -17,8 +17,10 @@
  * record's PRESENT owner, in the unit that person is in NOW: nobody wrote down
  * where they were when the record was made, so a person who has moved to another
  * company takes along the old records that only their owner decides. The report
- * says so ({@link OWNING_COMPANY_BACKFILL_NOTE}). Here nobody stands in for a
- * missing owner, as the acting person does on an insert.
+ * says so ({@link OWNING_COMPANY_BACKFILL_NOTE}). Two of the insert's answers are
+ * not there for an old record, because nothing stored tells them: the record the
+ * automation that made it ran for, and the acting person, who stands in for a
+ * missing owner.
  *
  * ## In which order
  *

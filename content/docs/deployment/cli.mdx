@@ -2137,7 +2137,9 @@ os migrate owning-companies --apply --yes --json # CI / scripts
 **Every empty record gets the company it would get if it were created today**: that
 of its first declared source document that has one, that of its master for a detail
 that declares none, else the company its owner belongs to. The top unit of a group is
-never written. A record with no answer stays empty, and the report counts it.
+never written. No record says which other record a flow or a hook made it from, so one
+that an automation made is decided by the same three. A record with no answer stays
+empty, and the report counts it.
 
 <Callout type="warn">
 Old records are filled from **today's** owners. Nobody recorded which company a person

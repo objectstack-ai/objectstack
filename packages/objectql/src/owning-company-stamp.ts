@@ -17,22 +17,29 @@
  *     that created it, and its quotes belong to whoever sells;
  *  3. where the object declares none and is the detail of exactly one master,
  *     the master's mark;
- *  4. the company of the record's owner, or of the acting person where the
+ *  4. for a system write alone, the mark of the record the flow or the app's
+ *     hook that writes it runs for ({@link triggeringRecordOf}): what an
+ *     automation makes from a record of a company is that company's;
+ *  5. the company of the record's owner, or of the acting person where the
  *     record has no owner, from their primary business unit;
- *  5. nothing. The column stays empty.
+ *  6. nothing. The column stays empty.
  *
  * "Which company" is `resolveOwningCompanies` (`@objectstack/core`) for every
- * line. A stored mark of a source or a master is asked again: one that names no
- * company any more, or a company of another organization, answers nothing and
- * the next line is asked.
+ * line. A stored mark of a source, a master or a triggering record is asked
+ * again: one that names no company any more, or a company of another
+ * organization, answers nothing and the next line is asked. The mark of a record
+ * that a delete took away is the one it had.
  *
  * ## Which writes derive it
  *
- * A person's or an API caller's insert, and an action body's (the one system
- * write that stands for a person's own create, `isActionBodyElevation`), which
- * are the inserts the record's owner is stamped on. Any other system write
- * keeps what it sent, empty included. An update never derives a mark: changing
- * the owner, the master or the source document leaves it as it is.
+ * Every insert that names none: a person's, an API caller's and the system's.
+ * An action body's is the one system write that stands for a person's own create
+ * (`isActionBodyElevation`), so line 4 is not asked for it. An organization with
+ * no unit of kind company costs one read of the units, and nothing is written.
+ * An update never derives a mark: changing the owner, the master or the source
+ * document leaves it as it is. A record created before its organization had a
+ * company, a seed loaded ahead of the units among them, therefore stays empty
+ * until somebody names one.
  *
  * ## Which values a write may name
  *
@@ -84,8 +91,10 @@ import {
   isActionBodyElevation,
   judgeOwningCompanies,
   resolveOwningCompanies,
+  triggeringRecordOf,
   type OwningCompanyReader,
   type OwningCompanyUnit,
+  type TriggeringRecord,
 } from '@objectstack/core';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import {
@@ -367,8 +376,19 @@ export class OrganizationReads implements OwningCompanyReader {
   }
 }
 
-/** Put a company on each of `rows` that has an answer. All of them are rows of one organization with an empty mark. */
-export async function derive(host: OwningCompanyHost, reads: OrganizationReads, schema: unknown, rows: Row[], actor: string | undefined): Promise<void> {
+/** The company of the record an automation runs for, where it has one that is still a company of the organization. */
+async function companyOfTriggering(host: OwningCompanyHost, reads: OrganizationReads, record: TriggeringRecord): Promise<string | undefined> {
+  const schema = host.getObject(record.object);
+  if (!schema || !carriesOwningCompany(schema)) return undefined;
+  const mark = (await reads.referencesOf(record.object, [record.id], COMPANY_FIELD)).get(record.id) ?? record.deletedCompany;
+  return mark !== undefined && (await judgeOwningCompanies(new Set([mark]), reads)).get(mark) === true ? mark : undefined;
+}
+
+/**
+ * Put a company on each of `rows` that has an answer. All of them are rows of one organization with an empty mark.
+ * `actor` is the acting person, `triggeredBy` the record the automation that writes them runs for.
+ */
+export async function derive(host: OwningCompanyHost, reads: OrganizationReads, schema: unknown, rows: Row[], actor: string | undefined, triggeredBy?: TriggeringRecord): Promise<void> {
   if ((await reads.companies()).length === 0) return;
   let open = rows;
   for (const { field, target } of sourcesOf(schema)) {
@@ -381,6 +401,11 @@ export async function derive(host: OwningCompanyHost, reads: OrganizationReads, 
       if (mark !== undefined && valid.get(mark) === true) row[COMPANY_FIELD] = mark;
     }
     open = open.filter((row) => idOf(row[COMPANY_FIELD]) === undefined);
+  }
+  const triggering = open.length > 0 && triggeredBy ? await companyOfTriggering(host, reads, triggeredBy) : undefined;
+  if (triggering !== undefined) {
+    for (const row of open) row[COMPANY_FIELD] = triggering;
+    return;
   }
   const personOf = (row: Row): string | undefined => idOf(row[SystemFieldName.OWNER_ID]) ?? actor;
   const people = open.flatMap((row) => personOf(row) ?? []);
@@ -415,11 +440,11 @@ function refusal(schema: unknown, value: string, messages: ValidationMessageCont
 }
 
 /**
- * The insert's half: write the company onto every row that names none (where
- * this write derives one), in place, and judge the ones the rows name. Answers
- * a check the caller runs per row, AFTER that row's reference check, or
- * `undefined` where there is nothing to refuse. `rows` is sparse: an index with
- * no entry is a row that is already refused.
+ * The insert's half: write the company onto every row that names none, in
+ * place, and judge the ones the rows name. Answers a check the caller runs per
+ * row, AFTER that row's reference check, or `undefined` where there is nothing
+ * to refuse. `rows` is sparse: an index with no entry is a row that is already
+ * refused.
  */
 export async function stampOwningCompanies(
   host: OwningCompanyHost,
@@ -429,7 +454,7 @@ export async function stampOwningCompanies(
 ): Promise<((index: number, messages: ValidationMessageContext | undefined) => void) | undefined> {
   if (!carriesOwningCompany(schema)) return undefined;
   const hasUnits = holdsUnits(host);
-  const derives = hasUnits && (!context?.isSystem || isActionBodyElevation(context));
+  const triggeredBy = context?.isSystem && !isActionBodyElevation(context) ? triggeringRecordOf(context) : undefined;
   const refused = new Map<number, string>();
   const byOrganization = new Map<string | null | undefined, { named: Array<[number, string]>; empty: Row[] }>();
   rows.forEach((entry, index) => {
@@ -450,8 +475,8 @@ export async function stampOwningCompanies(
         if (valid ? valid.get(value) !== true : !context?.isSystem) refused.set(index, value);
       }
     }
-    if (derives && organizationId !== undefined && empty.length > 0) {
-      await derive(host, new OrganizationReads(host, organizationId, context), schema, empty, idOf(context?.userId));
+    if (hasUnits && organizationId !== undefined && empty.length > 0) {
+      await derive(host, new OrganizationReads(host, organizationId, context), schema, empty, idOf(context?.userId), triggeredBy);
     }
   }
   if (refused.size === 0) return undefined;

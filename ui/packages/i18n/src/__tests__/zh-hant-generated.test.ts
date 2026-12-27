@@ -68,6 +68,7 @@ describe('every zh-Hant catalogue is generated, and current', () => {
       'src/namespaces/setup-access/zh-Hant.ts',
       'src/namespaces/chart-notes/zh-Hant.ts',
       'src/namespaces/block-words/zh-Hant.ts',
+      'src/namespaces/capability-words/zh-Hant.ts',
     ]);
   });
 

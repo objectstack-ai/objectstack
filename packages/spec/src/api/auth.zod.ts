@@ -88,6 +88,16 @@ export const SessionSchema = lazySchema(() => z.object({
   ipAddress: z.string().optional(),
   userAgent: z.string().optional(),
   userId: z.string(),
+  screenWatermark: z.object({
+    name: z.string().optional().describe('The name of the person at the keyboard; absent when they have none beside the account.'),
+    account: z.string().describe(
+      'Their email; else their phone number, its middle digits starred; else the last characters of their user id.',
+    ),
+  }).optional().describe(
+    'What the console draws over every signed-in page. Present on `GET /auth/get-session` only while the '
+    + 'organization has the screen watermark on, on an edition that offers it. In an impersonation session it names '
+    + 'the administrator who started it.',
+  ),
 }));
 
 // ==========================================

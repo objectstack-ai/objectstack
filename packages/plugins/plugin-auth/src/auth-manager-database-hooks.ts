@@ -751,6 +751,11 @@ export async function stampIdentitySource(this: Pick<DatabaseHooksHost, 'getData
     const engine = this.getDataEngine();
     if (!engine) return;
     const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] };
+    // The stamp follows the account rows as stored: a link the store does not hold stamps nothing.
+    const linksHeld = (provider: string) => engine.count('sys_account', {
+      where: { user_id: userId, provider_id: provider },
+      context: SYSTEM_CTX,
+    });
 
     if (providerId === 'credential') {
       // Gained a local password → env-native. Only write if currently
@@ -758,7 +763,7 @@ export async function stampIdentitySource(this: Pick<DatabaseHooksHost, 'getData
       const u = await engine.findOne('sys_user', {
         where: { id: userId }, fields: ['id', 'source'], context: SYSTEM_CTX,
       });
-      if (u && u.source === 'idp_provisioned') {
+      if (u && u.source === 'idp_provisioned' && (await linksHeld('credential')) !== 0) {
         await engine.update('sys_user', { id: userId, source: 'env_native' }, { context: SYSTEM_CTX } as any);
       }
       return;
@@ -775,11 +780,9 @@ export async function stampIdentitySource(this: Pick<DatabaseHooksHost, 'getData
     }
 
     // Federated link → managed, unless a local credential already exists.
-    const credentialCount = await engine.count('sys_account', {
-      where: { user_id: userId, provider_id: 'credential' },
-      context: SYSTEM_CTX,
-    });
+    const credentialCount = await linksHeld('credential');
     if (typeof credentialCount === 'number' && credentialCount > 0) return;
+    if ((await linksHeld(providerId)) === 0) return;
     await engine.update('sys_user', { id: userId, source: 'idp_provisioned' }, { context: SYSTEM_CTX } as any);
   } catch (e) {
     // Provenance stamp must never break federated login — so the login still

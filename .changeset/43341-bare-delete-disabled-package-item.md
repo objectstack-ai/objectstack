@@ -17,6 +17,8 @@ A disabled package holds no name, so no read that names no package shows its ite
 - **A row bound to no package is stored beside the disabled package's row.** Every type an administrator can write is refused now. `dashboard`, `report`, `page`, `book`, `flow`, `app` and `hook` already were when the package's row was stored last, and no longer depend on that order.
 - **The disabled package's row is the only one**, for a type that is not read by package: `view`, `action`, `doc`, `position`, `translation`, `form`, `object`, `object_extension`, `seed`, `datasource`, `external_catalog`, `capability` and `picklist_extension`. Every other type already answered `409` here.
 
+Where an enabled package holds the name too, the changeset `43184-disabled-rows-not-stored` says which row the delete removes.
+
 FROM a delete that names no package TO one of these:
 
 - Enable the package (`PATCH /api/v1/packages/:id/enable`), then send the same delete again. It then acts on an item you can read.

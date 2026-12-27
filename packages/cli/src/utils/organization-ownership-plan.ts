@@ -6,12 +6,14 @@ import { dialectOfDriver } from '@objectstack/metadata-core';
 import { hasPlatformObjectPrefix } from '@objectstack/spec/system';
 import {
   APPLICATION_OBJECT_FATE,
+  JOINTLY_HELD_OBJECTS,
   LEGACY_SHIPPED_SET_SEEDS,
   LEGACY_SHIPPED_SET_SEEDS_CATEGORY,
   MEMBERSHIP_OBJECT,
   ORGANIZATION_OWNERSHIP_INVENTORY,
   advisoryDepartureReason,
   type Anchor,
+  type HolderAnchor,
   type InventoryCategory,
   type InventoryEntry,
   type OrganizationOwnershipFate,
@@ -809,19 +811,23 @@ interface PendingRow {
   shard: string;
 }
 
-/** Resolve rows through one anchor; returns the rows it could not derive. */
+/**
+ * Resolve rows through one anchor; returns the rows it could not derive. A
+ * `holder` anchor is asked together with `alsoHeldBy` ({@link JOINTLY_HELD_OBJECTS}).
+ */
 async function applyAnchor(
   ctx: PlanContext,
   anchor: Anchor,
   rows: PendingRow[],
   derived: Record<string, number>,
   assigned: AttributionAssignment[],
+  alsoHeldBy: readonly HolderAnchor[] = [],
 ): Promise<PendingRow[]> {
   const label = anchorLabel(anchor);
   const left: PendingRow[] = [];
-  const derive = (row: PendingRow, organizationId: string): void => {
-    derived[label] = (derived[label] ?? 0) + 1;
-    assigned.push({ id: row.id, table: row.shard, ...(ctx.database !== PRIMARY_DATABASE ? { database: ctx.database } : {}), organizationId, via: label });
+  const derive = (row: PendingRow, organizationId: string, via = label): void => {
+    derived[via] = (derived[via] ?? 0) + 1;
+    assigned.push({ id: row.id, table: row.shard, ...(ctx.database !== PRIMARY_DATABASE ? { database: ctx.database } : {}), organizationId, via });
   };
   if (anchor.kind === 'parent') {
     const keys = [...new Set(rows.map((r) => nonEmpty(r.values[anchor.childKey])).filter((k): k is string => k !== null))];
@@ -863,38 +869,58 @@ async function applyAnchor(
     }
     return left;
   }
-  // holder
-  const holderDb = locate(ctx, anchor.holderObject);
-  const holderTables = holderDb?.catalog.bases.get(anchor.holderObject);
-  const cols = holderDb?.catalog.columns.get(anchor.holderObject);
-  if (!holderDb || !holderTables || holderTables.length !== 1 || !cols?.has(anchor.holderKey) || !cols.has(ORG)) {
-    return rows.map((row) => ({ ...row, reason: `${anchor.holderObject} holds no ${anchor.holderKey} / ${ORG} to derive from` }));
-  }
-  const holders = new Map<string, Set<string>>();
-  const hsql = holderDb.sql;
-  const t = hsql.q(anchor.holderObject, anchor.holderObject);
-  const k = hsql.q(anchor.holderKey, anchor.holderObject);
+  // holder: the kinds asked together are one question, so two kinds that name
+  // two organizations are a disagreement, as two rows of one kind are.
   const ids = rows.map((r) => r.id);
+  const kinds: Array<{ holder: HolderAnchor; orgs: Map<string, Set<string>> }> = [];
+  for (const holder of [anchor, ...alsoHeldBy]) {
+    const orgs = await holderOrganizations(ctx, holder, ids);
+    if (orgs) kinds.push({ holder, orgs });
+  }
+  // A row nothing holds keeps the first kind's reason, the one to look up first.
+  const unheld = kinds[0]?.holder === anchor
+    ? `no stamped ${anchor.holderObject} holder`
+    : `${anchor.holderObject} holds no ${anchor.holderKey} / ${ORG} to derive from`;
+  for (const row of rows) {
+    const naming = kinds.filter(({ orgs }) => orgs.has(row.id));
+    const organizations = new Set(naming.flatMap(({ orgs }) => [...orgs.get(row.id)!]));
+    const names = naming.map(({ holder }) => holder.holderObject);
+    if (organizations.size === 0) left.push({ ...row, reason: unheld });
+    else if (organizations.size > 1) left.push({ ...row, reason: `${names.join(' and ')} holders disagree (${organizations.size} organizations)` });
+    else derive(row, [...organizations][0]!, anchorLabel(naming[0]!.holder));
+  }
+  return left;
+}
+
+/**
+ * The organizations the stamped rows of one holder object name, per id in
+ * `ids`; `null` when the database holds no such table or column to read.
+ */
+async function holderOrganizations(ctx: PlanContext, holder: HolderAnchor, ids: readonly string[]): Promise<Map<string, Set<string>> | null> {
+  const { holderObject, holderKey } = holder;
+  const db = locate(ctx, holderObject);
+  const tables = db?.catalog.bases.get(holderObject);
+  const cols = db?.catalog.columns.get(holderObject);
+  if (!db || !tables || tables.length !== 1 || !cols?.has(holderKey) || !cols.has(ORG)) return null;
+  const out = new Map<string, Set<string>>();
+  const { sql } = db;
+  const t = sql.q(holderObject, holderObject);
+  const k = sql.q(holderKey, holderObject);
+  const org = sql.q(ORG, holderObject);
   for (let i = 0; i < ids.length; i += IN_CHUNK) {
     const chunk = ids.slice(i, i + IN_CHUNK);
-    const found = await hsql.read(
-      anchor.holderObject,
-      `SELECT ${k} AS k, ${hsql.q(ORG, anchor.holderObject)} AS org FROM ${t} WHERE ${k} IN (${chunk.map(() => '?').join(', ')}) AND ${hsql.q(ORG, anchor.holderObject)} IS NOT NULL`,
+    const found = await sql.read(
+      holderObject,
+      `SELECT ${k} AS k, ${org} AS org FROM ${t} WHERE ${k} IN (${chunk.map(() => '?').join(', ')}) AND ${org} IS NOT NULL`,
       chunk,
     );
     for (const row of found) {
-      const set = holders.get(String(row.k)) ?? new Set<string>();
+      const set = out.get(String(row.k)) ?? new Set<string>();
       set.add(String(row.org));
-      holders.set(String(row.k), set);
+      out.set(String(row.k), set);
     }
   }
-  for (const row of rows) {
-    const orgs = holders.get(row.id);
-    if (!orgs) left.push({ ...row, reason: `no stamped ${anchor.holderObject} holder` });
-    else if (orgs.size > 1) left.push({ ...row, reason: `${anchor.holderObject} holders disagree (${orgs.size} organizations)` });
-    else derive(row, [...orgs][0]!);
-  }
-  return left;
+  return out;
 }
 
 /**
@@ -1307,9 +1333,12 @@ async function walkNullRows(
     }
     const assigned: AttributionAssignment[] = [];
     if (entry.fate === 'attribution') {
+      const holders = (entry.anchors ?? []).filter((a): a is HolderAnchor => a.kind === 'holder');
+      const alsoHeldBy = JOINTLY_HELD_OBJECTS.has(entry.object) ? holders.slice(1) : [];
       for (const anchor of entry.anchors ?? []) {
         if (pending.length === 0) break;
-        pending = await applyAnchor(ctx, anchor, pending, derived, assigned);
+        if (anchor.kind === 'holder' && alsoHeldBy.includes(anchor)) continue; // asked with the first
+        pending = await applyAnchor(ctx, anchor, pending, derived, assigned, alsoHeldBy);
       }
       if (membership && pending.length > 0) pending = await applySoleMembership(ctx, membership, table, columns, pending, derived, assigned);
       if (pending.length > 0 && ctx.posture === 'single' && (ctx.defaultOrganizationId !== null || ctx.defaultOrganizationCreatable)) {

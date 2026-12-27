@@ -1349,8 +1349,13 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         // declines ({@link declinesPackageLessRowAt}) under a name that does
         // not: an environment's action on the key of an action a package
         // ships inside its own object. It is no item of the package's.
-        const declinedAtAddress = exactAddress !== undefined && isPackageLessRow(record)
-            && declinesPackageLessRowAt(host, request.type, request.name, record as ServedOverrideRow);
+        // [ADR-0150 D4] …and with no address, the same row on that key: the
+        // name does not decline, the row does, as at the address. What runs
+        // there is the package's action, which is no item of its own.
+        const declinedAtAddress = isPackageLessRow(record) && (exactAddress !== undefined
+            ? declinesPackageLessRowAt(host, request.type, request.name, record as ServedOverrideRow)
+            : readState === 'active' && request.type === 'action' && !storedRowDeclined
+                && host.declinesStoredRow(request.type, request.name, record as ServedOverrideRow));
         if (record && !declinedAtAddress && !(storedRowDeclined && host.declinesStoredRow(request.type, request.name, record as ServedOverrideRow))) {
             // [ADR-0168 D4.7] A pair adjustment row whose body cannot be read
             // is served as unreadable ({@link unreadablePairRowItem}), never a
