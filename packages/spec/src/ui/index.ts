@@ -81,6 +81,7 @@ export {
 export {
   ACTION_TARGET_CONTEXT_MEMBERS,
   ACTION_TARGET_CONTEXT_DESCRIPTIONS,
+  isBrowserTimeZoneName,
   misspeltBrowserTimeZoneHole,
   type ActionTargetContextMember,
 } from './action-target-context';

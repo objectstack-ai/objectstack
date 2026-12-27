@@ -567,6 +567,12 @@ const res = await client.actions.invoke('crm_lead', 'convert', {
   params: { create_opportunity: true },
 });
 if (!res.success) console.warn(res.error);
+// An action whose target reads `${ctx.browserTimeZone}` needs the person's time
+// zone, which the server cannot know; in a browser:
+await client.actions.invoke('crm_lead', 'plan_visit', {
+  recordId,
+  browserTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+});
 // Global (object-less) actions dispatch to the server's 'global' handler key:
 await client.actions.invokeGlobal('nightly_cleanup', { params: { dryRun: true } });
 

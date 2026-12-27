@@ -7,6 +7,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Loaded here, not in the first case that reaches it: the source imports it lazily.
+import '@objectstack/spec/api';
 import { ObjectStackClient } from './index';
 
 function createMockClient(body: any, status = 200) {
@@ -60,6 +62,14 @@ describe('client.actions', () => {
         const { client, fetchMock } = createMockClient({ success: true, data: { success: true } });
         await client.actions.invoke('crm_lead', 'recalculate');
         expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ params: {} });
+    });
+
+    it('[#41475] sends the browser time zone beside recordId and params when given', async () => {
+        const { client, fetchMock } = createMockClient({ success: true, data: {} });
+        await client.actions.invoke('crm_lead', 'schedule', { recordId: 'lead_1', browserTimeZone: 'Asia/Singapore' });
+        await client.actions.invokeGlobal('create_workspace', { params: { name: 'Acme' }, browserTimeZone: 'Asia/Singapore' });
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ recordId: 'lead_1', params: {}, browserTimeZone: 'Asia/Singapore' });
+        expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ params: { name: 'Acme' }, browserTimeZone: 'Asia/Singapore' });
     });
 
     it('invokeGlobal targets the object-less shape /actions/global/:action', async () => {

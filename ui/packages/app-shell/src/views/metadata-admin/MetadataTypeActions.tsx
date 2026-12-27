@@ -47,9 +47,10 @@ import {
   AlertDialogTitle,
   Button,
 } from '@object-ui/components';
-import { createAuthenticatedFetch } from '@object-ui/auth';
-import type { ActionParamDef } from '@object-ui/core';
+import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
+import { readBrowserTimeZone, type ActionParamDef } from '@object-ui/core';
 import { actionRendersAt, type ActionLocation } from '@object-ui/types';
+import { actionContextOrg } from '../../utils/actionContextOrg.js';
 import { getIcon } from '../../utils/getIcon.js';
 import { ActionParamDialog, type ParamDialogState } from '../ActionParamDialog.js';
 import { ActionResultDialog, type ResultDialogState } from '../ActionResultDialog.js';
@@ -120,6 +121,7 @@ export function MetadataTypeActions({ entry, location, recordId, onAfter }: Meta
   const [confirmState, setConfirmState] = React.useState<ConfirmState | null>(null);
   const locale = useMetadataLocale();
   const authFetch = React.useMemo(() => createAuthenticatedFetch(), []);
+  const { user, activeOrganization } = useAuth();
 
   // Placement is `actionRendersAt`'s call (objectui#3142). These actions come
   // from the server's `/meta/types` feed, so a type shipping an action with no
@@ -198,16 +200,26 @@ export function MetadataTypeActions({ entry, location, recordId, onAfter }: Meta
       params = (action.params as Record<string, unknown> | undefined) ?? {};
     }
 
-    const ctx = { recordId, origin: window.location.origin };
+    // Split SPA + backend dev: promote same-origin `/api/...` paths to the
+    // backend origin so the request (and its auth cookie) reaches :3000.
+    const apiBase = ((import.meta as { env?: Record<string, string> }).env?.VITE_SERVER_URL || '').replace(/\/+$/, '');
+    // The members the console's action runner fills on a record page
+    // (`ActionRunner.buildInterpolationContext`), but `record` and `selection`:
+    // a metadata item is neither. A missing one is an empty value.
+    const ctx = {
+      recordId,
+      origin: window.location.origin,
+      apiBase,
+      user,
+      org: actionContextOrg(activeOrganization),
+      browserTimeZone: readBrowserTimeZone(),
+    };
     const resolved = interpolateTarget(action.target ?? '', ctx, params);
     if (!resolved) {
       toast.error(tFormat('engine.typeAction.noTarget', locale, { action: title }));
       return;
     }
 
-    // Split SPA + backend dev: promote same-origin `/api/...` paths to the
-    // backend origin so the request (and its auth cookie) reaches :3000.
-    const apiBase = ((import.meta as { env?: Record<string, string> }).env?.VITE_SERVER_URL || '').replace(/\/+$/, '');
     const url = /^https?:\/\//i.test(resolved) ? resolved : `${apiBase}${resolved}`;
     const method = (action.method || 'POST').toUpperCase();
 

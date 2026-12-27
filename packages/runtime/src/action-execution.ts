@@ -1748,14 +1748,27 @@ export function buildApiActionRequest(
     // here, ahead of the browser-only refusal below, which would otherwise
     // claim it; a `{field}` token after it, so a `{{page.x}}` keeps that one.
     if (path.includes('${ctx.recordId}')) return unresolvedApiTargetRecordRefusal(name, target, 'recordId');
+    // The zone is asked by name too: whoever pressed the button is in the
+    // Console already, so the general advice below would send them back to it.
+    if (path.includes('${ctx.browserTimeZone}')) {
+        return {
+            status: 400,
+            message:
+                `Action '${name}' has a \`target\` ('${target}') that reads the time zone of the person's browser ` +
+                `(\`\${ctx.browserTimeZone}\`), and this request carried none. The Console sends the zone with every ` +
+                `action. If you ran this in the Console, your browser reported no named time zone: choose one, such ` +
+                `as \`Asia/Singapore\`, in the settings of your device. If you called the API or the SDK, send it as ` +
+                `\`browserTimeZone\`. The request was not sent.`,
+        };
+    }
     if (/\$\{[\w.]+\}|\{\{/.test(path)) {
         return {
             status: 400,
             message:
                 `Action '${name}' has a \`target\` ('${target}') carrying a token this door cannot resolve ` +
                 `(the server interpolates \`\${param.*}\`, \`\${ctx.recordId}\`, \`\${ctx.user.id}\`, ` +
-                `\`\${ctx.org.id}\` and \`{field}\` from the subject row, and \`\${ctx.browserTimeZone}\` from the ` +
-                `request's \`browserTimeZone\` member when it carries one; a selection or page-variable token ` +
+                `\`\${ctx.org.id}\`, \`\${ctx.browserTimeZone}\` from the request's \`browserTimeZone\` member, and ` +
+                `\`{field}\` from the subject row; a selection or page-variable token ` +
                 `exists only in the browser). Pass the value as a param, or call the target from the console.`,
         };
     }
