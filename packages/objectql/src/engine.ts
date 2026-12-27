@@ -5031,11 +5031,8 @@ export class ObjectQL implements IObjectQLEngine {
    * before it writes, with one of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` (409) or, for a
    * parent loop, `400 VALIDATION_FAILED`; each reason is named in `recycle-bin/restore.ts`.
    *
-   * Authorized as the `restore` operation on the object of the entry's master
-   * row (`@objectstack/plugin-security` maps it to `allowRestoreOwnDeleted`);
-   * a caller then restores only an entry it deleted unless it holds
-   * `manageRecycleBin` on the object, asked of the registered
-   * effective-permission resolver and refused when none answers. Body: `recycle-bin/restore.ts`.
+   * Authorized as the `restore` operation on the object of the entry's master row.
+   * Who may restore which entry is told in `recycle-bin/restore.ts`, with the body.
    */
   restore(entryId: string | number, options?: RecycleBinRestoreOptions): Promise<RecycleBinRestoreResult | null> {
     const readRegistry = () => this._registry;
