@@ -117,7 +117,8 @@ export interface ServedListOptions {
      * The items are to be read, never changed or served: nothing is hidden or
      * redacted yet. A throw fails the read. ⛔ Never set from a request: it is
      * code of this process. A `form` or `view` list ignores it and answers
-     * every item, as a protocol that does not know it does.
+     * every item, as a protocol that does not know it does; a `doc` list adds
+     * the environment's own docs to the kept ones, as it does with `names`.
      */
     readonly namesOf?: (merged: readonly unknown[]) => ReadonlySet<string>;
 }

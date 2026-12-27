@@ -55,6 +55,9 @@ const topb = {
     actions: [act('approve', 'approve', { objectName: OBJECT }), act('topb_audit', 'shared_note', { objectName: OBJECT, ...gate })],
 };
 
+/** The `manifest` service door a package registers through. */
+interface ManifestDoor { register(artifact: unknown): Promise<void> | void }
+
 interface Booted { kernel: ObjectKernel; engine: ObjectQL; protocol: any; root: string }
 
 async function bootKernel(environmentId: string | undefined, app: unknown): Promise<Booted> {
@@ -80,7 +83,7 @@ async function bootKernel(environmentId: string | undefined, app: unknown): Prom
     const host: Plugin = {
         name: 'qa.cost-host',
         dependencies: ['com.objectstack.engine.objectql'],
-        init: async (ctx: PluginContext) => { await ctx.getService<any>('manifest').register(app); },
+        init: async (ctx: PluginContext) => { await ctx.getService<ManifestDoor>('manifest').register(app); },
     };
     await kernel.use(host);
     await kernel.bootstrap();
@@ -216,7 +219,7 @@ describe.each(SHAPES)('[#46003] who may press what, from one press to the next, 
     });
 
     it('a second package is installed: the pair is refused naming both, and its gate stands on the shared handler', async () => {
-        await booted.kernel.getService<any>('manifest').register(topb);
+        await booted.kernel.getService<ManifestDoor>('manifest').register(topb);
         await booted.engine.syncSchemas();
         booted.engine.registerAction(OBJECT, 'approve', async () => ({ from: TOPB }), `app:${TOPB}`);
         refused(409, 'RESOURCE_CONFLICT', TOPA, TOPB)(await pressBothWays(booted, APPROVE));
