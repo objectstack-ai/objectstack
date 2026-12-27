@@ -34,7 +34,6 @@ import {
   useSidebar,
 } from '@object-ui/components';
 import {
-  Clock,
   Star,
   StarOff,
   LayoutGrid,
@@ -1097,12 +1096,7 @@ export function UnifiedSidebar({
              />
            ) : recentItems.length > 0 && (
              <NavigationGroupSection
-               label={
-                 <span className="flex items-center gap-1.5">
-                   <Clock className="h-3.5 w-3.5" />
-                   {t('sidebar.recent', { defaultValue: 'Recent' })}
-                 </span>
-               }
+               label={t('sidebar.recent', { defaultValue: 'Recent' })}
                open={sections.recent}
                onOpenChange={onRecentOpenChange}
                isMobile={isMobile}
