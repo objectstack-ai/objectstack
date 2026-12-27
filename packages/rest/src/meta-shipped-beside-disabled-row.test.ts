@@ -120,13 +120,17 @@ interface Arrangement {
     readonly environment?: string | null;
     /** The items; each is shipped, and stored in every one of the rows. */
     readonly names?: readonly string[];
+    /** The disabled package depends on the enabled one. */
+    readonly dependent?: boolean;
 }
 
 /** The rows stored in `seeds`' order, then loaded, as a boot does. */
-async function boot(type: string, seeds: readonly Seed[], { when = 'restart', shippers = [ON], environment = 'env_test', names = [nameOf(type)] }: Arrangement = {}) {
+async function boot(type: string, seeds: readonly Seed[], { when = 'restart', shippers = [ON], environment = 'env_test', names = [nameOf(type)], dependent = false }: Arrangement = {}) {
     const registry = new SchemaRegistry({ multiTenant: false });
     (registry as any).logLevel = 'silent';
-    for (const id of [OFF, ON, THIRD]) registry.installPackage({ id, name: id, version: '1.0.0', type: 'app' } as any, 'code');
+    for (const id of [OFF, ON, THIRD]) {
+        registry.installPackage({ id, name: id, version: '1.0.0', type: 'app', ...(dependent && id === OFF ? { dependencies: { [ON]: '^1.0.0' } } : {}) } as any, 'code');
+    }
     for (const [id, base] of [[OFF_PAIR, OFF], [ON_PAIR, ON]]) {
         registry.installPackage({ id, name: id, version: '1.0.0', type: 'app', dependencies: { [base]: '^1.0.0' } } as any, 'authored');
     }
@@ -228,6 +232,36 @@ describe('beside an enabled package that ships the item, a disabled package\'s s
         const without = await (await boot(type, [])).doors();
         for (const order of [[OFF_ROW, PAIR_ROW], [PAIR_ROW, OFF_ROW]]) {
             expect(await (await boot(type, order)).doors(), spelled(order)).toEqual(without);
+        }
+    });
+});
+
+describe('arrangements where the disabled package has more to do with the item than its row', () => {
+    // `/layers` reports a dependent's row as a shadowed layer over the item its base ships, and `/published` answers that layer.
+    it.each(['position', 'translation', 'view', 'form', 'dashboard'])('%s: it depends on the enabled package that ships the item: its row is no layer of the item', async (type) => {
+        const without = await (await boot(type, [], { dependent: true })).doors();
+        const d = await boot(type, [OFF_ROW], { dependent: true });
+        expect(await d.doors()).toEqual(without);
+        const naming = await d.get('/:type/:name/layers', d.at, { package: ON });
+        expect(naming.status).toBe(200);
+        expect(JSON.stringify(naming.body)).not.toContain('off row');
+        d.registry.enablePackage(OFF);
+        expect(await d.get('/:type/:name/layers', d.at)).toMatchObject({ status: 200, body: { overlay: { label: 'off row' } } });
+    });
+
+    // The slot's entry is then stamped with the disabled package, and the registry lists neither it nor the row it was loaded over.
+    it.each(['seed', 'theme', 'translation'])('%s: it ships the item too: the enabled package\'s row is listed, whichever was loaded first', async (type) => {
+        for (const seeds of [[ON_ROW], [THIRD_ROW]]) {
+            const shippers = [ON, THIRD, OFF];
+            const without = await (await boot(type, seeds, { shippers })).doors();
+            for (const order of withOff(seeds)) expect(await (await boot(type, order, { shippers })).doors(), spelled(order)).toEqual(without);
+        }
+    });
+
+    it.each(['position', 'view', 'dashboard', 'doc'])('%s: no package ships the item: the list shows the enabled package\'s row, and no row of the disabled package\'s customization package', async (type) => {
+        for (const order of withOff([ON_ROW, PAIR_ROW])) {
+            const d = await boot(type, order, { shippers: [] });
+            expect((await d.list()).map((item: any) => item.label), spelled(order)).toEqual(['on row']);
         }
     });
 });

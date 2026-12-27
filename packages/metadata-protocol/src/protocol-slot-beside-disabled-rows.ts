@@ -259,3 +259,20 @@ export function withoutHiddenPairRows<R extends ListedRow>(host: Pick<ProtocolHo
     };
     return rows.some(isHidden) ? rows.filter((row) => !isHidden(row)) : rows;
 }
+
+/**
+ * `items`, the registry's of a list, less the entry of each row
+ * {@link withoutHiddenPairRows} left out of `rows` (`kept`). Where no package
+ * ships the name, such a row is registered under its own package, so the
+ * registry lists it where it was loaded last.
+ */
+export function withoutHiddenPairEntries(type: string, items: unknown[], rows: readonly ListedRow[], kept: readonly ListedRow[]): unknown[] {
+    if (kept === rows) return items;
+    const counted = new Set(kept);
+    const hidden = rows.filter((row) => !counted.has(row));
+    return items.filter((item) => {
+        const { name, _packageId: packageId } = (item ?? {}) as { name?: unknown; _packageId?: unknown };
+        const where = { name, package_id: packageId, ...overlayMemberWhere(pluralToSingular(type), bundleMemberOf(type, item)) };
+        return typeof packageId !== 'string' || !hidden.some((row) => rowMatchesOverlayWhere(row, where));
+    });
+}

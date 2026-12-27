@@ -63,7 +63,7 @@ import {
     servesEnvironmentOwnItem,
     withRowBinding,
 } from './protocol-package-bindings.js';
-import { withoutDisabledRowsInSlots, withoutHiddenPairRows } from './protocol-slot-beside-disabled-rows.js';
+import { withoutDisabledRowsInSlots, withoutHiddenPairEntries, withoutHiddenPairRows } from './protocol-slot-beside-disabled-rows.js';
 import { storedEntryRow } from './protocol-stored-overlay-types.js';
 import { storedContainerFormsUnderShippedNames } from './protocol-view-expansion-names.js';
 import { viewIdentityPatch } from './protocol-view-normalization.js';
@@ -517,6 +517,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         // ({@link withoutHiddenPairRows}). The lock and the registry below take
         // every row: an enable of the package serves it again.
         const records = packageId || keepDisabledPackages ? stored : withoutHiddenPairRows(host, request.type, stored);
+        items = withoutHiddenPairEntries(request.type, items, stored, records);
         const standInRows = packageId ? lockRows.filter((row) => (row?.package_id ?? null) === null) : [];
         // [#28409, ADR-0146 D8 item 2] …and a list scoped to a package
         // serves, in each slot the package seats, the package's declared
