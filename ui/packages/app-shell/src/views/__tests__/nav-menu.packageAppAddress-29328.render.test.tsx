@@ -26,6 +26,9 @@ import '@object-ui/components';
 import { SchemaRenderer, MetadataCtx } from '@object-ui/react';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import '../nav-menu-renderer';
+// The `import()` target the source under test reaches, paid at collection
+// (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const APPS = [
   {
