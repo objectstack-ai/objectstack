@@ -494,13 +494,13 @@ export class ProtocolDiffDeleteLoadFacet {
         }> {
         // [#28355] A refusal that carries no row of its own leaves its `denied` row here.
         return withRefusalAudit((entry) => host.recordMetadataAudit(entry), {
-            operation: 'delete', type: request.type, name: request.name, actor: request.actor,
+            operation: 'delete', type: request.type, name: request.name, packageId: request.packageId, actor: request.actor,
             source: 'protocol.deleteMetaItem',
         }, () => host.deleteMetaItemUnaudited(request));
     }
 
     /** [#28355] The body of {@link deleteMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async deleteMetaItemUnaudited(host: Pick<ProtocolHost, 'authoringChannel' | 'assertLockAllowsDelete' | 'declinesStoredRow' | 'deleteMetaItemUnaudited' | 'dropObjectStorage' | 'dropStorageRemainingRowsRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'environmentId' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'metadataConflictRefusal' | 'originGatedRemovalRefusal' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'readItemActiveRows' | 'readMetaItemFace' | 'recordMetadataAudit' | 'recordOptimisticConflictAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseRemoval' | 'registryAllowsOverlay' | 'restoreArtifactRegistryView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'shouldDropStorage' | 'storedParentForToken' | 'applyRegistryWriteThrough' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers'>, request: DeleteMetaItemRequest): Promise<{
+    static async deleteMetaItemUnaudited(host: Pick<ProtocolHost, 'authoringChannel' | 'assertLockAllowsDelete' | 'declinesStoredRow' | 'deleteMetaItemUnaudited' | 'dropObjectStorage' | 'dropStorageRemainingRowsRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'environmentId' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'metadataConflictRefusal' | 'originGatedRemovalRefusal' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'readItemActiveRows' | 'optimisticConflictAuditEntry' | 'readMetaItemFace' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseRemoval' | 'registryAllowsOverlay' | 'restoreArtifactRegistryView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'shouldDropStorage' | 'storedParentForToken' | 'applyRegistryWriteThrough' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers'>, request: DeleteMetaItemRequest): Promise<{
             success: boolean;
             message?: string;
             reset?: boolean;
@@ -735,6 +735,9 @@ export class ProtocolDiffDeleteLoadFacet {
             let heldRefusal: Error | undefined;
             // The position a rename moves the holders to, announced once this one is gone.
             let renamedTo: string | undefined;
+            // [#44363] The package of the row the removal addresses, once
+            // resolved: the conflict row below records it; before, not known.
+            let resolvedPackageId: string | null | undefined;
 
             try {
                 const targetState: 'active' | 'draft' = request.state === 'draft' ? 'draft' : 'active';
@@ -979,6 +982,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     && holdsEnvironmentOwnAction(singularTypeForRepo, await host.readItemActiveRows(singularTypeForRepo, request.name));
                 const packageId: string | null = request.packageId
                     ?? (environmentAction || removesEnvironmentRow ? null : draftAddress !== undefined ? draftAddress.key : rowsAtAddress.packageId);
+                resolvedPackageId = packageId;
                 // [ADR-0150 D2, #34401, #34402] Whether a code-shipped item
                 // sits under THIS address, which the two receipts below claim: a
                 // package's own item of a sealed package-scoped type beside
@@ -1307,6 +1311,8 @@ export class ProtocolDiffDeleteLoadFacet {
                     type: request.type,
                     name: request.name,
                     organizationId: null,
+                    // [#44363] The package of the row this delete removed.
+                    packageId,
                     operation: 'delete',
                     outcome: 'allowed',
                     code: 'ok',
@@ -1425,14 +1431,18 @@ export class ProtocolDiffDeleteLoadFacet {
                         `${request.type}/${request.name}`,
                         `${request.type}/${request.name} has been modified since you loaded it.`,
                     );
-                    await host.recordOptimisticConflictAudit({
-                        type: request.type,
-                        name: request.name,
-                        operation: 'delete',
-                        ...(request.actor ? { actor: request.actor } : {}),
-                        source: 'protocol.deleteMetaItem',
-                        expectedParent: err.expectedParent,
-                        actualHead: err.actualHead,
+                    // [#44363] The entry with the package of the row the removal addressed.
+                    await host.recordMetadataAudit({
+                        ...host.optimisticConflictAuditEntry({
+                            type: request.type,
+                            name: request.name,
+                            operation: 'delete',
+                            ...(request.actor ? { actor: request.actor } : {}),
+                            source: 'protocol.deleteMetaItem',
+                            expectedParent: err.expectedParent,
+                            actualHead: err.actualHead,
+                        }),
+                        ...(resolvedPackageId !== undefined ? { packageId: resolvedPackageId } : {}),
                     });
                     throw conflict;
                 }

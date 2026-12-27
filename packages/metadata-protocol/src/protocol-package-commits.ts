@@ -2650,6 +2650,9 @@ export class ProtocolPackageCommitsFacet {
         const _rollbackLockErr = await host.assertLockAllowsWrite({
             type: request.type,
             name: request.name,
+            // [#44363] The rollback's address carries its package, as the
+            // save's, the publish's and the delete's do.
+            ...(request.packageId ? { packageId: request.packageId } : {}),
             operation: 'rollback',
             ...(request.actor ? { actor: request.actor } : {}),
             source: 'protocol.rollbackMetaItem',
