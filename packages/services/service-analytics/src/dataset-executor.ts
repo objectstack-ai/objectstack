@@ -32,6 +32,7 @@ import type { OrderLabelResolver } from './dimension-labels.js';
 import { assertHideZeroRowsBySelected, withoutZeroRows, type ZeroDecimals } from './zero-rows.js';
 import { axisBoundsStatedByFilter, narrowDayWindow, type AxisBounds } from './filter-axis-bounds.js';
 import { blankUncomparedBuckets, type ComparedAxis } from './compare-counterpart.js';
+import { withMeasureFilterInWhere } from './measure-filter-in-where.js';
 import { noteWholeRead, withGroupCountRequest, type GroupCountRequest, type WholeGridProof } from './dataset-group-count.js';
 
 // Re-export the shared protocol shapes so existing importers keep working.
@@ -1635,10 +1636,13 @@ export class DatasetExecutor {
     const measureNames = new Set(measures);
     for (const [i, m] of filtered.entries()) {
       const mFilter = combineFilters(baseFilter, compiled.measureFilters[m]);
-      const subQuery = this.buildQuery(compiled, {
+      // [#33878] The measure's own filter is in this query's `where`, and the
+      // query says so: a strategy that compiled it onto the aggregation as well
+      // would refuse a related field there, which it serves in `where`.
+      const subQuery = withMeasureFilterInWhere(this.buildQuery(compiled, {
         measures: [m], dimensions, where: mFilter, selection,
         contextTimezone: context?.timezone,
-      });
+      }), m);
       const subRequest: GroupCountRequest | undefined = wholeness ? {} : undefined;
       const sub = await this.service.query(subRequest ? withGroupCountRequest(subQuery, subRequest) : subQuery, context);
       if (wholeness && subRequest) noteWholeRead(wholeness, subRequest, sub.rows);

@@ -15,7 +15,9 @@
 · **Amended** (2026-12-24, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588), maintainer, verbatim: 「认所有者，配套恢复」) — dated note under D5: a member's own-row delete may be granted by its own bit, `allowDeleteOwn`, which a set bound to `everyone` may carry, and the record's detail lines go with it (「连明细一起删」, 2026-12-24); `allowDelete` stays refused there. D5 is left as written.
 · **Amended** (2026-12-26, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588)) — the note of 2026-12-24 under D5 is corrected in place to match the code that builds the bit ([#45782](https://github.com/objectstack-ai/objectstack/pull/45782)). Two bullets are reworded: "The whole set is judged before the first row goes" and "A failure after that point". One is added: "Only where the store deletes by a condition". Each carries this date. D5 and what the maintainer ruled are left as written.
 · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「不应该存在 合并规则取『较窄者』，客户自定义的，就应该以客户为准」) — the Consequences' "Admins" bullet: an administrator also restricts by adjusting an installed app's permission set or position in place; across the sets a principal holds, access is still added up. The bullet carries the amended sentence.
+· **Amended** (2026-12-27, #46263) — a dated note under D5: `manageRecycleBin` joins the high-privilege bits refused on an anchor binding, beside `allowDelete` and `allowTransfer`, built by [#45008](https://github.com/objectstack-ai/objectstack/pull/45008) (maintainer, 2026-12-25 「不能,已采纳的也停用」); `allowRestoreOwnDeleted` is not one. D5 is left as written.
 · **Amended** (2026-12-22, maintainer's ruling of 2026-12-21, built by [#42914](https://github.com/objectstack-ai/objectstack/pull/42914)) — dated note under D12: a position that carries no permission set is outside every delegated scope, so the main administrator or an organization administrator staffs it, never a delegate; and a delegate's edit that changes an assignment's position is judged on the stored position as well as the new one. D12 is left as written.
+· **Amended** (2026-12-27, group topic [#43915](https://github.com/objectstack-ai/objectstack/issues/43915), ruling record [`8122363706`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8122363706)) — dated note under D4: three more values of `sharingModel` are proposed, not ruled, for "own company" on who reads and on who changes. They land with [#46270](https://github.com/objectstack-ai/objectstack/issues/46270), and the rule is in [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md) D3.1, note of this date. D4 is left as written.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove),
 [ADR-0056](./0056-permission-model-landing-verification.md) (permission-model landing verification),
@@ -240,6 +242,19 @@ enum** — authoring rejects them with a fix-it message; no lenient parse, no no
 normalization ObjectUI shipped defensively in objectui#2348 becomes dead code and is removed there.)
 The grandfathering pass in D1 rewrites any stored alias to its canonical value.
 
+> **Note (2026-12-27, group topic [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)) — three more values are
+> proposed.** The maintainer ruled that an object's default visibility gains "own company" on who reads and
+> on who changes (ruling record
+> [`8122363706`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8122363706)).
+> How the pair is stored is proposed, not ruled, and approving the pull request that carries this note
+> approves it: three more values, `company_read`, `company_read_write` and `public_read_company_write`,
+> beside the four above. An object's own `sharingModel` may declare them, and so may the key by which a
+> customer adjusts an installed app's object. Nothing has landed: the values land with
+> [#46270](https://github.com/objectstack-ai/objectstack/issues/46270), and until then the enum is the four. What
+> each value means, and every rule about them, is in
+> [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)
+> D3.1, note of this date. The removal of the aliases stands, and D4 is left as written.
+
 ### D5 — The built-in `everyone` position carries default grants
 
 Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's default-profile flag as
@@ -433,6 +448,17 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 > The paired grant is `allowRestoreOwnDeleted`, which a set bound to `everyone` may carry. It reads who
 > deleted the row, not who owns it, and a member reaches it through the Undo the delete offers (ADR-0148
 > D2, note of this date).
+
+> **Note (2026-12-25, [#45008](https://github.com/objectstack-ai/objectstack/pull/45008)), on the
+> maintainer's answer of 2026-12-25T02:44Z 「不能,已采纳的也停用」 — `manageRecycleBin` is a high-privilege
+> bit.** The lint bullet's list gains one entry: `manageRecycleBin`, the grant that empties the recycle
+> bin ([ADR-0148](./0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md) D5),
+> is refused on an `everyone` or `guest` binding, beside `allowDelete` and `allowTransfer`
+> (`packages/spec/src/security/high-privilege.ts#describeHighPrivilegeBits`). A set already accepted for
+> `everyone` that carries it is withheld whole from the next start or publish, as one that carries
+> `allowDelete` is. `allowRestoreOwnDeleted`, the restore grant paired with `allowDeleteOwn` (note of
+> 2026-12-24 above), is not a high-privilege bit and may sit in a set every member holds. The bullet is
+> left as written; read its list with this note.
 
 ### D6 — Explain engine is P0; access-matrix snapshots gate publishes
 

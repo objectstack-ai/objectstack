@@ -133,6 +133,8 @@ const WALK_PUSHES: Record<string, string> = {
   workingDayValueSiteIssues: "a field's expression `defaultValue` and a seed record's expression values: no rule or formula `expression`",
   // [#37909] A translation bundle's `_validations.RULE.message` templates.
   ruleMessageTranslationIssues: "a translated validation-rule message's template holes: no rule or field expression",
+  // [#45979] A translation bundle's sentences of a hook's or an action's declared refusals.
+  refusalTranslationTemplateIssues: "a translated refusal sentence's template holes: no rule or field expression",
 };
 
 /** The passes the walk pushes whole from INSIDE a site's regions: classified with that site's calls, in `SITE_CALLS`. */
