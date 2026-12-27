@@ -35,7 +35,7 @@ within**:
 | Scope | Meaning | Materializes as |
 |:---|:---|:---|
 | `unique: 'organization'` | One holder **per organization** | `(COALESCE(organization_id, '__global__'), …fields)` |
-| `unique: 'company'` | One holder **per company** of an organization ([see below](#one-holder-per-company)) | `(COALESCE(organization_id, '__global__'), COALESCE(owning_company_id, '__none__'), …fields)` |
+| `unique: 'company'` | One holder **per company** of an organization ([see below](#one-holder-per-company)) | `(organization_id, COALESCE(owning_company_id, '__none__'), …fields)` |
 | `unique: 'global'` | One holder across the **whole installation** | exactly the listed column(s) |
 
 ```typescript
@@ -148,13 +148,26 @@ platform never looks a record up by it alone:
   index, is refused with a `400`. In an import, add `owning_company_id` to the key
   and to each row, or match on a field that is unique in the organization.
 
-**Changing the scope.** From a wider scope to `'company'` every stored record
-stays valid: the new index is built first, then the old one goes. Back to a wider
-scope, two companies may hold one value by then: `os migrate plan` lists those
-values, and the wider index is not built until they are resolved.
+**Changing the scope of a stored object.** `os migrate plan` shows the change and
+`os migrate apply` makes it. A start alone does not, except in development with
+`autoMigrate: 'safe'`. Until then the old index stands, and a second company's
+number is still refused.
 
-**MongoDB does not support it yet.** An app that declares `unique: 'company'` is
-refused at start there, naming the object and the fields.
+- **From a wider scope to `'company'`** every stored record stays valid. The new
+  index is built first, then the old one goes.
+- **An index you named** keeps its name, so it is dropped and built again under
+  that name, and only with `os migrate apply --allow-destructive`.
+- **An index that lists `owning_company_id` itself** gets stricter: before, records
+  without a company were not compared, and now they are one group. The plan
+  lists the values that two of them share, and the new index is not built until
+  they are resolved.
+- **Back to a wider scope** two companies may hold one value by then. The plan
+  lists those values in the same way.
+
+**MongoDB does not support it yet.** There, an object that declares
+`unique: 'company'` is not served: the start names it and its fields in an error
+line, and every read and write of it is refused with the same sentence. The rest
+of the app runs.
 
 ### Already have a hand-written organization composite?
 

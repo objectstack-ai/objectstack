@@ -51,7 +51,7 @@ import {
   postProcessAggregation,
   MONGODB_DATE_GRANULARITIES,
 } from './mongodb-aggregation.js';
-import { assertNoCompanyUnique, syncCollectionSchema, dropCollection } from './mongodb-schema.js';
+import { assertNoCompanyUnique, declaresCompanyUnique, syncCollectionSchema, dropCollection } from './mongodb-schema.js';
 import { optionOrderPipeline } from './mongodb-option-order.js';
 import {
   assertSingleTenantPosture,
@@ -246,6 +246,15 @@ export class MongoDBDriver implements IDataDriver {
   private client: MongoClient;
   private db!: Db;
   private config: MongoDBDriverConfig;
+
+  /**
+   * [ADR-0120 D6] The objects {@link refuseCompanyUniques} refused, each with
+   * the schema it was refused for. The platform's two sync passes log a refused
+   * sync and go on to serve the object, so the refusal is kept here and
+   * {@link getCollection} repeats it on every read and write: such an object
+   * holds no record its declaration does not cover.
+   */
+  private refusedObjects = new Map<string, unknown>();
 
   /**
    * Declared temporal fields per object, populated by {@link syncSchema} —
@@ -815,7 +824,7 @@ export class MongoDBDriver implements IDataDriver {
     // An object asking for row-level tenant isolation gets none here (#3724) —
     // refuse rather than materialise a collection that silently mixes tenants.
     assertObjectsNotTenantScoped([{ object, schema }]);
-    assertNoCompanyUnique([{ object, schema }]);
+    this.refuseCompanyUniques([{ object, schema }]);
 
     const objectDef = schema as { name: string; fields?: Record<string, any> };
     // Learn which fields are temporal BEFORE any write can land, so the write
@@ -831,11 +840,20 @@ export class MongoDBDriver implements IDataDriver {
     // Pre-scan so the failure names every tenant-scoped object at once instead
     // of surfacing them one boot at a time.
     assertObjectsNotTenantScoped(schemas);
-    assertNoCompanyUnique(schemas);
+    this.refuseCompanyUniques(schemas);
 
     for (const { object, schema } of schemas) {
       await this.syncSchema(object, schema, options);
     }
+  }
+
+  /** Refuse `unique: 'company'` and remember for which objects; an object synced without it is served again. */
+  private refuseCompanyUniques(schemas: ReadonlyArray<{ object: string; schema: unknown }>): void {
+    for (const { object, schema } of schemas) {
+      if (declaresCompanyUnique(schema)) this.refusedObjects.set(object, schema);
+      else this.refusedObjects.delete(object);
+    }
+    assertNoCompanyUnique(schemas);
   }
 
   async dropTable(object: string, _options?: DriverOptions): Promise<void> {
@@ -867,7 +885,9 @@ export class MongoDBDriver implements IDataDriver {
     return this.client;
   }
 
+  /** The collection of an object, for every read and write; an object refused at its sync stays refused. */
   private getCollection(name: string): Collection<Document> {
+    if (this.refusedObjects.has(name)) assertNoCompanyUnique([{ object: name, schema: this.refusedObjects.get(name) }]);
     return this.db.collection(name);
   }
 

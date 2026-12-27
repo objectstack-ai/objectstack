@@ -932,19 +932,25 @@ function refuseRejectedReferenceAlias(collectionName: string, fieldName: string)
   throw err;
 }
 
+/** Does this object declare a unique per company, on a field or in an index? */
+export function declaresCompanyUnique(schema: unknown): boolean {
+  return companyUniquesOf(schema as ObjectDef).length > 0;
+}
+
 /**
  * [ADR-0120 D6] Refuse `unique: 'company'` on this driver, every object that
  * declares it at once. The index it needs is written in this file and proven
- * against a catalog only; until its rules have run against a real server, a
- * declaration that may not be enforced is refused at the start, not stored.
+ * against a catalog only; until its rules have run against a real server, an
+ * object whose declaration may not be enforced is not served. The driver asks
+ * this at the sync and again at each read and write of a refused object.
  */
 export function assertNoCompanyUnique(schemas: ReadonlyArray<{ object: string; schema: unknown }>): void {
   const declared = schemas.flatMap(({ object, schema }) =>
     companyUniquesOf(schema as ObjectDef).map((u) => `${object} (${u.listed.join(', ')})`));
   if (declared.length === 0) return;
   const err = new Error(
-    `[driver-mongodb] unique: 'company' is not supported on MongoDB yet: ${declared.join('; ')}. Declare ` +
-      `unique: 'organization' (one holder per organization), or keep these objects in a SQL database.`,
+    `[driver-mongodb] unique: 'company' is not supported on MongoDB yet: ${declared.join('; ')}. An object that declares ` +
+      `it is neither read nor written here. Declare unique: 'organization' (one holder per organization), or keep it in a SQL database.`,
   ) as Error & { code?: string; status?: number };
   err.code = StandardErrorCode.enum.VALIDATION_ERROR;
   err.status = 400;
