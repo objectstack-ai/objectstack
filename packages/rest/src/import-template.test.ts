@@ -216,6 +216,17 @@ describe('isTemplateRequired — the `*` mark', () => {
     expect(isTemplateRequired({ ...address, defaultValue: { street: ' ', city: null } })).toBe(true);
     expect(isTemplateRequired({ ...address, defaultValue: { street: '', country: 'United States' } })).toBe(false);
   });
+  it('marks an address whose default leaves out a required part, required or not, and no other', () => {
+    const address = { type: 'address', requiredParts: ['city'] };
+    for (const required of [true, false]) {
+      expect(isTemplateRequired({ ...address, required, defaultValue: { street: '1 Main Street' } })).toBe(true);
+      expect(isTemplateRequired({ ...address, required, defaultValue: { city: 'Springfield' } })).toBe(false);
+      expect(isTemplateRequired({ ...address, required, defaultValue: { dialect: 'cel', source: "{'city': 'Springfield'}" } })).toBe(false);
+      expect(isTemplateRequired({ ...address, required, readonly: true, defaultValue: { street: '1 Main Street' } })).toBe(false);
+    }
+    expect(isTemplateRequired({ ...address, required: false })).toBe(false);
+    expect(isTemplateRequired({ ...address, required: false, defaultValue: { street: '' } })).toBe(false);
+  });
   it('a default that is empty only for another type is a value: `{}` on json, `[]` on json or on a field with no type', () => {
     expect(isTemplateRequired({ required: true, type: 'json', defaultValue: {} })).toBe(false);
     expect(isTemplateRequired({ required: true, type: 'json', defaultValue: [] })).toBe(false);
@@ -496,6 +507,12 @@ describe('describeTemplateColumns: unit, currency and address columns', () => {
     expect(sentence('en', { required: true })).toMatch(/Fill home\.street, home\.postalCode on every row: without it the row is refused\.$/);
     expect(sentence('zh-CN', {})).toMatch(/填写了地址任一部分的行都必须填写 home\.street、home\.postalCode,否则该行会被拒绝。$/);
     expect(sentence('zh-CN', { required: true })).toMatch(/每一行都必须填写 home\.street、home\.postalCode,否则该行会被拒绝。$/);
+    // A default that leaves a part out is refused on a blank row, so the parts are needed on every row, required or not.
+    for (const required of [true, false]) {
+      const extra = { required, defaultValue: { street: '1 Main Street' } };
+      expect(sentence('en', extra)).toMatch(/Fill home\.street, home\.postalCode on every row: without it the row is refused\.$/);
+      expect(sentence('zh-CN', extra)).toMatch(/每一行都必须填写 home\.street、home\.postalCode,否则该行会被拒绝。$/);
+    }
   });
 
   it('a code column names the value columns that need it, unless a default fills it or the column is not in the template', () => {
