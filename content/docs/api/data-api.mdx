@@ -799,7 +799,8 @@ says that the company changed and names neither.
 - `companyId`: a business unit of kind `company` in the records' organization
   that the caller can read. The top unit of a group is not one of them.
 - `details` (optional): the detail objects whose records go along. A
-  detail object has exactly one `master_detail` field, pointing at `:object`.
+  detail object has exactly one `master_detail` field, pointing at `:object`,
+  and is another object than it.
   Only the records that carry the company their master had move, and what is
   under them follows by the same rule. Without it, every detail keeps its
   company.
@@ -833,7 +834,9 @@ at most **500** details of the named objects; the rest are counted in
 `remaining` and are still in the former company. What is under a moved detail is
 always finished and not counted against the 500, so one call can write more
 records than that. To go on, send the moved records again with `from` set to the
-former company (`null` for none).
+former company (`null` for none). Each call starts from the lowest id, and a
+refused detail counts against the 500 again: where so many are refused that the
+rest is never reached, move the rest by their own ids.
 
 ### `POST /data/:object/move-company/preview`
 
@@ -866,8 +869,9 @@ read, and `unavailable` counts the ids the caller's read did not answer.
 ### `POST /data/:object/move-company/default`
 
 What a create form starts from: the company the new record would be given if the
-create named none, and the companies to choose from. Writes nothing and needs no
-transfer grant. **Body**: `{ "record": { "account": "acc_1" } }`, the values the
+create named none, and the companies to choose from. Writes nothing. Needs the
+create grant on the object (`403 PERMISSION_DENIED` without it) and no transfer
+grant. **Body**: `{ "record": { "account": "acc_1" } }`, the values the
 form holds so far.
 
 ```json
@@ -875,7 +879,8 @@ form holds so far.
 ```
 
 `companyId` is `null` where no company follows from the values and the caller's
-department. A create sends the choice as `owning_company_id`.
+department, and where the caller may not read the company or the column that
+names it. A create sends the choice as `owning_company_id`.
 
 ## Export
 

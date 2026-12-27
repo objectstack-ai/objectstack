@@ -15,9 +15,14 @@
  *  - the master or the source documents the record names. One the caller cannot
  *    read counts as not filled, exactly as one that does not exist, so nobody
  *    learns the company of a record they cannot see (the insert itself is
- *    refused by the reference check);
+ *    refused by the reference check). One they can read without its company
+ *    gives no answer;
  *  - an owner other than the caller. One whose department the caller cannot read
  *    gives no answer, and the form asks the person to choose.
+ *
+ * A company the caller cannot read is not named either. Whether they may read
+ * the column on the object itself, and create such a record, is the route's to
+ * ask (`packages/rest/src/move-company-routes.ts`).
  *
  * A system context and a guest get no answer: neither fills in a form.
  *
@@ -28,7 +33,7 @@
  * top unit of a group, never a unit of another organization.
  */
 
-import { referenceTargetOf } from '@objectstack/spec/data';
+import { referenceTargetOf, resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import type { Logger } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { SystemFieldName } from '@objectstack/spec/system';
@@ -89,7 +94,12 @@ export async function defaultOwningCompany(
   for (const field of askedLookups(schema)) {
     const id = idOf(record[field]);
     const target = id === undefined ? undefined : referenceTargetOf(schema.fields?.[field]);
-    if (id !== undefined && target && await readAsCaller(engine, target, id, ['id'], context, logger)) draft[field] = id;
+    if (id === undefined || !target) continue;
+    const marked = resolveInjectedSystemColumns(engine.getSchema(target)).owningCompany;
+    const source = await readAsCaller(engine, target, id, ['id', ...(marked ? [COMPANY_FIELD] : [])], context, logger);
+    if (!source) continue;
+    if (marked && !(COMPANY_FIELD in source)) return null;
+    draft[field] = id;
   }
   const owner = idOf(record[SystemFieldName.OWNER_ID]);
   let asker = context;
@@ -101,7 +111,8 @@ export async function defaultOwningCompany(
   }
   const organizationId = idOf(record[SystemFieldName.ORGANIZATION_ID]);
   await stampOwningCompanies(hostOf(engine), schema, [{ row: draft, organizationId }], asker);
-  return idOf(draft[COMPANY_FIELD]) ?? null;
+  const company = idOf(draft[COMPANY_FIELD]);
+  return company !== undefined && await readAsCaller(engine, UNIT_OBJECT, company, ['id'], context, logger) ? company : null;
 }
 
 /** The companies this caller may put a record of `object` in, by name. `organizationId`: the record's, where the context names none. */

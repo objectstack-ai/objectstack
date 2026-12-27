@@ -37,10 +37,11 @@
  * is under it. A row of another company stays: somebody put it there. Every one
  * is its own by-id update with its own verdict.
  *
- * One call starts at most {@link USER_WORK_TRANSFER_ROW_CAP} details. It
- * finishes what is under the ones it moved, and counts the ones it did not start
- * (`remaining`). By then their master is in the new company, so a call that goes
- * on says which company the details are still in (`from`).
+ * One call starts at most {@link USER_WORK_TRANSFER_ROW_CAP} details, in the
+ * order of their ids. It finishes what is under the ones it moved, and counts the
+ * ones it did not start (`remaining`). By then their master is in the new
+ * company, so a call that goes on says which company the details are still in
+ * (`from`). It starts from the lowest id again, the refused ones included.
  */
 
 import {
@@ -51,6 +52,7 @@ import {
   resolveInjectedSystemColumns,
 } from '@objectstack/spec/data';
 import { SystemFieldName } from '@objectstack/spec/system';
+import { isSummaryRecomputeRefusal } from '@objectstack/types';
 import { objectNotFoundError } from '../utils/object-not-found.js';
 import { objectPackageDisabledError } from '../utils/object-package-disabled.js';
 import {
@@ -290,11 +292,19 @@ async function assertTargetCompany(
   }
 }
 
-/** One record's move: a by-id update as the caller that says what it asks for. Resolves once the write landed. */
+/**
+ * One record's move: a by-id update as the caller that says what it asks for.
+ * Resolves once the write landed, which it also did where a roll-up over the
+ * record could not be computed after it (`ERR_SUMMARY_RECOMPUTE`).
+ */
 async function writeCompany(engine: MoveCompanyEngine, object: string, id: string, companyId: string, context: unknown): Promise<void> {
   // Strict, so that a write the engine would strip is refused, never reported as a move.
   const options = { where: { id }, context, strictReadonlyWrites: true, [MOVE_OWNING_COMPANY]: true };
-  await engine.update(object, { [COMPANY_FIELD]: companyId }, options);
+  try {
+    await engine.update(object, { [COMPANY_FIELD]: companyId }, options);
+  } catch (err) {
+    if (!isSummaryRecomputeRefusal(err)) throw err;
+  }
 }
 
 /** Masters by the company they were in before the move. */
@@ -345,35 +355,34 @@ class DetailMove {
 
   /**
    * Work through the rows `where` matches, a chunk at a time, each chunk with
-   * what is under it. A moved row stops matching and a refused one does not, so
-   * the next chunk starts after the refused ones. `counted`: this level stops at
-   * the call's budget; a level under a moved row is always finished.
+   * what is under it. The next chunk starts after the last id of this one: a
+   * moved row stops matching and a refused one does not, so an offset would skip
+   * rows. `counted`: this level stops at the call's budget; a level under a moved
+   * row is always finished.
    */
   private async moveRows(detail: CompanyDetail, outcome: MoveCompanyDetailOutcome, where: AnyRec, from: RecordCompany, counted: boolean): Promise<void> {
-    const seen = new Set<string>();
-    let refused = 0;
+    let last: string | undefined;
     for (;;) {
+      const next = last === undefined ? where : { ...where, id: { $gt: last } };
       const limit = counted ? Math.min(DETAIL_CHUNK, this.budget) : DETAIL_CHUNK;
       if (limit <= 0) {
-        const left = await this.engine.count(detail.object, { where, context: this.context });
-        outcome.remaining += Math.max(0, left - refused);
+        outcome.remaining += await this.engine.count(detail.object, { where: next, context: this.context });
         return;
       }
       const found = await this.engine.find(detail.object, {
-        where, fields: ['id'], orderBy: [{ field: 'id', order: 'asc' }], limit, offset: refused, context: this.context,
+        where: next, fields: ['id'], orderBy: [{ field: 'id', order: 'asc' }], limit, context: this.context,
       });
-      const ids = (Array.isArray(found) ? found : []).map((row) => String(row.id)).filter((id) => !seen.has(id));
+      const ids = (Array.isArray(found) ? found : []).map((row) => String(row.id));
       if (ids.length === 0) return;
       const moved: string[] = [];
       for (const id of ids) {
-        seen.add(id);
+        last = id;
         if (counted) this.budget -= 1;
         try {
           await writeCompany(this.engine, detail.object, id, this.companyId, this.context);
           outcome.updated += 1;
           moved.push(id);
         } catch (err) {
-          refused += 1;
           outcome.failed += 1;
           outcome.failures.push(failureOf(id, err, detail.object, this.describe));
         }

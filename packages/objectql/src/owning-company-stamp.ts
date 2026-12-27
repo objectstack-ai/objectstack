@@ -42,8 +42,9 @@
  * insert is also judged as the lookup it is, by the engine's reference check,
  * which runs first: a unit the caller cannot read answers there as one that does
  * not exist, so this refusal tells nobody about a unit they cannot see. On an
- * update a non-system caller's value is taken by the read-only strip, so only a
- * system write is judged here.
+ * update a non-system caller's value is taken by the read-only strip, unless the
+ * write asks for a move to another company (`move-record-company.ts` in
+ * `@objectstack/core`, [#44086]); so a system write and a move are judged here.
  *
  * ⛔ A unit is looked up inside the write's organization only, by a system write
  * too ({@link organizationOf}): the organization the context names, and where it

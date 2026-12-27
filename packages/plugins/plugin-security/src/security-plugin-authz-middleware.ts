@@ -1913,10 +1913,9 @@ export function registerAuthzMiddleware(
           { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess },
         );
         // [#40216] Admitted by an `edit` share or the queue alone? Asked only
-        // where the write moves an ownership anchor, which is where the answer is read.
+        // where the write asks for the transfer grant, which is where the answer is read.
         if (modifyAllRecordAccess) {
-          const writtenRows = (Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data]) as Record<string, unknown>[];
-          if (writtenRows.some((r) => !!r && typeof r === 'object' && (writesOwner(r) || writesQueue(r)))) {
+          if (asksForTransfer(opCtx)) {
             const withoutRecordAccess = await this.computeRlsFilter(
               permissionSets,
               opCtx.object,
@@ -2406,8 +2405,7 @@ export function registerAuthzMiddleware(
       // [ADR-0142 D3] `queue`)? On update this skips the whole guard (and the
       // field-set resolution) for the common path whose change-set mentions
       // neither. Insert always runs — it must stamp an absent owner.
-      const movesCompany = !isInsert && asksToMoveOwningCompany(opCtx.options)
-        && rows.some((row) => Object.prototype.hasOwnProperty.call(row ?? {}, SystemFieldName.OWNING_COMPANY_ID));
+      const movesCompany = !isInsert && movesOwningCompany(opCtx.options, rows);
       const refusalDetails = { operation: opCtx.operation, object: opCtx.object, positions, permissionSets: explicitPermissionSets };
       const guest = isGuestEnvelope(opCtx.context);
       // Lazily evaluated + memoized (incl. a `false` result): the common
@@ -3650,6 +3648,19 @@ export function idsOfReadableScope(scope: Record<string, unknown>): (string | nu
   );
 }
 
+/** [#44086] Does this update ask to move a row to another company ({@link asksToMoveOwningCompany}) and name one? */
+function movesOwningCompany(options: unknown, rows: readonly unknown[]): boolean {
+  return asksToMoveOwningCompany(options)
+    && rows.some((row) => Object.prototype.hasOwnProperty.call(row ?? {}, SystemFieldName.OWNING_COMPANY_ID));
+}
+
+/** Does this update change what only the transfer grant may: a row's owner, its queue, or its company? */
+function asksForTransfer(opCtx: { data?: unknown; options?: unknown }): boolean {
+  const rows = (Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data]) as Record<string, unknown>[];
+  return movesOwningCompany(opCtx.options, rows)
+    || rows.some((row) => !!row && typeof row === 'object' && (writesOwner(row) || writesQueue(row)));
+}
+
 /**
  * [#35802] The predicate write's Layer 1 with the #5492 floor composition
  * applied per matched row, or `null` where nothing changes.
@@ -3749,15 +3760,14 @@ async function predicateWriteFloorRelief(
       JSON.stringify(await this.computeWriteCheckFilter(permissionSets, opCtx.object, opCtx.operation, opCtx.context));
   // [#40216] A Modify All holder's update beside an authored term: each matched
   // row is also asked whether record access alone admits it (step 5).
-  // A change set that writes an ownership anchor (`owner_id`, `queue`) is a
-  // transfer or a move, which a member with an `edit` share or the queue makes
-  // only under an explicit `allowTransfer`: without one, record access admits
+  // A change set that writes an ownership anchor (`owner_id`, `queue`), or moves
+  // the row to another company, is a transfer or a move, which a member with an
+  // `edit` share or the queue makes only under an explicit `allowTransfer`: without one, record access admits
   // no row of it for the holder (the transfer the bit implies does not reach
   // such a row), and the holder's write keeps the composition as it stood.
   // [#40217] A row the holder OWNS is not such a row: the implied transfer
   // reaches it (ruling of record 7879726543), so it is asked either way.
-  const writtenRows = (Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data]) as Record<string, unknown>[];
-  const movesAnchor = writtenRows.some((r) => !!r && typeof r === 'object' && (writesOwner(r) || writesQueue(r)));
+  const movesAnchor = asksForTransfer(opCtx);
   const holderAsks = asksModifyAllRecordAccess(this, rlsOperation, opCtx.object, opCtx.context, permissionSets, isPrivate);
   const grantedRowsAnswer =
     !movesAnchor || this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, permissionSets, { isPrivate });

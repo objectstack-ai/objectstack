@@ -7067,6 +7067,7 @@ export class RestServer {
             resolveExecCtx: (...a) => this.resolveExecCtx(...a),
             enforceAuth: (...a) => this.enforceAuth(...a),
             enforceApiAccess: (...a) => this.enforceApiAccess(...a),
+            resolveSecurityService: (...a) => this.resolveSecurityService(...a),
         };
         registerMoveCompanyEndpoints.call(host, basePath);
     }

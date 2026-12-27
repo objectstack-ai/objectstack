@@ -240,7 +240,11 @@ function boot(error: () => Error, protocol: Record<string, Fn> = {}): Booted {
         service('analytics'),
         undefined, undefined,               // settings, serviceExists
         // [#44103] The export door asks this first; a yes lets it reach the read.
-        async () => rejecting('security', calls, error, { canExport: async () => true }),
+        // [#44086] The default of a new record asks for the create grant and the
+        // column first; the same yes lets it reach the engine.
+        async () => rejecting('security', calls, error, {
+            canExport: async () => true, canWriteObject: async () => true, getReadableFields: async () => ['owning_company_id'],
+        }),
     );
     (rest as any).resolveExecCtx = async () => caller;
     rest.registerRoutes();

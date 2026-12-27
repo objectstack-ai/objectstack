@@ -71,16 +71,21 @@ describe('[#44086] the company a create form offers', () => {
   let d: ReturnType<typeof makeDriver>;
   /** Rows a person's read does not return, by object. */
   let hidden: Record<string, string[]>;
+  /** Objects whose company column a person's read leaves out. */
+  let masked: string[];
 
   beforeEach(async () => {
     hidden = {};
+    masked = [];
     engine = new ObjectQL();
     d = makeDriver();
     engine.registerDriver(d.driver, true);
     await engine.init();
     engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
       await next();
-      const out = op.context?.isSystem || op.operation !== 'find' ? undefined : hidden[op.object];
+      if (op.context?.isSystem || op.operation !== 'find') return;
+      if (masked.includes(op.object)) for (const r of op.result) delete r.owning_company_id;
+      const out = hidden[op.object];
       if (out && Array.isArray(op.result)) op.result = op.result.filter((r: Row) => !out.includes(r.id));
     });
     const platform = (body: Row) => engine.registry.registerObject({ label: body.name, ...body } as any, 'platform');
@@ -141,6 +146,22 @@ describe('[#44086] the company a create form offers', () => {
     // An owner nobody showed them: no answer, so the form asks.
     expect(await asked('opportunity', { owner_id: 'zhang' }, 'chen')).toBeNull();
     expect(await asked('opportunity', { owner_id: 'no_such' }, 'chen')).toBeNull();
+  });
+
+  it('names no company that the person cannot read on the master, on the source or at all', async () => {
+    const east = await created('account', {}, 'zhang');
+    const deal = await created('opportunity', {}, 'zhang');
+    expect(await asked('contact', { account: east.id }, 'chen')).toBe('east');
+    masked = ['account', 'opportunity'];
+    // The insert would take it from there, so no other company is suggested either.
+    expect(await asked('contact', { account: east.id }, 'chen')).toBeNull();
+    expect(await asked('quote', { opportunity: deal.id }, 'chen')).toBeNull();
+    expect(await asked('contact', {}, 'chen')).toBe('south');
+    masked = [];
+    hidden = { sys_business_unit: ['east'] };
+    expect(await asked('contact', { account: east.id }, 'chen')).toBeNull();
+    expect(await asked('opportunity', { owner_id: 'zhang' }, 'chen')).toBeNull();
+    expect(await asked('opportunity', {}, 'chen')).toBe('south');
   });
 
   it('has no answer for a guest, a system context, or an object without the column', async () => {

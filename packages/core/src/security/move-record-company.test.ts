@@ -45,6 +45,8 @@ const COMPANIES = [{ id: EAST, name: 'East' }, { id: SOUTH, name: 'South' }, { i
 /** An in-memory engine: equality, `$in`, offset and limit; by-id updates that a test may refuse. */
 function fakeEngine(tables: Record<string, Row[]>, opts: {
   refuse?: (object: string, id: string) => unknown;
+  /** Thrown once the write is stored. */
+  throwAfter?: (object: string, id: string) => unknown;
   refuseRead?: (object: string) => unknown;
   disabled?: string[];
 } = {}) {
@@ -53,8 +55,9 @@ function fakeEngine(tables: Record<string, Row[]>, opts: {
   const matches = (r: Row, where: Row | undefined) => Object.entries(where ?? {}).every(([k, v]) => {
     if (k.startsWith('$')) throw new Error(`mock find: the ${k} combinator is not implemented`);
     if (v !== null && typeof v === 'object') {
-      if (!Array.isArray((v as Row).$in)) throw new Error('mock find: only $in is implemented');
-      return (v as Row).$in.includes(r[k]);
+      const [[op, operand], ...more] = Object.entries(v as Row);
+      if (more.length > 0 || (op !== '$in' && op !== '$gt')) throw new Error('mock find: only $in and $gt are implemented');
+      return op === '$gt' ? String(r[k]) > operand : operand.includes(r[k]);
     }
     return (r[k] ?? null) === v;
   });
@@ -85,6 +88,8 @@ function fakeEngine(tables: Record<string, Row[]>, opts: {
       const refusal = opts.refuse?.(object, row.id);
       if (refusal) throw refusal;
       Object.assign(row, data);
+      const late = opts.throwAfter?.(object, row.id);
+      if (late) throw late;
       return row;
     },
   };
@@ -175,6 +180,40 @@ describe('[#44086] moveRecordsToCompany', () => {
     expect(again).toMatchObject({ updated: 0, unchanged: 1, failed: 0, moved: [] });
     expect(again.details).toMatchObject([{ updated: 4, failed: 1, remaining: 0 }]);
     expect(Object.values(companyOf(tables, 'contract')).filter((c) => c === SOUTH)).toHaveLength(6);
+  });
+
+  it('a write that is stored moved the record, also where a roll-up over it could not be computed', async () => {
+    const stale = () => Object.assign(new Error('a roll-up was not recomputed'), { code: 'ERR_SUMMARY_RECOMPUTE', written: {} });
+    const tables = {
+      account: [row('a1', EAST)],
+      contract: Array.from({ length: 150 }, (_, i) => row(`c${1000 + i}`, EAST, { account: 'a1' })),
+      contract_line: [row('l1', EAST, { contract: 'c1000' }), row('l2', EAST, { contract: 'c1149' })],
+    };
+    const { engine } = fakeEngine(tables, { throwAfter: stale });
+    const report = await moveRecordsToCompany(engine, 'account', ['a1'], SOUTH, CALLER, { details: ['contract'] });
+    expect(report).toMatchObject({ updated: 1, failed: 0, failures: [], moved: [{ id: 'a1', from: EAST }] });
+    expect(report.details).toEqual([
+      { object: 'contract', field: 'account', updated: 150, failed: 0, failures: [], remaining: 0 },
+      { object: 'contract_line', field: 'contract', updated: 2, failed: 0, failures: [], remaining: 0 },
+    ]);
+  });
+
+  it('starts each row once, whatever its write answers and whoever else moves rows meanwhile', async () => {
+    const tables = {
+      account: [row('a1', EAST)],
+      contract: Array.from({ length: 250 }, (_, i) => row(`c${1000 + i}`, EAST, { account: 'a1' })),
+    };
+    // Every third is refused, and another person moves an earlier refused row away.
+    const { engine, updates } = fakeEngine(tables, {
+      refuse: (object, id) => {
+        if (id === 'c1050') tables.contract[0]!.owning_company_id = HK;
+        return object === 'contract' && Number(id.slice(1)) % 3 === 1 ? denied() : undefined;
+      },
+    });
+    const [contracts] = (await moveRecordsToCompany(engine, 'account', ['a1'], SOUTH, CALLER, { details: ['contract'] })).details!;
+    expect(contracts!.updated + contracts!.failed).toBe(250);
+    expect(new Set(updates.map((u) => u.options.where.id)).size).toBe(updates.length);
+    expect(tables.contract.filter((r) => r.owning_company_id === EAST).length).toBe(contracts!.failed - 1);
   });
 
   it('a detail the caller may not read at all is reported, and the record still moves', async () => {

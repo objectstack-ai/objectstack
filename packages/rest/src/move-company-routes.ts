@@ -25,14 +25,17 @@
  *   companies on offer. It writes nothing.
  * - The default answers `{ companyId, companies }`: the company the create would
  *   be given if the form named none (`null` for none), and the ones to choose
- *   from. It writes nothing. No grant is asked: whoever may create a record may
- *   choose its company.
+ *   from. It writes nothing. It asks for the create grant and for nothing else:
+ *   whoever may create a record may choose its company. A caller who may not read
+ *   the column on the object is told no company.
  *
  * All three are POSTs because they take a list or a record; none reads a query
  * parameter, and every body is closed: an unknown key is a `400`, never a
  * silently ignored option.
  */
 
+import type { SecurityContext } from '@objectstack/spec/contracts';
+import { SystemFieldName } from '@objectstack/spec/system';
 import { sendError, sendOk } from '@objectstack/types';
 import {
     companyObjectDefinition,
@@ -55,6 +58,7 @@ export interface MoveCompanyRouteHost {
     resolveExecCtx: RestServer['resolveExecCtx'];
     enforceAuth: RestServer['enforceAuth'];
     enforceApiAccess: RestServer['enforceApiAccess'];
+    resolveSecurityService: RestServer['resolveSecurityService'];
 }
 
 /** No route here reads a query parameter. */
@@ -156,6 +160,22 @@ function sendRefusal(res: any, err: unknown, object: string): void {
 }
 
 /**
+ * May this caller create a record of `object`, and read which company it is in?
+ * The security service's answers, closed where it has none or fails. A deployment
+ * without the service judges neither, on this door as on the create itself.
+ */
+async function callerOfNewRecord(
+    security: Awaited<ReturnType<RestServer['resolveSecurityService']>>, object: string, context: unknown,
+): Promise<{ mayCreate: boolean; readsCompany: boolean }> {
+    if (!security) return { mayCreate: true, readsCompany: true };
+    const [mayCreate, readable] = await Promise.all([
+        Promise.resolve(security.canWriteObject?.(object, 'insert', context as SecurityContext)).catch(() => false),
+        Promise.resolve(security.getReadableFields?.(object, context as SecurityContext)).catch(() => undefined),
+    ]);
+    return { mayCreate: mayCreate === true, readsCompany: readable?.includes(SystemFieldName.OWNING_COMPANY_ID) === true };
+}
+
+/**
  * Register the company routes: `RestServer#registerMoveCompanyEndpoints`' body,
  * called by that method with the server as `this`.
  */
@@ -237,9 +257,12 @@ export function registerMoveCompanyEndpoints(this: MoveCompanyRouteHost, basePat
                 const engine = await resolveEngine(environmentId, req);
                 if (!engine) return sendError(res, 501, 'NOT_IMPLEMENTED', 'No data engine is configured on this deployment');
                 companyObjectDefinition(engine, object);
+                const caller = await callerOfNewRecord(await this.resolveSecurityService(environmentId, req), object, context);
+                if (!caller.mayCreate) return sendError(res, 403, 'PERMISSION_DENIED', `You may not create records of '${object}'`);
+                const organizationId = record[SystemFieldName.ORGANIZATION_ID];
                 const [companyId, companies] = await Promise.all([
-                    engine.defaultOwningCompany(object, record, context),
-                    engine.owningCompanyTargets(object, { context }),
+                    caller.readsCompany ? engine.defaultOwningCompany(object, record, context) : null,
+                    engine.owningCompanyTargets(object, { ...(isText(organizationId) ? { organizationId } : {}), context }),
                 ]);
                 return sendOk(res, { companyId, companies });
             } catch (err) {

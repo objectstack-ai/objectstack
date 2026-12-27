@@ -35,8 +35,9 @@ function mockEngine(refuse: (id: string) => unknown = () => undefined) {
   const matches = (r: any, where: any) => Object.entries(where ?? {}).every(([k, v]) => {
     if (k.startsWith('$')) throw new Error(`mock find: the ${k} combinator is not implemented`);
     if (v !== null && typeof v === 'object') {
-      if (!Array.isArray((v as any).$in)) throw new Error('mock find: only $in is implemented');
-      return (v as any).$in.includes(r[k]);
+      const [[op, operand], ...more] = Object.entries(v as Record<string, any>);
+      if (more.length > 0 || (op !== '$in' && op !== '$gt')) throw new Error('mock find: only $in and $gt are implemented');
+      return op === '$gt' ? String(r[k]) > operand : operand.includes(r[k]);
     }
     return (r[k] ?? null) === v;
   });
@@ -69,7 +70,7 @@ const PATHS = {
   default: '/api/v1/data/:object/move-company/default',
 } as const;
 
-function buildServer(engine: any, opts: { caller?: any; requireAuth?: boolean } = {}) {
+function buildServer(engine: any, opts: { caller?: any; requireAuth?: boolean; security?: unknown } = {}) {
   const server: any = Object.fromEntries(['get', 'post', 'put', 'delete', 'patch', 'use', 'listen', 'close'].map((m) => [m, vi.fn()]));
   const protocol: any = {
     getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '' } }),
@@ -79,6 +80,7 @@ function buildServer(engine: any, opts: { caller?: any; requireAuth?: boolean } 
     server, protocol, { api: { requireAuth: opts.requireAuth ?? false } } as any,
     undefined, undefined, undefined, undefined, engine === undefined ? undefined : async () => engine,
   );
+  if ('security' in opts) vi.spyOn(rest as any, 'resolveSecurityService').mockResolvedValue(opts.security);
   vi.spyOn(rest as any, 'resolveExecCtx').mockResolvedValue('caller' in opts ? opts.caller : CALLER);
   rest.registerRoutes();
   const routes = rest.getRoutes();
@@ -188,6 +190,38 @@ describe('[#44086] POST /data/:object/move-company/default', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body.data).toEqual({ companyId: EAST, companies: [{ id: EAST, name: 'East' }, { id: SOUTH, name: 'South' }] });
     expect(engine.defaultOwningCompany).toHaveBeenCalledWith('contract', { account: 'a1' }, CALLER);
+  });
+
+  it('answers for the organization the form names where the caller\'s context names none, the list included', async () => {
+    const engine = mockEngine();
+    const nowhere = { userId: 'u_manager' };
+    await buildServer(engine, { caller: nowhere }).call('default', 'account', { record: { organization_id: 'org_1' } });
+    expect(engine.owningCompanyTargets).toHaveBeenCalledWith('account', { organizationId: 'org_1', context: nowhere });
+  });
+
+  it('asks whether the caller may create such a record, and names no company where they may not read the column', async () => {
+    const security = (creates: () => Promise<boolean>, fields: string[] | undefined) =>
+      ({ canWriteObject: vi.fn(creates), getReadableFields: vi.fn(async () => fields) });
+    const all = ['id', 'name', 'owning_company_id'];
+    const ask = async (service: ReturnType<typeof security>) => {
+      const engine = mockEngine();
+      const res = await buildServer(engine, { security: service }).call('default', 'account', { record: {} });
+      return { res, engine };
+    };
+    const allowed = security(async () => true, all);
+    expect((await ask(allowed)).res.body.data.companyId).toBe(EAST);
+    expect(allowed.canWriteObject).toHaveBeenCalledWith('account', 'insert', CALLER);
+
+    for (const refused of [security(async () => false, all), security(async () => { throw new Error('store'); }, all)]) {
+      const { res, engine } = await ask(refused);
+      expect([res.statusCode, res.body.error.code]).toEqual([403, 'PERMISSION_DENIED']);
+      expect(engine.defaultOwningCompany).not.toHaveBeenCalled();
+    }
+    for (const fields of [['id', 'name'], undefined]) {
+      const { res, engine } = await ask(security(async () => true, fields));
+      expect(res.body.data.companyId).toBeNull();
+      expect(engine.defaultOwningCompany).not.toHaveBeenCalled();
+    }
   });
 
   it('answers none where the create would be given none, and an empty form is a record too', async () => {
