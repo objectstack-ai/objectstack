@@ -56,9 +56,11 @@
  * the run as well. Either way the pass rejects with
  * {@link RulePassUnconfirmedError} where its caller can still hear it, and it
  * is logged at `error`, naming the rule and the remedy, because grants then
- * stand that no reading has confirmed. After a commit nobody else hears it, so
- * the service is told as well, and leaves the rule owed a whole pass
- * (`rule-pass-progress.ts`).
+ * stand that no reading has confirmed. After a commit nobody else hears it, so a
+ * pass over the whole rule, in one organization or across them, tells the
+ * service as well, which leaves the rule owed a whole pass
+ * (`rule-pass-progress.ts`). A pass over one record or one user has only the
+ * log line.
  */
 
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
@@ -89,8 +91,9 @@ const EVALUATE_ROUTE =
 
 /**
  * What an administrator does when a pass could not confirm its grants. It holds
- * for every rule: one declared in code cannot be saved, and a restart does not
- * read its records again (`declared-rule-backfill.ts`).
+ * for every rule: one declared in code cannot be saved, and a restart reads its
+ * records again only when it was left owed a whole pass
+ * (`declared-rule-backfill.ts`).
  */
 export const RULE_PASS_REMEDY = `evaluate the rule again ${EVALUATE_ROUTE}`;
 

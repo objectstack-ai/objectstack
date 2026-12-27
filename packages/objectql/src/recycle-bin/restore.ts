@@ -452,7 +452,8 @@ function notOwnEntryRefusal(entryId: string, object: string, unanswered: boolean
  *     (`attributedUserId` is attribution only and authorizes nothing);
  *   - any other entry needs `manageRecycleBin` on the entry's object, folded
  *     by the spec's `objectPermissionGrants` over the caller's effective
- *     permission, as the registered resolver answers it. No resolver
+ *     permission, as the registered resolver answers what the permission sets
+ *     grant ({@link RECYCLE_BIN_MANAGEMENT_QUESTIONS}). No resolver
  *     registered, a resolver that throws, or a map with no entry for the
  *     object: refused. Fail closed.
  */
@@ -464,30 +465,50 @@ export async function assertCallerMayRestoreEntry(
   if (context?.isSystem === true) return;
   const caller = context?.userId;
   if (typeof caller === 'string' && caller !== '' && entry.deletedBy === caller) return;
-  const answer = await callerRecycleBinManagement.call(this, entry.object, context, 'restore of another caller\'s entry', entry.id);
+  const answer = await callerRecycleBinManagement.call(this, 'restore', entry.object, context, entry.id);
   if (answer !== 'manages') throw notOwnEntryRefusal(entry.id, entry.object, answer === 'unanswered');
 }
 
 /**
- * [#30237, ADR-0148 D5] Whether the caller's effective permissions grant
- * `manageRecycleBin` on `object`, folded by the spec's
- * `objectPermissionGrants` over the map the registered resolver answers.
- * `'unanswered'` when no resolver is registered or it throws, which every
- * caller refuses: fail closed. Asks nothing about the system; each caller
- * answers the system first.
+ * The two acts that ask whether a caller manages an object's recycle bin, and
+ * the permissions each reads:
+ *
+ *   - `listing` shows the object's entries and their stored values, so it reads
+ *     the caller's effective permissions, the object's own
+ *     `requiredPermissions` applied: a caller who may not read the object does
+ *     not manage its listing;
+ *   - `restore` (of an entry someone else deleted) reads what the caller's
+ *     permission sets grant. The object gate has asked the object's
+ *     `requiredPermissions` for the `restore` verb before it.
+ */
+export const RECYCLE_BIN_MANAGEMENT_QUESTIONS = {
+  listing: { act: 'listing', permissions: { grantsOnly: false } },
+  restore: { act: 'restore of another caller\'s entry', permissions: { grantsOnly: true } },
+} as const;
+
+/**
+ * [#30237, ADR-0148 D5] Whether the caller manages the recycle bin of
+ * `object`: whether the permissions `question` reads
+ * ({@link RECYCLE_BIN_MANAGEMENT_QUESTIONS}) grant `manageRecycleBin` on it,
+ * folded by the spec's `objectPermissionGrants` over the map the registered
+ * resolver answers. The question comes first and has no default: every caller
+ * names its own. `'unanswered'` when no resolver is registered or it throws,
+ * which every caller refuses: fail closed. Asks nothing about the system; each
+ * caller answers the system first.
  */
 export async function callerRecycleBinManagement(
   this: Pick<RecycleBinRestoreHost, 'effectiveObjectPermissionsResolver' | 'logger'>,
+  question: keyof typeof RECYCLE_BIN_MANAGEMENT_QUESTIONS,
   object: string,
   context: ExecutionContext | undefined,
-  act: string,
   entryId?: string,
 ): Promise<'manages' | 'not-granted' | 'unanswered'> {
   const resolver = this.effectiveObjectPermissionsResolver;
   if (!resolver) return 'unanswered';
+  const { act, permissions: asked } = RECYCLE_BIN_MANAGEMENT_QUESTIONS[question];
   let permissions: unknown;
   try {
-    permissions = await resolver(context, { grantsOnly: true });
+    permissions = await resolver(context, asked);
   } catch (error) {
     this.logger.warn(`[recycle-bin] the effective-permission resolution failed, so the ${act} is refused (failed closed)`, {
       object, ...(entryId !== undefined ? { entryId } : {}), error,

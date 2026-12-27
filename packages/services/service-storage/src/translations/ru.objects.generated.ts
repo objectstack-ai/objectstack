@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const ruObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "Версия вложения",
+    pluralLabel: "Версии вложений",
+    description: "Файлы, которые были у вложения, по одной строке на версию",
+    fields: {
+      id: {
+        label: "ID версии вложения"
+      },
+      attachment_id: {
+        label: "Вложение",
+        help: "Строка sys_attachment, к которой относится эта версия"
+      },
+      version_number: {
+        label: "Версия",
+        help: "Растёт с 1 в пределах одного вложения"
+      },
+      file_id: {
+        label: "Файл",
+        help: "Строка sys_file с содержимым этой версии"
+      },
+      file_name: {
+        label: "Имя файла"
+      },
+      mime_type: {
+        label: "MIME-тип"
+      },
+      size: {
+        label: "Размер (байт)"
+      },
+      uploaded_by: {
+        label: "Кем загружено"
+      },
+      note: {
+        label: "Примечание",
+        help: "Что изменилось в этой версии, со слов загрузившего её человека"
+      },
+      created_at: {
+        label: "Создано"
+      }
+    }
+  },
   sys_file: {
     label: "Системный файл",
     pluralLabel: "Системные файлы",

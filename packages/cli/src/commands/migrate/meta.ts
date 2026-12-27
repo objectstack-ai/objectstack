@@ -272,10 +272,12 @@ export interface PendingDataMigration {
  * because a gate nobody is told about is served by nobody.
  *
  * Listed only when the author's own metadata declares the field classes each
- * gate is about, so the advice is never noise.
+ * gate is about, so the advice is never noise. What the apps installed on a
+ * deployment declare is not in this project: {@link dataMigrationsForInstalledApps}
+ * names the rest of a crossing's migrations for those.
  */
 function pendingDataMigrations(stack: any, fromMajor: number, toMajor: number): PendingDataMigration[] {
-  if (!(fromMajor < VALUE_SHAPE_GATE_MAJOR && toMajor >= VALUE_SHAPE_GATE_MAJOR)) return [];
+  if (!crossesValueShapeGate(fromMajor, toMajor)) return [];
 
   let media = false;
   let covered = false;
@@ -289,26 +291,46 @@ function pendingDataMigrations(stack: any, fromMajor: number, toMajor: number): 
   }
 
   const pending: PendingDataMigration[] = [];
-  if (media) {
-    pending.push({
-      id: FILE_REFERENCES_MIGRATION_ID,
-      command: 'os migrate files-to-references',
-      unlocks:
-        'converts legacy file values to sys_file references, then enforces media value shapes ' +
-        'and lets released files be collected. Until it passes here, media values only warn and ' +
-        'released files are kept forever.',
-    });
-  }
-  if (covered) {
-    pending.push({
-      id: VALUE_SHAPES_MIGRATION_ID,
-      command: 'os migrate value-shapes',
-      unlocks:
-        'scans stored reference and structured-JSON values against their field contracts. ' +
-        'Until it passes here, a malformed value only warns.',
-    });
-  }
+  if (media) pending.push(FILE_REFERENCES_DATA_MIGRATION);
+  if (covered) pending.push(VALUE_SHAPES_DATA_MIGRATION);
   return pending;
+}
+
+const crossesValueShapeGate = (fromMajor: number, toMajor: number): boolean =>
+  fromMajor < VALUE_SHAPE_GATE_MAJOR && toMajor >= VALUE_SHAPE_GATE_MAJOR;
+
+const FILE_REFERENCES_DATA_MIGRATION: PendingDataMigration = {
+  id: FILE_REFERENCES_MIGRATION_ID,
+  command: 'os migrate files-to-references',
+  unlocks:
+    'converts legacy file values to sys_file references, then enforces media value shapes ' +
+    'and lets released files be collected. Until it passes here, media values only warn and ' +
+    'released files are kept forever.',
+};
+
+const VALUE_SHAPES_DATA_MIGRATION: PendingDataMigration = {
+  id: VALUE_SHAPES_MIGRATION_ID,
+  command: 'os migrate value-shapes',
+  unlocks:
+    'scans stored reference and structured-JSON values against their field contracts. ' +
+    'Until it passes here, a malformed value only warns.',
+};
+
+/**
+ * [#45748] The data migrations of a crossing into {@link VALUE_SHAPE_GATE_MAJOR}
+ * that the author's own fields do not call for ({@link pendingDataMigrations}),
+ * and an app installed on a deployment (`os package install`, Setup) may: its
+ * objects are not in this project, and this command reads no deployment. Each
+ * migration's command scans that app's tables too, so the advice names it for
+ * a deployment where an installed app declares the field class it is about.
+ */
+function dataMigrationsForInstalledApps(
+  owed: readonly PendingDataMigration[],
+  fromMajor: number,
+  toMajor: number,
+): PendingDataMigration[] {
+  if (!crossesValueShapeGate(fromMajor, toMajor)) return [];
+  return [FILE_REFERENCES_DATA_MIGRATION, VALUE_SHAPES_DATA_MIGRATION].filter((m) => !owed.some((o) => o.id === m.id));
 }
 
 /**
@@ -430,13 +452,32 @@ function listedTodos(todos: readonly MigrationTodo[], absentTodos: readonly Migr
   return todos.filter((t) => !absent.has(`${t.toMajor}:${t.id}`));
 }
 
-/** Print the data-migration advice — the last thing a crossing upgrade sees. */
-function printPendingDataMigrations(pending: readonly PendingDataMigration[]): void {
-  if (pending.length === 0) return;
-  console.log(chalk.bold('  Then, against each deployment\'s database:'));
-  for (const m of pending) {
-    console.log(`    ${chalk.cyan('→')} ${chalk.white(m.command)}`);
-    console.log(chalk.dim(`        ${m.unlocks}`));
+/**
+ * Print the data-migration advice — the last thing a crossing upgrade sees:
+ * what the author's own fields call for, then what a deployment's installed
+ * apps may ({@link dataMigrationsForInstalledApps}).
+ */
+function printPendingDataMigrations(
+  pending: readonly PendingDataMigration[],
+  forInstalledApps: readonly PendingDataMigration[] = [],
+): void {
+  if (pending.length === 0 && forInstalledApps.length === 0) return;
+  const list = (migrations: readonly PendingDataMigration[]): void => {
+    for (const m of migrations) {
+      console.log(`    ${chalk.cyan('→')} ${chalk.white(m.command)}`);
+      console.log(chalk.dim(`        ${m.unlocks}`));
+    }
+  };
+  if (pending.length > 0) {
+    console.log(chalk.bold('  Then, against each deployment\'s database:'));
+    list(pending);
+  }
+  if (forInstalledApps.length > 0) {
+    console.log(chalk.bold(
+      `  ${pending.length > 0 ? 'Also, against' : 'Against'} a deployment with an app installed on it (os package install, `
+        + 'Setup) whose fields call for it: its objects are not in this project.',
+    ));
+    list(forInstalledApps);
   }
   console.log(
     chalk.dim(
@@ -1151,6 +1192,8 @@ export interface MigrationReport {
   /** The migrated stack's schema refusals, in parse order; empty when it parses. */
   refusals: readonly MigrationRefusal[];
   dataMigrations: readonly PendingDataMigration[];
+  /** The rest of a crossing's data migrations, for a deployment's installed apps; none when absent. */
+  installedAppsDataMigrations?: readonly PendingDataMigration[];
   /** `--step`: a checkpoint per hop, between the applied edits and the semantic notices. */
   step: boolean;
   /**
@@ -1411,7 +1454,7 @@ export function printMigrationReport(report: MigrationReport): void {
     if (report.out) writeStackSnapshot(report.out, result.stack);
     printWriteGroup(report, 0);
     printAccessMatrixDrift(report.accessMatrix?.drift, report.accessMatrix?.subject ?? 'unedited');
-    printPendingDataMigrations(report.dataMigrations);
+    printPendingDataMigrations(report.dataMigrations, report.installedAppsDataMigrations);
     // Returning is safe only because ① has already printed: the schema verdict
     // is the one line that can contradict a "nothing to do" answer, and
     // returning past it was the second half of #17134 — on a stack authoring a
@@ -1466,7 +1509,7 @@ export function printMigrationReport(report: MigrationReport): void {
   // ⑥ The committed access matrix the migrated stack no longer matches, and the step `os build` needs.
   printAccessMatrixDrift(report.accessMatrix?.drift, report.accessMatrix?.subject ?? 'unedited');
 
-  printPendingDataMigrations(report.dataMigrations);
+  printPendingDataMigrations(report.dataMigrations, report.installedAppsDataMigrations);
 }
 
 /**
@@ -1720,6 +1763,8 @@ export default class MigrateMeta extends Command {
       // `packages[]` has nothing to fold.
       const dataMigrations = pendingDataMigrations(
         authoringRuleUnionStack(result.stack as Record<string, unknown>), result.fromMajor, result.toMajor);
+      // [#45748] And the rest of the crossing's, for a deployment whose installed apps declare those fields.
+      const installedAppsDataMigrations = dataMigrationsForInstalledApps(dataMigrations, result.fromMajor, result.toMajor);
 
       // The declared protocol range the load would still refuse after this
       // run (#22219): `--write` rewrites it, a dry run names the edit.
@@ -1801,6 +1846,9 @@ export default class MigrateMeta extends Command {
               // Per-deployment data migrations this chain leaves to the
               // operator — the metadata is only half of a crossing upgrade.
               dataMigrations,
+              // Only on a crossing that leaves one of them out: the rest, for a
+              // deployment's installed apps. Without one the payload is what it always was.
+              ...(installedAppsDataMigrations.length > 0 ? { installedAppsDataMigrations } : {}),
               // Only with `--write`: without it the payload is what it always was.
               ...(write ? { write: writeOutcomeJson(write) } : {}),
               // Only when the committed access matrix drifts: without one the payload is what it always was.
@@ -1839,6 +1887,7 @@ export default class MigrateMeta extends Command {
         schemaValid: parsed.success,
         refusals: parsed.success ? [] : parsed.error.issues,
         dataMigrations,
+        installedAppsDataMigrations,
         step: flags.step,
         all: flags.all,
         ...(flags.out ? { out: resolve(flags.out) } : {}),

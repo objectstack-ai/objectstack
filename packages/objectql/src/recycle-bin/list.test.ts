@@ -242,6 +242,22 @@ describe('listRecycleBin(object) (#30237 PR 5)', () => {
     await expect(engine.listRecycleBin('account', ORG1)).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
   });
 
+  it('lists for a caller whose effective permissions manage the bin, the object\'s `requiredPermissions` applied', async () => {
+    const { engine, driver } = await makeEngine();
+    seed(driver);
+    // The sets grant the bin; the object's own requiredPermissions refuse the read.
+    engine.registerEffectiveObjectPermissionsResolver(async (_context, options) => (options?.grantsOnly ? MANAGER : { account: { allowRead: false } }));
+    await expect(engine.listRecycleBin('account', ORG1)).rejects.toMatchObject({
+      code: 'PERMISSION_DENIED', status: 403, httpStatus: 403, object: 'account',
+      message: 'Listing the recycle bin of this object needs the recycle-bin manager permission on it.',
+    });
+    expect(driver.finds).toEqual([]);
+
+    // CONTROL: the same sets, and nothing refuses the read.
+    engine.registerEffectiveObjectPermissionsResolver(async () => MANAGER);
+    expect((await engine.listRecycleBin('account', ORG1)).entries.length).toBeGreaterThan(0);
+  });
+
   it('lists for the system with no resolver asked', async () => {
     const { engine, driver } = await makeEngine();
     seed(driver);
@@ -449,6 +465,21 @@ describe('listRecycleBinOverview() (#39474)', () => {
 
     expect(page.counts).toEqual([{ object: 'account', count: 3 }]);
     expect(page.entries.some((e) => e.object === 'contact')).toBe(false);
+    expect(namedObjects(driver)).toEqual(['account']);
+  });
+
+  it('omits an object whose `requiredPermissions` refuse the caller the read: no entry, no count, and no read names it', async () => {
+    const { engine, driver } = await makeEngine();
+    seed(driver);
+    const granted = { account: { allowRead: true, manageRecycleBin: true }, contact: { allowRead: true, manageRecycleBin: true } };
+    engine.registerEffectiveObjectPermissionsResolver(async (_context, options) => (options?.grantsOnly ? granted : { ...granted, contact: { allowRead: false } }));
+
+    const page = await engine.listRecycleBinOverview(ORG1);
+
+    expect(page.counts).toEqual([{ object: 'account', count: 3 }]);
+    expect(page.entries.some((e) => e.object === 'contact')).toBe(false);
+    const named = await engine.listRecycleBinOverview({ ...ORG1, object: 'contact' });
+    expect(named).toEqual({ counts: [{ object: 'account', count: 3 }], entries: [], hasMore: false });
     expect(namedObjects(driver)).toEqual(['account']);
   });
 

@@ -40,8 +40,8 @@
 import { driverSupportsTransactions } from '@objectstack/spec/data';
 import type { IScopedContext } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { appAuthoredSystemContext, appAutomationElevationOf, appAutomationOwnerOf, resolveUserAuthzGrants, withAppAutomationOwner, withoutAppAutomationElevation } from '@objectstack/core';
-import type { AppAutomationOwner, EngineTransactionInfo, EngineTransactionOptions } from '@objectstack/core';
+import { appAuthoredSystemContext, appAutomationElevationOf, appAutomationOwnerOf, resolveUserAuthzGrants, withAppAutomationOwner, withoutAppAutomationElevation, withTriggeringRecord } from '@objectstack/core';
+import type { AppAutomationOwner, EngineTransactionInfo, EngineTransactionOptions, TriggeringRecord } from '@objectstack/core';
 import { rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
 import { beginUnit } from './begin-unit.js';
@@ -106,10 +106,11 @@ export class ScopedContextFacet {
    * keeps its mark; a user's context is not elevated and needs none.
    *
    * The owner is replaced on every one of them: the triggering write's is the
-   * writer's, and what this hook writes is `owner`'s.
+   * writer's, and what this hook writes is `owner`'s. So is the record it runs
+   * for (`triggering-record.ts`, `@objectstack/core`), where `firedBy` names one.
    */
-  static appAuthoredHookApi(this: Pick<ScopedContextHost, 'engine' | 'executionContext'>, owner?: AppAutomationOwner): ScopedContext {
-    const ctx = withAppAutomationOwner(this.executionContext, owner);
+  static appAuthoredHookApi(this: Pick<ScopedContextHost, 'engine' | 'executionContext'>, owner?: AppAutomationOwner, firedBy?: TriggeringRecord): ScopedContext {
+    const ctx = withTriggeringRecord(withAppAutomationOwner(this.executionContext, owner), firedBy);
     const inheritsElevation = ctx.isSystem && !ctx.flowRunId && !appAutomationElevationOf(ctx);
     const api = new ScopedContext(inheritsElevation ? appAuthoredSystemContext('hook', ctx, owner) : ctx, this.engine);
     scopedContextHost.of(api).appAuthored = true;

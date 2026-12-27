@@ -33,7 +33,9 @@
  * - the request says why: a timeline note and `__resolvedFrom`;
  * - [#23556] the log names the empty slot once and the routing once, and no
  *   line says the request cannot advance;
- * - an administrator out of office is covered by their delegate;
+ * - an administrator's own out-of-office delegation does not move their slot,
+ *   and a person the step or its fallback names follows theirs;
+ * - an administrator who is no longer a member of the organization gets no slot;
  * - [#39801] the served request flags the rescue while it waits only on the
  *   administrators it opened on, and stops once it is handed on or decided;
  * - CONTROLS: a staffed slate is unchanged; `fallback`, `auto_approve` and
@@ -64,6 +66,8 @@ const ORG = 'org_a';
 const OTHER_ORG = 'org_b';
 /** An organization whose only member holds no administrator capability. */
 const LEADERLESS_ORG = 'org_c';
+/** An organization of two administrators, one of whom is no longer a current member. */
+const CHANGED_ORG = 'org_d';
 
 /** The acting envelope of a member of `org`, with the grants it resolved to. */
 const as = (userId: string, org: string, permissions: string[] = []) =>
@@ -75,11 +79,11 @@ const ROOT = as('u_root', ORG, ['admin_full_access']);
 
 const USERS = [
   'u_sub', 'u_owner', 'u_admin', 'u_member', 'u_root', 'u_other_owner', 'u_alice', 'u_fallback', 'u_cover',
-  'u_lonely',
+  'u_lonely', 'u_stays', 'u_left',
 ].map((id) => ({ id, name: id, email: `${id}@example.com` }));
 
-/** `sys_member`: who is in which organization, by better-auth role. */
-const MEMBERS: Array<[string, string, string]> = [
+/** `sys_member`: who is in which organization, by better-auth role, and until when. */
+const MEMBERS: Array<[string, string, string, string?]> = [
   ['u_sub', ORG, 'member'],
   ['u_owner', ORG, 'owner'],
   ['u_admin', ORG, 'admin'],
@@ -90,6 +94,8 @@ const MEMBERS: Array<[string, string, string]> = [
   ['u_cover', ORG, 'member'],
   ['u_other_owner', OTHER_ORG, 'owner'],
   ['u_lonely', LEADERLESS_ORG, 'member'],
+  ['u_stays', CHANGED_ORG, 'owner'],
+  ['u_left', CHANGED_ORG, 'admin', '2026-09-01T00:00:00.000Z'],
 ];
 
 /**
@@ -102,6 +108,8 @@ const GRANTS: Array<[string, string, string | null]> = [
   ['u_admin', 'organization_admin_no_bypass', ORG],
   ['u_root', 'admin_full_access', null],
   ['u_other_owner', 'organization_admin', OTHER_ORG],
+  ['u_stays', 'organization_admin', CHANGED_ORG],
+  ['u_left', 'organization_admin_no_bypass', CHANGED_ORG],
 ];
 
 const text = (name: string) => ({ name, label: name, type: 'text' as const });
@@ -193,7 +201,7 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
     await engine.init();
     const defs = [
       objectDef('sys_user', ['name', 'email']),
-      objectDef('sys_member', ['user_id', 'organization_id', 'role']),
+      objectDef('sys_member', ['user_id', 'organization_id', 'role', 'valid_until']),
       objectDef('sys_user_position', ['user_id', 'position', 'organization_id']),
       objectDef('sys_user_permission_set', ['user_id', 'permission_set', 'organization_id']),
       objectDef('sys_notification', ['topic', 'source_object', 'source_id']),
@@ -209,8 +217,9 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
       'organization_admin', 'organization_admin_no_bypass', 'admin_full_access',
     ]));
     for (const u of USERS) await engine.insert('sys_user', u, { context: SYSTEM } as any);
-    for (const [i, [user_id, organization_id, role]] of MEMBERS.entries()) {
-      await engine.insert('sys_member', { id: `m_${i}`, user_id, organization_id, role }, { context: SYSTEM } as any);
+    for (const [i, [user_id, organization_id, role, valid_until]] of MEMBERS.entries()) {
+      await engine.insert('sys_member', { id: `m_${i}`, user_id, organization_id, role, valid_until: valid_until ?? null },
+        { context: SYSTEM } as any);
     }
     for (const [i, [user_id, permission_set, organization_id]] of GRANTS.entries()) {
       await engine.insert('sys_user_permission_set', { id: `ups_${i}`, user_id, permission_set, organization_id },
@@ -627,19 +636,42 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
     });
   });
 
-  // Last of the cases whose slate is `org_a`'s administrators: the delegation
-  // it writes stays, and no case after it reads that slate.
-  it('an administrator out of office is covered by their delegate, as any named approver is', async () => {
+  // The delegation this case writes stays: every later case that opens on
+  // `org_a`'s administrators opens on both of them all the same.
+  it("the administrators' slate stays with the administrators; a person the step or its fallback names follows their own delegation", async () => {
     await engine.insert('sys_approval_delegation', {
       id: 'dlg_admin', delegator_id: 'u_admin', delegate_id: 'u_cover', reason: 'leave', organization_id: ORG,
       valid_from: '2026-09-01T00:00:00.000Z', valid_until: '2026-12-31T00:00:00.000Z',
       created_at: '2026-09-01T00:00:00.000Z', updated_at: '2026-09-01T00:00:00.000Z',
     }, { context: SYSTEM } as any);
-    const row = await open('cover', UNSTAFFED);
-    expect([...row.pending_approvers].sort()).toEqual(['u_cover', 'u_owner']);
-    expect(told(row.id)).toEqual(['u_owner']);
-    expect(emits.filter((e) => e.topic === 'approval.ooo_substituted' && e.source?.id === row.id)
-      .flatMap((e) => e.audience)).toEqual(['u_cover']);
+    const hopsTold = (id: string) => emits
+      .filter((e) => e.topic === 'approval.ooo_substituted' && e.source?.id === id).flatMap((e) => e.audience);
+
+    const row = await open('admins_away', UNSTAFFED);
+    expect([...row.pending_approvers].sort()).toEqual(['u_admin', 'u_owner']);
+    expect(told(row.id)).toEqual(['u_admin', 'u_owner']);
+    expect(hopsTold(row.id)).toEqual([]);
+    expect((await actionsOf(row.id)).filter((a) => a.action === 'ooo_substitute')).toEqual([]);
+
+    // CONTROL: the same delegation, live, on a slot that names the person.
+    const named = await open('named_away', [{ type: 'user', value: 'u_admin' }]);
+    expect(named.pending_approvers).toEqual(['u_cover']);
+    expect(hopsTold(named.id)).toEqual(['u_cover']);
+    const fallback = await open('fallback_away', UNSTAFFED, {
+      onEmptyApprovers: 'fallback', fallbackApprovers: [{ type: 'user', value: 'u_admin' }],
+    });
+    expect(fallback.pending_approvers).toEqual(['u_cover']);
+    expect(hopsTold(fallback.id)).toEqual(['u_cover']);
+  });
+
+  it("an administrator who is no longer a member of the request's organization gets no slot", async () => {
+    // The scene: the directory still lists both as the organization's administrators.
+    const listed = await (svc as any).holders.organizationAdministrators(CHANGED_ORG);
+    expect([...listed.ids].sort()).toEqual(['u_left', 'u_stays']);
+
+    const row = await open('left', UNSTAFFED, {}, CHANGED_ORG);
+    expect(row.pending_approvers).toEqual(['u_stays']);
+    expect(told(row.id)).toEqual(['u_stays']);
   });
 
   describe('controls', () => {
@@ -683,21 +715,20 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
 
   // [#39801] The served request says, to every reader, that it waits only on
   // the administrators an empty slate opened on: the submitter's record header
-  // otherwise reads as if the step's own approver had it. The out-of-office
-  // delegation above still stands, so `u_admin`'s slot is `u_cover`'s here.
+  // otherwise reads as if the step's own approver had it.
   describe('[#39801] the served request flags a rescue while it waits only on the administrators', () => {
     const SUBMITTER = as('u_sub', ORG);
 
     it('the opened row, the submitter\'s read, an administrator\'s read and the inbox all carry the flag', async () => {
       const row = await open('flag_pending', UNSTAFFED);
-      expect([...row.pending_approvers].sort()).toEqual(['u_cover', 'u_owner']);
+      expect([...row.pending_approvers].sort()).toEqual(['u_admin', 'u_owner']);
       expect(row.admin_rescue).toBe(true);
       expect((await svc.getRequest(row.id, SUBMITTER))?.admin_rescue).toBe(true);
       expect((await svc.getRequest(row.id, OWNER))?.admin_rescue).toBe(true);
       const inbox = await svc.listRequests({ status: 'pending', approverId: ['u_owner'] }, OWNER);
       expect(inbox.find((r) => r.id === row.id)?.admin_rescue).toBe(true);
       // The slate it opened on is what the flag is judged against.
-      expect((await snapshotOf(row.id)).__adminRescueNote.opened_on.sort()).toEqual(['u_cover', 'u_owner']);
+      expect((await snapshotOf(row.id)).__adminRescueNote.opened_on.sort()).toEqual(['u_admin', 'u_owner']);
     });
 
     it('a fallback that found no one degrades to the administrators, flagged the same', async () => {
@@ -711,7 +742,7 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
       const row = await open('flag_unanimous', UNSTAFFED, { behavior: 'unanimous' });
       const out = await svc.decide(row.id, { decision: 'approve', actorId: 'u_owner' } as any, OWNER);
       // The scene: the request is still pending, on the remaining administrator.
-      expect([out.finalized, out.request.status, out.request.pending_approvers]).toEqual([false, 'pending', ['u_cover']]);
+      expect([out.finalized, out.request.status, out.request.pending_approvers]).toEqual([false, 'pending', ['u_admin']]);
       expect((await svc.getRequest(row.id, SUBMITTER))?.admin_rescue).toBe(true);
     });
 
@@ -719,7 +750,7 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
       const handed = await open('flag_handed', UNSTAFFED);
       const { request } = await svc.reassign(handed.id, { actorId: 'u_owner', to: 'u_member' }, OWNER);
       // The scene: still pending, now with a slot that is not an administrator's.
-      expect([request.status, [...request.pending_approvers!].sort()]).toEqual(['pending', ['u_cover', 'u_member']]);
+      expect([request.status, [...request.pending_approvers!].sort()]).toEqual(['pending', ['u_admin', 'u_member']]);
       expect(request.admin_rescue).toBeUndefined();
       expect((await svc.getRequest(handed.id, SUBMITTER))?.admin_rescue).toBeUndefined();
 
@@ -746,7 +777,7 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
         { context: SYSTEM } as any);
       const read = await svc.getRequest(old.id, SUBMITTER);
       // The scene: still pending on the administrators, with its note.
-      expect([read?.status, [...read!.pending_approvers!].sort()]).toEqual(['pending', ['u_cover', 'u_owner']]);
+      expect([read?.status, [...read!.pending_approvers!].sort()]).toEqual(['pending', ['u_admin', 'u_owner']]);
       expect(read?.admin_rescue).toBeUndefined();
     });
   });

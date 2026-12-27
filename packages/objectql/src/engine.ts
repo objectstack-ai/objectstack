@@ -131,7 +131,7 @@ import type { IPubSub, IScopedContext, IScopedObjectRepository, IntrospectedSche
 // [#20157] The judge-only filter-admission member's verdict and options.
 import type { EngineFilterJudgement, EngineFilterJudgementOptions, EngineFixedReadLeafClass, IObjectQLEngine, InternalFieldEvaluationOptions, InternalFieldEvaluationQuery } from '@objectstack/spec/contracts';
 import {
-  type AppAutomationOwner, IDataDriver,
+  type AppAutomationOwner, type TriggeringRecord, IDataDriver,
   IDataEngine,
   type EngineTransactionInfo,
   type EngineTransactionOptions,
@@ -5055,9 +5055,9 @@ export class ObjectQL implements IObjectQLEngine {
    * Listing is the recycle-bin manager's: a caller whose effective permissions
    * do not grant `manageRecycleBin` on `object` is refused `403
    * PERMISSION_DENIED`, and so is every caller when no effective-permission
-   * resolver answers. The snapshot is served unmasked; field-level security is
-   * the caller's to apply. The body lives in `recycle-bin/list.ts`, its
-   * docblock with it.
+   * resolver answers. Only `object` is asked about, and rows are served unmasked:
+   * whether the caller may read the object of each row inside an entry, and its
+   * field-level security, are the direct caller's to apply (`recycle-bin/list.ts`).
    */
   listRecycleBin(object: string, options?: RecycleBinListOptions): Promise<RecycleBinListResult> {
     return listRecycleBin.call(recycleBinHost.of(this), object, options);
@@ -6523,9 +6523,9 @@ export class ScopedContext implements IScopedContext, RunAsDerivableApi {
    * app-authored and platform hooks is drawn. Derived by `wrapDeclarativeHook`
    * for a hook the binder bound, before its `runAs` is applied.
    */
-  [APP_AUTHORED_HOOK_API](owner?: AppAutomationOwner): ScopedContext {
+  [APP_AUTHORED_HOOK_API](owner?: AppAutomationOwner, firedBy?: TriggeringRecord): ScopedContext {
     // [#30975] The body moved to `engine-scoped-context.ts` (see `ScopedContextHost`).
-    return ScopedContextFacet.appAuthoredHookApi.call(scopedContextHost.of(this), owner);
+    return ScopedContextFacet.appAuthoredHookApi.call(scopedContextHost.of(this), owner, firedBy);
   }
 
   /** The api of an action body of `owner`; its contract is `body-owner-api.ts`. */

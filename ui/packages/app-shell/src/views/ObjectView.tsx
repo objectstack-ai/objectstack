@@ -66,7 +66,7 @@ import {
   usePreviewDrafts,
 } from '../preview/PreviewModeContext.js';
 import { IDENTITY_IMPORT_WRITE_MODES } from './identityImport.js';
-import { IdentityImportOptions, IdentityImportResultExtra, identityImportFields } from './IdentityImportPanels.js';
+import { IdentityImportOptions, IdentityImportResultExtra, IdentityImportUnitLabel, identityImportFields } from './IdentityImportPanels.js';
 import { ManagedUsersInviteLine } from './managedEnvironmentUsers.js';
 import { InstalledItemsNote } from './installedItemsNote.js';
 import { importTargetFields } from './importTargetFields.js';
@@ -1830,65 +1830,69 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                  the list so newly-imported rows show up. */}
              {showImport && (
                <Suspense fallback={null}>
-                 <ImportWizard
-                   open={showImport}
-                   onOpenChange={setShowImport}
-                   objectName={objectDef.name}
-                   objectLabel={servedObjectLabel(objectDef, language, objectLabel)}
-                   fields={identityImportEnabled
-                     // Identity import has a curated target set — the generic
-                     // writable-field filter below would drop phone_number
-                     // (readonly for CRUD; identity writes go through
-                     // better-auth, framework#2782).
-                     ? identityImportFields(objectDef.fields, perms, t('console.identityImport.notSaved.businessUnit'))
-                     // Writable fields as WRITE targets + storage-backed
-                     // readonly/autonumber fields as MATCH-ONLY targets (so
-                     // update/upsert can match on the record number, #020) —
-                     // see importTargetFields for the full derivation.
-                     : importTargetFields(objectDef.name, objectDef.fields, perms)}
-                   dataSource={identityDataSource ?? dataSource}
-                   {...(identityImportEnabled ? {
-                     // Offer only the modes the identity door accepts — the
-                     // same constant its refusal reads (objectui#12697).
-                     writeModes: IDENTITY_IMPORT_WRITE_MODES,
-                     extraOptionsContent: (
-                       <IdentityImportOptions
-                         policy={identityPasswordPolicy}
-                         onPolicyChange={setIdentityPasswordPolicy}
-                         objectFields={objectDef.fields}
-                       />
-                     ),
-                     renderResultExtra: (res: any) => (
-                       <IdentityImportResultExtra serverResult={res?.serverResult} objectFields={objectDef.fields} />
-                     ),
-                   } : {})}
-                   {...sharedMappingDoors({
-                     // objectstack#37359 — a shared mapping is metadata every
-                     // importer of the object picks: only the reader who may
-                     // share a view saves one, into a package of the app or
-                     // the one they pick when asked (a cancelled ask writes
-                     // nothing), and Manage opens the object's mapping list.
-                     canManageViews,
-                     identityImport: identityImportEnabled,
-                     metadataClient,
-                     dataSource,
-                     objectName: objectDef.name,
-                     app: sharingApp,
-                     t,
-                     navigate,
-                     closeWizard: () => setShowImport(false),
-                   })}
-                   onComplete={(result) => {
-                     refreshData();
-                     const ok = result.importedRows;
-                     const skip = result.skippedRows;
-                     if (skip > 0) {
-                       toast.warning(t('console.objectView.importedWithSkipped', { ok, skipped: skip }));
-                     } else if (ok > 0) {
-                       toast.success(t('console.objectView.importedToast', { count: ok }));
-                     }
-                   }}
-                 />
+                 <IdentityImportUnitLabel>
+                   {(businessUnitLabel) => (
+                     <ImportWizard
+                       open={showImport}
+                       onOpenChange={setShowImport}
+                       objectName={objectDef.name}
+                       objectLabel={servedObjectLabel(objectDef, language, objectLabel)}
+                       fields={identityImportEnabled
+                         // Identity import has a curated target set — the generic
+                         // writable-field filter below would drop phone_number
+                         // (readonly for CRUD; identity writes go through
+                         // better-auth, framework#2782).
+                         ? identityImportFields(objectDef.fields, perms, businessUnitLabel)
+                         // Writable fields as WRITE targets + storage-backed
+                         // readonly/autonumber fields as MATCH-ONLY targets (so
+                         // update/upsert can match on the record number, #020) —
+                         // see importTargetFields for the full derivation.
+                         : importTargetFields(objectDef.name, objectDef.fields, perms)}
+                       dataSource={identityDataSource ?? dataSource}
+                       {...(identityImportEnabled ? {
+                         // Offer only the modes the identity door accepts — the
+                         // same constant its refusal reads (objectui#12697).
+                         writeModes: IDENTITY_IMPORT_WRITE_MODES,
+                         extraOptionsContent: (
+                           <IdentityImportOptions
+                             policy={identityPasswordPolicy}
+                             onPolicyChange={setIdentityPasswordPolicy}
+                             objectFields={objectDef.fields}
+                           />
+                         ),
+                         renderResultExtra: (res: any) => (
+                           <IdentityImportResultExtra serverResult={res?.serverResult} objectFields={objectDef.fields} />
+                         ),
+                       } : {})}
+                       {...sharedMappingDoors({
+                         // objectstack#37359 — a shared mapping is metadata every
+                         // importer of the object picks: only the reader who may
+                         // share a view saves one, into a package of the app or
+                         // the one they pick when asked (a cancelled ask writes
+                         // nothing), and Manage opens the object's mapping list.
+                         canManageViews,
+                         identityImport: identityImportEnabled,
+                         metadataClient,
+                         dataSource,
+                         objectName: objectDef.name,
+                         app: sharingApp,
+                         t,
+                         navigate,
+                         closeWizard: () => setShowImport(false),
+                       })}
+                       onComplete={(result) => {
+                         refreshData();
+                         const ok = result.importedRows;
+                         const skip = result.skippedRows;
+                         if (skip > 0) {
+                           toast.warning(t('console.objectView.importedWithSkipped', { ok, skipped: skip }));
+                         } else if (ok > 0) {
+                           toast.success(t('console.objectView.importedToast', { count: ok }));
+                         }
+                       }}
+                     />
+                   )}
+                 </IdentityImportUnitLabel>
                </Suspense>
              )}
 
