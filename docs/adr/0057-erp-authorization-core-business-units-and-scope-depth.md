@@ -1,6 +1,6 @@
 # ADR-0057: ERP-Grade Authorization Core — Business-Unit Partitioning, Scope-Depth Grants, and Hierarchy Rollup
 
-**Status**: Accepted in part (2026-06-21) — D1–D3/D8 implemented (scope-depth enum + evaluator, `sys_business_unit` tree, hierarchy-resolver seam, conformance rows); **D4–D7 superseded by ADR-0090 D3 / ADR-0095**: the `sys_role`/`sys_user_role`/`role_and_subordinates` vocabulary never shipped — the code realizes them as flat `sys_position`/`sys_user_position` with rollup on the BU tree. This ADR's own implementation-status table predates that supersession; read it with the rename applied. · **Amended** (2026-10-14, [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D3/D13): the flat `sys_position` row object named above is itself retired by #15204 stage 8 (`66949b7729`, 2026-10-13), and its `sys-position.object.ts`, which the path note below names, is deleted; a position is a metadata-registry definition, and the `sys_user_position` assignment stays. · **Amended** (2026-11-02, [ADR-0147](./0147-membership-scoped-rls-lowers-to-an-engine-internal-org-member-semi-join-leaf.md), #29360): D3's "mirroring the `org_user_ids` cap" carries a dated note; that cap no longer exists, and D3's own bound requirement is unchanged.
+**Status**: Accepted in part (2026-06-21) — D1–D3/D8 implemented (scope-depth enum + evaluator, `sys_business_unit` tree, hierarchy-resolver seam, conformance rows); **D4–D7 superseded by ADR-0090 D3 / ADR-0095**: the `sys_role`/`sys_user_role`/`role_and_subordinates` vocabulary never shipped — the code realizes them as flat `sys_position`/`sys_user_position` with rollup on the BU tree. This ADR's own implementation-status table predates that supersession; read it with the rename applied. · **Amended** (2026-10-14, [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D3/D13): the flat `sys_position` row object named above is itself retired by #15204 stage 8 (`66949b7729`, 2026-10-13), and its `sys-position.object.ts`, which the path note below names, is deleted; a position is a metadata-registry definition, and the `sys_user_position` assignment stays. · **Amended** (2026-11-02, [ADR-0147](./0147-membership-scoped-rls-lowers-to-an-engine-internal-org-member-semi-join-leaf.md), #29360): D3's "mirroring the `org_user_ids` cap" carries a dated note; that cap no longer exists, and D3's own bound requirement is unchanged. · **Amended** (2026-12-27, ruling records [`8115276143`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8115276143) and [`8122363706`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8122363706) on #43915): ruled, not yet landed. The three hierarchy depths belong to the community edition; that lands with #46190, and until then the code is as the original text says. D1's enum gains one depth, `company`, which goes by the company marked on the record; `viewAllRecords` / `modifyAllRecords` keep their meaning ([ADR-0117](./0117-owning-business-unit-record-stamp.md) D6; its 「落地状态」 section names the cards). Read D1, the "Open/paid seam" section, the Addendum's D9 and the PS-2 note with the notes of this date. The commercial boundary is recorded in the cloud repository (`cloud ADR-0016`, `cloud ADR-0116` D5); ADR-0117 D9 carries its mechanism half.
 **Shares its number with**: [`0057-system-data-lifecycle-and-retention`](./0057-system-data-lifecycle-and-retention.md) (System data has a lifecycle — declarative retention, rotation, and reclamation) — an unrelated decision under the same number. Numbers are never reassigned (AGENTS.md Prime Directive 13); cite this record unambiguously as `ADR-0057-erp-authorization-core-business-units-and-scope-depth`.
 **Deciders**: ObjectStack Protocol Architects
 **Path note (2026-09), paths only — no decision changes**: this record cites the **pre-rename**
@@ -127,6 +127,24 @@ org            -> the whole tenant (today's default-allow)
 - **Authoring gate (ADR-0049 / ADR-0056 D4):** a `scope` value the runtime cannot resolve is a
   **compile error**; a `unit*` scope while the stack declares no BU tree is a compile error. No
   silently-inert grant ships.
+
+> **Amendment note (2026-12-27, ruling records [`8115276143`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8115276143) and [`8122363706`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8122363706) — #43915).**
+> Each point holds when its card lands (Status).
+>
+> 1. The enum gains `company`, for read and for write apart like every depth: the records whose `owning_company_id`
+>    is a company of the post that holds the grant. The rest is in [ADR-0117](./0117-owning-business-unit-record-stamp.md)
+>    D6 (note of this date) and is *proposed* there: which companies a post has, what a grant held without a unit
+>    means, and that `company` reads as `org` while the organization has fewer than two counted companies.
+> 2. *A reading:* `company` is not a step between `unit_and_below` and `org`. The hierarchy depths go by the unit of
+>    the record's owner, `company` by the company marked on the record, so neither contains the other. It is a leg of
+>    its own, as `own_and_reports` is: what a person holds adds up over several posts, as today. `org`,
+>    `viewAllRecords` and `modifyAllRecords` cover it. *Proposed:* it adds up also where two sets of one post declare
+>    `company` and a hierarchy depth.
+> 3. `viewAllRecords` / `modifyAllRecords` stay as written above: the whole organization. Record `8115276143` would
+>    have stopped them at a company; record [`8122363706`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8122363706) replaces that item.
+> 4. The authoring gate keeps "a scope the runtime cannot resolve is an error". Once the depths are open it no longer
+>    asks a stack to declare a capability for `unit`, `unit_and_below` or `own_and_reports` (note under "Open/paid
+>    seam"). *Proposed:* `company` asks for none either; the open packages resolve it.
 
 ### D2 — `sys_business_unit` as the canonical data-partition tree
 
@@ -373,6 +391,41 @@ The commercial boundary ADR lives in `cloud/docs/adr/`; this note records only t
 open-side technical seam. Proof: `showcase-scope-depth.dogfood` (reference resolver +
 fail-closed case).
 
+> **Amendment note (2026-12-27, ruling record [`8115276143`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8115276143) — #43915).**
+> The maintainer ruled: "The bound and the depths (`unit`, `unit_and_below`, `own_and_reports`) are in the community
+> edition. An ended licence changes neither." This section's edition statement is reversed by that ruling
+> (Prime Directive 13). Record [`8122363706`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8122363706) has since replaced "the bound" by the depth `company` and the object defaults
+> of ADR-0117 D6; the edition half of the sentence holds for them. The commercial boundary is the cloud repository's
+> to record and is cited from here as `cloud ADR-0016` (authz open/paid boundary) and `cloud ADR-0116` D5;
+> [ADR-0117](./0117-owning-business-unit-record-stamp.md) D9 carries the mechanism half: the count of companies, the
+> gate, and where the resolver lives.
+>
+> - The `hierarchy-scope-resolver` implementation is ruled open and lands with #46190 (Status). What Enterprise sells
+>   in this area is the second and further company of one organization (ADR-0117 D9). The P4 and governance items of
+>   the "Paid" bullet are untouched.
+> - "Fails closed to owner-only when none is registered" stays the behaviour of a kernel that runs without a resolver.
+>
+> *Proposed, not ruled; approving the pull request that carries this note approves it:*
+>
+> - Until `cloud ADR-0016` and `cloud ADR-0116` D5 carry a note of this ruling, the ruling record holds over them.
+> - The resolver, its cache and the three guards that ship with it (a manager chain stays inside one organization, a
+>   scope never leaves the organization, a manager link across organizations is audited) move into
+>   `@objectstack/plugin-sharing` and are registered by default.
+> - Only what reads `requires: ['hierarchy-security']` goes: the build-time refusal in `defineStack` and the lint
+>   hint. The runtime rule (`hierarchy-scope-capability-required`) reads whether a resolver is registered, and stays
+>   at each of its doors: draft save, publish, the adjustment of a permission set, discovery. With the default
+>   resolver it passes by itself; a kernel without a resolver still refuses at publish. The token stays accepted for
+>   one protocol major and mounts nothing more; it is then retired with an
+>   [ADR-0087](./0087-metadata-protocol-upgrade-contract.md) conversion.
+> - One widening at upgrade, announced: a permission set that already declares one of the three depths and ran as
+>   owner-only, because its deployment had no resolver, starts to apply the declared depth. The release note says so.
+>   `os migrate record-depth` gains this comparison with #46190 (today the report assumes a resolver): where no
+>   resolver was registered, "before" is the person's own records. The customer runs the new version's command, which
+>   only reads, against the old database before the new version serves. The first boot names the sets.
+> - One small narrowing at the same upgrade, announced beside it: two people who share no organization cannot be
+>   manager and report. The administrator's page and the imports refuse that today; with the guard, seed data and code
+>   that writes the column directly are refused too. Links of that kind that exist stay and are named in the log.
+
 ---
 
 ## Addendum — org-structure surfacing & edition tiering (2026-06-21)
@@ -433,6 +486,14 @@ tenant  (multi-org)      + Organizations + Invitations   <- surfaced only when m
   (`features.multiOrgEnabled != false` — the predicate already gating the
   `create_organization` action, `sys-organization.object.ts`). In single-tenant it is a
   degenerate single un-creatable row and is hidden (D10).
+
+> **Amendment note (2026-12-27, ruling record [`8115276143`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8115276143) — #43915).**
+> Hierarchy rollup is ruled open and lands with #46190 (Status; note under "Open/paid seam"). From then on, in the
+> table above read "model yes; **rollup = paid**" as "yes", in the framing read "ceiling (enterprise)" as "all
+> editions", and in D9 read "the **hierarchy rollup** is paid" as "the hierarchy rollup is open": Business Units are
+> no longer the ceiling of an edition. D10's first bullet names `@objectstack/security-enterprise` as the capability
+> that gives Business Units teeth; from then on that is the open resolver, whose package
+> (`@objectstack/plugin-sharing`) is a proposal of the seam note.
 
 ### D10 — Setup-nav surfacing follows the capability (ADR-0029 K2); the object stays open
 
@@ -554,6 +615,10 @@ Implementing D10 refined the mechanism (no cross-repo relocation needed):
   distinct, legitimately co-present concepts, which was never the ambiguity this addendum
   set out to remove. If hiding BU in vanilla deployments later proves desirable, gate it on
   an explicit `business-units` opt-in, never on the paid resolver.
+
+> **Amendment note (2026-12-27, ruling record [`8115276143`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8115276143) — #43915).**
+> "the **paid** rollup resolver" and "the paid resolver" above: the resolver is ruled open on this date and lands
+> with #46190 (Status; note under "Open/paid seam"). The decision not to gate the Business Units entry stands.
 
 Proof: `filterAppForUser` unit tests (rest.test.ts) — requiresService entries drop when the
 gate reports the service absent, persist when present, fail-open with no gate, and
