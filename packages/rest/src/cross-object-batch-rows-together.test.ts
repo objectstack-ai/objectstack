@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, bindHooksToEngine } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { RestServer } from './rest-server';
@@ -93,7 +93,7 @@ async function rig(mode: 'together' | 'one by one', objects: unknown[] = [ORDER,
   };
   const lines = async (): Promise<any[]> => (await engine.find('t_line', { orderBy: [{ field: 'code', order: 'asc' }] }, SYSTEM));
   const total = async (name = 'o') => (await engine.findOne('t_order', { where: { name } }, SYSTEM))?.total;
-  return { engine, batch, lines, total };
+  return { engine, rest, batch, lines, total };
 }
 
 const header = (name = 'o') => ({ object: 't_order', action: 'create', data: { name } });
@@ -325,6 +325,148 @@ describe('[#32500] POST /batch: what keeps the lines one by one', () => {
   it('an engine that puts no roll-up off: nothing would see a rule read the total', async () => {
     const { total } = await sameSave(three, [1, 1, 1], (r) => { r.engine.deferSummaryRecompute = undefined; });
     expect(total).toBe(3);
+  });
+});
+
+describe('[#46004] POST /batch: a hook with `batch: true`', () => {
+  const three = [header(), line('a', 1), line('b', 2), line('c', 3)];
+  const bind = (r: Rig, ...hooks: Array<{ handler: Handler; [key: string]: unknown }>) => bindHooksToEngine(r.engine, hooks.map((hook, i) => ({
+    name: `batch_${i}`, object: 't_line', events: ['beforeInsert'], batch: true, ...hook,
+  })) as any, { packageId: 'app' });
+  /** Numbers the lines after the highest one stored, in one read. */
+  const number: Handler = async (ctx) => {
+    const stored = await ctx.api.object('t_line').find({ where: { order: ctx.records[0].input.order }, fields: ['no'] });
+    let last = Math.max(0, ...stored.map((row: any) => row.no));
+    for (const record of ctx.records) record.input.no = (last += 1);
+  };
+  const seen = (sizes: number[], handler: Handler = () => {}): Handler => (ctx) => { sizes.push(ctx.records.length); return handler(ctx); };
+
+  it('reads what is stored and keeps no line by itself: the same values with one run', async () => {
+    const sizes: number[] = [];
+    const { rows } = await sameSave(three, [3], (r) => bind(r, { handler: seen(sizes, number) }, { events: ['afterInsert'], handler: seen(sizes) }));
+    expect(rows.map((row) => row.no)).toEqual([1, 2, 3]);
+    expect(sizes).toEqual([1, 1, 1, 1, 1, 1, 3, 3]);
+  });
+
+  it('gets the same through every way to create several records', async () => {
+    const protocol = (r: Rig) => new ObjectStackProtocolImplementation(r.engine) as any;
+    const records = (r: { id: string }) => ['a', 'b', 'c'].map((code) => ({ order: r.id, code, amount: 1 }));
+    const ways: Array<(r: Rig, order: { id: string }) => Promise<unknown>> = [
+      (r, order) => protocol(r).createManyData({ object: 't_line', records: records(order) }),
+      (r, order) => protocol(r).insertManyData({ object: 't_line', records: records(order) }),
+      async (r, order) => {
+        const door = r.rest.getRoutes().find((each: any) => each.method === 'POST' && each.path === '/api/v1/data/:object/import')!;
+        const res: any = { header: () => res, status: () => res, json: (body: any) => { expect(body.created).toBe(3); return res; } };
+        await door.handler({ params: { object: 't_line' }, body: { format: 'json', rows: records(order) } } as any, res);
+      },
+      (r, order) => r.engine.insertMany('t_line', records(order), SYSTEM),
+      (r, order) => r.engine.insert('t_line', records(order), SYSTEM),
+    ];
+    for (const way of ways) {
+      const r = await rig('together');
+      const sizes: number[] = [];
+      bind(r, { handler: seen(sizes, number) });
+      await way(r, await r.engine.insert('t_order', { name: 'o' }, SYSTEM));
+      expect([sizes, (await r.lines()).map((row) => row.no)]).toEqual([[3], [1, 2, 3]]);
+    }
+  });
+
+  it('beside a hook that looks for the line before: the lines go one by one, and that hook sees them', async () => {
+    const sizes: number[] = [];
+    const before: Handler = async (ctx) => { ctx.input.no = (await ctx.api.object('t_line').find({ where: { order: ctx.input.order } })).length; };
+    const { rows } = await sameSave(three, [1, 1, 1], (r) => bind(r, { handler: seen(sizes) }, { batch: undefined, handler: before }));
+    expect(rows.map((row) => row.no)).toEqual([0, 1, 2]);
+    expect(new Set(sizes)).toEqual(new Set([1]));
+  });
+
+  describe('a refusal of two lines that are the same', () => {
+    const twice: Handler = (ctx) => {
+      const amounts = ctx.records.map((record: any) => record.input.amount);
+      if (new Set(amounts).size < amounts.length) throw Object.assign(new Error('Twice'), { code: 'TWICE', status: 422 });
+    };
+    const same = [header(), line('a', 1), line('b', 1), line('c', 2)];
+
+    it('stands, although one by one the save would pass', async () => {
+      const r = await rig('together');
+      bind(r, { handler: twice });
+      const { status, body, inserts } = await r.batch(same);
+      expect([status, inserts]).toEqual([422, [3, 1, 1, 1]]);
+      expect(JSON.stringify(body)).toContain('Twice');
+      expect(body.failedOperation ?? body.details?.failedOperation).toBeUndefined();
+      expect([await r.lines(), await r.total()]).toEqual([[], undefined]);
+    });
+
+    it('stands also when it is made after the lines are stored', async () => {
+      const r = await rig('together');
+      bind(r, { events: ['afterInsert'], handler: twice });
+      expect((await r.batch(same)).status).toBe(422);
+      expect(await r.lines()).toEqual([]);
+    });
+
+    it('gives way to what the second run is refused for, which names its line', async () => {
+      const r = await rig('together');
+      bind(r, { handler: twice });
+      const { status, body } = await r.batch([header(), line('a', 1), line('b', -1), line('c', 1)]);
+      expect([status, body.code]).toEqual([400, 'VALIDATION_FAILED']);
+      expect(body.failedOperation ?? body.details?.failedOperation).toEqual({ index: 2, object: 't_line' });
+    });
+
+    it('a time limit is no refusal: one by one the save passes', async () => {
+      const r = await rig('together');
+      const slow: Handler = (ctx) => (ctx.records.length > 1 ? new Promise<void>((done) => { setTimeout(done, 200); }) : undefined);
+      bind(r, { handler: slow, timeoutMs: 30 });
+      const { status, inserts } = await r.batch(three);
+      expect([status, inserts]).toEqual([200, [3, 1, 1, 1]]);
+    });
+
+    it('what the hook wrote through `ctx.api` in the first run is rolled back', async () => {
+      const log = { name: 't_log', label: 'Log', fields: { size: { type: 'number' } } };
+      const r = await rig('together', [ORDER, LINE, log]);
+      const wrote: number[] = [];
+      bind(r, { timeoutMs: 1000, handler: async (ctx) => {
+        await ctx.api.object('t_log').insert({ size: ctx.records.length });
+        wrote.push(ctx.records.length);
+        if (ctx.records.length > 1) await new Promise(() => {}); // stopped at its time limit
+      } });
+      const { status, inserts } = await r.batch(three);
+      expect([status, inserts, wrote]).toEqual([200, [3, 1, 1, 1], [3, 1, 1, 1]]);
+      expect((await r.engine.find('t_log', {}, SYSTEM)).map((row: any) => row.size)).toEqual([1, 1, 1]);
+    });
+
+    it('nor is a read that the total decides, which only shows that the lines go one by one', async () => {
+      const r = await rig('together');
+      const found: number[] = [];
+      bind(r, { handler: async (ctx) => { found.push((await ctx.api.object('t_order').find({ where: { total: { $gt: 0 } } })).length); } });
+      const { status, inserts } = await r.batch(three);
+      expect([status, inserts, found]).toEqual([200, [3, 1, 1, 1], [0, 1, 1]]);
+    });
+
+    it('nor is the refusal of another hook of the save', async () => {
+      const r = await rig('together');
+      let runs = 0;
+      bind(r, { handler: () => {} });
+      r.engine.registerHook('beforeInsert', () => { if ((runs += 1) === 1) throw Object.assign(new Error('Once'), { code: 'ONCE', status: 422 }); });
+      // The header is the first record that hook meets.
+      expect((await r.batch(three)).status).toBe(422);
+      runs = -1; // …and this time a line stored with the others
+      expect((await r.batch(three)).status).toBe(200);
+    });
+  });
+
+  it('a rule of the parent then judges the last total alone; one of the line still keeps them one by one', async () => {
+    const capped = { ...ORDER, validations: [{ name: 'cap', type: 'script', severity: 'error', message: 'Over the cap', condition: 'record.total > 10' }] };
+    const together = async (objects: unknown[], operations: unknown[]) => {
+      const r = await rig('together', objects);
+      bind(r, { handler: () => {} });
+      const { status, inserts } = await r.batch(operations);
+      return [status, inserts];
+    };
+    const plain = { ...LINE, validations: [] };
+    expect(await together([capped, plain], [header(), line('a', 11), line('b', -5)])).toEqual([200, [2]]);
+    const [status] = await together([capped, plain], [header(), line('a', 11), line('b', 5)]);
+    expect(status).toBeGreaterThanOrEqual(400);
+    const full = { name: 'full', type: 'script', severity: 'error', message: 'Full', condition: 'record.order.total > 100' };
+    expect(await together([ORDER, { ...LINE, validations: [full] }], three)).toEqual([200, [1, 1, 1]]);
   });
 });
 

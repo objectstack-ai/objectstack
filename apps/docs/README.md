@@ -53,21 +53,17 @@ The release number is not typed anywhere: `docs-version-inputs.mjs` reads the ne
 of `packages/spec/CHANGELOG.md`. `lib/version.ts` owns the sentence the pages, the Markdown routes,
 `/llms.txt` and `/llms-full.txt` show.
 
-Each page also links to the same page in the other version, and the released site answers an address
-that only the next docs have with a page that leads there. A build knows the other version's pages
-from a file, and has no such links without it:
-
-```bash
-node apps/docs/scripts/docs-channel.mjs other --channel next --other-file /tmp/other-channel.json
-OS_DOCS_CHANNEL=next OS_DOCS_OTHER_CHANNEL_FILE=/tmp/other-channel.json pnpm docs:build
-```
-
 To serve what you built: `pnpm docs:start` from the repository root, or `pnpm start` here.
 
 ## Deployment
 
-`.github/workflows/docs-deploy.yml` publishes both versions. Which branch each is built from and how
-the release branch is cut: [`docs/releases-maintenance.md`](../../docs/releases-maintenance.md#the-docs-site).
+`.github/workflows/docs-deploy.yml` publishes the latest release to objectstack.ai. A docs change on
+`main` is on the site after the next release; until then its text is `content/docs` on GitHub. How a
+page is corrected sooner: [`docs/releases-maintenance.md`](../../docs/releases-maintenance.md#the-docs-site).
+
+The site code here is always `main`'s, so the home page, the navigation and the redirect targets may
+link only to pages that the latest release has: a link to a page only `main` has passes CI and answers
+404 on objectstack.ai until the next release.
 
 ## Features
 

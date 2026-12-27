@@ -31,6 +31,13 @@
  * - **A computed field of the row that reads such a roll-up**: the row the
  *   caller is answered with would show the total without the rows before it.
  *
+ * A hook with `batch: true` (#46004) keeps nothing one by one: it takes the rows
+ * of an insert at once, and a row by itself is a batch of one. An app that has
+ * one on the object says that its rows belong together, so there a rule of an
+ * object that HOLDS the total (the parent, and the parents of that one) does not
+ * keep them one by one either, and judges the last total alone. A rule or a
+ * computed field of the row still does, and so does one of any other object.
+ *
  * One thing shows only while the rows are stored: a permission or a sharing
  * rule on the parent that names the roll-up, so that a line which moves the
  * total decides whether the next one may be saved. The roll-up batch the save
@@ -47,7 +54,9 @@
  * the platform's own hooks do on its own objects.
  */
 
+import type { InsertRowListenersOptions } from '@objectstack/spec/contracts';
 import type { Hook } from '@objectstack/spec/data';
+import { isBatchHook } from './batch-hooks.js';
 import { hookMatchesObject, hookNamesObject, type HookEntry } from './engine-top-level.js';
 import { computesFromOwnRollUp, pendingRollUps, type RollUpReads } from './summary-batch-current-reads.js';
 import { ruleReadKey } from './summary-rule-reads.js';
@@ -57,6 +66,20 @@ export class RowsToldApartError extends Error {
   constructor(object: string) {
     super(`The rows of '${object}' cannot be stored with one insert: a rule that reads their parent's total decides after each one. Store them one by one.`);
     this.name = 'RowsToldApartError';
+  }
+}
+
+/**
+ * Run `insert`, and pass a batch hook's refusal on once it has ended: a hook
+ * stopped because its rows were told apart ({@link RowsToldApartError}) refused nothing.
+ */
+export async function tellBatchRefusal<T, O extends InsertRowListenersOptions>(options: O, insert: (options: O) => Promise<T>): Promise<T> {
+  let refused = false;
+  try {
+    return await insert({ ...options, onBatchHookRefusal: () => { refused = true; } });
+  } catch (error) {
+    if (refused && !(error instanceof RowsToldApartError)) options.onBatchHookRefusal?.();
+    throw error;
   }
 }
 
@@ -80,15 +103,19 @@ const capabilitiesOf = (hook: Partial<Hook>): readonly string[] | undefined =>
 /**
  * Could running this app's hook a second time be seen from outside the save?
  * An in-process handler, and a body that sends mail or appends to a timeline.
- * An `async` one runs once the save has committed, so once.
+ * An `async` one runs once the save has committed, so once. One with
+ * `batch: true` is not asked: it says that it takes the rows together, and its
+ * documentation that a refused save runs it again.
  */
 function repeatIsSeen(hook: Partial<Hook>, event: string): boolean {
+  if (hook.batch === true) return false;
   if (hook.async === true && event.startsWith('after')) return false;
   return capabilitiesOf(hook)?.every((capability) => TAKEN_BACK.test(capability)) !== true;
 }
 
-/** May this app's hook write other records, and so run their hooks? */
-const writesOthers = (hook: Partial<Hook>): boolean => capabilitiesOf(hook)?.some((capability) => capability === 'api.write' || capability === 'api.transaction') === true;
+/** May this app's hook write other records, and so run their hooks? One with `batch: true` that runs in process does not say. */
+const writesOthers = (hook: Partial<Hook>): boolean => (capabilitiesOf(hook) ?? (hook.batch === true ? ['api.write'] : []))
+  .some((capability) => capability === 'api.write' || capability === 'api.transaction');
 
 /**
  * Would a second run of `writes` be seen? Asked of the hooks on them, and of
@@ -117,14 +144,15 @@ function aRepeatIsSeen(writes: readonly WriteBeside[], reads: RowsTogetherReads)
 
 /** What {@link rowsSavedTogether} reads of the engine. */
 export interface RowsTogetherReads extends Pick<RollUpReads, 'descriptorsOf' | 'fieldsOf' | 'hooksOn'> {
-  /** The `<object>.<field>` keys a rule of any object reads. */
-  readByRules(): ReadonlySet<string>;
+  /** The `<object>.<field>` keys a rule of any object reads, but for the rules of the objects in `except`. */
+  readByRules(except?: ReadonlySet<string>): ReadonlySet<string>;
   /** Is a middleware registered for `object` by name? */
   hasOwnMiddleware(object: string): boolean;
 }
 
 /** Could this app's hook tell a row stored by itself from one stored with others? */
 function couldTell(hook: Partial<Hook>, event: InsertEvent): boolean {
+  if (hook.batch === true) return false; // it is handed all of them, and one is a batch too
   if (event === 'afterInsert') return true;
   const body = hook.body;
   if (!body || typeof body !== 'object') return true;
@@ -142,6 +170,11 @@ function aHookCouldTell(object: string, hooksOn: RowsTogetherReads['hooksOn']): 
     && (entry.meta ? couldTell(entry.meta as Partial<Hook>, event) : hookNamesObject(entry, object))));
 }
 
+/** Does the app say, with a hook that takes all of them at once, that the rows of `object` belong together? */
+function hasBatchHook(object: string, hooksOn: RowsTogetherReads['hooksOn']): boolean {
+  return INSERT_EVENTS.some((event) => hooksOn(event).some((entry: HookEntry) => isBatchHook(entry) && hookMatchesObject(entry, object)));
+}
+
 /**
  * The fields that must hold the same value in every row stored together: the
  * parents the rows belong to (`master_detail`), so that a hook which numbers
@@ -151,8 +184,9 @@ function aHookCouldTell(object: string, hooksOn: RowsTogetherReads['hooksOn']): 
 export function rowsSavedTogether(object: string, beside: readonly WriteBeside[], reads: RowsTogetherReads): readonly string[] | undefined {
   const fields = reads.fieldsOf(object);
   if (!fields || reads.hasOwnMiddleware(object) || aHookCouldTell(object, reads.hooksOn) || computesFromOwnRollUp(object, reads)) return undefined;
-  const read = reads.readByRules();
   const rollUps = pendingRollUps([object], reads);
+  const judgedOnce = hasBatchHook(object, reads.hooksOn) ? new Set([...rollUps.keys()].filter((holder) => holder !== object)) : undefined;
+  const read = reads.readByRules(judgedOnce);
   const parents = [...rollUps.keys()].map((holder): WriteBeside => ({ object: holder, action: 'update' }));
   if (aRepeatIsSeen([{ object, action: 'create' }, ...beside, ...parents], reads)) return undefined;
   for (const [holder, names] of rollUps) {

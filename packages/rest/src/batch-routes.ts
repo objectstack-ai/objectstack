@@ -572,6 +572,12 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     : undefined;
                 let storedTogether = false;
                 let refusedInside = false;
+                // [#46004] The refusal of a hook with `batch: true`, of lines
+                // stored together. Such a hook can refuse what only the lines
+                // together show (two that are the same), so one by one the save
+                // may pass, and is refused all the same (`runOnce`).
+                let batchHookRefused = false;
+                let standing: { refusal: unknown } | undefined;
                 const openSave = saveUnitOf(ql, named && { ...named, records: () => stored })!;
                 const runOps = async (trxCtx: any): Promise<any[]> => {
                     entered = true;
@@ -628,7 +634,9 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                         if (run > 1) {
                             storedTogether = true;
                             const records = ops.slice(index, index + run).map((each) => resolveRefs(each.data, out));
-                            const created = await p.createRowsData!({ object: op.object, records, context: trxCtx });
+                            const created = await p.createRowsData!({
+                                object: op.object, records, context: trxCtx, onBatchHookRefusal: () => { batchHookRefused = true; },
+                            });
                             created.forEach((row, i) => { answerCreated(index + i, row); });
                             index += run - 1;
                             continue;
@@ -713,9 +721,13 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // recomputes after each op, the same values.
                 const runOnce = async (trxCtx: any): Promise<any[]> => {
                     try {
-                        return typeof ql.deferSummaryRecompute === 'function'
+                        const out = typeof ql.deferSummaryRecompute === 'function'
                             ? await ql.deferSummaryRecompute(() => runOps(trxCtx), { readsCurrent: true })
                             : await runOps(trxCtx);
+                        // Thrown inside the unit, so all of this run is rolled back too.
+                        // It names no operation: it is about the lines together.
+                        if (standing) throw standing.refusal;
+                        return out;
                     } catch (error: unknown) {
                         refusedInside = true;
                         throw error;
@@ -741,6 +753,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                         // ⛔ Not when the commit failed: that save may be stored.
                         if (!storedTogether || !refusedInside || isSaveUnitOver(error)) throw error;
                         rowsTogether = undefined;
+                        if (batchHookRefused) standing = { refusal: error };
                         return save();
                     });
                 } catch (error: unknown) {

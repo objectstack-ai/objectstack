@@ -17,6 +17,7 @@
 import type { FlowParsed, FlowNodeParsed, FlowEdgeParsed, FlowRegionParsed } from '@objectstack/spec/automation';
 import { findRegionEntry } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult } from '@objectstack/spec/contracts';
+import { expressionJudge, type StoredExpression } from './expression-verdicts.js';
 import { isGuardRefusal } from './guard-refusal.js';
 import {
     assertTextNotWithheld,
@@ -82,7 +83,7 @@ import { FlowValueSlotSchema, VALUE_ENVELOPE_REFUSAL } from '@objectstack/spec/a
 // silently returned `false`, so EVERY start-node / edge condition (record-change
 // `previous.*`, `budget > 100000`, …) skipped its flow. A static import binds the
 // engine at module load in both ESM and CJS builds.
-import { ExpressionEngine, validateExpression } from '@objectstack/formula';
+import { ExpressionEngine } from '@objectstack/formula';
 import type { ExprValidationCode } from '@objectstack/formula';
 import { readPartialSteps } from './partial-steps.js';
 import { isRegionSuspensionRefusal, refuseRegionSuspension } from './region-suspension-refusal.js';
@@ -1319,10 +1320,9 @@ export function valueEnvelopeRefusals(
     }
     // [#34451] Typed only where the caller hands the bound object's field
     // types — `registerFlow`'s pass, never the evaluator below.
-    const parsed = validateExpression(
+    const parsed = expressionJudge(fieldTypes ? { fieldTypes, flowValueEnvelope: true } : undefined)(
         'value',
-        value as { dialect?: string; source?: string },
-        fieldTypes ? { fieldTypes, flowValueEnvelope: true } : undefined,
+        value as StoredExpression,
     );
     return parsed.errors.map((e) => ({
         message: `${VALUE_ENVELOPE_REFUSAL} ${e.message}`,

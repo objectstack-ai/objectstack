@@ -19,9 +19,12 @@
  * registry serves, so the system columns `applySystemFields` materialises —
  * `owner_id`, the audit stamps, `organization_id` where provisioned — are
  * members) plus the three the registry resolves without declaring: `id`,
- * `created_at`, `updated_at`. A head-segment of a dotted name (`owner_id.name`)
- * is judged against it the way the data door judges a filter key; a bare
- * undeclared name and a dotted name whose head it does not hold are both out.
+ * `created_at`, `updated_at`. A name without a dot is a member or it is out. A
+ * dotted name (`owner_id.name`) is a path: it starts at a member, every segment
+ * of it is made of letters, combining marks and digits of any script, `_` and
+ * `-`, a segment that can qualify a column is plain ASCII, and the path leads
+ * away from the object. This function answers the members; the reader that takes
+ * a path judges the rest of it.
  */
 
 /** What {@link resolveDeclaredFieldSet} answers, or `null` when nothing can be judged. */

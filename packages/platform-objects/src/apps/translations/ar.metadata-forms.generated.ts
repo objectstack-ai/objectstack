@@ -1323,6 +1323,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "المعالج",
         helpText: "اسم دالة المعالج (مُهمَل — يُفضَّل `body`)"
       },
+      batch: {
+        label: "دفعة واحدة",
+        helpText: "تشغيل واحد لجميع السجلات في عملية إدراج واحدة، يقرؤها الكود من ctx.records، بدلاً من تشغيل لكل سجل. لأحداث الإدراج فقط"
+      },
       async: {
         label: "غير متزامن",
         helpText: "التشغيل في الخلفية، دون حجب المعاملة"
