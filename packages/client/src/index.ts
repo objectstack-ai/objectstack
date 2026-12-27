@@ -9236,6 +9236,9 @@ export class ObjectStackClient {
      * `filter` is JSON-encoded into the query; `orderby` accepts the
      * `field:dir,field2:dir` shorthand or an object. (#3587 gap closure)
      *
+     * `fileNamePrefix` is the first part of the file's name, in the place of
+     * the object's label; the time stamp and the ending stay. (#46199)
+     *
      * A query longer than {@link MAX_EXPORT_QUERY_LENGTH} characters goes to
      * `POST /data/:object/export` instead, the same parameters in its body: a
      * server or a proxy refuses an address that long. (#44103)
@@ -9248,6 +9251,7 @@ export class ObjectStackClient {
             filter?: any;
             orderby?: string | Record<string, 'asc' | 'desc'>;
             header?: boolean;
+            fileNamePrefix?: string;
         },
     ): Promise<Response> => {
         const route = this.getRoute('data');
@@ -9261,6 +9265,7 @@ export class ObjectStackClient {
             params.set('orderby', typeof opts.orderby === 'string' ? opts.orderby : JSON.stringify(opts.orderby));
         }
         if (opts?.header !== undefined) params.set('header', String(opts.header));
+        if (opts?.fileNamePrefix !== undefined) params.set('fileNamePrefix', opts.fileNamePrefix);
         const qs = params.toString();
         if (qs.length > MAX_EXPORT_QUERY_LENGTH) {
             return this.fetch(`${this.baseUrl}${route}/${encodeURIComponent(object)}/export`, {
