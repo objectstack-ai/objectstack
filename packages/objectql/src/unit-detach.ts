@@ -119,7 +119,7 @@ export function runOutsideOpenUnits<T>(
  * dispatched in, and is dropped when that unit rolls back: the `after*`
  * events of a write. Any other event (`afterFind`) starts at dispatch.
  */
-const UNIT_SETTLED_EVENTS: ReadonlySet<string> = new Set(['afterInsert', 'afterUpdate', 'afterDelete']);
+const UNIT_SETTLED_EVENTS: ReadonlySet<string> = new Set(['afterInsert', 'afterUpdate', 'afterDelete', 'afterRestore']);
 
 /** Does an `async` run dispatched for `event` wait for its unit's commit? */
 export function waitsForUnitCommit(event: unknown): boolean {

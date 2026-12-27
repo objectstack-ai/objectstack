@@ -132,7 +132,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Origem da identidade",
-        help: "Como esta identidade foi criada — idp_provisioned (SSO federado JIT) ou env_native (cadastro local / usuário final do app). Gerenciado pelo sistema; não edite.",
+        help: "Como esta identidade foi criada: “Provisionado pelo IdP” (SSO federado JIT ou um diretório SCIM), “Conta local” (cadastro local, uma senha local ou um usuário final do app) ou “Aguardando o primeiro login via SSO” (adicionada em um ambiente gerenciado, à espera do primeiro login pelo provedor de identidade da organização hospedeira). Gerenciado pelo sistema; não edite.",
         options: {
           idp_provisioned: "Provisionado pelo IdP",
           env_native: "Conta local",
@@ -3542,6 +3542,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       size: {
         label: "Tamanho (bytes)"
+      },
+      version_number: {
+        label: "Versão",
+        help: "Qual versão é o arquivo atual. Vazio até que uma segunda versão seja enviada."
       },
       uploaded_by: {
         label: "Enviado por"

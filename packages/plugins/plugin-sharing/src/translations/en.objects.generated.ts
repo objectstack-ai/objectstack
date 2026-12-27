@@ -29,7 +29,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Record",
-        help: "Primary key of the shared record within object_name"
+        help: "ID of the shared record. Its object is the one named in Object."
       },
       recipient_type: {
         label: "Recipient Type",
@@ -224,7 +224,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Record",
-        help: "Primary key of the shared record within object_name"
+        help: "ID of the shared record. Its object is the one named in Object."
       },
       permission: {
         label: "Permission",

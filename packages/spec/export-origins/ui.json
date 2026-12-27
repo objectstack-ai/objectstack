@@ -637,6 +637,7 @@
     "matchesInlineLocaleMap": "src/ui/inline-locale-map.ts#matchesInlineLocaleMap (function)",
     "misplacedDefaultPageRefusal": "src/ui/default-record-page.ts#misplacedDefaultPageRefusal (function)",
     "misspeltBrowserTimeZoneHole": "src/ui/action-target-context.ts#misspeltBrowserTimeZoneHole (function)",
+    "navItemRecordIdDataNeedsDataSource": "src/ui/app-nav-record-id-data.ts#navItemRecordIdDataNeedsDataSource (function)",
     "navItemVisibleDataNeedsDataSource": "src/ui/app.zod.ts#navItemVisibleDataNeedsDataSource (function)",
     "navigationTargetRefusal": "src/ui/navigation-target.ts#navigationTargetRefusal (function)",
     "normalizeDatasetTerm": "src/ui/dataset.zod.ts#normalizeDatasetTerm (function)",

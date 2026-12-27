@@ -2,8 +2,8 @@
  * Deutsch (de) — the lazy `grid-import` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/de.ts`, holding only
- * the `grid.import` group, which `./index.ts` deep-merges into an i18next
- * instance when the import wizard opens.
+ * the `grid.import` and `console.identityImport` groups, which `./index.ts`
+ * deep-merges into an i18next instance when the import wizard opens.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
  *
@@ -220,6 +220,53 @@ const de = {
       requiredMark: "*",
       required: "Erforderlich",
       invalidType: "Ungültiger {{type}}",
+    },
+  },
+  console: {
+    identityImport: {
+      policyTitle: "Anmelde-Einrichtung für importierte Benutzer",
+      policy: {
+        auto: "Automatisch (empfohlen)",
+        invite: "Einladungen senden",
+        temporary: "Temporäre Passwörter",
+        none: "Kein Passwort (nur Identität)",
+      },
+      policyHint: {
+        auto: "Erreichbare Benutzer erhalten eine Einladung (E-Mail oder SMS); wer nicht erreichbar ist, erhält ein Einmalpasswort, das NUR EINMAL auf dem Ergebnisbildschirm angezeigt wird. Funktioniert mit und ohne E-Mail-/SMS-Dienst.",
+        invite: "Jeder angelegte Benutzer erhält eine E-Mail zum Setzen des Passworts (oder eine Einladungs-SMS bei Zeilen mit nur Telefonnummer). Erfordert einen konfigurierten E-Mail-/SMS-Dienst — nicht erreichbare Zeilen schlagen fehl.",
+        temporary: "Für Installationen ohne E-Mail/SMS: Jeder angelegte Benutzer erhält ein Einmalpasswort, das NUR EINMAL auf dem Ergebnisbildschirm angezeigt wird. Die erste Anmeldung erzwingt eine Änderung.",
+        none: "Benutzer melden sich zuerst mit einem Telefon-OTP, einem Magic Link oder einem Link zum Zurücksetzen des Passworts an und legen dann ihr eigenes Passwort fest.",
+      },
+      passwordsNote: "Temporäre Passwörter — einmalig angezeigt, nie gespeichert. Speichern Sie sie jetzt; jeder Benutzer muss seines bei der ersten Anmeldung ändern.",
+      passwordsMore: "Weitere Einträge ausgelassen — bitte den Download verwenden.",
+      positionsHint: "Positionen: Ordnen Sie eine Spalte mit Maschinennamen von Positionen zu, mehrere durch Semikolon (;) getrennt. Jede wird wie in Setup zugewiesen; ein Name, den es nicht gibt oder den Sie nicht zuweisen dürfen, wird in seiner Zeile gemeldet, und der Benutzer wird trotzdem angelegt.",
+      businessUnitHint: "Geschäftseinheit: Ordnen Sie eine Spalte mit dem Code oder dem Namen der Geschäftseinheit jedes Benutzers zu. Der Benutzer tritt ihr bei, und die Positionen der Zeile werden dort gehalten. Eine Einheit, die es nicht gibt oder auf die mehrere Einheiten passen, wird in ihrer Zeile gemeldet; Einheit und Positionen werden nicht zugewiesen, und der Benutzer wird trotzdem angelegt.",
+      managerHint: "Vorgesetzte: Ordnen Sie eine Spalte mit der vorgesetzten Person jedes Benutzers zu, per E-Mail-Adresse (oder Telefonnummer, wenn die Telefon-Anmeldung aktiv ist). Vorgesetzte werden verknüpft, wenn alle Zeilen angelegt sind, daher zählt auch eine Person weiter unten in der Datei; eine Person, die nicht gefunden oder nicht verknüpft werden kann, wird in ihrer Zeile gemeldet, und der Benutzer wird trotzdem angelegt.",
+      passwordsDownload: "CSV herunterladen",
+      deliveryTitle: "So meldet sich jeder erstellte Benutzer an",
+      delivery: {
+        email: "E-Mail-Einladung",
+        sms: "SMS-Einladung",
+        temporary: "Einmalpasswort",
+      },
+      notSavedTitle: "Importiert, aber ein Teil der Zeile wurde nicht gespeichert",
+      notSaved: {
+        fields: "Felder",
+        businessUnit: "Geschäftseinheit",
+        positions: "Positionen",
+        manager: "Vorgesetzte",
+        notAllowed: "Sie dürfen dies nicht ändern",
+        duplicate: "der Wert wird bereits verwendet",
+        notFound: "nicht gefunden",
+        ambiguous: "mehrere Geschäftseinheiten passen",
+        switchedOff: "die Geschäftseinheit ist deaktiviert",
+        membershipEnded: "der Benutzer war früher darin und diese Zugehörigkeit ist beendet; ändern Sie dort „Gültig bis“, um ihn wieder zuzuordnen",
+        unitNotAssigned: "die Geschäftseinheit wurde nicht zugewiesen",
+        heldElsewhere: "bereits in einer anderen Geschäftseinheit gehalten",
+        heldWithoutUnit: "bereits gehalten, ohne Geschäftseinheit",
+        unreadable: "die Zelle konnte nicht gelesen werden",
+      },
+      ignoredTitle: "Spalten, die der Import nicht gespeichert hat, und Anzahl der Zeilen mit Wert",
     },
   },
 };

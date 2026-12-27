@@ -361,6 +361,12 @@ describe('a null test on the optional read guards nothing (#44585)', () => {
     expect(find('record.?a > 1')).toEqual([{ operand: 'record.a', field: 'a', operator: '>', hasOnlyGuard: false }]);
   });
 
+  it('marks a negated operand as well as the optional test (#41981)', () => {
+    expect(find('!isBlank(record.?a) && record.a - 1 > 0 && -record.a < 0')).toContainEqual(
+      { operand: 'record.a', field: 'a', operator: '-', hasOnlyGuard: false, optionalTest: true, negated: true },
+    );
+  });
+
   it('names the plain spelling, and only where the optional one was written', () => {
     const message = (source: string) => nullGuardMessage("validation rule 'r'", 'qa_order', find(source)[0]!);
     expect(message('!isBlank(record.?a) && record.a > 1')).toContain(

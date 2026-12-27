@@ -29,7 +29,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Registro",
-        help: "Clave primaria del registro compartido dentro de object_name."
+        help: "ID del registro compartido. Su objeto es el indicado en «Objeto»."
       },
       recipient_type: {
         label: "Tipo de destinatario",
@@ -224,7 +224,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Registro",
-        help: "Clave principal del registro compartido dentro de object_name"
+        help: "ID del registro compartido. Su objeto es el indicado en «Objeto»."
       },
       permission: {
         label: "Permiso",

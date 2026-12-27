@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const ptBRObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "Versão do anexo",
+    pluralLabel: "Versões de anexos",
+    description: "Os arquivos que um anexo já teve, uma linha por versão",
+    fields: {
+      id: {
+        label: "ID da versão do anexo"
+      },
+      attachment_id: {
+        label: "Anexo",
+        help: "A linha de sys_attachment a que esta versão pertence"
+      },
+      version_number: {
+        label: "Versão",
+        help: "Aumenta a partir de 1 dentro de um anexo"
+      },
+      file_id: {
+        label: "Arquivo",
+        help: "A linha de sys_file com o conteúdo desta versão"
+      },
+      file_name: {
+        label: "Nome do arquivo"
+      },
+      mime_type: {
+        label: "Tipo MIME"
+      },
+      size: {
+        label: "Tamanho (bytes)"
+      },
+      uploaded_by: {
+        label: "Enviado por"
+      },
+      note: {
+        label: "Observação",
+        help: "O que mudou nesta versão, escrito por quem a enviou"
+      },
+      created_at: {
+        label: "Criado em"
+      }
+    }
+  },
   sys_file: {
     label: "Arquivo do sistema",
     pluralLabel: "Arquivos do sistema",

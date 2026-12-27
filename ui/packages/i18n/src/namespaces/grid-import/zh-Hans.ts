@@ -2,8 +2,8 @@
  * 简体中文 (zh-Hans) — the lazy `grid-import` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/zh-Hans.ts`, holding only
- * the `grid.import` group, which `./index.ts` deep-merges into an i18next
- * instance when the import wizard opens.
+ * the `grid.import` and `console.identityImport` groups, which `./index.ts`
+ * deep-merges into an i18next instance when the import wizard opens.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
  *
@@ -229,6 +229,53 @@ const zh = {
       undoPartial_other: '{{count}} 行未能撤销。再次撤销只会重试这些行。',
       undoUnrecorded: '已尽可能撤销。导入在写入文件第 {{from}} 到 {{to}} 行时中断，这些行对应的记录可能仍是导入后的值，请核对。',
       undoConfirm: '撤销此次导入？它新建的记录将被删除，它更新的记录将恢复为之前的值。',
+    },
+  },
+  console: {
+    identityImport: {
+      policyTitle: '导入用户的登录方式',
+      policy: {
+        auto: '自动（推荐）',
+        invite: '发送邀请',
+        temporary: '临时密码',
+        none: '不设密码（仅身份）',
+      },
+      policyHint: {
+        auto: '可触达的用户收到邀请（邮件或短信）；无法触达的行生成一次性密码，仅在结果页显示一次。无论是否配置邮件/短信服务都可用。',
+        invite: '为每个新建用户发送"设置密码"邮件（仅手机号的行发送邀请短信）。需要已配置邮件/短信服务——无法触达的行会失败。',
+        temporary: '适用于未配置邮件/短信的部署：为每个新建用户生成一次性密码，仅在结果页显示一次，首次登录强制修改。',
+        none: '用户通过手机验证码、魔法链接或重置链接首次登录，之后自行设置密码。',
+      },
+      passwordsNote: '临时密码——仅显示一次，不会被保存。请立即保存；用户首次登录时必须修改。',
+      passwordsMore: '更多条目已省略——请使用下载。',
+      positionsHint: '岗位：可映射一列岗位机器名，多个用“;”分隔。每个岗位按 Setup 中指派岗位的同样规则分配；不存在或你无权指派的岗位会在该行报错，用户照常创建。',
+      businessUnitHint: '业务单元：可映射一列每位用户所属的业务单元（部门），填编码或名称。用户加入该业务单元，同一行的岗位也任职在那里。找不到、或有多个业务单元匹配时，会在该行报错，业务单元和岗位都不分配，用户照常创建。',
+      managerHint: '上级：可映射一列每位用户的上级，填上级的邮箱(开启手机号登录时也可填手机号)。所有行导入后才关联上级，所以文件后面的上级也算数；找不到或无法关联的上级会在该行报错，用户照常创建。',
+      passwordsDownload: '下载 CSV',
+      deliveryTitle: '每位新建用户的登录方式',
+      delivery: {
+        email: '邮件邀请',
+        sms: '短信邀请',
+        temporary: '一次性密码',
+      },
+      notSavedTitle: '用户已导入，但该行有内容没有保存',
+      notSaved: {
+        fields: '字段',
+        businessUnit: '业务单元',
+        positions: '岗位',
+        manager: '上级',
+        notAllowed: '你无权修改',
+        duplicate: '该值已被占用',
+        notFound: '不存在',
+        ambiguous: '有多个业务单元匹配',
+        switchedOff: '该业务单元已停用',
+        membershipEnded: '该用户以前在这个业务单元，任职已到期；要重新加入，请修改「失效时间」',
+        unitNotAssigned: '业务单元没有分配',
+        heldElsewhere: '已在另一个业务单元任职',
+        heldWithoutUnit: '已任职，但没有指定业务单元',
+        unreadable: '单元格内容无法识别',
+      },
+      ignoredTitle: '没有保存的列，以及有值的行数',
     },
   },
 };
