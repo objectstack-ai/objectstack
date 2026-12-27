@@ -114,13 +114,14 @@ const refusal = (answer: Answer) => ({ status: answer.status, code: answer.body?
 /** Run `before` ahead of each write of a new version and `after` behind it; once `stopped`, no write is answered. */
 function onSteps(
   uploads: readonly string[],
-  hooks: { stopped?: () => boolean; before?: (write: StepWrite) => Promise<void>; after?: (write: StepWrite) => Promise<void> },
+  hooks: { stopped?: () => boolean; beforeTombstone?: (file: string) => Promise<void>; before?: (write: StepWrite) => Promise<void>; after?: (write: StepWrite) => Promise<void> },
 ) {
   const known = new Set(uploads);
   for (const verb of ['insert', 'update'] as const) {
     const real = (stack.engine[verb] as (...args: any[]) => Promise<unknown>).bind(stack.engine);
     vi.spyOn(stack.engine, verb).mockImplementation((async (object: string, data: Row, options: any) => {
       if (hooks.stopped?.()) throw new Error('gone');
+      if (object === 'sys_file' && data.status === 'deleted') await hooks.beforeTombstone?.(String(options?.where?.id ?? data.id));
       const write = stepOf(verb, object, data, options, known);
       if (write) await hooks.before?.(write);
       const result = await real(object, data, options);
@@ -298,6 +299,17 @@ describe('a new version of an attachment, at the completion door', () => {
     } finally {
       schema.enable = enable;
     }
+    // A definition that cannot be read opts into nothing.
+    const getSchema = stack.engine.getSchema.bind(stack.engine);
+    const deps = (service() as unknown as { deps: { getEngine(): object } }).deps;
+    const engine = deps.getEngine();
+    vi.spyOn(deps, 'getEngine').mockReturnValue(new Proxy(engine, {
+      get: (target, prop) => prop === 'getSchema'
+        ? (name: string) => { if (name === CASE) throw new Error('registry unavailable'); return getSchema(name); }
+        : Reflect.get(target, prop, target),
+    }));
+    expect(refusal(await newVersion(ALICE, attachmentId, upload))).toEqual({ status: 403, code: 'FILES_DISABLED' });
+    vi.restoreAllMocks();
     expect(await numbersOf(attachmentId)).toEqual([]);
   });
 
@@ -453,6 +465,75 @@ describe.each([
         }
       }
     }, 60_000);
+
+    it('a refused upload that goes back to pending while the winner releases its file stays pending', async () => {
+      const { attachmentId } = await starting(true);
+      const [winner, loser] = [await seed('winner', { owner: ALICE }), await seed('loser', { owner: BOB })];
+      const [releasing, moving] = [gate(), gate()];
+      onSteps([winner, loser], {
+        beforeTombstone: async (file) => { if (file === loser) { releasing.arrive(); await releasing.opened; } },
+        before: async ({ step, file }) => {
+          if (step === STEPS[3] && file === loser) { moving.arrive(); await moving.opened; }
+        },
+      });
+      const b = newVersion(BOB, attachmentId, loser);
+      await moving.reached;
+      // The winner passes the loser's row, removes it, and stops right before it releases the file.
+      const a = newVersion(ALICE, attachmentId, winner);
+      await releasing.reached;
+      moving.release();
+      const answerB = await b;
+      expect(await statusOf(loser), 'CONTROL taken back before the release is written').toBe('pending');
+      releasing.release();
+      const answerA = await a;
+      vi.restoreAllMocks();
+      await expectOneWinner(attachmentId, [{ user: ALICE, file: winner, answer: answerA }, { user: BOB, file: loser, answer: answerB }], 'release');
+    });
+
+    /** Point the attachment at another file by hand, as BOB, who holds the edit grant. */
+    const repoint = async (attachmentId: string) =>
+      stack.engine.update('sys_attachment', { file_id: await seed('byhand', { owner: BOB, status: 'committed' }) },
+        { where: { id: attachmentId }, context: { userId: BOB, tenantId: ORG } });
+    const expectFirstFileKept = async (attachmentId: string, first: string) => {
+      expect((await versionsOf(attachmentId)).map((row) => [row.version_number, row.file_id])).toEqual([[1, first]]);
+      expect(await fileRow(first)).toMatchObject({ status: 'committed', deleted_at: null });
+      await expectSound(attachmentId);
+    };
+
+    it('a direct write of file_id that lands before the row of the current file: the file that row names is kept', async () => {
+      const { attachmentId, first } = await attached();
+      const upload = await seed('late');
+      const at = gate();
+      onSteps([upload], { before: async ({ step }) => { if (step === STEPS[0]) { at.arrive(); await at.opened; } } });
+      const call = newVersion(ALICE, attachmentId, upload);
+      await at.reached;
+      await repoint(attachmentId);
+      expect(await statusOf(first), 'CONTROL nothing held it yet').toBe('deleted');
+      at.release();
+      expect(refusal(await call)).toEqual({ status: 409, code: 'ATTACHMENT_VERSION_CHANGED' });
+      vi.restoreAllMocks();
+      await expectFirstFileKept(attachmentId, first);
+    });
+
+    it('a direct write of file_id whose release lands after that row: the file is kept too', async () => {
+      const { attachmentId, first } = await attached();
+      const upload = await seed('late');
+      const [at, releasing] = [gate(), gate()];
+      onSteps([upload], {
+        beforeTombstone: async (file) => { if (file === first) { releasing.arrive(); await releasing.opened; } },
+        before: async ({ step }) => { if (step === STEPS[0]) { at.arrive(); await at.opened; } },
+      });
+      const call = newVersion(ALICE, attachmentId, upload);
+      await at.reached;
+      const moved = repoint(attachmentId);
+      await releasing.reached;
+      at.release();
+      expect(refusal(await call)).toEqual({ status: 409, code: 'ATTACHMENT_VERSION_CHANGED' });
+      releasing.release();
+      await moved;
+      vi.restoreAllMocks();
+      await expectFirstFileKept(attachmentId, first);
+    });
   } else {
     it('an attachment that came back to the file a call read, at another version, is refused to that call', async () => {
       const { attachmentId } = await starting(true);

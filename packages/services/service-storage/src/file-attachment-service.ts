@@ -270,8 +270,8 @@ export interface ICallerFileAttachmentService {
    * `404`). Whoever may attach a file to its record may upload a version: the
    * attach verb's authorization is asked, `FILES_DISABLED` / `403` included.
    *
-   * An attachment that names another file than `expectedFileId`, or that
-   * another upload moved meanwhile, answers `ATTACHMENT_VERSION_CHANGED` /
+   * An attachment that names another file than `expectedFileId`, or an upload
+   * that another change to the attachment got ahead of, answers `ATTACHMENT_VERSION_CHANGED` /
    * `409`. A refusal leaves the attachment as it was and the upload `pending`.
    */
   uploadNewVersionAs(input: UploadNewVersionInput, context: ExecutionContext): Promise<UploadedNewVersion>;
@@ -690,7 +690,12 @@ export class FileAttachmentService
     caller: ExecutionContext,
   ): Promise<void> {
     await this.assertMayAttach(parentObject, parentId, caller);
-    const definition = engine.getSchema?.(parentObject) as { enable?: { files?: unknown } } | null | undefined;
+    let definition: { enable?: { files?: unknown } } | null | undefined;
+    try {
+      definition = engine.getSchema?.(parentObject) as typeof definition;
+    } catch {
+      definition = undefined; // unreadable reads as undeclared: refused, as the insert's gate answers
+    }
     if (definition?.enable?.files !== true) throw filesDisabledError(parentObject);
   }
 

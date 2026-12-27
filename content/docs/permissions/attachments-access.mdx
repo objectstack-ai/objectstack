@@ -194,17 +194,18 @@ and the other is refused; its upload stays `pending` and can be completed again.
 | Code | Status | When |
 | --- | --- | --- |
 | `RECORD_NOT_FOUND` | 404 | The caller cannot read the attachment, or the id names none: the two answer alike |
-| `ATTACHMENT_VERSION_CHANGED` | 409 | The attachment is not at `expectedFileId`, or another upload moved it during this call. Nothing is replaced |
+| `ATTACHMENT_VERSION_CHANGED` | 409 | The attachment is not at `expectedFileId`, or another change to it got ahead of this call. This upload replaces nothing |
 | `INVALID_REQUEST` | 400 | `newVersionOf` is malformed, or `attachTo` was sent too |
 | the upload's and the create codes above | | As for `attachTo` |
 
 An attachment keeps 100 versions, the current one included. The next one removes
 the oldest, and its file is reclaimed unless something else names it.
 
-Once an attachment has versions, its file changes only this way: an update of
-its `file_id` through the data API is refused `409 ATTACHMENT_HAS_VERSIONS`, and
-nothing is written. An attachment without versions takes that update as before,
-and the file it named is released.
+Once the `version_number` of an attachment is set, which its first new version
+does, its file changes only this way: an update of its `file_id` through the data
+API is refused `409 ATTACHMENT_HAS_VERSIONS`, and nothing is written. While it is
+empty the attachment takes that update as before, and the file it named is
+released unless a version names it.
 
 ## Read / list — inherited parent visibility
 
@@ -435,8 +436,8 @@ without one.
 | --- | --- | --- |
 | Attach (create) | parent object opts in (`enable.files`) | `FILES_DISABLED` (403) |
 | Attach on upload completion (`attachTo`) | the caller's own pending, unattached `attachments`-scope upload, then every create check | `PERMISSION_DENIED` (403) / `RESOURCE_CONFLICT` (409), then the create codes |
-| Upload a new version (`newVersionOf`) | the caller reads the attachment, then every `attachTo` check on the record it is on | `RECORD_NOT_FOUND` (404) / `ATTACHMENT_VERSION_CHANGED` (409), then the `attachTo` codes |
-| Update `file_id` | the attachment has no versions, then the update rule | `ATTACHMENT_HAS_VERSIONS` (409) |
+| Upload a new version (`newVersionOf`) | the caller's own pending, unattached `attachments`-scope upload, then the caller reads the attachment, then the create checks on the record it is on | `PERMISSION_DENIED` (403) / `RESOURCE_CONFLICT` (409), then `RECORD_NOT_FOUND` (404), then the create codes, then `ATTACHMENT_VERSION_CHANGED` (409) |
+| Update `file_id` | the update rule, then the attachment's `version_number` is empty | the update codes, then `ATTACHMENT_HAS_VERSIONS` (409) |
 | Attach (create), re-point | a by-id update of the parent record by the caller would be admitted | `ATTACHMENT_PARENT_ACCESS` (403); `OBJECT_NOT_FOUND` (404) when the parent object is not registered |
 | List / read | inherits parent read visibility | *(filtered out)* |
 | Delete | uploader or parent editor (+ an explicit delete grant) | `ATTACHMENT_DELETE_DENIED` (403); `PERMISSION_DENIED` (403) when the parent is not readable or no delete grant is held |

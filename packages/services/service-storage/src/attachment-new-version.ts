@@ -46,11 +46,11 @@ import { recordNotFoundError } from '@objectstack/core';
 import { isUniqueViolationError } from '@objectstack/types';
 import type { FileAttachmentEngine } from './file-attachment-service.js';
 import { ATTACHMENT_VERSION_OBJECT, findAttachmentVersions } from './attachment-held-file.js';
-import { findFileHolder, tombstoneOrphanedFiles, type AttachmentLifecycleLogger } from './attachment-lifecycle.js';
+import { clearTombstone, findFileHolder, tombstoneOrphanedFiles, type AttachmentLifecycleLogger } from './attachment-lifecycle.js';
 import { deleteVersionRowsOf, pruneVersionRows } from './attachment-version-rows.js';
 import type { FileRecord, StorageMetadataStore, StorageWriteContext } from './metadata-store.js';
 
-/** The attachment moved to another file since the caller, or this call, read it. */
+/** Another change got ahead of this call: the attachment names another file by now, or another upload took the next number. */
 export const ATTACHMENT_VERSION_CHANGED: RegisteredErrorCode = 'ATTACHMENT_VERSION_CHANGED';
 
 /** What the caller asks: their upload, the attachment it is a version of, and the file they last saw there. */
@@ -111,12 +111,13 @@ export async function readStoredAttachment(engine: FileAttachmentEngine, id: str
   return ((await engine.findOne('sys_attachment', { where: { id }, context: { isSystem: true } })) as AttachmentRow | null) ?? null;
 }
 
-/** `409`: the attachment is at another version than the caller, or this call, saw. */
+/** `409`: the attachment is at another file than the caller, or this call, saw, or another upload took the next number first. */
 export function attachmentChangedError(attachment: AttachmentRow): Error & { code: string; status: number } {
   return Object.assign(
     new Error(
-      `This attachment changed while your file was being uploaded, and it is at version ${currentNumberOf(attachment)} now. ` +
-        'Nothing was replaced and your upload is kept. Look at the current version, then complete the upload again.',
+      'Another change to this attachment got ahead of your upload. ' +
+        `It is at version ${currentNumberOf(attachment)}, and yours did not replace it. Your upload is kept. ` +
+        'Look at the current version, then complete the upload again.',
     ),
     { code: ATTACHMENT_VERSION_CHANGED, status: 409 },
   );
@@ -217,6 +218,10 @@ export async function writeNewVersion(write: NewVersionWrite): Promise<UploadedN
           },
           context,
         );
+        // A direct write of `file_id` may have moved the attachment off this
+        // file before the row was there to hold it, and released it. The row
+        // holds it now and is never taken back, so the file is kept.
+        await clearTombstone({ update: (object, data, options) => engine.update(object, data, { ...options, context }) }, String(attachment.file_id));
       }
       await insertRow(
         {
