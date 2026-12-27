@@ -18,7 +18,7 @@ import { ExtensionSignUpBoot } from './extension-sign-up-boot.js';
 import { assembleMetadataProtocol, isServedOverrideRowOf } from '@objectstack/metadata-protocol';
 import { installedManifestsOf, isTenantAuthored, readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import type { MetadataAuthoringChannel } from '@objectstack/metadata-protocol';
-import { Plugin, PluginContext, appAutomationOwnerOf, isServiceNotRegisteredError, storedInEnvironment, withAppAutomationOwner } from '@objectstack/core';
+import { Plugin, PluginContext, appAutomationOwnerOf, isServiceNotRegisteredError, runAfterBoot, storedInEnvironment, withAppAutomationOwner } from '@objectstack/core';
 import { SECURITY_SERVICE_REGISTERED_SLOT } from './closed-state-lock.js';
 import { resolveArtifactPackageEntries, artifactPackageId, declaredDependencyIds, readDeploymentOrgScopingEntitlement, reloadChangesOnlyDisplayMetadata } from '@objectstack/core';
 // [ADR-0130 D4] The residual rule's decision half — which top-level items of a
@@ -1623,14 +1623,17 @@ export class ObjectQLPlugin implements Plugin {
         // advisory, for its reason: schema sync has run and every object is
         // registered. A bounded sample read that writes nothing and never fails
         // the boot (`stored-expression-backfill.ts`).
-        if (this.ql) await announceStoredExpressionHoles(this.ql, ctx.logger);
+        // [#46072] A report no request waits for, at one read per object, so it
+        // runs on the kernel's after-boot queue; the next one too.
+        const ql = this.ql;
+        if (ql) runAfterBoot(ctx, 'objectql: stored computed field advisory', () => announceStoredExpressionHoles(ql, ctx.logger));
         // [#34283] The same, for roll-ups: a `count`/`sum` that arrived with
         // a restart (a new app version, an install loaded at this boot, a
         // rehydrated ledger entry) was just sealed as computed above, so its
         // stored rows keep NULL with no install door to fill them. Name them and
         // `os migrate summary-nulls`; a bounded sample read that writes nothing
         // and never fails the boot (`summary-hole-announce.ts`).
-        if (this.ql) await announceSummaryHoles(this.ql, ctx.logger);
+        if (ql) runAfterBoot(ctx, 'objectql: roll-up advisory', () => announceSummaryHoles(ql, ctx.logger));
         // [ADR-0161 K4 · ADR-0078] `knowledge_source` items with no knowledge
         // service to load them are valid and inert: said once, at warn, never
         // a boot refusal (`knowledge-source-unserved.ts`).
