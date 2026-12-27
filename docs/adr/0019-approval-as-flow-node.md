@@ -554,7 +554,13 @@ record.
 > amendment of the same date) or somebody changed it after the request opened, **the whole group
 > goes back, or the whole group stays as it is.** The unit goes back to that moment. A number goes
 > back to **the last value the approvals read of it in that unit**. Otherwise each number is
-> decided by itself, as before, and the points below speak of the first case.
+> decided by itself, as before, with one difference, and the points below speak of the first case.
+> The difference holds for every number, also for an amount whose currency stands on its parent
+> record: a unit or a currency that the engine refuses (the list in point 4) counts as a closed
+> value there too. The refused number stays, and so does every other field of the set in the same
+> unit that would have to be written. Each is recorded as a closed value, and the other fields of
+> the set go back. Before this amendment such a refusal refused the whole restore, as the text
+> above says of any refusal.
 >
 > 1. **What a group is.** A number that names the field of its unit or currency on the same record
 >    (`unitConfig` with `unitMode: 'record'` and its `unitField`, or `currencyConfig` with
