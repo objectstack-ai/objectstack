@@ -30,9 +30,9 @@ await loadStudioCatalogue('zh');
 // The pinyin dictionary a Chinese name derives through, resident before any
 // case, as it is once a Console door has fetched it (objectstack#29690).
 import { loadHanRomanizer } from './romanizeHan';
-// The source under test reaches a dynamic `import('@objectstack/formula')`, `import('@objectstack/lint')` and `import('@objectstack/metadata-core')`: pay its load at
+// The source under test reaches a dynamic `import('@objectstack/formula/formula-return')`, `import('@objectstack/lint')` and `import('@objectstack/metadata-core')`: pay its load at
 // collection, never inside a case's clocked window (`check:test-source-alias`).
-import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 await loadHanRomanizer();

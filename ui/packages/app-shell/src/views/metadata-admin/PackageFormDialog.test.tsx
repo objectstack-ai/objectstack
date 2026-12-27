@@ -10,10 +10,10 @@ import { t, tFormat } from './i18n';
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
 // Resident before any case, so the zh rows below read synchronously.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
-// The source under test reaches dynamic `import('@objectstack/formula')` and
+// The source under test reaches dynamic `import('@objectstack/formula/formula-return')` and
 // `import('@objectstack/lint')` (the spec form's CEL fields); pay those loads
 // during collection, never inside a case's clocked window.
-import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 // …and the tool-binding field's lazy `import('@objectstack/metadata-core')`.
 import '@objectstack/metadata-core';

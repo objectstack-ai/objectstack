@@ -10,7 +10,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ManifestSchema, customizationNamespace, deriveNamespaceFromPackageId } from '@objectstack/spec/kernel';
 // The dynamic imports the dialog's source reaches, paid at collection, never
 // inside a case's clocked window (`check:test-source-alias`).
-import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { deriveCreatePackageId } from './PackageFormDialog';
