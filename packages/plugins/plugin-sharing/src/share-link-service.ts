@@ -21,6 +21,7 @@ import type {
  */
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { Expression } from '@objectstack/spec';
+import { askedByAWrite } from '@objectstack/core';
 // [#7861] The record-level CEL seam — the same `@objectstack/formula` engine the
 // server-side validation and hook-condition gates evaluate predicates through.
 // See `assertEligible` for why this and not `compileCelToFilter`.
@@ -705,8 +706,11 @@ export class ShareLinkService implements IShareLinkService {
     // A′ is refused with the same envelope after it.
     let record: Record<string, unknown> | undefined;
     let visibilityRefusal: unknown;
+    // A link hands the record on and outlives the visibility it is minted on,
+    // so the read is asked on a write's behalf: a record the caller reads only
+    // while a step waits on them does not count as one they see here.
     try {
-      record = await readRecord(context.isSystem ? SYSTEM_CTX : context);
+      record = await askedByAWrite(() => readRecord(context.isSystem ? SYSTEM_CTX : context));
     } catch (err) {
       visibilityRefusal = err;
     }

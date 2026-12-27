@@ -24,7 +24,6 @@ import { PermissionEvaluator, crudBucketForOperation, type CatalogSetLoader } fr
 import { composeHumanBaselinePermissionSets, PLATFORM_BASELINE_PERMISSION_SET } from './app-default-permission-set.js';
 import { DelegatedAdminGate } from './delegated-admin-gate.js';
 import {
-  askedByAWrite,
   controlledByParentReadFilter,
   pendingApproverReadAdmission,
   pendingApproverUngrantedRead,
@@ -363,7 +362,7 @@ import {
 // [ADR-0015 §10] The one reading of an external object's organization scope and
 // the provenance test it composes: `@objectstack/core`'s, which this plugin's
 // `external-organization-scope.ts` and `federated-phantom-anchors.ts` re-export.
-import { externalOrganizationScopeIsUndeclared, hasPhantomTenantAnchor, isUnownedBusinessObject } from '@objectstack/core';
+import { askedByAWrite, externalOrganizationScopeIsUndeclared, hasPhantomTenantAnchor, isUnownedBusinessObject } from '@objectstack/core';
 import {
   securityObjects,
   securityDefaultPermissionSets,

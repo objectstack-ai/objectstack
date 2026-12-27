@@ -21,7 +21,11 @@
 //      wait on them;
 //   4. [#44501 · ruling 8067048813] the details directly under that record, for
 //      an approver whose sets grant no read on the detail object: read only,
-//      one level, for the step's life.
+//      one level, for the step's life;
+//   5. a step on a record whose own sharing model decides who reads it opens
+//      no write of what hangs off it, and no share link, for an approver whose
+//      sets do grant those writes; whoever reads the record by another right
+//      keeps every one of them.
 //
 // The approvals service is a stand-in: it vouches for what the test says, as
 // `ApprovalService.pendingApproverReadGrants` does from the slate (pinned in
@@ -33,7 +37,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { resolveThrownHttpError } from '@objectstack/types';
 import type { FilterCondition } from '@objectstack/spec/data';
-import { SharingService, SysRecordShare, buildSharingMiddleware } from '@objectstack/plugin-sharing';
+import { ShareLinkService, SharingService, SysRecordShare, SysShareLink, buildSharingMiddleware } from '@objectstack/plugin-sharing';
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/index.js';
 import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
@@ -839,4 +843,130 @@ describe('[#44501] the details directly under the record under review, with no g
     h.approvals.pendingApproverReadGrants.mockImplementation(async () => { throw new Error('approver index unavailable'); });
     await refusedByEveryDoor(h, LINE, { ...NONE }, 'the service fails');
   });
+});
+
+// ── a step on a record that is read by its own sharing model ────────────────
+//
+//   qa_pw_<model>         the record: private, public_read or public_read_write, open to share links
+//   qa_pw_<model>_memo    controlled_by_parent → record, `writeRequiresMasterRead`
+//   qa_pw_<model>_task    controlled_by_parent → record, `ownerMayEdit`; the approver owns t_review
+//
+// `d_review` is someone else's and the step waits on it; `d_own` is the
+// approver's; `d_shared` and `d_ruled` reach them by a share and by a rule.
+const MODELS = ['private', 'public_read', 'public_read_write'] as const;
+const reviewed = (model: string) => `qa_pw_${model}`;
+const memoOf = (record: string) => `${record}_memo`;
+const taskOf = (record: string) => `${record}_task`;
+const onDetails = (record: Record<string, boolean> | null, detail: Record<string, boolean>) =>
+  Object.fromEntries(MODELS.map(reviewed).flatMap((r) => [...(record ? [[r, record]] : []), [memoOf(r), detail], [taskOf(r), detail]]));
+const DETAIL_WRITER = { name: 'qa_pw_detail_writer', label: 'Every right on the details, none on the record', objects: onDetails(null, CRUD) };
+const RECORD_READER = { name: 'qa_pw_record_reader', label: 'Every right on the details, read on the record', objects: onDetails({ allowRead: true }, CRUD) };
+const DETAIL_CREATOR = { name: 'qa_pw_detail_creator', label: 'Create on the details alone', objects: onDetails(null, { allowCreate: true }) };
+const RECORD_VIEW_ALL = { name: 'qa_pw_record_view_all', label: 'View All on the record', objects: onDetails({ allowRead: true, viewAllRecords: true }, CRUD) };
+
+const bootReviewed = async (waitingOn: readonly string[]) => {
+  const h = await boot({
+    permissions: [...PERMISSIONS, DETAIL_WRITER, RECORD_READER, DETAIL_CREATOR, RECORD_VIEW_ALL],
+    objects: [SysRecordShare, SysShareLink, ...MODELS.flatMap((model) => {
+      const record = reviewed(model);
+      const detail = (name: string, controlledByParent: Record<string, boolean>) =>
+        ({ name, label: name, sharingModel: 'controlled_by_parent', sharing: { controlledByParent }, fields: { name: textField('name'), record: master('record', record) } });
+      return [
+        { name: record, label: record, sharingModel: model, publicSharing: { enabled: true }, fields: { name: textField('name') } },
+        detail(memoOf(record), { writeRequiresMasterRead: true }),
+        detail(taskOf(record), { ownerMayEdit: true }),
+      ];
+    })],
+    seed: async (engine) => {
+      const put = (object: string, row: Record<string, unknown>) =>
+        engine.insert(object, { owner_id: 'u_submitter', organization_id: DEFAULT_ORGANIZATION_ID, name: String(row.id), ...row }, { context: SYS });
+      for (const record of MODELS.map(reviewed)) {
+        for (const id of ['review', 'own', 'shared', 'ruled']) {
+          await put(record, { id: `d_${id}`, owner_id: id === 'own' ? 'u_approver' : 'u_submitter' });
+          await put(memoOf(record), { id: `m_${id}`, record: `d_${id}` });
+          await put(memoOf(record), { id: `m_${id}_2`, record: `d_${id}` });
+          await put(taskOf(record), { id: `t_${id}`, record: `d_${id}`, owner_id: 'u_approver' });
+        }
+      }
+      for (const source of ['manual', 'rule']) {
+        await engine.insert('sys_record_share', {
+          id: `s_${source}`, object_name: reviewed('private'), record_id: source === 'rule' ? 'd_ruled' : 'd_shared', recipient_type: 'user',
+          recipient_id: 'u_approver', access_level: 'read', source, organization_id: DEFAULT_ORGANIZATION_ID,
+        }, { context: SYS });
+      }
+    },
+  });
+  for (const record of MODELS.map(reviewed)) h.vouched[record] = grantsOf(waitingOn.map((id) => [id, [`req_${id}`]]));
+  const links = new ShareLinkService({ engine: h.engine as any });
+  const mint = (object: string, recordId: string, context: any) => links.createLink({ object, recordId }, context).then((link) => link.record_id);
+  const stored = async (record: string) => Object.fromEntries(await Promise.all([record, memoOf(record), taskOf(record), 'sys_share_link'].map(async (object) =>
+    [object, (await h.engine.find(object, { context: SYS })).map((r: any) => `${r.id && object !== 'sys_share_link' ? r.id : r.record_id}=${r.name ?? ''}/${r.record ?? ''}`).sort()])));
+  return { ...h, mint, stored };
+};
+type Reviewed = Awaited<ReturnType<typeof bootReviewed>>;
+
+/** Every write that asks whether the caller reads the record `id`; the last two leave nothing of `id` to write. */
+const writesThatNeedTheRecord = (record: string, id: string, ctx: any): Record<string, (h: Reviewed) => Promise<unknown>> => {
+  const [memo, task, key] = [memoOf(record), taskOf(record), id.slice(2)];
+  return {
+    'edit a memo': (h) => h.engine.update(memo, { id: `m_${key}`, name: 'x' }, { context: ctx }),
+    'edit the memos by condition': (h) => h.engine.update(memo, { name: 'y' }, { where: { record: id }, multi: true, context: ctx } as any),
+    'add a memo': (h) => h.engine.insert(memo, { id: 'm_new', name: 'x', record: id }, { context: ctx }),
+    'add memos in one call': (h) => h.engine.insert(memo, [{ id: 'm_a', name: 'x', record: id }, { id: 'm_b', name: 'x', record: id }] as any, { context: ctx }),
+    'edit a task they own': (h) => h.engine.update(task, { id: `t_${key}`, name: 'x' }, { context: ctx }),
+    'mint a share link': (h) => h.mint(record, id, ctx),
+    'move a memo away': (h) => h.engine.update(memo, { id: `m_${key}_2`, record: 'd_own' }, { context: ctx }),
+    'move a memo under it': (h) => h.engine.update(memo, { id: 'm_own_2', record: id }, { context: ctx }),
+    'delete a memo': (h) => h.engine.delete(memo, { where: { id: `m_${key}` }, context: ctx }),
+    'delete the memos by condition': (h) => h.engine.delete(memo, { where: { record: id }, multi: true, context: ctx } as any),
+  };
+};
+
+describe('a step on a record opens its read, and no write that needs READ on it', () => {
+  for (const [model, sets] of [
+    ['private', [DETAIL_WRITER, RECORD_READER, DETAIL_CREATOR]],
+    ['public_read', [DETAIL_WRITER, DETAIL_CREATOR]],
+    ['public_read_write', [DETAIL_WRITER, DETAIL_CREATOR]],
+  ] as const) {
+    for (const set of sets) {
+      it(`${model} record, ${set.label.toLowerCase()}: each write answers as if no step waited, and nothing lands`, async () => {
+        const [record, ctx] = [reviewed(model), holding(set.name)];
+        const [waiting, none] = [await bootReviewed(['d_review']), await bootReviewed([])];
+        expect(await waiting.engine.findOne(record, { where: { id: 'd_review' }, context: ctx }), 'the scene: the step opens the read').toMatchObject({ id: 'd_review' });
+        const before = await waiting.stored(record);
+        for (const [what, write] of Object.entries(writesThatNeedTheRecord(record, 'd_review', ctx))) {
+          const [a, b] = [await outcome(() => write(waiting)), await outcome(() => write(none))];
+          // By id, "not found" becomes "refused": the row is one they now read. The memo of their own record is not.
+          if (b.status === 404 && what !== 'move a memo under it') expect.soft([a.status, a.code], what).toEqual([403, 'PERMISSION_DENIED']);
+          else expect.soft(a, what).toEqual(b);
+          expect.soft(await waiting.stored(record), `${what}: stored`).toEqual(before);
+        }
+        const explained = async (h: Reviewed) => {
+          const answer = (await h.plugin.explainAccessForCaller({ object: memoOf(record), operation: 'update', recordId: 'm_review' }, ctx)) as any;
+          return [answer.allowed, answer.record?.visible];
+        };
+        expect.soft(await explained(waiting), 'explain says what the write door says').toEqual(await explained(none));
+      });
+    }
+  }
+
+  for (const [right, model, id, set] of [
+    ['they own it', 'private', 'd_own', RECORD_READER],
+    ['it is shared with them', 'private', 'd_shared', RECORD_READER],
+    ['a sharing rule opens it', 'private', 'd_ruled', RECORD_READER],
+    ['they hold View All', 'private', 'd_review', RECORD_VIEW_ALL],
+    ['its model opens it to whoever holds read', 'public_read', 'd_review', RECORD_READER],
+    ['its model opens it to whoever holds read', 'public_read_write', 'd_review', RECORD_READER],
+  ] as const) {
+    it(`who reads the ${model} record by another right (${right}) keeps every write, a step waiting on them or not`, async () => {
+      const [record, ctx] = [reviewed(model), holding(set.name)];
+      const [waiting, none] = [await bootReviewed([id]), await bootReviewed([])];
+      for (const [what, write] of Object.entries(writesThatNeedTheRecord(record, id, ctx))) {
+        const [a, b] = [await outcome(() => write(waiting)), await outcome(() => write(none))];
+        expect([a.status, a.code, b.status, b.code], what).toEqual([200, undefined, 200, undefined]);
+        expect(await waiting.stored(record), `${what}: stored`).toEqual(await none.stored(record));
+      }
+      expect((await waiting.stored(record)).sys_share_link, 'the link was minted').toHaveLength(1);
+    });
+  }
 });
