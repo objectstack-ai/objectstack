@@ -43,7 +43,7 @@ import { toast } from 'sonner';
 import { createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
-import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged, sameRelatedRows, useMetadataSelector, useRelatedReader } from '@object-ui/react';
+import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged, sameRelatedRows, useMetadata, useRelatedReader } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
 import { useRecordCounts } from '@object-ui/plugin-detail/core';
@@ -56,6 +56,7 @@ import {
   nativeOpenFile,
   type NativeFile,
 } from '@object-ui/mobile';
+import { readObjectsByName } from '../hooks/useObjectPresence.js';
 import { ActionConfirmDialog, type ConfirmDialogState } from './ActionConfirmDialog.js';
 import { AttachmentDropHint, AttachmentUploadRow, useAttachmentUploads } from './AttachmentUploadRows.js';
 import { RECORD_PAGE_ATTACHMENT_ROWS, recordAttachmentsCountField } from './recordPagePayload.js';
@@ -760,9 +761,12 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   const [previewIndex, setPreviewIndex] = React.useState<number | null>(null);
   // The comments beside the previewed file, kept open while walking the list.
   const [commentsOpen, setCommentsOpen] = React.useState(false);
-  const feedsOn = useMetadataSelector(
-    (metadata) => metadata.objects.find((o: { name?: string }) => o?.name === objectName)?.enable?.feeds !== false,
-  );
+  // Read by name: reading `objects` would load the whole registry onto a record's open.
+  const metadata = useMetadata();
+  const parentObject = readObjectsByName(metadata, rows.length > 0 ? [objectName] : []).find(
+    (o) => (o as { name?: unknown } | null)?.name === objectName,
+  ) as { enable?: { feeds?: boolean } } | undefined;
+  const feedsOn = parentObject?.enable?.feeds !== false;
   const commentsOffered = feedsOn && !!callerId && !!dataSource && perms.can('sys_comment', 'read');
   const { comments: openThreads } = useRecordCounts({
     dataSource,

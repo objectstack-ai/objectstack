@@ -21,7 +21,10 @@ import { useMetadata } from '@object-ui/react';
 import type { ConfirmationHandler } from '@object-ui/core';
 import type { TranslateFn } from '@object-ui/i18n';
 import type { DataSource } from '@object-ui/types';
+import { readObjectsByName } from '../hooks/useObjectPresence.js';
 import { useMentionRoster, ViewRecordDiscussion, type ViewCommentsUser } from './objectViewCommentsShared.js';
+
+const COMMENT_OBJECTS = ['sys_comment', 'sys_comment_reaction'];
 
 export interface AttachmentCommentsProps {
   attachmentId: string;
@@ -51,7 +54,8 @@ export default function AttachmentComments({
   overFile,
   onClose,
 }: AttachmentCommentsProps) {
-  const { objects } = useMetadata();
+  // The write gates read these two objects' policies, and no other object's.
+  const objects = readObjectsByName(useMetadata(), COMMENT_OBJECTS);
   const authFetch = useMemo(() => createAuthenticatedFetch(), []);
   const roster = useMentionRoster(dataSource, currentUser);
   const [threadId, setThreadId] = useState<string | null>(null);
