@@ -465,3 +465,80 @@ describe('[#43761, #43917] an action of the environment beside an installed pack
         }, 60_000);
     });
 });
+
+/**
+ * A save naming no package of an action the package ships only inside its
+ * object's `actions`, on that object, and the read naming no package of such
+ * an action. The package's action is the one that runs there, so a row stored
+ * on that key is served nowhere: the save is refused as the save of an action
+ * the package ships as an item is (the control), and says what works; the read
+ * does not answer the stored row while the package holds the key, and answers
+ * it again once the package is uninstalled.
+ */
+describe('a save and a read by name of an action the package ships only inside its object', () => {
+    const priorHome = process.env.OS_HOME;
+    const scratch: string[] = [];
+    afterAll(() => {
+        if (priorHome === undefined) delete process.env.OS_HOME;
+        else process.env.OS_HOME = priorHome;
+        for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
+    });
+    /** Shipped as an item on the same object: the save is refused today. */
+    const STANDALONE = APART[2].name;
+    /** Shipped inside the object too: its row is moved here to another object, a key no package ships. */
+    const [INSIDE_ELSEWHERE] = JUDGED.filter(({ inside }) => inside);
+    const save = (rig: Rig, name: string, object: string) => http(rig, 'PUT', `/meta/action/${name}`, script(name, object, 'environment'));
+    const opener = (message: unknown) => String(message).split('. ')[0];
+
+    it.each(KERNELS)('on $title', async ({ environmentId }) => {
+        const root = mkdtempSync(join(tmpdir(), 'os-embedded-action-case-'));
+        process.env.OS_HOME = mkdtempSync(join(tmpdir(), 'os-embedded-action-home-'));
+        scratch.push(root, process.env.OS_HOME);
+        let rig = await boot(root, environmentId, 'absent');
+        try {
+            // A row from before the package came, on the object the package ships the action inside.
+            for (const name of [INSIDE.name, INSIDE_ELSEWHERE.name]) {
+                await rig.engine.insert('sys_metadata', { type: 'action', name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1, metadata: JSON.stringify(script(name, INVOICE, 'environment')) }, { context: SYS });
+            }
+            await rig.kernel.shutdown();
+            rig = await boot(root, environmentId, 'installed');
+            expect(await run(rig, INVOICE, INSIDE.name), 'what runs').toBe('package');
+            // The read by name does not answer the stored row, which nothing runs.
+            expect(await read(rig, INSIDE.name), 'read by name').toBe(404);
+
+            const control = await save(rig, STANDALONE, INVOICE);
+            expect({ status: control.status, code: control.code }, `control: ${control.message}`).toEqual({ status: 403, code: 'NOT_OVERRIDABLE' });
+            const refused = await save(rig, INSIDE.name, INVOICE);
+            expect({ status: refused.status, code: refused.code }, String(refused.message)).toEqual({ status: 403, code: 'NOT_OVERRIDABLE' });
+            expect(opener(refused.message)).toBe(opener(control.message).replace(STANDALONE, INSIDE.name));
+            expect(await run(rig, INVOICE, INSIDE.name), 'what runs after the refusal').toBe('package');
+
+            // What the refusal names works: an action of one's own under a new name, and the switch.
+            expect(refused.message).toMatch(/under a new name in a writable package/);
+            expect(refused.message).toContain('/api/v1/actions/_activation/');
+            const { packageId: writable } = (await http(rig, 'POST', `/packages/${BETA}/ensure-customization`, {})).data;
+            const mine = await http(rig, 'PUT', `/meta/action/${INSIDE.name}_mine`, script(`${INSIDE.name}_mine`, INVOICE, 'environment'), { package: writable });
+            expect(mine.status, `${mine.code}: ${mine.message}`).toBe(200);
+            expect(await run(rig, INVOICE, `${INSIDE.name}_mine`)).toBe('environment');
+            expect((await flip(rig, INVOICE, INSIDE.name, false)).status).toBe(200);
+            expect(await run(rig, INVOICE, INSIDE.name)).toBe(409);
+            expect((await flip(rig, INVOICE, INSIDE.name, true)).status).toBe(200);
+            expect(await run(rig, INVOICE, INSIDE.name)).toBe('package');
+
+            // Moved to another object it is a key of its own: saved, read and run as the environment's.
+            const moved = await save(rig, INSIDE_ELSEWHERE.name, NOTE);
+            expect(moved.status, `${moved.code}: ${moved.message}`).toBe(200);
+            expect(await read(rig, INSIDE_ELSEWHERE.name)).toBe(`${NOTE}|environment|environment`);
+            expect(await run(rig, NOTE, INSIDE_ELSEWHERE.name)).toBe('environment');
+
+            // Once the package is gone, the stored row is the environment's action again.
+            rig.engine.registry.uninstallPackage(BETA);
+            await rig.ctx.getService<{ unregister(type: string, name: string): Promise<void> }>('metadata').unregister('object', INVOICE);
+            rig.engine.removeActionsByPackage(`app:${BETA}`);
+            await rig.ctx.trigger('metadata:reloaded', { changed: [`app/${BETA}`] });
+            expect(await read(rig, INSIDE.name), 'read by name, uninstalled').toBe(`${INVOICE}|environment|environment`);
+        } finally {
+            await rig.kernel.shutdown();
+        }
+    }, 120_000);
+});

@@ -17,7 +17,7 @@
  * the item case reads, judged by the same predicate the reads judge the stored
  * row by, so a save is refused exactly when the row it would write is not
  * served. The rest of the sentence says what works for such an action: an
- * action of one's own under a new name, or the switch. A declared override is
+ * action of one's own under a new name in a writable package, or the switch. A declared override is
  * not offered: it replaces a package's action item, and this package ships
  * none of the name.
  */
@@ -58,7 +58,7 @@ export function embeddedActionSaveRefusal(
         .find((id): id is string => typeof id === 'string' && id !== '');
     const where = shipper === undefined ? `inside object '${object}'` : `inside object '${object}' of '${shipper}'`;
     const sentence = regimeCDeclaredSaveSentence('action', request.name,
-        `It ships ${where}, which no override replaces: save your own under a new name to customize it`)
+        `It ships ${where}, which no override replaces: save your own under a new name in a writable package to customize it`)
         ?? managedItemSealedSentence('action', request.name, 'save');
     const err = new Error(sentence) as Error & { code: 'NOT_OVERRIDABLE'; status: 403 };
     err.code = 'NOT_OVERRIDABLE';
