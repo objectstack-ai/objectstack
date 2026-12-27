@@ -101,6 +101,7 @@ describe('[#44086] a person chooses the company of a record', () => {
 
   beforeAll(async () => {
     stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], {
+      companies: 'any-number',
       security: new SecurityPlugin({
         defaultPermissionSets: [...securityDefaultPermissionSets, baseline, mover],
         fallbackPermissionSet: baseline.name,
