@@ -368,7 +368,6 @@ export default class MigrateFilesToReferences extends Command {
       };
 
       const {
-        backfillFileReferences,
         runFilesToReferencesMigration,
         formatBackfillReport,
         formatFileReferenceReport,
@@ -400,13 +399,15 @@ export default class MigrateFilesToReferences extends Command {
         warn: (line) => logger.warn(line),
         walk: (pass) => migrate(pass),
         // The conversion alone: the check, the flag and the column step are the whole deployment's.
-        walkSealed: ({ engine: sealing, stack: walked, apply: writes, objects, rehearsal, refused }) =>
-          backfillFileReferences(
+        walkSealed: async ({ engine: sealing, stack: walked, apply: writes, objects, rehearsal, refused }) => {
+          const { backfillFileReferences } = await import('@objectstack/service-storage');
+          return backfillFileReferences(
             engineWithinReach(sealing, walked.composition),
             rehearsal && storageOf(walked)() ? () => STORES_NOTHING : storageOf(walked),
             rehearsal ? QUIET : logger,
             { apply: writes, objects: objects ?? flags.object, maxRecordsPerObject: flags['max-records'], leaveRecords: refused },
-          ),
+          );
+        },
         // The bytes of a row that is then refused must not be uploaded.
         decideFirst: true,
         finish: async (pass, sealedRows, refused) => {

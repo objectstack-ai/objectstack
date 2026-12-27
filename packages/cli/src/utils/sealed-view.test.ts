@@ -2,13 +2,13 @@
 
 /**
  * The write of a sealed row leaves the row its amendment names, or the run
- * ends with an error (`./sealed-object-run.ts`). The whole path is pinned over
+ * ends with an error (`./sealed-view.ts`). The whole path is pinned over
  * the real commands in `sealed-rewrites-computed.integration.test.ts`; here are
  * the two faults no real deployment shows on demand.
  */
 
 import { describe, it, expect } from 'vitest';
-import { joinReports, SealedRows, sealedView } from './sealed-object-run.js';
+import { joinReports, SealedRows, sealedView } from './sealed-view.js';
 
 type Row = Record<string, unknown>;
 const OBJECT = 'app_ledger';
