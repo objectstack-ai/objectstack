@@ -18,16 +18,33 @@
 
 import type { Knex } from 'knex';
 
-/** A handle's nested form: run `body` in a savepoint, `config` is knex's own plus {@link LateSavepoint}. */
+/** A handle's nested form: run `body` in a savepoint, `config` is knex's own. */
 export type Nest = (body: (nested: Knex.Transaction) => Promise<unknown>, config?: unknown) => Promise<unknown>;
 
 /**
- * What a caller of a handle's `transaction(body, config)` passes to have the
- * savepoint opened by the body's first statement. knex, and a driver that does
- * not know it, open the savepoint at once. `runInSavepoint` of
- * `@objectstack/objectql` passes it.
+ * On the handle of an open transaction or savepoint: a function that puts a new
+ * savepoint into the line without opening it. `@objectstack/objectql` calls it by
+ * this registered name (`open-transaction.ts`), because the engine imports no
+ * driver. It answers at once, for a hook body costs no more than a few
+ * microseconds: a {@link LateSavepoint}, or a promise to wait for before it is
+ * asked again when other code's savepoint is open, or `undefined` where the
+ * savepoint can only be had through `transaction(body)`.
  */
-export interface LateSavepoint { readonly onFirstStatement?: boolean }
+export const SAVEPOINT_ON_FIRST_STATEMENT: unique symbol = Symbol.for('objectstack.driver.savepointOnFirstStatement');
+
+/** A savepoint in the line. Its first statement opens it. */
+export interface LateSavepoint {
+  /** Made when it is first read: a body that sends nothing needs none. */
+  readonly handle: Knex.Transaction;
+  /** Call the body, so that what it calls counts as inside the savepoint under any handle. */
+  run<T>(body: () => T): T;
+  /**
+   * The body is over, with `failed.error` when it threw. Answers how the savepoint
+   * ends, or `undefined` when none was opened. ⛔ Every savepoint must be ended:
+   * the next one waits for it.
+   */
+  end(failed: { readonly error: unknown } | undefined): Promise<unknown> | undefined;
+}
 
 type Sends = Record<'query' | 'stream', (...sent: unknown[]) => Promise<unknown>>;
 
@@ -35,12 +52,13 @@ interface KnexParts { client: Sends; context: { client: unknown; transaction: Ne
 
 /**
  * A handle for the savepoint that `open` opens, once, on the transaction `trx`.
- * `nest` is what a savepoint inside it goes through; `ended` says whether it is over.
+ * `nest` and `late` are the two ways to a savepoint inside it; `ended` says whether it is over.
  */
 export function handleBeforeSavepoint(
   trx: Knex.Transaction,
   open: () => Promise<Knex.Transaction>,
   nest: Nest,
+  late: () => LateSavepoint | Promise<void> | undefined,
   ended: () => boolean,
 ): Knex.Transaction {
   const outer = trx as unknown as KnexParts;
@@ -54,6 +72,7 @@ export function handleBeforeSavepoint(
   return Object.assign(handle, {
     context: Object.assign(Object.create(outer.context) as KnexParts['context'], { client, transaction: nest }),
     savepoint: nest,
+    [SAVEPOINT_ON_FIRST_STATEMENT]: late,
     commit: (value?: unknown) => open().then((savepoint) => savepoint.commit(value)),
     rollback: (error?: unknown) => open().then((savepoint) => savepoint.rollback(error)),
     isCompleted: () => ended() || trx.isCompleted(),

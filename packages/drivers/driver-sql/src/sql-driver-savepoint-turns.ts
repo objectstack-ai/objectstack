@@ -45,9 +45,9 @@
  *
  * ## A savepoint opened by its body's first statement (#46095)
  *
- * Asked for with `onFirstStatement` ({@link LateSavepoint}), a savepoint takes
- * its place in the line, and its body runs with a handle of its own, but nothing
- * is sent. The first statement of the body opens it, and is sent after it:
+ * Asked for through {@link SAVEPOINT_ON_FIRST_STATEMENT}, a savepoint takes its
+ * place in the line, and its body runs with a handle of its own, but nothing is
+ * sent. The first statement of the body opens it, and is sent after it:
  * whichever handle the statement names, and with the savepoints around it that
  * are not open either. Statements the body makes together share the one opening.
  * From there on it is a savepoint like any other. A body that sends nothing ends
@@ -60,18 +60,26 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import type { Knex } from 'knex';
-import { handleBeforeSavepoint, type LateSavepoint, type Nest } from './savepoint-on-first-statement.js';
+import {
+  SAVEPOINT_ON_FIRST_STATEMENT, handleBeforeSavepoint, type LateSavepoint, type Nest,
+} from './savepoint-on-first-statement.js';
 import { leaveEventLoopTurns, statementsGone, type EventLoopTurn } from './sqlite-event-loop-turn.js';
 
 /** How long an open savepoint may send nothing before the statements that wait for it go on. */
 export const SAVEPOINT_QUIET_MS = 1_000;
 
-interface Signal { readonly given: Promise<void>; give(): void }
-
-function signal(): Signal {
-  let give!: () => void;
-  const given = new Promise<void>((resolve) => { give = resolve; });
-  return { given, give };
+/** Something that happens once. Its promise is made when somebody waits, which for most savepoints is never. */
+class Signal {
+  private over = false;
+  private promise: Promise<void> | undefined;
+  private resolve: (() => void) | undefined;
+  get given(): Promise<void> {
+    return (this.promise ??= this.over ? Promise.resolve() : new Promise((resolve) => { this.resolve = resolve; }));
+  }
+  give(): void {
+    this.over = true;
+    this.resolve?.();
+  }
 }
 
 /**
@@ -218,6 +226,23 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
   const nest = context.transaction.bind(context);
   if (own) own.nest = nest;
   context.transaction = savepointsOn(whole, own, nest);
+  Object.assign(trx, { [SAVEPOINT_ON_FIRST_STATEMENT]: () => lateSavepoint(whole, own, nest) });
+}
+
+/** The savepoint in the line that code `inside` those is not inside: a new one starts when it has ended. */
+function lineTakenBy(whole: Whole, inside: ReadonlySet<Savepoint>): Savepoint | undefined {
+  if (!whole.innermost) return undefined;
+  return [...outwards(whole.innermost)].find((at) => !inside.has(at));
+}
+
+/** Put a savepoint on the handle `own` is the savepoint of into the line. */
+function takePlace(whole: Whole, own: Savepoint | undefined): Savepoint {
+  const mine: Savepoint = {
+    outer: own, ended: new Signal(), letIn: new Signal(), shared: false, tookIn: false, running: 0, quietSince: 0,
+    rolledBack: false,
+  };
+  whole.innermost = mine;
+  return mine;
 }
 
 /** The nested form of the handle `own` is the savepoint of; `nest` is knex's own. */
@@ -225,62 +250,66 @@ function savepointsOn(whole: Whole, own: Savepoint | undefined, nest: Nest): Nes
   return async (body, config) => {
     // Without a body the caller ends the savepoint by hand, and nothing says what runs in it.
     if (typeof body !== 'function') return nest(body, config);
-    const late = (config as LateSavepoint | undefined)?.onFirstStatement === true;
     const inside = insideOf(own);
-    const inTheWay = () => [...outwards(whole.innermost)].find((at) => !inside.has(at));
-    const first = () => inTheWay()?.ended.given ?? (late ? undefined : statementsGone(whole.trx));
+    const first = () => lineTakenBy(whole, inside)?.ended.given ?? statementsGone(whole.trx);
     for (let wait = first(); wait; wait = first()) await wait;
     // Asked for on a handle from inside a savepoint of that handle: knex runs it after that one.
     if (whole.innermost !== own) return nest(body, config);
-    const mine: Savepoint = {
-      outer: own, ended: signal(), letIn: signal(), shared: false, tookIn: false, running: 0, quietSince: 0,
-      rolledBack: false,
-    };
-    whole.innermost = mine;
-    const inMine = new Set([...inside, mine]);
-    const run = (inIt: typeof body) => runSavepoint(whole, mine, nest, (nested) => calledIn.run(inMine, () => inIt(nested)), config);
-    return late ? openedByStatement(whole, mine, run, (handle) => calledIn.run(inMine, () => body(handle))) : run(body);
+    const mine = takePlace(whole, own);
+    return runSavepoint(whole, mine, nest, (nested) => calledIn.run(new Set([...inside, mine]), () => body(nested)), config);
   };
 }
 
-/** Run `body` before its savepoint is open, and `run` that when the first statement comes. */
-async function openedByStatement(
-  whole: Whole,
-  mine: Savepoint,
-  run: (body: (nested: Knex.Transaction) => Promise<unknown>) => Promise<unknown>,
-  body: (handle: Knex.Transaction) => Promise<unknown>,
-): Promise<unknown> {
+/** What {@link SAVEPOINT_ON_FIRST_STATEMENT} answers on the handle `own` is the savepoint of. */
+function lateSavepoint(whole: Whole, own: Savepoint | undefined, nest: Nest): LateSavepoint | Promise<void> | undefined {
+  const inside = insideOf(own);
+  const taken = lineTakenBy(whole, inside);
+  if (taken) return taken.ended.given;
+  if (whole.innermost !== own) return undefined;
+  const mine = takePlace(whole, own);
+  const inMine = new Set([...inside, mine]);
   let savepoint: Promise<unknown> | undefined;
   let opening: Promise<Knex.Transaction> | undefined;
   let over = false;
-  let settle!: (ran: Promise<unknown>) => void;
-  const settled = new Promise<unknown>((resolve) => { settle = resolve; });
-  settled.catch(() => undefined); // nobody asks for it when the savepoint could not be opened
+  let settle!: (failed: { readonly error: unknown } | undefined) => void;
   const open = (): Promise<Knex.Transaction> => {
     if (!opening && over) return Promise.reject(new Error('This savepoint has ended, so nothing more runs in it.'));
     return (opening ??= new Promise((given, refused) => {
       mine.open = undefined;
-      savepoint = run((nested) => { given(nested); return settled; });
+      const settled = new Promise<{ readonly error: unknown } | undefined>((resolve) => { settle = resolve; });
+      savepoint = runSavepoint(whole, mine, nest, async (nested) => {
+        given(nested);
+        const failed = await settled;
+        if (failed) throw failed.error;
+      });
       savepoint.catch(refused);
     }));
   };
   mine.open = open;
-  const nest: Nest = async (inner, config) => { await open(); return mine.nest!(inner, config); };
-  const ran = (async () => body(handleBeforeSavepoint(whole.trx, open, savepointsOn(whole, mine, nest), () => over)))();
-  // Only waited for here: how it ended goes to the savepoint, or to the caller.
-  await ran.catch(() => undefined);
-  over = true;
-  if (savepoint) {
-    settle(ran);
-    return savepoint;
-  }
-  mine.open = undefined;
-  end(whole, mine);
-  return ran;
+  const nestInMine: Nest = async (body, config) => { await open(); return mine.nest!(body, config); };
+  let handle: Knex.Transaction | undefined;
+  return {
+    get handle() {
+      return (handle ??= handleBeforeSavepoint(
+        whole.trx, open, savepointsOn(whole, mine, nestInMine), () => lateSavepoint(whole, mine, nestInMine), () => over,
+      ));
+    },
+    run: (body) => calledIn.run(inMine, body),
+    end(failed) {
+      over = true;
+      if (savepoint) {
+        settle(failed);
+        return savepoint;
+      }
+      mine.open = undefined;
+      end(whole, mine);
+      return undefined;
+    },
+  };
 }
 
 /** Open the savepoint `mine`, run `body` in it, and end it. */
-async function runSavepoint(whole: Whole, mine: Savepoint, nest: Nest, body: (nested: Knex.Transaction) => Promise<unknown>, config: unknown): Promise<unknown> {
+async function runSavepoint(whole: Whole, mine: Savepoint, nest: Nest, body: (nested: Knex.Transaction) => Promise<unknown>, config?: unknown): Promise<unknown> {
   // Opening and ending it are its own statements too: they may queue behind one already on its way.
   const line = [...outwards(mine)];
   begun(line);

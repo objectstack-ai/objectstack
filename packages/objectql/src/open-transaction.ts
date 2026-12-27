@@ -62,6 +62,19 @@ interface TransactionJoinableEngine {
   openedUnits?: { set(handle: object, entry: UnitEntry): unknown };
 }
 
+/**
+ * What the driver puts on a handle that can have a savepoint opened by its first
+ * statement: `SAVEPOINT_ON_FIRST_STATEMENT` in `@objectstack/driver-sql`, by its
+ * registered name, because the engine imports no driver.
+ */
+const SAVEPOINT_ON_FIRST_STATEMENT: unique symbol = Symbol.for('objectstack.driver.savepointOnFirstStatement');
+
+interface LateSavepoint {
+  readonly handle: object;
+  run<R>(body: () => R): R;
+  end(failed: { readonly error: unknown } | undefined): Promise<unknown> | undefined;
+}
+
 /** The open unit whose handle can nest and which the engine can publish a nested one for, or `undefined`. */
 function savepointUnit(engine: unknown): UnitEntry | undefined {
   if (openTransactionKind(engine) !== 'joined') return undefined;
@@ -116,22 +129,72 @@ export function canRunInSavepoint(engine: unknown): boolean {
  * With no ambient transaction open, or a handle with no nested form (the memory
  * driver, MongoDB), `write` runs as it is: {@link canRunInSavepoint} is the
  * test.
- *
- * `onFirstStatement` leaves the savepoint unopened until `write` sends its first
- * statement, and unsent when it sends none (`SqlDriver`). What it promises is the
- * same: every statement `write` runs is in the savepoint. A driver that does not
- * know the option opens the savepoint at once.
  */
-export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>, options?: { onFirstStatement?: boolean }): Promise<T> {
+export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>): Promise<T> {
   const e = engine as TransactionJoinableEngine | undefined;
   const unit = savepointUnit(engine);
   if (!unit) return write();
-  const handle = unit.transaction as { transaction: (body: (nested: object) => Promise<T>, options?: object) => Promise<T> };
+  const handle = unit.transaction as { transaction: (body: (nested: object) => Promise<T>) => Promise<T> };
   return handle.transaction((nested) => {
     const entry: UnitEntry = { ...unit, transaction: nested, savepoint: true };
     e?.openedUnits?.set(nested, entry);
     // Emptied when the write settles, as the engine empties a unit's own entry,
     // so work it started and did not await keeps no hold on the savepoint.
     return e!.txStore!.run!(entry, write).finally(() => { entry.transaction = undefined; entry.scope = undefined; });
-  }, options);
+  });
+}
+
+/** A savepoint of the ambient transaction that its first statement opens. */
+export interface SavepointOnceWriting {
+  /** Run the body, with the savepoint as the ambient unit. */
+  run<R>(body: () => R): R;
+  /**
+   * The body is over, with `failed.error` when it threw. Answers how the
+   * savepoint ends, or `undefined` when nothing was sent and none was opened.
+   * ⛔ Always call it: the next savepoint waits for this one.
+   */
+  end(failed: { readonly error: unknown } | undefined): Promise<unknown> | undefined;
+}
+
+/**
+ * {@link runInSavepoint} for a body that may send nothing: the savepoint is
+ * opened by the first statement of the body, and not at all when it sends none
+ * (`SqlDriver`, #46095). What it promises is the same, for every statement of
+ * the body is in the savepoint.
+ *
+ * In two calls and not in one that takes the body, because a hook body that
+ * sends nothing must cost next to nothing: it answers at once unless another
+ * savepoint has to end first. `undefined` where {@link runInSavepoint} must be
+ * used: no transaction is open, or its driver has no such form.
+ */
+export function savepointOnceWriting(engine: unknown): SavepointOnceWriting | Promise<SavepointOnceWriting | undefined> | undefined {
+  const unit = savepointUnit(engine);
+  const ask = (unit?.transaction as { [SAVEPOINT_ON_FIRST_STATEMENT]?: () => LateSavepoint | Promise<void> | undefined } | undefined)?.[SAVEPOINT_ON_FIRST_STATEMENT];
+  const late = ask?.();
+  if (!unit || !late) return undefined;
+  if ('then' in late) return late.then(() => savepointOnceWriting(engine));
+  const e = engine as TransactionJoinableEngine;
+  let over = false;
+  let known = false;
+  const entry: UnitEntry = {
+    ...unit,
+    savepoint: true,
+    // The handle is made for whoever reads it first: a body that sends nothing does not.
+    get transaction() {
+      if (over) return undefined;
+      const { handle } = late;
+      if (!known) e.openedUnits?.set(handle, entry);
+      known = true;
+      return handle;
+    },
+  };
+  return {
+    run: (body) => late.run(() => e.txStore!.run!(entry, body)),
+    end(failed) {
+      // Emptied as `runInSavepoint` empties its own.
+      over = true;
+      entry.scope = undefined;
+      return late.end(failed);
+    },
+  };
 }
