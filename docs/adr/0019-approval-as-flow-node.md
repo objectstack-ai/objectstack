@@ -1,6 +1,6 @@
 # ADR-0019: Collapse Approval into Flow — one engine, approval as a durable-pause node
 
-**Status**: Accepted (2026-05-31) — fully implemented (A1–A5) · **Amended** (2026-12-11, #40399 — the approval node restores the pre-submission values when a request is rejected or recalled; in force from the maintainer's merge of the PR that carries it, and built since, by PRs #41023, #41079 and #41111: see the 2026-12-11 amendment below)
+**Status**: Accepted (2026-05-31) — fully implemented (A1–A5) · **Amended** (2026-12-11, #40399 — the approval node restores the pre-submission values when a request is rejected or recalled; in force from the maintainer's merge of the PR that carries it, and built since, by PRs #41023, #41079 and #41111: see the 2026-12-11 amendment below) · **Amended** (2026-12-27, #PR) — two dated notes carried by this record. Under [R8](#r8--beside-adr-0044-the-revise-window): where an object closes on a status field an approval mirrors onto, a newer approval closes an older one — a newer approval decided on the record refuses a further request of the older one; a newer request opened on the same field, decided or not, stops the older approval's own later flow (built by #44682, #44915 and #45271; the maintainer's answers of 2026-12-24 「不再走，平台拦下（推荐）」 and 2026-12-25 「不能，以新审批为准」). Under the 2026-07-28 resume-seam addendum (#3801): whoever continues a paused run supplies only what the waiting step asks for, in data and in route. R8 and the addendum are left as written.
 **Shares its number with**: [`0019-app-as-consumer-unit`](./0019-app-as-consumer-unit.md) (App as the Consumer-Facing Unit) — an unrelated decision under the same number. Numbers are never reassigned (AGENTS.md Prime Directive 13); cite this record unambiguously as `ADR-0019-approval-as-flow-node`.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0018](./0018-unified-node-action-registry.md) (open action registry — approval becomes a consumer), [ADR-0009](./0009-execution-pinned-metadata.md) (execution pinning — reconcile to one mechanism), [ADR-0012](./0012-notification-platform.md) (outbox / `notify`), [ADR-0010](./0010-nl-to-flow-authoring.md) + [ADR-0011](./0011-actions-as-ai-tools.md) (AI authoring — the design center)
@@ -244,6 +244,15 @@ already-authorized call started.
 (signal flavor) placed by the flow author, which the type-keyed gate cannot distinguish from any
 other wait. A raw resume there still forces a resubmit without a `sys_approval_action` row. Filed as
 a follow-up — closing it needs a per-suspension owner claim rather than a node-type one.
+
+> **Note (2026-12-25, #45057), on the maintainer's four answers of 2026-12-24T16:12Z and
+> 2026-12-25T01:57Z — what a resume may supply.** Whoever continues a paused run supplies what the
+> waiting step asks for, in data and in route, and nothing else, at a step with a form and without one
+> alike; a record a resume names is one the caller can read; a timed wait ends at its time, or by an
+> operator. A refused resume applies nothing and leaves the run paused. The engine's own continuations
+> and the approvals service's decisions are not a caller's resume. *(#46144.)* A resume's data is kept
+> under the waiting step's id and takes only a place the run holds nothing in; what an earlier resume
+> of that step sent may be sent again, and a list is sent whole.
 
 ## Addendum (2026-07-28, #3853) — the chain walk covers `map:` too, and the transport owns the `$` namespace
 
@@ -917,6 +926,31 @@ around the window.
 > pins that [R4](#r4--the-restore-write)'s amendment names, with those in
 > `packages/plugins/plugin-approvals/src/approval-overlapping-restore.integration.test.ts` and
 > `packages/plugins/plugin-approvals/src/approval-late-outcome.integration.test.ts`.
+
+> **Note (2026-12-27, #PR; built by #44682, #44915 and #45271), on the maintainer's answers of 2026-12-24T03:11Z
+> 「不再走，平台拦下（推荐）」 and 2026-12-25T00:10Z 「不能，以新审批为准」 — a newer approval closes an older
+> one.** Where an object closes on a status field an approval mirrors onto, a newer approval settles
+> what an older one may still do. *Newer* is the approval whose first request opened later. Two rules
+> follow, each with its own test.
+>
+> - **An approval opens no further request** once a newer approval was *decided* on the record — it
+>   ended in a value the object closes on, and the field reads a closed value now. A resubmission of the
+>   older approval's returned request is refused, with nothing recorded; the request can still be
+>   recalled. Where the app moved the field to an open value since, the older approval goes on.
+> - **A later step of such an older approval opens nothing** and follows none of its out-edges: its run
+>   is cancelled, a batch goes on to its next item, the submitter and the administrators are told, the
+>   status field is not written, and the values the approval changed follow
+>   [R1](#r1--the-rule-and-the-transitions-it-acts-on) (seat, 2026-12-24).
+> - **The flow after an approval goes no further** from a pause once a newer approval *opened* a request
+>   on the same field, whatever became of it, where the older approval's own outcome was written on the
+>   record as a value the object closes on. This reads the approvals only; what the record holds now does
+>   not count. The run
+>   is cancelled, a batch goes on to its next item, the submitter and the administrators are told, and
+>   the record is not written.
+> - **Where the object closes on `rejected` alone**, the flow after an approval that was approved goes
+>   no further once a newer one was rejected and the field reads a closed value; where the app moved the
+>   field to an open value since, the older approval goes on (seat, 2026-12-25T00:30Z). The mirror case,
+>   an object that closes on `approved`, is the one above.
 
 ### The card's five defaults
 

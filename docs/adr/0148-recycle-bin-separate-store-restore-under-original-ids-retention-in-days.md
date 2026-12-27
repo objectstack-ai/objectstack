@@ -264,6 +264,11 @@ this record keeps.
 > The ruling adds no object-level key, so [D5](#d5--the-readers-that-will-exist-and-the-keys-that-stay-retired)
 > stands: an app that keeps an object's records out of a restore refuses in `beforeRestore`.
 
+> **Note (2026-12-27, [#46140](https://github.com/objectstack-ai/objectstack/pull/46140)) — reading an
+> entry follows read on the object.** Listing an object's entries needs the read of that object, its
+> `requiredPermissions` included. A detail row's values need the read of the row's own object by a
+> grant, and that object's API to expose `get`; otherwise the row keeps its `id` alone.
+
 ### D3 — Retention in days, default 30, through a host resolver hook; open source owns the mechanism
 
 **Open source owns the mechanism**: snapshot, restore, empty, permanent delete, TTL purge, and the permissions above.
@@ -353,7 +358,7 @@ with the card that lands it. Every row below is new; none is a tombstoned spelli
 | `OS_RECYCLE_BIN_RETENTION_DAYS` (default 30) | the retention resolver's default, when the host hook answers nothing | #30237 |
 | the host retention resolver hook — answers days, never a plan | the engine's delete path, which stamps the deadline from the answer; the cloud distribution is its caller | #30235 (contract; its body lists the hook); #30237 (reader); the cloud card (caller) |
 | the `restore`, `purge` and `empty` operations and the REST doors the Console calls | the engine; `packages/plugins/plugin-security/src/permission-evaluator.ts#DESTRUCTIVE_OPERATIONS` already lists `restore` and `purge`, and `packages/plugins/plugin-security/src/permission-evaluator.ts#OPERATION_TO_PERMISSION` must map them to the new grants, or the fail-closed backstop denies them; the operation vocabulary pin (an objectql test) gains the verbs | #30237 (engine, doors, mapping, the vocabulary pin) |
-| the restore and bin-admin grants — new permission keys: a person restores what they deleted, an admin sees all | the permission evaluator in `@objectstack/plugin-security` | #30235 declares — this record adds the grant keys to that card, whose body does not list them, because the permission shape is a spec surface; #30237 enforces |
+| the restore and bin-admin grants — new permission keys: a person restores what they deleted, an admin sees all | the permission evaluator in `@objectstack/plugin-security` | #30235 declares — this record adds the grant keys to that card, whose body does not list them, because the permission shape is a spec surface; #30237 enforces. `manageRecycleBin`, the bin-admin grant, is a high-privilege bit refused on an `everyone` or `guest` binding ([ADR-0090](./0090-permission-model-v2-concept-convergence.md) D5, note of 2026-12-25) |
 | the restore refusal codes — unique value taken, parent purged, package uninstalled | the engine answers them in the ADR-0112 envelope; the Console reads them in its language | #30235 names (its body lists the codes); #30237 answers; #30239 shows. D2's fourth and fifth: #30237 names, answers and pins the fourth; #41580 names, answers and pins the fifth (PR #42006) |
 | the `restored` event | automation (a record-created trigger does not fire; enrollments are not restored), audit, rollups | #30235 names — this record adds the event's name to that card, whose body does not list it, because the event vocabulary is a spec surface; #30237 emits |
 | the admin recycle-bin page and the 「已删除 · 撤销」 toast | the Console | #30239 |
