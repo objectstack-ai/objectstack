@@ -3144,8 +3144,8 @@ describe('ListView.exportDefaultOn-39475', () => {
  * objectstack#36113 — `toolbarTrailing` is handed the list's export door with
  * its tools, so a host draws 「Import / Export」 at the view bar's end. The door
  * is the export verdict the 视图设置 footer reads: absent where that footer
- * offers no export, and its `run` is the footer's export. The footer keeps its
- * entries.
+ * would offer no export, and its `run` is the footer's export. The footer then
+ * draws no entry of its own (objectstack#46212).
  */
 describe('ListView.toolbarTrailingExportDoor-36113', () => {
   restoreAfterBlock();
@@ -3192,12 +3192,13 @@ describe('ListView.toolbarTrailingExportDoor-36113', () => {
     return { ds, seen };
   }
 
-  it('the host is handed the formats the footer offers, and the footer keeps them', async () => {
+  it('the host is handed the formats, and the footer beside it repeats none', async () => {
     await renderList();
     expect(await screen.findByTestId('host-export')).toHaveTextContent('csv,json');
     fireEvent.click(screen.getByTestId('toolbar-display-trigger'));
     const panel = screen.getByTestId('view-settings-content');
-    expect(within(panel).queryAllByTestId(/^display-export-(csv|json)$/)).toHaveLength(2);
+    expect(within(panel).getByTestId('display-reset-button')).toBeInTheDocument();
+    expect(within(panel).queryAllByTestId(/^display-export-/)).toHaveLength(0);
   });
 
   it('the door runs the list\'s export', async () => {
