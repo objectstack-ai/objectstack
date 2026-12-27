@@ -274,6 +274,44 @@ A caller with no package (an environment item, a context-free door, an MCP clien
 >
 > Pins, per type, in `packages/rest/src/meta-qualified-item-route.test.ts` and `packages/runtime/src/domains/meta-qualified-item-read.test.ts`: "only a disabled holder — `_env` with an admitted draft switch or the layered view answers its own 404, naming no package; re-enabled, each refuses naming it", and its control, "only a disabled holder in the registry, and an enabled package's stored draft — the bare draft reads serve it, `_env` draft reads refuse 409 and the layered view answers 404, never that draft".
 
+> **Amendment note (2026-12-27, [#46115](https://github.com/objectstack-ai/objectstack/issues/46115)).** One
+> sentence of the 2026-11-30 note above reads a draft as holding a name: "Where an enabled package holds a stored
+> draft of the name that the plain read does not see, the bare draft reads serve that draft". **A package that has
+> only a draft of a name does not hold the name, beside a disabled package too.** In that sentence "holds a stored
+> draft" means that the package stores one. No decision changes, no code moves, and the sentence is left as written.
+>
+> - **The ruling.** To the question 「决定 #46115:只有草稿的启用软件包,算不算占有这个名称?」 the maintainer
+>   answered, verbatim, 「不算,保持现状」: option A, keep it (record
+>   [`8120119117`](https://github.com/objectstack-ai/objectstack/issues/46115#issuecomment-8120119117), 2026-12-27).
+>   A package holds a name by an item it ships or by a published row of its own. The status line of
+>   [ADR-0048](./0048-cross-package-metadata-collision.md) says so in its entry of 2026-12-22: "A package that holds
+>   only a draft of the name is not a holder".
+>
+> - **Where that sentence still applies.** Beside a disabled package that ships the name and stores no published row
+>   of it, an enabled package's lone draft is the draft the bare draft reads serve. The pin that note names holds
+>   it, for each type the registry reads by package.
+>
+> - **Beside a disabled package's published row,** an enabled package that has only a draft of the name is no
+>   holder, and for a type other than `object` and `package` the draft read and the writes that name no package
+>   answer as they do where every holder is disabled. This bullet does not speak of those two types:
+>   `packages/metadata-protocol/src/protocol-hidden-rows.ts#hiddenRowsOf` judges neither. The strict draft read and
+>   the per-item publish answer `404 NO_DRAFT`, the save, the draft save and the delete are refused
+>   `409 RESOURCE_CONFLICT`, and nothing is written. Pinned for a `dashboard` and a `translation` in
+>   `packages/objectql/src/disabled-package-draft-write-doors.test.ts`, "CONTROL: %s, the enabled package stores a
+>   draft alone beside the disabled package's row: refused as with every holder disabled". Measured on `main`
+>   `3f4a6821` for a `dashboard`, a `page`, a `translation` and a `doc`, and not held by that pin: the preview
+>   serves no draft, the draft layer is `null`, and the draft discard answers success and removes nothing; a request
+>   that names the enabled package (`?package=`) reads, saves, publishes and discards its draft.
+>
+> - **One rule counts a draft on purpose, and stays as written:** the settling of stored flow credentials at the
+>   first boot (D8, row R9, the amendment note of 2026-12-25 under D8's table: "a disabled package and a draft
+>   counted"). It decides which package a stored secret belongs to, not which package a request that names none
+>   reaches.
+>
+> Code: `packages/metadata-protocol/src/protocol-hidden-rows.ts#hiddenRowsOf`, whose module header reads "A package
+> that stores only a draft does not hold the name." This note qualifies that one sentence of the 2026-11-30 note and
+> re-reads no other.
+
 > **Amendment note (2026-12-08, #34348 — PR #39557; ruling record [`7405866869`](https://github.com/objectstack-ai/objectstack/issues/34348#issuecomment-7405866869), term ③; carried by #38842).** This note states the order in which a caller that names no package is answered at a name a package holds, where rows are stored at that name. Two sentences above bear on it, and neither gives that order: the paragraph before the 2026-11-26 note reads "the environment item of that name first", and that note reads "A package-less row stored at a name a package holds is that holder's customization, never the environment's own item". Since PR #39557 the second says too much for one arrangement, named below. Both are left as written.
 >
 > The ruling. The decision card on #34348 asked 「两个包各存同名项时,旁边的无包记录放开还是继续拒绝?」: where two enabled packages each store their own row of a name, is the package-less row beside them opened, or do the refusals stay. The maintainer chose the option that reads, verbatim and untranslated, 「维持读写都拒绝」: the read and the save naming no package both stay refused. The ruling record supersedes the card's earlier ruling (record `7187668758`) for this arrangement only, and withdraws the maintainer's 「#34355 一并改回」 for it. Its term ③ has this note state the precedence. The sentence of the order is the decision analysis's ([`7404667136`](https://github.com/objectstack-ai/objectstack/issues/34348#issuecomment-7404667136), section 4, axis ①), which that term adopts, and is not in the maintainer's words: "a package's own stored copy outranks an unowned row, which outranks the copy the package ships in code; then the holders are counted, and two are refused." No decision is made here.
@@ -324,6 +362,48 @@ A caller with no package (an environment item, a context-free door, an MCP clien
 >   two records now say one thing.
 >
 > This note qualifies that one bullet. The note's first and third bullets are not re-read here.
+
+> **Amendment note (2026-12-27, contract review
+> [`8120869419`](https://github.com/objectstack-ai/objectstack/pull/46248#issuecomment-8120869419) on PR
+> [#46248](https://github.com/objectstack-ai/objectstack/pull/46248), note N2; carried by
+> [#46114](https://github.com/objectstack-ai/objectstack/issues/46114)).** The first bullet of the 2026-12-18 note
+> above ends "This bullet speaks of those doors and of no other". **The history family is among the others: the
+> history, the diff and the rollback of one item, where they name no package, count a disabled package's stored row
+> and do not name the package.** No decision changes, and that bullet is left as written.
+>
+> - **They count it.** For a type these doors address by package, the three count the name's row slots, a disabled
+>   package's row among them (`packages/metadata-protocol/src/protocol-history-slots.ts#historySlotOf`). So where
+>   one enabled package and one disabled package each store their own row of a name, the by-name read serves the
+>   enabled package, as that bullet says, and these three refuse `409 RESOURCE_CONFLICT`
+>   (`ambiguous-in-environment`). Two arrangements of more than one row slot are one item, which the by-name read
+>   serves, and are not refused: the row-held base, whose dependents' rows beside its own are additions to its
+>   bundle, and a `.custom` pair's declared override beside what it overrides. The module header of
+>   `packages/metadata-protocol/src/protocol-history-slots.ts` states both, and this note does not restate them.
+>
+> - **They do not name it.** The refusal's sentence counts every holder. For a disabled package it says "a disabled
+>   package" in place of the id, and for that package's customization pair, where the disabled package holds the
+>   name, "the customization package of a disabled package"
+>   (`packages/metadata-protocol/src/protocol-hidden-rows.ts#holdersPhrase`); every other holder is named. The
+>   refusal's `candidates` hold the named holders only, so the list can be shorter than the count, or empty. The
+>   `404 VERSION_NOT_FOUND` that a rollback or a diff answers for a version recorded as a disabled package's says "a
+>   disabled package" too. PR [#46166](https://github.com/objectstack-ai/objectstack/pull/46166) built this for the
+>   rollback ([#43853](https://github.com/objectstack-ai/objectstack/issues/43853)), and PR #46248 for the history
+>   and the diff ([#46211](https://github.com/objectstack-ai/objectstack/issues/46211)): each asks
+>   `packages/metadata-protocol/src/protocol-hidden-rows.ts#hiddenHolderOf`. A request that names a package keeps
+>   every id, and with the package enabled the same refusal names it.
+>
+> - **Open, and not decided here:** whether the history and the diff should resolve to the one enabled holder, as
+>   the by-name read does. Card [#46255](https://github.com/objectstack-ai/objectstack/issues/46255) puts that
+>   question to the maintainer.
+>
+> Pins, in `packages/objectql/src/disabled-package-refusal-names.test.ts`: the groups "the rollback of a name two
+> packages hold" and "the history and the diff of a name two packages hold". Each holds the `409` for an `app`, a
+> `view`, an `action`, a `doc`, a `form`, a `position` and a `dashboard` ("%s: 409 counts the disabled package and
+> names the enabled one"), an empty `candidates` list where only a disabled package and its pair store a `doc` (on
+> the rollback and the diff), the `404`, and a control that names a package. The pair's phrase on these doors is
+> read in the code. The history read of a name only disabled packages hold has its own rule (the module header of
+> `packages/metadata-protocol/src/protocol-history-slots.ts`, "[#37915, ADR-0150 D3]"), which this note does not
+> restate. No other bullet of the 2026-12-18 note is re-read here.
 
 > **Amendment note (2026-12-22, #42036 — PR #43381).** This note answers the question the 2026-11-26 note above leaves open in its fourth "Unchanged" bullet: "Whether that sentence should, over a disabled base, name the pair and prescribe the write this note calls never the fix". Where a row or a draft is stored for the name under no package, it should not. Since PR #43381 it does not for a `dashboard`, a `report` and an `email_template`; the last bullet says why a `view` and a `translation` wait. No decision is made here and no ruled sentence is rewritten. The answer follows from the maintainer's ruling that the 2026-11-26 note records, and from that note's own words for a hidden row: "its remedy is the enable" and "it is never `?package=`".
 >
@@ -581,6 +661,11 @@ This replaces #30806 S3's name rewrite. Nothing is renamed, so nothing is rewrit
 >
 > - **A flow registered in code**, whose name no package and no stored environment flow holds, uses only a row that
 >   names no package.
+>
+> - **"A draft counted" is this rule's own** (added 2026-12-27,
+>   [#46115](https://github.com/objectstack-ai/objectstack/issues/46115)). At that boot a package that has only a
+>   draft of the flow keeps the row from being given to another package. For a request that names no package, a
+>   draft alone holds no name: D3, the amendment note of 2026-12-27 that follows the note of 2026-11-30.
 >
 > The customer's words for all of this are in the changeset of PR #43145.
 
