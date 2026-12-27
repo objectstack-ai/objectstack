@@ -79,7 +79,7 @@ import { masterDetailBaseRecords } from './masterDetailVersions';
 import { editHeaderWrite, storedHeaderTotals, type WrittenTotals } from './masterDetailHeader';
 import { resolveInitialRecord } from './initialRecord';
 import { sectionEntryName } from './sectionFields';
-import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns } from './deriveMasterDetail';
+import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, offGridDependentColumns } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { initialRowsFor } from './initialRows';
 import { rowAfterEditor, rowForEditor, settleRows } from './computedRowCells';
@@ -469,8 +469,9 @@ interface DetailEntry {
   columnsWith?: (booleanLabel: BooleanValueLabel) => GridColumn[];
   /**
    * The amount column and the computed fields it reads that `config.columns`
-   * leaves out (`offGridAmountColumns`, objectstack#45096), set where the lines
-   * are drawn. Internal state, never part of the authored config.
+   * leaves out (`offGridAmountColumns`, objectstack#45096), and the fields an
+   * edit of another cell may empty (`offGridDependentColumns`,
+   * objectstack#46040), set where the lines are drawn. Internal state, never part of the authored config.
    */
   offGridColumns?: GridColumn[];
   /**
@@ -1196,7 +1197,10 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         amountFieldDef: entry.amountFieldDef ?? childFieldDef(childSchemas[d.childObject], amountField),
         parentCurrencyFields: entry.parentCurrencyFields ?? parentCurrencyFieldsOf(childFields, d.relationshipField),
         currencyFields: entry.currencyFields ?? currencyFieldDefsOf(childFields),
-        offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchemas[d.childObject]), served),
+        offGridColumns: servedColumns([
+          ...offGridAmountColumns(columns, amountField, childSchemas[d.childObject]),
+          ...offGridDependentColumns(columns, childSchemas[d.childObject], d.relationshipField),
+        ], served),
         fieldAccess: lineFieldAccess(perms, d.childObject, childSchemas[d.childObject]),
       };
     }),
@@ -1282,10 +1286,15 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // made it, and in the same commit; a settled line settles to itself. Held
   // while a save is in flight, which knows each row by identity.
   const defaultsFacts = useCreateDefaultsFacts();
+  // The collections drawn with their child's fixed defaults: Add starts a line on them from then on.
+  const drawnWithDefaultsRef = useRef(new Set<string>());
   useLayoutEffect(() => {
     if (saving) return;
     for (const entry of entries) {
       const rows = rowState[entry.id]?.rows;
+      const startsOn = newRowValuesByChild[entry.config.childObject] ?? null;
+      const addedBefore = !drawnWithDefaultsRef.current.has(entry.id);
+      if (startsOn) drawnWithDefaultsRef.current.add(entry.id);
       if (!rows?.length || !entry.config.columns?.length) continue;
       const columns = workedOutColumnsOf(entry);
       const settled = settleRows(rows, {
@@ -1295,7 +1304,8 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         columns,
         canCreate: fieldWriteGate(perms, entry.config.childObject, 'create'),
         // The grid is drawn, and Add with it, before the child schema answers.
-        startsOn: newRowValuesByChild[entry.config.childObject] ?? null,
+        startsOn,
+        addedBefore,
         recompute: (row) =>
           computeRow(columns, row, tenantCurrency, lineColumnCurrencies(row, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.currencyFields, tenantCurrency), entry.fieldAccess),
       });
