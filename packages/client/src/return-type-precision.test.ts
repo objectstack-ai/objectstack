@@ -86,6 +86,7 @@ import type {
     AnalyticsResult,
     AutomationResult,
     DelegableScope,
+    CompanyCoverageAnswer,
     EffectiveAccess,
     FlowRuntimeState,
     FlowUnboundCause,
@@ -146,6 +147,8 @@ export async function returnTypePrecisionPins(): Promise<void> {
     expectTypeOf(await client.security.describeDelegableScope()).toEqualTypeOf<DelegableScope>();
     // `res.json(await svc.describeEffectiveAccess(id, context))` — no envelope.
     expectTypeOf(await client.security.describeEffectiveAccess('u1')).toEqualTypeOf<EffectiveAccess>();
+    // `res.json(await svc.describeCompanyCoverage(body, context))` — no envelope.
+    expectTypeOf(await client.security.describeCompanyCoverage({ unitIds: ['bu_1'] })).toEqualTypeOf<CompanyCoverageAnswer>();
 
     // ── shape class 2: contract type inside a route-built ENVELOPE ───────
     // The census's highest-risk band: `sendOk(res, { tables })` means the

@@ -1317,19 +1317,30 @@ export class DelegatedAdminGate {
     targetUserId: string,
     callerContext?: any,
   ): Promise<boolean> {
-    if (!holdsOrganizationAdmin(this.deps.ql, sets)) return false;
+    return (await this.organizationAdminCoversUsers(sets, [targetUserId], callerContext)).has(targetUserId);
+  }
+
+  /** {@link organizationAdminCoversUser} for several people, in one read: those of `targetUserIds` it covers. */
+  async organizationAdminCoversUsers(
+    sets: PermissionSet[],
+    targetUserIds: readonly string[],
+    callerContext?: any,
+  ): Promise<Set<string>> {
     const organizationId = callerOrganizationId(callerContext);
     const ql = this.deps.ql;
-    if (!organizationId || !targetUserId || !ql?.find) return false;
+    const ids = [...new Set(targetUserIds.filter(Boolean))];
+    if (ids.length === 0 || !holdsOrganizationAdmin(ql, sets) || !organizationId || !ql?.find) return new Set();
     try {
       const rows = await ql.find('sys_member', {
-        where: { user_id: targetUserId, organization_id: organizationId },
-        limit: 1,
+        where: { user_id: ids.length === 1 ? ids[0] : { $in: ids }, organization_id: organizationId },
         context: SYSTEM_CTX,
       });
-      return (Array.isArray(rows) ? rows : []).some((r: any) => rowOrganizationId(r) === organizationId);
+      return new Set((Array.isArray(rows) ? rows : [])
+        .filter((r: any) => rowOrganizationId(r) === organizationId)
+        .map((r: any) => String(r.user_id ?? r.userId))
+        .filter((id: string) => ids.includes(id)));
     } catch {
-      return false;
+      return new Set();
     }
   }
 

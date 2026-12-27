@@ -161,20 +161,29 @@ export async function mayDescribeAnotherUser(
   userId: string,
   callerContext?: any,
 ): Promise<boolean> {
-  if (callerContext?.isSystem === true) return true;
+  return (await describableAmong.call(this, [userId], callerContext)).has(userId);
+}
+
+/**
+ * {@link mayDescribeAnotherUser} for several people at once: those of `userIds`
+ * the caller may describe. The caller's own sets are resolved once for all.
+ */
+export async function describableAmong(
+  this: Pick<ExplainAccessHost, 'delegatedAdminGate' | 'permissionEvaluator' | 'resolvePermissionSetsForContext'>,
+  userIds: readonly string[],
+  callerContext?: any,
+): Promise<Set<string>> {
+  if (callerContext?.isSystem === true) return new Set(userIds);
   const callerSets = await this.resolvePermissionSetsForContext(callerContext).catch(() => []);
-  const held = this.permissionEvaluator.getSystemPermissions(callerSets);
-  if (held.has('manage_users')) return true;
-  const organizationLevel = this.delegatedAdminGate
-    ? await this.delegatedAdminGate
-        .organizationAdminCoversUser(callerSets, userId, callerContext)
-        .catch(() => false)
-    : false;
-  return organizationLevel || (this.delegatedAdminGate
-    ? await this.delegatedAdminGate
-        .scopesCoverUser(callerSets, userId, callerContext)
-        .catch(() => false)
-    : false);
+  if (this.permissionEvaluator.getSystemPermissions(callerSets).has('manage_users')) return new Set(userIds);
+  const gate = this.delegatedAdminGate;
+  if (!gate) return new Set();
+  const covered = await gate.organizationAdminCoversUsers(callerSets, userIds, callerContext).catch(() => new Set<string>());
+  for (const userId of userIds) {
+    if (covered.has(userId)) continue;
+    if (await gate.scopesCoverUser(callerSets, userId, callerContext).catch(() => false)) covered.add(userId);
+  }
+  return covered;
 }
 
 /** The members of the security plugin the explain answer reads. */

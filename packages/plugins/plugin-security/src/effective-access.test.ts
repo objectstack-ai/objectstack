@@ -100,7 +100,7 @@ function host(ql: unknown, baseline: string[], opts: { covers?: (userId: string)
   return {
     baselinePermissionSets: baseline,
     delegatedAdminGate: {
-      organizationAdminCoversUser: async () => false,
+      organizationAdminCoversUsers: async () => new Set<string>(),
       scopesCoverUser: async (_sets: unknown, userId: string) => opts.covers?.(userId) ?? false,
     } as any,
     permissionEvaluator: new PermissionEvaluator(),

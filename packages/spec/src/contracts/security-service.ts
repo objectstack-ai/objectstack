@@ -66,6 +66,7 @@
 import type { GetRecordFieldAccessResponse } from '../api/protocol.zod.js';
 import type { FilterCondition } from '../data/filter.zod.js';
 import type { ExecutionContext } from '../kernel/execution-context.zod.js';
+import type { CompanyCoverageRequest } from '../security/company-coverage.zod.js';
 import type { EXPLAIN_BATCH_MAX_RECORD_IDS, ExplainDecision, ExplainOperation, ExplainRequest } from '../security/explain.zod.js';
 import type { EffectiveObjectPermission, ObjectAccessScope, PermissionSet } from '../security/permission.zod.js';
 import type { RecordDepth } from './sharing-service.js';
@@ -700,6 +701,32 @@ export interface EffectiveAccess {
    * gains the later origin.
    */
   permissionSets: EffectivePermissionSet[];
+}
+
+/** What a post covers, in {@link CompanyCoverageAnswer}. */
+export interface PostCompanyCoverage {
+  /** The ids of the companies covered, each listed in {@link CompanyCoverageAnswer.companies}. Empty: it covers no company. */
+  companyIds: string[];
+}
+
+/** Return shape of {@link ISecurityService.describeCompanyCoverage}. */
+export interface CompanyCoverageAnswer {
+  /** The organization the answer is about: the caller's active one, `null` with none. */
+  organizationId: string | null;
+  /**
+   * What a post held at each unit asked about covers, in the order asked.
+   * `null` is "not told", never "covers none": the caller may not read that
+   * unit, or no such unit exists in the organization.
+   */
+  units: Array<{ unitId: string; coverage: PostCompanyCoverage | null }>;
+  /**
+   * What a right covers that each person asked about holds without a post's
+   * unit, in the order asked. `null` is "not told": the caller may not read
+   * that person's access.
+   */
+  users: Array<{ userId: string; coverage: PostCompanyCoverage | null }>;
+  /** Every company named above, once, by name. `name` is `null` where the caller may not read the unit. */
+  companies: Array<{ id: string; name: string | null }>;
 }
 
 /** Selector for {@link ISecurityService.explain}. */
@@ -2179,6 +2206,26 @@ export interface ISecurityService {
    * read is not served (a REST door answers 501), never an empty list.
    */
   describeEffectiveAccess?(userId: string, callerContext?: SecurityContext): Promise<EffectiveAccess>;
+
+  /**
+   * [ADR-0117 D6] Which companies the posts of an organization cover, for the
+   * screens that assign them: by business unit for a post held at one, and by
+   * person for a post held without a unit and a set given directly. The rule is
+   * `resolvePostCompanies` of `@objectstack/core`; the answer describes, and no
+   * access is allowed or refused by it.
+   *
+   * Never refused as a whole. A unit is told to a caller who may read it, in
+   * their own read of `sys_business_unit`; a person to a caller who may read
+   * that person's access, by the caller gate of {@link explain}, and to the
+   * person. Everything else asked about answers `null`, the same for an id that
+   * does not exist. A person of another organization covers nothing in this one.
+   *
+   * A store read that fails rejects: "could not be read" is never "covers none".
+   *
+   * **OPTIONAL, and absence is a defined state**: callers feature-detect and
+   * answer that the read is not served (a REST door answers 501).
+   */
+  describeCompanyCoverage?(request: CompanyCoverageRequest, callerContext?: SecurityContext): Promise<CompanyCoverageAnswer>;
 
   /**
    * List install-time audience-binding suggestions (a package proposes its
