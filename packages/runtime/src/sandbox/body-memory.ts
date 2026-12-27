@@ -60,9 +60,8 @@ export class RunMemory extends WebAssembly.Memory {
     super({ initial: INITIAL_PAGES, maximum: MAXIMUM_PAGES });
   }
 
-  /** Forget the run before: the next one brings its own engine and its own limit. */
+  /** Forget the limit of the run before. Its engine was let go of when its hold ended. */
   startRun(): void {
-    this.engine = undefined;
     this.capPages = MAXIMUM_PAGES;
     this.work = 'host';
     this.over = false;
@@ -106,7 +105,12 @@ export interface BodyMemory {
   readonly over: boolean;
   /** Run the body's own code. Throws when the body is over its limit, before or after. */
   runBody<T extends { dispose(): void }>(run: () => T): T;
-  /** Raise the limit this far above the body's own. */
+  /**
+   * Room for what the runner itself keeps in the VM, on top of the body's limit.
+   * Give no more than that takes: until the body has settled, the rest would be
+   * the body's to use, and it is never more than the limit once again. A run that
+   * is larger than its new cap already is over.
+   */
   allowExtra(bytes: number): void;
   /** The body has settled: throws when it went over. What the VM does from here on is the runner's, and never ends the run. */
   settle(): void;
@@ -126,12 +130,16 @@ export function limitBodyMemory(mod: QuickJSWASMModule, vm: QuickJSContext, memo
   // never touching, what the body may not have of them.
   const probe = engine._malloc(16);
   engine._free(probe);
-  const initial = INITIAL_PAGES * PAGE_BYTES;
-  const setAside = Math.floor(initial - (probe + memoryMb * MB) * SMALLEST_ASK);
-  if (setAside > 0) engine._malloc(setAside);
-  const cap = (extra: number): number =>
-    Math.max(INITIAL_PAGES, Math.ceil(((probe + Math.max(0, setAside) + memoryMb * MB + extra) * SMALLEST_ASK) / PAGE_BYTES));
-  memory.capPages = setAside > 0 ? INITIAL_PAGES : cap(0);
+  let aside = 0;
+  const allow = (extra: number): void => {
+    const most = (probe + memoryMb * MB + extra) * SMALLEST_ASK;
+    memory.capPages = Math.max(INITIAL_PAGES, Math.ceil(most / PAGE_BYTES));
+    if (aside) engine._free(aside);
+    aside = 0;
+    const spare = Math.floor(INITIAL_PAGES * PAGE_BYTES - most);
+    if (spare > 0) aside = engine._malloc(spare);
+  };
+  allow(0);
 
   // `executePendingJobs` reads which context ran from a view it made before the
   // jobs. When a job grew the memory that view is gone, and it would start a
@@ -213,7 +221,9 @@ export function limitBodyMemory(mod: QuickJSWASMModule, vm: QuickJSContext, memo
       return result;
     },
     allowExtra(bytes) {
-      memory.capPages = cap(bytes);
+      const settled = memory.work === 'settled';
+      allow(settled ? bytes : Math.min(bytes, memoryMb * MB));
+      if (!settled && memory.buffer.byteLength > memory.capPages * PAGE_BYTES) memory.over = true;
     },
     settle() {
       refuseWhenOver();

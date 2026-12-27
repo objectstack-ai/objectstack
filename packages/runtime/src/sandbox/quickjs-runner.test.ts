@@ -1,5 +1,5 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 20 — spawns the real producer once per single-cause fixture: 63 cases on real QuickJS sandboxes, the slowest being real waits that are their subject (600 ms and 500 ms host awaits, 250 ms CPU budgets spent by busy loops, wall-ceiling rollbacks); 4.8 s in a local run; slowest CI reading 10.1 s (scheduled full-battery run 41237094739, Test Core shard log) x 1.25, rounded up
+// test-budget: 20 — spawns the real producer once per single-cause fixture: 121 cases on real QuickJS sandboxes, the slowest being bodies that fill the default memory limit (up to 1.6 s) and real waits that are their subject (600 ms and 500 ms host awaits, 250 ms CPU budgets spent by busy loops, wall-ceiling rollbacks); 16.4 s in a local run, 9.2 s of it the 32 cases on the memory limit; the 89 others took 6.6 s in CI at most (seven runs of 2026-12-27, the slowest scheduled run 52134509785, Test Core shard log), so about 15 s for all x 1.25, rounded up, until CI has a reading of the 121
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TRANSACTION_UNSUPPORTED_CODE } from '@objectstack/objectql';
@@ -1886,6 +1886,9 @@ describe('QuickJSScriptRunner — a body\'s memory limit covers all the memory t
       hostRelayed: isHostRelayedSandboxError(e), runnerOwn: isRunnerOwnFault(e),
     }),
   );
+  /** Records of twenty short fields. */
+  const rows = (count: number) => Array.from({ length: count }, (_, i) =>
+    Object.fromEntries(Array.from({ length: 20 }, (_, k) => [k ? `field_${k}` : 'id', `value ${i} ${k}`])));
   const memoryBytes = (): number => (built.at(-1)!.memory() as { buffer: ArrayBuffer }).buffer.byteLength;
 
   it.each(['hook', 'action', 'job'] as const)('%s: blocks past the limit end as one block above it does', async (kind) => {
@@ -1961,13 +1964,13 @@ describe('QuickJSScriptRunner — a body\'s memory limit covers all the memory t
 
   // What the host hands in is the body's to keep: the answer of a read, and an error.
   it.each([
-    { what: 'an answer above the limit', rows: 26 },
-    { what: 'an answer too large to hand in at all', rows: 90 },
-    { what: 'an error whose fields are too large to hand in', rows: 90, fails: (fields: unknown[]) => Object.assign(new Error('refused'), { code: 'VALIDATION_FAILED', fields }) },
-    { what: 'an error whose message is', rows: 90, fails: (fields: unknown[]) => new Error(JSON.stringify(fields)) },
-  ])('$what ends the run with the same error, at once', async ({ rows, fails }) => {
+    { what: 'an answer above the limit', count: 6 },
+    { what: 'an answer too large to hand in at all', count: 20 },
+    { what: 'an error whose fields are too large to hand in', count: 20, fails: (fields: unknown[]) => Object.assign(new Error('refused'), { code: 'VALIDATION_FAILED', fields }) },
+    { what: 'an error whose message is', count: 20, fails: (fields: unknown[]) => new Error(JSON.stringify(fields)) },
+  ])('$what ends the run with the same error, at once', async ({ count, fails }) => {
     // Each text its own: the engine keeps equal ones once.
-    const answer = Array.from({ length: rows }, (_, id) => ({ id, text: String(id).padStart(MB, 'x') }));
+    const answer = Array.from({ length: count }, (_, id) => ({ id, text: String(id).padStart(MB, 'x') }));
     const api = {
       object: () => ({
         find: async () => {
@@ -1977,8 +1980,8 @@ describe('QuickJSScriptRunner — a body\'s memory limit covers all the memory t
       }),
     };
     const stuckAtTheCeiling = new Promise<string>((r) => { setTimeout(() => r('still running'), 9_000).unref(); });
-    const outcome = refusalOf(run(`const rows = await ctx.api.object('x').find({}); return rows.length;`, { api }));
-    expect(await Promise.race([outcome, stuckAtTheCeiling])).toMatchObject({ message: ended() });
+    const outcome = refusalOf(run(`const rows = await ctx.api.object('x').find({}); return rows.length;`, { api }, { memoryMb: 6 }));
+    expect(await Promise.race([outcome, stuckAtTheCeiling])).toMatchObject({ message: ended(undefined, 6) });
   });
 
   it('a rejection that arrives once the run is over is not left unhandled', async () => {
@@ -2033,15 +2036,56 @@ describe('QuickJSScriptRunner — a body\'s memory limit covers all the memory t
     expect(memoryBytes()).toBe(16 * MB);
   });
 
-  it.each(['carry', 'detect'] as const)('comparing a large ctx.result (%s) is the runner\'s work: it neither ends the run nor counts as the body\'s', async (resultChange) => {
-    const result = Array.from({ length: 5_000 }, (_, i) => Object.fromEntries(Array.from({ length: 20 }, (_, k) => [k ? `field_${k}` : 'id', `value ${i} ${k}`])));
-    const untouched = await run('return ctx.result.length;', { result }, { resultChange });
-    expect([untouched.value, untouched.resultChange, untouched.resultChanged ?? false]).toEqual([5_000, undefined, false]);
-    const rebuilt = await run('ctx.result = ctx.result.map((r) => ({ ...r, seen: true }));', { result }, { resultChange });
+  // The comparison needs more room than these limits leave, and gets it.
+  it.each(['carry', 'detect'] as const)('comparing ctx.result (%s) is the runner\'s work: it neither ends the run nor counts as the body\'s', async (resultChange) => {
+    const result = rows(400);
+    const untouched = await run('return ctx.result.length;', { result }, { resultChange, memoryMb: 1 });
+    expect([untouched.value, untouched.resultChange, untouched.resultChanged ?? false]).toEqual([400, undefined, false]);
+    const rebuilt = await run('ctx.result = ctx.result.map((r) => ({ ...r, seen: true }));', { result }, { resultChange, memoryMb: 1 });
     if (resultChange === 'detect') expect(rebuilt.resultChanged).toBe(true);
-    else expect((rebuilt.resultChange!.commit() as unknown[])).toHaveLength(5_000);
-    // The body's own memory still counts on top of the result it was shown.
-    expect(await refusalOf(run(`const kept = []; ${UNTIL_REFUSED.blocks}`, { result }, { resultChange })))
-      .toMatchObject({ message: ended() });
+    else expect((rebuilt.resultChange!.commit() as unknown[])).toHaveLength(400);
   });
+
+  // What the comparison keeps has room beside the limit, and the body none of it.
+  it.each([
+    { what: 'records of one small value', record: (i: number): object => ({ n: i }) },
+    { what: 'empty records', record: (): object => ({}) },
+    { what: 'empty lists', record: (): object => [] },
+  ])('a body handed a ctx.result of many $what keeps no more than its limit', async ({ record }) => {
+    const over = { result: Array.from({ length: 8_000 }, (_, i) => record(i)) };
+    const opts = { resultChange: 'carry', memoryMb: 4 } as const;
+    expect((await run(`${keep(20, HUNDRED_KB)} return kept.length;`, over, opts)).value).toBe(20);
+    expect(await refusalOf(run(`${keep(45, HUNDRED_KB)} return kept.length;`, over, opts))).toMatchObject({ message: ended(undefined, 4) });
+  });
+
+  it.each(['input', 'previous', 'records', 'result'] as const)('a ctx.%s above the limit ends the run before the body starts', async (key) => {
+    const called: string[] = [];
+    const large = rows(1_000);
+    const handed: Partial<ScriptContext> = key === 'records' ? { records: large.map((input) => ({ input })) } as never : { [key]: large };
+    const log = { info: () => called.push('log') } as never;
+    expect(await refusalOf(run("ctx.log.info('started');", { ...handed, log }, { memoryMb: 1, resultChange: key === 'result' ? 'carry' : undefined })))
+      .toMatchObject({ message: ended(undefined, 1) });
+    expect(called).toEqual([]);
+  });
+
+  // The counts the upgrade entry and the changeset name.
+  it.each(['read', 'write'] as const)('under the default limit a ctx.api %s of 10,000 records of twenty short fields passes, and one of 15,000 ends', async (call) => {
+    const api = { object: () => ({ find: async (q: { limit: number }) => rows(q.limit), insert: async (sent: unknown[]) => sent.length }) };
+    const work = (count: number) => run(
+      call === 'read'
+        ? `return (await ctx.api.object('x').find({ limit: ${count} })).length;`
+        : `const sent = []; for (let i = 0; i < ${count}; i++) { const r = { id: 'value ' + i }; for (let k = 1; k < 20; k++) r['field_' + k] = 'value ' + i + ' ' + k; sent.push(r); }
+           return await ctx.api.object('x').insert(sent);`,
+      { api },
+      { kind: 'action' },
+    );
+    expect((await work(10_000)).value).toBe(10_000);
+    expect(await refusalOf(work(15_000))).toMatchObject({ message: ended("action 't'") });
+  }, 30_000);
+
+  it('under the default limit a batch hook handed 5,000 of them in ctx.records passes, and one handed 10,000 ends', async () => {
+    const batch = (count: number) => run('return ctx.records.length;', { records: rows(count).map((input, index) => ({ index, input, result: { ...input } })) } as never);
+    expect((await batch(5_000)).value).toBe(5_000);
+    expect(await refusalOf(batch(10_000))).toMatchObject({ message: ended() });
+  }, 30_000);
 });

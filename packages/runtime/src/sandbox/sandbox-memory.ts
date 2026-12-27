@@ -15,7 +15,8 @@
  * - Nothing an earlier run left behind. The whole memory is zeroed when it comes
  *   back, and the engine writes its own initial data again when it starts.
  * - Nothing an earlier run does later. Its engine is cut off before the memory
- *   is given back: its exports refuse, and the views it wrote through are detached.
+ *   is given back: its exports refuse, the views it wrote through are detached, and
+ *   the memory lets go of it.
  * - Only a memory whose run ended in order. One that grew, whose run went over
  *   its memory limit, or whose engine threw (a trap, an abort, a failed
  *   teardown), is dropped for V8 to reclaim.
@@ -123,6 +124,8 @@ export class SandboxMemoryPool {
       release: () => {
         if (!live) return;
         live = false;
+        // Else a kept memory would hold the ended run's engine until the next run.
+        memory.engine = undefined;
         if (!faulted && !memory.over) this.takeBack(memory);
       },
     };

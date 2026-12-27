@@ -201,6 +201,10 @@ names one literally is refused at save.
   the hook does not run.
 - **`runAs`, `priority` and `timeoutMs` apply to the run**, not to a record. The
   time limit is the same for one record and for two hundred.
+- **The records count towards the body's [memory limit](/docs/automation/hook-bodies).**
+  Under the default of 32 MB, a hook handed 5,000 records of twenty short fields
+  runs, and one handed 10,000 ends with an out-of-memory error. Raise
+  `memoryMb`, or send fewer records in one insert.
 - **Inserts only.** `batch: true` is refused with any event but `beforeInsert`
   and `afterInsert`, and with `async: true`, a `retryPolicy`, `onError: 'log'`
   or an `expression` body.

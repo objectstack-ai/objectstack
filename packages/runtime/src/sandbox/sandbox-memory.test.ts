@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import type { RunMemory } from './body-memory.js';
 import { QuickJSScriptRunner } from './quickjs-runner.js';
 import type { ScriptContext, ScriptRunOptions } from './script-runner.js';
 
@@ -237,6 +238,8 @@ describe('the memory of a sandboxed run', () => {
 
     expect(() => built[0].engine._malloc(8)).toThrow(/a run that has ended/);
     expect(view.byteLength).toBe(0);
+    // While it waits for the next run, the memory holds nothing of that engine.
+    expect((built[0].memory as unknown as RunMemory).engine).toBeUndefined();
   });
 
   it('is never shared by a run and the run nested in it, nor by runs side by side', async () => {

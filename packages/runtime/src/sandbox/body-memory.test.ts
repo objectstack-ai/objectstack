@@ -123,6 +123,25 @@ describe('body memory', () => {
     run.vm.dispose();
   });
 
+  it('room of the runner\'s own is no more than the limit once again, and the body has it only while it is given', async () => {
+    const run = await open(8);
+    run.memory.allowExtra(1000 * MB);
+    expect(run.body(keep(14))).toBe(140);
+    run.memory.allowExtra(0);
+    expect(run.memory.over).toBe(true);
+
+    const above = await open(8);
+    above.memory.allowExtra(1000 * MB);
+    expect(() => above.body(keep(19))).toThrow('out of memory');
+
+    // Given and taken back unused, it leaves the limit where it was.
+    const back = await open(8);
+    back.memory.allowExtra(4 * MB);
+    back.memory.allowExtra(0);
+    expect(back.body(keep(7.8))).toBe(78);
+    expect(() => back.body(keep(2, 'more'))).toThrow('out of memory');
+  });
+
   it('a queued job that grows the memory leaves the run its one context', async () => {
     const run = await open(64);
     expect(run.body(`Promise.resolve().then(() => { ${keep(30)} }); 1`)).toBe(1);
