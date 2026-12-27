@@ -450,8 +450,8 @@ A **missing required binding** fails the build:
 
 ```
   ✗ Author-time rules failed (1 issue)
-  • page "showcase_renewals_pipeline" › <ObjectChart>: <ObjectChart> is missing the required prop "objectName".
-      fix: Pass objectName={…}: The object this block binds to (server-connected).
+  • page "showcase_renewals_pipeline" › <ObjectChart>: <ObjectChart> is bound to nothing: it needs one of "objectName", "dataset" or "data".
+      fix: Pass one of objectName={…}, dataset={…}, data={…}. See the react-tier component contract.
       rule: react-prop-missing-required  at pages[28].source
 ```
 

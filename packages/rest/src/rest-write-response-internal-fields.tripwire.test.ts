@@ -439,6 +439,9 @@ const DISPOSITIONS: Record<string, Disposition> = {
   // [#35402] The Change Owner doors answer the record's new owner, or a
   // per-row report of failed ids — never the record they wrote.
   [`POST ${D}/:object/:id/change-owner`]: { kind: 'no-record-echo', why: 'Change Owner receipt: object, id, the new owner id or queue and whether the owner was notified; never a record body.' },
+  [`POST ${D}/:object/move-company`]: { kind: 'no-record-echo', why: 'Company move report: counts, moved ids with the company each was in, and failed row ids (id, code, refusal sentence), never a record body.' },
+  [`POST ${D}/:object/move-company/preview`]: { kind: 'no-record-echo', why: 'Company move preview: counts per company and the companies on offer (id, name); writes nothing and answers no record.' },
+  [`POST ${D}/:object/move-company/default`]: { kind: 'no-record-echo', why: 'The company a new record would be given and the ones on offer (id, name); writes nothing and answers no record, the posted one included.' },
   [`POST ${D}/:object/change-owner`]: { kind: 'no-record-echo', why: 'Change Owner report: per-field count and failed row ids (id, code, refusal sentence), never a record body.' },
 
   // [#30237] The recycle bin's acts answer receipts: the restore's is read
