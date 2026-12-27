@@ -51,6 +51,7 @@ import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
 import { rowsSavedTogether, RowsToldApartError, type WriteBeside } from './insert-rows-together.js';
 import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
+import { settleTotals, type WrittenTotals } from './summary-recompute-settle.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, hookMatchesObject, hookNamesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
 import { isKernelPackageScope } from './engine-actions.js';
@@ -976,13 +977,12 @@ export class SummariesAndExpansionFacet {
     // Retry a transient failure (a turso `fetch failed` on the parent
     // aggregate/update) with backoff — a network blip here used to leave
     // the parent summary silently stale (framework#3147).
-    const writeParent = (parentObject: string, parentId: string, fields: Record<string, unknown>) => withTransientRetry(async () => {
-      await this.update(
+    const writeParent = (parentObject: string, parentId: string, fields: Record<string, unknown>) => withTransientRetry(
+      () => this.update(
         parentObject,
         { id: parentId, ...fields },
         { context: systemCtx, [SUMMARY_RECOMPUTE_WRITE]: true } as any,
-      );
-    }, this.summaryRetryOptions);
+      ), this.summaryRetryOptions);
 
     // [#44986] A roll-up without a parent record has no total to keep, so it
     // does not fail the child's write: a cascade can remove the parent before
@@ -1006,6 +1006,33 @@ export class SummariesAndExpansionFacet {
       return true;
     };
 
+    // One parent — a single-row write — asks today's one-parent aggregate,
+    // statement for statement. Several ask one grouped aggregate per chunk of
+    // ids. Both read the computation `summary-aggregate.ts` owns (#6063).
+    const totalsNow = (desc: SummaryDescriptor, parentIds: string[]) => withTransientRetry(async () => {
+      if (parentIds.length === 1) {
+        return new Map([[parentIds[0], await aggregateSummaryValue(this.facade, desc, parentIds[0], systemCtx)]]);
+      }
+      return await aggregateSummaryValues(this.facade, desc, parentIds, systemCtx);
+    }, this.summaryRetryOptions);
+
+    // [#46117] A save beside this one can have moved a total between the read
+    // of it and the write. So each is read again after the write, and written
+    // again if it moved and nobody else has written it since.
+    const settle = (written: WrittenTotals[], failed: (parent: WrittenTotals, desc: SummaryDescriptor, err: unknown) => void) => settleTotals(written, {
+      read: totalsNow,
+      stored: async (parentObject, parentId, fields) => (await this.facade.findOne(parentObject, { where: { id: parentId }, fields: ['id', ...fields], context: systemCtx })) as Record<string, unknown> | null,
+      write: async (parentObject, parentId, fields) => {
+        try {
+          return (await writeParent(parentObject, parentId, fields)) ?? null;
+        } catch (err) {
+          if (await parentIsAbsent(parentObject, parentId, err)) return undefined;
+          throw err;
+        }
+      },
+      failed,
+    });
+
     if (reachesChild()) {
       for (const { parentObject, parentId, descs } of writes.values()) {
         const fields: Record<string, unknown> = {};
@@ -1025,12 +1052,16 @@ export class SummariesAndExpansionFacet {
           }
         }
         if (computed.length === 0) continue;
+        let answered: unknown;
         try {
-          await writeParent(parentObject, parentId, fields);
+          answered = await writeParent(parentObject, parentId, fields);
         } catch (err) {
           if (await parentIsAbsent(parentObject, parentId, err)) continue;
           for (const desc of computed) recordFailure(desc, parentId, err);
+          continue;
         }
+        const totals = new Map(computed.map((desc) => [desc, fields[desc.summaryField]]));
+        await settle([{ parentObject, parentId, totals, answered }], (_parent, desc, err) => recordFailure(desc, parentId, err));
       }
       return failures;
     }
@@ -1038,16 +1069,7 @@ export class SummariesAndExpansionFacet {
     const values = new Map<SummaryDescriptor, Map<string, unknown>>();
     for (const [desc, parentIds] of idsByDesc) {
       try {
-        values.set(desc, await withTransientRetry(async () => {
-          // One parent — a single-row write — asks today's one-parent
-          // aggregate, statement for statement. Several ask one grouped
-          // aggregate per chunk of ids. Both read the computation
-          // `summary-aggregate.ts` owns (#6063).
-          if (parentIds.length === 1) {
-            return new Map([[parentIds[0], await aggregateSummaryValue(this.facade, desc, parentIds[0], systemCtx)]]);
-          }
-          return await aggregateSummaryValues(this.facade, desc, parentIds, systemCtx);
-        }, this.summaryRetryOptions));
+        values.set(desc, await totalsNow(desc, parentIds));
       } catch (err) {
         for (const parentId of parentIds) recordFailure(desc, parentId, err);
       }
@@ -1055,13 +1077,16 @@ export class SummariesAndExpansionFacet {
     // [#44313] Each parent's failures are kept apart until all have run, so the
     // caller reads them in the order of the parents whichever ended first.
     const queue = [...writes.values()].map((write) => ({ ...write, failed: [] as Array<[SummaryDescriptor, unknown]> }));
-    const writeOne = async ({ parentObject, parentId, descs, failed }: (typeof queue)[number]): Promise<void> => {
+    const written = new Map<WrittenTotals, (typeof queue)[number]>();
+    const writeOne = async (parent: (typeof queue)[number]): Promise<void> => {
+      const { parentObject, parentId, descs, failed } = parent;
       const fields: Record<string, unknown> = {};
       const computed = descs.filter((desc) => values.has(desc));
       if (computed.length === 0) return;
       for (const desc of computed) fields[desc.summaryField] = values.get(desc)!.get(parentId);
       try {
-        await writeParent(parentObject, parentId, fields);
+        const answered = await writeParent(parentObject, parentId, fields);
+        written.set({ parentObject, parentId, totals: new Map(computed.map((desc) => [desc, fields[desc.summaryField]])), answered }, parent);
       } catch (err) {
         if (await parentIsAbsent(parentObject, parentId, err)) return;
         // The one write carried every field below, so each is as stale as
@@ -1075,6 +1100,7 @@ export class SummariesAndExpansionFacet {
     const atOnce = queue.length > 1 && writeTransactionOf(this, execCtx) === undefined && parentsAreIndependent(this, objects, descriptors)
       ? Math.min(PARENTS_AT_ONCE, queue.length) : 1;
     await Promise.all(Array.from({ length: atOnce }, inTurn));
+    await settle([...written.keys()], (parent, desc, err) => { written.get(parent)?.failed.push([desc, err]); });
     for (const { parentId, failed } of queue) for (const [desc, err] of failed) recordFailure(desc, parentId, err);
     return failures;
   }
