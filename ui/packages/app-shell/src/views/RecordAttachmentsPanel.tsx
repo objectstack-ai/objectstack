@@ -42,7 +42,7 @@ import { toast } from 'sonner';
 import { createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
-import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged, sameRelatedRows, useRelatedReader } from '@object-ui/react';
+import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged, sameRelatedRows, usePreviewMode, useRelatedReader } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
 import { formatDate, resolveAffordance, type ConfirmationHandler } from '@object-ui/core';
@@ -304,7 +304,14 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
    * record, which this verdict cannot see.
    */
   const perms = usePermissions();
-  const canUpload = resolveAffordance('attachmentUpload', { objectName: 'sys_attachment', perms }).allowed;
+  /**
+   * On a design or preview surface (the Studio page editor) the record is a
+   * sample, and real. An upload, the caller's own delete and every rename go
+   * through the storage routes, past the data source that surface hands down,
+   * so the panel offers none of its writes there: it lists the files.
+   */
+  const previewing = usePreviewMode();
+  const canUpload = !previewing && resolveAffordance('attachmentUpload', { objectName: 'sys_attachment', perms }).allowed;
   const canDelete = resolveAffordance('attachmentDelete', { objectName: 'sys_attachment', perms }).allowed;
   /**
    * Rename follows the rename door's two limbs. The door renames the caller's
@@ -320,8 +327,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   const callerId = user?.id ?? currentUserId ?? null;
   /** Whether the caller uploaded `row`: the comparison both storage doors make on `uploaded_by`. */
   const isOwnUpload = (row: AttachmentRow): boolean => !!callerId && uploaderIdOf(row) === callerId;
-  const canDeleteRow = (row: AttachmentRow): boolean => isOwnUpload(row) || canDelete;
-  const canRename = (row: AttachmentRow): boolean => isOwnUpload(row) || canEditAttachments;
+  const canDeleteRow = (row: AttachmentRow): boolean => !previewing && (isOwnUpload(row) || canDelete);
+  const canRename = (row: AttachmentRow): boolean => !previewing && (isOwnUpload(row) || canEditAttachments);
 
   // Same base-URL convention as RecordDetailView's raw API fetches: the
   // Vite dev console proxies same-origin `/api` unless VITE_SERVER_URL

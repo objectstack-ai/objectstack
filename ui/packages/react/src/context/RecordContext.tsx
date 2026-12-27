@@ -146,9 +146,9 @@ export interface RecordContextValue<TData = any, TObjectSchema = any> {
    * (objectui#9197). `getObjectSchema` is a REQUIRED member of `DataSource`,
    * so a reader gets the compiler's answer about it instead of a cast.
    *
-   * Optional: hosts that render a record with no adapter bound (the Studio
-   * designer and palette previews) leave it undefined, and renderers treat
-   * that as "cannot self-fetch" rather than throwing.
+   * Optional: hosts that render a record with no adapter bound leave it
+   * undefined, and renderers treat that as "cannot self-fetch" rather than
+   * throwing. The Studio page editor hands one that reads and never writes.
    */
   dataSource?: DataSource;
   /** Loaded record data (flat record map). Undefined while loading. */

@@ -20,8 +20,9 @@
  * references it (objectstack#4358).
  *
  * Renders nothing without a record identity (e.g. a page composed outside a
- * RecordContext). A missing dataSource is tolerated: the panel just shows its
- * empty state — that is what Studio's PagePreview binds.
+ * RecordContext). A missing dataSource is tolerated: the panel issues no read.
+ * Studio's page editor hands a read-only one, and there the panel lists the
+ * files and offers no write.
  */
 
 import * as React from 'react';
