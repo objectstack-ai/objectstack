@@ -43,6 +43,7 @@ import '@object-ui/plugin-form';
 import '../../../console/blocks/productBlocks';
 import '../../record-approval-decision-renderer';
 import '../../approval-decision/ApprovalDecisionPanel';
+import '../../record-approvals-renderer';
 import { ConsoleActionRuntimeProvider } from '../../../hooks/useConsoleActionRuntime';
 import { PagePreview } from './PagePreview';
 // The source loads these lazily; pay that load at collection, not inside a
@@ -89,6 +90,13 @@ const SAMPLES: Record<string, any> = {
   },
 };
 
+/** The sample vendor's own pending request, sent in by the person looking. */
+const PENDING_REQUEST = {
+  id: 'q2', status: 'pending', object_name: 'vendor', record_id: 'v1', submitter_id: 'u1',
+  pending_approvers: ['u2'], pending_approver_names: { u2: 'Ada' },
+  viewer: { can_act: false, is_submitter: true },
+};
+
 const page = (components: unknown[], object: string) => ({
   name: 'a_page', label: 'A page', type: 'record', object, kind: 'full', regions: [{ name: 'main', components }],
 });
@@ -117,7 +125,8 @@ beforeEach(() => {
     const object = url.match(/^\/api\/v1\/(?:meta\/object|data)\/([a-z_]+)/)?.[1] ?? '';
     const body = url.startsWith('/api/v1/meta/object/') ? { item: OBJECTS[object] }
       : url.startsWith('/api/v1/data/') ? { records: [SAMPLES[object]] }
-        : { success: true, data: {} };
+        : url.includes('/approvals/requests?') ? { data: [PENDING_REQUEST] }
+          : { success: true, data: {} };
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   };
   vi.stubGlobal('fetch', vi.fn(answer));
@@ -220,6 +229,8 @@ const CASES: Array<[string, unknown, () => Promise<void>, string?]> = [
     { type: 'object-form', properties: { objectName: 'receipt', mode: 'create', fields: ['vendor'] } },
     pressCreateNew,
   ],
+  // Sends without the action runner.
+  ['approvals block, Send reminder', { type: 'record:approvals' }, () => press('Send reminder')],
   // The bar in it mounts an action runtime of its own.
   ['approval decision', { type: 'record:approval_decision' }, () => press('Approve it'), 'sys_approval_request'],
 ];

@@ -1812,9 +1812,10 @@ export class ActionRunner {
   /**
    * A held copy of this runner for a preview drawn below it: the same context
    * and handlers, and nothing runs (see {@link ActionRunner.holdForPreview}).
-   * This runner is untouched, so the editor around the preview keeps running
+   * This runner is not held, so the editor around the preview keeps running
    * its own actions, and what the preview's blocks write onto their runner's
-   * context stays in the preview.
+   * context stays in the preview. The handler and script registries are
+   * shared: one registered from inside the preview is on this runner too.
    */
   heldForPreview(): ActionRunner {
     const held = this.scopedTo({});
