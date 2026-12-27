@@ -12,11 +12,12 @@ import { readBootSession } from './bootSession.js';
 import { sessionEndEvents } from './session-end-events.js';
 import { keepSameUser, useServerOrganizationAdoption } from './useServerOrganizationAdoption.js';
 import { useOrganizationDetailsFollow } from './useOrganizationDetailsFollow.js';
+import { useOwedSessionRead } from './useOwedSessionRead.js';
 import { runBeforeSignOut } from './beforeSignOut.js';
 import type { AuthUser, AuthClient, AuthProviderOptions, PreviewModeOptions, AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig, SignInWithProviderOptions, SignOutOptions, SignInTwoFactorCodeKind, TwoFactorChallenge } from './types.js';
 import { TWO_FACTOR_CHALLENGE_ENDED_CODES } from './two-factor-codes.js';
 import { AuthCtx, type AuthContextValue } from './AuthContext.js';
-import { createAuthClient, sessionReadWasInconclusive, takePreflightSession, TokenStorage } from './createAuthClient.js';
+import { createAuthClient, sessionReadWasInconclusive, sessionReadWasUnjudged, takePreflightSession, TokenStorage } from './createAuthClient.js';
 import { ActiveOrganizationStorage, SessionUserScope, purgeSignedOutUserClientState } from './ActiveOrganizationStorage.js';
 import { notifyActiveOrganizationMayHaveMoved } from './organization-change-events.js';
 import { clearSignOutRoundTrip, readSignOutReturnTo, readSignOutRoundTrip } from './signOutRoundTrip.js';
@@ -208,6 +209,10 @@ export function AuthProvider({
     answer: Promise<AuthOrganizationMember | null>;
   } | null>(null);
 
+  // objectstack#46346 — a session read after boot was not answered, and none
+  // since has been. `useOwedSessionRead` below asks again while it is up.
+  const [sessionReadOwed, setSessionReadOwed] = useState(false);
+
   /**
    * The ONE session loader. Runs on mount (below) and on every later
    * re-resolution — `refreshSession` on the context, and the rotation
@@ -221,6 +226,9 @@ export function AuthProvider({
    * `atBoot` marks the mount's load: while a stored token waits for a server
    * that cannot answer yet, it keeps asking and `isLoading` stays up, so the
    * loading frame shows and not the sign-in page (objectstack#43338).
+   *
+   * After boot, a read the server could not answer changes nothing on screen:
+   * it is not a sign-out (objectstack#46346). It is owed, and asked again.
    */
   const loadSession = useCallback(async (isCancelled?: () => boolean, atBoot = false) => {
     sessionLoadInFlight.current = true;
@@ -229,6 +237,11 @@ export function AuthProvider({
         ? await readBootSession(client, () => isCancelled?.() ?? false)
         : await client.getSession();
       if (isCancelled?.()) return;
+      if (!result && !atBoot && sessionReadWasUnjudged(client)) {
+        setSessionReadOwed(true);
+        return;
+      }
+      setSessionReadOwed(false);
       if (result) {
         // objectstack#42904 — a renewed session token re-reads the session at
         // any moment, for a person who has not changed. The held object stays,
@@ -323,6 +336,15 @@ export function AuthProvider({
    */
   const sessionEndCheckInFlight = useRef(false);
   const holdsSession = user !== null && session !== null;
+
+  useOwedSessionRead({
+    owed: enabled && !isPreviewMode && sessionReadOwed,
+    userId: holdsSession ? user.id : null,
+    sessionLoadInFlight,
+    sessionLoadGeneration,
+    readSession: loadSession,
+  });
+
   useEffect(() => {
     if (!enabled || isPreviewMode || !holdsSession) return;
     // Cleared when the session this subscription was made for changes (a
