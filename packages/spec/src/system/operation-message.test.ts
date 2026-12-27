@@ -471,6 +471,33 @@ describe('operation message catalog — an out-of-office delegation that belongs
 });
 
 /**
+ * [ADR-0117 D9] A company that may not be added. The call site is pinned in
+ * `packages/plugins/plugin-sharing/src/company-limit-guard.test.ts`.
+ */
+describe('operation message catalog — one company too many', () => {
+  const KEYS = ['company_limit_one', 'company_limit_number', 'company_limit_unconfirmed'] as const;
+
+  it('every locale words all three, each its own, with no API name, and only one says a number', () => {
+    const catalogs = Object.entries(BUILTIN_OPERATION_MESSAGES);
+    expect(catalogs.length).toBeGreaterThanOrEqual(4);
+    for (const [locale, catalog] of catalogs) {
+      expect(new Set(KEYS.map((key) => catalog[key])).size, locale).toBe(KEYS.length);
+      for (const key of KEYS) {
+        expect(catalog[key], `${locale} ${key}`).toBeTruthy();
+        expect(catalog[key], `${locale} ${key}`).not.toMatch(/COMPANY_LIMIT|sys_|_id\b|multi-company/);
+        expect(catalog[key]!.match(/\{\{\w+\}\}/g) ?? [], `${locale} ${key}`).toEqual(key === 'company_limit_number' ? ['{{allowed}}'] : []);
+        if (locale !== 'en') expect(catalog[key], `${locale} ${key}`).not.toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
+      }
+    }
+  });
+
+  it('says the number the licence allows', () => {
+    expect(renderOperationMessage({ messageKey: 'company_limit_number', params: { allowed: 3 } }, { locale: 'zh-CN' }))
+      .toBe('您的许可允许一个组织有 3 家公司。要再增加公司，需要允许更多公司的许可。已有的公司不受影响。');
+  });
+});
+
+/**
  * A refused manual (ADR-0046 §6.7, #45077): the sign-in refusal and one
  * sentence per kind of gate. The call sites are pinned in
  * `packages/rest/src/meta-docs-audience-refusal-locale-45077.test.ts`.

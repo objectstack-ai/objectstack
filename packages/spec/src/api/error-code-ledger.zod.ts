@@ -764,6 +764,7 @@ export const ERROR_CODE_LEDGER = {
   ],
   '@objectstack/plugin-sharing': [
     'AUDIENCE_NOT_ALLOWED',
+    'COMPANY_LIMIT_REACHED',      // [ADR-0117 D9] 403: the write would leave the organization with more companies than it may have (`company-limit-guard.ts`)
     'ELIGIBILITY_UNEVALUABLE',    // [#7861] publicSharing.eligibility would not compile / faulted on the record — refused, never issued past an unanswered policy
     'EXPIRED_OR_REVOKED',
     'EXPIRY_IN_PAST',

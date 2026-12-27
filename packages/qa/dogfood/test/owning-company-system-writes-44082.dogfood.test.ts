@@ -152,6 +152,7 @@ describe('[#44082] a record the system creates names its company', () => {
 
   beforeAll(async () => {
     stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], {
+      companies: 'any-number',
       automation: true,
       extraPlugins: [new RecordChangeTriggerPlugin()],
       security: new SecurityPlugin({

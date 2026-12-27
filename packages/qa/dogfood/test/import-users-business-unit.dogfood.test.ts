@@ -71,7 +71,7 @@ function harness(boot: () => Promise<VerifyStack>) {
 }
 
 describe('#44077: a bulk user import and the department column', () => {
-  const h = harness(() => bootStack(crmStack as never));
+  const h = harness(() => bootStack(crmStack as never, { companies: 'any-number' }));
   const units: Record<string, string> = {};
 
   beforeAll(async () => {

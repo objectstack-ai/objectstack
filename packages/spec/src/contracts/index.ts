@@ -63,6 +63,8 @@ export * from './ownership-queue-service.js';
 export * from './work-calendar-service.js';
 // The screen watermark's switch (registered as `screen-watermark`; the open edition registers none).
 export * from './screen-watermark-service.js';
+// [ADR-0117 D9] How many companies one organization may have (registered as `multi-company-gate`; the open edition registers none).
+export * from './multi-company-gate.js';
 export * from './share-link-service.js';
 // './report-service.js' (the saved-report contract and its seven types) removed
 // (#20102): the saved-report stack it described had zero callers in any repo.

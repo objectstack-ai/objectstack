@@ -200,7 +200,8 @@ export interface ThrownHttpError {
    * `refusals[]` (#36877, {@link declaredRefusalLines}), an address refusal's
    * `holder` (#38626, {@link formAddressRefusalHolder}), a refused
    * related-record condition's `reason`, `field` and `limit` (#43834,
-   * {@link relationFilterRefusal}). Absent rather than `{}` when the
+   * {@link relationFilterRefusal}), a refused company's `reason`, `allowed`
+   * and `current` ({@link companyLimitDetails}). Absent rather than `{}` when the
    * throw carried none, so an empty object never reads as "there is context
    * here".
    */
@@ -369,6 +370,34 @@ export function relationFilterRefusal(error: unknown): RelationFilterRefusal | u
   return reason === 'relation_filter_limit' && typeof limit === 'number' ? { reason, field, limit } : undefined;
 }
 
+/** What is stated about a company that was not added, beside the sentence. */
+export type CompanyLimitDetails =
+  | {
+      readonly reason: 'company_limit';
+      /** How many companies the organization may have. */
+      readonly allowed: number;
+      /** How many it has. */
+      readonly current: number;
+    }
+  | { readonly reason: 'license_unconfirmed'; readonly current: number };
+
+/**
+ * [ADR-0117 D9] Why a write of a business unit that adds a company was refused,
+ * as every door answers it in `details`, or `undefined` for any other thrown
+ * value. Recognised by SHAPE, the {@link formAddressRefusalHolder} precedent,
+ * and read by {@link resolveThrownHttpError} and by the `/data` classification,
+ * so no door carries a second recogniser.
+ */
+export function companyLimitDetails(error: unknown): CompanyLimitDetails | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const e = error as { code?: unknown; refusal?: { reason?: unknown; allowed?: unknown; current?: unknown } | null };
+  if (e.code !== 'COMPANY_LIMIT_REACHED' || typeof e.refusal !== 'object' || e.refusal === null) return undefined;
+  const { reason, allowed, current } = e.refusal;
+  if (typeof current !== 'number') return undefined;
+  if (reason === 'license_unconfirmed') return { reason, current };
+  return reason === 'company_limit' && typeof allowed === 'number' ? { reason, allowed, current } : undefined;
+}
+
 /** [#36877] One sentence of a declared refusal thrown as a list: the reason and its rendered sentence. */
 export interface DeclaredRefusalLine {
   readonly reason: string;
@@ -493,6 +522,8 @@ export function resolveThrownHttpError(error: unknown, fallbackStatus = 500): Th
   const reason = agentSaveRefusalReason(e);
   // [#43834] Why a condition on a related record's field was refused.
   const relation = relationFilterRefusal(e);
+  // [ADR-0117 D9] How many companies the organization may have, and has.
+  const companyLimit = companyLimitDetails(e);
   const details: Record<string, unknown> = {
     // A truthy NON-string `code` (a driver errno, say) is context and stays
     // context — promoting it would put a number in the field callers branch on,
@@ -505,6 +536,7 @@ export function resolveThrownHttpError(error: unknown, fallbackStatus = 500): Th
     ...(holder ? { holder } : {}),
     ...(reason ? { reason } : {}),
     ...relation,
+    ...companyLimit,
   };
 
   const userMessage = declaredUserMessage(error);
