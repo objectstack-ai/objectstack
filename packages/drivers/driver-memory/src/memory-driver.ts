@@ -329,16 +329,22 @@ function withoutUndefinedOwnKeys<T extends Record<string, any>>(record: T): T {
   return (out as T) ?? record;
 }
 
+/** The value `obj` holds under `key` as its OWN key; anything else is no value. */
+function ownValue(obj: any, key: string): any {
+  return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+}
+
 /**
- * Read a nested property by dot-notation (`"user.name"`).
+ * Read a nested property by dot-notation (`"user.name"`), own keys only: a
+ * record holds what was stored in it.
  *
  * [#5930 step 4] Lived in `memory-matcher.ts` and was the ONE symbol this
- * driver imported from it; moved here, byte-for-byte, when ruling D6 retired
- * that reference matcher (no production caller).
+ * driver imported from it; moved here when ruling D6 retired that reference
+ * matcher (no production caller).
  */
 function getValueByPath(obj: any, path: string): any {
-  if (!path.includes('.')) return obj[path];
-  return path.split('.').reduce((o, i) => (o ? o[i] : undefined), obj);
+  if (!path.includes('.')) return ownValue(obj, path);
+  return path.split('.').reduce((o, i) => (o ? ownValue(o, i) : undefined), obj);
 }
 
 /**
@@ -348,7 +354,7 @@ function getValueByPath(obj: any, path: string): any {
  * {@link getValueByPath} walks a stored record.
  */
 function getOutputColumn(row: any, name: string): any {
-  return Object.prototype.hasOwnProperty.call(row, name) ? row[name] : undefined;
+  return ownValue(row, name);
 }
 
 /**
@@ -2139,7 +2145,8 @@ export class InMemoryDriver implements IDataDriver {
         // Every column is written as one of the row's OWN keys, under exactly
         // the output name the query gives: `alias ?? field` for a grouping
         // entry, `alias` for an aggregation. A name with dots is one name, as
-        // it is in driver-sql and in objectql's in-memory grouping.
+        // an alias is in driver-sql and any name is in objectql's in-memory
+        // grouping.
         const row: Record<string, unknown> = {};
         
         // A. Add Group fields to row (if groupBy exists)
@@ -2667,16 +2674,16 @@ export class InMemoryDriver implements IDataDriver {
    * Project specific fields from a record.
    */
   private projectFields(record: any, fields: string[], readColumn = getValueByPath): any {
-    const result: any = {};
+    const result: Record<string, unknown> = {};
     for (const field of fields) {
       const value = readColumn(record, field);
       if (value !== undefined) {
-        result[field] = value;
+        defineOwnColumn(result, field, value);
       }
     }
     // Always include id if not explicitly listed
     if (!fields.includes('id') && record.id !== undefined) {
-      result.id = record.id;
+      defineOwnColumn(result, 'id', record.id);
     }
     return result;
   }
