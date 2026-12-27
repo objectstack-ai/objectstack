@@ -11,6 +11,7 @@ import { refuseUndeclaredObjects } from '../../utils/migrate-object-scope.js';
 // than erasing the lookup to `any`, so a rename breaks this at compile time
 // instead of silently reporting zero objects.
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
+import { isUniqueDeclared } from '@objectstack/spec/data';
 // TYPE-ONLY on purpose. The value side (`resolveSeedTenancyExec` and the three
 // platform constants) is loaded with `await import()` inside `run()`: oclif
 // `import()`s every command module on every CLI invocation, so a heavy static
@@ -133,8 +134,8 @@ export interface DuplicateScanTarget {
   partitionField: string;
   /** Why the field is an identifier at all. */
   identifier: 'autonumber' | 'unique';
-  /** The authored `unique` spelling, when the field carries one. */
-  uniqueScope: 'organization' | 'global' | null;
+  /** The scope the field's `unique` declares, when it carries one. */
+  uniqueScope: 'organization' | 'company' | 'global' | null;
 }
 
 /** One `(object, field)` this run could NOT probe, and why. */
@@ -463,7 +464,7 @@ export function collectScanTargets(
     const entries = fieldEntriesOf(obj?.fields);
     const identifiers = entries.filter(({ def }) => {
       const unique = def?.unique;
-      return def?.type === 'autonumber' || unique === true || unique === 'organization' || unique === 'global';
+      return def?.type === 'autonumber' || isUniqueDeclared(unique);
     });
     if (identifiers.length === 0) continue;
 
@@ -510,7 +511,7 @@ export function collectScanTargets(
         field: name,
         partitionField,
         identifier: def?.type === 'autonumber' ? 'autonumber' : 'unique',
-        uniqueScope: unique === 'global' ? 'global' : unique ? 'organization' : null,
+        uniqueScope: unique === 'global' || unique === 'company' ? unique : unique ? 'organization' : null,
       });
     }
   }

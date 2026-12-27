@@ -115,6 +115,7 @@ import { mergeRepeatedManualGrants } from './repeated-manual-grants.js';
 import { bindPrimaryBuHooks, backfillPrimaryBu } from './primary-bu-projection.js';
 import { bindBusinessUnitTreeRecompute } from './bu-tree-recompute.js';
 import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
+import { bindBusinessUnitReservedIdGuard } from './business-unit-reserved-id-guard.js';
 import { bindRecipientMembershipRecompute } from './recipient-membership-recompute.js';
 import { bindPositionSwitchRecompute } from './position-switch-recompute.js';
 import { ZoneChangeRecompute, type ZoneChangeEngine, type ZoneChangeSettings } from './zone-change-recompute.js';
@@ -1204,6 +1205,15 @@ export class SharingServicePlugin implements Plugin {
         }
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: business-unit parent-loop guard not bound', { error: err?.message });
+      }
+
+      // No unit may take the id a `unique: 'company'` key folds an empty
+      // company to (`business-unit-reserved-id-guard.ts`). Bound here for the
+      // reason above.
+      try {
+        bindBusinessUnitReservedIdGuard(engine as any);
+      } catch (err: any) {
+        ctx.logger.warn('SharingServicePlugin: business-unit reserved-id guard not bound', { error: err?.message });
       }
 
       // [#5103] Record delete ⇒ every share on that record is revoked, whatever

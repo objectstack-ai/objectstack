@@ -168,8 +168,10 @@ function isCompanyUniqueBuilt(existing: Document | undefined, u: CompanyUnique):
  *
  *  - `true`, `'organization'` or `'global'` to `'company'` is a relaxation. Once
  *    the company index is confirmed present, the driver's own unique over the
- *    listed columns is dropped, with one `warn` line. Until then it stays and
- *    refuses what the old scope refused.
+ *    listed columns is dropped, with one `warn` line, also where the same edit
+ *    gave the index a name. Until then it stays and refuses what the old scope
+ *    refused. One that carries a name an author gave is not dropped: a `warn`
+ *    line at every sync says that it still refuses, and what to run.
  *  - The way back builds the wider unique in the ordinary create loop. Existing
  *    records of two companies that share a value make the server refuse it
  *    (`E11000`), and the sync throws, as for any declared unique. Once it
@@ -230,8 +232,17 @@ async function syncCompanyUniques(
 
   const byName = new Map((await collection.indexes()).map((i) => [i.name as string, i]));
   for (const u of uniques) {
-    if (u.named || u.listed.includes(COMPANY_KEY_COLUMN) || !isCompanyUniqueBuilt(byName.get(u.name), u)) continue;
+    if (u.listed.includes(COMPANY_KEY_COLUMN) || !isCompanyUniqueBuilt(byName.get(u.name), u)) continue;
     const oldName = `idx_${u.listed.join('_')}_unique`;
+    for (const [name, other] of byName) {
+      if (name === oldName || wanted.has(name) || !isDriverBuiltUnique(other, u.listed)) continue;
+      logger.warn(
+        `[driver-mongodb] ${collectionName}: unique index '${name}' on (${u.listed.join(', ')}) is no longer declared and still ` +
+          `refuses a value two companies share, although '${u.name}' admits it. This driver drops only an index it ` +
+          `named itself: run db.${collectionName}.dropIndex(${JSON.stringify(name)}) when nothing else needs it.`,
+        { collection: collectionName, index: name, key: u.listed, declared: u.name },
+      );
+    }
     const old = byName.get(oldName);
     if (wanted.has(oldName) || !old || !isDriverBuiltUnique(old, u.listed)) continue;
     await dropIndexIfPresent(collection, oldName);
@@ -283,20 +294,20 @@ async function retireCompanyUniques(
   logger: SchemaSyncLogger,
 ): Promise<void> {
   if (!schema.fields || !Object.prototype.hasOwnProperty.call(schema.fields, COMPANY_KEY_COLUMN)) return;
-  const wider: string[][] = Object.entries(schema.fields)
+  const wider: Array<{ listed: string[]; name?: string }> = Object.entries(schema.fields)
     .filter(([, f]) => f?.unique && f.unique !== 'company')
-    .map(([name]) => [name]);
+    .map(([name]) => ({ listed: [name] }));
   for (const idx of schema.indexes ?? []) {
-    if (!idx?.unique || idx.unique === 'company' || (typeof idx.name === 'string' && idx.name.trim())) continue;
+    if (!idx?.unique || idx.unique === 'company') continue;
     const listed = (idx.fields ?? []).filter((f) => typeof f === 'string' && f.length > 0);
-    if (listed.length > 0 && !listed.includes(COMPANY_KEY_COLUMN)) wider.push(listed);
+    if (listed.length > 0 && !listed.includes(COMPANY_KEY_COLUMN)) wider.push({ listed, name: idx.name });
   }
   if (wider.length === 0) return;
   const byName = new Map((await collection.indexes()).map((i) => [i.name as string, i]));
-  for (const listed of wider) {
+  for (const { listed, name } of wider) {
     const [old] = companyUniquesOf({ name: schema.name, indexes: [{ fields: listed, unique: 'company' }] });
     if (!old || wanted.has(old.name) || !isCompanyUniqueBuilt(byName.get(old.name), old)) continue;
-    const now = byName.get(`idx_${listed.join('_')}_unique`);
+    const now = byName.get(name ?? `idx_${listed.join('_')}_unique`);
     if (!now || !isDriverBuiltUnique(now, listed)) continue;
     await dropIndexIfPresent(collection, old.name);
     logger.warn(
@@ -915,6 +926,25 @@ function refuseRejectedReferenceAlias(collectionName: string, fieldName: string)
     `Rename the key. \`reference\` is also the spelling this driver's join-index arm reads, so a ` +
     `\`lookup\` field declaring it gets \`idx_FIELD_lookup\` on the next schema sync — the rename ` +
     `fixes the refusal and gets the join index in one step.`,
+  ) as Error & { code?: string; status?: number };
+  err.code = StandardErrorCode.enum.VALIDATION_ERROR;
+  err.status = 400;
+  throw err;
+}
+
+/**
+ * [ADR-0120 D6] Refuse `unique: 'company'` on this driver, every object that
+ * declares it at once. The index it needs is written in this file and proven
+ * against a catalog only; until its rules have run against a real server, a
+ * declaration that may not be enforced is refused at the start, not stored.
+ */
+export function assertNoCompanyUnique(schemas: ReadonlyArray<{ object: string; schema: unknown }>): void {
+  const declared = schemas.flatMap(({ object, schema }) =>
+    companyUniquesOf(schema as ObjectDef).map((u) => `${object} (${u.listed.join(', ')})`));
+  if (declared.length === 0) return;
+  const err = new Error(
+    `[driver-mongodb] unique: 'company' is not supported on MongoDB yet: ${declared.join('; ')}. Declare ` +
+      `unique: 'organization' (one holder per organization), or keep these objects in a SQL database.`,
   ) as Error & { code?: string; status?: number };
   err.code = StandardErrorCode.enum.VALIDATION_ERROR;
   err.status = 400;

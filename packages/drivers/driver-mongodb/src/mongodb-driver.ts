@@ -51,7 +51,7 @@ import {
   postProcessAggregation,
   MONGODB_DATE_GRANULARITIES,
 } from './mongodb-aggregation.js';
-import { syncCollectionSchema, dropCollection } from './mongodb-schema.js';
+import { assertNoCompanyUnique, syncCollectionSchema, dropCollection } from './mongodb-schema.js';
 import { optionOrderPipeline } from './mongodb-option-order.js';
 import {
   assertSingleTenantPosture,
@@ -815,6 +815,7 @@ export class MongoDBDriver implements IDataDriver {
     // An object asking for row-level tenant isolation gets none here (#3724) —
     // refuse rather than materialise a collection that silently mixes tenants.
     assertObjectsNotTenantScoped([{ object, schema }]);
+    assertNoCompanyUnique([{ object, schema }]);
 
     const objectDef = schema as { name: string; fields?: Record<string, any> };
     // Learn which fields are temporal BEFORE any write can land, so the write
@@ -830,6 +831,7 @@ export class MongoDBDriver implements IDataDriver {
     // Pre-scan so the failure names every tenant-scoped object at once instead
     // of surfacing them one boot at a time.
     assertObjectsNotTenantScoped(schemas);
+    assertNoCompanyUnique(schemas);
 
     for (const { object, schema } of schemas) {
       await this.syncSchema(object, schema, options);

@@ -116,6 +116,36 @@ describe("unique: 'company' index DDL (fake Db, runs on every lane)", () => {
     expect(lines.warn[0]).toMatch(/retired unique index 'idx_code_unique'.*one holder per company/);
   });
 
+  it('an unnamed unique that gets a name in the same edit: the old index goes both ways', async () => {
+    const f = fakeDb();
+    await sync(f, invoice(undefined, [{ fields: ['code'], unique: 'global' }]));
+    f.ops.length = 0;
+    const lines = await sync(f, named('company'));
+    expect(f.ops).toEqual(['create uq_invoice_code', `drop ${LISTED}`]);
+    expect(lines.warn).toHaveLength(1);
+
+    const back = fakeDb();
+    await sync(back, invoice('company'));
+    back.ops.length = 0;
+    const said = await sync(back, named('global'));
+    expect(back.ops).toEqual(['create uq_invoice_code', `drop ${COMPANY}`]);
+    expect(said.warn).toHaveLength(1);
+  });
+
+  it('a wider unique under a name an author gave is not dropped, and a line says it still refuses', async () => {
+    const f = fakeDb();
+    await sync(f, named('organization'));
+    f.ops.length = 0;
+    for (const _start of [1, 2]) {
+      const lines = await sync(f, invoice('company'));
+      expect(lines.error).toEqual([]);
+      expect(lines.warn).toHaveLength(1);
+      expect(lines.warn[0]).toMatch(/unique index 'uq_invoice_code' on \(code\) is no longer declared and still refuses a value two companies share/);
+      expect(lines.warn[0]).toContain('db.invoice.dropIndex("uq_invoice_code")');
+    }
+    expect(f.ops).not.toContain('drop uq_invoice_code');
+  });
+
   it('stored duplicates: the old index stays, and the error line says so and how to find them', async () => {
     const f = fakeDb({ [COMPANY]: { code: 11000, message: 'E11000 duplicate key error' } });
     await sync(f, invoice(true));
@@ -185,6 +215,22 @@ describe("unique: 'company' index DDL (fake Db, runs on every lane)", () => {
 // ---------------------------------------------------------------------------
 
 const sharedMongod: MongoMemoryServer | undefined = await createTestMongod("MongoDB unique: 'company'");
+
+describe("the driver refuses unique: 'company' until a real server has run it", () => {
+  const driver = () => new MongoDBDriver({ url: 'mongodb://127.0.0.1:1/none' } as any);
+
+  it.each([
+    ['a field', invoice('company'), 'invoice (code)'],
+    ['a declared index', invoice(undefined, [{ fields: ['year', 'code'], unique: 'company' }]), 'invoice (year, code)'],
+  ])('%s: refused before the database is asked, on both doors', async (_, schema, named) => {
+    for (const run of [
+      () => driver().syncSchema('invoice', schema),
+      () => driver().syncSchemasBatch([{ object: 'invoice', schema }]),
+    ]) {
+      await expect(run()).rejects.toMatchObject({ code: 'VALIDATION_ERROR', status: 400, message: expect.stringContaining(named) });
+    }
+  });
+});
 
 describe.skipIf(!sharedMongod)("unique: 'company' against a real mongod", () => {
   const mongod = sharedMongod as MongoMemoryServer;

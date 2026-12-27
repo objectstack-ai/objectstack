@@ -541,7 +541,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Uniqueness scope (ADR-0120). Unset: not unique. The deprecated bare true (it means global) is not offered; an index that carries it keeps it until you pick a scope.",
         options: {
           global: "Global — one holder across the installation, over exactly these columns",
-          organization: "Organization — one holder per organization (the driver prepends the organization column)"
+          organization: "Organization — one holder per organization (the driver prepends the organization column)",
+          company: "Company — one holder per company, by the company each record names"
         }
       },
       ownership: {

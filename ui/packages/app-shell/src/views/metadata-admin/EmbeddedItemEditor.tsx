@@ -561,7 +561,7 @@ export const FALLBACK_SCHEMAS: Record<
           items: { type: 'string' },
         },
         // ADR-0120: `unique` is a SCOPE, not a flag —
-        // `z.union([z.boolean(), z.literal('global'), z.literal('organization')])`.
+        // `false`, `'global'`, `'organization'` or `'company'`.
         // The union is mirrored verbatim, with the scope branch FIRST on
         // purpose: `resolveUnionBranch` falls back to `branches[0]` when the
         // value is absent, so a new index gets the scope select and can only
@@ -579,10 +579,12 @@ export const FALLBACK_SCHEMAS: Record<
             "Whether the index enforces uniqueness, and at which scope. 'global' " +
             'materializes over exactly the listed fields — one holder across the whole ' +
             "installation. 'organization' has the driver prepend the NULL-safe " +
-            'organization key part at registration — one holder per organization. Leave ' +
+            'organization key part at registration — one holder per organization. ' +
+            "'company' is one holder per company, by the company the record itself names; an " +
+            'object whose records have no company refuses it. Leave ' +
             'empty for a non-unique index.',
           anyOf: [
-            { type: 'string', enum: ['global', 'organization'] },
+            { type: 'string', enum: ['global', 'organization', 'company'] },
             { type: 'boolean' },
           ],
         },

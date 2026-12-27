@@ -46,7 +46,9 @@
  */
 
 import { withPackagedClosedStates, withoutClosedStateFieldBreaches } from './registry-closed-state-fold.js';
-import { foldInheritFrom, objectOwningCompanyColumnRefusal, withoutExtensionOwningCompanyColumn } from './owning-company-declaration.js';
+import {
+  foldInheritFrom, objectCompanyUniqueRefusal, objectOwningCompanyColumnRefusal, withoutExtensionCompanyUnique, withoutExtensionOwningCompanyColumn,
+} from './owning-company-declaration.js';
 import { withOwnerFieldProtections } from './registry-owner-field-protection.js';
 import { noteExtensionResults } from './extension-results.js';
 import { BASE_FIELD_DISPLAY_WHITELIST, isInjectedColumnDefinition, materializeTreeSelfReferences, provisionPrimary, resolveInjectedSystemColumns } from '@objectstack/spec/data';
@@ -251,6 +253,10 @@ export class ObjectRegistrationFacet {
       // the platform writes a record's company in.
       const companyRefusal = objectOwningCompanyColumnRefusal(schema);
       if (companyRefusal) return { refusal: companyRefusal };
+      // [ADR-0120, note of 2026-12-27] …and a `unique: 'company'` where there
+      // is no such column to compare by.
+      const companyUniqueRefusal = objectCompanyUniqueRefusal(schema);
+      if (companyUniqueRefusal) return { refusal: companyUniqueRefusal };
     }
 
     // [ADR-0095 D1 note; ruling E′ item 4] An `extend` contribution never sets
@@ -960,8 +966,10 @@ export class ObjectRegistrationFacet {
         if (governQueue) extension = this.withoutExtensionQueueField(extension, contrib.packageId);
         // [ADR-0117] …and its own `owning_company_id`, likewise.
         const companyColumn = withoutExtensionOwningCompanyColumn(baseDefinition, extension, contrib.packageId);
-        extension = companyColumn.extension;
-        this.reportExtensionPlacements(companyColumn.notes);
+        // [ADR-0120, note of 2026-12-27] …and a `unique: 'company'` the object cannot hold.
+        const companyUnique = withoutExtensionCompanyUnique(baseDefinition, companyColumn.extension, contrib.packageId);
+        extension = companyUnique.extension;
+        this.reportExtensionPlacements([...companyColumn.notes, ...companyUnique.notes]);
         // [#28809] The judge, asked of the owner's fields as the OWNER declares
         // them (what the install door and `os validate` read), never as an
         // extension's `fields` redeclared them; the merge applies only what it
@@ -1162,7 +1170,8 @@ export class ObjectRegistrationFacet {
     for (const placementNote of notes) {
       if (this.extensionPlacementNotesWarned.has(placementNote.key)) continue;
       this.extensionPlacementNotesWarned.add(placementNote.key);
-      console.warn(placementNote.message);
+      if (placementNote.notEnforced) console.error(placementNote.message);
+      else console.warn(placementNote.message);
     }
   }
 
