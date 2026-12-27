@@ -43,6 +43,9 @@
  * on the action collections the action copy pass reads; [#34374 PR2] and an
  * action's declared texts (`ActionSchema.texts`) beside it, at
  * `texts.<key>.message`, as a hook's are.
+ *
+ * [#45979] The translations of a refusal's sentences are judged beside this
+ * module, by the same compile half: `validate-refusal-translation-templates.ts`.
  */
 
 import { templateEngine, validateExpression } from '@objectstack/formula';
@@ -51,18 +54,18 @@ import type { ExprIssue } from './validate-expressions.js';
 
 type AnyRec = Record<string, unknown>;
 
-const isRec = (v: unknown): v is AnyRec => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isRec = (v: unknown): v is AnyRec => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Every `{{ … }}` hole of a sentence, its inner text as written. */
 const HOLE = /\{\{([^{}]*)\}\}/g;
 
 /** The declared params of an entry, or none. */
-function paramsOf(entry: AnyRec): string[] {
+export function paramsOf(entry: AnyRec): string[] {
   return Array.isArray(entry.params) ? entry.params.filter((p): p is string => typeof p === 'string') : [];
 }
 
 /** The subject a judged sentence belongs to, as a refusal names it. */
-type SentenceSubject = 'hook' | 'action';
+export type SentenceSubject = 'hook' | 'action';
 
 /** The refusal of an argument-less `currency` formatter in one hole, or `undefined`. */
 function currencyWithoutCode(holeText: string, inner: string, noun: SentenceSubject): string | undefined {
@@ -108,26 +111,41 @@ function textSentences(texts: unknown): Sentence[] {
   return sentences;
 }
 
+/** One finding of a sentence: why it is refused, and the text it quotes. */
+export interface SentenceRefusal {
+  readonly message: string;
+  readonly source: string;
+}
+
+/**
+ * The compile half over one sentence whose entry declares `params`: every hole
+ * the runtime cannot render, in the order they are named. `isRefusal` says the
+ * sentence is a refusal's (or a refusal's translation), which may name a unit.
+ */
+export function sentenceRefusals(text: string, noun: SentenceSubject, isRefusal: boolean): SentenceRefusal[] {
+  const out: SentenceRefusal[] = [];
+  for (const m of text.matchAll(HOLE)) {
+    const refusal = currencyWithoutCode(m[0], m[1]!, noun);
+    if (refusal !== undefined) out.push({ message: refusal, source: m[0] });
+  }
+  for (const e of validateExpression('template', text).errors) {
+    if (!isRefusal || e.code !== 'invalid-template') {
+      out.push({ message: e.message, source: e.source });
+      continue;
+    }
+    // Compiled again as what it is: a refusal's sentence, which has `unit`.
+    const compiled = templateEngine.compile(text, 'refusal');
+    if (!compiled.ok) out.push({ message: `invalid template: ${compiled.error.message} (holes use \`{{ path }}\`).`, source: e.source });
+  }
+  return out;
+}
+
 /** Every finding `sentences` draw, each located at `owner` + the sentence's path. */
 function judgeSentences(issues: ExprIssue[], owner: string, sentences: readonly Sentence[], noun: SentenceSubject): void {
-  for (const { path, text, refusal: isRefusal } of sentences) {
+  for (const { path, text, refusal } of sentences) {
     if (typeof text !== 'string') continue;
-    const where = `${owner} ${path}`;
-    const refuse = (message: string, source: string): void => {
-      issues.push({ where, message, source, severity: 'error' });
-    };
-    for (const m of text.matchAll(HOLE)) {
-      const refusal = currencyWithoutCode(m[0], m[1]!, noun);
-      if (refusal !== undefined) refuse(refusal, m[0]);
-    }
-    for (const e of validateExpression('template', text).errors) {
-      if (!isRefusal || e.code !== 'invalid-template') {
-        refuse(e.message, e.source);
-        continue;
-      }
-      // Compiled again as what it is: a refusal's sentence, which has `unit`.
-      const compiled = templateEngine.compile(text, 'refusal');
-      if (!compiled.ok) refuse(`invalid template: ${compiled.error.message} (holes use \`{{ path }}\`).`, e.source);
+    for (const { message, source } of sentenceRefusals(text, noun, refusal === true)) {
+      issues.push({ where: `${owner} ${path}`, message, source, severity: 'error' });
     }
   }
 }
