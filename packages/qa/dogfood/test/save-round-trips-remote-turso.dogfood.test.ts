@@ -13,6 +13,11 @@
 //
 // Fewer requests is only half of it: the second half has two saves at once,
 // where the one that waits must not answer with what the first has changed.
+//
+// [#46325] The third half is who saves. A person whose reads sharing narrows
+// has questions of their own under the lock, first of all which queues they are
+// in. They may cost a few trips and no more, and a save that changes the answer
+// is judged by the new one from there on.
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -44,9 +49,9 @@ const app = {
   requires: ['settings', 'approvals'],
   manifest: { id: 'com.dogfood.round-trips', name: 'Round Trips', namespace: 'rtx', version: '1.0.0', type: 'app' },
   objects: [
-    { name: ACCOUNT, label: 'Account', nameField: 'name', fields: { name: { type: 'text', label: 'Name' } } },
+    { name: ACCOUNT, label: 'Account', nameField: 'name', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } },
     {
-      name: QUOTE, label: 'Quote', nameField: 'name',
+      name: QUOTE, label: 'Quote', nameField: 'name', sharingModel: 'controlled_by_parent',
       fields: {
         name: { type: 'text', label: 'Name' },
         status: { type: 'text', label: 'Status' },
@@ -57,7 +62,7 @@ const app = {
       },
     },
     {
-      name: LINE, label: 'Line', nameField: 'title',
+      name: LINE, label: 'Line', nameField: 'title', sharingModel: 'controlled_by_parent',
       fields: {
         title: { type: 'text', label: 'Title' },
         quote: { type: 'master_detail', label: 'Quote', reference: QUOTE, required: true },
@@ -70,6 +75,15 @@ const app = {
       fields: { name: { type: 'text', label: 'Name' }, day: { type: 'date', label: 'Day', defaultValue: { dialect: 'cel', source: 'today()' } } },
     },
   ],
+  positions: [{ name: 'rtx_rep', label: 'Representative' }, { name: 'rtx_agent', label: 'Agent' }],
+  queues: [
+    { name: 'rtx_intake', label: 'Intake', members: [{ type: 'position', value: 'rtx_agent' }] },
+    { name: 'rtx_desk', label: 'Desk', members: [{ type: 'position', value: 'rtx_rep' }] },
+  ],
+  permissions: [{
+    name: 'rtx_seller', label: 'Seller', isDefault: true,
+    objects: Object.fromEntries([ACCOUNT, QUOTE, LINE].map((object) => [object, { allowRead: true, allowCreate: true, allowEdit: true }])),
+  }],
   hooks: [{ name: 'rtx_line_title', object: LINE, events: ['beforeInsert'], batch: true, body: { language: 'js', source: TITLES, capabilities: ['api.read'] } }],
 };
 
@@ -111,14 +125,15 @@ describe('[#46215] the round trips of one save under the write lock', () => {
   const onQuote = (told: (ctx: any) => Promise<unknown>) => ql.registerHook('afterInsert', told, { object: QUOTE, packageId: 'com.dogfood.round-trips.test' });
   let names = 0;
 
-  const save = async (lines: number, under = account) => {
+  const save = async (lines: number, under = account, by = token, also: object[] = []) => {
     const trips: string[][] = [];
-    const res = await saving.run(trips, () => stack.apiAs(token, 'POST', '/batch', {
+    const res = await saving.run(trips, () => stack.apiAs(by, 'POST', '/batch', {
       operations: [
         { object: QUOTE, action: 'create', data: { name: `Quote ${(names += 1)}`, status: 'draft', account: under } },
         ...Array.from({ length: lines }, (_, i) => ({
           object: LINE, action: 'create', data: { quote: { $ref: 0 }, title: `Line ${i}`, amount: i + 1, discount: i * 5 },
         })),
+        ...also,
       ],
     }));
     const body: any = await res.json();
@@ -186,6 +201,96 @@ describe('[#46215] the round trips of one save under the write lock', () => {
     const lines = await stack.rows(LINE, { quote: ten.quote });
     expect(lines).toHaveLength(10);
     expect(lines.every((line: any) => /^Line \d of Quote \d+$/.test(line.title))).toBe(true);
+  });
+
+  describe('[#46325] saved by a person whose reads sharing narrows', () => {
+    const DESK = 'rtx_own_desk';
+    const inOrg = (): any => ({ ...SYSTEM, tenantId: organization });
+    const insert = async (object: string, data: Record<string, unknown>, context = inOrg()) => String((await ql.insert(object, { organization_id: organization, ...data }, { context })).id);
+    const person = async (name: string) => {
+      const email = `${name}@verify.test`;
+      const as = await stack.signUp(email);
+      const id = String((await ql.find('sys_user', { where: { email }, limit: 1, context: SYSTEM }))[0].id);
+      await insert('sys_user_position', { user_id: id, position: 'rtx_rep' });
+      return { as, id, own: await insert(ACCOUNT, { name: `Of ${name}`, owner_id: id }) };
+    };
+    const atDesk = () => insert(ACCOUNT, { name: 'At the desk', owner_id: null, queue: DESK });
+    const seat = (user: string, context?: any) => insert('sys_queue_member', { queue: DESK, recipient_type: 'user', recipient_id: user }, context);
+    let rep: Awaited<ReturnType<typeof person>>;
+
+    beforeAll(async () => {
+      await insert('sys_queue', { name: DESK, label: 'Own desk' });
+      rep = await person('rep');
+      expect((await save(2, rep.own, rep.as)).status).toBe(200);
+    });
+
+    /** The trips of one save by `by`, next to the administrator's of the same size. */
+    const besideAdmin = async (lines: number, under: string, by: string) => {
+      const [admin, own] = [await save(lines), await save(lines, under, by)];
+      for (const { status, body } of [admin, own]) expect(status, JSON.stringify(body)).toBe(200);
+      return { admin: admin.trips.length, own: own.trips.length, trips: own.trips };
+    };
+
+    it.each([5, 10])('at most 6 more than the administrator for %i lines, and the queues are asked for once', async (lines) => {
+      const { admin, own, trips } = await besideAdmin(lines, rep.own, rep.as);
+      expect(own - admin, JSON.stringify(trips.map((trip) => trip.map((sql) => sql.slice(0, 90))), null, 1)).toBeLessThanOrEqual(6);
+      expect(own).toBeLessThanOrEqual(60);
+      for (const table of ['sys_queue', 'sys_queue_member', 'sys_user_position']) {
+        expect(naming(trips, new RegExp(`^SELECT .* FROM "${table}"`)), table).toHaveLength(1);
+      }
+    });
+
+    it('no more than that for a person who sees the account through a business unit and a sharing rule only', async () => {
+      const inUnit = await person('unit');
+      const unit = await insert('sys_business_unit', { name: 'RTX Unit', kind: 'department' });
+      await insert('sys_business_unit_member', { business_unit_id: unit, user_id: inUnit.id });
+      await insert('sys_queue_member', { queue: DESK, recipient_type: 'unit_and_subordinates', recipient_id: unit });
+      const rules = stack.kernel.getService('sharingRules') as any;
+      const shared = await insert(ACCOUNT, { name: 'Shared', owner_id: rep.id });
+      const rule = await rules.defineRule({
+        name: 'rtx_shared', label: 'Shared', object: ACCOUNT, criteria: { name: 'Shared' }, recipientType: 'business_unit', recipientId: unit, accessLevel: 'edit',
+      }, inOrg());
+      expect((await save(1, shared, (await person('stranger')).as)).status).toBeGreaterThanOrEqual(400);
+      await rules.evaluateRule(rule.id, inOrg());
+      await save(1, shared, inUnit.as);
+      const counted = [await besideAdmin(5, shared, inUnit.as), await besideAdmin(10, shared, inUnit.as)];
+      const more = counted.map(({ admin, own }) => own - admin);
+      expect(more[1]).toBe(more[0]);
+      expect(more[0]).toBeLessThanOrEqual(6);
+    });
+
+    it('taken out of the queue by the save itself, the rest of it is refused; left in, it is stored', async () => {
+      const desk = await atDesk();
+      const membership = await seat(rep.id);
+      const kept = await save(1, desk, rep.as);
+      expect(kept.status, JSON.stringify(kept.body)).toBe(200);
+      onQuote((ctx) => ql.delete('sys_queue_member', { where: { id: membership }, context: { ...inOrg(), transaction: ctx.transaction } }));
+      const refused = await save(1, desk, rep.as);
+      expect([403, 404], JSON.stringify(refused.body)).toContain(refused.status);
+      // Refused whole, so the membership is back too, and so is the access.
+      expect([await count(QUOTE, { account: desk }), await count('sys_queue_member', { id: membership })]).toEqual([1, 1]);
+      ql.unregisterHooksByPackage('com.dogfood.round-trips.test');
+      expect((await save(1, desk, rep.as)).status).toBe(200);
+      await ql.delete('sys_queue_member', { where: { id: membership }, context: inOrg() });
+      expect([403, 404]).toContain((await save(1, desk, rep.as)).status);
+    });
+
+    it('put into the queue by the save itself, the rest of it is let in; not put in, it is refused', async () => {
+      const desk = await atDesk();
+      const second = [{ object: QUOTE, action: 'create', data: { name: 'At the desk', status: 'draft', account: desk } }];
+      const refused = await save(1, rep.own, rep.as, second);
+      expect([403, 404], JSON.stringify(refused.body)).toContain(refused.status);
+      expect(await count(QUOTE, { account: desk })).toBe(0);
+      let seated = false;
+      onQuote(async (ctx) => {
+        if (seated) return;
+        seated = true;
+        await seat(rep.id, { ...inOrg(), transaction: ctx.transaction });
+      });
+      const stored = await save(1, rep.own, rep.as, second);
+      expect(stored.status, JSON.stringify(stored.body)).toBe(200);
+      expect(await count(QUOTE, { account: desk })).toBe(1);
+    });
   });
 
   it('no settings under the lock either when the remembered ones have run out', async () => {
