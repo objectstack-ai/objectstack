@@ -70,7 +70,8 @@ describe('[#46215] roll-ups over the same rows', () => {
   it('are one aggregate for each set of rows, with the value of each', async () => {
     const { head, asked } = await boot();
     await engine.insert('line', LINES.map((line) => ({ ...line, head: 'h1' })));
-    expect(asked()).toEqual(['sum+max+min+avg+count', 'sum+count']);
+    // Before the header is written, and once more after it (#46117).
+    expect(asked()).toEqual(['sum+max+min+avg+count', 'sum+count', 'sum+max+min+avg+count', 'sum+count']);
     expect(await head()).toEqual(TOTALS);
     expect(await head('h2')).toMatchObject({ lines: 0, total: 0 });
   });
@@ -85,10 +86,11 @@ describe('[#46215] roll-ups over the same rows', () => {
   it('are asked as before for a roll-up alone over its rows, and for several parents', async () => {
     const { head, asked, aggregate } = await boot();
     await engine.insert('payment', { amount: 4, head: 'h1' });
-    expect(asked()).toEqual(['sum']);
+    expect(asked()).toEqual(['sum', 'sum']);
     aggregate.mockClear();
     await engine.insert('line', ['h1', 'h2'].flatMap((id) => LINES.map((line) => ({ ...line, head: id }))));
-    expect(asked()).toEqual(['sum', 'max', 'min', 'avg', 'count', 'sum', 'count']);
+    const each = ['sum', 'max', 'min', 'avg', 'count', 'sum', 'count'];
+    expect(asked()).toEqual([...each, ...each]);
     expect([await head('h1'), await head('h2')]).toEqual([{ ...TOTALS, paid: 4 }, TOTALS]);
   });
 
