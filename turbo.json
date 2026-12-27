@@ -442,7 +442,7 @@
       ]
     },
     "@objectstack/platform-objects#test": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["build"],
       "outputs": [],
       "env": ["OS_TEST_TIERS"],
       "inputs": [
