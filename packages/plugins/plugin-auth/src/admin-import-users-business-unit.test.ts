@@ -567,5 +567,41 @@ describe('import-users: the business unit column', () => {
         });
       }
     });
+
+    it('[#46339] one in force answers before one that starts later, and that before one that has ended', async () => {
+      const ended = { valid_until: '2020-01-01T00:00:00.000Z' };
+      const later = { valid_from: '2999-01-01T00:00:00.000Z' };
+      const start = { cause: 'position_assignment_not_started' };
+      const end = { outcome: 'refused', cause: 'position_assignment_ended', businessUnit: east };
+      const inEast = { ...hold('p-1', 'buyer', 'bu-east'), ...ended };
+      const cases: Array<[Row[], string | undefined, Row]> = [
+        [[inEast, hold('p-2', 'buyer', null)], 'E-S', { outcome: 'already_assigned' }],
+        [[inEast, { ...hold('p-2', 'buyer', null), ...later }], 'E-S', { outcome: 'already_assigned', ...start }],
+        [[inEast, hold('p-2', 'buyer', 'bu-fin')], 'E-S', end],
+        [[inEast, hold('p-2', 'buyer', 'bu-fin')], undefined, { outcome: 'already_assigned', businessUnit: fin }],
+        [[inEast], undefined, end],
+        [[inEast], 'Nowhere', { outcome: 'refused', cause: 'business_unit_not_assigned' }],
+      ];
+      for (const [rows, business_unit, answer] of cases) {
+        const m = setup(rows);
+        expect((await importOld(m, 'buyer', business_unit)).positions).toEqual([{ position: 'buyer', ...answer }]);
+        expect(m.positionWrites()).toEqual([]);
+      }
+    });
+
+    it('[#46339] a failure is `assigned` only when the row\'s own assignment is there afterwards', async () => {
+      const failed = { outcome: 'assigned', cause: 'later_step_failed', code: 'PERMISSION_DENIED', businessUnit: east };
+      const denied = { outcome: 'refused', code: 'PERMISSION_DENIED' };
+      for (const [stored, answer] of [['bu-east', failed], [null, denied], [undefined, denied]] as const) {
+        const m = setup([hold('p-1', 'buyer', 'bu-fin')]);
+        const write = m.insert.getMockImplementation()!;
+        m.insert.mockImplementation(async (object, data, options) => {
+          if (object !== 'sys_user_position') return write(object, data, options);
+          if (stored !== undefined) m.tables.sys_user_position.push(hold('p-2', 'buyer', stored));
+          throw refusal('PERMISSION_DENIED', 403);
+        });
+        expect((await importOld(m, 'buyer', 'E-S')).positions).toEqual([{ position: 'buyer', ...answer }]);
+      }
+    });
   });
 });
