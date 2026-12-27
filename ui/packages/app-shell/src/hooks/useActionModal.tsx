@@ -171,6 +171,17 @@ export function normalizeModalSchema(schema: any): ModalDescriptor {
   return {};
 }
 
+/**
+ * A title or a description as the containers draw it. Both may be written as a
+ * map of languages, which React cannot draw (objectstack#46385): a map becomes
+ * its text in the reader's language, or `undefined` when it holds none. A
+ * string stays as written, an empty one too: that is a descriptor saying the
+ * container has no title.
+ */
+function drawnText(text: unknown, language: string | undefined): string | undefined {
+  return typeof text === 'string' ? text : metadataText(text, language);
+}
+
 export function useActionModal(dataSource?: any) {
   const [state, setState] = useState<{
     d: ModalDescriptor;
@@ -246,7 +257,12 @@ export function useActionModal(dataSource?: any) {
    */
   const resolveModalTarget = useCallback(
     async (schema: any, packageId?: string): Promise<ModalDescriptor | null> => {
-      const d = normalizeModalSchema(schema);
+      const given = normalizeModalSchema(schema);
+      const d: ModalDescriptor = {
+        ...given,
+        title: drawnText(given.title, language),
+        description: drawnText(given.description, language),
+      };
       const targetName = d.targetName;
       if (!targetName) {
         // Already renderable (content / objectName descriptor), or empty.
@@ -273,7 +289,7 @@ export function useActionModal(dataSource?: any) {
       return {
         placement: d.placement ?? 'center',
         size: d.size ?? 'xl',
-        title: d.title ?? (page as any).label ?? undefined,
+        title: d.title ?? drawnText((page as any).label, language),
         description: d.description
           ?? ((kind.pageType ?? 'record') === 'record' ? undefined : metadataText((page as any).description, language)),
         content: { ...(page as any), ...kind },

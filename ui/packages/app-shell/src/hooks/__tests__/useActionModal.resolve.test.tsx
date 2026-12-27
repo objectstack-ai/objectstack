@@ -35,6 +35,7 @@ import React from 'react';
 import '@objectstack/formula/eval-permissions';
 import { ActionProvider, MetadataCtx } from '@object-ui/react';
 import { PageTitleHostContext } from '@object-ui/components';
+import { I18nProvider } from '@object-ui/i18n';
 import { useActionModal } from '../useActionModal';
 
 const LOG_CALL_PAGE = { name: 'log_call', type: 'utility', label: 'Log a Call' };
@@ -307,5 +308,80 @@ describe('useActionModal — a page in a dialog is drawn as its own kind (object
     const dialog = await open(page(extra));
     expect(kindOf(dialog)).toBe('record');
     expect(within(dialog).queryByText('Give this account to a colleague')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#46385: a title may be written as a map of languages. Each
+ * container drew it as it was, which React refuses, so an error stood in place
+ * of the page.
+ */
+describe('useActionModal: a title written per language (objectstack#46385)', () => {
+  const BODY = 'Scan the first box';
+  const LABEL = { en: 'Receive goods', 'zh-CN': '收货' };
+  const page = (label: unknown) => ({
+    name: 'receive', type: 'utility', label,
+    regions: [{ name: 'main', components: [{ type: 'element:text', properties: { content: BODY } }] }],
+  });
+
+  afterEach(cleanup);
+
+  async function open(target: unknown, { language = 'zh', label = LABEL as unknown } = {}) {
+    const { wrapper: Metadata } = makeWrapper({ page: [page(label)] });
+    let run!: (schema: unknown) => Promise<unknown>;
+    function Host() {
+      const { modalHandler, modalElement } = useActionModal();
+      React.useEffect(() => { run = modalHandler; }, [modalHandler]);
+      return <ActionProvider>{modalElement}</ActionProvider>;
+    }
+    render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+        <Metadata><Host /></Metadata>
+      </I18nProvider>,
+    );
+    await act(async () => { void run(target); });
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText(BODY);
+    return dialog;
+  }
+  const titles = (dialog: HTMLElement) => within(dialog).getAllByRole('heading').map((h) => h.textContent);
+
+  describe.each(['center', 'fullscreen', 'side', 'bottom'])('placement %s', (placement) => {
+    it('the page\'s label is drawn in the reader\'s language, and names the container', async () => {
+      const dialog = await open({ targetName: 'receive', placement });
+      expect(titles(dialog)).toEqual(['收货']);
+      expect(dialog).toHaveAccessibleName('收货');
+    });
+
+    it('a title and a description the action passes are drawn the same way', async () => {
+      const dialog = await open({
+        targetName: 'receive', placement,
+        title: { en: 'Receive at the dock', 'zh-CN': '月台收货' },
+        description: { en: 'One box at a time', 'zh-CN': '一次一箱' },
+      });
+      expect(titles(dialog)).toEqual(['月台收货']);
+      expect(dialog).toHaveAccessibleDescription('一次一箱');
+    });
+  });
+
+  it('a string target, as a stored action carries it, opens the same page', async () => {
+    expect(titles(await open('receive'))).toEqual(['收货']);
+  });
+
+  it('a language the map does not hold falls back to English', async () => {
+    expect(titles(await open('receive', { language: 'fr' }))).toEqual(['Receive goods']);
+  });
+
+  it('a title over content the action brings itself is drawn in the reader\'s language', async () => {
+    const dialog = await open({ title: LABEL, content: page('Not the title') });
+    expect(titles(dialog)).toEqual(['收货']);
+  });
+
+  it('a map that holds no text leaves the title to the page', async () => {
+    const { wrapper } = makeWrapper({ page: [page(LABEL)] });
+    const { result } = renderHook(() => useActionModal(), { wrapper });
+    let d: any;
+    await act(async () => { d = await result.current.resolveModalTarget({ targetName: 'receive', title: {} }); });
+    expect(d.title).toBe('Receive goods');
   });
 });
