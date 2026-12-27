@@ -801,7 +801,9 @@ limit for a `tree` parent (below).
   reference. A `tree` parent is not checked that way, so there is one limit: a
   value read through a tree parent that is not shared with the person saving
   is stored blank. A field of the parent they may not read does not blank it.
-  The next save by someone the parent is shared with computes the value.
+  An update by a condition stores a value only when it changes one, so it
+  leaves a value it does not change as stored. The next save by someone the
+  parent is shared with computes the value.
 - `current_user`, `can()` and the clock in a stored expression are those of the
   save.
 - A `formula` field is different. It is computed on each read, with the

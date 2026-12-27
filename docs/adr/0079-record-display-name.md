@@ -465,7 +465,9 @@ on #46116. Items 1 to 4 of the addendum of 2026-10-18 keep governing
    reads the linked record only when the writer's own read returns that record. The read asks for
    the record alone, so a field of it the writer may not read is still computed (item 1). A linked
    record that read does not return computes blank, as one that does not exist does. So a value read
-   through a tree parent that is not shared with the writer is stored blank. The limit is on that
-   writer's write: a system write, the repair run included, reads the parent whatever is shared. One
-   plan can hold both kinds of hop; each reference decides for itself. A reference type added later
-   is read the same way until the reference check holds it to the writer's read.
+   through a tree parent that is not shared with the writer is stored blank. An update by condition
+   stores a computed value only when its patch moves that value (#24619), so a value it does not
+   move stays as stored. The limit is on that writer's write: a system write, the repair run
+   included, reads the parent whatever is shared. One plan can hold both kinds of hop; each
+   reference decides for itself. A reference type added later is read the same way until the
+   reference check holds it to the writer's read.
