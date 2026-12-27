@@ -128,7 +128,7 @@ Standardized answers to the recurring ambiguous cases:
 naming one is a reuse/governance call (canonical/shared metric, RLS, shared
 labels/formats → `defineDataset`). Level B only surfaces in Studio previews
 and hand-coded react-page `<ObjectChart>` blocks (a single-object inline
-`aggregate`, no dataset binding).
+`aggregate`, or a named `dataset`).
 
 - **The two paths key their result rows differently — this is the #1 way a
   chart renders blank.** A DATASET returns rows keyed by the declared measure

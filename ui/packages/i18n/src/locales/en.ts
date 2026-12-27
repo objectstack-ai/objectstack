@@ -2014,6 +2014,7 @@ const en = {
     attachmentsDropHint: 'Drop files here, or',
     attachmentsChooseFile: 'choose a file',
     attachmentActions: 'More for {{name}}',
+    attachmentComments: 'Comments on {{name}}',
     // objectstack#27055 — the record page v3.
     emptySections: '{{count}} empty sections',
     emptySections_one: '{{count}} empty section',
@@ -2920,6 +2921,7 @@ const en = {
     publishAdvisoryTitle: 'Published — the authoring check raised {{count}} advisory finding(s)',
     publishAdvisoryTitle_one: 'Published — the authoring check raised {{count}} advisory finding',
     publishAdvisoryTitle_other: 'Published — the authoring check raised {{count}} advisory findings',
+    saveAdvisoryMore: '… and {{count}} more',
     importMappingsUnavailable: 'Saved import mappings for {{object}} could not be loaded',
     importMappingsRefused: 'The server refused this request, so this list is empty because it could not be read — not because nothing is registered. Sign in again, or ask an administrator for access.',
     importMappingsUnreadable: 'This list is empty because it could not be read, not because nothing is registered. Try again, and report this if it keeps happening.',

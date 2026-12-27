@@ -61,6 +61,7 @@ import {
   DialogTitle,
   FileTypeIcon,
   MobileDialogContent,
+  cn,
   useIsMobile,
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -121,6 +122,29 @@ export interface FilePreviewDialogProps {
   onDownload?: (file: FilePreviewItem, index: number) => void;
   /** The fetch used to read text and CSV, and to probe the default URL. */
   fetchImpl?: typeof fetch;
+  /**
+   * A side panel about the file shown, such as its comments. A button with the
+   * panel's icon and number opens it: beside the file on a computer, over it on
+   * a phone. It is offered for every file, one the dialog cannot draw included.
+   */
+  panel?: FilePreviewPanel;
+}
+
+/** The dialog's side panel. Open or closed is the host's to hold. */
+export interface FilePreviewPanel {
+  /** The button's name. */
+  label: string;
+  icon: React.ReactNode;
+  /** The number beside the icon; absent or zero draws the icon alone. */
+  count?: number;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /**
+   * What the panel shows; it fills its box and draws its own header. `close`
+   * closes the panel and puts the focus back on its button. `overFile`: the
+   * panel covers the file (a phone), so it needs a way back rather than a ✕.
+   */
+  render: (close: () => void, overFile: boolean) => React.ReactNode;
 }
 
 /**
@@ -530,6 +554,7 @@ export function FilePreviewDialog({
   resolvePreviewUrl,
   onDownload,
   fetchImpl,
+  panel,
 }: FilePreviewDialogProps) {
   const { t: translate } = useObjectTranslation();
   const tr = React.useCallback(
@@ -729,6 +754,13 @@ export function FilePreviewDialog({
     setAttempt((n) => n + 1);
   }, [setState]);
 
+  const panelButton = React.useRef<HTMLButtonElement>(null);
+  const setPanelOpen = panel?.onOpenChange;
+  const closePanel = React.useCallback(() => {
+    setPanelOpen?.(false);
+    panelButton.current?.focus({ preventScroll: true });
+  }, [setPanelOpen]);
+
   const handleKeyDown = React.useCallback(
     (e: React.KeyboardEvent) => {
       // Stopped too: a grid row behind a portal still hears React's bubble.
@@ -926,6 +958,22 @@ export function FilePreviewDialog({
       {icon}
     </Button>
   );
+  const panelToggle = panel && (
+    <Button
+      ref={panelButton}
+      type="button"
+      variant="ghost"
+      className={cn('h-11 min-w-11 shrink-0 gap-1 px-2 text-xs tabular-nums sm:h-8 sm:min-w-8', panel.open && 'bg-accent text-accent-foreground')}
+      onClick={() => panel.onOpenChange(!panel.open)}
+      aria-label={panel.count ? `${panel.label} (${panel.count})` : panel.label}
+      title={panel.label}
+      aria-pressed={panel.open}
+      data-preview-panel-toggle=""
+    >
+      {panel.icon}
+      {panel.count ? <span aria-hidden="true">{panel.count}</span> : null}
+    </Button>
+  );
   const divider = <span className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden="true" />;
   const counter = (
     <span className="shrink-0 px-1 text-xs tabular-nums text-muted-foreground">
@@ -946,9 +994,16 @@ export function FilePreviewDialog({
         // sight. The close button is the shared one, lined up with the header.
         className="flex flex-col gap-0 overflow-hidden p-0 sm:h-[94vh] sm:max-h-[94vh] sm:max-w-[96vw] sm:p-0 [&>button:last-child]:end-1.5 [&>button:last-child]:top-1.5 sm:[&>button:last-child]:end-4 sm:[&>button:last-child]:top-3.5"
         onKeyDown={handleKeyDown}
-        // Escape in the PDF view's find closes the find; the view does that.
+        // Escape closes one thing at a time: the PDF view's find, then the side
+        // panel, then the dialog. The find and the panel take an Escape pressed
+        // inside them themselves.
         onEscapeKeyDown={(e) => {
-          if (e.target instanceof Element && e.target.closest('[data-testid="pdf-find"]')) e.preventDefault();
+          const from = e.target instanceof Element ? e.target : null;
+          if (from?.closest('[data-testid="pdf-find"], [data-preview-panel]')) e.preventDefault();
+          else if (panel?.open) {
+            e.preventDefault();
+            closePanel();
+          }
         }}
         onClick={keepInside}
         onDoubleClick={keepInside}
@@ -973,6 +1028,7 @@ export function FilePreviewDialog({
               {divider}
             </>
           )}
+          {!isMobile && panelToggle}
           {!isMobile && headerButton(t('fields.filePreview.download'), <Download className="size-4" aria-hidden="true" />, () => void download())}
           {!isMobile &&
             showsPdf &&
@@ -991,11 +1047,29 @@ export function FilePreviewDialog({
             {t('fields.filePreview.printFailed')}
           </p>
         )}
-        <div className="min-h-0 flex-1 bg-muted">{body}</div>
+        <div className="flex min-h-0 flex-1">
+          <div className="min-w-0 flex-1 bg-muted">{body}</div>
+          {panel?.open && (
+            <div
+              className={isMobile ? 'absolute inset-0 z-10 bg-background' : 'w-[380px] max-w-[50%] shrink-0 border-s bg-background'}
+              onKeyDown={(e) => {
+                // The panel's keys are its own: an arrow in its text field, or in
+                // a menu it opened, never moves to another file.
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.stopPropagation();
+                // An Escape the panel's content did not take closes the panel.
+                if (e.key === 'Escape' && e.currentTarget.contains(e.target as Node)) closePanel();
+              }}
+              data-preview-panel=""
+            >
+              {panel.render(closePanel, isMobile)}
+            </div>
+          )}
+        </div>
         {isMobile && (
           <div className="flex h-14 shrink-0 items-center justify-around border-t">
             {count > 1 && previous}
             {count > 1 && counter}
+            {panelToggle}
             {headerButton(t('fields.filePreview.download'), <Download className="size-4" aria-hidden="true" />, () => void download())}
             {count > 1 && next}
           </div>

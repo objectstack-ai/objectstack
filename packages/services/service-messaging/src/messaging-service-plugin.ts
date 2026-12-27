@@ -631,20 +631,20 @@ export class MessagingServicePlugin implements Plugin {
         // admin default silently stops applying across the upgrade and the
         // resolver carries no `'*'` tolerance. Idempotent and never throws; see
         // {@link convertWildcardPreferenceUsers}.
-        if (typeof ctx.hook === 'function') {
-            ctx.hook('kernel:ready', async () => {
-                await convertWildcardPreferenceUsers(getData(), ctx.logger);
-            });
-        }
-
         // [ruling 7073270426 on #35123] `digest` lost its `defaultValue:
         // 'none'`: a stored `none` is now a person's explicit choice, and the
         // legacy `none` nobody chose becomes empty — ONCE per deployment,
         // recorded in `sys_migration`, never on every boot (that would erase
         // the choices made since). See preference-digest-conversion.ts.
+        //
+        // [#46223] The two rewrite different columns, and neither needs the
+        // other's answer, so the boot waits for both at once.
         if (typeof ctx.hook === 'function') {
             ctx.hook('kernel:ready', async () => {
-                await convertLegacyNoneDigestsOnce(getData(), ctx.logger);
+                await Promise.all([
+                    convertWildcardPreferenceUsers(getData(), ctx.logger),
+                    convertLegacyNoneDigestsOnce(getData(), ctx.logger),
+                ]);
             });
         }
 

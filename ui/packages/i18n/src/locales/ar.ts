@@ -1967,6 +1967,7 @@ const ar = {
     attachmentsDropHint: "أفلت الملفات هنا، أو",
     attachmentsChooseFile: "اختر ملفًا",
     attachmentActions: "المزيد لـ {{name}}",
+    attachmentComments: "التعليقات على {{name}}",
     // objectstack#27055 — the record page v3.
     emptySections: "أقسام فارغة: {{count}}",
     emptySections_zero: "أقسام فارغة: {{count}}",
@@ -2580,6 +2581,7 @@ const ar = {
     publishAdvisoryTitle_few: "تم النشر — أنتج فحص التأليف {{count}} ملاحظات إرشادية",
     publishAdvisoryTitle_many: "تم النشر — أنتج فحص التأليف {{count}} ملاحظة إرشادية",
     publishAdvisoryTitle_other: "تم النشر — أنتج فحص التأليف {{count}} ملاحظة إرشادية",
+    saveAdvisoryMore: "… و{{count}} أخرى",
     importMappingsUnavailable: "تعذّر تحميل تعيينات الاستيراد المحفوظة لـ {{object}}",
     importMappingsRefused: "رفض الخادم هذا الطلب، لذلك فإن هذه القائمة فارغة لأنه تعذّرت قراءتها، لا لأنه لا يوجد شيء مسجَّل. سجّل الدخول مرة أخرى أو اطلب صلاحية الوصول من المسؤول.",
     importMappingsUnreadable: "هذه القائمة فارغة لأنه تعذّرت قراءتها، لا لأنه لا يوجد شيء مسجَّل. أعد المحاولة، وأبلغ عن المشكلة إذا استمرت.",

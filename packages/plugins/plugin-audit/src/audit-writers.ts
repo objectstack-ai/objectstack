@@ -96,6 +96,7 @@ import {
   ACTIVITY_KIND_KEY,
   ACTIVITY_MILESTONE_KIND,
   ACTIVITY_TEXT_SOURCES_KEY,
+  isPlatformMaintainedColumn,
   omitPlatformMaintainedColumns,
   type ActivityTextSources,
 } from './activity-field-redaction.js';
@@ -103,6 +104,7 @@ import type { LedgerRecordWriteAction } from './audit-log-field-redaction.js';
 import { SIGN_IN_STAMP_EVENT, isSignInStamp } from './sign-in-stamp.js';
 import { IMPERSONATED_BY_KEY, IMPERSONATED_BY_NAME_KEY, impersonatorOf } from './impersonation-attribution.js';
 import { SCIM_CONNECTION_ID_KEY, scimConnectionOf } from './scim-connection-attribution.js';
+import { ATTACHMENT_OBJECT, attachmentParentOf } from './attachment-parent.js';
 import type { MentionGateInput } from './mention-recipient-gate.js';
 import {
   MENTION_EMAIL_CHANNEL,
@@ -1249,6 +1251,8 @@ type ChangeValuesShown = (key: string, field: any) => boolean;
  * stored one cannot be told from a choice and reads like an absent key. A
  * field's `trackHistory: true` still forces a no-line type on. A credential
  * field never renders values, and a no-line type only when it opts in.
+ * [#44086] Nor does the company of a record that was moved, the one platform
+ * column a change keeps: the text says it changed, the entry holds both ids.
  *
  * [#36482] The rule itself is `resolveFieldHistory` in
  * `@objectstack/spec/data`, beside the no-line type list: the metadata form
@@ -1259,7 +1263,7 @@ type ChangeValuesShown = (key: string, field: any) => boolean;
  * field by field (`activity-field-redaction.ts`).
  */
 function changeValuesShownFor(objectDef: any): ChangeValuesShown {
-  return (_key, field) => resolveFieldHistory(field, objectDef);
+  return (key, field) => !isPlatformMaintainedColumn(key, field) && resolveFieldHistory(field, objectDef);
 }
 
 /**
@@ -2886,9 +2890,10 @@ export function installAuditWriters(
     // feeds draw this row, and a `__search` companion stamped by the write is
     // no change a person made. Every summary below is composed from these two,
     // so the change, its code, its sentence and the stamped `changed_fields`
-    // agree. The ledger row above keeps the column.
-    const activityOld = omitPlatformMaintainedColumns(oldValue, getFieldDefs(ctx.object));
-    const activityNew = omitPlatformMaintainedColumns(newValue, getFieldDefs(ctx.object));
+    // agree. The ledger row above keeps the column. An update keeps the company
+    // it moved the record to; what a new record starts with is no change.
+    const activityOld = omitPlatformMaintainedColumns(oldValue, getFieldDefs(ctx.object), action === 'update');
+    const activityNew = omitPlatformMaintainedColumns(newValue, getFieldDefs(ctx.object), action === 'update');
 
     // [#6656] Masked, but computed fields KEPT: `recordLabel` reads the
     // object's title field, and an object titled by a text formula would
@@ -3388,7 +3393,7 @@ export function installAuditWriters(
     for (const m of mentioned) named.add(m);
     if (mentioned.length === 0) return named;
 
-    const [source_object, source_id] = String(row.thread_id ?? '').split(':');
+    const { source_object, source_id, attachmentId } = await commentNoticeRecord(engine, row.thread_id);
     const sess: any = (ctx as any).session ?? {};
     // The actor is whoever wrote these mentions. On insert that is the
     // comment's author. [#27703] On an edit it is the EDITOR, who need not be
@@ -3419,7 +3424,7 @@ export function installAuditWriters(
         try { (engine as any).logger?.warn?.('Mention thread root read failed; the notice links the record alone', { commentId, err: String((err as any)?.message ?? err) }); } catch {}
       }
     }
-    const mentionPath = commentRecordPath(source_object, source_id, rootId, commentId);
+    const mentionPath = commentRecordPath(source_object, source_id, rootId, commentId, attachmentId);
     // The mention e-mail's link (`mention-email.ts`): the inbox notice's own
     // link as a Console page under the deployment's address. No record, no
     // e-mail: a mail with no way back to the thread is not worth the daily
@@ -3608,10 +3613,10 @@ export function installAuditWriters(
       return;
     }
 
-    const [source_object, source_id] = String(row.thread_id ?? '').split(':');
+    const { source_object, source_id, attachmentId } = await commentNoticeRecord(engine, row.thread_id);
     // [#36410] The notice opens the record with its comment panel at the
     // thread's top-level comment, scrolled to this reply.
-    const replyPath = commentRecordPath(source_object, source_id, thread.rootId, commentId);
+    const replyPath = commentRecordPath(source_object, source_id, thread.rootId, commentId, attachmentId);
     const replyUrl = consoleCommentUrl(replyPath);
     const bodyPreview = commentNoticePreview(row.body);
     for (const uid of userIds) {
@@ -3776,6 +3781,29 @@ async function readThreadRootId(engine: any, parentId: string, threadId: string)
  */
 const COMMENTS_URL_PARAM = 'comments';
 const COMMENT_URL_PARAM = 'comment';
+/** [#46129] The file of the record to open, by its `sys_attachment` id. */
+const ATTACHMENT_URL_PARAM = 'attachment';
+
+/**
+ * The record a comment's notice leads to: the thread's own, or, for a thread on
+ * an attachment, the record the file is on, with the file named beside it
+ * (#46129). An attachment that cannot be read, or names no record, leaves the
+ * thread's own object: the notice still goes out.
+ */
+async function commentNoticeRecord(
+  engine: any,
+  threadId: unknown,
+): Promise<{ source_object: string; source_id: string; attachmentId?: string }> {
+  const [source_object, source_id] = String(threadId ?? '').split(':');
+  if (source_object !== ATTACHMENT_OBJECT || !source_id) return { source_object, source_id };
+  try {
+    const parent = await attachmentParentOf(engine, source_id);
+    if (parent) return { source_object: parent.object, source_id: parent.recordId, attachmentId: source_id };
+  } catch (err) {
+    try { engine.logger?.warn?.('Attachment read failed; the comment notice links the attachment alone', { attachmentId: source_id, err: String((err as any)?.message ?? err) }); } catch {}
+  }
+  return { source_object, source_id };
+}
 
 /**
  * [#36410] A comment notice's Console link, app-relative: the record the
@@ -3784,18 +3812,25 @@ const COMMENT_URL_PARAM = 'comment';
  * (`?comments={rootId}`) and, for a reply, the reply to scroll to
  * (`&comment={commentId}`; a top-level comment IS the thread, so it adds
  * none). No thread root ⇒ the record alone. No record ⇒ `null`.
+ *
+ * [#46129] A comment on one of the record's files (`attachmentId`) opens the
+ * record at that file (`?attachment={id}`); `comments` and `comment` then name a
+ * thread of the file.
  */
 function commentRecordPath(
   object: string | undefined,
   id: string | undefined,
   rootId: string | null,
   commentId: string | null,
+  attachmentId?: string,
 ): string | null {
   if (!object || !id) return null;
   const recordPath = `/${object}/${id}`;
-  if (!rootId) return recordPath;
-  const query = new URLSearchParams({ [COMMENTS_URL_PARAM]: rootId });
-  if (commentId && commentId !== rootId) query.set(COMMENT_URL_PARAM, commentId);
+  if (!rootId && !attachmentId) return recordPath;
+  const query = new URLSearchParams();
+  if (attachmentId) query.set(ATTACHMENT_URL_PARAM, attachmentId);
+  if (rootId) query.set(COMMENTS_URL_PARAM, rootId);
+  if (rootId && commentId && commentId !== rootId) query.set(COMMENT_URL_PARAM, commentId);
   return `${recordPath}?${query.toString()}`;
 }
 

@@ -109,7 +109,7 @@ const PACKAGE_DOORS: Record<string, { path: string; body?: unknown }> = {
 
 /** Every other `/packages` route, and what it answers instead of a package. */
 const OTHER_DOORS: Record<string, string> = {
-    'GET /packages/summary': 'the identity keys of each package',
+    'GET /packages/summary': 'the identity, dependencies and lifecycle state of each package',
     'DELETE /packages/:id': 'the verdict of the delete',
     'POST /packages/:id/publish': 'the verdict of the publish',
     'POST /packages/:id/publish-drafts': 'the verdict of the publish, item by item',

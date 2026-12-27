@@ -567,6 +567,12 @@ const res = await client.actions.invoke('crm_lead', 'convert', {
   params: { create_opportunity: true },
 });
 if (!res.success) console.warn(res.error);
+// An action whose target reads `${ctx.browserTimeZone}` needs the person's time
+// zone, which the server cannot know; in a browser:
+await client.actions.invoke('crm_lead', 'plan_visit', {
+  recordId,
+  browserTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+});
 // Global (object-less) actions dispatch to the server's 'global' handler key:
 await client.actions.invokeGlobal('nightly_cleanup', { params: { dryRun: true } });
 
@@ -654,10 +660,10 @@ if (!res.success && res.candidates) {
 
 On `/automation`, `/actions` and `/meta` the `409` lists the holders in
 `details.candidates`, and the error message names them too. One exception on
-`/meta`: a rollback that names no package lists only the holders it may name. The
-message counts a disabled package, but `details.candidates` leaves it out, so the
-list can be shorter than the count, or empty. `GET /packages` shows which packages
-are disabled.
+`/meta`: a rollback, a history or a diff that names no package lists only the
+holders it may name. The message counts a disabled package, but
+`details.candidates` leaves it out, so the list can be shorter than the count, or
+empty. `GET /packages` shows which packages are disabled.
 
 **Some addresses have no qualified path, and the SDK refuses them before
 sending.** The server reads the segment after the door in a fixed order (the

@@ -2703,7 +2703,7 @@ export class ProtocolPackageCommitsFacet {
         // (`versionOf` below): ⛔ never another holder's version written into
         // this holder's row.
         const slot = await historySlotOf(host, {
-            type: singularType, name: request.name, ...memberOption(member), write: true,
+            type: singularType, name: request.name, ...memberOption(member),
             ...(request.packageId !== undefined ? { packageId: request.packageId } : {}),
         });
         // ADR-0010 L3 — lock blocks rollback (writes a new active row).

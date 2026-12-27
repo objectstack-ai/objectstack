@@ -68,6 +68,21 @@ export interface ExportCellMeta extends ExportFieldMeta {
 }
 
 /**
+ * One candidate for the first part of a download's name, cleaned: characters a
+ * file system or the header would read as syntax become `_`, unicode letters
+ * (CJK labels) stay, and 80 characters are kept. A half of a surrogate pair,
+ * sent alone or left by that cut, is dropped: `encodeURIComponent` throws on
+ * one, which failed the export. Empty when nothing usable is left.
+ */
+function fileNameBase(text: string | undefined): string {
+  return String(text ?? '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+    .replace(/^[\s._-]+|[\s._-]+$/g, '')
+    .slice(0, 80)
+    .replace(/\p{Surrogate}/gu, '');
+}
+
+/**
  * Build the `Content-Disposition` header for an export download.
  *
  * The suggested filename is `<label>-<YYYYMMDD>-<HHMMSS>.<ext>` where the
@@ -76,6 +91,12 @@ export interface ExportCellMeta extends ExportFieldMeta {
  * Non-ASCII labels ride the RFC 5987/6266 `filename*` parameter; the plain
  * `filename` keeps an ASCII-safe fallback derived from the object API name
  * for clients that don't understand `filename*`.
+ *
+ * **The caller's own name (#46199).** `fileNamePrefix` takes the label's place,
+ * cleaned by the same rule ({@link fileNameBase}); one that leaves nothing
+ * usable gives way to the label. The plain `filename` carries it too when it is
+ * ASCII, and keeps the object API name when it is not. The text is the
+ * request's own, and what is left of it cannot end either header parameter.
  *
  * **The stamp's clock (#8484).** `timezone` is the request's business timezone
  * (`ExecutionContext.timezone`, the platform-default → global → tenant
@@ -102,6 +123,7 @@ export function exportContentDisposition(
   ext: string,
   timezone?: string,
   now: Date = new Date(),
+  fileNamePrefix?: string,
 ): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   const zoned = zonedWallClock(now, timezone);
@@ -109,12 +131,10 @@ export function exportContentDisposition(
     ? `${zoned.ymd.replace(/-/g, '')}-${zoned.hms.replace(/:/g, '')}`
     : `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
       `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  const asciiBase = objectName.replace(/[^A-Za-z0-9_.-]/g, '_') || 'export';
-  // Keep unicode letters (CJK labels) but drop filesystem-hostile characters.
-  const utf8Base = String(label ?? '')
-    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
-    .replace(/^[\s._-]+|[\s._-]+$/g, '')
-    .slice(0, 80) || asciiBase;
+  const prefix = fileNameBase(fileNamePrefix);
+  const asciiSource = /^[\x20-\x7e]+$/.test(prefix) ? prefix : objectName;
+  const asciiBase = asciiSource.replace(/[^A-Za-z0-9_.-]/g, '_') || 'export';
+  const utf8Base = prefix || fileNameBase(label) || asciiBase;
   const asciiName = `${asciiBase}-${stamp}.${ext}`;
   const utf8Name = `${utf8Base}-${stamp}.${ext}`;
   // RFC 5987 pct-encoding: encodeURIComponent leaves `'()*` unescaped but

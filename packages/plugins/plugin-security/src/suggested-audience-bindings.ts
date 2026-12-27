@@ -935,13 +935,15 @@ export async function reconcileAudienceBindingSuggestions(
     created: 0, confirmedObserved: 0, pruned: 0, reopened: 0, refused: 0, unread: 0,
   };
   if (!ql || typeof ql.find !== 'function' || typeof ql.insert !== 'function') return out;
+  // A bare system context is deliberate: it is the only scope that reads every
+  // organization's rows, and this read only counts the ones the sync neither
+  // reads nor writes, so it need not wait for it ([#46223]).
+  const everyRow = tryFind(ql, SUGGESTION_OBJECT, {}, 1000);
   Object.assign(out, await syncAudienceBindingSuggestions(ql, logger, deployment));
 
   const hostDeclared = hostDeclaredAcceptance(deployment) !== undefined;
   const organizationId = hostDeclared ? undefined : await resolveDefaultOrganizationId(ql);
-  // A bare system context is deliberate: it is the only scope that reads every
-  // organization's rows, and this read only counts them.
-  const unread = (await tryFind(ql, SUGGESTION_OBJECT, {}, 1000)).filter((r) => !ownedBy(r, organizationId ?? ''));
+  const unread = (await everyRow).filter((r) => !ownedBy(r, organizationId ?? ''));
   out.unread = unread.length;
   if (unread.length > 0 && hostDeclared) {
     logger?.warn?.(

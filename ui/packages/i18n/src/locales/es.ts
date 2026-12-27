@@ -1843,6 +1843,7 @@ const es = {
     attachmentsDropHint: "Suelta archivos aquí o",
     attachmentsChooseFile: "elige un archivo",
     attachmentActions: "Más para {{name}}",
+    attachmentComments: "Comentarios de {{name}}",
     // objectstack#27055 — the record page v3.
     emptySections: "{{count}} secciones vacías",
     emptySections_one: "{{count}} sección vacía",
@@ -2414,6 +2415,7 @@ const es = {
     publishAdvisoryTitle_one: "Publicado: la comprobación de creación generó {{count}} recomendación",
     publishAdvisoryTitle_many: "Publicado: la comprobación de creación generó {{count}} de recomendaciones",
     publishAdvisoryTitle_other: "Publicado: la comprobación de creación generó {{count}} recomendaciones",
+    saveAdvisoryMore: "… y {{count}} más",
     importMappingsUnavailable: "No se pudieron cargar las asignaciones de importación guardadas de {{object}}",
     importMappingsRefused: "El servidor rechazó esta solicitud, por lo que la lista está vacía porque no se pudo leer, no porque no haya nada registrado. Vuelve a iniciar sesión o pide acceso a un administrador.",
     importMappingsUnreadable: "Esta lista está vacía porque no se pudo leer, no porque no haya nada registrado. Inténtalo de nuevo e informa del problema si continúa.",

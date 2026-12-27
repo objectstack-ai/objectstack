@@ -1627,6 +1627,7 @@ const ru = {
     attachmentsDropHint: "Перетащите файлы сюда или",
     attachmentsChooseFile: "выберите файл",
     attachmentActions: "Ещё для {{name}}",
+    attachmentComments: "Комментарии к {{name}}",
     // objectstack#27055 — the record page v3.
     emptySections: "{{count}} пустых разделов",
     emptySections_one: "{{count}} пустой раздел",
@@ -2472,6 +2473,7 @@ const ru = {
     publishAdvisoryTitle_few: "Опубликовано — проверка авторинга выдала рекомендаций: {{count}}",
     publishAdvisoryTitle_many: "Опубликовано — проверка авторинга выдала рекомендаций: {{count}}",
     publishAdvisoryTitle_other: "Опубликовано — проверка авторинга выдала рекомендаций: {{count}}",
+    saveAdvisoryMore: "… и ещё {{count}}",
     importMappingsUnavailable: "Не удалось загрузить сохранённые сопоставления импорта для {{object}}",
     importMappingsRefused: "Сервер отклонил этот запрос, поэтому список пуст из-за того, что его не удалось прочитать, а не потому, что ничего не зарегистрировано. Войдите заново или запросите доступ у администратора.",
     importMappingsUnreadable: "Список пуст из-за того, что его не удалось прочитать, а не потому, что ничего не зарегистрировано. Повторите попытку и сообщите о проблеме, если она повторяется.",

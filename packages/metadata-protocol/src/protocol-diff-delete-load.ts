@@ -83,7 +83,7 @@ import { disabledPackageRowRemovalRefusal } from './protocol-disabled-package-ro
 import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
 import { bareRemovalTakesEnvironmentRow, closedEnvironmentRowRemedy, environmentRowServedAt, isEnvironmentRowRemoval, isOwnRowRemoval, removeEnvironmentRowServedAt } from './protocol-environment-row-removal.js';
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
-import { PACKAGE_SLOTTED_STORE_TYPES, isPlatformRecordRow } from '@objectstack/metadata';
+import { PACKAGE_SLOTTED_STORE_TYPES, historyRowAttribution, isPlatformRecordRow } from '@objectstack/metadata';
 import { sealedOverlayRowOf, type SealedOverlayRow } from './protocol-sealed-overlay-report.js';
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
@@ -315,7 +315,12 @@ export class ProtocolDiffDeleteLoadFacet {
         const namedVersionMiss = (version: number): Error => {
             const other = otherSlotRows.get(version);
             return other !== undefined && versionsOf !== undefined
-                ? versionOfAnotherSlotError({ type: singularType, name: request.name }, version, versionsOf, other, 'Nothing was compared.')
+                ? versionOfAnotherSlotError(
+                    { type: singularType, name: request.name }, version, versionsOf, other, 'Nothing was compared.',
+                    // [ADR-0150 D3] To a diff that named no package, no disabled one is named.
+                    request.packageId === undefined
+                        ? hiddenHolderOf(host.engine, singularType, request.name, [versionsOf.packageId, historyRowAttribution(other)]) : undefined,
+                )
                 : versionNotFoundError({ type: singularType, name: request.name }, version);
         };
 

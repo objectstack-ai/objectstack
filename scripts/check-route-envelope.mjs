@@ -254,6 +254,8 @@ const MODULES = {
   // #35402: the Change Owner doors answer only through the shared writers (and
   // `handleRouteError`, the `/data` write door's own classification of a throw).
   'packages/rest/src/change-owner-routes.ts': { responses: 0, ok: 0, err: 0 },
+  // #44086: the company doors, through the same writers.
+  'packages/rest/src/move-company-routes.ts': { responses: 0, ok: 0, err: 0 },
   // #37770 (ADR-0162 D9): the record lock read's two doors answer only through
   // the shared writers and `handleRouteError`.
   'packages/rest/src/record-lock-routes.ts': { responses: 0, ok: 0, err: 0 },
