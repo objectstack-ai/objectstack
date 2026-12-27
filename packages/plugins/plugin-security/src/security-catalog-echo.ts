@@ -496,6 +496,15 @@ export async function echoStoredSecurityCatalogOverlays(
   const { ql, logger } = deps;
   if (typeof ql?.find !== 'function' || typeof protocol?.getMetaItemLayered !== 'function') return 0;
   let registered = 0;
+  // [#46223] No read depends on another's answer, so they are sent together; each
+  // answer, a failed one included, is judged where its spelling is walked below.
+  const reads = new Map<string, Promise<PromiseSettledResult<unknown>>>();
+  for (const type of SECURITY_CATALOG_ECHO_TYPES) {
+    for (const stored of [type, `${type}s`]) {
+      const read = async (): Promise<unknown> => ql.find('sys_metadata', { where: { type: stored, state: 'active' } }, { context: seedCtx() });
+      reads.set(stored, Promise.allSettled([read()]).then(([settled]) => settled));
+    }
+  }
   for (const type of SECURITY_CATALOG_ECHO_TYPES) {
     // [ADR-0150 D4, #31698] Each row by its address: a set two packages hold
     // is echoed once per package, never read by name alone.
@@ -510,8 +519,9 @@ export async function echoStoredSecurityCatalogOverlays(
       // failed read, below.
       let legacy: ReadonlyMap<string, string> = new Map();
       try {
-        const found = await ql.find('sys_metadata', { where: { type: stored, state: 'active' } }, { context: seedCtx() });
-        rows = Array.isArray(found) ? found : [];
+        const settled = await reads.get(stored)!;
+        if (settled.status === 'rejected') throw settled.reason;
+        rows = Array.isArray(settled.value) ? settled.value : [];
         if (rows.length > 0) {
           legacy = await readLegacyOrganizationRows(
             typeof ql.getDriverForObject === 'function' ? ql.getDriverForObject('sys_metadata') : undefined,

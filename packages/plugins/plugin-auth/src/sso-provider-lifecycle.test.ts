@@ -1007,6 +1007,28 @@ describe('a projected grant whose provider no longer exists is removed at boot',
     expect((await rows(s, 'sys_session', { id: 'ses_signed_out' }))[0]?.revoke_reason).toBe('user_revoked');
   });
 
+  it('[#46223] a grant sweep that fails is reported only once the slower session sweep has ended the sessions', async () => {
+    const s = await stage();
+    const mia = await ssoOnlyUser(s, 'mia@acme.example');
+    const later = new Date(Date.now() + 3_600_000);
+    await residue(s.engine, 'sys_session', { id: 'ses_slow', user_id: mia, token: 'tok_slow', expires_at: later, sso_provider_id: PROVIDER, sso_provider_recorded: true });
+    const engine = s.engine as any;
+    const realFind = engine.find.bind(engine);
+    const spy = vi.spyOn(engine, 'find').mockImplementation(async (object: unknown, ...rest: unknown[]) => {
+      if (object === 'sys_user_permission_set') throw new Error('driver unavailable');
+      if (object === 'sys_session') await new Promise((resolve) => { setTimeout(resolve, 100); });
+      return realFind(object, ...rest);
+    });
+    try {
+      await expect(sweepDeletedSsoProviderAccess(s.engine as never)).rejects.toThrow('driver unavailable');
+      // Read past the engine, at the moment the sweep answered.
+      const [row] = await engine.getDriver('sys_session').find('sys_session', { where: { id: 'ses_slow' } });
+      expect(row?.revoke_reason).toBe('sso_provider_deleted');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('a sweep that cannot read is said once at error, naming what stays; boot goes on', async () => {
     const s = await stage();
     const engine = s.engine as any;

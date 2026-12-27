@@ -44,7 +44,7 @@ import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { withTransientRetry } from '@objectstack/core';
 import { SummaryRecomputeError, type SummaryRecomputeFailure } from './summary-errors.js';
-import { aggregateSummaryValue, aggregateSummaryValues, summaryEmptySetValue } from './summary-aggregate.js';
+import { aggregateSummaryValue, aggregateSummaryValues, aggregateSummaryValuesTogether, summaryEmptySetValue, summaryRowsKey } from './summary-aggregate.js';
 import { ruleReadKey, summaryFieldsReadByRules, type RuleReads } from './summary-rule-reads.js';
 import { conversionsPassed, convertedFields, type ConvertingAmount } from './summary-computed-values.js';
 import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
@@ -1023,11 +1023,42 @@ export class SummariesAndExpansionFacet {
       return await aggregateSummaryValues(this.facade, desc, parentIds, systemCtx);
     }, this.summaryRetryOptions);
 
+    // Every total in `asked`, less those that failed. [#46215] Totals of the
+    // same rows of one parent are one question. When it fails, each is asked
+    // alone, with its own retries and its own failure.
+    const totalsOf = async (asked: ReadonlyMap<SummaryDescriptor, string[]>, failed: (desc: SummaryDescriptor, parentIds: string[], err: unknown) => void) => {
+      const found = new Map<SummaryDescriptor, Map<string, unknown>>();
+      const together = new Map<string, { parentId: string; descs: SummaryDescriptor[] }>();
+      for (const [desc, [parentId, another]] of asked) {
+        if (parentId === undefined || another !== undefined) continue;
+        const key = `${parentId}|${summaryRowsKey(desc)}`;
+        const same = together.get(key) ?? { parentId, descs: [] };
+        same.descs.push(desc);
+        together.set(key, same);
+      }
+      for (const { parentId, descs } of together.values()) {
+        if (descs.length < 2) continue;
+        try {
+          const totals = await aggregateSummaryValuesTogether(this.facade, descs, parentId, systemCtx);
+          descs.forEach((desc, at) => found.set(desc, new Map([[parentId, totals[at]]])));
+        } catch { /* asked one by one */ }
+      }
+      for (const [desc, parentIds] of asked) {
+        if (found.has(desc)) continue;
+        try {
+          found.set(desc, await totalsNow(desc, parentIds));
+        } catch (err) {
+          failed(desc, parentIds, err);
+        }
+      }
+      return found;
+    };
+
     // [#46117] A save beside this one can have moved a total between the read
     // of it and the write. So each is read again after the write, and written
     // again if it moved and nobody else has written it since.
     const settle = (written: WrittenTotals[], failed: (parent: WrittenTotals, desc: SummaryDescriptor, err: unknown) => void) => settleTotals(written, {
-      read: totalsNow,
+      read: totalsOf,
       stored: async (parentObject, parentId, fields) => (await this.facade.findOne(parentObject, { where: { id: parentId }, fields: ['id', ...fields], context: systemCtx })) as Record<string, unknown> | null,
       write: async (parentObject, parentId, fields) => {
         try {
@@ -1073,14 +1104,9 @@ export class SummariesAndExpansionFacet {
       return failures;
     }
 
-    const values = new Map<SummaryDescriptor, Map<string, unknown>>();
-    for (const [desc, parentIds] of idsByDesc) {
-      try {
-        values.set(desc, await totalsNow(desc, parentIds));
-      } catch (err) {
-        for (const parentId of parentIds) recordFailure(desc, parentId, err);
-      }
-    }
+    const values = await totalsOf(idsByDesc, (desc, parentIds, err) => {
+      for (const parentId of parentIds) recordFailure(desc, parentId, err);
+    });
     // [#44313] Each parent's failures are kept apart until all have run, so the
     // caller reads them in the order of the parents whichever ended first.
     const queue = [...writes.values()].map((write) => ({ ...write, failed: [] as Array<[SummaryDescriptor, unknown]> }));

@@ -948,7 +948,7 @@ export default class MigrateDuplicates extends Command {
         ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
         // The deployment's composition with the apps installed on it, whose
         // datasources are connected as `os serve` connects them. Without a
-        // config or a compiled artifact it composes nothing (`plan`'s rule).
+        // config or a compiled artifact the installed apps are composed alone.
         composeHostStack: true,
         composeInstalledPackages: true,
         composeDeclaredDatasources: true,

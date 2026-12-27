@@ -148,7 +148,7 @@
  * unbound on plugin stop.
  */
 
-import { collectInternalWriteResponseFields, isGrantActive, storedHookRow, withoutOperationPrivateKeys } from '@objectstack/core';
+import { collectInternalWriteResponseFields, isGrantActive, openTransactionOf, storedHookRow, withoutOperationPrivateKeys } from '@objectstack/core';
 import { isCredentialFieldType, resolveDisplayField, utcInstantMs, type EngineQueryOptions } from '@objectstack/spec/data';
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -183,6 +183,8 @@ interface MinimalEngine {
    * the yield is withheld ({@link inOpenUnit}).
    */
   isClosedUnitHandle?(handle: unknown): boolean;
+  /** Read by {@link RecordsMadeInUnit}. Without it every master is asked about. */
+  registerMiddleware?(fn: (op: any, next: () => Promise<void>) => Promise<void>): void;
 }
 
 /**
@@ -1246,6 +1248,64 @@ function unscalarFk(value: unknown): boolean {
   return scalarFk(value) === null;
 }
 
+/** The table an approval request is stored in. */
+const REQUEST_TABLE = 'sys_approval_request';
+
+/**
+ * [#46215] The records each open short transaction has created, so the
+ * detail-row lock need not ask whether an approval holds one of them.
+ *
+ * Until the commit nobody else can see such a record, so only work of the same
+ * transaction could have opened a request on it. Whether it wrote any is asked
+ * of the transaction itself, which sees every statement it sends, by whatever
+ * path (`mayHaveWritten`); a transaction that cannot say is taken to have. A
+ * record whose id the caller named is not noted: a request may be left from a
+ * record that had it before.
+ */
+class RecordsMadeInUnit {
+  /** Kept per engine: a middleware cannot be taken back, and the hooks are bound again when the flows change. */
+  private static readonly ofEngine = new WeakMap<object, RecordsMadeInUnit>();
+  private readonly made = new WeakMap<object, Set<string>>();
+
+  static of(engine: MinimalEngine): RecordsMadeInUnit {
+    let found = this.ofEngine.get(engine);
+    if (!found) {
+      found = new RecordsMadeInUnit();
+      this.ofEngine.set(engine, found);
+      found.watch(engine);
+    }
+    return found;
+  }
+
+  private watch(engine: MinimalEngine): void {
+    engine.registerMiddleware?.(async (op, next) => {
+      const unit = op?.operation === 'insert' ? op.context?.transaction ?? openTransactionOf(engine) : undefined;
+      if (!canTellWrites(unit)) return next();
+      const rows: any[] = Array.isArray(op.data) ? op.data : [op.data];
+      const named = rows.some((row) => row?.id !== undefined && row?.id !== null);
+      await next();
+      if (named) return;
+      const made = this.made.get(unit) ?? new Set<string>();
+      this.made.set(unit, made);
+      for (const row of Array.isArray(op.result) ? op.result : [op.result]) {
+        const id = scalarFk(row?.id);
+        if (id) made.add(JSON.stringify([op.object, id]));
+      }
+    });
+  }
+
+  /** Was this record created in `unit`, and can no approval request be on it yet? */
+  free(unit: unknown, object: string, id: string): boolean {
+    return canTellWrites(unit) && this.made.get(unit)?.has(JSON.stringify([object, id])) === true && !unit.mayHaveWritten(REQUEST_TABLE);
+  }
+}
+
+/** A short transaction of `@objectstack/driver-turso`, read structurally. */
+const canTellWrites = (unit: unknown): unit is { mayHaveWritten(table: string): boolean } =>
+  isHolder(unit) && typeof (unit as { mayHaveWritten?: unknown }).mayHaveWritten === 'function';
+
+const isHolder = (value: unknown): value is object => typeof value === 'function' || (typeof value === 'object' && value !== null);
+
 /** How long the detail-row lock goes by an answer "nothing holds this master", counted from its question. */
 const FREE_MASTER_KEPT_MS = 250;
 
@@ -1284,7 +1344,8 @@ const FREE_MASTER_KEPT_MS = 250;
  * save runs is met that much later at most. A write of any approval request
  * through this engine drops every kept answer, so one opened or decided inside
  * the same transaction is met by the next line. A master that IS held is asked
- * about by every line: a refusal never outlives its approval.
+ * about by every line: a refusal never outlives its approval. A master created
+ * in the same transaction is not asked about ({@link RecordsMadeInUnit}).
  *
  * ## Exemptions — the record lock's own, carried over
  *
@@ -1344,6 +1405,7 @@ export function bindDetailRowLockHook(
 ): void {
   /** Per open transaction or engine call: until when each master is taken to be free. */
   let freeMasters = new WeakMap<object, Map<string, number>>();
+  const madeInUnit = RecordsMadeInUnit.of(engine);
   const forgetFreeMasters = () => { freeMasters = new WeakMap(); };
 
   const guard = (event: 'insert' | 'update' | 'delete') => async (ctx: any) => {
@@ -1451,11 +1513,12 @@ export function bindDetailRowLockHook(
     const holder: unknown = inOpenUnit(engine, ctx?.transaction) ? ctx.transaction : ctx?.dispatch?.scope;
     // Taken before the question: an answer a request write overtook lands in the map that write dropped.
     let free: Map<string, number> | undefined;
-    if (typeof holder === 'function' || (typeof holder === 'object' && holder !== null)) {
+    if (isHolder(holder)) {
       free = freeMasters.get(holder) ?? new Map();
       freeMasters.set(holder, free);
     }
     for (const { master, id } of touched) {
+      if (madeInUnit.free(holder, master, id)) continue;
       const key = JSON.stringify([master, id, writer.run, writer.root]);
       const asked = performance.now();
       if (asked < (free?.get(key) ?? 0)) continue;
@@ -1617,6 +1680,11 @@ async function recordsWithOpenApproval(
  * and at its last one, for the records passed over, so that an approval opened
  * while the block ran ends as well. A delete of one record asks about it alone.
  *
+ * A delete of a flow run's own row (`sys_automation_run`) asks nothing: every
+ * resume of a run deletes one, and only the automation engine writes there.
+ * What this gives up: an approval opened about a run row itself stays open
+ * when that row is deleted. Nothing in the platform opens one.
+ *
  * Known limit: no dispatch says that it is the last. Where another writer took
  * the last record of the filter away first, the second question of the last
  * block is not asked, and an approval opened while that block ran stays.
@@ -1635,7 +1703,8 @@ export function bindRecordDeleteCancelHook(
   logger?: MinimalLogger,
 ): void {
   const registration = {
-    excludeObjects: [...APPROVALS_OWN_OBJECTS],
+    // This hook's own exclusion, beside the tables every approvals hook leaves out.
+    excludeObjects: [...APPROVALS_OWN_OBJECTS, 'sys_automation_run'],
     packageId: APPROVALS_HOOK_PACKAGE,
     priority: 50,
   };
