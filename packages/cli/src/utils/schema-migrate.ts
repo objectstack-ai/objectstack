@@ -68,6 +68,7 @@ import { describeDriverConnection, describeDriverSqliteFile } from './connection
 import { reserveStdoutForJson } from './json-stdout.js';
 import { acquireSchemaMigrationLock } from './schema-migration-lock.js';
 import { composeOwnershipQueueProvider } from './migrate-ownership-queue.js';
+import { measureInstalledAppsAlone } from './installed-packages-reading.js';
 import {
   buildSchemaMigrationPlugins,
   leaveOutUnorderable,
@@ -1545,10 +1546,14 @@ export async function bootSchemaStack(
         ...(opts.composeInstalledPackages === true
           ? {
               installedPackages: true,
-              // ⛔ Not for the caller that composes the installed plugins too (`os audit verify`): it covers a
-              // deployment of installs alone, which a boot that plans tables does not.
-              // So `os audit verify` does not connect a datasource that only an installed app declares.
+              // ⛔ Not for the caller that composes the installed plugins too (`os audit verify`), so
+              // it does not connect a datasource that only an installed app declares.
               connectInstalledDatasources: opts.composeDeclaredDatasources === true && opts.composeInstalledPlugins !== true,
+              // [#46124] The boot that plans tables (`plan`, `apply`, `unmapped-columns`) asks for the
+              // declared datasources AND what `os serve` mounts around the stack. It does not cover a
+              // deployment of installs alone; `os audit verify` and the data commands do.
+              plansTables: opts.composeDeclaredDatasources === true && opts.composeServedPlatform === true
+                && opts.composeInstalledPlugins !== true,
             }
           : {}),
         ...(opts.composeInstalledPlugins === true ? { installedPlugins: true } : {}),
@@ -1672,6 +1677,13 @@ export async function bootSchemaStack(
     const measured = await underLock(measureComposedCoverage(kernel, plannedDrivers, defer, { ddlFree: !defer }));
     composition.coverage = measured.coverage;
     composition.notes.push(...measured.notes);
+  }
+
+  // [#46124] A data command over installed apps with no project beside them: is
+  // this the whole deployment, or a run from a wrong directory? Read-only.
+  if (opts.composeDeclaredDatasources === true && opts.composeServedPlatform !== true) {
+    const alone = await underLock(measureInstalledAppsAlone({ composition, driver, kernel }));
+    if (alone !== null) composition.installedAppsAlone = alone;
   }
 
   // Read AFTER the pass above — that is the step which fills both of them.

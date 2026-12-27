@@ -17,6 +17,8 @@ type Built = { memory: Memory; image: Uint8Array; engine: Record<string, (...a: 
 // memory, a copy of that memory as it was before the run touched it, the
 // engine's own functions, and the address of the run's context.
 const built = vi.hoisted(() => [] as Built[]);
+// Run right before a run's context is freed; set by the test that breaks it.
+const teardown = vi.hoisted(() => ({ before: undefined as (() => void) | undefined }));
 vi.mock('quickjs-emscripten', async (importOriginal) => {
   const real = await importOriginal<typeof import('quickjs-emscripten')>();
   return {
@@ -26,11 +28,21 @@ vi.mock('quickjs-emscripten', async (importOriginal) => {
       const memory = mod.getWasmMemory() as unknown as Memory;
       const engine = (mod as unknown as { module: Built['engine'] }).module;
       let address = 0;
-      const newContext = mod.newContext.bind(mod);
-      mod.newContext = (...options) => {
-        const context = newContext(...options);
-        address = (context as unknown as { ctx: { value: number } }).ctx.value;
-        return context;
+      const newRuntime = mod.newRuntime.bind(mod);
+      mod.newRuntime = (...options) => {
+        const runtime = newRuntime(...options);
+        const newContext = runtime.newContext.bind(runtime);
+        runtime.newContext = (...contextOptions) => {
+          const context = newContext(...contextOptions);
+          address = (context as unknown as { ctx: { value: number } }).ctx.value;
+          const dispose = context.dispose.bind(context);
+          context.dispose = () => {
+            teardown.before?.();
+            dispose();
+          };
+          return context;
+        };
+        return runtime;
       };
       built.push({ memory, image: new Uint8Array(memory.buffer).slice(), engine, context: () => address });
       return mod;
@@ -113,21 +125,37 @@ describe('the memory of a sandboxed run', () => {
 
   it('is dropped when the engine aborted while the run was torn down', async () => {
     const r = runner();
+    // The context's reference count, its first field: freeing a context nobody
+    // holds fails the engine's own assertion.
+    teardown.before = () => { new Int32Array(built[0].memory.buffer)[built[0].context() / 4] = 0; };
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(run(r, 'return 1;')).rejects.toThrow(/Aborted\(Assertion failed/);
+    } finally {
+      teardown.before = undefined;
+      said.mockRestore();
+    }
+
+    await run(r, 'return 1;');
+    expect(built[1].memory).not.toBe(built[0].memory);
+  });
+
+  it('is used again after a run that left an object behind, and holds nothing of it', async () => {
+    const r = runner();
     const api = {
       object: () => ({
         count: async () => {
-          // An object nobody frees: freeing the runtime then fails the engine's own assertion.
+          // An object nobody frees, as the engine's collector leaves some behind.
           built[0].engine._QTS_NewObject(built[0].context());
           return 1;
         },
       }),
     };
-    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await expect(run(r, "return await ctx.api.object('x').count({});", { api }, ['api.read'])).rejects.toThrow(/Aborted\(Assertion failed/);
-    said.mockRestore();
+    expect((await run(r, "return await ctx.api.object('x').count({});", { api }, ['api.read'])).value).toBe(1);
 
     await run(r, 'return 1;');
-    expect(built[1].memory).not.toBe(built[0].memory);
+    expect(built[1].memory).toBe(built[0].memory);
+    expect(same(built[1].image, built[0].image)).toBe(true);
   });
 
   it('is dropped when the engine exports something that cannot be cut off', async () => {

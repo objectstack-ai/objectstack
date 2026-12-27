@@ -14,6 +14,7 @@ import type { AutomationEngine } from '../engine.js';
 import type { NodeExecutionResult } from '../engine-node-contract.js';
 import { packageScopedRegistryOf } from '../connector-package-scope.js';
 import { deferredNameCallerPackage } from '../engine-flow-slots.js';
+import { triggerHookEventsOf, triggeringRecordOfRun } from '../root-run.js';
 import { renderTextSlot, type VariableMap } from './template.js';
 import { parseNodeConfig } from './parse-config.js';
 import { resolveKernelCache } from './kernel-cache.js';
@@ -243,8 +244,19 @@ function triggerRecordOf(context: AutomationContext): RecordRef | undefined {
     return object && id ? { object, id } : undefined;
 }
 
-/** The record-change events whose trigger record no longer exists, or soon will not. */
-const DELETE_EVENTS: ReadonlySet<string> = new Set(['beforeDelete', 'afterDelete']);
+/**
+ * Whether `trigger`, the run's record, is the one whose delete set the run off:
+ * it no longer exists, or soon will not.
+ *
+ * `context.event` is the flow's own trigger word (`record-after-delete`), and a
+ * flow this run's tree starts inherits it. A `map` item is a record of its own
+ * under that word, so the word alone does not say that THIS record is gone.
+ */
+function isDeletedByTrigger(context: AutomationContext, trigger: RecordRef): boolean {
+    if (!triggerHookEventsOf(context).some((name) => name.endsWith('Delete'))) return false;
+    const deleted = triggeringRecordOfRun(context);
+    return deleted?.object === trigger.object && deleted.id === trigger.id;
+}
 
 /**
  * The click-through record of a notify node that names none: the run's trigger
@@ -260,8 +272,8 @@ const DELETE_EVENTS: ReadonlySet<string> = new Set(['beforeDelete', 'afterDelete
  * other than a delete or a before-create, a time-relative sweep's row, an
  * action started on a record. A schedule tick, an inbound API post and a
  * manual start with no record have none and link nowhere, as before. A delete
- * event's record is gone once the write lands, so it is not linked: the inbox
- * never renders a dead link. A before-create run's record is the write's
+ * event's record is gone once the write lands, so it is not linked
+ * (`isDeletedByTrigger`): the inbox never renders a dead link. A before-create run's record is the write's
  * input, which carries an id only when the caller wrote one — the driver
  * issues the id at the write, after the hook — so it links only then.
  */
@@ -271,7 +283,7 @@ function defaultClickThroughOf(
     trigger: RecordRef | undefined,
 ): RecordRef | undefined {
     if (cfg.sourceObject != null || cfg.sourceId != null || cfg.actionUrl != null) return undefined;
-    if (typeof context.event === 'string' && DELETE_EVENTS.has(context.event)) return undefined;
+    if (trigger && isDeletedByTrigger(context, trigger)) return undefined;
     return trigger;
 }
 

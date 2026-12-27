@@ -14,6 +14,14 @@ export default defineConfig({
     disableConsoleIntercept: true,
     globals: true,
     environment: 'node',
+    // [#46256] A case that boots a real kernel ran under vitest's 5000 ms, and
+    // `drained()` alone waits that long for the queue: on a busy runner the
+    // boot and the wait together passed it, and the time-out hid what the wait
+    // had to say. A case has to outlast its boots plus its longest wait, so a
+    // real stall fails with the wait's own message. 60s is the value the other
+    // packages with real drivers use (service-datasource). ⛔ A limit of its own
+    // on one case, below this one, only brings the time-out back.
+    testTimeout: 60_000,
   },
   resolve: {
     // Array form with anchored patterns, deliberately. The object form matches

@@ -32,7 +32,7 @@ import { describe, it, expect } from 'vitest';
 import { composeStacks, defineStack } from '@objectstack/spec';
 import { applyProtection } from '@objectstack/spec/shared';
 
-import { resolveArtifactCollections, packageOwnedCollectionKeys } from './artifact-collections';
+import { resolveArtifactCollections, resolveNamedArtifactCollections, packageOwnedCollectionKeys } from './artifact-collections';
 
 /** A schema-valid object definition — `ArtifactPackageSchema` parses each body WHOLE. */
 const obj = (name: string, fields: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -443,5 +443,31 @@ describe('resolveArtifactCollections', () => {
         }
         expect(raised?.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
         expect(raised?.status).toBe(422);
+    });
+});
+
+describe('[#46223] resolveNamedArtifactCollections', () => {
+    const body = (id: string, own: Record<string, unknown>) => ({
+        manifest: { id, version: '1.0.0', name: id, type: 'app', namespace: `pkg_${id.split('.').pop()}`, ...own },
+    });
+    const artifact = {
+        objects: [obj('a_one')],
+        packages: [
+            body('com.example.a', { objects: [obj('a_one'), obj('a_two')], requires: ['ai'] }),
+            body('com.example.b', { objects: [obj('b_one')], requires: ['audit'] }),
+        ],
+    };
+
+    it('answers the keys it was asked for as the whole read does', () => {
+        const whole = resolveArtifactCollections(artifact) as Record<string, unknown>;
+        const named = resolveNamedArtifactCollections(artifact, ['objects', 'requires']) as Record<string, unknown>;
+        expect(named).toEqual(whole);
+        expect((named.objects as Array<{ name: string }>).map((o) => o.name)).toEqual(['a_one', 'a_two', 'b_one']);
+    });
+
+    it('leaves every other collection as the artifact carries it', () => {
+        const named = resolveNamedArtifactCollections(artifact, ['objects']) as Record<string, unknown>;
+        expect(named.objects).toHaveLength(3);
+        expect(named).not.toHaveProperty('requires');
     });
 });

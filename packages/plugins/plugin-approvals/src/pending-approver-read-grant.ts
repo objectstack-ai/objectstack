@@ -58,7 +58,9 @@ import { actingAddresses } from './approver-address.js';
  * stops there, for every object of the request. A caller on a slate pays one
  * `sys_approval_request` read per object. The override holder pays one
  * `sys_approval_request` read per object. Never a read per row, and never one
- * per row WRITTEN, within the bound below.
+ * per row WRITTEN, within the bound below. Inside a transaction the first of
+ * these reads asks for every object at once, where they fit
+ * {@link PENDING_APPROVER_READ_TOGETHER} (#46215).
  *
  * ## When a held answer is served: only while a fresh read would agree
  *
@@ -128,6 +130,13 @@ export const PENDING_APPROVER_READ_KEPT_MS = 1_000;
 /** The window of each probe; a pending queue lives far below it. */
 export const PENDING_APPROVER_READ_CAP = 10_000;
 
+/**
+ * [#46215] The window of the one read that asks for every object at once
+ * ({@link PendingApproverReadGrantSource.forObject}). An organization with more
+ * pending requests is asked per object.
+ */
+export const PENDING_APPROVER_READ_TOGETHER = 1_000;
+
 const NONE: PendingApproverReadGrants = new Map();
 
 /** The state of the writes to {@link READ_FROM}, as of the opening of a read. */
@@ -143,6 +152,20 @@ interface MemoEntry {
   /** The pending request ids naming the caller as a person; never set for the override holder. */
   slate?: readonly string[];
   byObject: Map<string, PendingApproverReadGrants>;
+  /** `byObject` has every object with a pending request; `false` when they did not fit the window. */
+  together?: boolean;
+}
+
+function grantsOf(rows: readonly any[]): PendingApproverReadGrants {
+  const grants = new Map<string, string[]>();
+  for (const row of rows) {
+    if (row?.record_id == null || row?.id == null) continue;
+    const recordId = String(row.record_id);
+    const requests = grants.get(recordId) ?? [];
+    requests.push(String(row.id));
+    grants.set(recordId, requests);
+  }
+  return grants;
 }
 
 /** The caller's active organization, read as the service reads it everywhere else. */
@@ -242,7 +265,7 @@ export class PendingApproverReadGrantSource {
 
     const { own, live } = this.entriesFor(context, JSON.stringify([userId, org, override]));
     for (const entry of live) {
-      const held = entry.byObject.get(object);
+      const held = entry.byObject.get(object) ?? (entry.together ? NONE : undefined);
       if (held) return held;
     }
     // A failed read rejects before anything is held: the next read asks again.
@@ -250,6 +273,16 @@ export class PendingApproverReadGrantSource {
     if (!override) {
       slate = live.find((entry) => entry.slate)?.slate ?? await this.slateRequestIds(userId, org);
       if (own) own.slate = slate;
+    }
+    // [#46215] Inside a transaction each read is one more round trip while the
+    // save holds its locks, so the first object asked about asks for all.
+    if (own && live.every((entry) => entry.together === undefined) && openTransactionOf(this.deps.engine) !== undefined) {
+      const all = await this.computeTogether(org, slate);
+      own.together = all !== undefined;
+      if (all) {
+        for (const [name, grants] of all) own.byObject.set(name, grants);
+        return all.get(object) ?? NONE;
+      }
     }
     const grants = await this.compute(object, org, slate);
     own?.byObject.set(object, grants);
@@ -296,25 +329,44 @@ export class PendingApproverReadGrantSource {
   ): Promise<PendingApproverReadGrants> {
     if (slate !== null && slate.length === 0) return NONE;
 
-    const where: Record<string, unknown> = { object_name: object, status: 'pending', ...organizationFence(org) };
+    const list = await this.pending({ object_name: object }, org, slate, PENDING_APPROVER_READ_CAP);
+    this.warnOnWindow(list.length, 'sys_approval_request');
+    return grantsOf(list);
+  }
+
+  /** {@link compute} for every object at once, or `undefined` when they do not fit the window. */
+  private async computeTogether(
+    org: string | null,
+    slate: readonly string[] | null,
+  ): Promise<Map<string, PendingApproverReadGrants> | undefined> {
+    if (slate !== null && slate.length === 0) return new Map();
+    const list = await this.pending({}, org, slate, PENDING_APPROVER_READ_TOGETHER);
+    if (list.length >= PENDING_APPROVER_READ_TOGETHER) return undefined;
+    const rowsOf = new Map<string, any[]>();
+    for (const row of list) {
+      const name = String(row?.object_name ?? '');
+      const own = rowsOf.get(name) ?? [];
+      own.push(row);
+      rowsOf.set(name, own);
+    }
+    return new Map([...rowsOf].map(([name, rows]) => [name, grantsOf(rows)]));
+  }
+
+  private async pending(
+    of: { object_name?: string },
+    org: string | null,
+    slate: readonly string[] | null,
+    limit: number,
+  ): Promise<any[]> {
+    const where: Record<string, unknown> = { ...of, status: 'pending', ...organizationFence(org) };
     if (slate !== null) where.id = slate.length === 1 ? slate[0] : { $in: [...slate] };
     const rows = await this.deps.engine.find('sys_approval_request', {
       where,
-      fields: ['id', 'record_id'],
-      limit: PENDING_APPROVER_READ_CAP,
+      fields: of.object_name === undefined ? ['id', 'object_name', 'record_id'] : ['id', 'record_id'],
+      limit,
       context: SYSTEM_CTX,
     });
-    const list: any[] = Array.isArray(rows) ? rows : [];
-    this.warnOnWindow(list.length, 'sys_approval_request');
-    const grants = new Map<string, string[]>();
-    for (const row of list) {
-      if (row?.record_id == null || row?.id == null) continue;
-      const recordId = String(row.record_id);
-      const requests = grants.get(recordId) ?? [];
-      requests.push(String(row.id));
-      grants.set(recordId, requests);
-    }
-    return grants;
+    return Array.isArray(rows) ? rows : [];
   }
 
   /**
