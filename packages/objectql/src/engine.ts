@@ -328,42 +328,27 @@ export {
   undeclaredRelatedFields, undeclaredWriteFieldErrors, updateStaticReadonlySubject, viewsEntryNotContainerRefusal,
   writeFailureLogMeta,
 } from './engine-top-level.js';
-// [#29986 codemod] Class head: units, hooks, functions, body runners, hook dispatch: the methods of the same names below hand the bodies what they read (`HooksAndFunctionsHost`).
+// [#29986 codemod] The method bodies, one facet per topic: the methods of the same names below hand them what they read (each module's `…Host`).
 import { HooksAndFunctionsFacet } from './engine-hooks-and-functions.js';
-// [#29986 codemod] Action system and packaged-action activation: the methods of the same names below hand the bodies what they read (`ActionsHost`).
 import { ActionsFacet, type ActionHandlerEntry, type ExecuteActionOptions } from './engine-actions.js';
-// [#29986 codemod] Registration seams, readable-ids security, formula and default permissions: the methods of the same names below hand the bodies what they read (`SecurityResolversHost`).
 import { SecurityResolversFacet, type EffectiveObjectPermissionsResolver } from './engine-security-resolvers.js';
-// [#29986 codemod] Authz invalidation, middleware, session, driver options, posture, organization probe: the methods of the same names below hand the bodies what they read (`MiddlewareAndContextHost`).
 import { MiddlewareAndContextFacet } from './engine-middleware-and-context.js';
-// [#29986 codemod] Field defaults and autonumbers: the methods of the same names below hand the bodies what they read (`DefaultsAndAutonumbersHost`).
 import { DefaultsAndAutonumbersFacet } from './engine-defaults-and-autonumbers.js';
-// [#29986 codemod] Package, app, plugin, driver and datasource registration: the methods of the same names below hand the bodies what they read (`RegistrationHost`).
 import { RegistrationFacet } from './engine-registration.js';
-// [#29986 codemod] Realtime, i18n, home amounts, validation messages, references, master-detail: the methods of the same names below hand the bodies what they read (`ReferencesAndMasterDetailHost`).
 import { ReferencesAndMasterDetailFacet } from './engine-references-and-master-detail.js';
-// [#29986 codemod] Crypto, secrets, internal fields, schema and datasource routing, init: the methods of the same names below hand the bodies what they read (`SecretsAndRoutingHost`).
 import { SecretsAndRoutingFacet } from './engine-secrets-and-routing.js';
-// [#29986 codemod] Migration flags, value-shape deviations, creation attestations, destroy: the methods of the same names below hand the bodies what they read (`MigrationStateHost`).
 import { MigrationStateFacet } from './engine-migration-state.js';
-// [#29986 codemod] Summary indexes, related-record expansion, file and reference hydration: the methods of the same names below hand the bodies what they read (`SummariesAndExpansionHost`).
 import { SummariesAndExpansionFacet, type SummaryBatchScope } from './engine-summaries-and-expansion.js';
-// [#29986 codemod] Query lowering, search, find and findOne: the methods of the same names below hand the bodies what they read (`FindHost`).
 import { FindFacet } from './engine-find.js';
-// [#29986 codemod] Write preparation and insert: the methods of the same names below hand the bodies what they read (`InsertHost`).
 import { InsertFacet } from './engine-insert.js';
-// [#29986 codemod] Update: the methods of the same names below hand the bodies what they read (`UpdateHost`).
 import { UpdateFacet } from './engine-update.js';
 import { updateEach } from './engine-update-each.js';
-// [#29986 codemod] Cascade and referential delete planning: the methods of the same names below hand the bodies what they read (`CascadePlanningHost`).
 import { CascadePlanningFacet, type SyncedRowKind } from './engine-cascade-planning.js';
-// [#29986 codemod] Delete, count, aggregate and execute: the methods of the same names below hand the bodies what they read (`DeleteAndAggregateHost`).
 import { DeleteAndAggregateFacet } from './engine-delete-and-aggregate.js';
-import { defaultOwningCompany, owningCompanyTargets } from './owning-company-default.js';
-// [#29986 codemod] Transactions: the methods of the same names below hand the bodies what they read (`TransactionsSectionHost`).
 import { TransactionsSectionFacet } from './engine-transactions-section.js';
-// [#29986 codemod] Compatibility / convenience API: the methods of the same names below hand the bodies what they read (`CompatibilitySectionHost`).
 import { CompatibilitySectionFacet } from './engine-compatibility-section.js';
+// [#44086] What a form asks about the company of a record.
+import { defaultOwningCompany, owningCompanyTargets } from './owning-company-default.js';
 // [#29986 codemod] The facets' hosts, one per engine, which the static block at the end of the class builds.
 import {
   actionsHost, cascadePlanningHost, compatibilitySectionHost, defaultsAndAutonumbersHost, deleteAndAggregateHost,
@@ -5299,13 +5284,9 @@ export class ObjectQL implements IObjectQLEngine {
     return CascadePlanningFacet.organizationOwnedRowCounts.call(cascadePlanningHost.of(this), organizationId, options);
   }
 
-  /**
-   * [#44086, ADR-0117] The company an insert of `record` by this caller would be marked with, or `null`
-   * where it would have none. Stores nothing, and tells nothing about a record or a person the caller
-   * cannot read (`owning-company-default.ts`).
-   */
+  /** [#44086, ADR-0117] The company an insert of `record` by this caller would be given, or `null` (`owning-company-default.ts`). */
   defaultOwningCompany(object: string, record: Record<string, unknown>, context: ExecutionContext): Promise<string | null> {
-    return defaultOwningCompany(this, this.resolveObjectName(object), record, context);
+    return defaultOwningCompany(this, this.resolveObjectName(object), record, context, this.logger);
   }
 
   /** [#44086, ADR-0117] The companies this caller may put a record of `object` in, by name (`owning-company-default.ts`). */

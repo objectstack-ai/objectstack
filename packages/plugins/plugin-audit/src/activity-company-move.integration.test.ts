@@ -16,7 +16,7 @@ import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 
 import { AuditPlugin } from './audit-plugin.js';
-import { titleSourceFieldsOf } from './parent-field-query-guard.js';
+import { readerWithheldReferencedTitle, titleSourceFieldsOf } from './parent-field-query-guard.js';
 import { singlePostureTenancy } from './__tests__/single-posture-tenancy.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
@@ -71,7 +71,7 @@ describe('[#44086] the history of a record that was moved to another company', (
     engine.registry.registerObject({ name: DEAL, label: 'Deal', fields: { name: text('Name') } } as any, PACKAGE);
     await engine.syncSchemas();
     await installDefaultOrganization(engine);
-    organizationId = String((await engine.find('sys_organization', { context: SYS } as any) as Row[])[0]!.id);
+    organizationId = String((await engine.find('sys_organization', { context: { ...SYS, positions: [], permissions: [] } }) as Row[])[0]!.id);
     const unit = async (id: string, name: string, parent?: string) => {
       await engine.insert(UNIT, {
         id, name, kind: 'company', organization_id: organizationId, ...(parent ? { parent_business_unit_id: parent } : {}),
@@ -105,6 +105,22 @@ describe('[#44086] the history of a record that was moved to another company', (
     const created = (await entries(SYS)).find((r) => r.type === 'created')!;
     expect(Object.keys(meta(created).new)).toContain('name');
     expect(Object.keys(meta(created).new)).not.toContain(COLUMN);
+  });
+
+  it('a system without business units is not asked about the company: no text there names one', async () => {
+    const asked: string[][] = [];
+    const titles = async (_parent: string, sources: readonly string[]) => { asked.push([...sources]); return true; };
+    const registry = (known: boolean) => ({
+      getSchema: (name: string) => (name === UNIT && !known ? undefined : (engine as any).getSchema(name)),
+    });
+    await readerWithheldReferencedTitle(registry(true) as any, titles, DEAL);
+    await readerWithheldReferencedTitle(registry(false) as any, titles, DEAL);
+    await readerWithheldReferencedTitle({ getSchema: (name: string) => { if (name === UNIT) throw new Error('down'); return (engine as any).getSchema(name); } } as any, titles, DEAL);
+    const [withUnits, without, unreadable] = asked as [string[], string[], string[]];
+    expect(withUnits).toContain(COLUMN);
+    expect(without).toEqual(withUnits.filter((field) => field !== COLUMN));
+    // A registry that cannot answer keeps it judged.
+    expect(unreadable).toEqual(withUnits);
   });
 
   it('a search of the texts asks whether the reader may see the companies they name', () => {

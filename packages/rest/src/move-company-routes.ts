@@ -139,13 +139,16 @@ function rowFailureAnswer(err: unknown, object: string): { code: string; message
 }
 
 function sendRefusal(res: any, err: unknown, object: string): void {
-    const named = (field: string, code: string, message: string) => ({ details: { fields: [{ field, code, message }] } });
     if (err instanceof BodyRefusal) {
-        sendError(res, 400, 'VALIDATION_ERROR', err.message, err.field ? named(err.field, 'invalid_value', err.message) : undefined);
+        sendError(res, 400, 'VALIDATION_ERROR', err.message, err.field ? {
+            details: { fields: [{ field: err.field, code: 'invalid_value', message: err.message }] },
+        } : undefined);
         return;
     }
     if (err instanceof UserWorkTransferRefusal) {
-        sendError(res, err.status, err.code, err.message, err.field ? named(err.field.field, err.field.code, err.message) : undefined);
+        sendError(res, err.status, err.code, err.message, err.field ? {
+            details: { fields: [{ field: err.field.field, code: err.field.code, message: err.message }] },
+        } : undefined);
         return;
     }
     const nested = nestedRefusalEnvelope(classifiedAnswer(err, object));

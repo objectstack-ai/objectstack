@@ -29,9 +29,11 @@
  */
 
 import { referenceTargetOf } from '@objectstack/spec/data';
+import type { Logger } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { SystemFieldName } from '@objectstack/spec/system';
 import type { ObjectQL } from './engine.js';
+import { isReadRefusal } from './engine-file-reference-hydration.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
 import { callerMayNameOwningCompany, stampOwningCompanies, type OwningCompanyHost } from './owning-company-stamp.js';
 import { ValidationError } from './validation/record-validator.js';
@@ -53,15 +55,19 @@ function hostOf(engine: ObjectQL): OwningCompanyHost {
 }
 
 /** The row with this id as the caller reads it, or `undefined`: not there, not theirs to see, or a read refused as a whole. */
-async function readAsCaller(engine: ObjectQL, object: string, id: string, fields: string[], context: ExecutionContext): Promise<Row | undefined> {
+async function readAsCaller(
+  engine: ObjectQL, object: string, id: string, fields: string[], context: ExecutionContext, logger: Logger,
+): Promise<Row | undefined> {
   if (!engine.getSchema(object)) return undefined;
   try {
     const [row] = await engine.find(object, { where: { id }, fields, limit: 1, context });
     return row as Row | undefined;
-  } catch (err) {
-    const e = err as { code?: unknown; status?: unknown; statusCode?: unknown } | null;
-    if (e?.code === 'PERMISSION_DENIED' || e?.status === 403 || e?.statusCode === 403) return undefined;
-    throw err;
+  } catch (error) {
+    if (!isReadRefusal(error)) throw error;
+    logger.debug(`the caller's read of '${object}' was refused, so it gives no default company`, {
+      object, error: (error as Error)?.message ?? String(error),
+    });
+    return undefined;
   }
 }
 
@@ -75,7 +81,7 @@ function askedLookups(schema: unknown): string[] {
 
 /** The company an insert of `record` by this caller would be marked with, or `null` where it would have none. */
 export async function defaultOwningCompany(
-  engine: ObjectQL, object: string, record: Row, context: ExecutionContext,
+  engine: ObjectQL, object: string, record: Row, context: ExecutionContext, logger: Logger,
 ): Promise<string | null> {
   const schema = engine.getSchema(object) as { fields?: Record<string, unknown> } | undefined;
   if (!schema || context.isSystem || !callerMayNameOwningCompany(schema, context)) return null;
@@ -83,12 +89,12 @@ export async function defaultOwningCompany(
   for (const field of askedLookups(schema)) {
     const id = idOf(record[field]);
     const target = id === undefined ? undefined : referenceTargetOf(schema.fields?.[field]);
-    if (id !== undefined && target && await readAsCaller(engine, target, id, ['id'], context)) draft[field] = id;
+    if (id !== undefined && target && await readAsCaller(engine, target, id, ['id'], context, logger)) draft[field] = id;
   }
   const owner = idOf(record[SystemFieldName.OWNER_ID]);
   let asker = context;
   if (owner !== undefined && owner !== idOf(context.userId)) {
-    const person = await readAsCaller(engine, USER_OBJECT, owner, ['id', PRIMARY_UNIT_FIELD], context);
+    const person = await readAsCaller(engine, USER_OBJECT, owner, ['id', PRIMARY_UNIT_FIELD], context, logger);
     if (person && PRIMARY_UNIT_FIELD in person) draft[SystemFieldName.OWNER_ID] = owner;
     // Nobody to answer for: not the caller either, whose company the insert would not take.
     else asker = { ...context, userId: undefined };
