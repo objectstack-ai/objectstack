@@ -12,7 +12,8 @@
  * `Engine.syncObjectSchema` then issues no DDL for a federated object: the
  * remote owns its schema. So the anchors exist in the registered schema and
  * nowhere else, and a sweep that enumerates columns off `fields` alone asks the
- * remote for all of them. Captured on this exact boot, before the fix, off the
+ * remote for all of them. Captured on this exact boot, before the fix (the platform
+ * still added `owning_business_unit_id` then), off the
  * `showcase_external` datasource whose `customers` table physically has only
  * `id, name, email, region, lifetime_value`:
  *
@@ -80,7 +81,7 @@ const INJECTED_REFERENCE_ANCHORS = [
   'created_by',
   'updated_by',
   'owner_id',
-  'owning_business_unit_id',
+  'owning_company_id',
 ] as const;
 
 /** The companion column the pinyin sweep keys on (`SEARCH_COMPANION_FIELD`). */

@@ -43,7 +43,7 @@ import {
   type ObjectLike,
 } from '../external-datasource-service.js';
 
-const ANCHORS = ['organization_id', 'created_by', 'updated_by', 'owner_id', 'owning_business_unit_id'];
+const ANCHORS = ['organization_id', 'created_by', 'updated_by', 'owner_id'];
 
 const remoteSchema = (): IntrospectedSchema =>
   ({

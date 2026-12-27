@@ -22,7 +22,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import type { ManagedDriftEntry } from '@objectstack/driver-sql';
+import { SqlDriver, type ManagedDriftEntry } from '@objectstack/driver-sql';
 import type { SqlDriverLike } from './schema-migrate.js';
 import {
     formatDestructiveDriftRefusal,
@@ -147,6 +147,32 @@ describe('runArtifactBootMigrationGate — destructive changes refuse the boot',
         // Nothing safe to apply ⇒ the driver is not called at all, and it is
         // certainly never called with allowDestructive.
         expect(applyCalls.every((c) => c.allowDestructive !== true)).toBe(true);
+    });
+});
+
+describe('runArtifactBootMigrationGate — a database an earlier version of the platform created', () => {
+    it('boots over the `owning_business_unit_id` column the platform no longer adds, on the shipped driver', async () => {
+        const driver = new SqlDriver({
+            client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true,
+        });
+        try {
+            await driver.initObjects([{ name: 'crm_lead', fields: {
+                name: { type: 'string' },
+                old_stage: { type: 'string' },
+            } }]);
+            await driver.execute('alter table crm_lead add column owning_business_unit_id varchar(255)');
+            await driver.initObjects([{ name: 'crm_lead', fields: { name: { type: 'string' }, old_stage: { type: 'string' } } }]);
+            expect(await runArtifactBootMigrationGate({ driver: driver as unknown as SqlDriverLike, artifactDisplay: ARTIFACT }))
+                .toMatchObject({ ok: true, applied: [], destructive: [] });
+
+            // CONTROL: a column the app itself dropped still refuses the boot.
+            await driver.initObjects([{ name: 'crm_lead', fields: { name: { type: 'string' } } }]);
+            const refused = await runArtifactBootMigrationGate({ driver: driver as unknown as SqlDriverLike, artifactDisplay: ARTIFACT });
+            expect(refused.ok).toBe(false);
+            expect(refused.destructive.map((d) => d.column)).toEqual(['old_stage']);
+        } finally {
+            await driver.disconnect();
+        }
     });
 });
 

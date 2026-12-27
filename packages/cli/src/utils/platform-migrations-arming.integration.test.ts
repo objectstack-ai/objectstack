@@ -336,7 +336,7 @@ describe('#9380 the kernel:ready platform migrations, on the boots that reach th
 
     // DATA only, deliberately. A non-deferred boot is allowed to run schema
     // sync, and it does — `crm_case` gains its audit/ownership columns
-    // (`created_by`, `updated_by`, `owner_id`, `owning_business_unit_id`).
+    // (`created_by`, `updated_by`, `owner_id`, `owning_company_id`).
     // That is the boot doing its declared job and predates this card; what
     // those commands promise is that they do not MOVE ROWS, and that is what
     // is asserted. Comparing the physical schema here would pin a fact about

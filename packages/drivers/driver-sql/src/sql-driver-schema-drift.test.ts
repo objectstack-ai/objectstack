@@ -108,6 +108,54 @@ describe('SqlDriver managed-schema drift (#2186)', () => {
       expect(orphan!.op.type).toBe('drop_column');
     });
 
+    describe('the `owning_business_unit_id` column earlier versions added to nearly every table', () => {
+      const lookup = { type: 'lookup', reference: 'sys_business_unit' };
+      const after = [{ name: 'biz_unit', fields: { name: { type: 'string' } } }];
+      /** The table as an earlier version left it: the column nullable, and no index on it. */
+      const upgrade = async () => {
+        const driver = makeDriver();
+        await driver.initObjects(after);
+        await knexInstance.schema.alterTable('biz_unit', (t: any) => t.string('owning_business_unit_id'));
+        await knexInstance('biz_unit').insert({ id: '1', name: 'Acme', owning_business_unit_id: 'bu_1' });
+        return driver;
+      };
+
+      it('is left out of the report after the upgrade, and stays with its values', async () => {
+        const driver = await upgrade();
+        const warn = (driver as any).logger.warn as ReturnType<typeof vi.fn>;
+        warn.mockClear();
+        await driver.initObjects(after);
+        expect(await driver.detectManagedDrift()).toEqual([]);
+        expect(warn).not.toHaveBeenCalled();
+        await knexInstance('biz_unit').insert({ id: '2', name: 'Beta' });
+        expect(await knexInstance('biz_unit').select('id', 'owning_business_unit_id').orderBy('id')).toEqual([
+          { id: '1', owning_business_unit_id: 'bu_1' },
+          { id: '2', owning_business_unit_id: null },
+        ]);
+      });
+
+      it('an app that declares a field of that name takes the column over, values included', async () => {
+        const driver = await upgrade();
+        await driver.initObjects([{ name: 'biz_unit', fields: { name: { type: 'string' }, owning_business_unit_id: lookup } }]);
+        expect((await driver.detectManagedDrift()).filter((d) => d.column === 'owning_business_unit_id')).toEqual([]);
+        expect(await driver.find('biz_unit', { where: { owning_business_unit_id: 'bu_1' } } as any)).toMatchObject([
+          { id: '1', owning_business_unit_id: 'bu_1' },
+        ]);
+      });
+
+      it('a NOT NULL column of that name is not the platform\'s, and is still reported', async () => {
+        const driver = makeDriver();
+        await knexInstance.schema.createTable('biz_unit', (t: any) => {
+          t.string('id').primary();
+          t.string('name');
+          t.string('owning_business_unit_id').notNullable();
+        });
+        await driver.initObjects(after);
+        const drift = await driver.detectManagedDrift();
+        expect(drift.map((d) => [d.column, d.op.type])).toContainEqual(['owning_business_unit_id', 'drop_column']);
+      });
+    });
+
     it('flags a declared storage.notNull over a nullable column as destructive (tighten) — ADR-0113', async () => {
       const driver = makeDriver();
       await knexInstance.schema.createTable('biz_unit', (t: any) => {

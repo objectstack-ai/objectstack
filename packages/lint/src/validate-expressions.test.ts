@@ -5227,7 +5227,7 @@ describe('validateStackExpressions — injected system columns (#5378)', () => {
     'has(record.updated_at)',
     'has(record.updated_by)',
     'has(record.organization_id)',
-    'has(record.owning_business_unit_id)',
+    'has(record.owning_company_id)',
     // Driver-provisioned primary key — the same class, and the commonest of all.
     'has(record.id)',
   ])('accepts %s on an injection-only object', (condition) => {
