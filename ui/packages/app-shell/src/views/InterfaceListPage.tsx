@@ -696,9 +696,10 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
         // `editInline: false`. A cell edits in place with the dedicated field
         // widgets, same as the object views, and only where `ListView`'s
         // permission gate admits the principal (the object editable in place,
-        // and the `update` grant). Off in the page editor's preview, where a
-        // cell would open for a value that is then refused. Written as the canonical key since the list
-        // has no edit mode for a legacy `inlineEdit` to start (objectstack#35684).
+        // and the `update` grant). Written as the canonical key since the list
+        // has no edit mode for a legacy `inlineEdit` to start
+        // (objectstack#35684). Off in the page editor's preview, where a cell
+        // would open for a value that is then refused.
         editInline: !previewing && userActions.editInline !== false,
       },
       allowExport: false,
@@ -791,6 +792,8 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
             // objectstack#33317 — `none` (authored, or a list-only source)
             // opens nothing, so the grid draws no record link and no Open.
             rowOpensRecord={recordAction !== 'none'}
+            // Named as the cause only where the page itself allows editing.
+            editingHeld={previewing && cfg.userActions?.editInline !== false}
             // Studio's preview has no form to open (`openRecordForm` absent):
             // the button is drawn all the same, because it is what shows the
             // author the switch and its position, and a click opens nothing.

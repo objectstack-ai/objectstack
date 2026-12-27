@@ -24,7 +24,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import type { ObjectGridSchema, DataSource, ViewData, TableSortItem, DataTableSchema, ListViewExportFormat, ListViewExportOptions, RecordNavigateAction } from '@object-ui/types';
 import { isSystemManagedField, detectStatusField } from '@object-ui/types';
-import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites, useActionTextLocalizer, usePreviewMode } from '@object-ui/react';
+import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites, useActionTextLocalizer } from '@object-ui/react';
 // objectui#8920 — the grid reaches a cell renderer through THIS module and
 // nowhere else. `getCellRenderer` / `resolveCellRendererType` are deliberately
 // NOT imported here: six sites spelling the resolve three different ways is
@@ -507,6 +507,14 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    * key reaches it.
    */
   rowOpensRecord?: boolean;
+  /**
+   * The host draws this list as a preview and turned editing off itself, on a
+   * view that allows it. A cell then says it is a preview; without this it
+   * would say the view turned editing off, which its author never did.
+   *
+   * A HOST prop, never a schema key.
+   */
+  editingHeld?: boolean;
   /**
    * [objectstack#35684] The select-first cell model, as the HOST that owns
    * the page asks for it (the list page does). `true` ⇒ a click selects a
@@ -1058,6 +1066,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   hostCells,
   rowTint,
   rowOpensRecord,
+  editingHeld,
   cellSelection: cellSelectionProp,
   headerMenu: hostHeaderMenu,
   onColumnHide: hostOnColumnHide,
@@ -1716,7 +1725,6 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // would ask on every render. The commit question and the chip opener read
   // what this render holds through `latestCellHooks`.
   const gridEditable = schema.editable ?? false;
-  const previewing = usePreviewMode();
   const isRecordGone = (row: any) => recordIsGone(dataSource, objectName, rowRecordId(row));
   // objectstack#45404 — bound where the helpers a range write needs are in scope.
   const rangeSave = useGridRangeSave();
@@ -1747,7 +1755,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             scope: cellLockScope,
             fieldWritable: !objectName || resolveFieldAffordance('listInlineEdit', perms, objectName, columnKey),
             gridEditable,
-            previewing,
+            editingHeld,
             objectEditable: objectInlineEditable,
             canUpdate: resolveAffordanceGrant('listInlineEdit', {
               objectSchema: objectSchema as SchemaLike | null | undefined,
@@ -1831,7 +1839,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       }
     : null), [
     hostCellSelection, opensReferencedRecords, savesRanges, objectFields, objectSchema, objectName, perms,
-    gridEditable, previewing, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, tRange, leaveHeldRows, cellLockScope,
+    gridEditable, editingHeld, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, tRange, leaveHeldRows, cellLockScope,
   ]);
   /** A state-machine field's value as the reader sees it. */
   function stateValueLabel(columnKey: string, value: unknown): string {

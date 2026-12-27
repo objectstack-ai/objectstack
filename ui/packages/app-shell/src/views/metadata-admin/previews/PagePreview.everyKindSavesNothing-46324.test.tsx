@@ -81,7 +81,9 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { InterfaceListPage } from '../../InterfaceListPage';
 import { useRecordDiscussion } from '../../useRecordDiscussion';
-import { HeldInPreview } from '../../../console/blocks/HeldInPreview';
+import '../../../console/cloud-connection/CloudConnectionPanel';
+import '../../../console/connect/ConnectAgentWidget';
+import '../../global-notifications-renderer';
 import { pageKindNode } from '../../pageKindNode';
 import { PagePreview } from './PagePreview';
 import { ReadOnlyPreview } from './ReadOnlyPreview';
@@ -120,7 +122,7 @@ beforeEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
   client = {
     data: { find: vi.fn(async () => ({ records: [ROW] })), update: vi.fn(async () => ({})) },
-    oauth: { authorizedClients: { list: vi.fn(async () => []), withdraw: vi.fn(async () => ({})) } },
+    oauth: { authorizedClients: { list: vi.fn(async () => ({ clients: [], truncated: false })), withdraw: vi.fn(async () => ({})) } },
   };
   adapter = {
     find: vi.fn(async (object: string) =>
@@ -137,7 +139,11 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
     const method = (init?.method ?? 'GET').toUpperCase();
     if (method !== 'GET') sent.push(`${method} ${String(input instanceof Request ? input.url : input)}`);
-    return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    const path = String(input instanceof Request ? input.url : input);
+    const body = path.includes('/cloud-connection/status')
+      ? { success: true, data: { environmentId: null, bound: false, connection: null } }
+      : path.endsWith('/discovery') ? { data: { routes: { mcp: '/api/v1/mcp' } } } : { data: [] };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   }));
 });
 
@@ -285,6 +291,12 @@ describe.each(FACES)('an interface list page, in %s', (_face, editing) => {
     expectNothingWritten();
   });
 
+  it('says the view turned editing off where the view did', async () => {
+    inEditor({ ...LIST_PAGE, interfaceConfig: { ...LIST_PAGE.interfaceConfig, userActions: { editInline: false } } }, editing);
+    fireEvent.doubleClick(await cellOf());
+    expect(await screen.findByText(/turned off for this view/, undefined, WAIT)).toBeInTheDocument();
+  });
+
   it('writes nothing when every control in a record drawer is pressed', async () => {
     inEditor(LIST_PAGE, editing);
     fireEvent.click(await screen.findByText('Spring visit', undefined, WAIT));
@@ -319,6 +331,15 @@ describe('the same pages, in the running app', () => {
     fireEvent.change(box, { target: { value: 'closed' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(adapter.update).toHaveBeenCalled(), WAIT);
+  });
+});
+
+describe('the record drawer of a list page, in the running app', () => {
+  it('offers the star the preview leaves out', async () => {
+    inConsole(<InterfaceListPage page={LIST_PAGE} />);
+    fireEvent.click(await screen.findByText('Spring visit', undefined, WAIT));
+    const drawer = await screen.findByRole('dialog', undefined, WAIT);
+    expect(await within(drawer).findByRole('button', { name: /favorite/i }, WAIT)).toBeInTheDocument();
   });
 });
 
@@ -370,7 +391,7 @@ describe('the two small writes, and the rest a block may reach', () => {
     };
     inConsole(<ReadOnlyPreview locale="en-US"><Probe /></ReadOnlyPreview>);
     await expect(handed!.data.find('visit', {})).resolves.toEqual({ records: [ROW] });
-    await expect(handed!.oauth.authorizedClients.list()).resolves.toEqual([]);
+    await expect(handed!.oauth.authorizedClients.list()).resolves.toEqual({ clients: [], truncated: false });
     await expect(handed!.data.update('visit', 'v1', {})).rejects.toMatchObject({ userMessage: expect.stringMatching(SENTENCE) });
     await expect(handed!.oauth.authorizedClients.withdraw('c1')).rejects.toMatchObject({ userMessage: expect.stringMatching(SENTENCE) });
     expect(client.data.update).not.toHaveBeenCalled();
@@ -422,11 +443,41 @@ describe('the two small writes, and the rest a block may reach', () => {
     expect(writes()).toContain('onAddComment');
   });
 
-  it('a console block that writes with its own fetch cannot be pressed, and can on the page', () => {
-    inConsole(<ReadOnlyPreview><HeldInPreview><button>Connect</button></HeldInPreview></ReadOnlyPreview>);
-    expect(screen.getByText('Connect').closest('[inert]')).not.toBeNull();
+  // Each posts with a fetch of its own: binds the cloud connection, makes an
+  // API key, marks notifications read. The last match is the control itself: the
+  // connect page also has a button above that only opens the key form.
+  it.each([
+    ['cloud-connection:panel', /connect/i],
+    ['mcp:connect-agent', /new api key/i],
+    ['global:notifications', undefined],
+  ])('%s cannot be pressed, and can on the page', async (type, name) => {
+    const block = <SchemaRenderer schema={{ type } as never} />;
+    const control = async () => (await screen.findAllByRole('button', { name, hidden: true }, WAIT)).at(-1)!;
+    inConsole(<ReadOnlyPreview locale="en-US">{block}</ReadOnlyPreview>);
+    expect((await control()).closest('[inert]')).not.toBeNull();
     cleanup();
-    inConsole(<HeldInPreview><button>Connect</button></HeldInPreview>);
-    expect(screen.getByText('Connect').closest('[inert]')).toBeNull();
+    inConsole(block);
+    expect((await control()).closest('[inert]')).toBeNull();
+  });
+
+  it('a refusal is still said after one of several previews is gone', async () => {
+    let handed: { create(object: string, data: unknown): Promise<unknown> } | undefined;
+    const Probe = () => { handed = useAdapter() as never; return null; };
+    const Two = () => {
+      const [both, setBoth] = React.useState(true);
+      return (
+        <>
+          <button onClick={() => setBoth(false)}>Remove one</button>
+          {both && <ReadOnlyPreview locale="en-US"><i /></ReadOnlyPreview>}
+          <ReadOnlyPreview locale="en-US"><Probe /></ReadOnlyPreview>
+        </>
+      );
+    };
+    inConsole(<Two />);
+    fireEvent.click(screen.getByText('Remove one'));
+    const event = new Event('unhandledrejection', { cancelable: true }) as Event & { reason?: unknown };
+    event.reason = await handed!.create('visit', {}).catch((err: unknown) => err);
+    act(() => { window.dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(true);
   });
 });

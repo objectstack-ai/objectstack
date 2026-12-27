@@ -46,6 +46,9 @@ function sayUncaughtRefusal(event: PromiseRejectionEvent): void {
   toast.error(event.reason.userMessage, { id: 'canvas-write-refused' });
 }
 
+/** How many previews are mounted: a canvas mounts one per block, and they share the one listener. */
+let mounted = 0;
+
 export function ReadOnlyPreview({ locale, children }: { locale?: string; children: React.ReactNode }) {
   const dataSource = useReadOnlyCanvasDataSource(locale);
   const sentence = canvasRefusalSentence(locale);
@@ -54,8 +57,12 @@ export function ReadOnlyPreview({ locale, children }: { locale?: string; childre
     [sentence],
   );
   React.useEffect(() => {
-    window.addEventListener('unhandledrejection', sayUncaughtRefusal);
-    return () => window.removeEventListener('unhandledrejection', sayUncaughtRefusal);
+    if (mounted === 0) window.addEventListener('unhandledrejection', sayUncaughtRefusal);
+    mounted += 1;
+    return () => {
+      mounted -= 1;
+      if (mounted === 0) window.removeEventListener('unhandledrejection', sayUncaughtRefusal);
+    };
   }, []);
 
   const page = (

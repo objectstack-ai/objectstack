@@ -1,6 +1,7 @@
 ---
 '@object-ui/app-shell': patch
 '@object-ui/plugin-grid': patch
+'@object-ui/plugin-list': patch
 '@object-ui/i18n': patch
 ---
 

@@ -44,7 +44,7 @@ describe('cellReadOnlyKind — the reason a cell names (objectstack#35684)', () 
     expect(cellReadOnlyKind({ ...OPEN, canUpdate: false, objectEditable: false })).toBe('noPermission');
     expect(cellReadOnlyKind({ ...OPEN, objectEditable: false })).toBe('objectReadOnly');
     expect(cellReadOnlyKind({ ...OPEN, gridEditable: false })).toBe('viewOff');
-    expect(cellReadOnlyKind({ ...OPEN, gridEditable: false, previewing: true })).toBe('preview');
+    expect(cellReadOnlyKind({ ...OPEN, gridEditable: false, editingHeld: true })).toBe('preview');
     expect(cellReadOnlyKind({ ...OPEN, approvalLocked: true })).toBe('approvalLocked');
     expect(cellReadOnlyKind({ ...OPEN, recordUpdate: false })).toBe('noRecordPermission');
   });
