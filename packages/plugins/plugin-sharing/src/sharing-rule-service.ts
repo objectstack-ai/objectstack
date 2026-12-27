@@ -71,6 +71,7 @@ import { RulePassProgress, withoutPlace, type RulePass, type RulePassPlace } fro
 import {
   DeclaredRuleReconcileStopped,
   RECONCILE_GROUP_PAIRS,
+  filterFieldNames,
   isConfirmedCriteriaRefusal,
   keysetPages,
   readEveryKeysetPage,
@@ -3150,7 +3151,11 @@ export class SharingRuleService implements ISharingRuleService {
       `[sharing-rule] sharing rule '${rule.name ?? rule.id}' has criteria the engine refuses (${String(err.code)}), ` +
       'so it matches no record and its grants are revoked. Remedy: fix the rule\'s criteria to name fields the ' +
       'object has, with values of their type, then evaluate the rule again.';
-    const meta = { rule: rule.name ?? rule.id, object: rule.object_name, code: err.code, error: err.message };
+    // The fields the criteria name, never the values they compare with: those may be personal data.
+    const meta = {
+      rule: rule.name ?? rule.id, object: rule.object_name, criteriaFields: [...filterFieldNames(rule.criteria)],
+      code: err.code, error: err.message,
+    };
     if (this.logger?.error) this.logger.error(message, meta);
     else this.logger?.warn?.(message, meta);
   }
@@ -3166,7 +3171,9 @@ export class SharingRuleService implements ISharingRuleService {
    *
    * A read that fails is no match. Under `refuseFailedRead`, a pass confirming
    * the grants it wrote, only a refusal of the criteria itself is one
-   * ({@link isConfirmedCriteriaRefusal}); any other failure rejects.
+   * ({@link isConfirmedCriteriaRefusal}); any other failure rejects. Such a
+   * refusal is reported ({@link reportCriteriaRefusedOnce}): the write goes on,
+   * so nobody else says that the rule shares nothing.
    */
   private async matchRecord(rule: SharingRuleRow, recordId: string, refuseFailedRead: boolean): Promise<Record<string, unknown> | null> {
     if (this.isInertMatchAll(rule)) return null;
@@ -3187,10 +3194,9 @@ export class SharingRuleService implements ISharingRuleService {
       });
       return Array.isArray(rows) && rows[0] ? (rows[0] as Record<string, unknown>) : null;
     } catch (err: any) {
-      if (refuseFailedRead) {
-        const schema = typeof this.engine.getSchema === 'function' ? this.engine.getSchema(rule.object_name) : undefined;
-        if (!isConfirmedCriteriaRefusal(err, schema, rule.criteria, fields)) throw err;
-      }
+      const schema = typeof this.engine.getSchema === 'function' ? this.engine.getSchema(rule.object_name) : undefined;
+      if (isConfirmedCriteriaRefusal(err, schema, rule.criteria, fields)) this.reportCriteriaRefusedOnce(rule, err);
+      else if (refuseFailedRead) throw err;
       // [#15072] For a `field` rule the read carries the recipient column, so
       // a failure here is most likely the rule naming a column the object
       // does not have (`INVALID_FIELD`) — an authoring defect that must be
