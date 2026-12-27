@@ -14,10 +14,10 @@ import type { RouteHandler } from '@objectstack/spec/contracts';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { StorageServicePlugin } from './storage-service-plugin.js';
-import { installDefaultOrganization, DEFAULT_ORGANIZATION_ID } from './default-organization.testkit.js';
-import { ATTACHMENT_REMOVE_ROUTE, ATTACHMENT_RENAME_ROUTE } from './attachment-removal-routes.js';
-import type { StoragePreviewOptions } from './preview-converter.js';
+import { StorageServicePlugin } from '../storage-service-plugin.js';
+import { installDefaultOrganization, DEFAULT_ORGANIZATION_ID } from '../default-organization.testkit.js';
+import { ATTACHMENT_REMOVE_ROUTE, ATTACHMENT_RENAME_ROUTE } from '../attachment-removal-routes.js';
+import type { StoragePreviewOptions } from '../preview-converter.js';
 
 export const ORG = DEFAULT_ORGANIZATION_ID;
 export const SYS = { isSystem: true } as const;

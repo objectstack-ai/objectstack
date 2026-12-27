@@ -67,7 +67,7 @@ import {
   stopDoorStack,
   type Answer,
   type DoorStack,
-} from './attachment-door-stack.testkit.js';
+} from './__tests__/attachment-door-stack.testkit.js';
 import { createSysFileReapGuard, findFileHolder, findHeldFiles } from './attachment-lifecycle.js';
 import { deleteVersionRowsOf } from './attachment-version-rows.js';
 import { SystemAttachmentVersion } from './objects/index.js';

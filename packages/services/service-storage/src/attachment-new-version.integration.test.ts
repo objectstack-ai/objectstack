@@ -3,7 +3,7 @@
 /**
  * "Upload new version" (`POST …/upload/complete` with `newVersionOf`) over the
  * real engine on sqlite, `StorageServicePlugin`'s own gates, hooks and routes
- * (`attachment-door-stack.testkit.ts`).
+ * (`__tests__/attachment-door-stack.testkit.ts`).
  *
  * The interleavings are forced, never raced: a call is held right before one of
  * its writes until the other call is through. A write of `writeNewVersion` is
@@ -28,7 +28,7 @@ import {
   stopDoorStack,
   type Answer,
   type DoorStack,
-} from './attachment-door-stack.testkit.js';
+} from './__tests__/attachment-door-stack.testkit.js';
 import { MAX_ATTACHMENT_VERSIONS } from './attachment-version-rows.js';
 import type { ICallerFileAttachmentService } from './file-attachment-service.js';
 import { startFakeConverter, type FakeConverter } from './preview-converter.testkit.js';
