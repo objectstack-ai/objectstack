@@ -63,6 +63,8 @@ import {
 import { FLOW_TEMPLATE_PATHS_USER_TEXT } from './validate-flow-template-paths.user-text.js';
 import { FLOW_NODE_WRITE_UNPROVISIONED_ANCHOR, validateFlowNodeWrites } from './validate-flow-node-writes.js';
 import { FLOW_NODE_WRITES_USER_TEXT } from './validate-flow-node-writes.user-text.js';
+import { FLOW_READ_SORT_FIELD_UNPROVISIONED, validateFlowReadSorts } from './validate-flow-read-sorts.js';
+import { FLOW_READ_SORTS_USER_TEXT } from './validate-flow-read-sorts.user-text.js';
 import { FLOW_UPDATE_READONLY_WHEN_FIELD, validateReadonlyFlowWrites } from './validate-readonly-flow-writes.js';
 import { FLOW_DECIDER_WRITE_UNGRANTED, validateDeciderWriteUngranted } from './validate-decider-write-ungranted.js';
 import { DECIDER_WRITE_UNGRANTED_USER_TEXT } from './validate-decider-write-ungranted.user-text.js';
@@ -1076,6 +1078,20 @@ const FLOW_NODE_WRITE_CASES: readonly AdvisoryCase[] = [
   },
 ];
 
+const FLOW_READ_SORT_CASES: readonly AdvisoryCase[] = [
+  {
+    label: 'a read sorted by an external object\'s unprovisioned anchor',
+    rule: FLOW_READ_SORT_FIELD_UNPROVISIONED,
+    stack: oneNodeFlowStack('newest_order', [WH_ORDER], {
+      id: 'latest',
+      type: 'get_record',
+      label: 'Latest order',
+      config: { objectName: 'wh_order', sort: [{ field: 'created_at', order: 'desc' }] },
+    }),
+    params: { flow: 'newest_order', node: 'Latest order', field: 'created_at', object: 'wh_order' },
+  },
+];
+
 const READONLY_FLOW_WRITE_CASES: readonly AdvisoryCase[] = [
   {
     label: 'an update writing a readonlyWhen field',
@@ -1133,6 +1149,8 @@ const FLOW_CREDENTIAL_CASES: readonly AdvisoryCase[] = [
 
 pinCatalog('flow node writes', FLOW_NODE_WRITES_USER_TEXT, [FLOW_NODE_WRITE_UNPROVISIONED_ANCHOR]);
 pinCases('flow node writes', validateFlowNodeWrites, FLOW_NODE_WRITE_CASES);
+pinCatalog('flow read sorts', FLOW_READ_SORTS_USER_TEXT, [FLOW_READ_SORT_FIELD_UNPROVISIONED]);
+pinCases('flow read sorts', validateFlowReadSorts, FLOW_READ_SORT_CASES);
 
 // As the trigger-readiness sentences: the flow and the external object by
 // their stored labels, falling back to the API name; the injected column has
