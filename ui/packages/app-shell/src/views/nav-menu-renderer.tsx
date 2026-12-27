@@ -317,8 +317,8 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
   );
 
   const activeId = useMemo(
-    () => resolveActiveNavItem(items, pathname, search, basePath, templateContext)?.id ?? null,
-    [items, pathname, search, basePath, templateContext],
+    () => resolveActiveNavItem(items, pathname, search, basePath, templateContext, guards)?.id ?? null,
+    [items, pathname, search, basePath, templateContext, guards],
   );
 
   /* ── Rendering ─────────────────────────────────────────────────────────── */
