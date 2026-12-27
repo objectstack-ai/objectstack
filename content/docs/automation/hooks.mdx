@@ -805,6 +805,17 @@ export const planGate = {
   each reason. Throw the values as `params: { name: value }`. A hole over any
   other name is refused when the hook is saved. An entry that declares no
   `params` is plain text, and every `{{ }}` hole in it is refused.
+- **A unit of measure is named, not coded.** `{{ unit | unit }}` prints the
+  name of the unit whose code the param holds. Pass a list of codes,
+  `params: { units: ['H87', 'KGM'] }`, and `{{ units | unit }}` prints each
+  name: "piece, kilogram". A standard unit takes its name in the caller's
+  language, else in English. The organization's own unit takes its label, read
+  with the caller's own access even when the hook runs as the system. A
+  retired unit, an unknown code and a unit the caller may not read print as
+  the code. So does the organization's own unit when no user made the write or
+  called the action. The refusal waits for the labels one second at most, and
+  never past the hook's `timeoutMs`; then it prints those codes too. `unit`
+  takes no argument, and only `refusals` and their translations may use it.
 - **It works whichever way the hook is written.** A TypeScript `handler` (run
   in-process on a source boot such as `bootStack(config)`, and lowered to a
   `js` body by `os build`) and a sandboxed `js` body answer the same envelope.
@@ -861,6 +872,8 @@ export const leadFollowUp = {
   is saved. A hole over another name is refused at save; logic, an unknown
   formatter, an empty hole and `{{ amount | currency }}` with no code are
   refused by `os validate`, `compile` and the publish gate.
+- **A text names no unit.** The `unit` formatter of `refusals` is refused here
+  by the same three checks.
 - **A missing translation never fails the hook.** With no translation, or no
   language to pick, the declared `message` is written. A translation whose
   holes do not render is dropped for the declared `message`, filled.

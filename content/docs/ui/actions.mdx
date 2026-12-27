@@ -181,6 +181,10 @@ beside the action's other copy —
 `….reasons.<REASON>.message`), or `globalActions.<action>.refusals.…` for an
 action with no `objectName`; `os i18n extract` scaffolds the keys.
 
+A sentence that names a unit of measure writes `{{ unit | unit }}` over a param
+that holds the unit's code, or a list of codes. The caller reads the names, by
+the [same rules as in a hook](/docs/automation/hooks#refusing-in-the-users-language--refusals).
+
 A code the catalogue does not declare, a reason a code with `reasons` does not
 declare, or a throw with no code is refused loudly: at save when the body
 names it literally, otherwise when it runs, as a fault naming the action and
@@ -231,9 +235,9 @@ copy — `objects.<object>._actions.<action>.texts.<key>.message`, or
 
 A key the action does not declare is refused: at save when the body asks for
 it literally, otherwise when it runs, as a fault naming the action and the
-key. A string the body builds itself is written as it is. `texts` is read only
-for a `type: 'script'` action with a `js` body; on any other action it is
-refused.
+key. A string the body builds itself is written as it is. The `unit` formatter
+of `refusals` is refused in a text. `texts` is read only for a `type: 'script'`
+action with a `js` body; on any other action it is refused.
 
 ### Path B: a registered handler (full TypeScript)
 
