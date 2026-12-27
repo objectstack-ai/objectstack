@@ -34,7 +34,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       grant: {
         label: "授权方式",
-        help: "产生此连接的 OAuth2 授权方式。只有授权码方式会保留记录；客户端凭据方式（`client_credentials`）的令牌可随时用客户端密钥重新获取。",
+        help: "产生此连接的 OAuth2 授权方式。只有授权码方式会保留记录；客户端凭据方式的令牌可随时用客户端密钥重新获取。",
         options: {
           authorization_code: "授权码"
         }
@@ -244,7 +244,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       trigger_type: {
         label: "触发方式",
-        help: "触发此次运行的事件，例如 `record-after-update`（记录更新后）、`schedule`（定时）、`api`、`time_relative`（按记录日期）或 `manual`（手动）。较早的记录没有保存触发方式，此处为空；这不表示运行没有触发方式。"
+        help: "触发此次运行的事件，例如记录变更、定时、API 调用、记录上的日期，或由人手动启动。较早的记录没有保存触发方式，此处为空；这不表示运行没有触发方式。"
       },
       trigger_object: {
         label: "触发对象",
@@ -476,11 +476,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "已标记删除",
-        help: "此次同步标记为“来源中已删除”（`_sync_deleted_at`）的行数：完整的全量读取中没有出现的行，或者带有来源 `deletedField` 值的行。"
+        help: "此次同步标记为“来源中已删除”的行数：完整的全量读取中没有出现的行，或者带有来源 `deletedField` 值的行。"
       },
       cleared_deleted_count: {
         label: "已取消删除标记",
-        help: "此次同步取消了删除标记（`_sync_deleted_at`）的行数：又读到了这些行，来源也没有说它们已删除。"
+        help: "此次同步取消了删除标记的行数：又读到了这些行，来源也没有说它们已删除。"
       },
       deletes: {
         label: "删除处理",
@@ -504,7 +504,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "来源字段检查",
-        help: "此次同步是否确认来源仍有映射读取的所有字段。`judged`：字段都在。`unjudged, …`：没有判断，后面是原因：`incremental pull`（连接器同步只读取了变更的内容，而来源没有声明响应结构）、`no rows read`（没有读到行）或 `columns not readable`（读取结果和驱动的结构查询都无法说明）。能判断来源字段的同步也会一并判断 `deletedField` 字段。同步失败时为空；发现缺少字段的同步会失败，原因为 `source_column_missing`。"
+        help: "此次同步是否确认来源仍有映射读取的所有字段。`judged`：字段都在。`unjudged, …`：没有判断，后面是原因：`incremental pull`（连接器同步只读取了变更的内容，而来源没有声明响应结构）、`no rows read`（没有读到行）或 `columns not readable`（读取结果和驱动的结构查询都无法说明）。能判断来源字段的同步也会一并判断 `deletedField` 字段。同步失败时为空；发现缺少字段的同步会失败，见「失败原因」。"
       },
       watermark_field: {
         label: "位置字段",
@@ -528,7 +528,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       failure_reason: {
         label: "失败原因",
-        help: "失败的运行为什么结束：同步被拒绝的原因（例如 `sync_bounds_not_pushed`）；`interrupted` 表示服务器停止时运行还没有结束；或者 `failed`。"
+        help: "失败的运行为什么结束：同步被拒绝时是拒绝的代码；`interrupted` 表示服务器停止时运行还没有结束；其他情况为 `failed`。"
       },
       failure: {
         label: "失败说明",

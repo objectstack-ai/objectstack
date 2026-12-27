@@ -34,7 +34,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       grant: {
         label: "Tipo de autorização",
-        help: "O tipo de autorização OAuth2 que criou esta conexão. Só o código de autorização mantém um registro; um token de `client_credentials` pode ser obtido de novo a qualquer momento com o segredo do cliente.",
+        help: "O tipo de autorização OAuth2 que criou esta conexão. Só o código de autorização mantém um registro; um token de credenciais do cliente pode ser obtido de novo a qualquer momento com o segredo do cliente.",
         options: {
           authorization_code: "Código de autorização"
         }
@@ -244,7 +244,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       trigger_type: {
         label: "Gatilho",
-        help: "O evento que disparou a execução, por exemplo `record-after-update` (após atualizar um registro), `schedule` (agendamento), `api`, `time_relative` (data de um registro) ou `manual` (à mão). Vazio nos registros antigos, quando o gatilho ainda não era guardado. Isso não significa que não havia um."
+        help: "O que iniciou esta execução, por exemplo uma alteração de registro, um agendamento, uma chamada de API, uma data de um registro ou uma pessoa. Vazio em entradas antigas, que não guardavam isso; não significa que nada a iniciou."
       },
       trigger_object: {
         label: "Objeto do gatilho",
@@ -476,11 +476,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "Marcadas como excluídas",
-        help: "Linhas que esta sincronização marcou como excluídas na fonte (`_sync_deleted_at`): não apareceram em uma leitura de toda a fonte que foi até o fim, ou traziam o valor de `deletedField` da fonte."
+        help: "Linhas que esta sincronização marcou como excluídas na fonte: não apareceram em uma leitura de toda a fonte que foi até o fim, ou traziam o valor de `deletedField` da fonte."
       },
       cleared_deleted_count: {
         label: "Marcas retiradas",
-        help: "Linhas das quais esta sincronização retirou a marca de excluída (`_sync_deleted_at`), porque as leu de novo e a fonte não dizia que estavam excluídas."
+        help: "Linhas das quais esta sincronização retirou a marca de excluída, porque as leu de novo e a fonte não dizia que estavam excluídas."
       },
       deletes: {
         label: "Tratamento de exclusões",
@@ -504,7 +504,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "Verificação dos campos da fonte",
-        help: "Indica se foi verificado que a fonte ainda tem todos os campos que o mapeamento lê. `judged`: estão todos lá. `unjudged, …`: sem avaliação, seguido do motivo: `incremental pull` (um conector leu só o que mudou, e a fonte não declara a estrutura da resposta), `no rows read` (nenhuma linha lida) ou `columns not readable` (nem a leitura nem a consulta da estrutura pelo driver permitiram saber). Quando os campos da fonte podem ser verificados, o de `deletedField` também é. Vazio se a sincronização falhou; se falta um campo, ela falha com o motivo `source_column_missing`."
+        help: "Indica se foi verificado que a fonte ainda tem todos os campos que o mapeamento lê. `judged`: estão todos lá. `unjudged, …`: sem avaliação, seguido do motivo: `incremental pull` (um conector leu só o que mudou, e a fonte não declara a estrutura da resposta), `no rows read` (nenhuma linha lida) ou `columns not readable` (nem a leitura nem a consulta da estrutura pelo driver permitiram saber). Quando os campos da fonte podem ser verificados, o de `deletedField` também é. Vazio se a sincronização falhou; se falta um campo, ela falha, e “Motivo da falha” informa isso."
       },
       watermark_field: {
         label: "Campo de posição",
@@ -528,7 +528,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       failure_reason: {
         label: "Motivo da falha",
-        help: "Por que uma execução com falha terminou: o motivo da recusa da sincronização (por exemplo, `sync_bounds_not_pushed`), `interrupted` se o servidor parou e ela ficou em aberto, ou `failed`."
+        help: "Por que uma execução com falha terminou: o código da recusa se a sincronização foi recusada, `interrupted` se o servidor parou durante a execução e, nos demais casos, `failed`."
       },
       failure: {
         label: "Descrição da falha",

@@ -89,7 +89,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       instance_created_at: {
         label: "Linha da base criada em",
-        help: "O valor created_at da linha da base no repositório de pacotes quando a cópia foi concluída; uma base posterior com o mesmo ID tem outro."
+        help: "Quando o pacote base foi criado, conforme o repositório de pacotes no momento da cópia. Uma base criada depois com o mesmo ID tem outra data."
       }
     }
   }

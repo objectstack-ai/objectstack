@@ -53,7 +53,7 @@ export const SystemAttachmentVersion = ObjectSchema.create({
       required: true,
       readonly: true,
       maxLength: 64,
-      description: 'The sys_attachment row this is a version of',
+      description: 'The attachment this is a version of.',
     }),
 
     version_number: Field.number({
@@ -68,7 +68,7 @@ export const SystemAttachmentVersion = ObjectSchema.create({
       required: true,
       readonly: true,
       maxLength: 64,
-      description: 'The sys_file row that holds the bytes of this version',
+      description: 'The stored file with the content of this version.',
     }),
 
     file_name: Field.text({

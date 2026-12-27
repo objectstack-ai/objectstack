@@ -351,7 +351,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "來源",
-        help: "來源網域，例如 'webhook' | 'flow'。UNIQUE(source, dedup_key)。"
+        help: "發出此要求的來源，例如 Webhook 或流程。"
       },
       ref_id: {
         label: "參照 ID",
@@ -359,7 +359,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "去重鍵",
-        help: "UNIQUE(source, dedup_key)，確保至多入佇列一次"
+        help: "用於保證同一要求只排入佇列一次。在同一「來源」內唯一。"
       },
       label: {
         label: "標籤",
@@ -401,7 +401,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "分割區",
-        help: "hash(ref_id) mod partitionCount——預先計算以利低成本 WHERE"
+        help: "此次投遞屬於佇列的哪個分割區。提前算好，便於每個處理程序快速找到自己的投遞。"
       },
       status: {
         label: "狀態",
@@ -501,7 +501,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       app_id: {
         label: "應用程式 ID",
-        help: "權杖所核發給的 iOS Bundle ID 或 Android 應用程式 ID。"
+        help: "權杖所屬應用程式的識別碼：iOS 的套裝 ID 或 Android 的應用程式 ID。"
       },
       locale: {
         label: "地區語言",

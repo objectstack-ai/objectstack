@@ -25,7 +25,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       action: {
         label: "操作",
-        help: "操作類型（snake_case）",
+        help: "執行了什麼操作，例如「建立」「更新」或「登入」。",
         options: {
           create: "建立",
           read: "檢視",
@@ -63,7 +63,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "物件",
-        help: "目標物件（例如 sys_user、project_task）"
+        help: "事件所涉及的物件。"
       },
       record_id: {
         label: "記錄",
@@ -168,7 +168,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "物件",
-        help: "目標物件短名稱（例如 account、sys_user）"
+        help: "此動態所涉及的物件。"
       },
       record_id: {
         label: "記錄"
@@ -179,11 +179,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       source_object: {
         label: "來源物件",
-        help: "此動態所衍生自之豐富來源實體的物件名稱（例如 \"sys_email\"）。動態針對目標記錄本身時為 null。"
+        help: "產生此動態的來源記錄所屬的物件，例如電子郵件。為空表示動態針對目標記錄本身。"
       },
       source_id: {
         label: "來源 ID",
-        help: "豐富來源實體的記錄 ID（與 source_object 配對）——讓時間軸可以向下切入完整的郵件／通話／會議記錄。"
+        help: "產生此動態的來源記錄的 ID，所屬物件見「來源物件」。時間軸用它開啟完整的電子郵件、通話或會議。"
       },
       url: {
         label: "URL",
@@ -199,11 +199,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "來源",
-        help: "透過動態寫入入口新增此項目的應用程式碼，格式為 \"<package>/<kind>:<name>\"（例如 \"com.acme.crm/action:send_email\"）。不是透過該入口寫入的項目為空。"
+        help: "新增此條目的應用程式碼：所屬的套件、程式碼的種類和名稱。平台新增的條目為空；應用程式碼直接寫入的條目也為空。"
       },
       changed_fields: {
         label: "變更欄位",
-        help: "所記錄變更的鍵集合：對於更新，為其記錄的舊值／新值所提及的每個欄位；其他列為空。由平台在寫入時標記；回傳時僅保留讀者可見的欄位。NULL 表示該列尚未標記（請執行 `os migrate activity-changed-fields`）。"
+        help: "發生變更的欄位。只有更新才有，其他條目為空。由平台填寫，您只能看到自己有權檢視的欄位。完全沒有值的條目表示尚未填寫，請執行 `os migrate activity-changed-fields`。"
       },
       milestone_key: {
         label: "里程碑鍵",
@@ -233,15 +233,15 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "討論串",
-        help: "討論串識別碼——慣例格式為 `{object}:{record_id}`（例如 `account:9001`）"
+        help: "此留言所屬的對話，通常由物件和記錄 ID 用冒號連接而成，例如 `account:9001`。"
       },
       object_name: {
         label: "父物件",
-        help: "`thread_id` 指向之記錄所屬的物件——由平台寫入，作者不可填寫"
+        help: "「討論串」指向的記錄所屬的物件。由平台填寫，作者不可填寫。"
       },
       record_id: {
         label: "父記錄",
-        help: "`thread_id` 指向之記錄的 ID——由平台寫入，作者不可填寫"
+        help: "「討論串」指向的記錄的 ID。由平台填寫，作者不可填寫。"
       },
       parent_id: {
         label: "父留言",
@@ -400,7 +400,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_handle: {
         label: "種子控制代碼",
-        help: "保存已密封種子的 sys_secret 列；該種子用於為此檢查點的值欄位加鹽"
+        help: "指向保存種子的金鑰記錄；該種子用於為此檢查點的值欄加鹽。"
       },
       fencing_token: {
         label: "隔離權杖"
@@ -447,7 +447,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       private_handle: {
         label: "私鑰控制代碼",
-        help: "保存已包裹私鑰部分的 sys_secret 列"
+        help: "指向保存已加密私鑰的金鑰記錄。"
       }
     }
   },

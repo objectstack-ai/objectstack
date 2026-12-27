@@ -25,7 +25,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       action: {
         label: "操作",
-        help: "操作类型（snake_case）",
+        help: "执行了什么操作，例如「创建」「更新」或「登录」。",
         options: {
           create: "创建",
           read: "查看",
@@ -63,7 +63,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "对象",
-        help: "目标对象（例如 sys_user、project_task）"
+        help: "事件所涉及的对象。"
       },
       record_id: {
         label: "记录",
@@ -168,7 +168,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "对象",
-        help: "目标对象短名称（例如 account、sys_user）"
+        help: "此动态所涉及的对象。"
       },
       record_id: {
         label: "记录"
@@ -179,11 +179,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source_object: {
         label: "来源对象",
-        help: "该动态所派生自的富来源实体的对象名称（如 \"sys_email\"）。为空表示动态针对目标记录本身。"
+        help: "生成此动态的来源记录所属的对象，例如邮件。为空表示动态针对目标记录本身。"
       },
       source_id: {
         label: "来源 ID",
-        help: "富来源实体的记录 ID（与 source_object 配对）—— 让时间线可以下钻到完整的邮件/通话/会议记录。"
+        help: "生成此动态的来源记录的 ID，所属对象见「来源对象」。时间线用它打开完整的邮件、通话或会议。"
       },
       url: {
         label: "URL",
@@ -199,11 +199,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "来源",
-        help: "通过动态写入入口添加此条目的应用代码，格式为 \"<package>/<kind>:<name>\"（例如 \"com.acme.crm/action:send_email\"）。不是通过该入口写入的条目为空。"
+        help: "添加此条目的应用代码：所属的包、代码的种类和名称。平台添加的条目为空；应用代码直接写入的条目也为空。"
       },
       changed_fields: {
         label: "变更字段",
-        help: "所记录变更的字段键集合:对于更新,为其记录的旧值/新值涉及的每个字段;其他行为空。由平台在写入时标记;仅返回读者有权查看的字段。NULL 表示该行尚未标记(请运行 `os migrate activity-changed-fields`)。"
+        help: "发生变更的字段。只有更新才有，其他条目为空。由平台填写，您只能看到自己有权查看的字段。完全没有值的条目表示尚未填写，请运行 `os migrate activity-changed-fields`。"
       },
       milestone_key: {
         label: "里程碑键",
@@ -233,15 +233,15 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "线程",
-        help: "线程标识——约定格式为 `{object}:{record_id}`（例如 `account:9001`）"
+        help: "此评论所属的会话，通常由对象和记录 ID 用冒号连接而成，例如 `account:9001`。"
       },
       object_name: {
         label: "父对象",
-        help: "`thread_id` 指向的记录所属的对象——由平台写入，作者不可填写"
+        help: "「线程」指向的记录所属的对象。由平台填写，作者不可填写。"
       },
       record_id: {
         label: "父记录",
-        help: "`thread_id` 指向的记录的 ID——由平台写入，作者不可填写"
+        help: "「线程」指向的记录的 ID。由平台填写，作者不可填写。"
       },
       parent_id: {
         label: "父评论",
@@ -400,7 +400,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_handle: {
         label: "种子句柄",
-        help: "保存已密封种子的 sys_secret 行；该种子用于为此检查点的值列加盐"
+        help: "指向保存种子的密钥记录；该种子用于为此检查点的值列加盐。"
       },
       fencing_token: {
         label: "隔离令牌"
@@ -447,7 +447,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       private_handle: {
         label: "私钥句柄",
-        help: "保存已包裹私钥部分的 sys_secret 行"
+        help: "指向保存已加密私钥的密钥记录。"
       }
     }
   },

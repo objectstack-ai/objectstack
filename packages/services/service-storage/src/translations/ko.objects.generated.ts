@@ -25,7 +25,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       attachment_id: {
         label: "첨부 파일",
-        help: "이 버전이 속한 sys_attachment 행"
+        help: "이 버전이 속한 첨부 파일입니다."
       },
       version_number: {
         label: "버전",
@@ -33,7 +33,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "파일",
-        help: "이 버전의 내용을 담은 sys_file 행"
+        help: "이 버전의 내용을 담은 저장된 파일입니다."
       },
       file_name: {
         label: "파일 이름"
@@ -146,7 +146,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "삭제 일시",
-        help: "툼스톤 타임스탬프 — attachments 범위 파일에 대한 마지막 sys_attachment 참조가 제거될 때 설정됩니다. 유예 기간이 지나면 수명 주기 TTL이 행(및 sys_file 회수 가드를 통해 저장된 바이트)을 회수합니다. 활성 행은 NULL입니다."
+        help: "파일에 삭제 표시가 된 시각입니다. 마지막 첨부가 제거되었을 때, 레코드의 파일 필드가 더 이상 파일을 쓰지 않을 때, 또는 링크로 업로드되었지만 아직 어떤 레코드에도 추가되지 않았을 때 표시됩니다. 유예 기간이 지나면 파일과 내용이 삭제됩니다. 레코드가 파일을 쓰기 시작하면 지워집니다."
       }
     }
   },

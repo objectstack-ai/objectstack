@@ -25,7 +25,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       action: {
         label: "アクション",
-        help: "アクションタイプ（snake_case）",
+        help: "行われた操作。例: 「作成」、「更新」、「ログイン」。",
         options: {
           create: "作成",
           read: "閲覧",
@@ -63,7 +63,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "オブジェクト",
-        help: "対象オブジェクト（例: sys_user、project_task）"
+        help: "イベントの対象となったオブジェクト。"
       },
       record_id: {
         label: "レコード",
@@ -168,7 +168,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "オブジェクト",
-        help: "対象オブジェクトの短い名前（例: account、sys_user）"
+        help: "このアクティビティの対象のオブジェクト。"
       },
       record_id: {
         label: "レコード"
@@ -179,11 +179,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       source_object: {
         label: "ソースオブジェクト",
-        help: "このアクティビティの派生元となったリッチソースエンティティのオブジェクト名（例: \"sys_email\"）。null の場合、アクティビティは対象レコード自体に関するものです。"
+        help: "このアクティビティのもとになったレコードのオブジェクト。例: メール。空の場合、アクティビティは対象のレコード自体に関するものです。"
       },
       source_id: {
         label: "ソース ID",
-        help: "リッチソースエンティティのレコード ID（source_object と対で使用）。タイムラインからメール／通話／会議の完全なレコードへドリルダウンできます。"
+        help: "このアクティビティのもとになったレコードの ID。所属するオブジェクトは「ソースオブジェクト」に示されます。タイムラインから元のメール、通話、会議を開くために使います。"
       },
       url: {
         label: "URL",
@@ -199,11 +199,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "発生元コード",
-        help: "アクティビティの書き込み口を通じてこのエントリを追加したアプリのコード。\"<package>/<kind>:<name>\" の形式です（例: \"com.acme.crm/action:send_email\"）。この書き込み口を通らずに書き込まれたエントリでは空です。"
+        help: "この記録を追加したアプリのコード。パッケージ、コードの種類、名前を示します。プラットフォームが追加した記録と、アプリのコードが直接書き込んだ記録では空です。"
       },
       changed_fields: {
         label: "変更フィールド",
-        help: "記録された変更のキー集合:更新の場合は、記録された旧値/新値が含むすべてのフィールド。その他の行では空。書き込み時にプラットフォームが付与し、閲覧者に提供されるフィールドに絞り込んで返されます。NULL はその行がまだ付与されていないことを示します(`os migrate activity-changed-fields` を実行してください)。"
+        help: "変更された項目。更新の場合だけ入り、それ以外は空です。プラットフォームが書き込み、閲覧できる項目だけが表示されます。値がまったくない記録はまだ書き込まれていないため、`os migrate activity-changed-fields` を実行してください。"
       },
       milestone_key: {
         label: "マイルストーンキー",
@@ -233,15 +233,15 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "スレッド",
-        help: "スレッド識別子 — 通常は `{object}:{record_id}`（例: `account:9001`）"
+        help: "このコメントが属する会話。通常はオブジェクトとレコードの ID をコロンでつないだものです。例: `account:9001`。"
       },
       object_name: {
         label: "親オブジェクト",
-        help: "`thread_id` が指すレコードのオブジェクト — プラットフォームが記録し、作成者は書き込めません"
+        help: "「スレッド」が指すレコードのオブジェクト。プラットフォームが書き込み、投稿者は書き込めません。"
       },
       record_id: {
         label: "親レコード",
-        help: "`thread_id` が指すレコードの ID — プラットフォームが記録し、作成者は書き込めません"
+        help: "「スレッド」が指すレコードの ID。プラットフォームが書き込み、投稿者は書き込めません。"
       },
       parent_id: {
         label: "親コメント",
@@ -400,7 +400,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_handle: {
         label: "シードハンドル",
-        help: "このチェックポイントの値の列に加えるソルトのもととなる、封印されたシードを保持する sys_secret の行"
+        help: "このチェックポイントの値の列に使うソルトのもとになるシードを保管しているシークレットへの参照。"
       },
       fencing_token: {
         label: "フェンシングトークン"
@@ -447,7 +447,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       private_handle: {
         label: "秘密鍵ハンドル",
-        help: "ラップされた秘密鍵を保持する sys_secret の行"
+        help: "暗号化した秘密鍵を保管しているシークレットへの参照。"
       }
     }
   },
