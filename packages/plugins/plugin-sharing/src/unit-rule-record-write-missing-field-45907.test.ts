@@ -12,7 +12,8 @@
  * object's other rules are settled in the same write.
  *
  * The SQLite cells always run; the others where `OS_TEST_POSTGRES_URL` /
- * `OS_TEST_MYSQL_URL` is set.
+ * `OS_TEST_MYSQL_URL` is set. In CI the live step selects this file by the
+ * `unit-rule-record-write` at the head of its name.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
