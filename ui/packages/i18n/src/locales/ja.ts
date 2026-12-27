@@ -4436,6 +4436,7 @@ const ja = {
       settings: "システム設定",
       productHome: "{{product}} ホーム",
       addApp: 'アプリを追加',
+      areasOf: '{{app}} のエリア',
     },
     activityFeed: {
       title: "最近の活動",

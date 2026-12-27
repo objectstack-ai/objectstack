@@ -362,7 +362,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
   // bare-name section entry has no type, so `DetailSection` draws the raw
   // stored value (a `select` code, a `location` object as `[Object]`). The
   // dataSource answer below is what supplies it on the record page; a host
-  // that renders with no dataSource bound (the Studio page designer) never
+  // that renders with no dataSource bound never
   // gets that answer, though its record context already holds the schema it
   // read. So the host's schema stands in until a dataSource answers, and
   // nothing is fetched for it. A host with no record context, or one that

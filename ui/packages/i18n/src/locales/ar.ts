@@ -4821,6 +4821,7 @@ const ar = {
       settings: "الإعدادات",
       productHome: "الصفحة الرئيسية لـ {{product}}",
       addApp: 'إضافة تطبيق',
+      areasOf: 'مناطق {{app}}',
     },
     activityFeed: {
       title: "النشاط الأخير",

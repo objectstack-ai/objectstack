@@ -18,10 +18,11 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { PackageFormDialog } from './PackageFormDialog';
 import { getPackageForm } from './package-schema';
 import { t } from './i18n';
-// The source under test reaches a dynamic `import('@objectstack/formula')` and `import('@objectstack/lint')`: pay its load at
+// The source under test reaches a dynamic `import('@objectstack/formula/formula-return')` and `import('@objectstack/lint')`: pay its load at
 // collection, never inside a case's clocked window (`check:test-source-alias`).
-import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 // The one stand-in: a create form that still carries the `scope` row, so a
 // draft can hold a picked scope and the POST body is measured on its own.
@@ -48,7 +49,7 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (_url: string, init: RequestInit = {}) => {
       const body = init.body ? JSON.parse(init.body as string) : {};
-      posts.push(body.manifest ?? body);
+      if (init.method === 'POST') posts.push(body.manifest ?? body);
       return {
         headers: new Headers(), ok: true,
         status: 201,

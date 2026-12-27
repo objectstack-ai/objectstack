@@ -259,6 +259,11 @@ describe('a record page whose lines sit in a page:section opens Edit in the dial
     expect(details.textContent).toContain('Summary');
     expect(details.textContent).toContain('Anvil');
     expect(container.querySelector(`[data-body-table-editor="${LINES_ID}"]`)).toBeNull();
+    // They look as the dialog draws them all the same: no card, one frame round
+    // the table (objectstack#46172).
+    const lines = details.querySelector('[data-related-list-head]')!.parentElement!;
+    expect(lines).toHaveClass('border-0');
+    expect(lines.querySelector('[data-body-table-overflow]')).toHaveClass('border', 'rounded-lg');
 
     fireEvent.click(headerButton('Edit')!);
     expect(onEdit).toHaveBeenCalledTimes(1);

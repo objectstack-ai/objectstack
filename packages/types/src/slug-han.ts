@@ -96,14 +96,33 @@ export function needsRomanizer(text: string): boolean {
  */
 export function romanizeHan(text: string, pinyin: PinyinFn): string {
   if (!needsRomanizer(text)) return text;
-  const readings = (run: string): string[] => pinyin(run, { toneType: 'none', type: 'array', v: true });
   const seg = wordSegmenter();
-  if (seg) {
-    let out = '';
-    for (const { segment } of seg.segment(text)) out += HAN.test(segment) ? ` ${readings(segment).join('')} ` : segment;
-    return out;
+  if (!seg) return romanizeHanByCharacter(text, pinyin);
+  let out = '';
+  for (const { segment } of seg.segment(text)) {
+    out += HAN.test(segment) ? ` ${readings(segment, pinyin).join('')} ` : segment;
   }
-  return text.replace(/\p{Script=Han}+/gu, (run) => ` ${readings(run).join(' ')} `);
+  return out;
+}
+
+/**
+ * `text` with each Chinese CHARACTER replaced by its toneless pinyin as a word
+ * of its own, for a door that takes initials (`维保复测` → ` wei bao fu ce `).
+ * The readings are {@link romanizeHan}'s own, taken word by word, so a
+ * polyphone still reads by its neighbours (`银行` → ` yin hang `). Text with no
+ * Chinese, and Japanese text, come back unchanged.
+ */
+export function romanizeHanByCharacter(text: string, pinyin: PinyinFn): string {
+  if (!needsRomanizer(text)) return text;
+  const spell = (part: string): string =>
+    part.replace(/\p{Script=Han}+/gu, (run) => ` ${readings(run, pinyin).join(' ')} `);
+  const seg = wordSegmenter();
+  return seg ? Array.from(seg.segment(text), ({ segment }) => spell(segment)).join('') : spell(text);
+}
+
+/** One toneless reading per character of `run`, `ü` as `v`. */
+function readings(run: string, pinyin: PinyinFn): string[] {
+  return pinyin(run, { toneType: 'none', type: 'array', v: true });
 }
 
 /**

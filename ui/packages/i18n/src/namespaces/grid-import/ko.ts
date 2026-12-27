@@ -262,7 +262,7 @@ const ko = {
         switchedOff: "사업부가 비활성화되어 있습니다",
         membershipEnded: "사용자가 이전에 속해 있었지만 그 소속이 종료되었습니다. 다시 배정하려면 '유효 종료일'을 변경하세요",
         unitNotAssigned: "사업부가 할당되지 않았습니다",
-        heldElsewhere: "이미 다른 사업부에서 할당되어 있습니다",
+        heldElsewhere: "추가되지 않았습니다. 'os migrate apply'로 데이터베이스를 업데이트할 때까지 사용자는 한 직위를 하나의 사업부에서만 맡을 수 있습니다. 이미 다른 사업부에서 할당되어 있습니다",
         heldWithoutUnit: "이미 할당되어 있지만 사업부가 없습니다",
         unreadable: "셀을 읽을 수 없습니다",
       },
