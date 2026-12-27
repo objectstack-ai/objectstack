@@ -540,8 +540,12 @@ export const ORGANIZATION_OWNERSHIP_INVENTORY: readonly InventoryEntry[] = [
     object: 'sys_file',
     census: P1,
     fate: 'attribution',
-    citation: `${C7_FATE_3}; the shape of service-storage backfill-sys-file-organizations.ts (field reference, then attachment holders)`,
-    anchors: [subject('ref_object', 'ref_id'), { kind: 'holder', holderObject: 'sys_attachment', holderKey: 'file_id' }],
+    citation: `${C7_FATE_3}; the shape of service-storage backfill-sys-file-organizations.ts (field reference, then attachment holders, then holders of an old attachment version)`,
+    anchors: [
+      subject('ref_object', 'ref_id'),
+      { kind: 'holder', holderObject: 'sys_attachment', holderKey: 'file_id' },
+      { kind: 'holder', holderObject: 'sys_attachment_version', holderKey: 'file_id' },
+    ],
   },
   { object: 'sys_upload_session', census: P1, fate: 'attribution', citation: `${C7_FATE_3}; the session's file carries the organization`, anchors: [parent('file_id', 'sys_file')] },
   {
@@ -586,6 +590,7 @@ export const ORGANIZATION_OWNERSHIP_INVENTORY: readonly InventoryEntry[] = [
   },
   { object: 'sys_share_link', census: P1, fate: 'attribution', citation: `${D3_ORG_ROWS}; the linked record carries the organization`, anchors: [subject('object_name', 'record_id')] },
   { object: 'sys_attachment', census: P1, fate: 'attribution', citation: `${D3_ORG_ROWS}; the attachment's parent record carries the organization`, anchors: [subject('parent_object', 'parent_id')] },
+  { object: 'sys_attachment_version', census: PMAIN, fate: 'attribution', citation: `${CENSUS_MAIN} (in reach, added since the first census); the version's attachment carries the organization`, anchors: [parent('attachment_id', 'sys_attachment')] },
   {
     object: 'sys_activity',
     census: P1,

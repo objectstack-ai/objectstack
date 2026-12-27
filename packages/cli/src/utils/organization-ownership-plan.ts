@@ -807,6 +807,8 @@ interface PendingRow {
   values: Record<string, unknown>;
   reason: string;
   shard: string;
+  /** Holders of one kind named two organizations: no later holder anchor may pick one of them. */
+  holdersDisagree?: true;
 }
 
 /** Resolve rows through one anchor; returns the rows it could not derive. */
@@ -890,8 +892,9 @@ async function applyAnchor(
   }
   for (const row of rows) {
     const orgs = holders.get(row.id);
-    if (!orgs) left.push({ ...row, reason: `no stamped ${anchor.holderObject} holder` });
-    else if (orgs.size > 1) left.push({ ...row, reason: `${anchor.holderObject} holders disagree (${orgs.size} organizations)` });
+    if (row.holdersDisagree) left.push(row);
+    else if (!orgs) left.push({ ...row, reason: `no stamped ${anchor.holderObject} holder` });
+    else if (orgs.size > 1) left.push({ ...row, reason: `${anchor.holderObject} holders disagree (${orgs.size} organizations)`, holdersDisagree: true });
     else derive(row, [...orgs][0]!);
   }
   return left;

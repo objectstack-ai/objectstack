@@ -96,6 +96,18 @@ export const SysAttachment = ObjectSchema.create({
       group: 'File',
     }),
 
+    // Platform-written. Empty means the attachment has one version: the rows of
+    // `sys_attachment_version` (service-storage) begin with the second. A
+    // non-system caller cannot set it: `readonly` drops it from an update, and
+    // service-storage's create hook drops it from a create.
+    version_number: Field.number({
+      label: 'Version',
+      required: false,
+      readonly: true,
+      description: 'Which version the current file is. Empty until a second version is uploaded.',
+      group: 'File',
+    }),
+
     // ── Authoring ──────────────────────────────────────────────
     // Platform-written: a row's uploader is read-only after creation, like a
     // comment's author. service-storage's create hook stamps the session user

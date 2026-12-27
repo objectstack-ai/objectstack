@@ -2,6 +2,7 @@
 
 import { keysetWalk } from '@objectstack/types';
 import { findFileHolder, type AttachmentLifecycleEngine } from './attachment-lifecycle.js';
+import { findAttachmentVersions } from './attachment-held-file.js';
 
 /**
  * Stranded `sys_file` orphan inventory (#10950) — READ-ONLY.
@@ -52,11 +53,20 @@ import { findFileHolder, type AttachmentLifecycleEngine } from './attachment-lif
  * A file with zero join rows may still be owned through the `ref_*` columns
  * (field-file lineage, ADR-0104 / #3459 PR-5b). Counting it as an orphan would
  * put a LIVE file on a list whose whole purpose is to size a future byte
- * delete. This module therefore calls {@link findFileHolder} — the very
+ * delete. So may an old version of an attachment, which no join row names and a
+ * `sys_attachment_version` row does. This module therefore calls {@link findFileHolder} — the very
  * function the reap guard calls — rather than reimplementing the test. Per
- * candidate, one query, exactly the guard's query. That costs one read per
+ * candidate, exactly the guard's queries. That costs one read per
  * candidate instead of one per page; exactness wins here, because the number
  * this produces is what a destructive step 2 would be authorised against.
+ *
+ * ## Version rows whose attachment is gone
+ *
+ * Deleting an attachment deletes its version rows. A release that does not know
+ * them deletes the attachment and leaves them, and each one left keeps its file
+ * for good. So after a rollback and a second upgrade they are counted here
+ * ({@link StrandedOrphanInventory.versionRowsWithoutAttachment}): a count of
+ * ROWS, beside the file counts and never part of their sum.
  *
  * ## Scope
  *
@@ -122,6 +132,8 @@ export interface StrandedOrphanInventory {
   alreadyOnTtlPath: number;
   /** Excluded: at least one `sys_attachment` join row still points at it. */
   heldByAttachment: number;
+  /** Excluded: ZERO join rows, but a version of an attachment names it. */
+  heldByAttachmentVersion: number;
   /**
    * Excluded: ZERO join rows, but the `ref_*` columns name an owner. These are
    * the rows a weaker question would have miscounted as orphans — live,
@@ -143,6 +155,13 @@ export interface StrandedOrphanInventory {
    * than the figure.
    */
   bytesAreLowerBound: boolean;
+  /**
+   * `sys_attachment_version` rows whose attachment no longer exists. Each still
+   * keeps its file, so those files are in {@link heldByAttachmentVersion} and
+   * not in {@link stranded}. Always a complete count: `maxCandidates` bounds the
+   * walk over files only.
+   */
+  versionRowsWithoutAttachment: number;
   /** True when `maxCandidates` stopped the walk — the counts are partial. */
   truncated: boolean;
   samples: StrandedOrphanSample[];
@@ -160,7 +179,7 @@ export interface StrandedOrphanInventoryOptions {
 }
 
 /** Engine surface this pass needs — duck-typed like the other storage seams. */
-export type StrandedOrphanInventoryEngine = Pick<AttachmentLifecycleEngine, 'find'>;
+export type StrandedOrphanInventoryEngine = Pick<AttachmentLifecycleEngine, 'find' | 'getObject'>;
 
 function usableSize(value: unknown): number | undefined {
   const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
@@ -239,6 +258,27 @@ function usableCreatedAt(value: unknown): string | undefined {
   return undefined;
 }
 
+/** Count the version rows whose attachment is gone. Read-only. */
+async function countVersionRowsWithoutAttachment(engine: StrandedOrphanInventoryEngine): Promise<number> {
+  let count = 0;
+  const walk = keysetWalk<Record<string, unknown>>(
+    (q) => findAttachmentVersions(engine, { ...q, fields: ['id', 'attachment_id'], context: { ...SYSTEM_CTX } }),
+    { where: {}, pageSize: SCAN_PAGE_SIZE },
+  );
+  for await (const page of walk.pages()) {
+    const named = [...new Set(page.map((row) => String(row.attachment_id ?? '')))];
+    const live = await engine.find('sys_attachment', {
+      where: { id: { $in: named } },
+      fields: ['id'],
+      limit: named.length,
+      context: { ...SYSTEM_CTX },
+    });
+    const liveIds = new Set((live ?? []).map((row) => String(row.id)));
+    count += page.filter((row) => !liveIds.has(String(row.attachment_id ?? ''))).length;
+  }
+  return count;
+}
+
 /**
  * Count the `sys_file` rows that the forward-only fixes (#10171, #10240) would
  * have tombstoned had they existed when the rows were orphaned, and that the
@@ -256,11 +296,13 @@ export async function inventoryStrandedFileOrphans(
     filesScanned: 0,
     alreadyOnTtlPath: 0,
     heldByAttachment: 0,
+    heldByAttachmentVersion: 0,
     heldByFieldOwner: 0,
     stranded: 0,
     strandedBytes: 0,
     strandedRowsWithoutSize: 0,
     bytesAreLowerBound: false,
+    versionRowsWithoutAttachment: 0,
     truncated: false,
     samples: [],
   };
@@ -316,6 +358,10 @@ export async function inventoryStrandedFileOrphans(
         report.heldByAttachment++;
         continue;
       }
+      if (holder === 'attachment-version') {
+        report.heldByAttachmentVersion++;
+        continue;
+      }
       if (holder === 'field-owner') {
         report.heldByFieldOwner++;
         continue;
@@ -342,6 +388,7 @@ export async function inventoryStrandedFileOrphans(
   }
 
   report.truncated = walk.truncated;
+  report.versionRowsWithoutAttachment = await countVersionRowsWithoutAttachment(engine);
   return report;
 }
 
@@ -375,18 +422,27 @@ export function formatStrandedOrphanInventory(report: StrandedOrphanInventory): 
   );
   if (report.truncated) {
     lines.push(
-      '⚠ Walk was truncated by --max-candidates — every count below is a LOWER BOUND. ' +
+      '⚠ Walk was truncated by --max-candidates — every file count below is a LOWER BOUND. ' +
         'Re-run without the bound to size the population.',
     );
   }
   lines.push(
     `   held by a sys_attachment join row : ${report.heldByAttachment}`,
+    `   held by an attachment version     : ${report.heldByAttachmentVersion}`,
     `   held via ref_* field ownership    : ${report.heldByFieldOwner}` +
       (report.heldByFieldOwner > 0
         ? '   ← live files a join-row-only question would have miscounted as orphans'
         : ''),
     `   already tombstoned (on the TTL)   : ${report.alreadyOnTtlPath}`,
   );
+  if (report.versionRowsWithoutAttachment > 0) {
+    lines.push(
+      '',
+      `❗ ${report.versionRowsWithoutAttachment} attachment version row(s) belong to an attachment that no longer exists.`,
+      '   A release from before attachment versions deleted the attachment. Each row still keeps its file,',
+      '   so the platform sweep does not reclaim those bytes.',
+    );
+  }
   lines.push('');
   if (report.stranded === 0) {
     lines.push(
