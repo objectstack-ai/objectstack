@@ -226,14 +226,15 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any): Promise<NewSlate> 
     }
   }
 
-  if (next.length === pending.length && next.every((slot) => pending.includes(slot))) return unchanged;
+  const added = next.filter((slot) => !pending.includes(slot));
+  if (!added.length && next.length === pending.length) return unchanged;
   replaceSlots(stamped as SlotSnapshot, replaced, fresh, approved);
   const kept = Object.fromEntries(Object.entries(origins ?? {}).filter(([slot]) => !replaced.includes(slot)));
   const labels = { ...cfg[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY], ...newLabels };
   const slotOrigins = approverOriginsOnSlate({ ...kept, ...newOrigins }, next);
   stamped[APPROVER_ORIGINS_SNAPSHOT_KEY] = slotOrigins;
   stamped[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY] = originLabelsFor(labels, slotOrigins);
-  return { next, added: next.filter((slot) => !pending.includes(slot)), nodeConfig: stamped };
+  return { next, added, nodeConfig: stamped };
 }
 
 /** Look one request up again and write what changed. Answers whether its slate did. */
