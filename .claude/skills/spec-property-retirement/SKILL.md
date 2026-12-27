@@ -325,9 +325,9 @@ pnpm check:i18n; I=$?; pnpm --filter @objectstack/spec test; echo "i18n=$I test=
 
 ## 6. 各费过一轮红构建的陷阱
 
-⚠️ 三个陷阱不写在这里,因为它们对每个 dev 都成立、锚点在别处:过期 `dist` 的假红、
+⚠️ 三个陷阱不写在这里,因为它们对每个 dev 都成立:过期 `dist` 的假红、
 管道吃掉退出码、`--check` 是门而裸模式重写。锚点是 AGENTS.md 的「Touched `packages/spec`?」
-一节与 `.claude/agents/os-dev.md` 的「本地验证范围」;⛔ 这里不留第二份拷贝。
+一节及其 `build-and-test.md` 与 `.claude/agents/os-dev.md` 的「本地验证范围」;⛔ 这里不留第二份拷贝。
 
 - **截断的 grep 漏掉编写者。** `| head -8` 藏掉了 `SKILL.md` 的 `defineSkill` 示例;先按上下文找
   文件,再进文件里 grep 键 —— 且把 `tsc` 和门禁当权威清扫器。
