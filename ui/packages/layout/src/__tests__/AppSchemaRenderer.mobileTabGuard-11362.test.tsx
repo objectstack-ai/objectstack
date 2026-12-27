@@ -33,6 +33,7 @@
  * rather than around it.
  */
 
+import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
 import { render, fireEvent } from '@testing-library/react';
@@ -68,9 +69,9 @@ const ACTION: NavigationItem = {
 /** Grants `crm.read` and nothing else, so `crm.admin` is a permission the caller lacks. */
 const checkPermission = (perms: string[]) => perms.every((p) => p === 'crm.read');
 
-function renderShell(navigation: NavigationItem[], onAction?: (item: NavigationItem) => void) {
+function renderShell(navigation: NavigationItem[], onAction?: (item: NavigationItem) => void, path = '/') {
   const { container } = render(
-    <MemoryRouter initialEntries={['/']}>
+    <MemoryRouter initialEntries={[path]}>
       <AppSchemaRenderer
         schema={{ type: 'app', name: 'crm', title: 'CRM', navigation }}
         basePath={BASE}
@@ -141,6 +142,13 @@ describe('objectui#11362 — the mobile tab bar draws only what the sidebar draw
     fireEvent.click(button!);
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(onAction).toHaveBeenCalledWith(ACTION);
+  });
+});
+
+describe('objectstack#46258 — the lit tab is one the bar draws', () => {
+  it('of two entries of one page, the first hidden: the tab of the second is lit', () => {
+    const { tab } = renderShell([{ ...CONTROL, id: 'nav_hidden', visible: false }, CONTROL], undefined, `${BASE}/account`);
+    expect(tab('Accounts')).toHaveClass('text-primary');
   });
 });
 

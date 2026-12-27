@@ -6,8 +6,10 @@
  * that answer is the engine's: the related object read AS THE CALLER (its row
  * scope and field permissions apply), capped, a multi-valued relation matching on
  * any member. The engine is the reference every assertion below compares with,
- * computed in the same test over the same rows: `engine.find` for a `where`,
- * `engine.aggregate` for an aggregation's own `filter`.
+ * computed in the same test over the same rows: `engine.find` for a `where`. A
+ * dataset measure's own `filter` has the same reference, because the dataset
+ * door runs it in the `where` of that measure's query (#33878). A direct
+ * `engine.aggregate` still refuses the form at an aggregation's `filter`.
  *
  * The composition is the shipped one, with the REAL security layer:
  * `SecurityPlugin` over a real `ObjectQL` on a real `SqlDriver`, and
@@ -46,6 +48,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { FilterCondition } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
+import { DatasetSchema } from '@objectstack/spec/ui';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SecurityPlugin } from '@objectstack/plugin-security';
@@ -115,10 +118,7 @@ const DATASET = {
   object: OBJECT,
   include: ['owner'],
   dimensions: [{ name: 'title_dim', field: 'title', type: 'string' }],
-  measures: [
-    { name: 'row_count', aggregate: 'count' },
-    { name: 'na_n', aggregate: 'count', filter: { owner: { region: 'NA' } } },
-  ],
+  measures: [{ name: 'row_count', aggregate: 'count' }],
 };
 
 const quiet: any = { debug() {}, info() {}, warn() {}, error() {}, child() { return quiet; } };
@@ -321,20 +321,61 @@ for (const strategy of ['native', 'objectql'] as const) {
       expect(titlesOf(system.rows, 'title')).toEqual(['a', 'c']);
     });
 
-    it('a measure\'s own filter carrying the form answers what the engine answers at an aggregation\'s filter: refused INVALID_FILTER, never a count', async () => {
-      const reference = await h.engine
+    /** The dataset with ONE filtered measure, `matched_n`, beside the unfiltered `row_count`. */
+    const measuring = (filter: FilterCondition) => ({
+      ...DATASET,
+      name: 'nested_relation_measure',
+      measures: [{ name: 'row_count', aggregate: 'count' }, { name: 'matched_n', aggregate: 'count', filter }],
+    });
+    /** The same conditions in the dotted spelling, which the dataset door takes too: `include` names `owner`. */
+    const DOTTED: ReadonlyArray<readonly [string, FilterCondition, FilterCondition]> = [
+      ['dotted', { 'owner.region': 'NA' }, { owner: { region: 'NA' } }],
+      ['dotted, related row scope', { 'owner.region': 'HIDDEN' }, { owner: { region: 'HIDDEN' } }],
+      ['dotted, $ne', { 'owner.region': { $ne: 'NA' } }, { owner: { region: { $ne: 'NA' } } }],
+      ['dotted, a related field the caller cannot read', { 'owner.secret': 's1' }, { owner: { secret: 's1' } }],
+    ];
+
+    it('[#33878] a measure\'s own filter carrying the form counts the rows the engine selects for it in a where, and is refused where the engine refuses it: never a count', async () => {
+      const inMeasure: ReadonlyArray<readonly [string, FilterCondition, FilterCondition]> = [
+        ...[...SERVED, ...REFUSED].map(([label, where]) => [label, where, where] as const),
+        ...DOTTED,
+      ];
+      const refused: string[] = [];
+      for (const [label, filter, where] of inMeasure) {
+        const reference = await engineAnswer(h.engine, where);
+        const ds = await h.dataset({ measures: ['row_count', 'matched_n'], dimensions: ['title_dim'] }, measuring(filter));
+        if ('refused' in reference) {
+          refused.push(label);
+          expect({ code: ds.body?.code, status: ds.status }, `${label}: ${JSON.stringify(ds.body)}`).toEqual(reference.refused);
+          expect(ds.body?.rows, `${label}: no rows beside the refusal`).toBeUndefined();
+          continue;
+        }
+        expect(ds.status, `${label}: ${JSON.stringify(ds.body)}`).toBe(200);
+        // Every title stays, counted by the unfiltered measure; the filtered one counts the engine's rows only.
+        const counts = Object.fromEntries(ds.body.rows.map((row: any) => [row.title_dim, [Number(row.row_count), Number(row.matched_n)]]));
+        expect(counts, label).toEqual(Object.fromEntries(ROWS.map((row) => [row.title, [1, reference.titles.includes(row.title) ? 1 : 0]])));
+      }
+      expect(refused).toEqual([...REFUSED.map(([label]) => label), 'dotted, a related field the caller cannot read']);
+    });
+
+    it('[#33878] the hidden owner\'s row counts for a system caller, so the member\'s zero is the row scope and not an empty match', async () => {
+      const count = async (context: unknown) => {
+        const { rows } = await h.analytics.queryDataset(
+          DatasetSchema.parse(measuring({ owner: { region: 'HIDDEN' } })), { measures: ['matched_n'] }, context as never);
+        return rows.map((row) => Number(row.matched_n));
+      };
+      expect({ system: await count(SYS_CTX), member: await count(MEMBER_CTX) }).toEqual({ system: [1], member: [0] });
+    });
+
+    it('a direct engine.aggregate still refuses the form at an aggregation\'s own filter: INVALID_FILTER', async () => {
+      const answer = await h.engine
         .aggregate(OBJECT, {
           groupBy: ['title'],
           aggregations: [{ function: 'count', alias: 'na_n', filter: { owner: { region: 'NA' } } }],
           context: MEMBER_CTX,
         } as never)
         .then(() => null, (e: Thrown) => envelopeOf(e));
-      expect(reference, 'the engine refuses the form at an aggregation\'s filter').toEqual({ code: 'INVALID_FILTER', status: 400 });
-
-      const ds = await h.dataset({ measures: ['row_count', 'na_n'], dimensions: ['title_dim'] });
-      expect(ds.status, JSON.stringify(ds.body)).toBe(400);
-      expect(ds.body?.code, JSON.stringify(ds.body)).toBe('INVALID_FILTER');
-      expect(ds.body?.rows).toBeUndefined();
+      expect(answer).toEqual({ code: 'INVALID_FILTER', status: 400 });
     });
 
     it('the SQL echo refuses the form in the where-door envelope, naming the served route, rather than print a statement that is not what ran', async () => {

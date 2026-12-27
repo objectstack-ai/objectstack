@@ -342,6 +342,8 @@ export async function heldReadingsAtOpening(
     previous?: unknown;
     stored?: unknown;
     statusField?: string | null;
+    /** The approval has no earlier request, as the opening found: there is nothing to carry, and none is asked for. */
+    first?: boolean;
   },
   logger?: Logger,
 ): Promise<string | null> {
@@ -351,7 +353,7 @@ export async function heldReadingsAtOpening(
     fields = heldFieldKindOf(engine, input.object, input.statusField);
     const scope = input.rootRunId ? { root_run_id: input.rootRunId } : { flow_run_id: input.runId };
     // Newest first, so the scan limit keeps the newest; merged oldest first.
-    const earlier = await engine.find('sys_approval_request', {
+    const earlier = input.first ? [] : await engine.find('sys_approval_request', {
       where: { object_name: input.object, record_id: input.recordId, ...scope },
       fields: ['id', 'created_at', HELD_READINGS_COLUMN],
       orderBy: [{ field: 'created_at', order: 'desc' }],

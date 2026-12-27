@@ -18,6 +18,7 @@
  * legacy cell.
  */
 
+import { quoteSqliteIdentifier } from '@objectstack/driver-sql';
 import { assertSafeIdentifier, type RemoteBackfillClient, type RemoteBackfillLogger } from './remote-canonical-backfill.js';
 
 /** Arms per statement: below SQLite's default compound-select ceiling of 500. */
@@ -45,7 +46,7 @@ export async function probeRemoteBooleanColumns(
     const arms = columns.map(({ table, field }, i) => {
       assertSafeIdentifier(table);
       assertSafeIdentifier(field);
-      return `select ${i} as i, exists(select 1 from "${table}" where ${legacyTextSql(`"${field}"`)}) as dirty`;
+      return `select ${i} as i, exists(select 1 from "${table}" where ${legacyTextSql(quoteSqliteIdentifier(field))}) as dirty`;
     });
     const clean: RemoteBooleanProbeColumn[] = [];
     for (let start = 0; start < arms.length; start += PROBE_ARMS_PER_STATEMENT) {

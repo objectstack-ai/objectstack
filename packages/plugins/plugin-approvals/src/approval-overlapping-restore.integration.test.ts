@@ -517,8 +517,9 @@ class Sequence {
     let out = now;
     const open = this.approvals.some((n) => n !== a && n.state !== 'ended' && !n.due);
     if (a.again) {
-      // Tried again: the status only, where nobody wrote it since.
-      if (this.status === a.again.reads && !this.statusLeft(a) && !open) this.write(a, 'recalled');
+      // Tried again: the status only, where nobody wrote it since, or only an approval that ended with no decision.
+      const free = this.status === a.again.reads || this.written.at(-1)?.by?.noDecision;
+      if (free && !this.statusLeft(a) && !open) this.write(a, 'recalled');
       a.again = undefined;
       return out;
     }
@@ -721,6 +722,33 @@ describe('the rule', () => {
     }
     expect(failed.length, failed.slice(0, 5).join('\n\n')).toBe(0);
   }, 60_000 + sequences * 2_000);
+});
+
+describe('a put-back that is tried again', () => {
+  /** Approve the first step of an approval on an invoice, and let its run fail before the second. */
+  const stop = async (request: string) => {
+    failBetween = true;
+    try { await act(request, 'approve').catch(() => undefined); } finally { failBetween = false; }
+  };
+
+  it.each([
+    ['the app refused the status', 'refused'], ['the process stopped before the marks were cleared', 'marked'],
+  ] as const)('writes no value: what an approval that keeps its changes wrote stays, where %s', async (_why, inPart) => {
+    const id = await record('crm_invoice');
+    const first = await submit('crm_invoice', id, { note: 'by B' }, 'two_flaky');
+    await withoutDoor(() => stop(first));
+    const second = await submit('crm_invoice', id, { note: 'by C' }, 'two_flaky_keep');
+    putBackInPart.set(second, inPart);
+    // Judges the second approval, then the first.
+    await stop(second);
+    expect(await recordOf('crm_invoice', id)).toMatchObject({ note: 'by C' });
+    expect((await requestsOn(id)).map((r) => r.unjudged_since != null)).toEqual([false, true]);
+
+    await svc.reconcileMarkedApprovals();
+
+    expect(await recordOf('crm_invoice', id)).toMatchObject({ note: 'by C', approval_status: 'recalled' });
+    expect((await requestsOn(id)).map((r) => r.unjudged_since != null)).toEqual([false, false]);
+  });
 });
 
 describe('two approvals on one record', () => {

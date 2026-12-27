@@ -141,11 +141,15 @@ export interface OverlappingApprovals {
   valuesFor?(live: Values): PutBack;
 }
 
-/**
- * What the other approvals on the record say of what is put back as
- * `request`'s approval ends. `undefined` where there is none.
- */
-export async function overlappingApprovals(host: OverlapHost, request: Row): Promise<OverlappingApprovals | undefined> {
+/** The requests on one record, newest first, as {@link overlappingApprovals} reads them. */
+export interface RequestsOnRecord {
+  readonly rows: readonly Row[];
+  /** The record has more requests than one read takes. */
+  readonly partial: boolean;
+}
+
+/** The requests on `request`'s record, with what each read of the record. */
+export async function requestsOnRecordOf(host: OverlapHost, request: Row): Promise<RequestsOnRecord> {
   const found = await host.engine.find('sys_approval_request', {
     where: { object_name: request.object_name, record_id: request.record_id },
     fields: [
@@ -154,8 +158,19 @@ export async function overlappingApprovals(host: OverlapHost, request: Row): Pro
     ],
     orderBy: [{ field: 'created_at', order: 'desc' }], limit: RECORD_SCAN_LIMIT, context: host.systemContext,
   });
+  const rows: Row[] = Array.isArray(found) ? found : [];
+  return { rows, partial: rows.length >= RECORD_SCAN_LIMIT };
+}
+
+/**
+ * What the other approvals on the record say of what is put back as
+ * `request`'s approval ends. `undefined` where there is none. `read` is the
+ * record's requests where the caller read them.
+ */
+export async function overlappingApprovals(host: OverlapHost, request: Row, read?: RequestsOnRecord): Promise<OverlappingApprovals | undefined> {
+  const found = (read ?? await requestsOnRecordOf(host, request)).rows;
   // The closing request as it now stands, never as an earlier read had it.
-  const rows = (Array.isArray(found) ? [...found].reverse() : []).map((r: Row) =>
+  const rows = [...found].reverse().map((r: Row) =>
     (String(r?.id) === String(request.id) ? { ...r, ...request } : r));
   if (!rows.some((r) => String(r.id) === String(request.id))) rows.push(request);
   const others = rows.filter((r) => isOfAnotherApproval(r, request));
