@@ -511,6 +511,13 @@ field-level `unique` and `IndexSchema.unique`:
 > company at create gets the same refusal. `'organization'` tells as much today about the whole organization, and a
 > company is recorded on the record, not walled off (ADR-0117, rule 5).
 >
+> **Note of the same date (group topic [#43915](https://github.com/objectstack-ai/objectstack/issues/43915), ruling record [`8115276143`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8115276143)).**
+> The last clause above describes stage 1. From stage 2 an organization can keep its companies apart (ADR-0117,
+> notes of 2026-12-27 under D6 and D8). Nothing of this amendment changes with it: the refusal names no record, no
+> owner and no other company. With the bound on, a writer who names a company that none of his positions covers is
+> refused for that reason before uniqueness is judged (ADR-0117 D2, note of 2026-12-27; proposed there), so "gets the
+> same refusal" then holds only for a company he may write to.
+>
 > **Changing a declaration.** From `true`, `'organization'` or `'global'` to `'company'` is a relaxation: two records
 > that collide on the new key already collided on the old one. It goes the way the existing relaxing replacements go
 > (the note of this date under D4). One change to `'company'` is a tightening: that of an index which lists

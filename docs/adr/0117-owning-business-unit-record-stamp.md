@@ -19,6 +19,12 @@
 - **修订**（2026-12-27，[#44085](https://github.com/objectstack-ai/objectstack/issues/44085)）: 维护者 2026-12-25 在决策卡上选了「只比同一家公司」，规则 4 不再比上级公司。
   本次只在 D5 下加一条注记，与原文或此前的注记不一致时以本次为准。第三个值的写法和其余做法是**提议**（不是裁定，批准带这条注记的 PR 才算批准），
   写在 [ADR-0120](./0120-unique-scope-vocabulary-and-null-safe-tenant-uniqueness.md) D1 下同日的修订里。
+- **修订**（2026-12-27，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）: 维护者 2026-12-27 在决策卡上选了「两样都进社区版」（裁决记录
+  [`8115276143`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8115276143)）：平台加公司边界；边界和「上级看下级」的三档范围都在社区版；官方发布的社区版一个组织只能有一家公司，第二家起要企业版许可。
+  它代替裁决记录 `8035626417` 里「隔离等客户答复」一句，那份记录的其余规则照旧；也代替 D9 对隔离和层级的版本划分。同日的第二份裁决记录
+  [`8116223788`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8116223788) 定了边界什么时候自动打开，以及哪些权限留到下一步。本次只加同日的注记，与原文或此前的注记不一致时以本次为准。
+  那份记录的四条在注记里叫规则 6 至 9：规则 6 在 D6 下，规则 7、8 在 D9 下，规则 9 分在 D6、D7、D8 下。Status 里列为 Proposed 的「D8 的启用门粒度」由规则 9 定了。
+  注记里标**提议**的不是裁定，批准带这些注记的 PR 才算批准。
 - **关联**: ADR-0057（BU 树与深度档位）、ADR-0090（岗位与任职锚点）、ADR-0091（授权时效）、
   ADR-0103（`managedBy` 写策略）、ADR-0105（租户姿态与 org 作用域）
 - **动因**: 集团管控场景需要"记录属于哪个部门/法人"成为结构事实，而不是从所有者推导
@@ -208,6 +214,10 @@
 > **注记（2026-12-25，决策卡 [#45641](https://github.com/objectstack-ai/objectstack/issues/45641)）。** 规则 2、3 管的是新列，上面声明里的 `owningBusinessUnit` 现在写作 `owningCompany`。
 > 原文的三种策略本来也管部门；部门平台不存，跟着负责人走（裁定 2），没有策略可选。
 
+> **注记（2026-12-27，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）。** **提议**，不是裁定，批准带这条注记的 PR 才算批准：公司边界打开时（D8 下同日的注记），
+> 规则 2 第 1 行里人在界面或接口上选的公司，必须是这个人的岗位管到的公司（D6 下同日的注记）；导入行里的公司列按导入的人算。选了别的，写入被拒绝，先于任何唯一性判断。
+> 为对接配置的公司、种子数据自己的值和系统写入不受这一条限制。边界关着时照 2026-12-24 的注记，可以从全部公司里选。
+
 ### D3 不变量：`org_id` 由 BU 链推导
 
 **`record.organization_id == sys_business_unit(owning_business_unit_id).organization_id`**
@@ -242,6 +252,10 @@
 >   给没有归属的记录分配公司也是转公司（[#44089](https://github.com/objectstack-ai/objectstack/issues/44089)）。单条、批量、预览和历史由 [#44086](https://github.com/objectstack-ai/objectstack/issues/44086) 落地。
 
 > **注记（2026-12-25，决策卡 [#45641](https://github.com/objectstack-ai/objectstack/issues/45641)）。** 转公司改的是新列。应用自己声明的单元字段是普通字段，D4 不管（读法）。
+
+> **注记（2026-12-27，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）。** 2026-12-24 引文的末句「"Reaches both companies" comes with stage 2」现在落地。
+> 做法是**提议**，不是裁定，批准带这条注记的 PR 才算批准：公司边界打开时，转公司除了移交权限还要两条，一是这个人改得了这条记录，二是目标公司在这个人的岗位管到的公司里
+> （D6 下同日的注记）。边界关着时照旧，任何公司都可以是目标。给没有归属的记录分配公司同此。
 
 ### D5 法人归属：解析规则，不新增列 ⚠️ *偏离父 ADR，需评审*
 
@@ -332,6 +346,45 @@ resolveScope(ctx, scope): Promise<ScopeResolution>
 > - 上一条注记里 [ADR-0169](./0169-record-relative-sharing-recipient-names-a-unit-team-or-position.md) 按名字拒绝的「这一列」是旧列。旧列摘掉以后，这条拒绝和解除它要做的四件事都不再需要（席位的推断，
 >   记录 `8071131173`）；ADR-0169 的原文本次不改。新列能不能当共享规则的接收方，没有裁定。
 
+> **注记（2026-12-27，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：公司边界。** 2026-12-24 注记里「公司隔离（专题的阶段 2）没有裁定」一句不再成立。
+> 规则 5 说的是阶段 1；阶段 2 起归属参与权限，只收不放。裁决记录 [`8115276143`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8115276143) 的四条下称规则 6 至 9
+> （编号是本注记起的，依次是那份记录的第 1 至 4 条）。
+>
+> **规则 6**：
+>
+> > The platform gets a company bound. View All, Modify All and every depth stop at the companies a post serves, read from
+> > the record's `owning_company_id`. A person's own records, a queue, a share by hand, a sharing rule and a pending
+> > approval still pass.
+>
+> **规则 9**，第二点：
+>
+> > what a post reaches follows from the unit it is held at;
+>
+> - **岗位管到的公司**：岗位所在单元往上最近的那家公司，加上这个单元下面的每一家公司，嵌套的也算（裁决记录
+>   [`7998156414`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7998156414) 的规则 4，由规则 9 确认）。树顶单元下面有公司时树顶是集团：岗位在树顶的，管到下面每一家；
+>   岗位在总部部门（上面没有公司）的，一家也管不到（裁决记录 [`7999258387`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7999258387)）。没有单元的岗位、直接授给人的权限，
+>   按这个人所在的每个单元各算一次。往上找公司的走法和规则 2 第 5 行是同一个。
+> - **边界管的四条路**：查看全部、修改全部，和三档范围（`unit`、`unit_and_below`、`own_and_reports`）；读和写都管。每条路来自一个岗位，只到得了 `owning_company_id`
+>   在这个岗位管到的公司里的记录。三档范围原来按负责人算的条件照旧，再加公司这一条，两条都要满足（读法）。
+> - **边界不管的五条路**：自己的记录、所在队列的记录、手工共享、共享规则（每一种接收方）、待自己审批的记录。它们和今天一样，可以跨公司。
+> - 边界只收不放：它不给任何人增加一条读得到或改得了的记录。它按组织开关，关着时本注记什么都不改（规则 9 第一点，D8 下的注记）。
+>
+> - **导出、移交、还原和回收站管理**这些权限「按公司算」（记录 `7999258387`）不在这一步里，已裁定留到下一步（裁决记录
+>   [`8116223788`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8116223788) 第 4 条）：这一步只管记录够不够得到。
+>   一个人读得到的记录，他在权限集里有的这些权限照今天的算法生效。
+>
+> 下面几条规则没有说到，是**提议**，不是裁定，批准带这条注记的 PR 才算批准：
+>
+> - **记录上写着集团的**（树顶单元下面有公司，记录写的是树顶）：每个岗位的四条路都到得了。依据是记录 `7999258387` 的「the group mark, shared by every company」。
+> - **记录上没有写公司的**：公司里的岗位，四条路到不了它；岗位在集团这一层的（树顶单元，或上面没有公司的总部部门），照今天的算法到得了。负责人、队列、共享和审批照旧。
+> - **没有公司这一列的对象**（没有负责人的对象，见 D7 下 2026-12-25 的注记）：不受边界约束，和今天一样。
+> - **默认共享不是「私有」的对象**：默认共享照旧放开，边界不把它收回。要分开，把对象的默认共享改成私有。
+> - **跟随主记录的明细**：见 D7 下同日的注记。
+> - **按岗位找审批人**：边界打开时，只找管得到这条记录所属公司的任职者；这一层没有，往上一层找。等待审批的人读得到这条记录和它的明细，到他处理完为止。
+>   打开边界时，还没处理的审批重新算一次审批人。
+> - D6 原文的契约（解析器返回按哪一列过滤）仍不实现。公司这一条由共享服务加在四条路上，解析器的契约不变。
+> - 2026-12-25 注记的末句（新列能不能当共享规则的接收方，没有裁定）不变。
+
 ### D7 豁免：哪些对象不参与
 
 `ownership` 为 `org` / `none` 的对象、显式关闭租户列的对象、以及被声明为集团集中
@@ -349,6 +402,38 @@ resolveScope(ctx, scope): Promise<ScopeResolution>
 
 > **注记（2026-12-25，决策卡 [#45641](https://github.com/objectstack-ai/objectstack/issues/45641)）。** 新列只加在 `ownership: 'user'` 的对象上；`business_unit`、`org`、`none` 的对象
 > （库存、设备这类没有负责人的）记录上没有公司，设计公司隔离时要算上这一点（读法，记录 [`8071074063`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8071074063)）。
+
+> **注记（2026-12-27，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：共用客户上的单据。** 规则 9 的第三、四点：
+>
+> > on a shared customer, the other companies read the customer and its contacts and make their own quotes, orders and
+> > contracts, and do not edit the customer;
+>
+> > colleagues do not see each other's documents on a shared customer, unless the administrator chooses it;
+>
+> 共用客户的做法不变：一条共享规则，把客户共享给树顶单元及其下级，访问级别是只读。2026-12-24 注记里「这条规则打开的不只是客户」和「得到答复之前不要启用」两句，
+> 在公司边界打开时不再成立；边界关着时仍然成立。上文「豁免清单」仍不需要。下面的做法是**提议**，不是裁定，批准带这条注记的 PR 才算批准。
+>
+> - 跟随主记录的明细分两类，用已有的声明区分，不加新键。声明了来源单据（`owningCompany.inheritFrom`）的是**单据**，有自己的公司（报价、订单、合同、发票、回款这一类）；
+>   没有声明的是**附属明细**，公司跟主记录（联系人、开票信息、行项目这一类）。
+> - 附属明细照旧：读得到主记录就读得到它。
+> - 边界打开时，读一张单据要两条都满足。第一条照旧：读得到它的主记录。第二条是下面任意一种：
+>   1. 单据是自己的，或者正等自己审批；
+>   2. 主记录是靠自己的岗位够到的（自己是负责人，或在负责的队列里，或经查看全部、三档范围），并且单据的公司在自己的岗位管到的公司里；
+>   3. 权限集在这个单据对象上给了查看全部或一档范围，并且这张单据在那条路之内（范围按单据的负责人算，公司按单据的公司算）。
+> - 所以经共享（手工共享或共享规则）读到的客户，带出客户本身和附属明细，不带出单据。第 3 种就是「管理员选择打开」：给哪个角色、开到哪一档，由管理员在权限集里定。
+> - 写入对称：今天对主记录的要求照旧，再加上面三种的写入版（修改全部，或写入的范围）。
+> - 别的公司的人在共用客户下建自己的单据，要求读得到客户，不要求改得了客户。对象上已有这个声明（`sharing.controlledByParent.writeRequiresMasterRead`），应用在要这样用的单据对象上写明。
+>   客户本身别的公司改不了：规则只给只读，修改全部被边界留在本公司。
+> - 共用记录上把各公司单据加在一起的汇总字段，平台这一步不处理；应用不要把跨公司的汇总放在共用记录上。
+>
+> 例子（接 D2 下的例子：甲集团归华东，张三是负责人，已用规则共用）：
+>
+> | 人 | 在甲集团下读得到什么 |
+> |---|---|
+> | 张三（华东，客户的负责人） | 客户、联系人，华东的全部单据；华南的单据读不到 |
+> | 李四（华东销售，经规则读到客户） | 客户、联系人，自己建的单据；张三的报价读不到 |
+> | 小陈（华南销售，经规则读到客户） | 客户、联系人，自己建的报价、订单、合同；客户改不了 |
+> | 华南的销售经理（在报价上有查看全部） | 客户、联系人，华南的全部报价；华东的读不到 |
 
 ### D8 迁移：回填 + 启用门（fail-closed）
 
@@ -373,6 +458,33 @@ unit 档用户眼前抹掉。因此：
 
 > **注记（2026-12-25，决策卡 [#45641](https://github.com/objectstack-ai/objectstack/issues/45641)）。** 补的是新列。旧列不补，库里已有的列和值也不删（D1 下的注记）。
 
+> **注记（2026-12-27，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：边界的开关。** 规则 9 的第一点：
+>
+> > one state for the whole organization, with a report before it is switched on, and it can be switched off;
+>
+> - 「启用门的粒度」定了：一个组织一个状态，不按对象，不按公司。2026-12-24 注记里「它的粒度属于公司隔离，没有裁定」一句不再成立。
+> - 打开之前先出报告。关闭随时可以，不改任何数据，回到今天的行为。
+> - 许可不决定这个状态：许可到期、升级和换版本都不改它（规则 7、8，D9 下的注记）。
+>
+> 裁决记录 [`8116223788`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8116223788) 第 3 条：
+>
+> > When the second company of an organization is created, the platform computes the report itself. If nobody would read or
+> > change less, the bound is on from that moment. If somebody would, it stays off, Setup says so until the administrator has
+> > seen the report and switches it on. An organization that already has several companies when it upgrades starts with the
+> > bound off and gets the same notice.
+>
+> 升级不替客户收窄任何人的范围。
+>
+> 下面是**提议**，不是裁定，批准带这条注记的 PR 才算批准：
+>
+> - 状态存在组织自己的设置里（命名空间 `record_access`，键 `company_boundary`，值 `off` 或 `on`），由组织的管理员在「设置」里改，改动记入审计。
+> - 组织里算数的公司不到两家时（算法见 D9 下同日的注记），没有这个状态，界面上也不出现。这与公司字段「有第二家公司起才显示」是同一条线
+>   （记录 [`8113158732`](https://github.com/objectstack-ai/objectstack/issues/44083#issuecomment-8113158732)）。
+> - 报告只给管理员看。它按人列出打开前后各读得到、改得到多少条记录，并列出：没有写公司的记录数、写着集团的记录数、不受边界约束的对象、
+>   有查看全部或修改全部却管不到任何公司的人、跨公司生效的共享规则、审批人会变的审批。
+> - 上文第 2 条的「有未回填行就拒绝启用」不采用：补不出公司的记录会一直留着，硬门会永远打不开。改为报告写明数量，打开时再确认一次；这些记录在打开后按 D6 下「没有写公司的」一条处理。
+> - 上文的「不做空值回退」仍然成立：没有写公司的记录不算进任何一家公司。负责人读自己的记录不是回退，是规则 6 里边界不管的路。
+
 ### D9 开源 / 企业边界
 
 - **开源（framework）**：列的定义与注入、盖章中间件、D3 不变量、D4 守卫、回填与
@@ -385,6 +497,35 @@ unit 档用户眼前抹掉。因此：
 > **注记（2026-12-24，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：版本分界。** 专题 D6 的开源一半由裁决记录 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417) 确认，不含定价：归属、筛选、
 > 统计、公司内唯一和卖方公司在开源版；阶段 1 的各行（包括转公司和补归属）两个版本都有（裁决记录 [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)）。
 > 上文开源一侧的「启用门」随公司隔离等裁定。
+
+> **注记（2026-12-27，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：版本分界改了。** 规则 7、8（裁决记录
+> [`8115276143`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8115276143)）：
+>
+> > The bound and the depths (`unit`, `unit_and_below`, `own_and_reports`) are in the community edition. An ended licence
+> > changes neither.
+>
+> > The official community build allows one company in an organization. A second one needs an Enterprise licence. The top
+> > unit of a group does not count. Companies that exist stay, and stay apart.
+>
+> - 上文「企业版：…层级解析（`hierarchySecurity`）」和「结构开放、隔离与层级付费」不再成立：公司边界和三档范围都在开源版，不看许可。
+>   2026-12-24 注记末句的「启用门」，结果见 D8 下同日的注记。
+> - 企业版在这里卖的是一个组织里的第二家及以后的公司。已有的公司不因许可到期、升级或换版本而减少、合并或互相打开；边界的状态也不因此改变。
+>
+> 下面是**提议**，不是裁定，批准带这条注记的 PR 才算批准：
+>
+> - **算数的公司**：类型是「公司」的单元，并且按 D1 的走法它自己就是自己的公司。树顶单元下面有公司时树顶是集团，不算；整棵树只有树顶一家公司时，它算一家。
+>   嵌在公司下面的公司各算一家。停用的公司也算。按组织数。
+> - **拦在哪**：平台在写业务单元时判断，界面、接口、导入、种子数据、安装应用包、流程和系统写入都经过同一处。一次写入让组织里算数的公司变多，并且超过允许的数目，就被拒绝，
+>   返回 `403 COMPANY_LIMIT_REACHED`。新建、把单元的类型改成公司、挪动单元，三种写法都算。业务单元不进回收站，没有「还原」这条路；停用的公司本来就算数，「启用」也不是。
+> - **不拦什么**：已有的公司照常改名、停用、挪到不让数目变多的位置。数目已经超过的组织什么都不丢，只是不能再多。删除从不被这条规则拒绝。
+> - **例子**：只有一家公司的组织，在它下面建第一家子公司，原来那家成为集团，算数的仍是一家，社区版允许，照 D1 下 2026-12-24 的注记走预览。再建一家，被拒绝。
+> - **许可怎么问**：开源代码里留一个问法（内核服务 `multi-company-gate`，契约在 `@objectstack/spec/contracts`），回答「这个组织最多几家公司」。没有人回答，就是一家。
+>   企业版发行物登记回答的一方，每次写入时现读许可。读不出许可、许可到期或回答出错：不能再增加公司，提示写明原因，已有的一切不变。数公司的读取失败，这次写入失败。
+> - **三档范围搬进开源**：层级解析，连同随它一起的三样保护（经理链不跨组织、范围不出本组织、跨组织的经理关系记入审计），搬进 `@objectstack/plugin-sharing`，默认就有。
+>   授权里写三档范围不再要求在 `requires` 里声明 `hierarchy-security`，发布时对应的检查一并去掉。这个名字在一个大版本内照常接受，不再多挂任何东西，
+>   之后按 [ADR-0087](./0087-metadata-protocol-upgrade-contract.md) 的「转换」摘掉。
+> - **升级时有一处放宽，事先说明**：此前写了三档范围、而部署里没有层级解析的权限集，一直按「仅本人」生效；升级后按所写的范围生效，相关的人会多读到本单元或下属的记录。
+>   版本说明写明这一点；升级前用 `os migrate record-depth` 看每个人前后的变化；升级后第一次启动点名这些权限集和对象。不想放宽的，升级前把这些格子改回「仅本人」。
 
 ### D10 命名纪律
 
@@ -420,6 +561,9 @@ unit 档用户眼前抹掉。因此：
 > - 「新增一个对象级声明（`owningBusinessUnit`）」：仍有这个声明，成员是 `inheritFrom`（D2）。
 > - 「**谓词大幅缩短**」和「**D6 是破坏性契约变更**」：阶段 1 不实现 D6（D6）。
 > - 「启用门」：随公司隔离等裁定（D8）。「D7 豁免清单」：阶段 1 不需要（D7）。
+
+> **注记（2026-12-27，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）。** 上一条注记有两句按同日的注记读：「阶段 1 不实现 D6」之后也不实现，
+> 公司这一条由共享服务加在四条路上（D6）；「启用门：随公司隔离等裁定」已定，一个组织一个状态（D8）。原文「必须与企业版层级解析器同步发布」里的解析器现在在开源版（D9）。
 
 ## 落地状态（2026-08-05，scoped 接受时）
 
@@ -469,3 +613,6 @@ unit 档用户眼前抹掉。因此：
 
 > **注记（2026-12-25，决策卡 [#45641](https://github.com/objectstack-ai/objectstack/issues/45641)）。** 「已裁定」第 2 条：当时的两条理由都变了。库存、台账要记单元，由应用声明字段（裁定 2），
 > 「后果」里的「**无所有者的数据获得归属**」不再成立；升格的后置条件没有代码在用（D3 下的注记）。这一档值留不留见 D1 下的提议。
+
+> **注记（2026-12-27，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)，裁决记录 [`8115276143`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8115276143)）。**
+> 第 3 条定了：不按对象，也不按部署，按组织。一个组织一个状态，先出报告再打开，可以关（D8 下的注记）。
