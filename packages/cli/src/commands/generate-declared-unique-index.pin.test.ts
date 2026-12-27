@@ -533,6 +533,27 @@ describe('#16317 — the transcriptions in generate.ts are the driver\'s own', (
   });
 
   /**
+   * ADR-0120's per-company key folds `owning_company_id` in an EXPRESSION, which
+   * neither format spells. The bare columns under the driver's name would be a
+   * weaker constraint the driver then takes for its own, so the index is left to
+   * the platform's first start and named, by the driver's own identifier.
+   */
+  it.each([
+    ['with no organization column', {}],
+    ['beside an organization column', { organization_id: ORG }],
+  ])("`unique: 'company'` is named and not emitted, %s", (_what, extra) => {
+    const object = { name: 'c_probe', fields: { ...extra, owning_company_id: KEYED, f: { ...KEYED, unique: 'company' } } };
+    const [want] = driverIndexes(oracle, object);
+    expect(want.nullSafeColumns).toEqual(['owning_company_id']);
+    const sql = generateMigrationSql(configFor(object));
+    const ts = generateMigrationTs(configFor(object));
+    expect(sql).toContain(`-- NOT EMITTED: UNIQUE index "${want.name}" on (${want.columns.join(', ')}) — its company part is COALESCE(owning_company_id, '__none__')`);
+    expect(ts).toContain(`// NOT EMITTED: UNIQUE index '${want.name}' on (${want.columns.join(', ')}) — its company part is`);
+    expect(sql).not.toContain('UNIQUE (');
+    expect(ts).not.toContain('table.unique(');
+  });
+
+  /**
    * The `__global__` sentinel retired with the ADR-0120 D3 expression key part
    * (ADR-0131 D1), and with it the NOT EMITTED note that printed it. What is
    * left to pin is that the generators stopped announcing the organization
