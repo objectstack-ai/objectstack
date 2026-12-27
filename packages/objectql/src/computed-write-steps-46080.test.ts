@@ -16,10 +16,11 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from './engine.js';
+import { planComputedSteps } from './computed-write-steps.js';
 import { applyDriverQueryInMemory } from './driver-query-in-memory.js';
-
-
-
+import { planStoredExpressions } from './engine-top-level.js';
+import { backfillStoredExpressions } from './stored-expression-backfill.js';
+import { expectingInputsAsRead, storesAnExpression } from './stored-expression-fresh-row.js';
 
 type Row = Record<string, any>;
 
@@ -76,7 +77,8 @@ const LOOP = { name: 'ci_loop', fields: {
 } };
 const REQUIRED = { name: 'ci_required', fields: { ...HEAD, fee: { type: 'number', required: true, expression: 'record.amount_home * 2' }, ...amountField('amount') } };
 const RULED = { name: 'ci_ruled', fields: BILL.fields, validations: [{ type: 'script', name: 'cap', severity: 'error', message: 'Too much.', condition: 'record.fee > 500' }] };
-const ALL = [RATE_OBJECT, BILL, PARCEL, CHAIN, LOOP, REQUIRED, RULED];
+const PRICED = { name: 'ci_priced', fields: { ...HEAD, pieces: { type: 'number' }, cost: { type: 'number', expression: 'record.amount_home * record.pieces' }, ...amountField('amount') } };
+const ALL = [PRICED, RATE_OBJECT, BILL, PARCEL, CHAIN, LOOP, REQUIRED, RULED];
 
 function makeDriver() {
   const stores = new Map<string, Map<string, Row>>();
@@ -235,5 +237,145 @@ describe('expressions that read each other', () => {
       seen.push([amount, amount_home, fee]);
     }
     expect(seen).toEqual([[1, 2, 4], [3, 6, 12], [7, 14, 28]]);
+  });
+});
+
+describe('what the write says and reads', () => {
+  it('a rule and `required` judge the value stored', async () => {
+    expect(await refusalOf(t.insert('ci_ruled', usd('a', 200)))).toMatchObject({ code: 'VALIDATION_FAILED' });
+    await t.insert('ci_ruled', usd('b', 100));
+    expect(await refusalOf(t.update('ci_ruled', { id: 'b', amount: 200 }))).toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(t.row('ci_ruled', 'b').amount).toBe(100);
+    await t.insert('ci_required', usd('c', 5));
+    expect(t.row('ci_required', 'c').fee).toBe(20);
+  });
+
+  it('one update of several rows is refused where the field would differ between them', async () => {
+    await t.insert('ci_priced', [usd('a', 1, { pieces: 1 }), usd('b', 1, { pieces: 2 })]);
+    const multi = { where: { id: { $in: ['a', 'b'] } }, multi: true };
+    expect(await refusalOf(t.update('ci_priced', { amount: 5 }, multi)))
+      .toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'cost', code: 'invalid_value' }] });
+    expect(['a', 'b'].map((id) => [t.row('ci_priced', id).amount, t.row('ci_priced', id).cost])).toEqual([[1, 2], [1, 4]]);
+  });
+
+  it('a row whose conversion is refused leaves the rest of a row-by-row batch alone', async () => {
+    const out: any = await t.engine.insertMany('ci_bill', [usd('a', 1), usd('b', 1, { code: 'JPY' }), usd('c', 2)]);
+    expect(out.map((r: any) => (r.ok ? r.record.fee : r.error.code))).toEqual([4, 'ERR_EXCHANGE_RATE_MISSING', 8]);
+    expect([...t.storeFor('ci_bill').keys()]).toEqual(['a', 'c']);
+  });
+
+  it('a strict caller is told about its own payload before a missing rate', async () => {
+    const strictReadonlyWrites = true;
+    const jpy = { code: 'JPY', amount_home: 9 };
+    await t.insert('ci_bill', usd('a', 1));
+    for (const write of [
+      t.insert('ci_bill', usd('b', 1, jpy), { strictReadonlyWrites }),
+      t.update('ci_bill', { id: 'a', ...jpy }, { strictReadonlyWrites }),
+      t.update('ci_bill', jpy, { where: { id: 'a' }, multi: true, strictReadonlyWrites }),
+    ]) expect(await refusalOf(write)).toMatchObject({ code: 'ERR_READONLY_FIELD_REJECTED' });
+    expect(await refusalOf(t.update('ci_bill', { id: 'a', code: 'JPY' }))).toMatchObject({ code: 'ERR_EXCHANGE_RATE_MISSING' });
+  });
+
+  it('a rate is read once a write, however long the chain', async () => {
+    const reads = async (write: () => Promise<unknown>) => {
+      t.finds.sys_exchange_rate = 0;
+      await write();
+      return t.finds.sys_exchange_rate;
+    };
+    const made = (id: string) => ({ id, code: 'USD', day: '2026-03-01', unit: 'KGM', price: 3 });
+    expect(await reads(() => t.insert('ci_chain', made('a')))).toBe(1);
+    expect(await reads(() => t.insert('ci_chain', [made('b'), made('c')]))).toBe(1);
+    expect(await reads(() => t.update('ci_chain', { id: 'a', price: 4 }))).toBe(1);
+    expect(await reads(() => t.update('ci_chain', { price: 5 }, { where: { id: { $in: ['b', 'c'] } }, multi: true }))).toBe(1);
+    expect(await reads(() => t.update('ci_chain', { id: 'a', title: 'x' }))).toBe(0);
+  });
+
+  it('a payload that moves the field through a conversion reads the row again, or compares its inputs', () => {
+    const plan = planStoredExpressions(BILL);
+    for (const key of ['amount', 'code', 'day']) expect(storesAnExpression(plan, { [key]: 1 }, BILL), key).toBe(true);
+    expect(storesAnExpression(plan, { title: 'x' }, BILL)).toBe(false);
+    const stored = { id: 'a', title: 't', code: 'USD', day: '2026-03-01', unit: null, amount: 1, amount_home: 2, amount_rate: 0.5, fee: 4, grand: 5 };
+    expect(expectingInputsAsRead(undefined, plan, { amount: 3, amount_home: 6, amount_rate: 0.5, fee: 12, grand: 13 }, stored, BILL))
+      .toEqual({ code: 'USD', day: '2026-03-01' });
+  });
+});
+
+describe('`validate()` answers as the write does', () => {
+  const verdict = async (object: string, row: Row, mode: 'insert' | 'update') => {
+    const drops: string[] = [];
+    const { results } = await t.engine.validate(object, row, { mode, onFieldsDropped: (e: any) => drops.push(...e.fields) }) as any;
+    return [results[0].valid, results[0].errors.map((e: any) => e.code), drops];
+  };
+
+  it('a new row', async () => {
+    expect(await verdict('ci_required', usd('a', 5), 'insert')).toEqual([true, [], []]);
+    expect(await verdict('ci_ruled', usd('a', 100, { fee: 400 }), 'insert')).toEqual([true, [], []]);
+    expect(await verdict('ci_ruled', usd('a', 100, { fee: 5 }), 'insert')).toEqual([true, [], ['fee']]);
+    expect((await verdict('ci_ruled', usd('a', 200), 'insert'))[0]).toBe(false);
+    // The missing rate, not that the field computed from it is blank.
+    expect(await verdict('ci_required', usd('a', 5, { code: 'JPY' }), 'insert')).toEqual([false, ['ERR_EXCHANGE_RATE_MISSING'], []]);
+    expect(await verdict('ci_parcel', grams('a', 5, { freight: 9 }), 'insert')).toEqual([true, [], ['freight']]);
+  });
+
+  it('a change of a stored row', async () => {
+    await t.insert('ci_ruled', usd('a', 100));
+    await t.insert('ci_parcel', grams('p', 1000));
+    expect((await verdict('ci_ruled', { id: 'a', amount: 200 }, 'update'))[0]).toBe(false);
+    expect(await verdict('ci_ruled', { id: 'a', amount: 50, fee: 200 }, 'update')).toEqual([true, [], []]);
+    expect(await verdict('ci_ruled', { id: 'a', amount: 50, fee: 400 }, 'update')).toEqual([true, [], ['fee']]);
+    expect(await verdict('ci_ruled', { id: 'a', code: 'JPY' }, 'update')).toEqual([false, ['ERR_EXCHANGE_RATE_MISSING'], []]);
+    expect(await verdict('ci_parcel', { id: 'p', weight: 2000, freight: 6 }, 'update')).toEqual([true, [], []]);
+  });
+
+  it('a field that would tell of a column the caller cannot read is not judged', async () => {
+    await t.insert('ci_ruled', usd('a', 100));
+    const hide = (name: string) => t.engine.registerMiddleware(async (ctx: any, next: any) => {
+      await next();
+      if (ctx.operation === 'findOne' && !ctx.context?.isSystem && ctx.result) delete ctx.result[name];
+    }, { object: 'ci_ruled' });
+    hide('code');
+    expect(await verdict('ci_ruled', { id: 'a', fee: 1 }, 'update'), 'converts nothing').toEqual([true, [], ['fee']]);
+    expect((await verdict('ci_ruled', { id: 'a', amount: 1, fee: 1 }, 'update'))[2], 'converts by the code').toEqual([]);
+  });
+});
+
+it('rows stored before the fix are repaired by the stored-expression run with `changed`', async () => {
+  const store = t.storeFor('ci_bill');
+  store.set('new', { id: 'new', code: 'USD', day: '2026-03-01', amount: 100, amount_home: 200, amount_rate: 0.5, fee: null, grand: null });
+  store.set('old', { id: 'old', code: 'USD', day: '2026-03-01', amount: 300, amount_home: 600, amount_rate: 0.5, fee: 400, grand: 401 });
+  const log = { info: () => {}, warn: () => {} };
+  const run = { objects: ['ci_bill'], changed: true, apply: true };
+  expect(await backfillStoredExpressions(t.engine as any, log, run)).toMatchObject({ writtenRows: 2, failures: [] });
+  expect(['new', 'old'].map((id) => [t.row('ci_bill', id).fee, t.row('ci_bill', id).grand])).toEqual([[400, 401], [1200, 1201]]);
+  expect(await backfillStoredExpressions(t.engine as any, log, run)).toMatchObject({ writtenRows: 0, nullRows: 0, staleRows: 0 });
+});
+
+describe('planComputedSteps', () => {
+  const names = (object: { fields: unknown }) => {
+    const { first, rounds, finish } = planComputedSteps(planStoredExpressions(object), object);
+    const of = (c: any) => [...c.homeAmounts.map((e: any) => e.amountField), ...c.baseQuantities.map((e: any) => e.quantityField)];
+    return [first.map((e) => e.name), ...rounds.map((r) => [of(r), r.expressions.map((e) => e.name)]), of(finish)];
+  };
+
+  it('each value after what it reads', () => {
+    expect(names(CHAIN)).toEqual([['net'], [['net'], ['tax']], [['tax'], ['total', 'load']], [['load'], ['charge']], []]);
+    expect(names(BILL)).toEqual([[], [['amount'], ['fee', 'grand']], []]);
+  });
+
+  it('nothing moves on an object where no expression reads a converted value', () => {
+    const plan = planStoredExpressions({ fields: { b: { type: 'number', expression: 'record.a' }, a: { type: 'number', expression: 'record.n' } } });
+    const steps = planComputedSteps(plan, { fields: { ...HEAD, ...amountField('amount'), ...weightField('weight') } });
+    expect(steps.first).toBe(plan);
+    expect(steps.rounds).toEqual([]);
+    expect([steps.finish.homeAmounts.length, steps.finish.baseQuantities.length]).toEqual([1, 1]);
+  });
+
+  it('a conversion nothing waits for comes last, and one on a cycle after the expression it converts', () => {
+    expect(names({ fields: { ...HEAD, ...amountField('late', { expression: 'record.amount_home' }), ...amountField('amount') } }))
+      .toEqual([[], [['amount'], ['late']], ['late']]);
+    expect(names(LOOP)).toEqual([['amount'], [['amount'], ['fee']], []]);
+    // Through a third field, and both in declaration order as today.
+    expect(names({ fields: { ...HEAD, ...amountField('amount', { expression: 'record.half' }), half: { type: 'number', expression: 'record.amount_home / 2.0' } } }))
+      .toEqual([['amount', 'half'], ['amount']]);
   });
 });
