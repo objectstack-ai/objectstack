@@ -64,6 +64,35 @@ export class SealedRows {
 }
 
 /**
+ * Take back what this run wrote to a row: only the columns it changed, and
+ * each only while it still holds what this run stored. Another session may have
+ * written the row since, and its values are not this run's to undo. Answers
+ * the sentence that says how the row was left.
+ */
+async function putBack(driver: RowDriver, object: string, id: string, before: Row, sent: Row): Promise<string> {
+  const read = async (): Promise<Row | undefined> => (await driver.find(object, { where: { id }, limit: 1 }))[0];
+  const wrote = Object.keys(sent).filter((name) => name in before && !same(sent[name], before[name]));
+  try {
+    const now = await read();
+    if (!now) return 'The row is no longer there.';
+    const mine = wrote.filter((name) => same(now[name], sent[name]));
+    if (mine.length > 0) {
+      const values = Object.fromEntries(mine.map((name) => [name, before[name]]));
+      await driver.update(object, id, { ...values, ...(now.updated_at == null ? {} : { updated_at: now.updated_at }) }, { preserveAudit: true });
+    }
+    const after = (await read()) ?? {};
+    const left = wrote.filter((name) => !same(after[name], before[name]));
+    const others = Object.keys(before).filter((name) => !wrote.includes(name) && !same(after[name], before[name]));
+    return [
+      left.length === 0 ? 'What this run wrote was put back.' : `Not put back, because it holds a value this run did not send: ${left.join(', ')}.`,
+      ...(others.length > 0 ? [`Changed by something else, and left so: ${others.join(', ')}.`] : []),
+    ].join(' ');
+  } catch (error) {
+    return `What this run wrote (${wrote.join(', ')}) could not be put back: ${messageOf(error)}.`;
+  }
+}
+
+/**
  * The engine for sealed objects: each update is decided over the row it would
  * leave, and with `apply` amended and stored. A refused one throws, as a write
  * the database refused does.
@@ -147,22 +176,39 @@ export function sealedView(engine: WritingEngine, amender: RedactionAmender, row
     } catch (error) {
       throw rows.refuse(object, id, written, `its amendment could not be written (${messageOf(error)})`);
     }
-    const stop = (why: string): Error => {
-      rows.stopped = new Error(`Stopped at sealed row ${object} ${id}: ${why}. The row is as it was, and no row after it was rewritten.`);
+    // Set before anything else is tried: whatever fails from here on, no row after this one is written.
+    const stop = (why: string, left: string): Error => {
+      rows.stopped = new Error(`Stopped at sealed row ${object} ${id}: ${why}. ${left} No row after it was rewritten.`);
       return rows.stopped;
     };
-    const answer = await updateJudged(object, id, kept, keeping, (image) => {
-      const now = changesOf(image);
-      const moved = [...new Set([...Object.keys(changes), ...Object.keys(now)])].filter((name) => !same(changes[name], now[name]));
-      if (moved.length > 0) throw stop(`the write would store another value in ${moved.join(', ')} than the one its amendment names`);
-    });
-    const stored = await read();
-    const check = await amender.decide(object, id, stored ?? {}, { find: async () => (stored ? [stored] : []) });
-    if (check.kind !== 'none') {
-      const { id: _id, ...before } = row;
-      await driver.update(object, id, before, { preserveAudit: true });
-      throw stop(`the database stored another value than the one its amendment names (${check.kind === 'refused' ? check.reason : 'a column it does not name changed'})`);
+    let sent: Row = {};
+    let answer: unknown;
+    let failed: { readonly error: unknown } | undefined;
+    try {
+      answer = await updateJudged(object, id, kept, keeping, (image) => {
+        const now = changesOf(image);
+        const moved = [...new Set([...Object.keys(changes), ...Object.keys(now)])].filter((name) => !same(changes[name], now[name]));
+        if (moved.length > 0) throw stop(`the write would store another value in ${moved.join(', ')} than the one its amendment names`, 'The row is as it was.');
+        sent = { ...image };
+      });
+    } catch (error) {
+      if (rows.stopped) throw error;
+      failed = { error }; // The statement may have run before it: the row is still checked.
     }
+    let wrong: string | undefined;
+    try {
+      const stored = await read();
+      const check = await amender.decide(object, id, stored ?? {}, { find: async () => (stored ? [stored] : []) });
+      if (check.kind !== 'none') wrong = check.kind === 'refused' ? check.reason : 'a column the amendment does not name changed';
+    } catch (error) {
+      wrong = `it could not be read again (${messageOf(error)})`;
+    }
+    if (wrong !== undefined) {
+      const why = `after its write the row is not the one its amendment names (${wrong})`;
+      stop(why, 'What this run wrote was not put back.');
+      throw stop(why, await putBack(driver, object, id, row, sent));
+    }
+    if (failed) throw failed.error;
     if (decision.kind === 'amend') rows.amended.add(`${object}/${id}`);
     return answer;
   };

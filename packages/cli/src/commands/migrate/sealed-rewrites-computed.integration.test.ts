@@ -85,6 +85,9 @@ function app(now: boolean) {
       sealed('rw_file', ['title'], { title: text(), ...later({ doc: { type: 'file' } }) }),
       sealed('rw_clear', ['note'], { note: text(), level }),
       sealed('rw_was', ['note'], { note: text(), ...later({ body: text(), doc: { type: 'file' } }, { body: number(), doc: text() }) }),
+      // Only a roll-up that is undefined on an empty set: `summary-nulls` has nothing to do here but name it.
+      { name: 'rw_max', label: 'Max', fields: { top: { type: 'summary', summaryOperations: { object: 'rw_max_item', field: 'n', function: 'max' } } } },
+      { name: 'rw_max_item', label: 'Max item', fields: { n: number(), parent: { type: 'master_detail', reference: 'rw_max' } } },
       { name: 'rw_open', label: 'Unsealed', fields: { level } },
     ],
   };
@@ -141,6 +144,7 @@ process.exit(0);
 let dir: string;
 let base: string;
 let db: string;
+let raced: string;
 
 function childEnv(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -216,7 +220,7 @@ const CASES: Array<[command: string, object: string, args: string[], after: Reco
 
 const dry = {} as Record<string, Run>;
 const applied = {} as Record<string, Run>;
-const runs = {} as Record<'unlocked' | 'options' | 'again' | 'text' | 'filesDry' | 'files' | 'verified', Run>;
+const runs = {} as Record<'unlocked' | 'options' | 'sumDry' | 'sum' | 'raced' | 'again' | 'text' | 'filesDry' | 'files' | 'verified', Run>;
 
 beforeAll(async () => {
   if (!existsSync(BUILT_COMMAND)) {
@@ -245,11 +249,21 @@ beforeAll(async () => {
       dry[command] = await migrate(base, command, '--object', object, ...args, '--json');
     }
   }));
+  // The row as another session edits it, right after the write's own statement.
+  raced = join(dir, 'raced.db');
+  copyFileSync(base, raced);
+  const store = new Database(raced);
+  store.exec('CREATE TRIGGER theirs AFTER UPDATE OF twice ON rw_expr WHEN NEW.twice IS NOT NULL BEGIN UPDATE rw_expr SET qty = 4 WHERE id = NEW.id; END');
+  store.close();
+  runs.raced = await migrate(raced, 'stored-expressions', '--object', 'rw_expr', ...APPLY, '--json');
   runs.unlocked = await migrate(db, 'option-codes', '--object', 'rw_opt', '--apply', '--yes', '--json');
   // The whole deployment: a row to amend, one to refuse, and one of an object without a seal.
   runs.options = await migrate(db, 'option-codes', ...APPLY, '--json');
+  runs.sumDry = await migrate(db, 'summary-nulls', '--json');
+  runs.sum = await migrate(db, 'summary-nulls', ...APPLY, '--json');
+  const whole: Record<string, Run> = { 'option-codes': runs.options, 'summary-nulls': runs.sum };
   for (const [command, object, args] of CASES) {
-    applied[command] = command === 'option-codes' ? runs.options : await migrate(db, command, '--object', object, ...args, ...APPLY, '--json');
+    applied[command] = whole[command] ?? await migrate(db, command, '--object', object, ...args, ...APPLY, '--json');
   }
   runs.again = await migrate(db, 'option-codes', '--object', 'rw_opt', '--apply', '--yes', '--json');
   runs.text = await migrate(db, 'text-scalars', '--object', 'rw_was');
@@ -295,6 +309,18 @@ describe('os migrate commands that rewrite through the engine, on a sealed objec
     expect(runs.options.code).toBe(1);
     expect(rowOf(db, 'rw_clear')).toEqual(rowOf(base, 'rw_clear'));
     expect(rowOf(db, 'rw_open').level).toBe('true');
+  });
+
+  it('--apply names what the dry run names, an object it has nothing to write on included', () => {
+    for (const run of [runs.sumDry, runs.sum]) {
+      expect(doc(run).report, run.stdout + run.stderr).toMatchObject({ skippedUndefinedOnEmpty: ['rw_max.top (max)'], sealed: { amended: 1 } });
+    }
+  });
+
+  it('a row another session edits during the write keeps that edit, what the run wrote is put back, and the run stops, exit 1', () => {
+    expect(doc(runs.raced).error).toContain('What this run wrote was put back. Changed by something else, and left so: qty.');
+    expect(runs.raced.code).toBe(1);
+    expect(rowOf(raced, 'rw_expr')).toEqual({ ...rowOf(base, 'rw_expr'), qty: 4 });
   });
 
   it('a second run finds nothing to amend, and needs no --sealer-stopped, exit 0', () => {

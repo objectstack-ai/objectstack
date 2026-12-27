@@ -15,8 +15,8 @@ import { joinReports, SealedRows, sealedView, viewOf, type WritingEngine } from 
  * as the write would leave it, never over what the command sent: the engine
  * hands over that row just before its statement (`postHookWriteImageCheck`),
  * and {@link sealedView} stops the write there, decides and signs, and writes.
- * The write then has to leave the row it announced. If it does not, the row is
- * put back and the run ends with an error.
+ * The write then has to leave the row it announced. If it does not, what the run
+ * wrote is put back where it still stands, and the run ends with an error.
  *
  * The app's own hooks do not run on these writes: what one adds or sends is
  * not part of the rewrite the amendment names. `updated_at` stays as it was,
@@ -88,11 +88,16 @@ export const QUIET = { info: (): void => {}, warn: (): void => {} };
 /** The closing line of a run that left sealed rows as they are. */
 export const SEALED_ROWS_LEFT = 'Not finished: the sealed row(s) listed above are as they were.';
 
+/** The engine of a boot, under the type this module and the walks use it by. */
+export const engineOf = (stack: SchemaStack): WritingEngine => stack.kernel.getService('objectql');
+
 /** Run a rewrite with the sealed objects it would write to handled apart (see the module header). */
 export async function runWithSealedObjects<R extends object, S extends object = R>(run: Omit<SealedObjectsBoot, 'objects'> & {
   readonly own: OwnBoot;
   /** The names the run covers. */
   readonly candidates: readonly string[];
+  /** The walk refuses a named object it has nothing to do on: the second half names only what the rehearsal scanned. */
+  readonly namesOnlyScanned?: boolean;
   walk(pass: SealedRunPass): Promise<R>;
   /** The walk of the sealed objects, where it is not `walk`. Given with `finish`. */
   walkSealed?(pass: SealedRunPass): Promise<S>;
@@ -103,7 +108,6 @@ export async function runWithSealedObjects<R extends object, S extends object = 
 }): Promise<WithSealedRows<R>> {
   const { own, apply } = run;
   const walkSealed = (run.walkSealed ?? run.walk) as (pass: SealedRunPass) => Promise<S>;
-  const engineOf = (stack: SchemaStack): WritingEngine => stack.kernel.getService('objectql');
   const pass = (stack: SchemaStack, engine: WritingEngine, over: Partial<SealedRunPass> = {}): SealedRunPass =>
     ({ stack, engine, apply, objects: undefined, rehearsal: false, refused: [], ...over });
 
@@ -121,8 +125,7 @@ export async function runWithSealedObjects<R extends object, S extends object = 
     });
     try {
       const rehearsed = await walkSealed(pass(own.stack, counting, { apply: true, rehearsal: true }));
-      // The objects the walk itself covers: named one by one below, and one it has no business with may be refused.
-      covered = (rehearsed as { scannedObjects?: readonly string[] }).scannedObjects ?? covered;
+      if (run.namesOnlyScanned) covered = (rehearsed as { scannedObjects?: readonly string[] }).scannedObjects ?? covered;
     } catch (error) {
       // An --apply the walk itself refuses. A dry run reports what it can without it.
       if (apply) throw error;
@@ -155,6 +158,9 @@ export async function runWithSealedObjects<R extends object, S extends object = 
     return report;
   });
   const { refused } = rows;
+  // A refused row is told once, among the sealed rows.
+  const ownFailures = (half: S): readonly Failure[] | undefined =>
+    (half as { failures?: readonly Failure[] }).failures?.filter((failure) => !rows.has(failure.object, failure.recordId));
   const sealed: SealedRowsReport = {
     amended: rows.amended.size,
     refused,
@@ -164,18 +170,20 @@ export async function runWithSealedObjects<R extends object, S extends object = 
       : {}),
     ...(done.lostLock ? { lockLost: done.lostLock } : {}),
   };
-  if (dry) return { ...dry, sealed };
+  if (dry) {
+    // What the write of a sealed row would be refused for by the object's own rules: the dry run tells it as well.
+    const met = ownFailures(done.result);
+    for (const { object, recordId, error } of met ?? []) run.warn(`Sealed row ${object ?? objects.join(', ')} ${recordId} would not be written: ${error}`);
+    return { ...dry, ...(met ? { failures: [...((dry as { failures?: readonly Failure[] }).failures ?? []), ...met] } : {}), sealed };
+  }
   if (run.finish) {
     const again = await own.restart();
     return { ...(await run.finish(pass(again, unsealed(engineOf(again))), done.result, refused)), sealed };
   }
 
   const others = covered.filter((name) => !objects.includes(name));
-  // A refused row is told once, among the sealed rows.
-  const half = done.result as unknown as R & { failures?: readonly Failure[] };
-  const report: R = half.failures
-    ? { ...half, failures: half.failures.filter((failure) => !rows.has(failure.object, failure.recordId)) }
-    : half;
+  const failures = ownFailures(done.result);
+  const report = { ...(done.result as unknown as R), ...(failures ? { failures } : {}) };
   if (others.length === 0) return { ...report, sealed };
   const again = await own.restart();
   return { ...joinReports(report, await run.walk(pass(again, unsealed(engineOf(again)), { objects: others }))), sealed };

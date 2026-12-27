@@ -240,6 +240,7 @@ export default class MigrateStoredExpressions extends Command {
         command: 'os migrate stored-expressions',
         own: this.own,
         candidates: flags.object ?? loadedObjects,
+        namesOnlyScanned: true,
         apply,
         sealerStopped: flags['sealer-stopped'],
         jsonOutput: flags.json,

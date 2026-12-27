@@ -20,7 +20,7 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { sealerStoppedFlag } from '../../utils/audit-seal-lock.js';
 import { printSealedRows, sealedRowsFail } from '../../utils/blank-sealed-objects.js';
 import { bootSchemaStack, compositionBeforeWriting, type SchemaStack } from '../../utils/schema-migrate.js';
-import { OwnBoot, QUIET, runWithSealedObjects, SEALED_ROWS_LEFT, type SealedRunPass } from '../../utils/sealed-object-run.js';
+import { engineOf, OwnBoot, QUIET, runWithSealedObjects, SEALED_ROWS_LEFT, type SealedRunPass } from '../../utils/sealed-object-run.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
   engineWithinReach,
@@ -428,7 +428,7 @@ export default class MigrateFilesToReferences extends Command {
         },
       });
       stack = this.own.stack;
-      engine = stack.kernel.getService('objectql');
+      engine = engineOf(stack);
 
       // ── The COLUMN step (#15989, sequencing step 2 of ADR-0104's 2026-09-05 addendum) ──
       //
