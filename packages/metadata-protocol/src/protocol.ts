@@ -8023,7 +8023,7 @@ export class ObjectStackProtocolImplementation implements
      * naming no package serves ([#23715] {@link strictDraftReadAddress}).
      *
      * The address is the draft save's, read from the item's ACTIVE rows
-     * ({@link packagelessAddress}):
+     * ({@link packagelessAddress}; none but a disabled package's: {@link shipperBesideHiddenRowsOf}):
      *
      *  - [ADR-0150 D4] an `action` whose body (the saved body, else the
      *    stored package-unbound draft's) binds an object none of those rows
@@ -8048,9 +8048,6 @@ export class ObjectStackProtocolImplementation implements
      *    more is `ambiguous`; none at all is `none`. [#23657] The draft save
      *    naming no package writes the same draft: one rule,
      *    {@link unboundItemDraftAddress}, which `resolveWriteHead` asks too.
-     *  - Beside a disabled package's rows, which are left out of all of the
-     *    above, an item with no active row left that one enabled package ships
-     *    is bound to that package ({@link shipperBesideHiddenRowsOf}).
      *
      * Every row is read in full, never sampled: a package-agnostic `findOne`
      * over two drafts is a driver-order coin toss (#8907). The per-item publish
