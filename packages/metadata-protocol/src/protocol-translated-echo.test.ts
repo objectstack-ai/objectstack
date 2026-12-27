@@ -77,8 +77,9 @@ describe('[#29673] restoreTranslatedEchoes', () => {
         expect(item.fields.queue).toEqual(QUEUE_FIELD_DEF);
         expect(item.fields.owner_id).toEqual(OWNER_FIELD_DEF);
         expect(restored.map((r) => r.path).sort()).toEqual([
-            'fields.amount.label', 'fields.owner_id.label', 'fields.queue.label',
-            'fields.status.label', 'fields.status.options[closed].label', 'fields.status.options[open].label', 'label',
+            'fields.amount.label', 'fields.owner_id.description', 'fields.owner_id.label',
+            'fields.queue.description', 'fields.queue.label', 'fields.status.label',
+            'fields.status.options[closed].label', 'fields.status.options[open].label', 'label',
         ]);
     });
 
