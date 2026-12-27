@@ -419,8 +419,8 @@ export const REACT_BLOCKS: ReactBlockDef[] = [
       // which a dashboard widget's `chartConfig` parses too, and a widget names
       // its dataset on the widget, not inside `chartConfig`.
       { name: 'dataset', type: 'string', kind: 'binding', description: "A dataset to chart, by name, in place of objectName + aggregate, so the chart's numbers match every other surface on that dataset. Select from it with `dimensions` and `values`: the category and the series come from that selection. Needs no `objectName`." },
-      { name: 'dimensions', type: 'string[]', kind: 'binding', description: 'With `dataset`: the names of the dimensions to group by. The first is the category; with exactly one value, a second one splits the series.' },
-      { name: 'values', type: 'string[]', kind: 'binding', description: 'With `dataset`: the names of the measures to plot, one series each.' },
+      { name: 'dimensions', type: 'string[]', kind: 'binding', description: 'With `dataset`: the names of the dimensions to group by. A chart with a category axis needs at least one. The first is the category; with exactly one value, a second one splits the series.' },
+      { name: 'values', type: 'string[]', kind: 'binding', description: 'With `dataset`: the names of the measures to plot, at least one, one series each.' },
       { name: 'filter', type: 'FilterArray', kind: 'controlled', description: 'ObjectQL filter scoping the data; drive from React state.' },
       { name: 'aggregate', type: "{ field?: string; function: 'count' | 'sum' | 'avg' | 'min' | 'max'; groupBy: string | { field: string; dateGranularity?: 'day' | 'week' | 'month' | 'quarter' | 'year' } }", kind: 'binding', description: 'Aggregation run against objectName. Result rows are keyed by the RAW FIELD NAMES: one column named after groupBy (the category) and one named after field (the value; the literal "count" for a fieldless count). Bind xAxis.field / yAxis[].field / series[].name to those names.' },
       { name: 'data', type: 'any[]', kind: 'binding', description: 'Static/precomputed rows to chart directly, in place of objectName + aggregate or a dataset.' },
