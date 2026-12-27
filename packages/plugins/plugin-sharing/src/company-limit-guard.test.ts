@@ -66,9 +66,9 @@ const unit = (id: string, kind: string, parent: string | null = null, organizati
 const add = (engine: ObjectQL, id: string, kind: string, parent: string | null = null, organization = ORG) =>
   engine.insert(BU, unit(id, kind, parent, organization), { context: inOrg(organization) });
 const change = (engine: ObjectQL, id: string, patch: Record<string, unknown>, context: any = SYS) =>
-  engine.update(BU, { id, ...patch }, { where: { id }, context } as any);
+  engine.update(BU, { id, ...patch }, { where: { id }, context });
 const ids = async (engine: ObjectQL) =>
-  ((await engine.find(BU, { where: {}, context: { isSystem: true } } as any)) as any[]).map((row) => row.id).sort();
+  ((await engine.find(BU, { where: {}, context: { isSystem: true } })) as any[]).map((row) => row.id).sort();
 
 /** The refusal as every door answers it. */
 async function refused(write: Promise<unknown>, numbers: Record<string, unknown> = { reason: 'company_limit', allowed: 1, current: 1 }): Promise<any> {
@@ -143,7 +143,7 @@ describe('with no gate, an organization has one company', () => {
     await add(engine, 'globex', 'company', null, OTHER);
     const person = { userId: 'u1', positions: [], permissions: [], tenantId: ORG } as any;
     await refused(change(engine, 'acme', { organization_id: OTHER }, person));
-    expect((await engine.find(BU, { where: { id: 'acme' }, context: SYS } as any) as any[])[0].organization_id).toBe(ORG);
+    expect((await engine.find(BU, { where: { id: 'acme' }, context: SYS }) as any[])[0].organization_id).toBe(ORG);
   });
 
   it('other kinds are neither counted nor refused', async () => {
@@ -197,7 +197,7 @@ describe('an organization that has more keeps them', () => {
     await refused(add(engine, 'four', 'company', 'group'), { reason: 'company_limit', allowed: 1, current: 3 });
     await refused(change(engine, 'dept', { kind: 'company' }), { reason: 'company_limit', allowed: 1, current: 3 });
     expect(asked).toEqual([ORG, ORG]);
-    await engine.delete(BU, { where: { id: 'three' }, context: SYS } as any);
+    await engine.delete(BU, { where: { id: 'three' }, context: SYS });
     expect(await ids(engine)).toEqual(['dept', 'group', 'one', 'two']);
   });
 
@@ -232,8 +232,8 @@ describe('rows written together', () => {
     const { engine } = await boot();
     await add(engine, 'x', 'department');
     await add(engine, 'y', 'department');
-    await refused(engine.update(BU, { kind: 'company' }, { where: { id: { $in: ['x', 'y'] } }, multi: true, context: SYS } as any));
-    const kinds = ((await engine.find(BU, { where: {}, context: SYS } as any)) as any[]).map((row) => row.kind);
+    await refused(engine.update(BU, { kind: 'company' }, { where: { id: { $in: ['x', 'y'] } }, multi: true, context: SYS }));
+    const kinds = ((await engine.find(BU, { where: {}, context: SYS })) as any[]).map((row) => row.kind);
     expect(kinds).toEqual(['department', 'department']);
   });
 

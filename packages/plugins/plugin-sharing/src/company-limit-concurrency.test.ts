@@ -102,7 +102,7 @@ describe.each(DATABASES)('two servers at the same moment on $id', (database) => 
     await one.insert('sys_organization', { id: ORG, name: ORG, slug: ORG }, { context: SYS });
 
     const outcomes = await Promise.all([outcomeOf(one.insert(BU, company('acme'), { context: SYS })), outcomeOf(two.insert(BU, company('globex'), { context: SYS }))]);
-    const stored = (await one.find(BU, { where: { kind: 'company' }, context: SYS } as any)) as any[];
+    const stored = (await one.find(BU, { where: { kind: 'company' }, context: SYS })) as any[];
 
     expect(outcomes.filter((outcome) => outcome === 'stored'), JSON.stringify(outcomes)).toHaveLength(1);
     expect(stored).toHaveLength(1);
