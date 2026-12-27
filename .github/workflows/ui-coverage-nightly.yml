@@ -36,6 +36,10 @@ on:
     # 06:13 UTC: off the `:00` minute every other repository's cron queues
     # on, after the 04:00 four-hourly full run and the 05:xx nightlies.
     - cron: '13 6 * * *'
+  # TRIAL ONLY (#46113): one run of the new width on its own pull request.
+  # The next commit removes this trigger.
+  pull_request:
+    paths: ['.github/workflows/ui-coverage-nightly.yml']
 
 permissions:
   contents: read
