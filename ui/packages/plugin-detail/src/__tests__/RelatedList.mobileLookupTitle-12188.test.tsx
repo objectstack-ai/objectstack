@@ -162,7 +162,9 @@ describe('objectui#12188 — RelatedList at phone width hands a lookup title to 
     renderMembers(makeDataSource(true));
     await waitFor(() => expect(galleryLanded()).toBe(true));
 
-    expect(Object.keys(h.schema).sort()).toEqual(['data', 'gallery', 'objectName', 'onRowClick', 'type']);
+    expect(Object.keys(h.schema).sort()).toEqual(['className', 'data', 'gallery', 'objectName', 'onRowClick', 'type']);
+    // The look alone: the row cards start at the title's edge (objectstack#46172).
+    expect(h.schema.className).toBe('p-0');
     expect(Object.keys(h.schema.gallery).sort()).toEqual(['cardSize', 'coverField', 'titleField', 'visibleFields']);
     expect(h.schema.gallery.coverField).toBe('image');
     expect(h.schema.gallery.cardSize).toBe('medium');
