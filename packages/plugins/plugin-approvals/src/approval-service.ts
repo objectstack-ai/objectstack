@@ -245,6 +245,7 @@ import {
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
 import { BY_COMPANY_SNAPSHOT_KEY, groupedBy, subjectOfRequest, type ApprovalSubject } from './approval-service/approver-company-levels.js';
+import { reresolvePositionSteps, type PositionStepSource } from './approval-service/approver-reresolution.js';
 import { linkMayDecideFor, personOfLinkSlot } from './approval-service/action-link-slot.js';
 import { approvalOrgScope, type ApprovalOrgScope } from './approval-service/organization-scope.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
@@ -484,6 +485,20 @@ export function slotLabelSourceOf(service: ApprovalService): SlotLabelSource {
   if (!source) {
     throw new Error('[approvals] no slot label source is registered for this ApprovalService instance');
   }
+  return source;
+}
+
+/**
+ * [ADR-0117 D6] Each service's own second look-up of the pending position steps
+ * of an organization that has several companies now, for the hook and the boot
+ * pass (`approvals-plugin.ts`). In-package only, as {@link SLOT_LABELS} is.
+ */
+const POSITION_STEPS = new WeakMap<ApprovalService, PositionStepSource>();
+
+/** [ADR-0117 D6] What the plugin asks when a company is added or moved, and at start. */
+export function positionStepSourceOf(service: ApprovalService): PositionStepSource {
+  const source = POSITION_STEPS.get(service);
+  if (!source) throw new Error('positionStepSourceOf: not an ApprovalService instance');
   return source;
 }
 
@@ -756,6 +771,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // by id: the request it belongs to is the anchor, as `authorizeFileRead`
     // reads it — `findChildRequestId`, shared with that method.
     CONFIRM_PAGE_APPROVER_NAMES.set(this, (slot) => confirmPageApproverName(this.display, slot));
+    POSITION_STEPS.set(this, (organizationId) => reresolvePositionSteps({
+      transitions: this.transitions, systemContext: SYSTEM_CTX, holders: this.holders, resolver: this.resolver,
+      actors: this.actors, display: this.display, notifier: this.notifier,
+      packageOf: async (request) => this.runs.flowPackageOf(await this.runs.requestFlowKey(request)),
+      syncMovedSlate: (requestId, org, now) => this.syncMovedSlate(requestId, org, now),
+      now: () => this.clock.now(),
+    }, organizationId));
     SLOT_LABELS.set(this, {
       slotLabels: (slots) => this.display.slotLabels(slots),
     });
@@ -9557,15 +9579,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const ids = new Set<string>();
     const cap = ApprovalService.APPROVER_INDEX_CAP;
-    const slots: Array<{ request_id: string; organization_id?: unknown; slot: string }> = [];
-    const add = (rows: unknown, { object, key }: ParticipantProbe) => {
+    const add = async (rows: unknown, { object, key }: ParticipantProbe) => {
       const list: any[] = Array.isArray(rows) ? rows : [];
+      const slots: Array<{ request_id: string; organization_id?: unknown; slot: string }> = [];
       for (const r of list) {
         if (r?.[key] == null) continue;
         // The submitter, and who acted, are so by their person; anyone else by a slot.
         if (object === 'sys_approval_request' || r.actor_id === who.userId) ids.add(String(r[key]));
         else slots.push({ request_id: String(r[key]), organization_id: r.organization_id, slot: String(r.approver ?? r.acted_as ?? '') });
       }
+      for (const id of await this.requestsAt(slots.filter(({ request_id }) => !ids.has(request_id)), who)) ids.add(id);
       if (list.length >= cap) {
         this.logger?.warn?.(
           '[approvals] participant-visibility probe hit its window — some requests may be hidden from a legitimate participant',
@@ -9581,14 +9604,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // then the submitter, then already acted: a past approver whose slot has
       // moved on, or a commenter, who saw it legitimately and keeps it.
       for (const probe of this.participantProbes(who, scope)) {
-        add(
+        await add(
           await this.engine.find(probe.object, {
             where: probe.where, fields: [probe.key, ...PROBE_SLOT_COLUMNS[probe.object]], limit: cap, context: SYSTEM_CTX,
           }),
           probe,
         );
       }
-      for (const id of await this.requestsAt(slots.filter(({ request_id }) => !ids.has(request_id)), who)) ids.add(id);
     } catch (err) {
       // Never widen on error: a failed probe yields whatever was collected.
       this.logger?.warn?.('[approvals] participant-visibility probe failed', {

@@ -102,12 +102,15 @@ const READERS: ReadonlyArray<{ reader: string; method: string; reads: string; fi
   { reader: 'participant gate — current approver and already acted', method: 'participantProbes', reads: 'actingAddresses' },
   { reader: 'can_act', method: 'attachViewers', reads: 'heldSlot' },
   { reader: 'decision slot test', method: 'takenSlot', reads: 'heldSlot', file: ACTORS },
-  { reader: 'decision slot test — approve / reject', method: 'decideNode', reads: 'takenSlot' },
-  { reader: 'decision slot test — send back', method: 'sendBack', reads: 'takenSlot' },
+  { reader: 'decision slot test — approve / reject', method: 'decideNode', reads: 'slotTakenOn' },
+  { reader: 'decision slot test — send back', method: 'sendBack', reads: 'slotTakenOn' },
+  { reader: 'the slot the four doors above and below take, of those open to the caller', method: 'slotTakenOn', reads: 'takenSlot' },
+  { reader: 'the slots open to the caller by the company of the record', method: 'slatesOpenTo', reads: 'heldPositionAt' },
+  { reader: 'the requests reached by such a slot', method: 'requestsAt', reads: 'heldPositionAt' },
   { reader: 'decision slot test — reassign', method: 'reassign', reads: 'takenSlot' },
   { reader: 'own-slot test — reassign moves only a slot the named actor holds', method: 'reassign', reads: 'actorAddresses' },
-  { reader: 'decision slot test — request info', method: 'requestInfo', reads: 'takenSlot' },
-  { reader: 'decision slot test — comment', method: 'comment', reads: 'takenSlot' },
+  { reader: 'decision slot test — request info', method: 'requestInfo', reads: 'slotTakenOn' },
+  { reader: 'decision slot test — comment', method: 'comment', reads: 'slotTakenOn' },
 ];
 
 type SiteRole = 'reader' | 'slot-vs-slot' | 'declarative';
@@ -218,6 +221,16 @@ const PERSON_SITES: Readonly<Record<string, { count: number; role: PersonRole; w
     count: 1,
     role: 'caller-user-id',
     why: 'already-acted probe, person half: did the CALLER act on it (`uid` is the resolved caller\'s user id)',
+  },
+  'approval-service.ts · visibleRequestIds · r.actor_id': {
+    count: 1,
+    role: 'caller-user-id',
+    why: 'the already-acted probe\'s row, person half: the CALLER acted, so the slot half is not asked about',
+  },
+  'approval-service.ts · servesAnyRequest · row.actor_id': {
+    count: 1,
+    role: 'caller-user-id',
+    why: 'the same, of the one row that probe answers',
   },
   'approval-service/rows.ts · rowFromAction · row.actor_id': {
     count: 1,
@@ -527,7 +540,11 @@ describe('approver-address — the readers of the equivalence, and no comparison
     expect(drifted, 'a classified actor_id site changed, moved or disappeared: re-classify it').toEqual([]);
     // The one comparison is with the caller's user id, and with nothing else.
     const comparisons = Object.entries(PERSON_SITES).filter(([, v]) => v.role === 'caller-user-id').map(([k]) => k);
-    expect(comparisons).toEqual(['approval-service.ts · participantProbes · actor_id: uid']);
+    expect(comparisons).toEqual([
+      'approval-service.ts · participantProbes · actor_id: uid',
+      'approval-service.ts · visibleRequestIds · r.actor_id',
+      'approval-service.ts · servesAnyRequest · row.actor_id',
+    ]);
     const service = parse(join(HERE, SERVICE));
     expect(method(service, 'participantProbes').getText(service)).toMatch(/const uid = who\.userId;/);
   });
