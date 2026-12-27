@@ -18,6 +18,10 @@ const mockFetch = vi.fn(async (_url: string, _init?: RequestInit) => ({
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   createAuthenticatedFetch: () => mockFetch,
+  useAuth: () => ({
+    user: { id: 'u_1', name: 'Ada', email: 'ada@example.com' },
+    activeOrganization: { id: 'org_1', slug: 'acme', name: 'Acme' },
+  }),
 }));
 
 // Toasts are the only observable output of the error path.
@@ -99,6 +103,50 @@ describe('MetadataTypeActions', () => {
     const [url] = mockFetch.mock.calls[0];
     expect(url).toContain('/api/v1/datasources/ds1/test');
     expect(screen.queryByTestId('submit-params')).toBeNull();
+  });
+
+  it('fills the members the action runner fills: user, org and the browser time zone (objectstack#41475)', async () => {
+    const zone = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone: 'Asia/Singapore' } as Intl.ResolvedDateTimeFormatOptions);
+    try {
+      render(
+        <MetadataTypeActions
+          location="record_page"
+          recordId="ds1"
+          entry={{ actions: [{ name: 'plan', label: 'Plan', type: 'api', target: '${ctx.apiBase}/api/v1/plan?by=${ctx.user.id}&mail=${ctx.user.email}&org=${ctx.org.id}&tz=${ctx.browserTimeZone}', locations: ['record_page'] }] }}
+        />,
+      );
+      fireEvent.click(screen.getByTitle('Plan'));
+      await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    } finally {
+      zone.mockRestore();
+    }
+    expect(mockFetch.mock.calls[0][0]).toBe('/api/v1/plan?by=u_1&mail=ada%40example.com&org=org_1&tz=Asia%2FSingapore');
+  });
+
+  // With a server origin of its own (`VITE_SERVER_URL`), the target's head is an
+  // address: it is not encoded, and the server origin goes in front only once.
+  it.each([
+    ['${ctx.apiBase}/api/v1/plan', 'https://api.example.com/api/v1/plan'],
+    ['/api/v1/plan', 'https://api.example.com/api/v1/plan'],
+    ['${ctx.origin}/plan', `${window.location.origin}/plan`],
+    ['/api/v1/plan?back=${ctx.origin}', `https://api.example.com/api/v1/plan?back=${encodeURIComponent(window.location.origin)}`],
+  ])('requests %s at the right address when the server has another origin (objectstack#41475)', async (target, expected) => {
+    vi.stubEnv('VITE_SERVER_URL', 'https://api.example.com/');
+    try {
+      render(
+        <MetadataTypeActions
+          location="record_page"
+          recordId="ds1"
+          entry={{ actions: [{ name: 'plan', label: 'Plan', type: 'api', target, locations: ['record_page'] }] }}
+        />,
+      );
+      fireEvent.click(screen.getByTitle('Plan'));
+      await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(mockFetch.mock.calls[0][0]).toBe(expected);
   });
 
   it('collects array params via the dialog and sends them as the body', async () => {

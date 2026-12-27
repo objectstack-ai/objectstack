@@ -110,6 +110,9 @@ const MUTATING_METHODS = new Set(['insert', 'update', 'del', 'counter']);
 /** Statement-control forms whose persistence is owned by the transaction lifecycle. */
 const TRANSACTION_CONTROL_RE = /^\s*(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
 
+/** SQLite's answer to a COMMIT / ROLLBACK when no transaction is open. */
+const NO_TRANSACTION_RE = /\bno transaction is active\b/;
+
 /**
  * DDL / schema statements. `BEGIN…RELEASE` share this prefix set in SQLite's
  * grammar but are transaction control, so they are matched (and routed) first.
@@ -249,7 +252,18 @@ export function getClient_WasmSqlite(): any {
       // return rows used by Knex's schema introspection/columnInfo, and
       // `db.run` discards those rows.
       if (DDL_RE.test(obj.sql)) {
-        db.run(sql, bindings as any);
+        try {
+          db.run(sql, bindings as any);
+        } catch (err) {
+          // SQLite can end a transaction itself (`OR ROLLBACK`, a full disk).
+          // The COMMIT / ROLLBACK that follows then fails here, and it is the
+          // only sign that the transaction is over. Unrecorded, the connection
+          // would hold back every file write as if it were still open (#46217).
+          if (TRANSACTION_CONTROL_RE.test(obj.sql) && NO_TRANSACTION_RE.test(String(err))) {
+            connection.noteTransactionControl(obj.sql);
+          }
+          throw err;
+        }
         obj.response = [];
       } else if (
         isRowReturningExecution(obj.method, obj.returning) ||

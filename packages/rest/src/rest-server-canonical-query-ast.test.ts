@@ -259,6 +259,9 @@ const REGISTRAR_QUERY_SLOT_FLOORS: Readonly<Record<RestServerRegistrarFile, numb
     // [#35402] The Change Owner doors: no slot (the by-id updates are built
     // inside `@objectstack/core`'s `changeRecordOwner` / `changeRecordsOwner`).
     'change-owner-routes.ts': 0,
+    // [#44086] The company doors: no slot (the reads and the by-id updates are
+    // built in `@objectstack/core`'s `move-record-company.ts`).
+    'move-company-routes.ts': 0,
     // [#37770] The record lock read's doors: no slot (the readability read is
     // built inside `@objectstack/objectql`'s `getRecordLock` / `getRecordLocks`).
     'record-lock-routes.ts': 0,
