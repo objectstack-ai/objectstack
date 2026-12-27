@@ -6,22 +6,19 @@
  * stack binds. `../unit-field.mjs` starts the server and prints what this writes to
  * `$OS_TEST_BENCH_OUT`.
  *
- * No hook of ADR-0172 exists yet. The hooks here are stand-ins that send what its D2
- * says one sends on an object with no such rule: the object's lock (PostgreSQL) and
- * one read of the rules. Four variants, taken in turn on the same rows:
+ * No hook of ADR-0172 exists yet. The hooks here are stand-ins that ask for the unit
+ * as its hook will (`requireTransaction: 'savepoint'`) and send what its D2 says one
+ * sends on an object with no such rule: the object's lock (`objectLockFor`) and one
+ * read of the rules. The variants, taken in turn on the same rows:
  *
  *   off    no hook
- *   unit   a hook that asks for the write's transaction and sends nothing
- *   lock   that, and the lock
+ *   unit   a hook that asks for the write's unit and sends nothing
+ *   lock   that, and the lock (SQLite needs none)
  *   full   that, and the lock and the read
- *
- * Inside a caller's transaction a write of the last three runs in one savepoint of
- * it, opened with `runInSavepoint`, where D2 has the engine open one.
+ *   once   as full, with one lock and one read for a caller's whole transaction
  */
-import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
-import { runInSavepoint } from '@objectstack/objectql';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Variant = 'off' | 'unit' | 'lock' | 'full' | 'once';
@@ -31,8 +28,6 @@ const PLAIN = 'benchuf_plain';
 const PKG = 'bench:unit-field';
 const SYSTEM = { isSystem: true, positions: [], permissions: [] };
 const ROWS = 4000;
-const LOCK_CLASS = 46292;
-const keyOf = (object: string) => createHash('sha256').update(object).digest().readInt32BE(0);
 const at = (sorted: number[], q: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))]!;
 const stats = (values: number[]) => {
   const s = values.toSorted((a, b) => a - b);
@@ -49,7 +44,7 @@ export class UnitFieldBench {
   member: Any;
   sent: string[] = [];
   base = `http://127.0.0.1:${process.env.OS_TEST_BENCH_PORT}/api/v1`;
-  out: Any = { runs: [], notes: {} };
+  out: Any = { runs: [] };
   n = 0;
 
   async init() {}
@@ -69,14 +64,10 @@ export class UnitFieldBench {
   // ── the stand-ins ───────────────────────────────────────────────────────
   handle() { return this.engine.txStore.getStore()?.transaction; }
 
-  async takeLock(object: string, wait: boolean) {
-    if (!this.pg) return true;
-    const call = wait ? 'pg_advisory_xact_lock_shared' : 'pg_try_advisory_xact_lock_shared';
-    const answer: Any = await this.driver.execute(
-      `select ${call}(?, ?)::text as had, current_setting('transaction_isolation') as level`, [LOCK_CLASS, keyOf(object)], { transaction: this.handle() });
-    const row = (answer.rows ?? answer)[0];
-    if (row.level !== 'read committed') throw new Error(`level ${row.level}`);
-    return row.had !== 'false';
+  async takeLock(object: string, waitMs: number, mode = 'shared', transaction = this.handle()) {
+    const answer = await this.driver.objectLockFor(object)({ mode, transaction, waitMs });
+    if (answer.lock === 'held' && answer.isolationLevel !== 'read_committed') throw new Error(`level ${answer.isolationLevel}`);
+    return answer.lock !== 'not-had';
   }
 
   readRules(object: string) {
@@ -94,9 +85,9 @@ export class UnitFieldBench {
       // `once`: one lock and one read for a whole transaction of the caller's.
       const key = variant === 'once' ? this.caller ?? scope : scope;
       if (key) { if (done.has(key)) return; done.add(key); }
-      await this.takeLock(object, true);
+      await this.takeLock(object, 10_000);
       if (variant !== 'lock') await this.readRules(object);
-    }, { object, packageId: PKG, priority: 180, requireTransaction: true });
+    }, { object, packageId: PKG, priority: 180, requireTransaction: 'savepoint' });
   }
   caller: object | undefined;
 
@@ -112,10 +103,10 @@ export class UnitFieldBench {
       if (call.over) return;
       for (let pause = 10; ; pause = Math.min(pause * 2, 500)) {
         const had = this.handle()
-          ? await this.takeLock(object, false) && (await this.readRules(object), true)
+          ? await this.takeLock(object, 0) && (await this.readRules(object), true)
           : await this.engine.transaction(async (c: Any) => {
             await this.driver.find(object, { object, where: { id: ctx.result?.id }, fields: ['id'] }, { transaction: c.transaction, lockRows: true, skipLockedRows: true });
-            return await this.takeLock(object, false) && (await this.readRules(object), true);
+            return await this.takeLock(object, 0) && (await this.readRules(object), true);
           }, SYSTEM);
         if (had) { if (variant === 'call') call.over = true; return; }
         call.until ??= Date.now() + 2000;
@@ -135,15 +126,11 @@ export class UnitFieldBench {
     return this.engine.update(object, { amount: this.n, note: `note ${this.n}` }, { where: { id }, context });
   }
 
-  /** `body` inside a caller's transaction; a write goes through `write`, in a savepoint where a hook asks for one. */
-  inCallers(variant: Variant, body: (write: (w: (c: Any) => Promise<unknown>) => Promise<unknown>) => Promise<unknown>) {
-    return this.engine.transaction(async (c: Any) => {
-      const bare = { ...c };
-      delete bare.transaction;
+  /** `body` inside a caller's transaction. */
+  inCallers(body: (context: Any) => Promise<unknown>) {
+    return this.engine.transaction(async (context: Any) => {
       this.caller = {};
-      try {
-        return await body((w) => (variant === 'off' ? w(bare) : runInSavepoint(this.engine, () => w(bare))));
-      } finally { this.caller = undefined; }
+      try { return await body(context); } finally { this.caller = undefined; }
     }, this.member);
   }
 
@@ -171,7 +158,6 @@ export class UnitFieldBench {
           if (round >= 0) (times[variant] ??= []).push(ms);
           statements[variant] = this.sent.length;
         }
-        if (this.traces && round === -1) this.out.notes[`${name} ${variant}`] = this.sent.slice(0, 40).map((s) => s.slice(0, 160));
       }
     }
     this.engine.unregisterHooksByPackage(PKG);
@@ -181,7 +167,6 @@ export class UnitFieldBench {
     const base = row[variants[0]!].p50;
     console.log('BENCH', name, object, variants.map((v) => `${v} ${row[v].p50.toFixed(2)}ms x${(row[v].p50 / base).toFixed(3)} p95 ${row[v].p95.toFixed(2)} [${row[v].statements}]`).join(' | '));
   }
-  traces = process.env.OS_TEST_BENCH_TRACE === '1';
 
   // ── the run ─────────────────────────────────────────────────────────────
   async run(ctx: Any) {
@@ -222,7 +207,7 @@ export class UnitFieldBench {
         this.rows[object]!.push(...made.map((r: Any) => r.id));
       }
     }
-    if (this.pg) await this.driver.knex.raw('analyze'); else await this.driver.knex.raw('analyze');
+    await this.driver.knex.raw('analyze');
   }
 
   async part_one() {
@@ -248,22 +233,17 @@ export class UnitFieldBench {
     const waits: number[] = [];
     const holds: number[] = [];
     const rule = writer === undefined ? Promise.resolve() : (async () => {
-      const knexConfig = this.driver.knex.client.connectionSettings;
-      const { Client } = this.driver.knex.client.driver;
-      const client = new Client(knexConfig);
-      await client.connect();
       while (performance.now() < until) {
-        await client.query('begin');
+        const transaction = await this.driver.beginTransaction();
         const t = performance.now();
-        await client.query('select pg_advisory_xact_lock($1, $2)', [LOCK_CLASS, keyOf(CASE)]);
+        await this.takeLock(CASE, 60_000, 'exclusive', transaction);
         waits.push(performance.now() - t);
         const h = performance.now();
-        await client.query("delete from sys_record_share where source = 'rule' and source_id = 'no-such-rule'");
-        await client.query('commit');
+        await this.driver.execute("delete from sys_record_share where source = 'rule' and source_id = 'no-such-rule'", [], { transaction });
+        await this.driver.commit(transaction);
         holds.push(performance.now() - h);
         await sleep(writer);
       }
-      await client.end();
     })();
     const t0 = performance.now();
     await Promise.all(Array.from({ length: count }, async (_, s) => {
@@ -285,38 +265,19 @@ export class UnitFieldBench {
     if (this.pg) for (const count of [8, 24]) for (const v of ['off', 'full'] as Variant[]) await this.stream('many sessions and a rule write every 200 ms', v, count, 8000, 200);
   }
 
-  /** While it runs, an update that names the open transaction goes in a savepoint of it: what D2 has the engine do. */
-  async savepoints<T>(variant: Variant, body: () => Promise<T>): Promise<T> {
-    const engine = this.engine;
-    const update = engine.update;
-    if (variant !== 'off') {
-      engine.update = (object: string, data: Any, options: Any) => {
-        const open = this.handle();
-        if (object !== CASE || !open || (options?.context?.transaction && options.context.transaction !== open)) return update.call(engine, object, data, options);
-        const context = { ...options.context };
-        delete context.transaction;
-        return runInSavepoint(engine, () => update.call(engine, object, data, { ...options, context }));
-      };
-    }
-    try { return await body(); } finally { delete engine.update; if (engine.update !== update) engine.update = update; }
-  }
-
   /** The default largest batch, saved as one transaction. */
   async part_batch() {
     const ids = this.ids(CASE, 2000, 501);
     const all: Variant[] = ['off', 'full', 'once'];
-    await this.compare('atomic batch of 501 updates, HTTP', CASE, all, 4, 1, (v, i) => {
+    await this.compare('atomic batch of 501 updates, HTTP', CASE, all, 4, 1, (_v, i) => {
       this.caller = {};
-      return this.savepoints(v, () => this.http('POST', `/data/${CASE}/batch`, { operation: 'update', records: ids.map((id) => ({ id, data: { amount: i, note: `batch ${i}` } })), options: { atomic: true } }));
+      return this.http('POST', `/data/${CASE}/batch`, { operation: 'update', records: ids.map((id) => ({ id, data: { amount: i, note: `batch ${i}` } })), options: { atomic: true } });
     });
     this.caller = undefined;
   }
 
   /** What creates come to while a rule write holds the object's lock, or waits for it. */
   async part_held() {
-    const { Client } = this.driver.knex.client.driver;
-    const open = async () => { const c = new Client(this.driver.knex.client.connectionSettings); await c.connect(); await c.query('begin'); return c; };
-    const lock = (c: Any, form = '') => c.query(`select pg_advisory_xact_lock${form}($1, $2)`, [LOCK_CLASS, keyOf(CASE)]);
     const list = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `h ${i}`, status: 'open' }));
     const writes: Record<string, () => Promise<unknown>> = {
       'one bulk insert of 1000': () => this.engine.insert(CASE, list(1000), { context: this.member }),
@@ -329,62 +290,28 @@ export class UnitFieldBench {
     for (const [name, write] of Object.entries(writes)) {
       const row: Any = { name };
       for (const state of ['free', 'held', 'waited for'] as const) {
-        const clients: Any[] = [];
+        const open: Any[] = [];
         let waiting: Promise<unknown> | undefined;
-        if (state === 'held') { clients.push(await open()); await lock(clients[0]); }
-        if (state === 'waited for') { clients.push(await open(), await open()); await lock(clients[0], '_shared'); waiting = lock(clients[1]); await sleep(100); }
+        if (state !== 'free') open.push(await this.driver.beginTransaction());
+        if (state === 'held') await this.takeLock(CASE, 0, 'exclusive', open[0]);
+        if (state === 'waited for') {
+          await this.takeLock(CASE, 0, 'shared', open[0]);
+          open.push(await this.driver.beginTransaction());
+          waiting = this.takeLock(CASE, 600_000, 'exclusive', open[1]);
+          await sleep(100);
+        }
         this.gaveUp = 0;
         const t = performance.now();
         await write();
         row[state] = { ms: performance.now() - t, callsWithoutLock: this.gaveUp };
-        await clients[0]?.query('rollback'); await waiting; await clients[1]?.query('rollback');
-        for (const c of clients) await c.end();
+        if (open[0]) await this.driver.rollback(open[0]);
+        await waiting;
+        if (open[1]) await this.driver.rollback(open[1]);
       }
       this.out.runs.push(row);
       console.log('BENCH', JSON.stringify(row, (_k, v) => (typeof v === 'number' ? Math.round(v) : v)));
     }
     this.engine.unregisterHooksByPackage(PKG);
-  }
-
-  /** What a write pays that opens no unit for the rules: `settle` as the insert of D2 does it, `read` one read of the rules after the commit. */
-  async part_after() {
-    const pick = (i: number) => this.rows[CASE]![2000 + (i % 2000)]!;
-    const bind = (event: string) => (v: string) => {
-      this.engine.unregisterHooksByPackage(PKG);
-      if (v === 'off') return;
-      this.engine.registerHook(event, async (ctx: Any) => {
-        if (v === 'read' || this.handle()) { if (v !== 'read') await this.takeLock(CASE, false); await this.readRules(CASE); return; }
-        await this.engine.transaction(async (c: Any) => {
-          await this.driver.find(CASE, { object: CASE, where: { id: ctx.result?.id }, fields: ['id'] }, { transaction: c.transaction, lockRows: true, skipLockedRows: true });
-          await this.takeLock(CASE, false); await this.readRules(CASE);
-        }, SYSTEM);
-      }, { object: CASE, packageId: PKG, priority: 180 });
-    };
-    const three = ['off', 'read', 'settle'] as Any[];
-    await this.compare('one update, after the commit', CASE, three, 15, 20, (_v, i) => this.update(CASE, pick(i)), bind('afterUpdate') as Any);
-    await this.compare('one update, after the commit, HTTP', CASE, three, 15, 15, (_v, i) => this.http('PATCH', `/data/${CASE}/${pick(i)}`, { amount: i, note: `h ${i}` }), bind('afterUpdate') as Any);
-    await this.compare('one insert, after the commit, HTTP', CASE, three, 15, 15, (_v, i) => this.http('POST', `/data/${CASE}`, { name: `i ${i}`, status: 'open' }), bind('afterInsert') as Any);
-    const ids = this.ids(CASE, 2000, 501);
-    await this.compare('atomic batch of 501 updates, one read for each', CASE, ['off', 'read'] as Any[], 3, 1, (_v, i) => this.http('POST', `/data/${CASE}/batch`, { operation: 'update', records: ids.map((id) => ({ id, data: { amount: i, note: `batch ${i}` } })), options: { atomic: true } }), bind('afterUpdate') as Any);
-  }
-
-  async part_profile() {
-    const { Session } = await import('node:inspector/promises');
-    const session = new Session(); session.connect();
-    await session.post('Profiler.enable');
-    for (let i = 0; i < 50; i++) await this.update(CASE, this.rows[CASE]![2000 + i]!);
-    let db = 0; const started = new Map<string, number>();
-    const on = (q: Any) => started.set(q.__knexQueryUid, performance.now());
-    const off = (_r: Any, q: Any) => { db += performance.now() - (started.get(q.__knexQueryUid) ?? performance.now()); };
-    this.driver.knex.on('query', on); this.driver.knex.on('query-response', off);
-    await session.post('Profiler.start');
-    const t = performance.now(); const cpu = process.cpuUsage();
-    for (let i = 0; i < 300; i++) await this.update(CASE, this.rows[CASE]![2000 + i]!);
-    const used = process.cpuUsage(cpu);
-    console.log('BENCH profile per update: wall', ((performance.now() - t) / 300).toFixed(2), 'cpu', ((used.user + used.system) / 3e5).toFixed(2), 'db wait', (db / 300).toFixed(2));
-    const { profile } = await session.post('Profiler.stop') as Any;
-    writeFileSync('/tmp/uf.cpuprofile', JSON.stringify(profile));
-    this.driver.knex.off('query', on); this.driver.knex.off('query-response', off);
   }
 
   async part_insert() {
@@ -402,9 +329,9 @@ export class UnitFieldBench {
     const list = this.ids(CASE, 2000, 200);
     const r = Number(process.env.OS_TEST_BENCH_ROUNDS ?? 8);
     await this.compare('200 updates', CASE, all, r, 1, async () => { for (const id of list) await this.update(CASE, id); });
-    await this.compare("200 updates in the caller's transaction", CASE, withOnce, r, 1, (v) => this.inCallers(v, async (write) => { for (const id of list) await write((c) => this.update(CASE, id, c)); }));
+    await this.compare("200 updates in the caller's transaction", CASE, withOnce, r, 1, () => this.inCallers(async (c) => { for (const id of list) await this.update(CASE, id, c); }));
     const entries = () => { this.n++; return list.map((id) => ({ where: { id }, data: { amount: this.n, note: `e ${this.n}` } })); };
     await this.compare('updateEach of 200', CASE, withOnce, r * 2, 1, () => this.engine.updateEach(CASE, entries(), { context: this.member }));
-    await this.compare("updateEach of 200 in the caller's transaction", CASE, withOnce, r * 2, 1, (v) => this.inCallers(v, (write) => write((c) => this.engine.updateEach(CASE, entries(), { context: c }))));
+    await this.compare("updateEach of 200 in the caller's transaction", CASE, withOnce, r * 2, 1, () => this.inCallers((c) => this.engine.updateEach(CASE, entries(), { context: c })));
   }
 }

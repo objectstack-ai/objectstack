@@ -66,9 +66,6 @@ export function objectLockNumber(object: string): number {
   return createHash('sha256').update(object, 'utf8').digest().readInt32BE(0);
 }
 
-/** What {@link objectLockFor} reads of the driver, beside its public members. */
-type ObjectLockHost = Pick<SequenceSemanticsHost, 'isPostgres' | 'isSqlite'> & Pick<CrudHost, 'backendStatementFault'>;
-
 type Level = Extract<DriverObjectLockAnswer, { lock: 'held' }>['isolationLevel'];
 
 const SUFFIX: Record<DriverObjectLockMode, string> = { shared: '_shared', exclusive: '' };
@@ -85,7 +82,8 @@ function refusal(code: 'LOCK_CONFLICT' | 'PRECONDITION_REQUIRED', status: number
 const WAIT_ENDED: ReadonlySet<unknown> = new Set(['55P03', '57014']);
 
 export function objectLockFor(
-  this: ObjectLockHost,
+  this: Pick<SequenceSemanticsHost, 'isPostgres' | 'isSqlite'>,
+  crud: Pick<CrudHost, 'backendStatementFault'>,
   driver: Pick<SqlDriver, 'supports'>,
   object: string,
 ): ((request: DriverObjectLockRequest) => Promise<DriverObjectLockAnswer>) | undefined {
@@ -117,7 +115,7 @@ export function objectLockFor(
           `This operation timed out waiting for the lock of "${object}", which a change of a sharing rule on it, or a save of ` +
             'its records, had taken. It was not carried out and can be sent again.', error);
       }
-      throw this.backendStatementFault(object, error);
+      throw crud.backendStatementFault(object, error);
     }
   };
 }
