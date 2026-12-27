@@ -13,20 +13,22 @@ export const entry: SemanticMigration = {
   surface:
     'automation.Flow start node config.condition, edges[].condition and decision branch expression of a '
     + 'record-triggered flow, and data.Hook condition on any event (afterInsert, afterUpdate, afterDelete, '
-    + 'beforeUpdate, beforeDelete, and a hook that also lists a read event): arithmetic (+, -, *, /, %) on '
+    + 'beforeUpdate, beforeDelete, and a hook that also lists a read event): *, /, % or a unary minus on '
     + 'record.created_at or record.updated_at, or an ordering or arithmetic operator on previous.created_at or '
     + 'previous.updated_at, with no != null guard, on an object that does not declare the column itself. Now '
     + 'refused by os validate / lint / compile / build as the runtime publish gate already refused it. An '
     + 'ordering comparison (<, <=, >, >=) over the current row\'s record.created_at / record.updated_at stays '
-    + 'accepted where every event reads a stamped row',
+    + 'accepted where every event reads a stamped row, and so is a binary + or - (now() - record.created_at > '
+    + 'duration(\'1h\')), which the publish gate refused before. Subtracting one column from the other is refused '
+    + 'for its type: see injected-column-field-type-judged',
   replacement:
-    'Guard each operand in the same branch: record.updated_at != null && record.created_at != null && …, and '
+    'Guard each operand in the same branch: '
     + 'previous != null && previous.created_at != null && previous.created_at > …. A start condition\'s guard '
     + 'holds at every edge and branch of the flow. has() is no guard.',
   reason:
     'The publish gate judges a flow or hook condition over the object as served, where created_at and '
-    + 'updated_at are declared nullable fields, and leaves out only an ordering over the current row\'s '
-    + 'column, which a stored row never holds null in; arithmetic keeps the verdict and previous is null on an '
+    + 'updated_at are declared nullable fields, and leaves out only an ordering, a + or a - over the current '
+    + 'row\'s column, which a stored row never holds null in; previous is null on an '
     + 'insert. os build read the object as authored and judged the two columns only at a hook whose events '
     + 'include beforeInsert, so an author whose build was clean was refused at publish for the same condition. '
     + 'Both now give the same verdict. There is no mechanical rewrite: whether a null value should pass or fail '
