@@ -5273,7 +5273,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             </span>
           )}
           <div className="min-w-0 flex-1">
-            {(titleKey !== undefined || lead) && (
+            {titleKey !== undefined || lead ? (
               <div data-testid="grid-card-title" className="truncate text-sm font-semibold">
                 {lead
                   // objectstack#46178 — the card opens this record, so it is titled by it.
@@ -5302,7 +5302,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                 {/* objectui#13330 — the host's node beside the title. */}
                 {rowAdornment ? <span className="ms-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}
               </div>
-            )}
+            ) : null}
             {/* objectstack#40193 — the parts wrap; a number is never cut.
                 objectstack#39024 — a percent part is plain text, and a card
                 that follows highlightFields spreads into columns when wide. */}
