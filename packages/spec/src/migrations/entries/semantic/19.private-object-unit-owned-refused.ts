@@ -17,8 +17,8 @@ export const entry: SemanticMigration = {
     "Choose by who should read the records. ownership: 'user' keeps the object private to each record's owner and the "
     + "people the record is shared with. sharingModel: 'public_read' or 'public_read_write', with ownership: 'org', "
     + "opens the records to every member who holds read on the object. 'controlled_by_parent' fits a detail whose "
-    + 'access follows its master. The doors answer the rule id `security-private-no-readable-owner`; at runtime it '
-    + 'arrives as `422 INVALID_METADATA`.',
+    + 'access follows its master. The rule id is `security-private-no-readable-owner`. A door that parses the object '
+    + 'first refuses the value itself instead: at a save or a publish, `422 INVALID_METADATA` at `ownership`.',
   reason:
     'A private object needs an owner the platform can read, and the unit that owns a record is not one. The value '
     + "ownership: 'business_unit' itself is retired too (`object-ownership-business-unit-retired`). There is no "

@@ -15,7 +15,7 @@ Skills-docs: none — the published skills name `ownership: 'business_unit'` onc
 **BREAKING** accept-set narrowing: a private object needs an owner the platform can read, and the unit that owns a record is not one (ADR-0117 D1). An object that declares `sharingModel: 'private'` together with `ownership: 'business_unit'` is now an error, `security-private-no-readable-owner`:
 
 - in `os validate`, `os build` and `os lint`;
-- where an object is saved live or published at runtime (Studio, `PUT /api/v1/meta/object/NAME`, a package publish, MCP), as `422 INVALID_METADATA`. The retired value alone is refused in a draft too.
+- where an object is saved live or published at runtime (Studio, `PUT /api/v1/meta/object/NAME`, a package publish, MCP), as `422 INVALID_METADATA`. The value itself is refused first there, in a draft too, so the answer names `ownership` and its retirement and not the rule.
 
 The value `ownership: 'business_unit'` itself is retired in the same release, on every object: see `object-ownership-business-unit-retired`. The fix line of `security-owd-unset` offers a unit-owned object the same choices.
 

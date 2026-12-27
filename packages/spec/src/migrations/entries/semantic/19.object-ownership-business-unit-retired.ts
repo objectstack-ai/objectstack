@@ -24,7 +24,8 @@ export const entry: SemanticMigration = {
   acceptanceCriteria:
     "No object in your stacks says `ownership: 'business_unit'`, and `os validate` passes. An installed or stored "
     + 'object that is private and still says it keeps being loaded, with a warning at start that names it; its next '
-    + 'save and its next publish are refused until its ownership changes. An app that never wrote the value needs '
-    + 'nothing.',
+    + 'save and its next publish are refused until its ownership changes. Texts that list the values with no owner name '
+    + "`'org'` and `'none'` only; what they say holds for such an object too. An app that never wrote the value "
+    + 'needs nothing.',
   relevantWhen: { kind: 'stack-declares', keys: ['objects'] },
 };
