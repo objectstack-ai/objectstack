@@ -34,6 +34,10 @@
  * mouse rests on the first row, too, except in the design mode. An app without
  * areas, and a menu of such apps alone, are as they were.
  *
+ * objectstack#46246 — while the design mode is on, the menu of an app that has
+ * areas lists those alone, the empty ones too: a press shows that area's menu
+ * for editing and opens no page.
+ *
  * The list is `useLauncherApps`', the list Home's tiles and the phone's app
  * sheet draw, so every place offers the same apps. The phone keeps
  * `AppSwitcher`'s bottom sheet in its own top bar.
@@ -67,6 +71,7 @@ import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import { addAppEntryClick, useAddAppEntries, useMayAddApp, type AddAppEntry } from '../hooks/useAddAppEntries.js';
 import { AppMark } from './AppMark.js';
 import { useDesignMode, useDesignModeActive } from './designMode.js';
+import { designModeAreaNote, type DesignModeArea } from './designModeAreas.js';
 import { AppAreaGrid, AppAreaName, MenuAppAreas, useAreaLabel, type AreasOf } from './MenuAppAreas.js';
 import { declaresAreas, hasAreas, offersAreas, type AppAreaGates, type OpenAppAreas } from './appAreas.js';
 import { onAppMenuKeyDown } from './appMenuKeys.js';
@@ -382,9 +387,16 @@ export interface SidebarAppMenuProps {
   openAreas?: OpenAppAreas | null;
   /** The sidebar's gates; without them the menu does not open by the mouse. */
   gates?: AppAreaGates;
+  /** In the design mode, the open app's areas as its editor holds them; `null` for an app without any. */
+  designAreas?: {
+    readonly areas: readonly DesignModeArea[];
+    readonly activeAreaId: string | null;
+    readonly onPick: (areaId: string) => void;
+  } | null;
 }
 
-export function SidebarAppMenu({ activeAppName, onAppChange, openAreas = null, gates }: SidebarAppMenuProps) {
+export function SidebarAppMenu({ activeAppName, onAppChange, openAreas = null, gates, designAreas = null }: SidebarAppMenuProps) {
+  const { t } = useObjectTranslation();
   const { appLabel } = useServedAppLabel();
   const { apps: metadataApps } = useMetadata();
   const apps = metadataApps || [];
@@ -414,7 +426,10 @@ export function SidebarAppMenu({ activeAppName, onAppChange, openAreas = null, g
     openAreas && hasAreas(openAreas.areas)
       ? openAreas.areas.find((area) => area.id === openAreas.activeAreaId)
       : undefined;
-  const activeAreaLabel = activeArea && areaLabel(activeArea);
+  const activeAreaLabel = designAreas
+    ? designAreas.areas.find((area) => area.id === designAreas.activeAreaId)?.label
+    : activeArea && areaLabel(activeArea);
+  const areasLabel = t('layout.appSwitcher.areasOf', { defaultValue: 'Areas of {{app}}', app: activeLabel });
 
   return (
     <DropdownMenu open={menu.open} onOpenChange={menu.onOpenChange} modal={menu.modal}>
@@ -434,6 +449,24 @@ export function SidebarAppMenu({ activeAppName, onAppChange, openAreas = null, g
           <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         </button>
       </DropdownMenuTrigger>
+      {designAreas ? (
+        <DropdownMenuContent align="start" sideOffset={4} className="w-[370px]" {...menu.contentProps} data-testid="sidebar-app-menu">
+          <div className="px-2 pb-1.5 pt-1 text-xs text-muted-foreground" aria-hidden>
+            {areasLabel}
+          </div>
+          <div className="max-h-[min(60vh,28rem)] overflow-y-auto" onKeyDownCapture={onAppMenuKeyDown}>
+            <AppAreaGrid
+              variant="menu"
+              label={areasLabel}
+              areas={designAreas.areas.map(({ id, label, icon }) => ({ id, label, icon, navigation: [] }))}
+              activeAreaId={designAreas.activeAreaId}
+              onPick={designAreas.onPick}
+              noteOf={(id) => designModeAreaNote(designAreas.areas.find((area) => area.id === id)?.state, t)}
+              testIdPrefix="design-app-menu"
+            />
+          </div>
+        </DropdownMenuContent>
+      ) : (
       <DropdownMenuContent align="start" sideOffset={4} className={contentWidth(launcherApps)} {...menu.contentProps} data-testid="sidebar-app-menu">
         <MenuAppAreas apps={apps} listed={launcherApps} open={openAreas}>
           {(areasOf) => (
@@ -454,6 +487,7 @@ export function SidebarAppMenu({ activeAppName, onAppChange, openAreas = null, g
         {studioEntry && <StudioAppItem entry={studioEntry} />}
         {offerAddApp && <AddAppSubmenu entries={addAppEntries} />}
       </DropdownMenuContent>
+      )}
     </DropdownMenu>
   );
 }
