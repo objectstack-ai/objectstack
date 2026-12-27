@@ -3166,6 +3166,12 @@ keep a computed value, assign it to a variable of its own and read that. One run
 never changes the flow's default, the next run's values, or the object the
 trigger handed over.
 
+A dotted write into a list takes a position the list has, or the one right after
+its end: with a list of two in `tags`, `tags.0` and `tags.2` are read back as
+`tags[0]` and `tags[2]`. Any other part (`tags.5`, `tags.length`, `tags.first`)
+is left out of what the run's expressions read, and `tags` stays as long as it
+was. To build a list, assign its positions in order, or assign the whole list.
+
 ### `defaultValue` — declaring a variable is not the same as binding it
 
 Without `defaultValue`, a declaration is documentation. The engine binds an

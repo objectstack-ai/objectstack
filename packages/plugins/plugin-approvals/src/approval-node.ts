@@ -115,33 +115,63 @@ interface MinimalLogger {
 
 const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
 
+/** The parts of a name that bind nothing in {@link nestVariables}. */
+const SKIPPED_SEGMENTS: ReadonlySet<string> = new Set(['__proto__', '$answered']);
+
+/** A container with no prototype, holding the own keys of `from` when given. */
+function nameContainer(from?: object): Record<string, unknown> {
+  return Object.assign(Object.create(null) as Record<string, unknown>, from);
+}
+
+/** Whether `segment` is a position `list` has, or the one right after its end. */
+function isListPosition(list: readonly unknown[], segment: string): boolean {
+  const position = Number(segment);
+  return String(position) === segment && Number.isInteger(position) && position >= 0 && position <= list.length;
+}
+
 /**
  * Rebuild the nested object the engine's CEL conditions see from the flow's
  * flat variable Map — dotted keys (`get_rec.record`) become nested paths, so an
  * `expression` approver's `vars.get_rec.record.owner_id` reads exactly like a
- * condition's. Mirrors the engine's own evaluateCondition rebuild; kept local
- * because this plugin deliberately does not depend on service-automation.
+ * condition's.
  *
- * No name reaches a prototype, by the two halves of the rule
- * `scope-key-segments.ts` of `@objectstack/service-automation` states: the
- * containers made here have none, and a name with a `__proto__` part binds
- * nothing. Skipped, not refused: the name stays in the run's own variables.
+ * It follows the rules `scope-key-segments.ts` of
+ * `@objectstack/service-automation` states for every scope builder there: the
+ * containers have no prototype, a name with a part in {@link SKIPPED_SEGMENTS}
+ * binds nothing, no name writes into a value the run holds (the walk descends
+ * into a copy of it), and a part of a name is a position in a list only inside
+ * the list or right after its end. Kept local because this plugin deliberately
+ * does not depend on service-automation; one table of cases in
+ * `approval-node.test.ts` holds this walk and the engine's to the same answers.
  */
 function nestVariables(variables: Map<string, unknown>): Record<string, unknown> {
-  const vars = Object.create(null) as Record<string, unknown>;
+  const vars = nameContainer();
+  const owned = new WeakSet<object>([vars]);
   for (const [key, value] of variables) {
     const segs = key.split('.');
-    if (segs.includes('__proto__')) continue;
-    let cursor = vars;
-    for (let i = 0; i < segs.length - 1; i++) {
-      if (typeof cursor[segs[i]] !== 'object' || cursor[segs[i]] === null) {
-        cursor[segs[i]] = Object.create(null);
-      }
-      cursor = cursor[segs[i]] as Record<string, unknown>;
-    }
-    cursor[segs[segs.length - 1]] = value;
+    if (!segs.some((seg) => SKIPPED_SEGMENTS.has(seg))) bindName(vars, segs, value, owned);
   }
   return vars;
+}
+
+/** Bind `value` at the path `segs` below `root`; every object on the way is one `owned` lists. */
+function bindName(root: Record<string, unknown>, segs: readonly string[], value: unknown, owned: WeakSet<object>): void {
+  let cursor = root;
+  for (const [i, seg] of segs.entries()) {
+    if (Array.isArray(cursor) && !isListPosition(cursor, seg)) return;
+    if (i === segs.length - 1) {
+      cursor[seg] = value;
+      return;
+    }
+    const held = cursor[seg];
+    let next: object;
+    if (typeof held !== 'object' || held === null) next = nameContainer();
+    else if (owned.has(held)) next = held;
+    else next = Array.isArray(held) ? held.slice() : nameContainer(held);
+    owned.add(next);
+    cursor[seg] = next;
+    cursor = next as Record<string, unknown>;
+  }
 }
 
 /**
@@ -310,6 +340,12 @@ export function registerApprovalNode(
       const flowLabel = variables.get('$flowLabel') as string | undefined;
 
       try {
+        const vars = nestVariables(variables);
+        // The request's record carries what the flow assigned under a name of it
+        // (`record.band`), read from the copy `vars` holds: `record` and `$record`
+        // are one object as a run starts, and where they are two, a name of
+        // `record` is no name of `$record`.
+        const requestRecord = record === variables.get('record') ? (vars.record as Record<string, unknown>) : record;
         const request = await service.openNodeRequest({
           object,
           recordId: String(recordId),
@@ -324,7 +360,7 @@ export function registerApprovalNode(
           // that is the decider, who acts in this segment (the envelope below)
           // but did not submit the run.
           submitterId: runTriggerUser(context),
-          record,
+          record: requestRecord,
           // [ADR-0019 R3 ▲3, #40399] The pre-image of the save that started
           // the run, as the ENGINE holds it on the run's context (N3): never
           // the `previous` variable, which an `assignment` node may set, so
@@ -336,7 +372,7 @@ export function registerApprovalNode(
           // #3447 P2: flow variables (nested, as CEL conditions see them) — the
           // `vars.*` root for `expression` approvers; `record` above doubles as
           // their `trigger.*` snapshot root.
-          variables: nestVariables(variables),
+          variables: vars,
           // [ADR-0053 D-D1 item 16] The zone the engine seeded on this run or
           // resumed segment, which the flow's own CEL names days in.
           timezone: typeof context?.timezone === 'string' ? context.timezone : undefined,
