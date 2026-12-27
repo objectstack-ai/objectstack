@@ -58,7 +58,7 @@ import {
   type AuditSealPassLocks,
 } from './seal-lock.js';
 import { anchoredPublicKeyOf, SigningKeyTrust } from './verifier.js';
-import { isOrderedElsewhere } from './window-walk.js';
+import { isOrderedElsewhere, rowsStillToSeal } from './window-walk.js';
 
 /**
  * ADR-0154 D3 — the sealer: after a settle lag, one window at a time, under
@@ -81,7 +81,9 @@ import { isOrderedElsewhere } from './window-walk.js';
  *     oldest row, it seals every window that ended at least
  *     {@link AUDIT_SEAL_SETTLE_MS} ago and holds a row. An empty window writes
  *     nothing. The hot store and the `archive` datasource are both read, so a
- *     backlog that is partly archived is sealed whole.
+ *     backlog that is partly archived is sealed whole. Before the walk, one read
+ *     a store asks for a row still to seal ({@link rowsStillToSeal}): with
+ *     none, the pass ends there and reads no sealed window again.
  *
  * Each checkpoint carries the sealed-through watermark: the end of the last
  * window the sealer had completed for every chain when it wrote it.
@@ -263,6 +265,9 @@ const leafOrder = (a: { id: string; at: string }, b: { id: string; at: string })
   a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
 const iso = (ms: number): string => new Date(ms).toISOString();
+
+/** The chain value a chain key stands for: the inverse of {@link chainKeyOf}. */
+const chainOfKey = (key: string): string | null => (key.startsWith('org:') ? key.slice('org:'.length) : null);
 
 /**
  * S4: a fault that belongs to one chain — a row of it a canonical rule
@@ -751,6 +756,8 @@ class ObjectPass {
   private floor: number | null = null;
   /** S4: each chain's own cursor, the start of the window after its last `window` checkpoint. */
   private readonly cursors = new Map<string, number>();
+  /** Whether the late pass read a row at or past its chain's cursor, which the window walk seals. */
+  private metUnsealed = false;
   /** S4: the chains a chain-local fault put out for the rest of this pass, and the window each stays unsealed from. */
   readonly skipped = new Map<string, ChainSkip>();
   /** The windows this pass sealed late, by chain. */
@@ -797,6 +804,7 @@ class ObjectPass {
     const [top] = await this.checkpoints.find(AUDIT_CHECKPOINT_OBJECT, {
       where: { sealed_object: this.plan.name },
       orderBy: [{ field: 'sealed_through', order: 'desc' }],
+      fields: ['sealed_through'],
       limit: 1,
     });
     this.watermark = top ? Date.parse(canonicalDatetime(top.sealed_through, 'sealed_through')) : null;
@@ -815,6 +823,7 @@ class ObjectPass {
     if (this.floor !== null) {
       const recent = await this.checkpoints.find(AUDIT_CHECKPOINT_OBJECT, {
         where: { sealed_object: this.plan.name, kind: 'window', window_start: { $gte: iso(this.floor) } },
+        fields: ['chain_key', 'window_start', 'part_index', 'final_part'],
       });
       // S7: a chain whose newest `window` part is not final resumes that window, from the next part.
       const newest = new Map<string, { start: number; part: number; final: boolean }>();
@@ -844,7 +853,13 @@ class ObjectPass {
     }
     const due = windowOf(this.now - AUDIT_SEAL_SETTLE_MS);
 
-    if (lastWindow !== null) await this.sealLate(lastWindow);
+    if (lastWindow !== null) {
+      await this.sealLate(lastWindow);
+      if (await this.nothingToSeal(lastWindow + AUDIT_SEAL_WINDOW_MS, due)) {
+        this.drained = true;
+        return this.written;
+      }
+    }
 
     let cursor: number | null = this.floor;
     if (cursor === null) {
@@ -916,8 +931,10 @@ class ObjectPass {
   private async sealLate(lastWindow: number): Promise<void> {
     const from = windowOf(this.now - AUDIT_SEAL_LATE_HORIZON_MS);
     const to = lastWindow + AUDIT_SEAL_WINDOW_MS;
+    // Without the id and hash lists, which grow with every row of the horizon: a window that differs reads its own.
     const listed = await this.checkpoints.find(AUDIT_CHECKPOINT_OBJECT, {
       where: { sealed_object: this.plan.name, window_start: { $gte: iso(Math.min(from, lastWindow)), $lt: iso(to) } },
+      fields: ['id', 'chain_key', 'window_start', 'leaf_count'],
     });
     const byWindow = new Map<number, Row[]>();
     for (const row of listed) {
@@ -937,7 +954,8 @@ class ObjectPass {
       const holders = byWindow.get(start) ?? [];
       if ((await this.countRows(start, start + AUDIT_SEAL_WINDOW_MS)) === listedCount(holders)) continue;
       const ids = new Set<string>();
-      for (const holder of holders) {
+      const whole = holders.length === 0 ? [] : await this.checkpoints.find(AUDIT_CHECKPOINT_OBJECT, { where: { id: { $in: holders.map((h) => h.id) } } });
+      for (const holder of whole) {
         try {
           for (const id of checkpointBodyFromRow(holder).row_ids) ids.add(id);
         } catch (err) {
@@ -945,10 +963,41 @@ class ObjectPass {
           this.skip(String(holder.chain_key), err, start); // S4: a malformed checkpoint of its chain
         }
       }
-      const chains = await this.readWindow(start, (row) =>
-        !ids.has(rowIdOf(row)) && start < this.cursorOf(chainKeyOf(chainValueOf(row, this.plan.chainField))));
+      const chains = await this.readWindow(start, (row) => {
+        if (start < this.cursorOf(chainKeyOf(chainValueOf(row, this.plan.chainField)))) return !ids.has(rowIdOf(row));
+        this.metUnsealed = true; // the window walk's
+        return false;
+      });
       await this.writeChains(chains, start, 'late', this.watermark ?? start);
     }
+  }
+
+  /**
+   * Whether no store holds a row the window walk would seal, so the pass can end
+   * without it. A pass with a row to seal walks from the floor, every window
+   * whole, as it always did: so what is sealed, and in which order, does not
+   * depend on this answer. A chain skipped for a fault (S4) has no checkpoint
+   * past its rows, so they are rows to seal, and the walk meets them again.
+   *
+   * It answers `false` where one read cannot tell:
+   *  - the late pass read a row the walk has to seal ({@link metUnsealed}). The
+   *    late pass compares chains here; a database that compares text without
+   *    case may take a new chain for a sealed one;
+   *  - there are more chains than one read can name.
+   */
+  private async nothingToSeal(sealedTo: number, due: number): Promise<boolean> {
+    if (this.floor === null || this.metUnsealed) return false;
+    const cursors = new Map<string | null, number>();
+    for (const [key, cursor] of this.cursors) if (cursor > this.floor) cursors.set(chainOfKey(key), cursor);
+    const where = rowsStillToSeal(this.plan.chainField, this.floor, sealedTo, due, cursors);
+    if (where === null) return false;
+    await this.lock.renew(LOCK_TTL_MS);
+    for (const store of this.stores()) {
+      // Ordered, so a database reads the hours by their index: unordered, PostgreSQL read the whole table for one row.
+      const query = { where, orderBy: [{ field: 'created_at', order: 'asc' }], fields: ['id'], limit: 1 };
+      if ((await this.find(store, query)).length > 0) return false;
+    }
+    return true;
   }
 
   /** The stores a pass reads: the hot store, then the archive. */
