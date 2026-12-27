@@ -272,7 +272,7 @@ const pt = {
         switchedOff: "a unidade de negócios está desativada",
         membershipEnded: "o usuário já fez parte dela e essa participação terminou; altere o campo “Vigente até” para incluí-lo novamente",
         unitNotAssigned: "a unidade de negócios não foi atribuída",
-        heldElsewhere: "já ocupado em outra unidade de negócios",
+        heldElsewhere: "não adicionado: até que o banco de dados seja atualizado com “os migrate apply”, um usuário só pode ocupar um cargo em uma unidade de negócios; já ocupado em outra unidade de negócios",
         heldWithoutUnit: "já ocupado, sem unidade de negócios",
         unreadable: "não foi possível ler a célula",
       },

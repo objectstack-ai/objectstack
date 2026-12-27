@@ -1096,7 +1096,7 @@ export function DataPillar({
     return ordered
         .map((n) => byName.get(n)!)
         // objectui#11780 — a column the platform injects AND hides (`__search`,
-        // `owning_business_unit_id`) is no column an author manages. Read off
+        // `owning_company_id`) is no column an author manages. Read off
         // the definition this memo already holds, so the key stays
         // `objDraft.fields` and the identity reasoning above is unchanged.
         .filter((e) => !isStudioHiddenSystemField(e.def))

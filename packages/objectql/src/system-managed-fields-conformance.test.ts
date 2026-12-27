@@ -41,7 +41,7 @@ describe('[#3058] PUBLIC_FORM_SERVER_MANAGED_FIELDS conformance', () => {
   const activelyInjected = (): Set<string> =>
     new Set<string>([
       // organization_id, created_at, created_by, updated_at, updated_by,
-      // owner_id, owning_business_unit_id, owning_company_id
+      // owner_id, owning_company_id
       ...injectedByRegistry(),
       SEARCH_COMPANION_FIELD, // '__search' — hidden search-normalization companion (search-companion.ts)
       SystemFieldName.ID, // 'id' — driver-provisioned primary key
@@ -54,14 +54,12 @@ describe('[#3058] PUBLIC_FORM_SERVER_MANAGED_FIELDS conformance', () => {
   //   • is_deleted / deleted_at — soft-delete state, written by the lifecycle/
   //     trash layer at runtime, never client-suppliable on a public form.
   //
-  // `owning_business_unit_id` USED TO LIVE HERE and has MOVED to Group A
-  // (#5677): ADR-0117 D1's injection landed, `applySystemFields` now provisions
-  // the column on the default (`ownership: undefined` / `'user'`) tier this
-  // group's probe object uses, so Group A derives it from live code. Leaving it
-  // listed here as well would now fail the partition test as a stray entry —
-  // which is exactly the signal #4611 wrote this migration note for.
+  //   • owning_business_unit_id — the column versions 17.0.0 to 19.0.0 added
+  //     (ADR-0117). The platform adds it to no object now, and an app's own
+  //     field of that name is still not offered on a public form.
   const reservedDefenseInDepth = new Set<string>([
     SystemFieldName.TENANT_ID, // 'tenant_id'
+    SystemFieldName.OWNING_BUSINESS_UNIT_ID, // 'owning_business_unit_id'
     'is_deleted',
     SystemFieldName.DELETED_AT, // 'deleted_at'
   ]);
@@ -77,15 +75,11 @@ describe('[#3058] PUBLIC_FORM_SERVER_MANAGED_FIELDS conformance', () => {
       'updated_at',
       'updated_by',
       'owner_id',
-      // [ADR-0117 D1 / #5677] The migrated name. Listed explicitly so the move
-      // out of the reserved group is PINNED: without this, a regression that
-      // stopped injecting the column would silently make Group A shrink back
-      // and the partition test would then demand it be re-listed as reserved —
-      // a green suite describing the opposite of the accepted decision.
-      SystemFieldName.OWNING_BUSINESS_UNIT_ID,
+      'owning_company_id',
     ]) {
       expect(injected.has(f)).toBe(true);
     }
+    expect(injected.has(SystemFieldName.OWNING_BUSINESS_UNIT_ID)).toBe(false);
   });
 
   it('every server-injected system field is on the public-form denylist (no anonymous-write leak)', () => {

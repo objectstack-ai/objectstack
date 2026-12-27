@@ -36,6 +36,7 @@ One run at a time in a checkout: every start compiles `./app` into the same `app
 | `--unit-rows` | off | with `--unit-rules` on MySQL: store one grant row for the unit in place of one for each person |
 | `--unit-records` | `1000000` | records of the unit-rule leg; the three members see a thousandth, a hundredth and a tenth of them |
 | `--unit-upgrade` | off | run the upgrade leg (see below) over N stored grants in place of the baseline's scenarios (PostgreSQL and SQLite) |
+| `--person-shares` | off | run the person-share leg (see below), with N records shared with one member, in place of the baseline's scenarios |
 
 The run writes `results/<dialect>-<scale>.json` (every sample, plus the SQL text
 of each admin scenario) and `results/<dialect>-<scale>.md` (the table). A run
@@ -171,6 +172,24 @@ before on the same data, which reads every grant of the stored rule each time.
 
 It writes `results/<dialect>-<N>-unitupgrade.json` and `.md`, in a database of its
 own (`os_sqlperf_upgrade`).
+
+### The person-share leg (`--person-shares N`)
+
+Issue #45995: what a member pays to list and count an object of which N records
+are shared with that member one by one, at 2N records. Two more members hold 10
+and 1,000 shares: they are the control. The leg shares one record through the
+product's own door and takes the row that stores as the pattern for the others.
+
+On PostgreSQL the answer turns on `work_mem`. While the planner expects the shared
+ids to fit in it, each record is looked up in a hash table of them; past that the
+whole list of ids is walked for every record, and the count does not come back.
+Run it at the default `work_mem` (4 MB) with 500,000: a request past
+`--request-timeout-ms` fails the run. The report names the setting, and the leg
+never changes it. That the plan hashes is pinned in CI by
+`packages/drivers/driver-sql/src/fixed-read-leaf-many-shares-45995.test.ts`.
+
+It writes `results/<dialect>-<N>-personshares.json` and `.md`, in a database of its
+own (`os_sqlperf_person`).
 
 ### The paged-list total (R12)
 

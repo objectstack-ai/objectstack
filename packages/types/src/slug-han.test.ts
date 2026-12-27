@@ -8,7 +8,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { needsRomanizer, romanizeHan, slugify, SLUG_MAX_LENGTH, type PinyinFn } from './slug-han.js';
+import { needsRomanizer, romanizeHan, romanizeHanByCharacter, slugify, SLUG_MAX_LENGTH, type PinyinFn } from './slug-han.js';
 
 const READINGS: Record<string, string> = { 客: 'ke', 户: 'hu', 名: 'ming', 称: 'cheng', 绿: 'lv', 色: 'se' };
 const pinyin = vi.fn<PinyinFn>((text) => [...text].map((char) => READINGS[char] ?? '?'));
@@ -42,6 +42,25 @@ describe('romanizeHan', () => {
       expect(romanizeHan(text, pinyin)).toBe(text);
     }
     expect(pinyin).not.toHaveBeenCalled();
+  });
+});
+
+describe('romanizeHanByCharacter', () => {
+  it('gives each Chinese character as one word, and leaves the rest where it was', () => {
+    expect(slugify(romanizeHanByCharacter('客户名称', pinyin))).toBe('ke_hu_ming_cheng');
+    expect(slugify(romanizeHanByCharacter('客户ID 2', pinyin))).toBe('ke_hu_id_2');
+  });
+
+  it('asks the dictionary word by word, so a reading follows its neighbours', () => {
+    romanizeHanByCharacter('绿色', pinyin);
+    expect(pinyin.mock.calls).toEqual([['绿色', { toneType: 'none', type: 'array', v: true }]]);
+  });
+
+  it('answers the same where the runtime knows no words, and leaves other scripts alone', () => {
+    intl.Segmenter = undefined;
+    expect(slugify(romanizeHanByCharacter('客户名称', pinyin))).toBe('ke_hu_ming_cheng');
+    expect(romanizeHanByCharacter('顧客リスト', pinyin)).toBe('顧客リスト');
+    expect(romanizeHanByCharacter('Order Date', pinyin)).toBe('Order Date');
   });
 });
 

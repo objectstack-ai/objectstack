@@ -497,6 +497,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
       ) : (
         <LineItemsField
           value={rows}
+          storedRows={original}
           onChange={onChange}
           disabled={session.saving}
           contextRecord={record?.data as Record<string, unknown> | undefined}

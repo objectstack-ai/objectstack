@@ -381,8 +381,10 @@ export class RuleRegrantQueue {
   /**
    * Queue a re-grant. Returns immediately — the caller is a write hook and
    * must not wait. Failures are logged, never rethrown: an unhandled rejection
-   * from a detached task would take down the host, and the failure mode here
-   * is under-sharing, which the next boot repairs.
+   * from a detached task would take down the host. What a failure leaves is the
+   * caller's to say in `onError`: under-sharing where the revoke before it
+   * succeeded, and grants that still stand where it did not. The next boot
+   * repairs both.
    */
   enqueue(task: () => Promise<void>, onError?: (err: unknown) => void): void {
     this.depth += 1;

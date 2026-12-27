@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   OWNING_COMPANY_CHAIN_MAX_DEPTH,
   judgeOwningCompanies,
+  resolveCoveredCompanies,
   resolveOwningCompanies,
   type OwningCompanyReader,
   type OwningCompanyUnit,
@@ -100,5 +101,104 @@ describe('[ADR-0117] whether a unit may be a record’s company', () => {
   it('only a unit that is its own answer', async () => {
     const verdicts = await judgeOwningCompanies(['east', 'south', 'group', 'finance', 'gone'], readerOver(GROUP));
     expect(Object.fromEntries(verdicts)).toEqual({ east: true, south: true, group: false, finance: false, gone: false });
+  });
+});
+
+/** What each unit covers, by id and in order. */
+const covers = async (rows: Row[], ...ids: string[]) =>
+  Object.fromEntries([...await resolveCoveredCompanies(ids, readerOver(rows))]
+    .map(([id, { companies }]) => [id, [...companies].sort()]));
+
+describe('[ADR-0117 D6] which companies a unit covers', () => {
+  /** The ruling records' own example: a sales department of East, Suzhou below East, South beside it, the group's finance. */
+  const RULED: Row[] = [
+    ['group', 'division'],
+    ['group_finance', 'department', 'group'],
+    ['east', 'company', 'group'],
+    ['east_sales', 'department', 'east'],
+    ['suzhou', 'company', 'east'],
+    ['suzhou_sales', 'department', 'suzhou'],
+    ['south', 'company', 'group'],
+  ];
+
+  it('the table of the ruling records', async () => {
+    expect(await covers(RULED, 'east_sales', 'east', 'suzhou_sales', 'suzhou', 'south', 'group', 'group_finance')).toEqual({
+      east_sales: ['east'],
+      east: ['east', 'suzhou'],
+      suzhou_sales: ['suzhou'],
+      suzhou: ['suzhou'],
+      south: ['south'],
+      group: ['east', 'south', 'suzhou'],
+      group_finance: [],
+    });
+  });
+
+  it('a top unit typed as a company is the group as soon as a company is below it, and is not covered itself', async () => {
+    const typed = RULED.map((r) => (r[0] === 'group' ? ['group', 'company'] : r) as Row);
+    expect(await covers(typed, 'group', 'group_finance', 'east_sales')).toEqual({
+      group: ['east', 'south', 'suzhou'], group_finance: [], east_sales: ['east'],
+    });
+  });
+
+  it('a company alone in its tree is an ordinary company', async () => {
+    const single: Row[] = [['acme', 'company'], ['sales', 'department', 'acme']];
+    expect(await covers(single, 'acme', 'sales')).toEqual({ acme: ['acme'], sales: ['acme'] });
+  });
+
+  it('a department with a company below it covers that company beside its own', async () => {
+    const rows: Row[] = [
+      ['group', 'division'], ['regions', 'division', 'group'], ['south', 'company', 'regions'],
+      ['east', 'company', 'group'], ['overseas', 'division', 'east'], ['tokyo', 'company', 'overseas'], ['osaka', 'company', 'east'],
+    ];
+    expect(await covers(rows, 'regions', 'overseas')).toEqual({
+      regions: ['south'], overseas: ['east', 'tokyo'],
+    });
+  });
+
+  it('one tree says nothing about another, and a tree without any company is not the group', async () => {
+    const rows: Row[] = [
+      ['a', 'division'], ['a_sub', 'company', 'a'], ['b', 'company'], ['b_dept', 'department', 'b'], ['c', 'division'], ['c_dept', 'department', 'c'],
+    ];
+    expect(await covers(rows, 'a', 'b', 'b_dept', 'c', 'c_dept')).toEqual({
+      a: ['a_sub'], b: ['b'], b_dept: ['b'], c: [], c_dept: [],
+    });
+  });
+
+  it('a unit whose place cannot be told covers nothing', async () => {
+    const rows: Row[] = [
+      ['c', 'company'],
+      ['x', 'department', 'y'], ['y', 'department', 'x'], ['under_loop', 'company', 'x'],
+      ['orphan', 'department', 'removed'],
+      ['foreign', 'division', undefined, 'org_2'], ['d', 'department', 'foreign', 'org_1'],
+    ];
+    expect(await covers(rows, 'gone', 'x', 'orphan', 'd')).toEqual({ gone: [], x: [], orphan: [], d: [] });
+    // A way up past the cap: the company at its end is not found.
+    const long: Row[] = [['u0', 'company']];
+    for (let i = 1; i <= OWNING_COMPANY_CHAIN_MAX_DEPTH; i++) long.push([`u${i}`, 'department', `u${i - 1}`]);
+    expect(await covers(long, `u${OWNING_COMPANY_CHAIN_MAX_DEPTH - 1}`, `u${OWNING_COMPANY_CHAIN_MAX_DEPTH}`)).toEqual({
+      [`u${OWNING_COMPANY_CHAIN_MAX_DEPTH - 1}`]: ['u0'], [`u${OWNING_COMPANY_CHAIN_MAX_DEPTH}`]: [],
+    });
+  });
+
+  it('agrees with the mark: a unit covers the company its records are marked with', async () => {
+    const all = RULED.map(([id]) => id);
+    const marks = await resolveOwningCompanies(all, readerOver(RULED));
+    const covered = await resolveCoveredCompanies(all, readerOver(RULED));
+    for (const [id, company] of marks) {
+      if (company !== null) expect(covered.get(id)!.companies.has(company)).toBe(true);
+      // No mark: the group's top covers what is below it, the head-office department nothing.
+      else expect([...covered.get(id)!.companies].sort()).toEqual(id === 'group' ? ['east', 'south', 'suzhou'] : []);
+    }
+  });
+
+  it('reads the companies once, and one level at a time for everybody together', async () => {
+    const reader = readerOver(RULED);
+    await resolveCoveredCompanies(['east_sales', 'suzhou_sales', 'group_finance'], reader);
+    expect(reader.companies).toHaveBeenCalledTimes(1);
+    expect(reader.units.mock.calls).toEqual([[['east_sales', 'suzhou_sales', 'group_finance']], [['group']]]);
+
+    const idle = readerOver(RULED);
+    expect((await resolveCoveredCompanies([], idle)).size).toBe(0);
+    expect(idle.companies).not.toHaveBeenCalled();
   });
 });

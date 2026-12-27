@@ -3,7 +3,7 @@
 /** The reading of a comment's text (`comment-text.ts`): what is a mark, and what stays as typed. */
 
 import { describe, expect, it } from 'vitest';
-import { commentLine, commentPlainText, readCommentBlocks, readCommentInline } from './comment-text';
+import { commentLine, commentPlainText, readCommentBlocks, readCommentInline, type CommentInlineNode } from './comment-text';
 
 describe('the pieces of a comment', () => {
   it('blocks: text, a list, a fenced block, top to bottom', () => {
@@ -64,4 +64,33 @@ describe('the words of a comment', () => {
   ])('what is no mark stays as typed: %j', (text) => {
     expect(commentPlainText(text)).toBe(text);
   });
+});
+
+describe('a comment reads in time linear in its length', () => {
+  const SIZE = 100_000;
+  const BUDGET_MS = 1_000;
+  const MAX_DEPTH = 10;
+  const depthOf = (nodes: readonly CommentInlineNode[]): number =>
+    Math.max(0, ...nodes.map((node) => ('children' in node ? 1 + depthOf(node.children) : 0)));
+
+  it('marks nest to a fixed depth, and a deeper one stays text', () => {
+    const nested = (levels: number) => '*'.repeat(4 * levels + 2);
+    expect(depthOf(readCommentInline(nested(MAX_DEPTH)))).toBe(MAX_DEPTH);
+    expect(commentPlainText(nested(MAX_DEPTH))).toBe('**');
+    expect(depthOf(readCommentInline(nested(MAX_DEPTH + 2)))).toBe(MAX_DEPTH);
+    expect(commentPlainText(nested(MAX_DEPTH + 2))).toBe('*'.repeat(10));
+  });
+
+  it('at any length, the time and the depth stay within their bounds', () => {
+    const stars = '*'.repeat(SIZE);
+    const manyLines = ` *a\`\n${'` *a`\n'.repeat(SIZE / 6)}`;
+    for (const text of [stars, `${stars}x${stars}`, `- ${stars}`, manyLines]) {
+      const started = performance.now();
+      const nodes = readCommentInline(text);
+      commentPlainText(text);
+      commentLine(text);
+      expect(performance.now() - started).toBeLessThan(BUDGET_MS);
+      expect(depthOf(nodes)).toBeLessThanOrEqual(MAX_DEPTH);
+    }
+  }, 120_000);
 });
