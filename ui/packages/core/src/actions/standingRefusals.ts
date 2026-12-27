@@ -19,15 +19,20 @@
  * Module state, not the runner's: a host builds a new runner whenever the
  * page's context changes, and the toast outlives it.
  */
-const standing = new Map<string, () => void>();
+const standing = new Map<string | symbol, () => void>();
 
-/** The run a refusal answers; `undefined` for an action nothing identifies. */
+/**
+ * The run a refusal answers, by the action's name, its target or its label.
+ * `undefined` for an action with none of them: nothing tells its next run from
+ * another action's, so its refusals wait for the person, or for
+ * {@link closeStandingRefusals}.
+ */
 export function refusalKeyOf(
-  action: { name?: unknown; target?: unknown },
+  action: { name?: unknown; target?: unknown; label?: unknown },
   objectName: unknown,
   recordId: unknown,
 ): string | undefined {
-  const id = [action.name, action.target].find((v): v is string => typeof v === 'string' && v !== '');
+  const id = [action.name, action.target, action.label].find((v): v is string => typeof v === 'string' && v !== '');
   return id === undefined ? undefined : JSON.stringify([objectName ?? null, id, recordId ?? null]);
 }
 
@@ -35,7 +40,7 @@ export function refusalKeyOf(
  * Takes the refusal of an earlier run off the screen, if it still stands. A
  * host's closer that throws never stops the run it makes way for.
  */
-export function closeStandingRefusal(key: string | undefined): void {
+export function closeStandingRefusal(key: string | symbol | undefined): void {
   if (key === undefined) return;
   const close = standing.get(key);
   standing.delete(key);
@@ -53,5 +58,5 @@ export function closeStandingRefusals(): void {
 
 /** Holds what the toast handler returned for a refusal; a handler that returns no function has nothing to close. */
 export function keepStandingRefusal(key: string | undefined, close: unknown): void {
-  if (key !== undefined && typeof close === 'function') standing.set(key, close as () => void);
+  if (typeof close === 'function') standing.set(key ?? Symbol('unidentified run'), close as () => void);
 }

@@ -127,6 +127,24 @@ describe('the next run of the same action takes its refusal away (objectstack#46
     expect(open).toEqual([]);
   });
 
+  it('an action known only by its label is still one action', async () => {
+    const runner = runnerOn(record, { undefined: [refused('Short by 2.'), refused('Short by 1.')] });
+    const labelled = run('', { name: undefined, target: undefined, label: 'Post' });
+    await runner.execute(labelled);
+    await runner.execute(labelled);
+    expect(open).toEqual(['Short by 1.']);
+  });
+
+  it('an action nothing identifies keeps each refusal until the signed-in person changes', async () => {
+    const runner = runnerOn(record, { undefined: [refused('A.'), refused('B.')] });
+    const nameless = run('', { name: undefined, target: undefined });
+    await runner.execute(nameless);
+    await runner.execute(nameless);
+    expect(open).toEqual(['A.', 'B.']);
+    closeStandingRefusals();
+    expect(open).toEqual([]);
+  });
+
   it('a closer that throws does not stop the run', async () => {
     const answers = { post: [refused('Short by 2.'), { success: true }] };
     const runner = runnerOn(record, answers, () => () => { throw new Error('gone'); });
