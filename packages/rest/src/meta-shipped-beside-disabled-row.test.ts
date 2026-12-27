@@ -70,8 +70,12 @@ const ONE_SLOT_TYPES = (() => {
 
 function makeEngine(registry: SchemaRegistry, rows: Row[]) {
     const matches = (row: Row, where: Row | undefined) => Object.entries(where ?? {}).every(([k, v]) => {
-        const member = (v as { $in?: unknown[] } | null)?.$in;
-        return Array.isArray(member) ? member.includes(row[k]) : v === null ? row[k] == null : row[k] === v;
+        if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`);
+        if (v === null) return row[k] == null;
+        if (typeof v !== 'object') return row[k] === v;
+        const { $in: member, ...rest } = v as { $in?: unknown };
+        if (!Array.isArray(member) || Object.keys(rest).length > 0) throw new Error(`fake driver: unsupported filter on ${k}`);
+        return member.includes(row[k]);
     });
     let n = 0;
     return {
