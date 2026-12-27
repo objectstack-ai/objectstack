@@ -331,6 +331,10 @@ export * from './record-change-chain.js';
 // share no other package.
 export * from './lock-wait-limit.js';
 
+// The calls of one batch of a caller. Here because the doors that run the batch
+// and the plugin that counts for all its calls share no other package.
+export * from './batch-calls.js';
+
 // The stored row and the pre-image of a write's `after*` dispatch, whatever an
 // app's hook did to the answer: read by the platform's own handlers. Here because
 // they do not depend on the engine, which keeps the rows and adds its lookup.

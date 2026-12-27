@@ -50,7 +50,7 @@ import { byIdUpdateRecord, rowRequiredIdError, toRowApiError } from './protocol.
 import type { BatchUpdateRequest, BatchUpdateResponse, DeleteManyDataRequest, UpdateManyDataRequest } from '@objectstack/spec/api';
 import type { DroppedFieldsEvent, EngineQueryOptionsParsed } from '@objectstack/spec/data';
 import type { IDataDriver, ISecurityService, SaveReceipt, StoredSaveRecord } from '@objectstack/spec/contracts';
-import { engineCanRollBack, engineCanSaveWhole, isSaveUnitOver, recordNotFoundError, saveUnitOf } from '@objectstack/core';
+import { engineCanRollBack, engineCanSaveWhole, isSaveUnitOver, recordNotFoundError, runAsOneBatch, saveUnitOf } from '@objectstack/core';
 import { omitInternalFieldsFromWriteResponse } from './write-response-internal-fields.js';
 import { writeAtVersion } from './protocol-record-reads.js';
 import { StoredRows } from './stored-rows.js';
@@ -433,10 +433,10 @@ export async function runBatchDataLoop(
     // the parents' summaries recompute once, when the loop has settled, on
     // every way out of it (`inSummaryBatch`). The other operations keep their
     // per-row recompute, which the ruling did not move.
-    if (args.operation === 'update') {
-        return await inSummaryBatch(this.engine, args.object, args.atomic, args.operation, () => runBatchDataRows.call(this, args));
-    }
-    return await runBatchDataRows.call(this, args);
+    // [#46292] The calls of all the rows are one batch, the recompute included.
+    return await runAsOneBatch(() => args.operation === 'update'
+        ? inSummaryBatch(this.engine, args.object, args.atomic, args.operation, () => runBatchDataRows.call(this, args))
+        : runBatchDataRows.call(this, args));
 }
 
 /** The arguments of {@link runBatchDataLoop}, typed once for it and the loop it runs. */
@@ -1026,7 +1026,8 @@ export async function runUpdateManyLoop(
 
     // [#33795] One roll-up batch: the parents' summaries recompute once, when
     // the loop has settled, on every way out of it (`inSummaryBatch`).
-    return await inSummaryBatch(this.engine, object, atomic, 'update', async () => {
+    // [#46292] The calls of all the rows are one batch, as `runBatchDataLoop`'s are.
+    return await runAsOneBatch(() => inSummaryBatch(this.engine, object, atomic, 'update', async () => {
         const results: BatchDataRowResult[] = [];
         let succeeded = 0;
         let failed = 0;
@@ -1085,7 +1086,7 @@ export async function runUpdateManyLoop(
         }
 
         return { results, succeeded, failed };
-    });
+    }));
 }
 
 /** The body of `ObjectStackProtocolImplementation#buildUpdateManyResponse`; the method's docblock there is its contract. */
