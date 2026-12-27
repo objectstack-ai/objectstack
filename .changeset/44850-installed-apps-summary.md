@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/runtime': patch
 '@object-ui/app-shell': patch
 ---
@@ -7,7 +7,7 @@
 perf(packages): Setup → Installed Apps lists from the package summary, not from every full manifest
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 Opening Installed Apps downloaded `GET /api/v1/packages`, which carries every installed package's manifest whole, only to draw one line per package. The page now lists from `GET /api/v1/packages/summary`, and reads one package's manifest (`GET /api/v1/packages/:id`) when its detail sheet opens. The list, the Source filter, the badges, the module grouping and the update marks read as before.
 
