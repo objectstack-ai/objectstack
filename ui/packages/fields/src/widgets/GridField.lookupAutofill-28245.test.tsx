@@ -129,10 +129,12 @@ describe('GridField — a lookup cell pick fills the declared targets (objectsta
     { name: 'unit_price', type: 'number' as const },
   ];
 
-  function Host({ initial, columns = gridColumns, parent }: {
+  function Host({ initial, columns = gridColumns, parent, fills = pairs, columnFields }: {
     initial: Record<string, unknown>[];
     columns?: readonly Record<string, unknown>[];
     parent?: Record<string, unknown>;
+    fills?: readonly Record<string, unknown>[];
+    columnFields?: Readonly<Record<string, unknown>>;
   }) {
     const [rows, setRows] = React.useState(initial);
     // The grid's lookup cells read their records through the renderer
@@ -144,7 +146,8 @@ describe('GridField — a lookup cell pick fills the declared targets (objectsta
           onChange={(next: Record<string, unknown>[]) => setRows(next)}
           field={{ columns } as never}
           contextRecord={parent}
-          lookupAutofill={{ product: pairs }}
+          columnFields={columnFields}
+          lookupAutofill={{ product: fills } as never}
         />
         <output data-testid="rows">{JSON.stringify(rows)}</output>
       </SchemaRendererContext.Provider>
@@ -209,6 +212,39 @@ describe('GridField — a lookup cell pick fills the declared targets (objectsta
       await pickInFirstRow('Gadget');
       await waitFor(() => expect(rowsNow()[0]).toMatchObject({ product: 'p2' }));
       expect(rowsNow()[0].unit_price).toBeNull();
+    });
+
+    const OVERWRITE = [{ source: 'list_price', target: 'unit_price', overwrite: true }];
+    const STORED_LINE = { id: 'l1', product: 'p9', unit_price: 7 };
+
+    it('a rule the stored line meets keeps the cell through every pick, also once a pick has made it false', async () => {
+      render(<Host initial={[STORED_LINE]} columns={lockedBy("record.product == 'p9'")} fills={OVERWRITE} />);
+      await pickInFirstRow('Gadget');
+      await waitFor(() => expect(rowsNow()[0]).toMatchObject({ product: 'p2', unit_price: 7 }));
+      await pickInFirstRow('Widget');
+      await waitFor(() => expect(rowsNow()[0]).toMatchObject({ product: 'p1' }));
+      expect(rowsNow()[0].unit_price).toBe(7);
+    });
+
+    it('a lock only an earlier pick brought is gone with it: the next pick fills the cell', async () => {
+      render(<Host initial={[STORED_LINE]} columns={lockedBy("record.product == 'p2'")} fills={OVERWRITE} />);
+      await pickInFirstRow('Gadget');
+      await waitFor(() => expect(rowsNow()[0]).toMatchObject({ product: 'p2', unit_price: 7 }));
+      await pickInFirstRow('Widget');
+      await waitFor(() => expect(rowsNow()[0]).toMatchObject({ product: 'p1', unit_price: 25 }));
+    });
+
+    it('a target with no column is judged by the field definition the host hands over', async () => {
+      const definedAs = (readonlyWhen: string) => ({ unit_price: { type: 'number', readonlyWhen } });
+      const { unmount } = render(<Host initial={[STORED_LINE]} columns={[gridColumns[0]]} fills={OVERWRITE} columnFields={definedAs("record.product == 'p2'")} />);
+      await pickInFirstRow('Gadget');
+      await waitFor(() => expect(rowsNow()[0]).toMatchObject({ product: 'p2' }));
+      expect(rowsNow()[0].unit_price).toBe(7);
+      unmount();
+
+      render(<Host initial={[STORED_LINE]} columns={[gridColumns[0]]} fills={OVERWRITE} columnFields={definedAs("record.product == 'p1'")} />);
+      await pickInFirstRow('Gadget');
+      await waitFor(() => expect(rowsNow()[0]).toMatchObject({ product: 'p2', unit_price: 50 }));
     });
 
     it('CONTROL: it fills while the rule is false, and on a line that is not saved yet', async () => {
@@ -798,6 +834,13 @@ describe('writesPastLocks: which values of one pick a lock keeps out (objectstac
 
   it('two rules that lock each other settle, and both targets are left alone', () => {
     expect(left((target, values) => (target === 'a' ? values.b === 1 : values.a === 1))).toEqual([]);
+  });
+
+  it('a cycle that ends on an open round leaves its targets alone all the same, and only those', () => {
+    const three = [...writes, { target: 'c', source: 'c', value: 1 }];
+    const inCycle = (target: string, values: Readonly<Record<string, unknown>>) =>
+      (target === 'a' ? values.b === 1 : target === 'b' && values.a === 1);
+    expect(writesPastLocks(three, inCycle).map((w) => w.target)).toEqual(['c']);
   });
 
   it('CONTROL: with no lock every value stands', () => {
