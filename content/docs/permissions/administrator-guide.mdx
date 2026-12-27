@@ -114,6 +114,30 @@ move changes only the company, and the owner stays. Who has the record scope
 nothing changes. A record that cannot move is listed with the reason, and the others go
 on. The top unit of a group is no target.
 
+**Changing the tree asks first.** Another kind or another parent of a unit can
+change which company people belong to. Before you save one in a form, in a list or
+by a bulk edit, a dialog says how many people change company and counts the records
+they own in the old one. **Cancel** saves nothing. Records follow only if you tick
+them, and they move after the unit is saved, by the rules above. When the unit
+itself stops being a company, all of its records are listed. They are already
+ticked for the company above it; where there is none, tick them and pick one. The
+dialog counts what you can read, and a save can still be refused after it.
+
+Creating a unit asks nothing, and neither does the step from one company to
+several. The first company below a unit of kind `company` makes that unit stand
+for the whole group: from then on nobody can choose it, and the records it has keep
+it until you move them.
+
+A record you leave behind keeps the unit it was given, also while that unit is no
+company. The record still shows it as its owning company. Lists and reports still
+filter and group by it, in a row of its own and not in the one for records that
+have no company, but nobody can choose it and no new record gets it. Move such
+records whenever you like. If the unit becomes a company again, they belong to it
+as before. An import, a flow and a save over the API move no records and ask
+nothing:
+[preview it](/docs/api/data-api#post-datasys_business_unitcompany-changepreview)
+first.
+
 Three similarly-named things, three different jobs — don't mix them up:
 
 | Object | Job |

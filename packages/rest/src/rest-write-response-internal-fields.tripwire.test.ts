@@ -442,6 +442,7 @@ const DISPOSITIONS: Record<string, Disposition> = {
   [`POST ${D}/:object/move-company`]: { kind: 'no-record-echo', why: 'Company move report: counts, moved ids with the company each was in, and failed row ids (id, code, refusal sentence), never a record body.' },
   [`POST ${D}/:object/move-company/preview`]: { kind: 'no-record-echo', why: 'Company move preview: counts per company and the companies on offer (id, name); writes nothing and answers no record.' },
   [`POST ${D}/:object/move-company/default`]: { kind: 'no-record-echo', why: 'The company a new record would be given and the ones on offer (id, name); writes nothing and answers no record, the posted one included.' },
+  [`POST ${D}/sys_business_unit/company-change/preview`]: { kind: 'no-record-echo', why: 'What another kind or parent of business units would do: company names, people ids and counts per object; writes nothing and answers no record.' },
   [`POST ${D}/:object/change-owner`]: { kind: 'no-record-echo', why: 'Change Owner report: per-field count and failed row ids (id, code, refusal sentence), never a record body.' },
 
   // [#30237] The recycle bin's acts answer receipts: the restore's is read

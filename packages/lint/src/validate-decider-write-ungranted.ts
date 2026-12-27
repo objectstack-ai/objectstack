@@ -585,7 +585,7 @@ export function addedDeciderWriteFindings(before: AnyRec, after: AnyRec): Decide
     JSON.stringify([path, actorKey(actor), person.who, person.name]);
   const known = new Set(refusedSteps(before).flatMap(({ at, people }) => people.map((person) => key(at, person))));
   return steps.flatMap(({ at, named, people }) => named
-    .filter((person) => (person.name === EVERYONE_POSITION ? people : [person]).some((one) => !known.has(key(at, one))))
+    .filter((person) => (person.who === 'position' && person.name === EVERYONE_POSITION ? people : [person]).some((one) => !known.has(key(at, one))))
     .map((person) => findingFor({ ...at, person })));
 }
 

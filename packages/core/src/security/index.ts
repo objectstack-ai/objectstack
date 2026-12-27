@@ -936,6 +936,17 @@ export {
   type RecordCompany,
 } from './move-record-company.js';
 
+// [#44086, ADR-0117] What another kind or parent of a business unit does to the
+// company of people and records, read before the save.
+export {
+  previewUnitCompanyChange,
+  type UnitCompanyChange,
+  type UnitCompanyEngine,
+  type UnitCompanyGroup,
+  type UnitCompanyPreview,
+  type UnitCompanyRecords,
+} from './unit-company-change.js';
+
 // Ruling of record 6355206139 — the EXTERNAL rung's OWD seam: plugin-security
 // stamps whether a held grant's RLS speaks, plugin-sharing floors the OWD.
 export {

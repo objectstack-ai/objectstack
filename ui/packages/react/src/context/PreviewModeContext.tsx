@@ -6,7 +6,9 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import React, { createContext, useContext } from 'react';
+import React from 'react';
+import { HeldActions } from './HeldActions.js';
+import { PreviewModeContext, usePreviewMode } from './previewModeFlag.js';
 
 /**
  * PreviewModeContext — signals that the subtree is rendered inside a design /
@@ -18,11 +20,13 @@ import React, { createContext, useContext } from 'react';
  * preview escapes the canvas and locks the whole editor — Radix sets body
  * `pointer-events:none` and traps focus while open — which reads as a frozen UI.
  *
+ * No action runs below it either (objectstack#46307): the subtree gets a runner
+ * that refuses every action with one sentence (`HeldActions`), so a block draws
+ * its buttons as on the page and needs no check of its own.
+ *
  * Defaults to `false`, so live runtime usage (record pages, action modals,
  * the field/object designers) is completely unaffected.
  */
-const PreviewModeContext = createContext<boolean>(false);
-
 export const PreviewModeProvider = ({
   value = true,
   children,
@@ -31,11 +35,8 @@ export const PreviewModeProvider = ({
   children: React.ReactNode;
 }) => (
   <PreviewModeContext.Provider value={value}>
-    {children}
+    {value ? <HeldActions>{children}</HeldActions> : children}
   </PreviewModeContext.Provider>
 );
 
-/** True when rendering inside a design / preview surface. Safe outside a provider. */
-export const usePreviewMode = (): boolean => useContext(PreviewModeContext);
-
-export { PreviewModeContext };
+export { PreviewModeContext, usePreviewMode };

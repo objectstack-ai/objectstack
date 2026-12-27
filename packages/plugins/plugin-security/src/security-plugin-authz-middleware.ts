@@ -308,7 +308,7 @@ function denialLocaleOf(
 /**
  * The catalog keys this middleware renders. The first three are the `message`
  * of the gates #7414 / #7451 localized; the rest are the `userMessage` of the
- * owner-anchor, queue, field-write and master-detail write refusals, the
+ * owner-anchor, queue, company-move, field-write and master-detail write refusals, the
  * unreadable-field refusals and the delegated-administration scope
  * refusal ({@link withUserMessage}); the last two are the list rules `field_edit_denied`'s `{{fields}}` is spelled by
  * ({@link labelList}).
@@ -322,6 +322,7 @@ type UserFacingDenialKey =
   | 'record_owner_remove_denied'
   | 'record_queue_change_denied'
   | 'record_queue_assign_denied'
+  | 'record_company_change_denied'
   | 'field_edit_denied'
   | 'field_edit_denied_opaque'
   | 'master_record_edit_denied'
@@ -2429,12 +2430,14 @@ export function registerAuthzMiddleware(
       // [#44086] Asked before the field set is resolved, and whatever that answers:
       // the engine keeps the column on the strength of this check alone.
       if (movesCompany && (guest || !hasTransferGrant())) {
-        throw new PermissionDeniedError(
+        const refusal = new PermissionDeniedError(
           `[Security] Access denied: 'owning_company_id' on '${opCtx.object}' ` + (guest
             ? 'cannot be changed by an anonymous caller, whatever it is granted'
             : 'is system-managed — moving a record to another company requires the transfer grant (allowTransfer or modifyAllRecords)'),
           refusalDetails,
         );
+        throw guest ? refusal
+          : withUserMessage(refusal, userFacingDenialMessage(ctx, 'record_company_change_denied', denialLocalesOf(opCtx.context)));
       }
       if (isInsert || rows.some(writesOwner) || rows.some(writesQueue)) {
         const fields = await this.getObjectFieldNames(metadata, opCtx.object, ql);

@@ -16,6 +16,7 @@
 import { describe, expect, it } from 'vitest';
 import { LiteKernel } from '@objectstack/core';
 import { AutomationEngine } from '../engine.js';
+import type { FlowContender } from '../engine-registration.js';
 import { InMemorySuspendedRunStore } from '../suspended-run-store.js';
 import { AutomationServicePlugin } from '../plugin.js';
 import { isGuardRefusal } from '../guard-refusal.js';
@@ -84,14 +85,14 @@ function flowWith(extra: Record<string, unknown> = {}) {
     };
 }
 
-function engineWith(flow: ReturnType<typeof flowWith>, store?: InMemorySuspendedRunStore) {
+function engineWith(flow: ReturnType<typeof flowWith>, store?: InMemorySuspendedRunStore, armedFrom?: FlowContender) {
     const messaging = fakeMessaging();
     const engine = new AutomationEngine(createTestLogger(), store);
     installBuiltinNodes(engine, {
         logger: createTestLogger(),
         getService: (name: string) => (name === 'messaging' ? messaging.service : undefined),
     } as never);
-    engine.registerFlow(flow.name, flow);
+    engine.registerFlow(flow.name, flow, armedFrom);
     return { engine, messaging };
 }
 
@@ -173,7 +174,12 @@ describe('notify — a currency hole refused after a FAILED tenant-settings read
 });
 
 describe('a resumed segment whose tenant-settings read fails grades the refusal the same way', () => {
-    it('the resumed notify\'s refusal is routed by its fault edge', async () => {
+    // The engine stamps the flow's owner on a copy of the segment's context,
+    // which a flow registered from no source never gets.
+    it.each<[string, FlowContender | undefined]>([
+        ['a flow registered from code', undefined],
+        ['a flow of a package', { source: 'package', packageId: 'com.acme.crm', holder: 'com.acme.crm' }],
+    ])('the resumed notify\'s refusal is routed by its fault edge: %s', async (_from, armedFrom) => {
         const parked = flowWith();
         parked.type = 'screen' as never;
         parked.nodes.splice(1, 0, {
@@ -187,10 +193,10 @@ describe('a resumed segment whose tenant-settings read fails grades the refusal 
 
         const store = new InMemorySuspendedRunStore();
         // Parked by an engine with no resolver: the persisted context carries no currency.
-        const paused = await engineWith(parked, store).engine.execute('deal_won_notice', { params: { amount: 1234.5 }, tenantId: 'org_cn' } as any);
+        const paused = await engineWith(parked, store, armedFrom).engine.execute('deal_won_notice', { params: { amount: 1234.5 }, tenantId: 'org_cn' } as any);
         expect(paused.status).toBe('paused');
 
-        const { engine, messaging } = engineWith(parked, store);
+        const { engine, messaging } = engineWith(parked, store, armedFrom);
         engine.setTenantCurrencyResolver(() => { throw new Error('the localization settings could not be read'); });
         const resumed = await engine.resume(paused.runId!, { variables: { ok: true } } as never);
 

@@ -485,7 +485,7 @@ export async function moveRecordsToCompany(
 }
 
 /** Was the caller refused the read itself? */
-function isReadRefusal(err: unknown): boolean {
+export function isReadRefusal(err: unknown): boolean {
   const e = err as { code?: unknown; status?: unknown; statusCode?: unknown } | null;
   return e?.code === 'PERMISSION_DENIED' || e?.status === 403 || e?.statusCode === 403;
 }

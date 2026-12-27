@@ -56,6 +56,7 @@ const FLOWS = [
     flow('then_event', [form('employee', 'reason'), node('event', 'event_step'), node('decided', 'mark')]),
     flow('wizard', [form('first', 'one'), form('second', 'two')]),
     flow('caller', [form('intro', 'topic'), node('call', 'subflow', { flowName: 'wizard' }), node('after', 'mark')]),
+    flow('outer', [node('call_caller', 'subflow', { flowName: 'caller' }), node('after', 'mark')]),
     flow('batch', [
         node('each', 'map', { collection: { dialect: 'cel', source: '[1, 2]' }, flowName: 'wizard' }),
         node('after', 'mark'),
@@ -252,6 +253,20 @@ describe.each(['memory', 'database'] as const)('an answer that names its form, o
         expect(ran).toEqual([]);
         expect(await engine.resume(runId, { variables: { one: '1' }, screenNodeId: 'first' })).toMatchObject({ success: true });
         expect(ran).toHaveLength(1);
+    });
+
+    it('where the innermost of three runs was cancelled, is refused by the id the caller sent', async () => {
+        const runId = await start(engine, 'outer');
+        await engine.resume(runId, { variables: { topic: 'x' }, screenNodeId: 'intro' });
+        const middle = (await held(engine, runId))!.correlation!.slice('subflow:'.length);
+        await engine.cancelRun((await held(engine, middle))!.correlation!.slice('subflow:'.length), 'test');
+
+        const refused = await engine.resume(runId, { variables: { topic: 'x' }, screenNodeId: 'intro' });
+        expect(refused).toMatchObject(MOVED_ON);
+        expect(refused.error).toContain(`Run '${runId}' is not at screen 'intro'`);
+        expect(refused.error).not.toContain(middle);
+        expect(refused.durationMs).toEqual(expect.any(Number));
+        expect(ran).toEqual([]);
     });
 
     it('where a restored run holds the called run\'s result, goes on with that result and is stored nowhere', async () => {
