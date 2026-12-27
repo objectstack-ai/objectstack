@@ -17,7 +17,7 @@ Skills-docs: none — no published skill teaches the resume body; `content/docs/
 - The place counts, not the spelling: at a step `ask`, `{ "calc.fee": 1 }` and `{ "calc": { "fee": 1 } }` are both `ask.calc.fee`.
 - A step that failed, was tried again and waits takes an answer as any other. Its own `STEP.error` is held.
 - When the flow comes back to a waiting step, what an earlier resume of the same step sent may be sent again. A value the flow changed since is the flow's, and is refused.
-- `$answered` is a key of the engine's: a resume that sends it, at any depth of `output` or `inputs`, answers `400` `INVALID_SIGNAL`.
+- `STEP.$answered` is a name of the engine's: a resume that sends a `$answered` key, at any depth of `output` or `inputs`, answers `400` `INVALID_SIGNAL`, and what a step puts out under it is not kept. A start binds no variable whose name has a `.$` in it; a column of the trigger's record with such a name is read through `record`, and registering a flow logs a `warn` for a declared variable with one.
 - An approval's decision is not a caller's resume and is as before.
 
 A refused resume applies nothing and leaves the run paused. A run that is already paused at a second round when this release is installed holds no record of the earlier answer: the same name is refused, and a resume without it goes on.
@@ -37,8 +37,8 @@ A variable declared as the place for an answer has no default, and a condition a
 - FROM a variable `wait_payment.amount` with `defaultValue: 0`, and the condition `wait_payment.amount > 0`
 - TO the variable with no default, and `has(vars.wait_payment) && has(vars.wait_payment.amount) && vars.wait_payment.amount > 0`
 
-Registering a flow logs one `warn` for each step that waits for a resume and whose id is the name of a variable of the flow, `record`, `previous`, or shares its start with another step's id, and for one with a variable under its id that has a default or is an input. The flow registers and runs.
+Registering a flow logs one `warn` for each step that waits for a resume and whose id is the name of a variable of the flow, `record`, `previous`, or shares its start with another step's id, and for one with a variable under its id that has a default or is an input. The flow registers and runs. A step whose type is registered after the flow is not judged.
 
-A text slot reads two values the run keeps under dotted names as a condition does: the one written last. An assignment to `ask.calc.fee` is what `{{ ask.calc.fee }}` shows, also where the answer to `ask` holds a `calc` of its own.
+One text reads another value. Where the run holds an object under a dotted name (`ask.calc`) and a name inside it (`ask.calc.fee`) entered the run later, `{{ ask.calc.fee }}` shows the later one, as a condition reads it, and `{{ ask.calc }}` shows the object with it. A list, a text or any other value held on the way is shown as it is, and so is a declared variable. What a condition or a computed value reads is unchanged.
 
 <!-- adr-0087: registered resume-output-takes-a-free-place -->

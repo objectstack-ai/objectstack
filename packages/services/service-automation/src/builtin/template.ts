@@ -25,7 +25,7 @@
 
 import { templateEngine } from '@objectstack/formula';
 import { markGuardRefusal } from '../guard-refusal.js';
-import { bindPath, isSkippedScopeKey, scopeContainer } from '../scope-key-segments.js';
+import { bindPath, isPlainObject, isSkippedScopeKey, scopeContainer } from '../scope-key-segments.js';
 
 export type VariableMap = Map<string, unknown>;
 
@@ -62,9 +62,11 @@ export class FlowTextTemplateError extends Error {
  * The nesting follows the 17.x interpolator's precedence: a declared variable
  * wins over a flat key sharing its head (`{a.b}` walked `a`'s value and never
  * read a flat `a.b`), so such a key is not merged into the variable. Between two
- * flat dotted keys the one the run set last is read, as a condition reads it
- * (`celScope`): what an assignment sets as `n1.calc.fee` is read over the
- * `fee` of a value held as `n1.calc`. And no value the run holds is written into.
+ * flat dotted keys where one lies inside an object held under the other, the one
+ * that entered the run later is read, as a condition reads it (`celScope`): what
+ * an assignment sets as `n1.calc.fee` is read over the `fee` of an object held as
+ * `n1.calc`. Any other value held on the way (a list, a text, `null`) is read as
+ * it is. And no value the run holds is written into.
  *
  * It follows the rule `../scope-key-segments.ts` states for every scope
  * builder here, the CEL one included: every container it creates (the root
@@ -81,8 +83,22 @@ export function textTemplateScope(variables: VariableMap): Record<string, unknow
         else scope[key] = value;
     }
     const undeclared = dotted.filter(([[head]]) => scope[head!] === undefined);
-    for (const [segments, value] of undeclared) bindPath(scope, segments, value, owned);
+    for (const [segments, value] of undeclared) {
+        if (!runsThroughValue(scope, segments)) bindPath(scope, segments, value, owned);
+    }
     return scope;
+}
+
+/** Whether the path `segments` runs through a value that is no plain object. */
+function runsThroughValue(scope: Record<string, unknown>, segments: readonly string[]): boolean {
+    let at = scope;
+    for (const segment of segments.slice(0, -1)) {
+        const next = at[segment];
+        if (next === undefined) return false;
+        if (!isPlainObject(next)) return true;
+        at = next;
+    }
+    return false;
 }
 
 /**

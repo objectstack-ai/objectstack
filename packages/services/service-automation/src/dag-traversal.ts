@@ -93,7 +93,7 @@ import { stampFlowRunSlot } from './flow-slots.js';
 import { stampRootRun } from './root-run.js';
 import { stampRecordChangeChain } from './record-change-chain.js';
 import { stampRunFlowChecksum } from './run-flow-checksum.js';
-import { bindPath, copyHeldValue, isSkippedScopeKey, scopeContainer } from './scope-key-segments.js';
+import { bindPath, copyHeldValue, isSkippedScopeKey, isStepRecordName, scopeContainer } from './scope-key-segments.js';
 import { writeStepOutput } from './step-answers.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
@@ -1462,6 +1462,8 @@ export function seedRunVariables(
             if (!variables.has(k)) variables.set(k, v);
         }
     }
+    // Every start passes here, so none binds a name the engine keeps about a step.
+    for (const name of [...variables.keys()]) if (isStepRecordName(name)) variables.delete(name);
     // `previous` is the run's own copy too, by the same rule as the record.
     variables.set('previous', copyHeldValue(context?.previous ?? null));
     variables.set('$runId', runId);

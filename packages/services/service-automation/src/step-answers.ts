@@ -23,16 +23,10 @@
  */
 
 import { hashSpec } from '@objectstack/metadata-core';
-import { ANSWERED_SEGMENT, bindPath, hasReservedVariableKeySegment, isEngineVariable, scopeContainer } from './scope-key-segments.js';
+import { ANSWERED_SEGMENT, bindPath, hasReservedVariableKeySegment, isEngineVariable, isPlainObject, scopeContainer } from './scope-key-segments.js';
 
 /** A value of `output`, by the name it is kept under below the step's id. */
 type Landing = readonly [name: string, value: unknown];
-
-const isPlainObject = (value: unknown): value is Record<string, unknown> => {
-    if (value === null || typeof value !== 'object') return false;
-    const proto = Object.getPrototypeOf(value);
-    return proto === Object.prototype || proto === null;
-};
 
 /** Whether `inner` names a place inside `outer`'s. */
 const liesIn = (inner: string, outer: string): boolean => inner.startsWith(`${outer}.`);
@@ -91,7 +85,7 @@ function land(name: string, value: unknown, held: readonly string[]): Landing[] 
  * Every name the run holds is compared: declared variables, the trigger's
  * record and its columns, what other steps wrote and what the step itself
  * published at its pause. Left out are the engine's own `$` names
- * (`STEP.$mapState`, `STEP.$answered`): the engine reads each by its whole
+ * (`STEP.$answered`): the engine reads each by its whole
  * name, a caller can send none, and to the flow they hold no place.
  */
 export function placeAnswer(
@@ -149,6 +143,23 @@ function claimPlace(tree: AnswerTree, name: string): { inside?: string; covered:
 }
 
 /**
+ * Puts a container where `path` runs through a list by a name: no store keeps a
+ * named part of a list, and an answer is stored with the run.
+ */
+function makeRoom(answers: Record<string, unknown>, path: readonly string[], owned: WeakSet<object>): void {
+    let at: unknown = answers;
+    for (let i = 0; i < path.length - 1; i++) {
+        if (at === null || typeof at !== 'object') return;
+        const next = (at as Record<string, unknown>)[path[i]!];
+        if (Array.isArray(next) && !/^\d+$/.test(path[i + 1]!)) {
+            bindPath(answers, path.slice(0, i + 1), scopeContainer(), owned);
+            return;
+        }
+        at = next;
+    }
+}
+
+/**
  * Write a caller's `output` into `variables` under step `nodeId`, and record it.
  * What {@link placeAnswer} names as taken is not written: such a resume is
  * refused (`refuseTakenPlaces`, `./engine-resume-admission.ts`).
@@ -175,7 +186,11 @@ export function writeAnswer(variables: Map<string, unknown>, nodeId: string, out
             variables.delete(`${nodeId}.${earlier}`);
         }
         if (inside === undefined) answers[name] = value;
-        else bindPath(answers, [inside, ...name.slice(inside.length + 1).split('.')], value, owned);
+        else {
+            const path = [inside, ...name.slice(inside.length + 1).split('.')];
+            makeRoom(answers, path, owned);
+            bindPath(answers, path, value, owned);
+        }
     }
     const record: Array<[string, string]> = [];
     for (const [name, value] of Object.entries(answers)) {
@@ -193,6 +208,8 @@ export function writeAnswer(variables: Map<string, unknown>, nodeId: string, out
  */
 export function writeStepOutput(variables: Map<string, unknown>, nodeId: string, output: Readonly<Record<string, unknown>>): void {
     for (const [key, value] of Object.entries(output)) {
+        // The record is written by a resume alone ({@link writeAnswer}).
+        if (key.split('.').includes(ANSWERED_SEGMENT)) continue;
         const name = `${nodeId}.${key}`;
         variables.set(name, value);
         for (let dot = name.indexOf('.'); dot !== -1; dot = name.indexOf('.', dot + 1)) {

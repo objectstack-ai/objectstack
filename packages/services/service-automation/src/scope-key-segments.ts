@@ -44,8 +44,8 @@ export const SCOPE_KEY_SKIPPED_SEGMENTS: ReadonlySet<string> = new Set(['__proto
 /**
  * The last part of the variable the engine keeps a waiting step's answers
  * under, `STEP.$answered` (`./step-answers.ts`). The engine reads it by that
- * whole name; no expression and no text reads it, so it goes nowhere the flow
- * sends the value of a step.
+ * whole name. The scopes built here (conditions, computed values, text slots)
+ * leave it out, so it goes nowhere the flow sends the value of a step.
  */
 export const ANSWERED_SEGMENT = '$answered';
 
@@ -67,11 +67,26 @@ export function isEngineVariable(name: string): boolean {
     return name.startsWith('$') || name.includes('.$');
 }
 
+/**
+ * Whether a name is one the engine keeps about a step (`STEP.$…`). A start
+ * binds no variable under such a name, whoever hands it over; a column of the
+ * trigger's record is read through `record`.
+ */
+export function isStepRecordName(name: string): boolean {
+    return name.includes('.$');
+}
+
 /** A scope container with no prototype — what every builder here creates. */
 export function scopeContainer(): Record<string, unknown> {
     return Object.create(null) as Record<string, unknown>;
 }
 
+/** Whether `value` is an object of names: no list, no `Date`, no other class. */
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+    if (value === null || typeof value !== 'object') return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+}
 
 /**
  * The segments no flow variable key may have — as its whole name or as any
@@ -117,15 +132,14 @@ export function copyForScopeDescent(value: object): Record<string, unknown> {
 /**
  * Bind `value` at the path `segments` below `root`, as every builder here does:
  * a value on the way that `owned` does not list is replaced by a copy
- * ({@link copyForScopeDescent}), and one that cannot hold the next part (no
- * object, or a list where that part is neither an index nor `length`) by a
- * container, so what is bound last is what the path reads.
+ * ({@link copyForScopeDescent}), and one that is no object by a container, so
+ * what is bound last is what the path reads. A list on the way stays a list.
  */
 export function bindPath(root: Record<string, unknown>, segments: readonly string[], value: unknown, owned: WeakSet<object>): void {
     let cursor = root;
     for (let i = 0; i < segments.length - 1; i++) {
         const next = cursor[segments[i]!];
-        if (typeof next !== 'object' || next === null || (Array.isArray(next) && !/^(?:\d+|length)$/.test(segments[i + 1]!))) {
+        if (typeof next !== 'object' || next === null) {
             const container = scopeContainer();
             owned.add(container);
             cursor[segments[i]!] = container;

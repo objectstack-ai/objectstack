@@ -38,6 +38,15 @@ function makeEngine(store = new InMemorySuspendedRunStore(), logger = silent) {
         return { success: false, error: 'down' };
     }, defineActionDescriptor({ type: 'tries', version: '1.0.0', name: 'Tries', supportsPause: true, resumeAuthority: 'any' }));
     add('writes', (node) => ({ success: true, output: node.config?.output }));
+    /** Fills a variable and puts out values of its own, as `get_record` does. */
+    add('fills', (node, variables) => {
+        variables.set(node.config.name, node.config.value);
+        return { success: true, output: node.config.output };
+    });
+    add('shows', (node, variables) => {
+        reads.push({ value: undefined, text: renderTextSlot(`{{ ${node.config.path} }}`, variables) });
+        return { success: true };
+    });
     add('counts', (_node, variables) => {
         variables.set('rounds', Number(variables.get('rounds') ?? 0) + 1);
         return { success: true };
@@ -173,7 +182,7 @@ describe('where the `output` of a resume lands', () => {
             const runId = await start(flow);
             await refused(runId, { calc: { rate: 9 } });
             await refused(runId, { calc: { fee: 1, rate: 9 } });
-            await refused(runId, { calc: { fee: 1, $mapState: 1 } });
+            await refused(runId, { calc: { fee: 1, $own: 1 } });
             await accepted(runId, fee(1));
             expect(made.reads[0]).toMatchObject({ value: { fee: 1, rate: 2 } });
         });
@@ -238,7 +247,7 @@ describe('where the `output` of a resume lands', () => {
         });
 
         it('the engine’s own `$` names hold no place', () => {
-            const held = new Map<string, unknown>([['$runId', 'r1'], ['ask.$answered', {}], ['ask.calc.$mapState', { started: 1 }]]);
+            const held = new Map<string, unknown>([['$runId', 'r1'], ['ask.$answered', {}], ['ask.calc.$own', { started: 1 }]]);
             expect(placeAnswer(held, 'ask', { calc: 1 })).toEqual({ landings: [['calc', 1]], taken: [] });
         });
 
@@ -286,6 +295,43 @@ describe('where the `output` of a resume lands', () => {
             const runId = await start(flowOf([ASK, assigns('set', { 'ask.calc.fee': 5 }), readsAt('ask.calc.fee')]));
             await accepted(runId, fee(1));
             expect(made.reads).toEqual([{ value: 5, text: '5' }]);
+        });
+    });
+
+    describe('how a name that runs through a held value is read', () => {
+        /** A value held as `ask.calc`, and 5 written as `ask.calc.fee` after it. */
+        const heldAs = (value: unknown): Node[] => [assigns('hold', { 'ask.calc': value }), assigns('set', { 'ask.calc.fee': 5 })];
+        const run = async (nodes: Node[]) => {
+            made.engine.registerFlow('lands', flowOf(nodes) as never);
+            const done = await made.engine.execute('lands');
+            expect(done.success, done.error).toBe(true);
+            return made.reads;
+        };
+
+        it('through an object, every reader reads the write', async () => {
+            expect(await run([...heldAs({ fee: 1, rate: 2 }), readsAt('ask.calc.fee'), readsAt('ask.calc.rate', 'beside')]))
+                .toEqual([{ value: 5, text: '5' }, { value: 2, text: '2' }]);
+        });
+
+        it('a list stays a list, in a condition and in a text', async () => {
+            const [read] = await run([...heldAs([1, 2]), readsAt('ask.calc')]);
+            expect(Array.isArray(read!.value)).toBe(true);
+            expect([...(read!.value as unknown[])]).toEqual([1, 2]);
+            expect(read!.text).toBe('[1,2]');
+        });
+
+        it('a step whose id is the name of the list it fills: a condition reads the list', async () => {
+            const fills = { id: 'cases', type: 'fills', config: { name: 'cases', value: [{ id: 'a' }, { id: 'b' }], output: { count: 2 } } };
+            const flow = flowOf([fills, assigns('second', { second: { dialect: 'cel', source: 'cases[1].id' } }), readsAt('second')]);
+            flow.edges.find((edge) => edge.target === 'second')!.condition = 'size(cases) == 2 && cases[1].id == "b"';
+            made.engine.registerFlow('lands', flow as never);
+            expect((await made.engine.execute('lands')).success).toBe(true);
+            expect(made.reads.map((read) => read.value)).toEqual(['b']);
+        });
+
+        it.each([['a text', 'held', 'held'], ['a number', 0, '0']])('%s stays what a text shows', async (_what, value, text) => {
+            expect((await run([...heldAs(value), readsAt('ask.calc.fee'), { id: 'whole', type: 'shows', config: { path: 'ask.calc' } }])).map((read) => read.text))
+                .toEqual([undefined, text]);
         });
     });
 
@@ -419,13 +465,46 @@ describe('where the `output` of a resume lands', () => {
             const answer = await made.engine.resume(runId, signal);
             expect(answer).toMatchObject({ success: false, code: 'INVALID_SIGNAL' });
             expect(answer.error).toContain('$answered');
-            await accepted(runId, { calc: { $type: 'x', $mapState: 1 } });
+            await accepted(runId, { calc: { $type: 'x', $own: 1 } });
         });
 
         it.each([{ kind: { $answered: {} } }, { kind: [{ ask: { $answered: {} } }] }])('nor in a screen’s input: %j', async (variables) => {
             const runId = await start(flowOf([{ id: 'ask', type: 'screen', config: { title: 'K', fields: [{ name: 'kind', label: 'K', type: 'json' }] } }]));
             expect(await made.engine.resume(runId, { variables })).toMatchObject({ success: false, code: 'INVALID_SIGNAL' });
             expect(await made.engine.hasSuspendedRun(runId)).toBe(true);
+        });
+
+        it.each(['$answered', 'calc.$answered'])('a start binds no variable under a step’s `%s`', async (name) => {
+            const flow = flowOf([ASK], { variables: [{ name: `ask.${name}`, type: 'object', isInput: true, defaultValue: {} }] });
+            const runId = await start(flow, { record: { id: 'r1', [`ask.${name}`]: {} }, params: { [`ask.${name}`]: {} } });
+            const variables = await variablesOf(runId);
+            expect(Object.keys(variables)).not.toContain(`ask.${name}`);
+            expect(variables).toMatchObject({ id: 'r1', record: { [`ask.${name}`]: {} } });
+        });
+
+        it('so what a start hands over changes nothing in what a resume may write', async () => {
+            const own = new Map<string, unknown>();
+            writeAnswer(own, 'ask', { note: 'held' });
+            const flow = flowOf([ASK, readsAt('ask.note')], { variables: [{ name: 'ask.note', type: 'text', defaultValue: 'held' }] });
+            const runId = await start(flow, { record: { id: 'r1', 'ask.$answered': own.get('ask.$answered') } });
+            await refused(runId, { note: 'x' });
+            await accepted(runId);
+            expect(made.reads[0]!.value).toBe('held');
+        });
+
+        it('nor does what a step puts out, at its pause or later', async () => {
+            const runId = await start(flowOf([{ id: 'ask', type: 'publishes', config: { publish: { quote: 1, $answered: {}, 'calc.$answered': {} } } }]));
+            expect(Object.keys(await variablesOf(runId)).filter((name) => name.startsWith('ask'))).toEqual(['ask.quote']);
+        });
+
+        it('a value sent into a list of an earlier answer is stored with the run', () => {
+            const variables = new Map<string, unknown>();
+            writeAnswer(variables, 'ask', { calc: { list: [1, 2], note: 'x' } });
+            writeAnswer(variables, 'ask', { 'calc.list.fee': 3 });
+            expect(JSON.parse(JSON.stringify(variables.get('ask.calc')))).toEqual({ list: { fee: 3 }, note: 'x' });
+            writeAnswer(variables, 'ask', { calc: { list: [1, 2] } });
+            writeAnswer(variables, 'ask', { 'calc.list.0': 3 });
+            expect(variables.get('ask.calc')).toEqual({ list: [3, 2] });
         });
 
         it('no value and no text of the flow holds it; an operator’s read of the paused run does', async () => {
@@ -442,6 +521,16 @@ describe('where the `output` of a resume lands', () => {
             expect(done.output).toEqual({ kept: { note: 'y' } });
             expect(JSON.stringify(done)).not.toContain('$answered');
         });
+    });
+});
+
+describe('registering a flow warns of a declared variable a start does not bind', () => {
+    it.each([['ask.$answered', 1], ['cfg.$mode', 1], ['cfg.mode', 0], ['mode$', 0]])('%s: %i', (name, count) => {
+        const warn = vi.fn();
+        const { engine } = makeEngine(undefined, { ...silent, warn });
+        engine.registerFlow('lands', flowOf([{ id: 'set', type: 'writes' }], { variables: [{ name, type: 'text', isInput: true }] }) as never);
+        expect(engine.getFlowRuntimeStates().map((state) => state.name)).toContain('lands');
+        expect(warn.mock.calls.filter(([message]) => String(message).includes(`variable '${name}'`))).toHaveLength(count);
     });
 });
 

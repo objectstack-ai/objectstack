@@ -13,6 +13,7 @@
 import { collectFlowGraphs, type ActionDescriptor, type FlowParsed } from '@objectstack/spec/automation';
 import type { Logger } from '@objectstack/spec/contracts';
 import { eachVariableKey } from './flow-registration-checks.js';
+import { isStepRecordName } from './scope-key-segments.js';
 
 /** Steps that wait for a run they called and hand a resume down to it: they take no `output` of a caller. */
 const HANDS_A_RESUME_DOWN: ReadonlySet<string> = new Set(['subflow', 'map']);
@@ -23,6 +24,18 @@ const TRIGGER_NAMES = ['record', 'previous'];
 /** The condition that holds once `name` is set: each part is asked for in turn, since a part of what is absent cannot be read. */
 const asksWhetherSet = (name: string): string =>
     name.split('.').map((_part, i, parts) => `has(vars.${parts.slice(0, i + 1).join('.')})`).join(' && ');
+
+/** Warn of each declared variable of `flow` whose name is one the engine keeps about a step: a start binds none. */
+export function warnStepRecordNames(logger: Pick<Logger, 'warn'>, flowName: string, flow: FlowParsed): void {
+    for (const { name } of flow.variables ?? []) {
+        if (!isStepRecordName(name)) continue;
+        logger.warn(
+            `[flow '${flowName}'] variable '${name}' has a \`.$\` in its name, which is the engine's own: a start binds no ` +
+                `variable under it, neither a value it is handed nor the default. Give the variable another name.`,
+            { variable: name },
+        );
+    }
+}
 
 /** Warn of each step of `flow` that a caller may resume and whose id is taken; a type not registered yet is not judged. */
 export function warnWaitingStepNames(

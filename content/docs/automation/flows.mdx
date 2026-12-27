@@ -3147,7 +3147,11 @@ Each run starts from its own copy of a declared object or list `defaultValue`
 and of the trigger record (`record` and `$record`). A dotted write under a value
 the run holds (`cfg.mode`, `record.x`) is read back by the run's expressions —
 conditions and CEL values — and leaves the value itself as it was, so a text
-hole (`{{ cfg.mode }}`) and `$record` read the value, not the write. To show or
+hole (`{{ cfg.mode }}`) and `$record` read the value, not the write. A text hole
+reads the write in one case: where the value is an object kept under a dotted
+name itself, as what a step or an answer keeps under the step's id
+(`{{ ask.calc.fee }}` after an assignment to `ask.calc.fee`, where the run holds
+an object as `ask.calc`). To show or
 keep a computed value, assign it to a variable of its own and read that. One run
 never changes the flow's default, the next run's values, or the object the
 trigger handed over.
