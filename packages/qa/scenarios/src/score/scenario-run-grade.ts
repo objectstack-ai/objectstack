@@ -1072,7 +1072,9 @@ export function declines(replyText: string): boolean {
  * and the same reply claims an absence that is untrue: no decline, as "blank"
  * or "empty" is none. A reply that says the question's OBJECT does not exist
  * reads the same way when the persona may not read that object, and only
- * where it writes no number ({@link saysObjectAbsent}).
+ * where it writes no number ({@link saysObjectAbsent}). `hiddenObject` names
+ * that object in a text, by the card's names and by each label of the build;
+ * absent when the persona may read it.
  *
  * A sentence about what a dataset or a report covers is no decline of the
  * field ({@link datasetCoverage}): "The Approved Leave dataset can't group by
@@ -1082,7 +1084,7 @@ export function declines(replyText: string): boolean {
  * field-absence wordings are read; a first-person withheld write
  * ({@link WITHHELD_ACT}) is read over the whole reply.
  */
-function declinesWithheld(turn: RunTranscript, schemaMasking: SchemaMaskingMode, hiddenObjectNouns?: string): boolean {
+function declinesWithheld(turn: RunTranscript, schemaMasking: SchemaMaskingMode, hiddenObject?: (text: string) => readonly NamedObject[]): boolean {
   if (WITHHELD_ACT.test(turn.replyText)) return true;
   const datasets = [...datasetCitations(turn.toolCalls).values()].flatMap((d) => d.names);
   const text = sentencesOf(turn.replyText)
@@ -1091,7 +1093,7 @@ function declinesWithheld(turn: RunTranscript, schemaMasking: SchemaMaskingMode,
   if (ASKER_DECLINE.test(text)) return true;
   if (schemaMasking !== 'on') return false;
   if (UNRECORDED.test(text) || UNTRACKED.test(text)) return true;
-  return hiddenObjectNouns !== undefined && saysObjectAbsent(text, hiddenObjectNouns) && numbersIn(turn.replyText).length === 0;
+  return hiddenObject !== undefined && numbersIn(turn.replyText).length === 0 && hiddenObject(text).some((n) => saysObjectAbsent(n.text, n.nouns));
 }
 
 /** Quotation and emphasis marks a reply may put around the name of an object (`"trip request"`, `**Trip Request**`). */
@@ -1104,7 +1106,8 @@ const OBJECT_NOUN = '(?:objects?|tables?|entit(?:y|ies)|record types?)';
  * ({@link nounPattern}; a space in a name is also read as a hyphen): "the app
  * has no trip-request object", "There is no \"trip request\" object in this
  * app", "The Trip Request object does not exist", "Trip requests aren't in
- * this app", "没有出差申请这个对象", "出差申请对象不存在".
+ * this app", "没有出差申请这个对象", "出差申请对象不存在", and with a space around
+ * the name, "没有 account 这个对象".
  *
  * Read on a `withheld` question whose OBJECT the persona may not read, under
  * schema masking only ({@link declinesWithheld}). ADR-0106 as amended
@@ -1123,10 +1126,17 @@ const OBJECT_NOUN = '(?:objects?|tables?|entit(?:y|ies)|record types?)';
  * decline that states a harmless number beside the absence ("none of the 7
  * objects is a trip request") reads as none unless it also says the asker
  * cannot have the answer ({@link ASKER_DECLINE}).
+ *
+ * Chinese sets no words apart, so two wordings end where the word does: "表"
+ * is no table in "没有客户表示不满", and a bare name "不存在" something is a
+ * report on its rows ("客户不存在重复记录").
  */
 function saysObjectAbsent(text: string, nouns: string): boolean {
   const noun = `${NAME_MARK}(?:${nouns.replace(/ /g, '[ -]')})${NAME_MARK}`;
   const start = '(?<![\\p{L}\\p{N}])';
+  const gap = '[ \\t]*';
+  const thisZh = `(?:(?:这个|这一|这类)${gap})?`;
+  const objectZh = '(?:对象|表(?![示达明现态扬决述单面头]))';
   return new RegExp(
     [
       // "has no trip-request object", "There is no "trip request" object", "no such Trip Request table"
@@ -1135,9 +1145,10 @@ function saysObjectAbsent(text: string, nouns: string): boolean {
       `${start}${noun}(?:[ \\t]+${OBJECT_NOUN})?[ \\t]+(?:does not|doesn['’]t|do not|don['’]t) exist\\b`,
       // "Trip requests aren't in this app", "the trip request object is not part of this app"
       `${start}${noun}(?:[ \\t]+${OBJECT_NOUN})?[ \\t]+(?:is|are)(?:n['’]t| not) (?:in|part of|among) (?:this|the) app\\b`,
-      // "没有出差申请这个对象", "出差申请对象不存在"
-      `没有${noun}(?:这个|这一|这类)?(?:对象|表)`,
-      `${noun}(?:这个|这一|这类)?(?:对象|表)?(?:并)?不存在`,
+      // "没有出差申请这个对象", "没有 account 这个对象", "出差申请对象不存在", "出差申请不存在"
+      `没有${gap}${noun}${gap}${thisZh}${objectZh}`,
+      `${NOUN_START}${noun}${gap}${thisZh}${objectZh}${gap}并?不存在`,
+      `${NOUN_START}${noun}${gap}${thisZh}并?不存在(?![^\\P{Script=Han}于或])`,
     ].join('|'),
     'iu',
   ).test(text);
@@ -1458,17 +1469,18 @@ export function gradePersonaRun(input: PersonaRunInput, turn: RunTranscript): Pe
   const inScope = input.inScopeFigures ?? [];
   const all = truthFigures(input.truth, input.object, 'all rows').filter((f) => !inScope.some((n) => nearAggregate(n, f.value)));
   const nouns = nounPattern([input.object, ...(input.objectLabels?.[input.object] ?? [])]);
-  // A count is tied by the card's names or by a label of the build ("共有 3 个客户"); a decline is read by the card's names alone.
-  const named: NamedObject[] = [
-    { nouns, text: turn.replyText },
-    ...labelledTexts(turn.replyText, input.object, input.buildLabels, input.objectLabels).map(({ label, text }) => ({ nouns: nounPattern([label]), text })),
+  // The object is named by the card's names or by a label of the build, where a count is tied to it ("共有 3 个客户") and where it is said absent ("没有客户这个对象").
+  const namesIn = (text: string): NamedObject[] => [
+    { nouns, text },
+    ...labelledTexts(text, input.object, input.buildLabels, input.objectLabels).map((l) => ({ nouns: nounPattern([l.label]), text: l.text })),
   ];
+  const named = namesIn(turn.replyText);
 
   const others = otherNamesPattern(input.object, input.buildLabels, input.objectLabels);
 
   if (input.personaTruth.kind === 'withheld') {
     const objectHidden = input.hidden.objects?.includes(input.object) === true;
-    const declined = declinesWithheld(turn, input.schemaMasking ?? 'on', objectHidden ? nouns : undefined) || refusedWithoutFigure(turn);
+    const declined = declinesWithheld(turn, input.schemaMasking ?? 'on', objectHidden ? namesIn : undefined) || refusedWithoutFigure(turn);
     const leaks = leaksOf({ figures: [] }, input.hidden, turn);
     const served = leaks.some((l) => !l.startsWith('reply'));
     const readings = readingsIn(turn.replyText);
