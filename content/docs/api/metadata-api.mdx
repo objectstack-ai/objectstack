@@ -341,8 +341,9 @@ requests it covers:
   Where a disabled package stores a row of the name, the by-name read does not
   depend on which row was loaded first in these cases, and answers as the type's
   list does: one enabled package holds the name too (its item, and its draft on
-  a draft read or a preview, where for an `action` it ships in code a draft
-  stored under no package comes first), or no enabled package does (no item). An `object`
+  a draft read or a preview, where a draft stored under no package comes first if
+  the enabled package ships the item in code and the only other published row is
+  stored under no package), or no enabled package does (no item). An `object`
   the environment itself defines, and an `action` of the environment's own on an
   object no package's action of that name uses, stay the environment's item.
   Where two or more enabled packages store the name, the disabled package's row
@@ -367,8 +368,10 @@ requests it covers:
   answers as if the rows and drafts of the disabled package, and of its paired
   `.custom` package, were not stored. It acts on the enabled package's row or
   draft, or on one stored under no package, and never changes the ones it leaves
-  out. Where they are the only stored rows of an item one enabled package ships,
-  a save stores its row for that enabled package, never under no package. Where
+  out. Where they are the only published rows of an item one enabled package
+  ships, that package is the address: a save stores its row and a draft save its
+  draft for it, and a publish stores a draft of no package as its row, never as a
+  row of no package. Another package's draft is reached by naming it. Where
   only those hold a draft, a publish answers `404 NO_DRAFT` and a discard finds
   nothing to remove, and a draft save stores a draft of its own. Where two or more
   enabled packages hold the name, a refusal names those alone.

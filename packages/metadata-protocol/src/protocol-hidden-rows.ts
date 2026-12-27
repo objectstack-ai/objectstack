@@ -17,9 +17,10 @@
  *  - of an `action`, a row or draft of no package on an object only such
  *    packages use: it customizes the disabled package's action (D4).
  *
- * One answer differs from that: a publish-mode save that finds only such rows,
- * of an item one enabled package ships, is bound to that package, never stored
- * under none ({@link shipperBesideHiddenRows}).
+ * One answer differs from that: where the only published rows are such ones, of
+ * an item one enabled package ships, that package is the address. The save and
+ * the draft save are bound to it, and a draft is published into it, never
+ * stored under none ({@link shipperBesideHiddenRowsOf}).
  *
  * They stay stored, and a request that names their package reaches them as
  * before. Nothing is hidden here, and the doors' own refusals answer, where:
@@ -44,10 +45,11 @@
  * (`resolveWriteHead`), so a draft lands where the door judged it.
  */
 
-import { pairsOf } from '@objectstack/metadata-core';
+import { itemDiscriminator, pairsOf } from '@objectstack/metadata-core';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
+import { lookupArtifactItem, shippedArtifactsOf, shippingPackagesOf } from './protocol-artifact-lookup.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import { rowMatchesOverlayWhere } from './protocol-overlay-merge.js';
@@ -238,27 +240,52 @@ function hiding<H extends AddressHost>(host: H, hidden: HiddenRows): H {
 }
 
 /**
- * [Epic ruling 6781691009] What the publish-mode save naming no package is
- * bound to where the only rows at its address are ones
- * {@link withoutHiddenRows} leaves out: the one enabled package that ships the
- * item, whose customization the save is. A row of no package there would stand
- * beside both holders once the disabled package is enabled again, and a save
- * naming no package would then edit it instead of being refused. `null` where
- * no row was left out (of an `action`, none on the object `body` names) or not
- * exactly one enabled package ships the item: the address stands.
+ * [Epic ruling 6781691009] What a save or a draft save naming no package is
+ * bound to where the only published rows at its address are ones
+ * {@link hiddenRowsOf} hides (`published`, every stored one, at the bundle
+ * member the request addresses): the one enabled package that ships the item,
+ * whose customization it is. The draft is the address of the per-item publish,
+ * the discard, the draft read and the preview too, and one already stored
+ * under no package is published into that package. A row of no package there
+ * would stand beside both holders once the disabled package is enabled again,
+ * and a save naming no package would then edit it instead of being refused.
  *
- * ⛔ Asked with the raw `host`, once no row that counts is at the address.
+ * `null`, and the address stands, where no package's row is there or not
+ * exactly one enabled package ships the item, a bundled type's at that member
+ * (with none named, the canonical one). An `action` is judged at its
+ * key: the rows and the shipped actions on the object `body` names, and with
+ * no body those that use the name on one object.
+ *
+ * ⛔ Asked where a row was hidden and no row that counts is at the address, a
+ * row of no package included.
  */
-export async function shipperBesideHiddenRows(
-    host: Pick<ProtocolHost, 'engine' | 'packagelessAddress' | 'readItemActiveRows' | 'shippedArtifactsOf'>,
-    type: string, name: string, member: string | undefined, body: unknown,
-): Promise<string | null> {
-    const atObject = type === 'action' ? actionRowsBindingObjectOf(body, await host.readItemActiveRows(type, name)) : undefined;
-    const { candidates } = await host.packagelessAddress(type, name, member, 'active', atObject);
-    if (candidates.length === 0) return null;
-    const registry = host.engine?.registry as { isPackageDisabled?(id: string): boolean } | undefined;
-    const shippers = [...shippingPackageIds(host.shippedArtifactsOf(type, name, undefined, member))].filter((id) => registry?.isPackageDisabled?.(id) !== true);
+export function shipperBesideHiddenRowsOf<R extends StoredRow>(
+    engine: any, at: Pick<NameRows<R>, 'type' | 'name' | 'published' | 'body'> & { readonly member?: string | null },
+): string | null {
+    const type = pluralToSingular(at.type);
+    const isAction = type === 'action';
+    const rows = (isAction && at.body !== undefined ? actionRowsBindingObjectOf(at.body, at.published) : at.published).filter(isPackageBoundRow);
+    if (rows.length === 0) return null;
+    const artifacts: ThisParameterType<typeof shippedArtifactsOf> = {
+        lookupArtifactItem: (...a) => lookupArtifactItem.call({ engine }, ...a),
+        shippingPackagesOf: (...a) => shippingPackagesOf.call({ engine }, ...a),
+    };
+    const shipped = shippedArtifactsOf.call(artifacts, type, at.name, undefined, at.member ?? itemDiscriminator(type, undefined))
+        .filter((artifact) => !isAction || actionRowsBindingObjectOf(artifact, rows).length > 0);
+    const shippers = [...shippingPackageIds(shipped)].filter((id) => engine?.registry?.isPackageDisabled?.(id) !== true);
     return shippers.length === 1 ? shippers[0] ?? null : null;
+}
+
+/** {@link shipperBesideHiddenRowsOf} over the name's stored rows, as `host` reads them: ⛔ the raw `host`, not {@link withoutHiddenRows}'s. */
+export async function shipperBesideHiddenRows(
+    host: Pick<ProtocolHost, 'engine' | 'readItemActiveRows'>,
+    type: string, name: string, member: string | undefined, body?: unknown,
+): Promise<string | null> {
+    const where = { type, name, state: 'active', ...overlayMemberWhere(type, member) };
+    return shipperBesideHiddenRowsOf(host.engine, {
+        type, name, member, body,
+        published: (await host.readItemActiveRows(type, name)).filter((row) => rowMatchesOverlayWhere(row, where)),
+    });
 }
 
 /** Whether `draft`, the action draft of no package a read reached, is one {@link hiddenRowsOf} hides. */
@@ -283,10 +310,12 @@ export async function draftBesideHidden(
     if (hidden === undefined) return undefined;
     const counted = hiding(host, hidden);
     const drafts = await counted.packagelessAddress(type, name, member, 'draft');
-    const { packageId: own, candidates } = await counted.packagelessAddress(type, name, member, 'active');
+    const active = await counted.packagelessAddress(type, name, member, 'active');
+    const own = active.packageId
+        ?? (active.candidates.length > 0 || active.unbound ? null : await shipperBesideHiddenRows(host, type, name, member));
     if (own !== null && drafts.candidates.includes(own)) return { packageId: own, hidden };
     if (drafts.unbound) return { packageId: null, hidden };
-    return candidates.length !== 1 && drafts.candidates.length > 0 ? { packageId: drafts.packageId, hidden } : undefined;
+    return own === null && drafts.candidates.length > 0 ? { packageId: drafts.packageId, hidden } : undefined;
 }
 
 /** Whether a disabled package ships `(type, name)` in code, at any bundle member, so it holds the name whatever rows are stored. */

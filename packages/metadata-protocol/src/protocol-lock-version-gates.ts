@@ -52,7 +52,7 @@ import { canonicalMetaType } from './protocol.js';
 import { overlayMemberValue } from './migrations/overlay-index.js';
 import { SysMetadataRepository, actionHeldOnlyOnOtherObjects, draftsWithheldBesideEnvironmentItem, type DraftWithholdingRegistry, holdsEnvironmentOwnAction, unboundItemDraftAddress } from './sys-metadata-repository.js';
 import { packagelessContentPackage, shippingPackageIds } from './protocol-environment-rows.js';
-import { withoutHiddenRows } from './protocol-hidden-rows.js';
+import { shipperBesideHiddenRows, withoutHiddenRows } from './protocol-hidden-rows.js';
 import { disabledDraftAddressRefusal } from './protocol-save.js';
 import { resolveItemLockLazily } from './item-lock.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
@@ -577,19 +577,17 @@ export async function packagelessDraftAddress(
     const drafts = active.candidates.length > 0 && type === 'action'
         ? await counted.packagelessAddress(type, name, member, 'draft')
         : undefined;
+    const unboundDraftBody = async (): Promise<unknown> => {
+        const repo = this.getOverlayRepo();
+        return (await repo.get(
+            { type, name, org: 'env' } as Parameters<typeof repo.get>[0],
+            { state: 'draft', packageId: null, ...(member !== undefined ? { member } : {}) },
+        ))?.body;
+    };
     const environmentOwnDraft = async (): Promise<boolean> => {
         if (drafts === undefined) return false;
-        let item = body;
-        if (item === undefined) {
-            if (!drafts.unbound) return false;
-            const repo = this.getOverlayRepo();
-            const stored = await repo.get(
-                { type, name, org: 'env' } as Parameters<typeof repo.get>[0],
-                { state: 'draft', packageId: null, ...(member !== undefined ? { member } : {}) },
-            );
-            if (!stored) return false;
-            item = stored.body;
-        }
+        const item = body !== undefined || !drafts.unbound ? body : await unboundDraftBody();
+        if (item === undefined) return false;
         return actionHeldOnlyOnOtherObjects(type, item, await counted.readItemActiveRows(type, name));
     };
     const environmentDraft = () => ({
@@ -602,7 +600,18 @@ export async function packagelessDraftAddress(
         return { kind: 'ambiguous', candidates: active.candidates };
     }
     const draftRows = drafts ?? await counted.packagelessAddress(type, name, member, 'draft');
-    const own = active.packageId;
+    let own = active.packageId;
+    // [Epic ruling 6781691009] …and, where the only published rows are ones
+    // `counted` leaves out, the one enabled package that ships the item: the
+    // publish-mode save's address ({@link shipperBesideHiddenRows}). An
+    // action's stored draft of no package is judged at the object it binds,
+    // where that package's own draft is not the address.
+    if (counted !== this && active.candidates.length === 0 && !active.unbound) {
+        own = await shipperBesideHiddenRows(this, type, name, member, body);
+        if (own !== null && type === 'action' && body === undefined && draftRows.unbound && !draftRows.candidates.includes(own)) {
+            own = await shipperBesideHiddenRows(this, type, name, member, await unboundDraftBody());
+        }
+    }
     if (own !== null) {
         if (draftRows.candidates.includes(own)) return { kind: 'draft', key: own, into: own, drafts: draftRows };
         if (draftRows.unbound) {

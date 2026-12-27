@@ -8048,6 +8048,9 @@ export class ObjectStackProtocolImplementation implements
      *    more is `ambiguous`; none at all is `none`. [#23657] The draft save
      *    naming no package writes the same draft: one rule,
      *    {@link unboundItemDraftAddress}, which `resolveWriteHead` asks too.
+     *  - Beside a disabled package's rows, which are left out of all of the
+     *    above, an item with no active row left that one enabled package ships
+     *    is bound to that package ({@link shipperBesideHiddenRowsOf}).
      *
      * Every row is read in full, never sampled: a package-agnostic `findOne`
      * over two drafts is a driver-order coin toss (#8907). The per-item publish

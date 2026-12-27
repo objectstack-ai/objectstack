@@ -1268,7 +1268,7 @@ describe('[#32605] the bare save of a name an enabled and a disabled package hol
     const AUTH_D = 'com.qa.save_authored_beta';
     const AUTH_F = 'com.qa.save_authored_gamma';
     const BOTH_SHIP = ['ship_none_dash', 'ship_drow_dash', 'ship_de_dash', 'ship_ed_dash'];
-    const E_SHIPS = ['e_only_dash', 'e_authored_drow_dash', 'e_unbound_drow_dash', 'e_two_authored_dash'];
+    const E_SHIPS = ['e_only_dash', 'e_authored_drow_dash', 'e_draft_drow_dash', 'e_stored_draft_drow_dash', 'e_unbound_drow_dash', 'e_two_authored_dash'];
     // [#33955] Names two ENABLED packages ship (neither disabled), and [#34144] names only D ships.
     const TWO_SHIP = ['two_none_dash', 'two_erow_dash', 'two_drow_dash', 'two_rows_dash', 'two_unbound_dash', 'two_draft_dash', 'two_del_dash', 'two_norow_dash',
         // [#34346] Two enabled packages ship it; stored rows bound to a disabled authored D and to E.
@@ -1518,6 +1518,49 @@ describe('[#32605] the bare save of a name an enabled and a disabled package hol
             expect(await bareLabel(booted!, 'e_authored_drow_dash')).toEqual([200, 'edited']);
             expectRefusedNamingBoth(await booted!.put('e_authored_drow_dash', 'again'), CODE_E, AUTH_D);
             expect(await everyRowBytes(booted!.engine, 'e_authored_drow_dash')).toEqual(settled);
+        });
+
+        // [#43184] The draft path of the same cell.
+        it('E ships it and an authored D holds only a row: the draft save and its publish write E\'s draft and row, never a package-unbound one, and D\'s row is byte-unchanged; re-enabled, both saves refuse naming both and write nothing', async () => {
+            const name = 'e_draft_drow_dash';
+            await layRow(booted!.engine, name, AUTH_D, 'disabled row');
+            const before = await storedRows(booted!.engine, name);
+            const protocol = booted!.kernel.getService<any>('protocol');
+            await withDisabled(AUTH_D, async () => {
+                const saved = await booted!.put(name, 'drafted', { mode: 'draft' });
+                expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+                expect(await everyRow(booted!.engine, name)).toEqual([`active:${AUTH_D}:disabled row`, `draft:${CODE_E}:drafted`]);
+                const read = await get(booted!.kernel, `/meta/dashboard/${name}`, { state: 'draft' });
+                expect([read.status, unwrap(read.body)?.item?.label]).toEqual([200, 'drafted']);
+                await protocol.publishMetaItem({ type: 'dashboard', name });
+                const rows = await storedRows(booted!.engine, name);
+                expect(await everyRow(booted!.engine, name)).toEqual([`active:${CODE_E}:drafted`, `active:${AUTH_D}:disabled row`].sort());
+                expect(rows[AUTH_D]?.bytes).toBe(before[AUTH_D]?.bytes);
+                expect(await bareLabel(booted!, name)).toEqual([200, 'drafted']);
+            });
+            const settled = await everyRowBytes(booted!.engine, name);
+            for (const query of [{}, { mode: 'draft' }] as Record<string, string>[]) expectRefusedNamingBoth(await booted!.put(name, 'again', query), CODE_E, AUTH_D);
+            expect(await everyRowBytes(booted!.engine, name)).toEqual(settled);
+        });
+
+        it('E ships it, an authored D holds only a row, and a draft of no package is stored: the read serves it, and its publish writes E\'s row; the next one is discarded', async () => {
+            const name = 'e_stored_draft_drow_dash';
+            await layRow(booted!.engine, name, AUTH_D, 'disabled row');
+            await layDraft(booted!.engine, name, null, 'stored draft');
+            const before = await storedRows(booted!.engine, name);
+            const protocol = booted!.kernel.getService<any>('protocol');
+            await withDisabled(AUTH_D, async () => {
+                const read = await get(booted!.kernel, `/meta/dashboard/${name}`, { state: 'draft' });
+                expect([read.status, unwrap(read.body)?.item?.label]).toEqual([200, 'stored draft']);
+                await protocol.publishMetaItem({ type: 'dashboard', name });
+                const published = [`active:${CODE_E}:stored draft`, `active:${AUTH_D}:disabled row`].sort();
+                expect(await everyRow(booted!.engine, name)).toEqual(published);
+                await layDraft(booted!.engine, name, null, 'second draft');
+                const discarded = await booted!.del(name, 'draft');
+                expect(discarded.status, JSON.stringify(discarded.body)).toBe(200);
+                expect(await everyRow(booted!.engine, name)).toEqual(published);
+                expect((await storedRows(booted!.engine, name))[AUTH_D]?.bytes).toBe(before[AUTH_D]?.bytes);
+            });
         });
 
         it.each([

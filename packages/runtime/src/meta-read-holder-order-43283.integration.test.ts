@@ -51,7 +51,8 @@
  * [#43184] The draft read gave `null` beside hr's row or draft, and the draft
  * save was refused `409 RESOURCE_CONFLICT`. Now they answer as with hr's rows
  * not stored. The save beside hr's row alone creates a row bound to crm, before
- * and after (epic ruling 6781691009): never one of no package.
+ * and after (epic ruling 6781691009): never one of no package. The draft save
+ * there binds its draft to crm too, one stored under no package included.
  *
  * ## CONTROLs, the same before and after
  *
@@ -263,10 +264,11 @@ describe('[#43283, #43184] the draft read beside a disabled package\'s draft giv
           await expect(save('written over', { parentVersion: hrDraft.version })).rejects.toMatchObject({ code: 'METADATA_CONFLICT', status: 409 });
           await save('pinned', { parentVersion: served.version });
           await save('edited');
+          // Beside hr's published row alone the save binds that draft to crm, which ships X (epic ruling 6781691009).
 
           const drafts = (await p.engine.find('sys_metadata', { where: { name: X, state: 'draft' } })) as any[];
           const labelIn = (metadata: unknown) => (typeof metadata === 'string' ? JSON.parse(metadata) : metadata as Row).label;
-          expect(drafts.map((r) => [r.package_id ?? null, labelIn(r.metadata)]).sort()).toEqual([[HR, 'hr draft'], [null, 'edited']].sort());
+          expect(drafts.map((r) => [r.package_id ?? null, labelIn(r.metadata)]).sort()).toEqual([[HR, 'hr draft'], [active.length === 1 ? CRM : null, 'edited']].sort());
         }, 60_000);
       }
     }
@@ -599,7 +601,8 @@ describe('hr switched off: the read naming no package gives the version of the r
             const draft = await p.protocol.getMetaItem({ type, name: X, state: 'draft' });
             expect([draft.item.label, draft.version]).toEqual([ENV_DRAFT, await p.protocol.receiptVersion(checksumOf([null, 'draft']))]);
             const receipt = await p.protocol.saveMetaItem({ type, name: X, mode: 'draft', item: bodyOf(type, EDITED), parentVersion: draft.version });
-            expect(await rowsOf(p, 'draft')).toEqual([`environment: ${EDITED}`]);
+            // Beside hr's row alone the draft is crm's customization, so the save binds it to crm (epic ruling 6781691009).
+            expect(await rowsOf(p, 'draft')).toEqual([`${rows.length === 1 ? 'crm' : 'environment'}: ${EDITED}`]);
             await p.protocol.deleteMetaItem({ type, name: X, state: 'draft', parentVersion: receipt.version });
             expect([await rowsOf(p, 'draft'), await rowsOf(p, 'active')]).toEqual([[], rows.map((r) => `${short(r[0])}: ${labelOf(r)}`).sort()]);
           }, 60_000);
