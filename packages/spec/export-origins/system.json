@@ -512,6 +512,7 @@
     "PLATFORM_PROVIDED_APP_NAMES": "src/system/constants/platform-app-names.ts#PLATFORM_PROVIDED_APP_NAMES (const)",
     "PLATFORM_PROVIDED_OBJECT_NAMES": "src/system/constants/platform-object-names.ts#PLATFORM_PROVIDED_OBJECT_NAMES (const)",
     "PLATFORM_PROVIDED_TOOL_NAMES": "src/system/constants/platform-tool-names.ts#PLATFORM_PROVIDED_TOOL_NAMES (const)",
+    "PLATFORM_SYSTEM_FIELD_NAMES": "src/system/constants/system-names.ts#PLATFORM_SYSTEM_FIELD_NAMES (const)",
     "PLATFORM_TOOLS_BY_PACKAGE": "src/system/constants/platform-tool-names.ts#PLATFORM_TOOLS_BY_PACKAGE (const)",
     "PLATFORM_TOOL_FAMILY_PREFIXES": "src/system/constants/platform-tool-names.ts#PLATFORM_TOOL_FAMILY_PREFIXES (const)",
     "PNCounter": "src/system/collaboration.zod.ts#PNCounter (type)",
