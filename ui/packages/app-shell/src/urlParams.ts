@@ -63,6 +63,9 @@ import { STUDIO_RETURN_PARAM } from './views/studio-design/studioAddress.js';
  * |             | at it (a comment notice's link, #36410).       |              |
  * | `comment`   | With `comments`: the comment in that thread to | with         |
  * |             | scroll to (objectstack#36410).                 | `comments`   |
+ * | `attachment`| On a record route: the attachment to open with  | with the     |
+ * |             | its comments; `comments` and `comment` are     | record link; |
+ * |             | then the file's (objectstack#46129).           | replace      |
  * | `section`   | On a record route: the body heading to open at | with the     |
  * |             | and mark, by the anchor the body outline       | record link  |
  * |             | issued (ADR-0160 D9; a cited passage opened    |              |
@@ -189,6 +192,16 @@ export const VIEW_COMMENTS_RECORD_PARAM = 'commentsRecord';
 export const RECORD_COMMENT_PARAM = 'comment';
 
 /**
+ * On a record route (objectstack#46129): the attachment to open, by its
+ * `sys_attachment` id, with its comments beside it. {@link RECORD_COMMENTS_PARAM}
+ * and {@link RECORD_COMMENT_PARAM} then name a thread of the FILE, not of the
+ * record. The page opens at its attachments tab whatever its layout. A comment
+ * notice carries it (plugin-audit writes it); closing the file, or a switch to
+ * another tab, drops the three. Read by `RecordDetailView`.
+ */
+export const RECORD_ATTACHMENT_PARAM = 'attachment';
+
+/**
  * On a record route (ADR-0160 D9): the heading of the record's body to open
  * at, scrolled to and marked — by the `anchor` the body outline issued, which
  * the spec's `headingsOf` derives from the body on the server and here alike.
@@ -287,6 +300,7 @@ export const RESERVED_URL_PARAMS: readonly string[] = [
   RECORD_RELATED_ENLARGE_PARAM,
   RECORD_COMMENTS_PARAM,
   RECORD_COMMENT_PARAM,
+  RECORD_ATTACHMENT_PARAM,
   VIEW_COMMENTS_RECORD_PARAM,
   RECORD_SECTION_PARAM,
   COMMAND_PALETTE_PARAM,

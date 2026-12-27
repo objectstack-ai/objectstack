@@ -296,6 +296,37 @@ describe('controlled_by_parent parent gates: sys_attachment and sys_comment judg
     expect(res.status, `uploader delete: ${res.body}`).toBe(200);
   });
 
+  it("[#46129] comments on a file: a member who cannot read its record sees neither the thread nor its count", async () => {
+    const seed = async (parentObject: string, parentId: string) => {
+      const attached = await answer(await attach(adminTok, parentObject, parentId, await uploadFile(stack, adminTok)));
+      expect(attached.status, `owner attach: ${attached.body}`).toBe(201);
+      const id = String(JSON.parse(attached.body).id);
+      const thread = `sys_attachment:${id}`;
+      const posted = await answer(await stack.apiAs(adminTok, 'POST', '/data/sys_comment', { thread_id: thread, body: 'clause 4' }));
+      expect(posted.status, `owner comment on the file: ${posted.body}`).toBeLessThan(300);
+      return thread;
+    };
+    const hidden = await seed('cpg_vault_item', vaultItemId);
+    const visible = await seed('cpg_contract', contractId);
+    const where = { thread_id: { $in: [hidden, visible] } };
+    const read = async (token: string) => {
+      const list = await stack.apiAs(token, 'POST', '/data/sys_comment/query', { where, limit: 1 });
+      expect(list.status).toBe(200);
+      const grouped = await stack.apiAs(token, 'POST', '/data/sys_comment/query', {
+        where,
+        groupBy: ['thread_id'],
+        aggregations: [{ function: 'count', alias: 'n' }],
+      });
+      expect(grouped.status).toBe(200);
+      const rows = ((await grouped.json()) as any).records as any[];
+      return { total: ((await list.json()) as any).total, counts: Object.fromEntries(rows.map((r) => [r.thread_id, Number(r.n)])) };
+    };
+    expect(await read(adminTok), 'control: the owner counts both').toEqual({ total: 2, counts: { [hidden]: 1, [visible]: 1 } });
+    expect(await read(memberTok)).toEqual({ total: 1, counts: { [visible]: 1 } });
+    const post = await answer(await stack.apiAs(memberTok, 'POST', '/data/sys_comment', { thread_id: hidden, body: 'let me in' }));
+    expect(post.status, `member comment on the hidden file: ${post.body}`).toBeGreaterThanOrEqual(400);
+  });
+
   it("comment delete of another user's comment on the child is REFUSED (403 RECORD_NOT_ACCESSIBLE), and the comment stays", async () => {
     const posted = await answer(
       await stack.apiAs(adminTok, 'POST', '/data/sys_comment', { thread_id: `cpg_contract:${contractId}`, body: 'executed by legal' }),

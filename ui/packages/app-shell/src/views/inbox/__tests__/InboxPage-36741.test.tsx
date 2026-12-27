@@ -254,6 +254,13 @@ describe('InboxPage — the full-page inbox (objectstack#36741)', () => {
     expect(location()).toBe('/apps/crm/task/record/t1');
   });
 
+  it('a comment notice opens the full record at the comment it names (objectstack#46129)', () => {
+    bellState.current.notifications = [note('n1', { action_url: '/task/t1?attachment=a1&comments=c1&comment=c2' })];
+    render(page('/apps/crm/inbox?item=n1'));
+    fireEvent.click(screen.getByTestId('inbox-detail-open-full'));
+    expect(location()).toBe('/apps/crm/task/record/t1?attachment=a1&comments=c1&comment=c2');
+  });
+
   it('keeps a coalesced row one row, lists each occurrence, and marks them all read', () => {
     // An address that names the row is the user opening it.
     render(page('/apps/crm/inbox?item=d1'));

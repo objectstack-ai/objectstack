@@ -98,6 +98,16 @@
  * remove other people's comments from every master-detail child record of the
  * org.
  *
+ * ## A comment on an attachment
+ *
+ * [#46129] A thread may hang off a `sys_attachment` row (`sys_attachment:{id}`):
+ * a discussion of one file. Reading it and posting to it ask the attachment, as
+ * for any parent, and the attachment's own read gate asks the record it is on.
+ * Moderating asks that RECORD: may the caller edit it? The attachment row is no
+ * answer, because its by-id update judgement knows the object grant and not the
+ * record behind it: a member who holds the edit bit on `sys_attachment` would
+ * moderate the files of records they may only read ({@link moderatedRecordOf}).
+ *
  * Everything fails CLOSED. A `thread_id` that names no parseable parent (the
  * dangling `"crm_opportunity:"` of #4630, a free-form thread, a thread on
  * `sys_comment` itself) is REFUSED on write and EXCLUDED on read: an
@@ -144,6 +154,7 @@ import type { StandardErrorCode } from '@objectstack/spec/api';
 import type { ISecurityService, ISharingService } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
+import { ATTACHMENT_OBJECT, attachmentParentOf } from './attachment-parent.js';
 import { AUDIT_EXCLUDED_OBJECTS } from './audit-writers.js';
 import {
   computeParentRecordFilter,
@@ -733,6 +744,23 @@ async function callerCanRead(ctx: any, target: CommentThreadTarget): Promise<boo
 }
 
 /**
+ * [#46129] The record whose editors moderate a thread: the thread's own parent,
+ * or, for a thread on an attachment, the record the attachment is on, read as
+ * the system. `null`, which refuses, when the attachment is gone or names no
+ * record, and when it hangs off another attachment or a comment, which no
+ * record's editors answer for.
+ */
+async function moderatedRecordOf(
+  engine: Pick<CommentAccessEngine, 'findOne'>,
+  thread: CommentThreadTarget,
+): Promise<CommentThreadTarget | null> {
+  if (thread.object !== ATTACHMENT_OBJECT) return thread;
+  const parent = await attachmentParentOf(engine, thread.recordId);
+  if (!parent || parent.object === ATTACHMENT_OBJECT || parent.object === COMMENT_OBJECT) return null;
+  return parent;
+}
+
+/**
  * Install the write-side gates on `sys_comment` (insert / update / delete).
  *
  * `getSharing` resolves plugin-sharing's service lazily so plugin registration
@@ -799,7 +827,9 @@ export function installCommentAccessHooks(
    * sharing service (the degraded mode). Where it serves none, the composition
    * the gate had before it could ask that judgement decides: record sharing
    * (or the degraded read) and the master check. */
-  const canEditParent = async (ctx: any, target: CommentThreadTarget, verb: string): Promise<boolean> => {
+  const canEditParent = async (ctx: any, thread: CommentThreadTarget, verb: string): Promise<boolean> => {
+    const target = await moderatedRecordOf(engine, thread);
+    if (!target) return false;
     let security: CommentSecurityLike | null | undefined;
     try {
       security = getSecurity?.();
@@ -1112,8 +1142,11 @@ export function installCommentAccessHooks(
       }
       if (!allowed) {
         const namedMessage =
-          `Cannot ${verb} comment ${row.id}: only its author or a user who can edit the parent record ` +
-          `(${target.object}/${target.recordId}) may ${verb} it`;
+          `Cannot ${verb} comment ${row.id}: only its author or a user who can edit ` +
+          (target.object === ATTACHMENT_OBJECT
+            ? `the record attachment ${target.recordId} is on `
+            : `the parent record (${target.object}/${target.recordId}) `) +
+          `may ${verb} it`;
         // The named refusal is for a caller who can READ the parent and may
         // not edit it; one who cannot read it gets the not-visible refusal.
         if (!(await callerReadsParent(target))) answerNotVisible(row, namedMessage);

@@ -1555,6 +1555,7 @@ const ja = {
     attachmentsDropHint: "ここにファイルをドロップ、または",
     attachmentsChooseFile: "ファイルを選択",
     attachmentActions: "{{name}} のその他の操作",
+    attachmentComments: "{{name}} のコメント",
     // objectstack#27055 — the record page v3.
     emptySections: "空のセクション {{count}} 件",
     emptySections_one: "空のセクション {{count}} 件",
