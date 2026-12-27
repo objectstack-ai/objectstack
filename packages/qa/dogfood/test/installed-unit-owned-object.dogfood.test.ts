@@ -232,7 +232,7 @@ describe("objects created in the environment and stored with ownership 'business
   });
 });
 
-describe("the customer's customization package makes an installed object private that kept the value", () => {
+describe("an installed object served private, carrying the value and its own owner field", () => {
   let stack: VerifyStack;
   let ql: any;
   let dir: string;
@@ -245,7 +245,6 @@ describe("the customer's customization package makes an installed object private
     const options = { hostRoot: dir, artifact: 'dist/objectstack.json', databaseFile: join(dir, 'app.db') };
     const before = await bootStack(source as never, options);
     const admin = await before.signIn();
-    // Setup → Access overview: the customer's choice, stored in the `.custom` package.
     const made = await before.apiAs(admin, 'PUT', `/security/object-default-visibility/${OWN_FIELD}`, { sharingModel: 'private' });
     expect(made.status).toBe(200);
     expect(await made.json()).toMatchObject({ data: { effective: 'private', package: 'com.dogfood.installed-unit-owned.custom' } });

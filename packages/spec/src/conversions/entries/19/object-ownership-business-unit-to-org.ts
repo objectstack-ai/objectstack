@@ -2,13 +2,8 @@
 
 import type { MetadataConversion } from '../../types.js';
 import { mapCollection } from '../../walk.js';
+import { declaresOwnerField } from '../../../data/declares-owner-field.js';
 import { isPrivateObjectWithoutReadableOwner } from '../../../data/private-object-owner.js';
-
-/** Does the body declare an `owner_id` field of its own? Both spellings of `fields`, unparsed. */
-function declaresOwnerField(fields: unknown): boolean {
-  if (Array.isArray(fields)) return fields.some((field) => (field as { name?: unknown } | null)?.name === 'owner_id');
-  return typeof fields === 'object' && fields !== null && Object.prototype.hasOwnProperty.call(fields, 'owner_id');
-}
 
 /**
  * An object's `ownership: 'business_unit'` becomes `'org'` (ADR-0117 D1). The
@@ -18,10 +13,8 @@ function declaresOwnerField(fields: unknown): boolean {
  *
  * ## One object at a time, by the rule's own predicate
  *
- * The two values differ in one answer: a private object with
- * `'business_unit'` is refused at save and publish and named at start
- * (`security-private-no-readable-owner`), and one that declares an `owner_id`
- * field of its own is not once it says `'org'`. So each object is asked two
+ * A private object with the value is refused at save and publish and named at
+ * start (`security-private-no-readable-owner`). Each object is asked two
  * questions: {@link isPrivateObjectWithoutReadableOwner}, and whether it
  * declares an `owner_id` field of its own.
  *
@@ -30,10 +23,10 @@ function declaresOwnerField(fields: unknown): boolean {
  *    not change.
  *  - "yes" to the first (private, by declaration or because the model is left
  *    out or is not one of the four) or to the second (whatever its model: a body
- *    that declares its own owner field is left for a person to choose): left as stored, with a TODO. ⛔ Never rewritten to
- *    `'org'`: that is its author's choice. The value stays readable at
- *    rest for these objects alone (`retiredValueLoadedAtRest`,
- *    `shared/retired-value-at-rest.ts`).
+ *    that declares its own owner field is left for a person to choose): left as
+ *    stored, with a TODO. ⛔ Never rewritten to `'org'`: that is its author's
+ *    choice. The value stays readable at rest for these objects alone
+ *    (`retiredValueLoadedAtRest`, `shared/retired-value-at-rest.ts`).
  *
  * **Retired from the load path from day one**: an author meets the enum's
  * prescription at parse, and this entry serves stored-row rehydration, built

@@ -27,6 +27,7 @@
  * business objects. Nothing here vouches for a row scope on a platform object.
  */
 
+import { declaresOwnerField } from './declares-owner-field';
 import { isPlatformObjectSchema } from './field-customization';
 import { resolveInjectedSystemColumns } from './injected-system-columns';
 
@@ -35,11 +36,7 @@ const MODELS_OPEN_TO_READ: ReadonlySet<unknown> = new Set(['public_read', 'publi
 
 /** Will a record of the object carry `owner_id`: declared by the author, or added by the platform? */
 function hasOwnerColumn(def: Record<string, unknown>): boolean {
-  const { fields } = def;
-  const declared = Array.isArray(fields)
-    ? fields.some((field) => field?.name === 'owner_id')
-    : typeof fields === 'object' && fields !== null && Object.prototype.hasOwnProperty.call(fields, 'owner_id');
-  return declared || resolveInjectedSystemColumns(def).owner;
+  return declaresOwnerField(def.fields) || resolveInjectedSystemColumns(def).owner;
 }
 
 /**
