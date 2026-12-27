@@ -41,6 +41,10 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { IndexSchema } from '@objectstack/spec/data';
+// The editor loads these by dynamic import, inside a case's clock; paid here, while the file is collected.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 vi.mock('./useMetadata', () => ({
   useMetadataClient: () => ({
