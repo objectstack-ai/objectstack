@@ -19,6 +19,4 @@
 
 export const ptBRGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_share_link.fields.token.label": "6e8de3393d2cee54",
-  "objects.sys_sharing_rule.fields.within_record_company.help": "0917f99d4328a39b",
-  "objects.sys_sharing_rule.fields.within_record_company.label": "2a3ac36cb7216a86",
 };
