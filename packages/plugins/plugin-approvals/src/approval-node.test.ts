@@ -877,3 +877,133 @@ describe('the names an approver expression reads: no name reaches a prototype', 
     expect((await fake.find('sys_approval_request'))[0].pending_approvers).toBe('lead');
   });
 });
+
+/**
+ * One table of cases for the two walks that turn a run's flat names into nested
+ * ones: the engine's, whose scope a condition reads, and this plugin's, whose
+ * `vars` an `expression` approver reads. The rules are stated in
+ * `scope-key-segments.ts` of `@objectstack/service-automation`; this plugin does
+ * not depend on it, so the table is what keeps the two alike.
+ */
+describe('the names an approver expression reads are the ones a condition reads', () => {
+  type Names = Array<[name: string, value: unknown]>;
+  const CASES: Array<[rule: string, names: Names, nested: Record<string, unknown>]> = [
+    ['a dotted name nests', [['step.result', 5], ['step.a.b', 1]], { step: { result: 5, a: { b: 1 } } }],
+    ['a dotted name is read over the held object it names a part of', [['row', { a: 1, b: 2 }], ['row.b', 3]], { row: { a: 1, b: 3 } }],
+    ['a number is an ordinary part where no list is held', [['step.7', 'x']], { step: { 7: 'x' } }],
+    ['a list takes a position it has', [['tags', ['a', 'b']], ['tags.1', 'z']], { tags: ['a', 'z'] }],
+    ['a list takes the position right after its end', [['tags', ['a']], ['tags.1', 'z']], { tags: ['a', 'z'] }],
+    ['a list takes positions one after the other', [['tags', []], ['tags.0', 'x'], ['tags.1', 'y']], { tags: ['x', 'y'] }],
+    ['a list takes no position further on', [['tags', ['a']], ['tags.2', 'z']], { tags: ['a'] }],
+    ['a skipped name leaves its siblings bound', [['tags', ['a']], ['tags.40', 'z'], ['tags.0', 'b'], ['n', 1]], { tags: ['b'], n: 1 }],
+    ['a position inside a list leads on', [['rows', [{ a: 1 }]], ['rows.0.b', 2]], { rows: [{ a: 1, b: 2 }] }],
+    ['the position right after the end leads on', [['rows', [{ a: 1 }]], ['rows.1.b', 2]], { rows: [{ a: 1 }, { b: 2 }] }],
+    ['a position further on leads nowhere', [['rows', [{ a: 1 }]], ['rows.2.b', 2]], { rows: [{ a: 1 }] }],
+    ['a list inside a held object follows the rule', [['row', { tags: ['a'] }], ['row.tags.1', 'b'], ['row.tags.9', 'c']], { row: { tags: ['a', 'b'] } }],
+    ['a list inside a list follows the rule', [['grid', [[1]]], ['grid.0.1', 2], ['grid.0.9', 3]], { grid: [[1, 2]] }],
+    ['a word is no position', [['tags', ['a']], ['tags.first', 'z'], ['tags.first.b', 'z']], { tags: ['a'] }],
+    ['the length is no position', [['tags', ['a', 'b']], ['tags.length', 9]], { tags: ['a', 'b'] }],
+    ['only the plain decimal spelling is a position', [['tags', ['a']], ['tags.01', 'z'], ['tags.-0', 'z'], ['tags.1e0', 'z'], ['tags.', 'z']], { tags: ['a'] }],
+    ['a name with a skipped part binds nothing', [['step.result', 1], ['__proto__.zzNames', 1], ['step.__proto__.zzNames', 1], ['step.$answered', {}]], { step: { result: 1 } }],
+  ];
+
+  afterEach(() => {
+    delete (Object.prototype as Record<string, unknown>).zzNames;
+  });
+
+  /** The nested names a condition or a computed value of the engine reads as `vars`. */
+  function engineNames(variables: Map<string, unknown>): unknown {
+    return new AutomationEngine(noopLogger as any).evaluateValueEnvelope({ dialect: 'cel', source: 'vars' }, variables, 'names');
+  }
+
+  /** The nested names an approval step hands its request. */
+  async function approvalNames(variables: Map<string, unknown>): Promise<unknown> {
+    return (await requestFor(variables)).variables;
+  }
+
+  /** What an approval step hands the service for a run holding `variables`. */
+  async function requestFor(variables: Map<string, unknown>): Promise<any> {
+    let step: any;
+    let handed: any;
+    registerApprovalNode(
+      { registerNodeExecutor(executor: any) { if (executor.type === 'approval') step = executor; } } as any,
+      { async openNodeRequest(input: any) { handed = input; return { id: 'req' }; } } as any,
+      noopLogger,
+    );
+    const config = { approvers: [{ type: 'user', value: 'u1' }] };
+    const result = await step.execute({ id: 'step', type: 'approval', config }, variables, { object: 'crm_deal', record: { id: 'd1' } });
+    expect(result).toMatchObject({ success: true, suspend: true });
+    return handed;
+  }
+
+  it.each(CASES)('%s', async (_rule, names, nested) => {
+    const variables = new Map<string, unknown>([['$runId', 'run_1'], ...structuredClone(names)]);
+    const before = structuredClone([...variables]);
+    const expected = { $runId: 'run_1', ...nested };
+    expect(await approvalNames(variables)).toEqual(expected);
+    expect(engineNames(variables)).toEqual(expected);
+    expect([...variables]).toEqual(before);
+    expect(({} as Record<string, unknown>).zzNames).toBeUndefined();
+  });
+
+  it('a large number in a name leaves the list as long as its values, in both', async () => {
+    const variables = () => new Map<string, unknown>([['$runId', 'run_1'], ['tags', ['a']], ['tags.1000000', 'z']]);
+    expect(((await approvalNames(variables())) as any).tags.length).toBe(1);
+    expect((engineNames(variables()) as any).tags.length).toBe(1);
+  });
+
+  it('a name of `record` is a name of the request\'s record only while both are one object', async () => {
+    const row = { id: 'd1' };
+    const names = (record: unknown) => new Map<string, unknown>([
+      ['$runId', 'run_1'], ['$record', row], ['record', record], ['record.band', 'high'],
+    ]);
+    expect((await requestFor(names(row))).record).toEqual({ id: 'd1', band: 'high' });
+    expect((await requestFor(names({ id: 'other' }))).record).toEqual({ id: 'd1' });
+    expect(row).toEqual({ id: 'd1' });
+  });
+
+  it('a step that opens writes nothing into the run, and its request reads the names the flow assigned', async () => {
+    const automation = new AutomationEngine(noopLogger as any);
+    const fake = makeFakeEngine();
+    const service = new ApprovalService({ engine: fake as any, logger: noopLogger });
+    service.attachAutomation(automation);
+    registerApprovalNode(automation, service, noopLogger);
+    let run: Map<string, unknown> | undefined;
+    automation.registerNodeExecutor({
+      type: 'mark',
+      async execute(node: any, variables: Map<string, unknown>) {
+        if (node.id === 'assign') variables.set('record.owner', 'lead');
+        run = variables;
+        return { success: true };
+      },
+    } as any);
+    automation.registerFlow('names', {
+      name: 'names', label: 'Names', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'assign', type: 'mark', label: 'Assign' },
+        { id: 'step', type: 'approval', label: 'Step', config: { approvers: [{ type: 'expression', value: 'vars.record.owner' }, { type: 'expression', value: 'trigger.owner' }] } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'assign' },
+        { id: 'e2', source: 'assign', target: 'step' },
+        { id: 'e3', source: 'step', target: 'end', label: 'approve' },
+      ],
+    });
+    const record = { id: 'd1', tags: ['a'], 'tags.1': 'b', 'tags.1000': 'c' };
+    const before = structuredClone(record);
+    const result = await automation.execute('names', { object: 'crm_deal', record, userId: 'u9' });
+
+    expect(result.status, JSON.stringify(result)).toBe('paused');
+    const [request] = await fake.find('sys_approval_request');
+    // Both approver expressions read the name the run was given …
+    expect(request.pending_approvers).toBe('lead,lead');
+    // … and the run's own values are the ones it held before the step.
+    expect(run?.get('tags')).toEqual(['a']);
+    expect(run?.get('record')).toEqual(before);
+    expect(run?.get('$record')).toEqual(before);
+    // … while the request's own record carries what the flow assigned under it.
+    expect(JSON.parse(request.payload_json)).toEqual({ ...before, owner: 'lead' });
+  });
+});
