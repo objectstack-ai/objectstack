@@ -12,7 +12,7 @@ import { readBootSession } from './bootSession.js';
 import { sessionEndEvents } from './session-end-events.js';
 import { keepSameUser, useServerOrganizationAdoption } from './useServerOrganizationAdoption.js';
 import { useOrganizationDetailsFollow } from './useOrganizationDetailsFollow.js';
-import { useOwedSessionRead } from './useOwedSessionRead.js';
+import { sendsAsHeldSession, useOwedSessionRead } from './useOwedSessionRead.js';
 import { runBeforeSignOut } from './beforeSignOut.js';
 import type { AuthUser, AuthClient, AuthProviderOptions, PreviewModeOptions, AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig, SignInWithProviderOptions, SignOutOptions, SignInTwoFactorCodeKind, TwoFactorChallenge } from './types.js';
 import { TWO_FACTOR_CHALLENGE_ENDED_CODES } from './two-factor-codes.js';
@@ -212,6 +212,9 @@ export function AuthProvider({
   // objectstack#46346 — a session read after boot was not answered, and none
   // since has been. `useOwedSessionRead` below asks again while it is up.
   const [sessionReadOwed, setSessionReadOwed] = useState(false);
+  // The token of the session on screen, for `loadSession` to compare.
+  const heldSessionToken = useRef<string | null>(null);
+  heldSessionToken.current = session?.token ?? null;
 
   /**
    * The ONE session loader. Runs on mount (below) and on every later
@@ -228,7 +231,9 @@ export function AuthProvider({
    * loading frame shows and not the sign-in page (objectstack#43338).
    *
    * After boot, a read the server could not answer changes nothing on screen:
-   * it is not a sign-out (objectstack#46346). It is owed, and asked again.
+   * it is not a sign-out (objectstack#46346). It is owed, and asked again. The
+   * exception is a stored token of another session: it may be another person's,
+   * and the page must not go on under the first one's name.
    */
   const loadSession = useCallback(async (isCancelled?: () => boolean, atBoot = false) => {
     sessionLoadInFlight.current = true;
@@ -237,7 +242,7 @@ export function AuthProvider({
         ? await readBootSession(client, () => isCancelled?.() ?? false)
         : await client.getSession();
       if (isCancelled?.()) return;
-      if (!result && !atBoot && sessionReadWasUnjudged(client)) {
+      if (!result && !atBoot && sessionReadWasUnjudged(client) && sendsAsHeldSession(heldSessionToken.current)) {
         setSessionReadOwed(true);
         return;
       }

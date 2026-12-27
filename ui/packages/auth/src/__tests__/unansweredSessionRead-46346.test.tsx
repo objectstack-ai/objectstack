@@ -33,10 +33,13 @@ const ORGS = [{ id: 'org_1', name: 'First', slug: 'first' }, { id: 'org_2', name
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
-const sessionOf = (user: object) => async () => json({ user, session: { id: 's', activeOrganizationId: 'org_1' } });
+const sessionOf = (user: { id: string }) => async () =>
+  json({ user, session: { id: 's', token: `tok-${user.id}`, activeOrganizationId: 'org_1' } });
 
 const offline = async (): Promise<Response> => { throw new TypeError('Failed to fetch'); };
 const status = (code: number) => async () => json({ message: 'no' }, code);
+const portalPage = async () =>
+  new Response('<!doctype html><p>Join this network</p>', { status: 200, headers: { 'Content-Type': 'text/html' } });
 
 /** What `get-session` answers next. */
 let answer: () => Promise<Response>;
@@ -67,11 +70,11 @@ async function openPage() {
       const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
       if (path.endsWith('/get-session')) { sessionReads += 1; return answer(); }
       if (path.endsWith('/organization/list')) return json(ORGS);
-      if (path.endsWith('/organization/set-active')) return json(ORGS[1], 200, { 'set-auth-token': 'token-signed' });
+      if (path.endsWith('/organization/set-active')) return json(ORGS[1], 200, { 'set-auth-token': 'tok-u_1.switched' });
       return json(null);
     }) as typeof fetch,
   });
-  render(
+  const { unmount } = render(
     <AuthProvider authUrl={AUTH_URL} client={client}>
       <AuthGuard fallback={<p>Sign-in page</p>}><Page /></AuthGuard>
     </AuthProvider>,
@@ -80,12 +83,12 @@ async function openPage() {
   fireEvent.change(screen.getByLabelText('secret'), { target: { value: 'typed by Ada' } });
   localStorage.setItem('kept-for-ada', '1');
   sessionReads = 0;
-  return client;
+  return { client, unmount };
 }
 
-/** One data call answers a renewed token, so the provider reads the session again. */
-async function renewToken() {
-  vi.stubGlobal('fetch', vi.fn(async () => json({}, 200, { 'set-auth-token': `token-${Math.random()}` })));
+/** One data call answers a token (Ada's own, renewed), so the provider reads the session again. */
+async function renewToken(token = 'tok-u_1.renewed') {
+  vi.stubGlobal('fetch', vi.fn(async () => json({}, 200, { 'set-auth-token': token })));
   await act(async () => { await createAuthenticatedFetch()('/api/v1/data/project'); });
   await pass();
 }
@@ -106,15 +109,17 @@ function expectSignedOut() {
 describe('a session read that nobody answered (objectstack#46346)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.5); // the middle of the jitter
     localStorage.clear();
     sessionStorage.clear();
     ActiveOrganizationStorage.clear();
     SessionUserScope._resetForTests();
-    TokenStorage.set('token-before');
+    TokenStorage.set('tok-u_1');
   });
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     vi.useRealTimers();
     localStorage.clear();
     SessionUserScope._resetForTests();
@@ -125,6 +130,7 @@ describe('a session read that nobody answered (objectstack#46346)', () => {
       ['a transport error', offline],
       ['a 503', status(503)],
       ['a 429', status(429)],
+      ['a page in place of JSON, a network\'s own sign-in page (200)', portalPage],
     ])('on a renewed token: %s', async (_name, unanswered) => {
       await openPage();
       answer = unanswered;
@@ -153,7 +159,8 @@ describe('a session read that nobody answered (objectstack#46346)', () => {
 
   describe('the server ends the session at once', () => {
     it.each([
-      ['no session (200, no user)', async () => json(null)],
+      ['no session (200, null)', async () => json(null)],
+      ['no session (200, a body that names no user)', async () => json({})],
       ['revoked or expired (401)', status(401)],
       ['refused, a banned account among them (403)', status(403)],
     ])('%s', async (_name, ended) => {
@@ -161,6 +168,16 @@ describe('a session read that nobody answered (objectstack#46346)', () => {
       answer = ended;
       await renewToken();
       expectSignedOut();
+    });
+
+    it('nobody answered, and the stored token is of another session (an impersonation)', async () => {
+      await openPage();
+      answer = offline;
+      await renewToken('tok-u_2.signed');
+      expectSignedOut();
+      await pass(300_000);
+      expect(sessionReads).toBe(1);
+      expect(TokenStorage.get()).toBe('tok-u_2.signed');
     });
 
     it('a different person takes over the page', async () => {
@@ -235,7 +252,7 @@ describe('a session read that nobody answered (objectstack#46346)', () => {
     });
 
     it('a switch of organization that fails meanwhile does not end the asking', async () => {
-      const client = await openPage();
+      const { client } = await openPage();
       answer = offline;
       await renewToken();
       // The retry is on its way when the switch starts, so its answer is dropped.
@@ -249,6 +266,72 @@ describe('a session read that nobody answered (objectstack#46346)', () => {
       answer = status(401);
       await pass(30_000);
       expectSignedOut();
+    });
+
+    it.each([
+      [0, 750],
+      [1, 1_250],
+    ])('each wait is moved a little (random %d: %d ms)', async (random, wait) => {
+      await openPage();
+      vi.mocked(Math.random).mockReturnValue(random);
+      answer = offline;
+      await renewToken();
+      await pass(wait - 1);
+      expect(sessionReads).toBe(1);
+      await pass(1);
+      expect(sessionReads).toBe(2);
+    });
+
+    it('one read at a time', async () => {
+      await openPage();
+      answer = offline;
+      await renewToken();
+      answer = () => new Promise<Response>(() => {});
+      await pass(1_000);
+      expect(sessionReads).toBe(2);
+      await act(async () => { window.dispatchEvent(new Event('focus')); });
+      await pass(300_000);
+      expect(sessionReads).toBe(2);
+    });
+
+    it('leaving the page (unmount) ends the asking', async () => {
+      const { unmount } = await openPage();
+      answer = offline;
+      await renewToken();
+      unmount();
+      await pass(300_000);
+      window.dispatchEvent(new Event('online'));
+      await pass();
+      expect(sessionReads).toBe(1);
+    });
+
+    it('an answer that arrives after the sign-out is dropped', async () => {
+      await openPage();
+      answer = offline;
+      await renewToken();
+      let settle!: (r: Response) => void;
+      answer = () => new Promise<Response>((resolve) => { settle = resolve; });
+      await pass(1_000);
+      await act(async () => { await auth.signOut(); });
+      settle(await sessionOf(ADA)());
+      await pass(300_000);
+      expectSignedOut();
+      expect(sessionReads).toBe(2);
+    });
+
+    it('an answer that arrives after a newer read is dropped', async () => {
+      await openPage();
+      answer = offline;
+      await renewToken();
+      let settle!: (r: Response) => void;
+      answer = () => new Promise<Response>((resolve) => { settle = resolve; });
+      await pass(1_000);
+      answer = sessionOf({ ...ADA, name: 'Ada in Second' } as typeof ADA);
+      await act(async () => { await auth.switchOrganization('org_2'); });
+      settle(await sessionOf(ADA)());
+      await pass(300_000);
+      expect(screen.getByTestId('name').textContent).toBe('Ada in Second');
+      expect(sessionReads).toBe(3);
     });
 
     it('signing out ends the asking', async () => {

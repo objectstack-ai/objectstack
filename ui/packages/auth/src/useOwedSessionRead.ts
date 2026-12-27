@@ -7,9 +7,33 @@
  */
 
 import { useEffect, type MutableRefObject } from 'react';
+import { TokenStorage } from './createAuthClient.js';
 
 /** The wait before each next read; the last one repeats. */
 const OWED_READ_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 30_000] as const;
+
+/**
+ * A wait moved by up to a quarter either way, so the tabs an outage left
+ * waiting do not all ask in the same second.
+ */
+function withJitter(delay: number): number {
+  return delay * (0.75 + Math.random() * 0.5);
+}
+
+/**
+ * Whether requests still go out as the session on screen: the stored token is
+ * `heldToken`, in the plain spelling or the signed `token.signature` one.
+ *
+ * A stored token of another session may be another person's (an impersonation
+ * that started or stopped). A session on screen that names no token cannot be
+ * told apart, so it does not count. With no stored token the cookie carries the
+ * session, and no token was renewed.
+ */
+export function sendsAsHeldSession(heldToken: string | null | undefined): boolean {
+  const stored = TokenStorage.get();
+  if (!stored) return true;
+  return !!heldToken && stored.split('.')[0] === heldToken.split('.')[0];
+}
 
 export interface OwedSessionReadOptions {
   /** The last session read was not answered, and no later one has been. */
@@ -28,11 +52,10 @@ export interface OwedSessionReadOptions {
  * objectstack#46346 — asks for the session again until the server answers.
  *
  * A read nobody answered leaves the person signed in on screen, but the
- * question stays open: the session may have ended, and the renewed token that
- * caused the read may belong to somebody else (an impersonation that started or
- * stopped). So the read is made again after {@link OWED_READ_DELAYS_MS}, for as
- * long as nobody answers, and at once when the network comes back or the window
- * is focused. The first answer decides, the way any session read does.
+ * question stays open: the session may have ended. So the read is made again
+ * after {@link OWED_READ_DELAYS_MS}, for as long as nobody answers, and at once
+ * when the network comes back or the window is focused. The first answer
+ * decides, the way any session read does.
  */
 export function useOwedSessionRead({
   owed,
@@ -50,7 +73,7 @@ export function useOwedSessionRead({
       clearTimeout(timer);
       const delay = OWED_READ_DELAYS_MS[Math.min(tries, OWED_READ_DELAYS_MS.length - 1)];
       tries += 1;
-      timer = setTimeout(ask, delay);
+      timer = setTimeout(ask, withJitter(delay));
     };
     const ask = () => {
       if (sessionLoadInFlight.current) {
