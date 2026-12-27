@@ -548,8 +548,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "归属模型",
         helpText: "记录归属模型。留空按 user 处理。",
         options: {
-          user: "用户 — 可改派的 owner_id 加 owning_business_unit_id",
-          business_unit: "业务单元 — 仅 owning_business_unit_id，无 owner_id",
+          user: "用户 — 可改派的 owner_id 加 owning_company_id",
+          business_unit: "业务单元 — 无 owner_id",
           org: "组织",
           none: "无 — 无逐条记录所有者，两个锚点都没有"
         }

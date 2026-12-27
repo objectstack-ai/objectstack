@@ -155,7 +155,7 @@ async function makeEngine(options: EngineOptions = {}) {
   // Two objects, because the registry's own injection decides which half of the
   // door a key meets. Measured on this engine, `registerObject` returns `acct`
   // with `created_at, created_by, organization_id, owner_id,
-  // owning_business_unit_id, updated_at, updated_by` ADDED to the authored
+  // owning_company_id, updated_at, updated_by` ADDED to the authored
   // three — so on an ordinary object the audit family is DECLARED and the
   // door's own tolerance never has to carry it.
   engine.registry.registerObject({

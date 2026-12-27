@@ -548,8 +548,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الملكية",
         helpText: "نموذج ملكية السجلات. عند الغياب يُحَلّ إلى user.",
         options: {
-          user: "المستخدم — owner_id قابل لإعادة التعيين مع owning_business_unit_id",
-          business_unit: "وحدة العمل — owning_business_unit_id فقط، بلا owner_id",
+          user: "المستخدم — owner_id قابل لإعادة التعيين مع owning_company_id",
+          business_unit: "وحدة العمل — بلا owner_id",
           org: "المؤسسة",
           none: "لا شيء — بلا مالك لكل سجل، ولا أيٌّ من المرتكزين"
         }

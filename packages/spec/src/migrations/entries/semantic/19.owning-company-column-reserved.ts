@@ -36,5 +36,6 @@ export const entry: SemanticMigration = {
     + '`owning_company_id` is ignored. A seed, a flow or a plugin that wrote to your field writes to its new name. '
     + 'Where an object may keep its field and a public form offers it, rename the field too: the form neither shows it nor '
     + 'stores a value sent for it, and nothing refuses that at build. '
-    + 'A stack that declares no such field needs nothing; `owning_business_unit_id` is a different column and is unchanged.',
+    + 'A stack that declares no such field needs nothing; `owning_business_unit_id` is a different column, with an entry of its own '
+    + '(`owning-business-unit-column-no-longer-added`).',
 };

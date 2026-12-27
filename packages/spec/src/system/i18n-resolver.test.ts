@@ -3714,13 +3714,12 @@ describe('translateObject localises every platform-injected column', () => {
     return Object.fromEntries(Object.keys(injected).map((name) => [name, fields[name].label]));
   };
 
-  it('starts from all nine injected columns carrying their shipped English defaults', () => {
+  it('starts from all eight injected columns carrying their shipped English defaults', () => {
     expect(Object.keys(injected).sort()).toEqual([
       'created_at',
       'created_by',
       'organization_id',
       'owner_id',
-      'owning_business_unit_id',
       'owning_company_id',
       'queue',
       'updated_at',
@@ -3734,7 +3733,6 @@ describe('translateObject localises every platform-injected column', () => {
       updated_at: 'Last Modified At',
       updated_by: 'Last Modified By',
       owner_id: 'Owner',
-      owning_business_unit_id: 'Owning Business Unit',
       owning_company_id: 'Owning Company',
       queue: 'Queue',
     });
@@ -3748,7 +3746,6 @@ describe('translateObject localises every platform-injected column', () => {
       updated_at: '更新时间',
       updated_by: '更新人',
       owner_id: '负责人',
-      owning_business_unit_id: '所属业务单元',
       owning_company_id: '归属公司',
       queue: '队列',
     });
@@ -3762,7 +3759,6 @@ describe('translateObject localises every platform-injected column', () => {
       updated_at: '更新日時',
       updated_by: '更新者',
       owner_id: '所有者',
-      owning_business_unit_id: '所属ビジネスユニット',
       owning_company_id: '所属会社',
       queue: 'キュー',
     });
@@ -3776,10 +3772,17 @@ describe('translateObject localises every platform-injected column', () => {
       updated_at: 'Actualizado el',
       updated_by: 'Actualizado por',
       owner_id: 'Propietario',
-      owning_business_unit_id: 'Unidad de negocio propietaria',
       owning_company_id: 'Empresa propietaria',
       queue: 'Cola',
     });
+  });
+
+  it('translates no label of an app\'s own owning_business_unit_id: the platform adds no such column', () => {
+    const own = { ...doc, fields: { ...doc.fields, owning_business_unit_id: { type: 'lookup', reference: 'sys_business_unit', label: 'Owning Business Unit' } } };
+    for (const locale of SHIPPED_LOCALES) {
+      const out = translateObject(own, undefined, { locale, fallbackChain: [locale] });
+      expect((out.fields as any).owning_business_unit_id.label, locale).toBe('Owning Business Unit');
+    }
   });
 
   it('a tenant that relabelled the organization column keeps its label on every locale', () => {
@@ -3805,7 +3808,7 @@ describe('translateObject localises every platform-injected column', () => {
   it('never mutates the input document or the shipped definitions', () => {
     labelsFor('zh-CN');
     expect((doc.fields as any).organization_id.label).toBe('Organization');
-    expect((doc.fields as any).owning_business_unit_id.label).toBe('Owning Business Unit');
+    expect((doc.fields as any).owning_company_id.label).toBe('Owning Company');
     expect(injected.organization_id.label).toBe('Organization');
   });
 });

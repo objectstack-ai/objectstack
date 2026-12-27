@@ -1088,15 +1088,11 @@ export interface SchemaRegistryOptions {
 }
 
 /**
- * [ADR-0117 D1] The injected BU-ownership column name, spelled out so it greps
- * from this file, and annotated with the spec's registered protocol name so the
- * two cannot drift: a rename in `SystemFieldName.OWNING_BUSINESS_UNIT_ID` makes
- * this line a compile error rather than a silently orphaned injection.
+ * [ADR-0142 D3] The injected ownership-queue column name, spelled out so it
+ * greps from this file, and annotated with the spec's registered protocol name
+ * so the two cannot drift: a rename in `SystemFieldName.QUEUE` makes this line a
+ * compile error rather than a silently orphaned injection.
  */
-const OWNING_BUSINESS_UNIT_FIELD: typeof SystemFieldName.OWNING_BUSINESS_UNIT_ID =
-  'owning_business_unit_id';
-
-/** [ADR-0142 D3] The injected ownership-queue column, annotated the same way. */
 const QUEUE_FIELD: typeof SystemFieldName.QUEUE = 'queue';
 
 /**
@@ -2383,7 +2379,7 @@ function storesObjectLessPackagelessRow(rows: readonly { package_id?: string | n
 export {
   BundleArrival, BundleEntry, CO_OWNERSHIP_WORDING, EXTENDED_OBJECTS_LISTED, ExtendedObjectOfUninstall,
   FoldedExtensionFields, FollowDoorLayer, NO_PACKAGE_REFERRER, OBJECT_FOLD_SCALAR_KEYS, OVERLAY_SLOT_MARK,
-  OWNING_BUSINESS_UNIT_FIELD, ObjectExtensionBody, ObjectFoldScalarKey, PicklistItemLike, PicklistReferrer,
+  ObjectExtensionBody, ObjectFoldScalarKey, PicklistItemLike, PicklistReferrer,
   QUEUE_FIELD, RunRegisteredObject, SECURITY_CATALOG_NAME_RULE, ServedObjectLayer, TenantRuleSettings,
   WithheldExtensions, admittedFieldPatches, applyFieldPatches, bareNameConflictLine, bareNameReasonFor, bundleBaseKey,
   carriesTenantScopeColumn, changedPackagedRuleKeys, coldBootConflictMessage, collectBundle, declaredOwnedObjectNames,

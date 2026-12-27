@@ -669,8 +669,8 @@ export const objectForm = defineMetadataForm({
         // states what the runtime does with the value, including what ABSENCE
         // resolves to, which is the half an author cannot see from the enum.
         { field: 'ownership', type: 'select', helpText: 'Record-ownership model. Absent resolves to user.', options: [
-          { label: 'User — reassignable owner_id plus owning_business_unit_id', value: 'user' },
-          { label: 'Business unit — owning_business_unit_id only, no owner_id', value: 'business_unit' },
+          { label: 'User — reassignable owner_id plus owning_company_id', value: 'user' },
+          { label: 'Business unit — no owner_id', value: 'business_unit' },
           { label: 'Organization', value: 'org' },
           { label: 'None — no per-record owner, neither anchor', value: 'none' },
         ] },
