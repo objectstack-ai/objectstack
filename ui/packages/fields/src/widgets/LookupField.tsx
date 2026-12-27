@@ -51,6 +51,7 @@ import {
   readLookupAutofillTargets,
   withheldAutofillMessage,
   withheldAutofillNow,
+  writesPastLocks,
   withheldStillStands,
   copiedAutofillMessage,
   copiedAutofillNow,
@@ -1310,6 +1311,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     if (refusedAutofillField !== undefined) warnAutofillRefused(refusedAutofillField);
   }, [refusedAutofillField]);
   const onAutofill = props.onAutofill;
+  const isPickTargetLocked = props.isPickTargetLocked;
 
   /**
    * The cross-currency rule of a pick in a record form (objectstack#36249):
@@ -1393,12 +1395,14 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       const filled = last && (heldId == null || heldId === '' || String(heldId) === last.id) ? last.filled : {};
       const current = resolvedDependentValues ?? {};
       const writes = autofillPairs.flatMap((pair) => declaredPickWrites([pair], row, current, { [pair.source]: filled[pair.target] }));
-      const { patch, withheld, copied } = judgePickWrites(writes, currencyFor(row));
+      const kept = writesPastLocks(writes, isPickTargetLocked && ((target, values) =>
+        isPickTargetLocked(target, { picked: recordValue(row, idField), values, definition: autofillTargets?.[target] })));
+      const { patch, withheld, copied } = judgePickWrites(kept, currencyFor(row));
       pickFillsRef.current = { id: String(recordValue(row, idField)), filled: fillsAfterPick(filled, current, patch) };
       noteWithheld(recordValue(row, idField), withheld, copied ?? []);
       if (Object.keys(patch).length > 0) onAutofill(patch);
     },
-    [autofillPairs, onAutofill, normalizeId, value, idField, resolvedDependentValues, currencyFor, noteWithheld],
+    [autofillPairs, autofillTargets, onAutofill, isPickTargetLocked, normalizeId, value, idField, resolvedDependentValues, currencyFor, noteWithheld],
   );
 
   /**

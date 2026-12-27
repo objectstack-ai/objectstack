@@ -3,14 +3,16 @@
 // still lands here (objectstack#36102).
 import React from 'react';
 import type { InlineGridColumn } from '@objectstack/spec/data';
-import { evaluateExpressionDefault, readsOnlyOwnFields, recordFieldsRead } from '@object-ui/core';
+import { evalFieldPredicate, evaluateExpressionDefault, readsOnlyOwnFields, recordFieldsRead, type FieldRulePredicate } from '@object-ui/core';
 import { resolveFieldCurrency, currencyFractionDigits } from '../currency.js';
 import {
   declaredPickWrites,
   judgePickWrites,
+  writesPastLocks,
   type AutofillCurrencyContext,
   type LookupAutofillPair,
   type LookupAutofillPlan,
+  type PickTargetLock,
   type PickWrite,
 } from './lookupAutofill.js';
 import { isEmptyValue, pickMayFill, sameValue } from './pickOverwriteRule.js';
@@ -278,13 +280,15 @@ function runArith(expr: string, refOf: (id: string) => number | null): { parsed:
  *
  * `declared.mayWrite` answers whether this person may write the field on the
  * line picked on ({@link LineFieldAccess}). One they may not is never filled, by the copy or by a declared pair, drawn or not: it keeps what it
- * holds (objectstack#44719, objectstack#45309).
+ * holds (objectstack#44719, objectstack#45309). `declared.isLocked` says the
+ * same of a field a `readonlyWhen` rule locks on a stored line
+ * ({@link storedLineLock}); a line that is not saved yet has none.
  */
 export function planLookupAutofill(
   columns: GridColumn[],
   col: GridColumn,
   record: any,
-  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null; startedOn?: Row | null; filled?: Row; mayWrite?: (fieldName: string) => boolean },
+  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null; startedOn?: Row | null; filled?: Row; mayWrite?: (fieldName: string) => boolean; isLocked?: PickTargetLock },
   currency?: AutofillCurrencyContext,
 ): LookupAutofillPlan {
   const writes: PickWrite[] = [];
@@ -312,8 +316,33 @@ export function planLookupAutofill(
     if (!mayWrite(pair.target)) continue;
     writes.push(...declaredPickWrites([pair], record, declared?.row, earlierFill(pair.target, pair.source)));
   }
-  const plan = judgePickWrites(writes, currency);
+  const plan = judgePickWrites(writesPastLocks(writes, declared?.isLocked), currency);
   return { patch: { [col.name]: pickedId(col, record), ...plan.patch }, withheld: plan.withheld, ...(plan.copied ? { copied: plan.copied } : {}) };
+}
+
+/**
+ * The `readonlyWhen` locks of a STORED line for one pick (objectstack#45719):
+ * a cell is left alone while its rule holds on the line as it stands, or on
+ * the line with the pick applied (`recordOf` answers either, as the rules read
+ * it). The server drops a locked field on both, and a cell drawn locked must
+ * not change under a pick. The rule is the column's, hidden ones included,
+ * else the child field's where the host handed its definition over. A rule that
+ * cannot be evaluated locks nothing, as in the cell.
+ */
+export function storedLineLock(
+  columns: readonly GridColumn[],
+  columnFields: Readonly<Record<string, unknown>> | undefined,
+  recordOf: (picked?: Row) => Record<string, unknown>,
+  parent: Record<string, unknown> | undefined,
+): PickTargetLock {
+  return (target, values) => {
+    const rule = columns.find((c) => c.name === target)?.readonlyWhen
+      ?? (columnFields?.[target] as { readonlyWhen?: FieldRulePredicate } | undefined)?.readonlyWhen;
+    if (rule == null) return false;
+    const holds = (record: Record<string, unknown>) =>
+      evalFieldPredicate(rule, record, false, undefined, parent ? { parent } : undefined, { context: `readonlyWhen of field '${target}'` });
+    return holds(recordOf()) || holds(recordOf(values));
+  };
 }
 
 /**
