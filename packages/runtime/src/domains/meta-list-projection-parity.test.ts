@@ -210,7 +210,11 @@ const STORE: Record<string, any[]> = {
     sharing_rule: [{ name: 'share_leads', label: 'Share leads', object: 'lead' }, { name: 'share_cases', label: 'Share cases', object: 'case' }],
     tool: [{ name: 'lead_lookup', label: 'Lead lookup', objectName: 'lead' }, { name: 'calculator', label: 'Calculator' }],
     webhook: [{ name: 'lead_changed', label: 'Lead changed', object: 'lead' }, { name: 'case_changed', label: 'Case changed', object: 'case' }],
-    hook: [{ name: 'on_lead', object: 'lead' }, { name: 'on_all', object: '*' }, { name: 'on_case', object: 'case' }],
+    // `on_case` carries its handler: served to every caller, with its source to an author only.
+    hook: [
+        { name: 'on_lead', object: 'lead' }, { name: 'on_all', object: '*' },
+        { name: 'on_case', object: 'case', events: ['beforeUpdate'], body: { language: 'js', source: HANDLER_SOURCE, capabilities: [] } },
+    ],
     // [#40386] Read by each item's own statement: a cube by its bare-name base
     // in `sql` (a statement base states none); a translation bundle by the
     // keys of its `objects`.
@@ -228,7 +232,11 @@ const STORE: Record<string, any[]> = {
         { name: 'crm_viewer', extend: 'crm_viewer', package: 'com.example.crm', objects: { account: { allowRead: true } } },
     ],
     field: [{ name: 'lead.score', label: 'Score', type: 'number' }, { name: 'rating', label: 'Rating', type: 'text' }],
-    job: [{ name: 'lead_pull', label: 'Lead pull', pull: { mapping: 'lead_feed' } }, { name: 'sweep', label: 'Sweep' }],
+    // `sweep` carries its handler, as `on_case` does.
+    job: [
+        { name: 'lead_pull', label: 'Lead pull', pull: { mapping: 'lead_feed' } },
+        { name: 'sweep', label: 'Sweep', body: { language: 'js', source: HANDLER_SOURCE, capabilities: [] } },
+    ],
     skill: [{ name: 'lead_skill', label: 'Lead skill', context: 'lead_brief', tools: ['get_record_context'], instructions: SKILL_SECRET }],
     // Served to a caller `/packages` admits, each skill inside as the skill door serves it.
     package: [{
@@ -1126,6 +1134,8 @@ const ITEM_CELLS: readonly string[] = [
     // [#40942] Served without its `instructions` to a caller holding neither
     // `manage_metadata` nor `studio.access`.
     '/meta/skill/lead_skill', '/meta/skills/lead_skill',
+    // Served without the source of its handler to the same callers.
+    '/meta/hook/on_case', '/meta/hooks/on_case', '/meta/job/sweep', '/meta/jobs/sweep',
     // [#42472] Served without the names of the extended object the caller
     // cannot read (ADR-0106 D1).
     '/meta/object_extension/invoice_ext', '/meta/object_extensions/invoice_ext',
@@ -1340,6 +1350,33 @@ describe('[#20408] the item read: the reference moves — each probe changes Res
                 }
                 for (const who of ['builder', 'author'] as const) {
                     expect(actionOf(await boot(who).read(path))?.body?.source, `${transport} ${who} ${path}`).toBe(HANDLER_SOURCE);
+                }
+            }
+        }
+    });
+
+    it('handler source of a hook and of a job: served to a builder and an author, to nobody else, on both transports, list and item', async () => {
+        const layered = (answer: Answer) => answer.body?.effective ?? answer.body?.data?.effective;
+        const cells = [
+            ['/meta/hook/on_case', (answer: Answer) => answer.item],
+            ['/meta/hooks', (answer: Answer) => answer.items?.find((h: any) => h?.name === 'on_case')],
+            ['/meta/hook/on_case/layers', layered],
+            ['/meta/job/sweep', (answer: Answer) => answer.item],
+            ['/meta/jobs', (answer: Answer) => answer.items?.find((j: any) => j?.name === 'sweep')],
+            ['/meta/job/sweep/layers', layered],
+        ] as const;
+        for (const [path, itemOf] of cells) {
+            for (const boot of [bootRest, bootDispatcher]) {
+                const transport = boot === bootRest ? 'rest' : 'dispatcher';
+                for (const who of ['holder', 'non-holder'] as const) {
+                    const answer = await boot(who).read(path);
+                    // Served: the item is there, with the rest of its body …
+                    expect(itemOf(answer)?.body, `${transport} ${who} ${path}`).toEqual({ language: 'js', capabilities: [] });
+                    // … and its code is nowhere in the answer.
+                    expect(text(answer), `${transport} ${who} ${path}`).not.toContain('"source"');
+                }
+                for (const who of ['builder', 'author'] as const) {
+                    expect(itemOf(await boot(who).read(path))?.body?.source, `${transport} ${who} ${path}`).toBe(HANDLER_SOURCE);
                 }
             }
         }

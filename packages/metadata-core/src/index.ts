@@ -112,6 +112,9 @@ export * from './knowledge-source-save-admission.js';
 // `/meta` type gate (`@objectstack/rest`) and the engine's stored-row read gate
 // (`@objectstack/objectql`) alike.
 export * from './stored-metadata-type-read-admission.js';
+// Handler source is served to authors: where a document carries a script
+// body, and the document functions every exit that serves one uses.
+export * from './handler-source-read.js';
 
 // [commit 1408fe385 / #10101] The shared platform-row organization resolver — sunk here
 // from `@objectstack/plugin-audit` per the maintainer ruling recorded on
