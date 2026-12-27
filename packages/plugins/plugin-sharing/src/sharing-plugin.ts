@@ -34,7 +34,6 @@ import { resolveEngineDeleteDispatch, resolveEngineUpdateDispatch } from '@objec
 import type {
   AuthSessionApi,
   IAuthService,
-  IHierarchyScopeResolver,
   IHttpRequest,
   IHttpServer,
   IJobService,
@@ -137,6 +136,8 @@ import { reportPrivateObjectsWithoutReadableOwner } from './private-object-owner
 import { reconcileAdjustedDefaultVisibilityAtBoot, type AdjustedVisibilityRegistry } from './adjusted-default-visibility-reconcile.js';
 import { OwnedObjectBypassError } from './bypass-objects.js';
 import { reportUnitRowStorageAtBoot, storesUnitRows } from './unit-row-storage.js';
+import { installHierarchy, type InstalledHierarchy } from './hierarchy/hierarchy-wiring.js';
+import type { GuardableEngine } from './hierarchy/manager-chain-org-gate.js';
 import { reportUnservedUnitRules, scheduleUnitRowUpkeep, UNIT_ROW_UPKEEP_JOB_NAME, UnitRowUpkeep } from './unit-row-upgrade.js';
 import { CallerUnits } from './caller-units.js';
 import { OWN_SHARE_READ_OBJECT, ownShareRead } from './own-share-read.js';
@@ -550,6 +551,8 @@ export class SharingServicePlugin implements Plugin {
   private rulePasses?: RulePassProgress;
   /** Set by {@link destroy}: the backfill stops at its next organization or rule, the passes over passed dates and a changed zone at their next person or rule. */
   private stopping = false;
+  /** The hierarchy resolver and its guards, installed once ({@link installHierarchyOnce}). */
+  private hierarchy?: InstalledHierarchy;
 
   constructor(options: SharingPluginOptions = {}) {
     this.options = options;
@@ -1093,7 +1096,20 @@ export class SharingServicePlugin implements Plugin {
     return true;
   }
 
+  /**
+   * [ADR-0057] Install the hierarchy resolver and its guards, once: in `start()`
+   * when the engine is up there, so the writes other plugins make while the
+   * kernel starts are judged, and at `kernel:ready` otherwise.
+   */
+  private installHierarchyOnce(ctx: PluginContext, engine: IObjectQLEngine): InstalledHierarchy {
+    return (this.hierarchy ??= installHierarchy(ctx, engine as unknown as GuardableEngine));
+  }
+
   async start(ctx: PluginContext): Promise<void> {
+    let startedEngine: IObjectQLEngine | null = null;
+    try { startedEngine = ctx.getService<IObjectQLEngine>('objectql'); }
+    catch { /* not up yet: `kernel:ready` below installs the hierarchy, or says there is no engine */ }
+    if (startedEngine) this.installHierarchyOnce(ctx, startedEngine);
     ctx.hook('kernel:ready', async () => {
       // The engine SEEN WHOLE (`registerHook` / `unregisterHooksByPackage` /
       // `registerMiddleware` are all bound below), which is the `objectql`
@@ -1107,17 +1123,15 @@ export class SharingServicePlugin implements Plugin {
         return;
       }
       this.engine = engine as SharingEngine;
+      const hierarchy = this.installHierarchyOnce(ctx, engine);
 
       this.service = new SharingService({
         engine: engine as SharingEngine,
         bypassObjects: this.options.bypassObjects,
         logger: ctx.logger as any,
-        // [ADR-0057] Late-bound lookup of the enterprise hierarchy resolver.
-        // Open edition: not registered → hierarchy scopes fail closed to own.
-        hierarchyResolver: () => {
-          try { return ctx.getService<IHierarchyScopeResolver>('hierarchy-scope-resolver'); }
-          catch { return null; }
-        },
+        // [ADR-0057] A distribution's own hierarchy resolver when it registers
+        // one, else the platform's (`hierarchy/hierarchy-wiring.ts`).
+        hierarchyResolver: () => hierarchy.resolverInUse(),
         // [ADR-0111 D1/D2] Late-bound security probe for canManageShares'
         // Modify-All path. Absent (no plugin-security) → owner-only, fail
         // closed — a degraded security stack never widens sharing authority.
