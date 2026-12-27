@@ -19,6 +19,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import { I18nProvider } from '@object-ui/i18n';
 import { SchemaRendererProvider } from '@object-ui/react';
 // Registers the `record:*` blocks and the form, which the page resolves
 // through the registry.
@@ -154,23 +155,26 @@ function Address() {
 
 function renderPage(draft: Record<string, unknown>, editing: boolean) {
   // The shell's own provider, as the console mounts it over Studio: the REAL
-  // adapter, writes included.
+  // adapter, writes included. The language pack is the console's too, so a
+  // count reads in the plural form the pack gives it.
   return render(
-    <MemoryRouter>
-      <SchemaRendererProvider dataSource={current.adapter}>
-        <PagePreview
-          type="page"
-          name="vendor_page"
-          draft={draft}
-          editing={editing}
-          selection={null}
-          onSelectionChange={() => {}}
-          onPatch={vi.fn() as any}
-          locale="en-US"
-        />
-      </SchemaRendererProvider>
-      <Address />
-    </MemoryRouter>,
+    <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+      <MemoryRouter>
+        <SchemaRendererProvider dataSource={current.adapter}>
+          <PagePreview
+            type="page"
+            name="vendor_page"
+            draft={draft}
+            editing={editing}
+            selection={null}
+            onSelectionChange={() => {}}
+            onPatch={vi.fn() as any}
+            locale="en-US"
+          />
+        </SchemaRendererProvider>
+        <Address />
+      </MemoryRouter>
+    </I18nProvider>,
   );
 }
 

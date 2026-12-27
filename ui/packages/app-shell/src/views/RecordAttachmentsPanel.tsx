@@ -1079,7 +1079,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
               </button>
             </>
           ) : previewing ? (
-            t('detail.attachmentCount', { count: 0, defaultValue: '{{count}} attachments' })
+            t('detail.attachmentCount', { count: 0, defaultValue: '{{count}} attachment' })
           ) : (
             t('detail.noAttachments', { defaultValue: 'No attachments yet. Upload a file to get started.' })
           )}
