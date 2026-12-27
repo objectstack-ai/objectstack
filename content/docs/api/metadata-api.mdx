@@ -410,8 +410,10 @@ requests it covers:
   These `403`, `404` and `409` refusals never give the id of the disabled package
   that holds the name, nor of its paired `.custom` package: they say "a disabled
   package", and `GET /packages` shows which packages are disabled. An enabled
-  holder is named. A `422 NAMESPACE_CONFLICT` still names the holder, disabled or
-  not.
+  holder is named. In the `409` of a rollback, the message counts every holder and
+  `details.candidates` holds only the ones it names, so the list can be shorter
+  than the count, or empty. A `422 NAMESPACE_CONFLICT` still names the holder,
+  disabled or not.
 
   Where the same write is refused `403 NOT_OVERRIDABLE` with the package enabled
   too (the base is customized in its paired `.custom` package, or the type takes

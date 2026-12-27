@@ -367,7 +367,7 @@ describe('the rollback of a name two packages hold', () => {
             [`of package '${ON}': that version belongs to a disabled package`]);
     });
 
-    it('CONTROL: the history of the name is a read, and names both', async () => {
+    it('CONTROL: a rollback that names a package is answered about it, and names both', async () => {
         const seeds = [liveOff, liveOn];
         const { error, text } = await refusalOf({ type: 'doc', seeds, versions: [[1, OFF]] }, 'rollback', true, 'com.acme.none');
         expect(error).toMatchObject({ status: 409 });
