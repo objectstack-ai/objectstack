@@ -36,6 +36,9 @@
 
 import process from 'node:process';
 
+// The one reader of WHY a job was cancelled, shared with the shard gates. Its
+// load closure is `node:*` builtins and dependency-free siblings, as this one's.
+import { classifyCancelAnnotations } from '../check-shard-attestation.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
 import * as mod from './scheduled-full-run.mjs';
 
@@ -133,6 +136,44 @@ export async function snapshotCardStep({ github, context, core, env = process.en
   core.setOutput('case', kind);
 }
 
+/** The most pages of 100 jobs one attempt is read to. `CI`'s full battery is about one. */
+const JOB_PAGES = 10;
+
+/**
+ * The jobs of a cancelled run that reached their own `timeout-minutes` (#46113).
+ *
+ * GitHub concludes such a run `cancelled`, the same word it gives a run that a
+ * person or a newer run stopped. What tells them apart is the annotation on each
+ * cancelled job's check run (a job's id is its check run's id):
+ * `The job has exceeded the maximum execution time of 40m0s` against
+ * `Canceling since a higher priority waiting request for …` or
+ * `The run was canceled by …`.
+ *
+ * One such job is enough, whatever stopped the others: what it checks has no
+ * result, and nobody chose that. ⛔ A read that fails THROWS, so this step is
+ * red: neither answer may be guessed.
+ *
+ * @returns {Promise<{ name: string, detail: string }[]>} in the run's job order
+ */
+export async function jobsOverTheirLimit({ github, owner, repo, run }) {
+  const cancelled = [];
+  for (let page = 1; ; page += 1) {
+    if (page > JOB_PAGES) throw new Error(`run ${run.id} lists more than ${JOB_PAGES * 100} jobs -- refusing to judge a partial list`);
+    const { data } = await github.rest.actions.listJobsForWorkflowRunAttempt({
+      owner, repo, run_id: run.id, attempt_number: run.run_attempt, per_page: 100, page,
+    });
+    cancelled.push(...data.jobs.filter((job) => job.conclusion === 'cancelled'));
+    if (data.jobs.length < 100) break;
+  }
+  const over = [];
+  for (const job of cancelled) {
+    const { data } = await github.rest.checks.listAnnotations({ owner, repo, check_run_id: job.id, per_page: 100 });
+    const cause = classifyCancelAnnotations(data);
+    if (cause.kind === 'timeout') over.push({ name: job.name, detail: cause.detail });
+  }
+  return over;
+}
+
 /**
  * The step body. `github` / `context` / `core` are the ones
  * `actions/github-script` passes; `now` exists for the self-test.
@@ -140,6 +181,13 @@ export async function snapshotCardStep({ github, context, core, env = process.en
 export async function fileCardStep({ github, context, core, now = () => new Date() }) {
   const { owner, repo } = context.repo;
   const run = context.payload.workflow_run;
+
+  const overLimit = run.conclusion === 'cancelled' ? await jobsOverTheirLimit({ github, owner, repo, run }) : [];
+  if (run.conclusion === 'cancelled' && overLimit.length === 0) {
+    core.info(`nothing to file: ${run.name} was cancelled by a person or a newer run -- no job reached its own time limit`);
+    core.setOutput('action', 'none');
+    return;
+  }
 
   const identity = mod.cardIdentity(run.name);
   const runUrl = run.html_url;
@@ -203,6 +251,7 @@ export async function fileCardStep({ github, context, core, now = () => new Date
     compareUrl,
     commitsTruncated,
     rangeNote,
+    overLimit,
   });
 
   // The DECISION is the module's, driven offline by its self-test
@@ -300,10 +349,116 @@ const renderArgs = (over = {}) => ({
   compareUrl: null,
   commitsTruncated: false,
   rangeNote: null,
+  overLimit: [],
   ...Object.fromEntries(Object.entries(over).filter(([k]) => k !== 'name')),
 });
 
+// CANCELLED runs. The jobs and the annotation texts are recorded readings:
+// the `UI Coverage` night of 2026-12-26 (run 51908730089, six shards at their
+// limit) and a `CI` run a newer one replaced (run 39991574823, attempt 2).
+const LIMIT = (minutes) => `The job has exceeded the maximum execution time of ${minutes}m0s`;
+const CANCELED = { annotation_level: 'failure', message: 'The operation was canceled.' };
+const REPLACED = 'Canceling since a higher priority waiting request for ci-CI-schedule-refs/heads/main exists';
+const cutRun = (over = {}) => watchedRun({ id: 51908730089, run_attempt: 1, conclusion: 'cancelled', ...over });
+const jobOf = (id, name, conclusion) => ({ id, name, conclusion });
+const jobsPage = (jobs) => async () => ({ data: { total_count: jobs.length, jobs } });
+/** Annotations per check run id; an id the case does not list is an unmodelled read. */
+const annotationsOf = (byId) => async ({ check_run_id: id }) => {
+  if (!Object.hasOwn(byId, id)) throw new Error(`self-test: no annotations recorded for check run ${id}`);
+  return { data: [{ annotation_level: 'failure', message: byId[id] }, CANCELED] };
+};
+const jobsCall = (page = 1, run = cutRun()) => ({
+  api: 'actions.listJobsForWorkflowRunAttempt',
+  params: { ...OWNER_REPO, run_id: run.id, attempt_number: run.run_attempt, per_page: 100, page },
+});
+const annotationsCall = (id) => ({ api: 'checks.listAnnotations', params: { ...OWNER_REPO, check_run_id: id, per_page: 100 } });
+const cancelledByChoice = (name) => [
+  { info: `nothing to file: ${name} was cancelled by a person or a newer run -- no job reached its own time limit` },
+  { output: ['action', 'none'] },
+];
+const shardJob = (n, conclusion) => jobOf(100 + n, `Test UI (coverage shard ${n}/8)`, conclusion);
+const CUT_SHARDS = [1, 2, 3, 6, 7, 8];
+
 const SELF_TEST_CASES = [
+  {
+    label: 'cancelled: shards cut off by their own time limit file one card that names each of them',
+    run: cutRun({ name: 'UI Coverage' }),
+    api: {
+      'actions.listJobsForWorkflowRunAttempt': jobsPage([
+        ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => shardJob(n, CUT_SHARDS.includes(n) ? 'cancelled' : 'success')),
+        jobOf(109, 'Test UI (coverage)', 'failure'),
+      ]),
+      'checks.listAnnotations': annotationsOf(Object.fromEntries(CUT_SHARDS.map((n) => [100 + n, LIMIT(40)]))),
+      'actions.listWorkflowRuns': async () => previousGreenRun,
+      'repos.compareCommitsWithBasehead': async () => compareOf(2),
+      'issues.listForRepo': async () => ({ data: [] }),
+      'issues.create': async () => ({ data: { number: 511 } }),
+    },
+    calls: [jobsCall(), ...CUT_SHARDS.map((n) => annotationsCall(100 + n)), LOOKUP, COMPARE, SCAN, createCall('UI Coverage')],
+    body: renderArgs({
+      name: 'UI Coverage',
+      conclusion: 'cancelled',
+      commits: commitsOf(2),
+      compareUrl: COMPARE_URL,
+      overLimit: CUT_SHARDS.map((n) => ({ name: `Test UI (coverage shard ${n}/8)`, detail: LIMIT(40) })),
+    }),
+    reports: created(511, 'UI Coverage'),
+  },
+  {
+    label: 'cancelled: a run that a newer run replaced files nothing and reads no board',
+    run: cutRun({ id: 39991574823, run_attempt: 2 }),
+    api: {
+      'actions.listJobsForWorkflowRunAttempt': jobsPage([jobOf(201, 'Test Core (3/6)', 'success'), jobOf(202, 'Test Core (4/6)', 'cancelled')]),
+      'checks.listAnnotations': annotationsOf({ 202: REPLACED }),
+    },
+    calls: [jobsCall(1, cutRun({ id: 39991574823, run_attempt: 2 })), annotationsCall(202)],
+    body: null,
+    reports: cancelledByChoice('CI'),
+  },
+  {
+    label: 'cancelled: a run that a person stopped files nothing',
+    run: cutRun(),
+    api: {
+      'actions.listJobsForWorkflowRunAttempt': jobsPage([shardJob(1, 'cancelled')]),
+      'checks.listAnnotations': annotationsOf({ 101: 'The run was canceled by @octocat.' }),
+    },
+    calls: [jobsCall(), annotationsCall(101)],
+    body: null,
+    reports: cancelledByChoice('CI'),
+  },
+  {
+    label: 'cancelled: one job over its limit on the second page of jobs is found beside one a newer run replaced',
+    run: cutRun(),
+    api: {
+      'actions.listJobsForWorkflowRunAttempt': async ({ page }) => ({
+        data: {
+          jobs: page === 1
+            ? [jobOf(202, 'Test Core (4/6)', 'cancelled'), ...Array.from({ length: 99 }, (_, i) => jobOf(300 + i, `job ${i}`, 'success'))]
+            : [jobOf(401, 'Test UI', 'cancelled')],
+        },
+      }),
+      'checks.listAnnotations': annotationsOf({ 202: REPLACED, 401: LIMIT(10) }),
+      'actions.listWorkflowRuns': async () => previousGreenRun,
+      'repos.compareCommitsWithBasehead': async () => compareOf(1),
+      'issues.listForRepo': async () => ({ data: [] }),
+      'issues.create': async () => ({ data: { number: 512 } }),
+    },
+    calls: [jobsCall(1), jobsCall(2), annotationsCall(202), annotationsCall(401), LOOKUP, COMPARE, SCAN, createCall()],
+    body: renderArgs({ conclusion: 'cancelled', commits: commitsOf(1), compareUrl: COMPARE_URL, overLimit: [{ name: 'Test UI', detail: LIMIT(10) }] }),
+    reports: created(512),
+  },
+  {
+    label: 'cancelled: annotations that cannot be read stop the step, with no card and no "nothing to file"',
+    run: cutRun(),
+    api: {
+      'actions.listJobsForWorkflowRunAttempt': jobsPage([shardJob(1, 'cancelled')]),
+      'checks.listAnnotations': async () => { throw httpError(403, 'Resource not accessible by integration'); },
+    },
+    calls: [jobsCall(), annotationsCall(101)],
+    throws: 403,
+    body: null,
+    reports: [],
+  },
   {
     label: 'a red run with a green predecessor and no open card files one card over the compare range',
     run: watchedRun(),
@@ -584,6 +739,11 @@ const SNAPSHOT_CASES = [
 // scripts/check-agent-model-declared.mjs): each row label is a battery with a
 // floor of 1, so a deleted or renamed row names itself at the floor.
 const SELF_TEST_BATTERIES = Object.freeze({
+  'cancelled: shards cut off by their own time limit file one card that names each of them': 1,
+  'cancelled: a run that a newer run replaced files nothing and reads no board': 1,
+  'cancelled: a run that a person stopped files nothing': 1,
+  'cancelled: one job over its limit on the second page of jobs is found beside one a newer run replaced': 1,
+  'cancelled: annotations that cannot be read stop the step, with no card and no "nothing to file"': 1,
   'snapshot card: an UNEXPECTED preflight refusal on the schedule, no open card, files one card with the reason and the candidate commit': 1,
   'snapshot card: a publish failure after the approval, on a dispatch, refreshes the open card in place (one update, no create, no label write)': 1,
   'snapshot card: a success (preflight green, snapshot published) reads nothing and files nothing': 1,
@@ -599,7 +759,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'a pm:blocked card whose blocker is a PR closed unmerged is held: the PR shape reaches the judgement, no label write': 1,
 });
 // Deleting a roster entry silences its floor as surely as zeroing it.
-const SELF_TEST_BATTERY_FLOOR = 13;
+const SELF_TEST_BATTERY_FLOOR = 18;
 
 /** Doubles of what github-script hands the step, recording every call. */
 function doubles(caseDef) {
@@ -644,9 +804,12 @@ async function selfTest() {
     const d = doubles(c);
     try {
       await fileCardStep({ github: d.github, context: d.context, core: d.core, now: () => FIXED_NOW });
+      if (c.throws) fail(c.label, 'the step was expected to throw and returned');
     } catch (error) {
-      fail(c.label, `the step threw: ${error.message}`);
-      continue;
+      if (!c.throws || error.status !== c.throws) {
+        fail(c.label, `the step threw: ${error.message}`);
+        continue;
+      }
     }
     if (d.unmodelled.length > 0) fail(c.label, `called unmodelled API(s) ${d.unmodelled.join(', ')}`);
     const gotCalls = d.calls.map(({ api, params }) => ({ api, params }));
@@ -654,11 +817,13 @@ async function selfTest() {
       fail(c.label, `API calls\n    expected ${JSON.stringify(c.calls)}\n    actual   ${JSON.stringify(gotCalls)}`);
     }
     const written = d.calls.filter((x) => x.api === 'issues.create' || x.api === 'issues.update');
-    const rendered = c.blockNote
+    const renderedOf = () => (c.blockNote
       ? mod.withBlockNote(mod.renderBody(c.body), mod.renderBlockNote(c.blockNote))
-      : mod.renderBody(c.body);
-    if (written.length !== 1) fail(c.label, `expected exactly one card write, got ${written.length}`);
-    else if (written[0].body !== rendered) {
+      : mod.renderBody(c.body));
+    if (c.body === null) {
+      if (written.length !== 0) fail(c.label, `expected no card write, got ${written.length}`);
+    } else if (written.length !== 1) fail(c.label, `expected exactly one card write, got ${written.length}`);
+    else if (written[0].body !== renderedOf()) {
       fail(c.label, 'the card body is not renderBody() of the arguments this case pins');
     }
     // The size in the info line is the body's length, so it is matched by prefix.
