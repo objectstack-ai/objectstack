@@ -83,7 +83,8 @@ describe('a comment reads in time linear in its length', () => {
 
   it('at any length, the time and the depth stay within their bounds', () => {
     const stars = '*'.repeat(SIZE);
-    for (const text of [stars, `${stars}x${stars}`, `- ${stars}`]) {
+    const manyLines = ` *a\`\n${'` *a`\n'.repeat(SIZE / 6)}`;
+    for (const text of [stars, `${stars}x${stars}`, `- ${stars}`, manyLines]) {
       const started = performance.now();
       const nodes = readCommentInline(text);
       commentPlainText(text);
