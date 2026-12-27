@@ -56,6 +56,18 @@ import type { PrintSessionCookie } from './principal-session.js';
  * the open included: a deadline that passes while the open is still pending
  * is a timeout.
  *
+ * ## A browser the sign-in address rules refuse stops at once
+ *
+ * The browser signs in with the caller's session but from its OWN address. A
+ * deployment that limits sign-in by address (`auth.allowed_ip_ranges`) and
+ * does not list that address answers the console's auth calls with
+ * `403 IP_NOT_ALLOWED`, and the page can then never be ready. The render
+ * watches for that answer from the console's origin and stops on it with
+ * {@link PrintBrowserAddressRefusedError}, `SERVICE_UNAVAILABLE` / `503`: this
+ * deployment cannot print to a file, and the console opens the browser's own
+ * print. The browser itself answered, so the engine is not recorded as
+ * unavailable.
+ *
  * Both placements run the SAME render code after the browser is open — the
  * remote placement is not a second driver, only a second way to reach the one
  * engine.
@@ -106,7 +118,8 @@ export interface ChromiumDriver {
   probe(timeoutMs: number): Promise<{ version: string }>;
   /**
    * Render one page to PDF bytes. Throws an ADR-0112-shaped refusal: {@link PrintEngineUnreachableError}
-   * (`503`) when the browser cannot be opened, `TIMEOUT` (`504`) at the deadline, `INTERNAL_ERROR`
+   * (`503`) when the browser cannot be opened, {@link PrintBrowserAddressRefusedError} (`503`) when the
+   * deployment's sign-in address rules refuse the browser, `TIMEOUT` (`504`) at the deadline, `INTERNAL_ERROR`
    * (`500`) for a failure after the browser is open.
    */
   renderPdf(input: ChromiumRenderInput): Promise<Buffer>;
@@ -129,10 +142,16 @@ interface ContextHandle {
   close(): Promise<void>;
 }
 interface PageHandle {
+  on(event: 'response', listener: (response: ResponseHandle) => void): unknown;
   goto(url: string, options: { waitUntil: 'load'; timeout: number }): Promise<unknown>;
   waitForFunction(fn: (stablePolls: number) => boolean, arg: number, options: { timeout: number; polling: number }): Promise<unknown>;
   evaluate(fn: string): Promise<unknown>;
   pdf(options: { preferCSSPageSize: boolean; printBackground: boolean }): Promise<Buffer>;
+}
+interface ResponseHandle {
+  url(): string;
+  status(): number;
+  json(): Promise<unknown>;
 }
 /** The subset of playwright-core's browser server this driver uses (local placement). */
 interface ServerHandle {
@@ -267,6 +286,32 @@ export function isPrintEngineUnreachable(err: unknown): err is PrintEngineUnreac
   return err instanceof PrintEngineUnreachableError;
 }
 
+/**
+ * The browser opened, and the deployment refused its address: the console's
+ * auth calls answered `403 IP_NOT_ALLOWED`. An ADR-0112-shaped
+ * `SERVICE_UNAVAILABLE` / `503`, distinct from {@link PrintEngineUnreachableError}
+ * because the engine did answer.
+ */
+export class PrintBrowserAddressRefusedError extends Error {
+  readonly code = 'SERVICE_UNAVAILABLE' satisfies StandardErrorCode;
+  readonly status = 503;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'PrintBrowserAddressRefusedError';
+  }
+}
+
+/** The code the auth service refuses an address with (ADR-0069 D5). */
+const ADDRESS_REFUSED_CODE = 'IP_NOT_ALLOWED' satisfies RegisteredErrorCode;
+
+/** Whether `response` is the deployment at `origin` refusing the browser's address. A body that cannot be read is not. */
+async function refusesAddress(response: ResponseHandle, origin: string): Promise<boolean> {
+  if (response.status() !== 403 || new URL(response.url()).origin !== origin) return false;
+  const body = (await response.json().catch(() => undefined)) as { error?: { code?: unknown } } | null | undefined;
+  return body?.error?.code === ADDRESS_REFUSED_CODE;
+}
+
 function isTimeout(err: unknown): boolean {
   return (err as { name?: unknown } | null)?.name === 'TimeoutError';
 }
@@ -393,6 +438,23 @@ class PlaywrightChromiumDriver implements ChromiumDriver {
         throw Object.assign(new Error('the render was abandoned at its deadline'), { name: 'TimeoutError' });
       }
     };
+    let refuseAddress: (err: Error) => void = () => undefined;
+    const addressRefused = new Promise<never>((_, reject) => {
+      refuseAddress = reject;
+    });
+    // Settled only by a refusal; one that lands after the render ended is nobody's.
+    addressRefused.catch(() => undefined);
+    const origin = new URL(input.url).origin;
+    const watchAddress = async (response: ResponseHandle): Promise<void> => {
+      if (!(await refusesAddress(response, origin))) return;
+      refuseAddress(
+        new PrintBrowserAddressRefusedError(
+          `The print browser at ${this.where()} was refused by this deployment's sign-in address rules ` +
+            '(403 IP_NOT_ALLOWED): it signs in from its own address, which the allowed IP ranges (the ' +
+            '`allowed_ip_ranges` setting) do not include.',
+        ),
+      );
+    };
     const render = (async (): Promise<Buffer> => {
       try {
         held.opened = await this.open(remaining());
@@ -438,6 +500,7 @@ class PlaywrightChromiumDriver implements ChromiumDriver {
         break;
       }
       if (!page) throw refused;
+      page.on('response', (response) => void watchAddress(response));
       await page.goto(input.url, { waitUntil: 'load', timeout: remaining() });
       await page.waitForFunction(printReady, STABLE_POLLS, { timeout: remaining(), polling: POLL_INTERVAL_MS });
       await page.evaluate(FONTS_READY);
@@ -454,9 +517,9 @@ class PlaywrightChromiumDriver implements ChromiumDriver {
       );
     });
     try {
-      return await Promise.race([render, deadline]);
+      return await Promise.race([render, deadline, addressRefused]);
     } catch (err) {
-      if (isPrintEngineUnreachable(err)) throw err;
+      if (isPrintEngineUnreachable(err) || err instanceof PrintBrowserAddressRefusedError) throw err;
       if (isTimeout(err)) {
         throw refusalError(
           'TIMEOUT',
@@ -497,4 +560,4 @@ export function createChromiumDriver(
   return new PlaywrightChromiumDriver(resolved, launcher, options.closeGraceMs ?? CLOSE_GRACE_MS, options.logger);
 }
 
-export type { ChromiumLauncher, BrowserHandle, ContextHandle, PageHandle, ServerHandle };
+export type { ChromiumLauncher, BrowserHandle, ContextHandle, PageHandle, ResponseHandle, ServerHandle };
