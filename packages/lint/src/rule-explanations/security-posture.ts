@@ -433,6 +433,14 @@ export const SECURITY_ROLLUP_SOURCE_UNREADABLE_EXPLANATION: RuleExplanation = {
       '`requiredPermissions` refuse the read unless the set\'s `systemPermissions` hold every listed ' +
       'capability. View All and Modify All do not lift the capability gate, so a set holding them on the ' +
       'child is still reported for a gated child object or field.',
+    'A computed child field is judged by what it is computed from as well. A field that declares an ' +
+      '`expression` is not served to a reader who may not read a field the expression reads: on its own ' +
+      'record, through another computed field, or on the record it reads through a reference. A stored ' +
+      'computed field is still computed with the platform\'s rights, whoever saves, so the roll-up over it ' +
+      'adds up every row. A set in that position is reported as a set whose own entry hides the field is, ' +
+      'and the finding names the field or the object that withholds it. Read off the metadata: the fields ' +
+      'the expression names on its record, and one step through a reference to an object this stack ' +
+      'defines. An expression that does not parse is not judged.',
     'Reported for each permission set and each summary field the set can see: it reads the parent object ' +
       'and the summary field through all three gates. A set that cannot see the column is not reported. A ' +
       '`count` reads no value, so its `field` is not judged; the fields its `filter` tests are. Only the ' +
@@ -475,7 +483,16 @@ export const SECURITY_ROLLUP_SOURCE_ROW_SCOPED_EXPLANATION: RuleExplanation = {
       'rows and are reported. Only the policy\'s presence is judged, never its predicate: whether a ' +
       'predicate admits every row a parent\'s roll-up reads depends on the data. A policy that lists ' +
       '`positions` narrows the rows of those holders only, and the note names them. Record sharing ' +
-      '(`sharingModel`, `readScope`) is not read.',
+      '(`sharingModel`, `readScope`) on the child is not read.',
+    'Also reported where the aggregated child field is a stored computed field that reads a linked record ' +
+      '(`record.<reference>.<field>`) and the set reads only some rows of that linked object. A stored ' +
+      'computed field holds a copy of what it read, computed with the platform\'s rights whoever saves, and ' +
+      'every reader of the field is served that copy, also for a linked record that is not shared with them. ' +
+      'The roll-up adds those copies up for every child row. The linked rows count as narrowed by a row ' +
+      'policy read as above for the linked object, or by its sharing model: private in effect, without View ' +
+      'All or Modify All on it in the set. A read of the reference\'s `id` alone copies nothing and is not ' +
+      'reported, and neither is a `formula` field, which is computed on each read for its reader. The ' +
+      'child\'s own row policy is reported first, one note for each set and summary field.',
     'If the roll-up should not be visible to the narrowed reader, hide the summary column for the set with ' +
       '`fields: { \'<object>.<summary>\': { readable: false } }`. That entry hides it from every holder of the ' +
       'set, and a co-held set with no entry does not restore it; declare `readable: true` on it in the sets ' +
