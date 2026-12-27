@@ -19,7 +19,9 @@ export const PAGE_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       'a related list, line panel or reference rail reads by. The server answers an unknown name there with ' +
       '`400 INVALID_FIELD`, so the block shows an error and no records, and the page save is refused. It is a ' +
       'warning where only the renderer looks the name up (a card title, a lane, a calendar or map binding, a ' +
-      'form field, a highlight): the block still draws, with nothing in that place. The field a section ' +
+      'form field, a highlight): the block still draws, with nothing in that place. It is also a warning on the ' +
+      'fields a master-detail form or a line panel saves its lines by (`relationshipField` of a form\'s ' +
+      '`details` entry, `totalField`): the block opens, but a save with lines in it fails. The field a section ' +
       'heading counts (`count.field`) is an error in the command line checks and a warning at the page save.',
     'To fix it, correct the name (the `fix:` line names the nearest declared field when one is ' +
       'close) or add the field to the object. Not judged here: a dotted relationship path ' +
