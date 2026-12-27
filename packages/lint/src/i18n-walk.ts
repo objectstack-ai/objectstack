@@ -236,7 +236,8 @@ export interface ExpectedEntry {
    * at {@link path}: a `form` item's section copy is read at
    * `forms.<name>.sections.<section>…` first and at the object-level default
    * `objects.<object>._sections.<section>…` for each key the form's node
-   * lacks. A bundle that carries either has translated the string, so the
+   * lacks, and an area named exactly as its app at `apps.<app>.label`
+   * (objectstack#46246). A bundle that carries either has translated the string, so the
    * coverage gate counts it covered, and `os i18n extract` scaffolds no
    * translated-locale value over one the default already holds.
    *
@@ -1998,11 +1999,13 @@ export function collectExpectedEntries(
     // area by its own `id`: the ids `translation-target-unknown` accepts and
     // the resolver reads.
     const areas: any[] = Array.isArray(app.areas) ? app.areas : [];
-    // An area named exactly as its app is served under the app's translated
-    // label (`translateApp`), so it owes none of its own. One that a bundle
-    // does translate stays expected, or a regenerated bundle would lose it.
-    const owned = areas.filter((area) => !area || typeof area.label !== 'string' || area.label !== app.label || hasNavTranslation(config, appName, area.id));
-    walkNavigation(owned, appName, out);
+    for (const area of areas) {
+      // An area named exactly as its app takes the app's translated label in a
+      // language that has none for the area (`translateApp`), so that one
+      // covers it there.
+      const named = typeof area?.label === 'string' && area.label === app.label;
+      walkNavigation([area], appName, out, named ? { fallbackPath: ['apps', appName, 'label'] } : undefined);
+    }
     for (const area of areas) {
       if (Array.isArray(area?.navigation)) walkNavigation(area.navigation, appName, out);
     }
@@ -3169,19 +3172,12 @@ function normalizeSectionName(section: any): string | undefined {
     .replace(/^_+|_+$/g, '');
 }
 
-/** Whether any locale of the stack's bundles translates the navigation id `id` of the app. */
-function hasNavTranslation(config: any, appName: string, id: unknown): boolean {
-  const bundles: any[] = Array.isArray(config?.translations) ? config.translations : [];
-  return bundles.some((bundle) =>
-    Object.values<any>(bundle ?? {}).some((locale) => !!locale?.apps?.[appName]?.navigation?.[id as string]?.label));
-}
-
-function walkNavigation(nav: any[], appName: string, out: ExpectedEntry[]): void {
+function walkNavigation(nav: any[], appName: string, out: ExpectedEntry[], extra?: Pick<ExpectedEntry, 'fallbackPath'>): void {
   for (const item of nav) {
     if (!item) continue;
     const id = item.id ?? item.name;
     if (id && item.label) {
-      pushEntry(out, ['apps', appName, 'navigation', id, 'label'], item.label, 'navigation', { appName });
+      pushEntry(out, ['apps', appName, 'navigation', id, 'label'], item.label, 'navigation', { appName, ...extra });
     }
     if (Array.isArray(item.items)) walkNavigation(item.items, appName, out);
     if (Array.isArray(item.children)) walkNavigation(item.children, appName, out);

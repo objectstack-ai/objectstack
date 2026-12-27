@@ -2208,10 +2208,12 @@ function packagedNavNodes(base: Record<string, unknown> | undefined): (id: strin
  * An app that splits its menu in `areas` is walked the same way: every
  * `areas[].navigation` tree, and each area's own `label`, whose key is the
  * area's `id` in that one `apps.<app>.navigation` map. An area has no
- * `keywords`, so it takes none. An area named as the app is, with no
- * translation of its own, is served under the app's translated `label`: the
- * area an app's one menu became when it was split (objectstack#46246) bears the
- * app's name in every language, with nothing to translate twice.
+ * `keywords`, so it takes none.
+ *
+ * One exception: an area whose `label` equals the app's own. In a language that
+ * does not translate the area, it takes the app's translated `label`. Splitting
+ * an app's one menu makes such an area (objectstack#46246), and it reads as the
+ * app does in every language without a second translation.
  *
  * Translation keys are addressed by the stable navigation-node `id`
  * (e.g. `group_overview`, `nav_users`) — the same flat keyspace used by the
@@ -2229,7 +2231,8 @@ function packagedNavNodes(base: Record<string, unknown> | undefined): (id: strin
  * ({@link packagedNavNodes}). A string the override changed reads only the
  * pair's translations and otherwise keeps its own text; a string it left alone
  * takes the pair's translation, then the base's. No base supplied: the catalog
- * applies to every string, as before.
+ * applies to every string, as before. An area that bears the app's name (above)
+ * reads the app's `label` too, in the catalog that string is judged to have.
  *
  * ## A navigation node's `keywords` — the add rule
  *
@@ -2286,10 +2289,33 @@ export function translateApp<T extends AppLike>(
     ? doc.navigation.map(translateNav)
     : doc.navigation;
 
+  /**
+   * The label of an area that bears the app's name: in each language of the
+   * chain its own translation, then the app's, so a copy of the authored text
+   * in a fallback language never comes before the app's name in the reader's.
+   */
+  const areaNamedAsApp = (id: unknown, ownLabel: string): string | undefined => {
+    const own = typeof id === 'string' ? catalogFor(catalogs, valueOverridesPackagedBase(packagedNode(id), 'label', ownLabel)) : undefined;
+    const app = catalogFor(catalogs, valueOverridesPackagedBase(base, 'label', doc.label));
+    for (const code of localeChain(opts)) {
+      for (const candidate of [
+        typeof id === 'string' && own ? pickData(own, code)?.apps?.[appName]?.navigation?.[id]?.label : undefined,
+        app ? pickData(app, code)?.apps?.[appName]?.label : undefined,
+      ]) {
+        if (typeof candidate === 'string' && candidate.length > 0) return candidate;
+      }
+    }
+    return undefined;
+  };
+
   const translateArea = (area: NavNodeLike): NavNodeLike => {
     if (!area || typeof area !== 'object') return area;
-    const own = typeof area.id === 'string' ? navLabel(area.id, area.label) : undefined;
-    const translated = own ?? (typeof area.label === 'string' && area.label === doc.label ? label : undefined);
+    const translated =
+      typeof area.label === 'string' && area.label === doc.label
+        ? areaNamedAsApp(area.id, area.label)
+        : typeof area.id === 'string'
+          ? navLabel(area.id, area.label)
+          : undefined;
     return {
       ...area,
       ...(translated ? { label: translated } : {}),

@@ -91,6 +91,17 @@ describe('translateApp localizes areas and the entries inside them', () => {
     expect(translateApp(first, bundle, { locale: 'fr' }).areas[0].label).toBe('ERP');
   });
 
+  it("an area named as the app takes the app's name in the reader's language before its own in the fallback one", () => {
+    const first = { ...split, areas: [{ ...split.areas[0], label: 'ERP' }] };
+    // As `os i18n extract` writes the source language: a copy of the authored text.
+    const both = {
+      ...bundle,
+      en: { apps: { erp: { label: 'ERP', navigation: { area_sales: { label: 'ERP' } } } } },
+      'zh-CN': { apps: { erp: { label: '企业管理', navigation: {} } } },
+    } as typeof bundle;
+    expect(translateApp(first, both, { locale: 'zh-CN', fallbackChain: ['en'] }).areas[0].label).toBe('企业管理');
+  });
+
   it('changes neither the input nor the shape of an app without areas', () => {
     const before = structuredClone(split);
     translateApp(split, bundle, zh);

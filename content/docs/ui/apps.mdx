@@ -529,7 +529,7 @@ switches between rather than sections they scan.
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | `string` | ✅ | Unique area identifier (`snake_case`) — what the shell remembers the area and its last page by, and the key its label is translated by (`apps.<app>.navigation.<id>`), so give no entry of the app the same `id` |
-| `label` | `string` | ✅ | Area display label. An area named exactly as its app is shown under the app's translated name until it has a translation of its own |
+| `label` | `string` | ✅ | Area display label. An area named exactly as its app is shown under the app's translated name in every language that does not translate the area itself |
 | `icon` | `string` | optional | Area icon (Lucide) |
 | `description` | `string` | optional | Authoring annotation only — no surface renders it today |
 | `navigation` | `NavigationItem[]` | ✅ | The area's own navigation tree |
