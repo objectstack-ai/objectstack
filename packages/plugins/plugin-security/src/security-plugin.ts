@@ -5498,8 +5498,8 @@ export class SecurityPlugin implements Plugin {
    * [ADR-0055 §3 amendment · ruling 6398566164] Report that a
    * `controlled_by_parent` object declares
    * `sharing.controlledByParent.ownerMayEdit: true` while its registered
-   * schema carries no `owner_id` column — `ownership` is `business_unit`,
-   * `org` or `none`, or the object is platform-managed — so the opt-in names
+   * schema carries no `owner_id` column — `ownership` is `org` or
+   * `none`, or the object is platform-managed — so the opt-in names
    * nobody and the gate keeps the master-edit rule for every caller.
    *
    * The parse cannot refuse this half (the injected-column plan lives in a

@@ -73,8 +73,8 @@
  * ## On which objects
  *
  * An object with an owning person whose column is the platform's own and has
- * storage behind it ({@link carriesOwningCompany}). An object of the
- * `ownership: 'business_unit'` tier has no such column. ⛔ A
+ * storage behind it ({@link carriesOwningCompany}). An object with
+ * `ownership: 'org'` or `'none'` has no such column. ⛔ A
  * field of an app's own named `owning_business_unit_id` is another fact (it may
  * be a department) and is neither written nor judged here. A kernel with no
  * `sys_business_unit` derives nothing.

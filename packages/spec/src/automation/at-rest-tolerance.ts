@@ -30,7 +30,8 @@
  * refused at publish, not at load; and, added by ruling record 7859140568
  * (#41940, option A), the dashboard widget-id rule (two widgets of one
  * dashboard under one `id`), refused at save, publish, `os validate` and
- * `os build`, not at load; and, added by #45641, the retired value
+ * `os build`, not at load; and, ⚠ proposed and not ruled yet
+ * (#45641, asked in comment 8128476848), the retired value
  * `ownership: 'business_unit'` of an object (ADR-0117 D1), which the conversion
  * leaves on a private object because a person has to choose what replaces it.
  * Each id is the id of the rule's D3

@@ -161,4 +161,30 @@ describe("objects created in the environment and stored with ownership 'business
     const saved = await save(object(STORED[0], 'private', 'user'));
     expect(saved.status, await saved.text()).toBe(200);
   });
+
+  it('drafts stored with the value: the private one is not published, the other one is published as org-owned', async () => {
+    const admin = await stack.signIn();
+    const DRAFTS = [['env_draft_ledger', 'private'], ['env_draft_stock', 'public_read']] as const;
+    for (const [name, sharingModel] of DRAFTS) {
+      const draft = await stack.apiAs(admin, 'PUT', `/meta/object/${name}?package=${PACKAGE}&mode=draft`, object(name, sharingModel, 'user') as never);
+      expect(draft.status, await draft.text()).toBe(200);
+      const [row] = await ql.find('sys_metadata', { where: { type: 'object', name, state: 'draft' }, limit: 1, context: SYS });
+      await ql.update('sys_metadata', { id: row.id, metadata: JSON.stringify(object(name, sharingModel, 'business_unit')) }, { context: SYS });
+    }
+    const publish = async () => (await (await stack.apiAs(admin, 'POST', `/packages/${PACKAGE}/publish-drafts`, {})).json() as any).data;
+
+    const refused = await publish();
+    expect(refused).toMatchObject({ outcome: 'refused', publishedCount: 0, failed: [
+      { name: 'env_draft_ledger', code: 'INVALID_METADATA' },
+      // One package publishes as a whole.
+      { name: 'env_draft_stock', code: 'BATCH_ABORTED' },
+    ] });
+    expect(refused.failed[0].error).toContain(REFUSAL);
+    expect(ql.getSchema('env_draft_ledger')).toBeUndefined();
+
+    const dropped = await stack.apiAs(admin, 'DELETE', `/meta/object/env_draft_ledger?package=${PACKAGE}&state=draft`);
+    expect(dropped.status, await dropped.text()).toBe(200);
+    expect(await publish()).toMatchObject({ outcome: 'published', published: [{ name: 'env_draft_stock' }], failed: [] });
+    expect(ql.getSchema('env_draft_stock')).toMatchObject({ sharingModel: 'public_read', ownership: 'org' });
+  });
 });
