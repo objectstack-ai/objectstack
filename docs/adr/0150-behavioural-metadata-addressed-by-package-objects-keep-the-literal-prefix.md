@@ -292,8 +292,10 @@ A caller with no package (an environment item, a context-free door, an MCP clien
 >   it, for each type the registry reads by package.
 >
 > - **Beside a disabled package's published row,** an enabled package that has only a draft of the name is no
->   holder, and a request that names no package is answered as it is where every holder is disabled. The strict
->   draft read and the per-item publish answer `404 NO_DRAFT`, the save, the draft save and the delete are refused
+>   holder, and for a type other than `object` and `package` a request that names no package is answered as it is
+>   where every holder is disabled. This bullet does not speak of those two types:
+>   `packages/metadata-protocol/src/protocol-hidden-rows.ts#hiddenRowsOf` judges neither. The strict draft read and
+>   the per-item publish answer `404 NO_DRAFT`, the save, the draft save and the delete are refused
 >   `409 RESOURCE_CONFLICT`, and nothing is written. Pinned for a `dashboard` and a `translation` in
 >   `packages/objectql/src/disabled-package-draft-write-doors.test.ts`, "CONTROL: %s, the enabled package stores a
 >   draft alone beside the disabled package's row: refused as with every holder disabled". Measured on `main`
@@ -365,7 +367,7 @@ A caller with no package (an environment item, a context-free door, an MCP clien
 > **Amendment note (2026-12-27, contract review
 > [`8120869419`](https://github.com/objectstack-ai/objectstack/pull/46248#issuecomment-8120869419) on PR
 > [#46248](https://github.com/objectstack-ai/objectstack/pull/46248), note N2; carried by
-> [#46115](https://github.com/objectstack-ai/objectstack/issues/46115)).** The first bullet of the 2026-12-18 note
+> [#46114](https://github.com/objectstack-ai/objectstack/issues/46114)).** The first bullet of the 2026-12-18 note
 > above ends "This bullet speaks of those doors and of no other". **The history family is among the others: the
 > history, the diff and the rollback of one item, where they name no package, count a disabled package's stored row
 > and do not name the package.** No decision changes, and that bullet is left as written.
@@ -374,7 +376,10 @@ A caller with no package (an environment item, a context-free door, an MCP clien
 >   package's row among them (`packages/metadata-protocol/src/protocol-history-slots.ts#historySlotOf`). So where
 >   one enabled package and one disabled package each store their own row of a name, the by-name read serves the
 >   enabled package, as that bullet says, and these three refuse `409 RESOURCE_CONFLICT`
->   (`ambiguous-in-environment`).
+>   (`ambiguous-in-environment`). Two arrangements of more than one row slot are one item, which the by-name read
+>   serves, and are not refused: the row-held base, whose dependents' rows beside its own are additions to its
+>   bundle, and a `.custom` pair's declared override beside what it overrides. The module header of
+>   `packages/metadata-protocol/src/protocol-history-slots.ts` states both, and this note does not restate them.
 >
 > - **They do not name it.** The refusal's sentence counts every holder. For a disabled package it says "a disabled
 >   package" in place of the id, and for that package's customization pair, where the disabled package holds the
