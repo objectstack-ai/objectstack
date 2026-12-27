@@ -63,7 +63,7 @@ import {
     servesEnvironmentOwnItem,
     withRowBinding,
 } from './protocol-package-bindings.js';
-import { withoutDisabledRowsInSlots } from './protocol-slot-beside-disabled-rows.js';
+import { withoutDisabledRowsInSlots, withoutHiddenPairRows } from './protocol-slot-beside-disabled-rows.js';
 import { storedEntryRow } from './protocol-stored-overlay-types.js';
 import { storedContainerFormsUnderShippedNames } from './protocol-view-expansion-names.js';
 import { viewIdentityPatch } from './protocol-view-normalization.js';
@@ -507,11 +507,16 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         // also registered below, so there the list keeps them all. Whether
         // the merge runs is asked of the rows read, not of the rows kept: it
         // also folds the package-less code items of one name into one.
-        const records = request.names !== undefined && !packageId && host.environmentId !== undefined
+        const stored = request.names !== undefined && !packageId && host.environmentId !== undefined
             && NARROWED_AT_THE_ROWS.has(request.type)
             ? rowsNaming(read, new Set(request.names))
             : read;
-        lockRows = packageId ? await readTypeRows() : records;
+        lockRows = packageId ? await readTypeRows() : stored;
+        // [ADR-0150 D3] What is laid over the items leaves out a row hidden with
+        // a disabled package in that package's customization pair
+        // ({@link withoutHiddenPairRows}). The lock and the registry below take
+        // every row: an enable of the package serves it again.
+        const records = packageId || keepDisabledPackages ? stored : withoutHiddenPairRows(host, request.type, stored);
         const standInRows = packageId ? lockRows.filter((row) => (row?.package_id ?? null) === null) : [];
         // [#28409, ADR-0146 D8 item 2] …and a list scoped to a package
         // serves, in each slot the package seats, the package's declared
@@ -529,7 +534,10 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             : [];
         if ((read && read.length > 0) || standInRows.length > 0 || overrideRows.length > 0) {
             const isView = pluralToSingular(request.type) === 'view';
-            const overlays = host.storedOverlayEntries(request, records);
+            const entries = host.storedOverlayEntries(request, stored);
+            // Parsed one-to-one and in order: the entries of `records`.
+            const laid = new Set<unknown>(records);
+            const overlays = records === stored ? entries : entries.filter((_, i) => laid.has(stored[i]));
             // [#36894] Each parsed row's change time, carried into the merge
             // with its body ({@link storedEntryChangedAt}): the item a slot
             // serves answers the time of the row whose content it is.
@@ -817,7 +825,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             // (#20913: the bare copy is the tenant row, which the reads
             // decline through {@link isStoredEntryOfDeclinedName}).
             if (host.environmentId === undefined) {
-                for (const { name, data, packageId: recPkg, organizationId: recOrg } of overlays) {
+                for (const { name, data, packageId: recPkg, organizationId: recOrg } of entries) {
                     if (request.type === 'object' && host.isUnservedSealedOverlay(request.type, name)) continue;
                     // [ADR-0168 D4.7] An unreadable pair row is registered as
                     // the boot registers it: closed, never the app's value.

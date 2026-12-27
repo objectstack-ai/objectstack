@@ -29,6 +29,7 @@ const ON = 'app.healthy';
 const THIRD = 'app.third';
 /** The disabled package's paired customization package; never disabled itself. */
 const OFF_PAIR = `${OFF}.custom`;
+const ON_PAIR = `${ON}.custom`;
 const NAME = 'qa_thing';
 
 type Row = Record<string, unknown>;
@@ -39,6 +40,7 @@ const OFF_ROW: Seed = ['off row', 'active', OFF];
 const PAIR_ROW: Seed = ['pair row', 'active', OFF_PAIR];
 const ON_ROW: Seed = ['on row', 'active', ON];
 const THIRD_ROW: Seed = ['third row', 'active', THIRD];
+const ON_PAIR_ROW: Seed = ['on pair row', 'active', ON_PAIR];
 const ENV_ROW: Seed = ['env row', 'active', null];
 const ON_DRAFT: Seed = ['on draft', 'draft', ON];
 
@@ -116,20 +118,24 @@ interface Arrangement {
     readonly shippers?: readonly string[];
     /** The kernel's environment; `null` for the control plane, whose list loads the rows again. */
     readonly environment?: string | null;
+    /** The items; each is shipped, and stored in every one of the rows. */
+    readonly names?: readonly string[];
 }
 
 /** The rows stored in `seeds`' order, then loaded, as a boot does. */
-async function boot(type: string, seeds: readonly Seed[], { when = 'restart', shippers = [ON], environment = 'env_test' }: Arrangement = {}) {
+async function boot(type: string, seeds: readonly Seed[], { when = 'restart', shippers = [ON], environment = 'env_test', names = [nameOf(type)] }: Arrangement = {}) {
     const registry = new SchemaRegistry({ multiTenant: false });
     (registry as any).logLevel = 'silent';
     for (const id of [OFF, ON, THIRD]) registry.installPackage({ id, name: id, version: '1.0.0', type: 'app' } as any, 'code');
-    registry.installPackage({ id: OFF_PAIR, name: OFF_PAIR, version: '1.0.0', type: 'app', dependencies: { [OFF]: '^1.0.0' } } as any, 'authored');
-    for (const id of shippers) registry.registerItem(type, bodyOf(type, `shipped by ${id}`) as any, 'name', id);
+    for (const [id, base] of [[OFF_PAIR, OFF], [ON_PAIR, ON]]) {
+        registry.installPackage({ id, name: id, version: '1.0.0', type: 'app', dependencies: { [base]: '^1.0.0' } } as any, 'authored');
+    }
+    for (const name of names) for (const id of shippers) registry.registerItem(type, { ...bodyOf(type, `shipped by ${id}`), name } as any, 'name', id);
     if (when === 'restart') registry.disablePackage(OFF);
-    const rows: Row[] = seeds.map(([label, state, packageId], i) => ({
-        id: `k${i}`, type, name: nameOf(type), state, package_id: packageId, organization_id: null, bundle_member: null, version: 1,
-        checksum: `sha-${label}`, metadata: JSON.stringify(bodyOf(type, label)),
-    }));
+    const rows: Row[] = names.flatMap((name, n) => seeds.map(([label, state, packageId], i) => ({
+        id: `k${n * seeds.length + i}`, type, name, state, package_id: packageId, organization_id: null, bundle_member: null, version: 1,
+        checksum: `sha-${label}`, metadata: JSON.stringify({ ...bodyOf(type, label), name }),
+    })));
     const protocol = new ObjectStackProtocolImplementation(makeEngine(registry, rows), undefined, environment ?? undefined) as any;
     await protocol.loadMetaFromDb();
     if (when === 'disabled after') registry.disablePackage(OFF);
@@ -210,17 +216,11 @@ describe('beside an enabled package that ships the item, a disabled package\'s s
 
     // The slot held one of these rows before the disabled package's was loaded over it.
     it.each(['position', 'capability', 'translation', 'seed'])('%s: a row that counts is still the one served, wherever the disabled package\'s row is loaded among them', async (type) => {
-        // The version `/layers` gives beside a third package's row is another judgment's, and is left out.
-        const answersOf = async (d: Awaited<ReturnType<typeof boot>>) => {
-            const answers = await d.doors();
-            delete (answers['/layers'] as { body: Row }).body.overlayVersion;
-            return answers;
-        };
         for (const seeds of [[ENV_ROW], [THIRD_ROW], [ENV_ROW, THIRD_ROW], [THIRD_ROW, ENV_ROW]]) {
             const without = await boot(type, seeds);
             expect(seeds.map(([label]) => label)).toContain((await without.itemOf({})).label);
-            const expected = await answersOf(without);
-            for (const order of withOff(seeds)) expect(await answersOf(await boot(type, order)), spelled(order)).toEqual(expected);
+            const expected = await without.doors();
+            for (const order of withOff(seeds)) expect(await (await boot(type, order)).doors(), spelled(order)).toEqual(expected);
         }
     }, 30_000);
 
@@ -228,6 +228,123 @@ describe('beside an enabled package that ships the item, a disabled package\'s s
         const without = await (await boot(type, [])).doors();
         for (const order of [[OFF_ROW, PAIR_ROW], [PAIR_ROW, OFF_ROW]]) {
             expect(await (await boot(type, order)).doors(), spelled(order)).toEqual(without);
+        }
+    });
+});
+
+describe('two or more enabled packages ship the item: a disabled package\'s stored row changes no read either', () => {
+    // A `position` and a `capability` have one definition per name: a second shipper is refused at registration.
+    const TWO_SHIPPER_TYPES = ONE_SLOT_TYPES.filter((type) => type !== 'position' && type !== 'capability');
+    /** The other rows stored: of either shipper, of both, of the first one's customization package, of no package. */
+    const BESIDE: ReadonlyArray<readonly Seed[]> = [
+        [], [ON_ROW], [THIRD_ROW], [ENV_ROW], [ON_ROW, THIRD_ROW], [ON_ROW, ON_PAIR_ROW], [ENV_ROW, ON_ROW], [ENV_ROW, THIRD_ROW, ON_ROW], [ON_ROW, ON_DRAFT],
+    ];
+
+    /** An action's refusal beside the row is worded shorter and names its packages in another order: compared by its code and who they are. */
+    const compared = (type: string, answers: unknown) => JSON.parse(JSON.stringify(answers, (key, v) => {
+        if (type !== 'action') return v;
+        return key === 'error' || key === 'message' ? undefined : key === 'candidates' ? v.map((c: any) => c.packageId).sort() : v;
+    }));
+
+    // `dashboard` and `email_template` are read by package; a row of no package is one more item of the name there.
+    it.each([...TWO_SHIPPER_TYPES, 'dashboard', 'email_template'])('%s: every read door, whichever package registered and whichever row was loaded first', async (type) => {
+        for (const shippers of [[ON, THIRD], [THIRD, ON]]) {
+            for (const seeds of BESIDE) {
+                const without = compared(type, await (await boot(type, seeds, { shippers })).doors());
+                for (const order of withOff(seeds)) {
+                    expect(compared(type, await (await boot(type, order, { shippers })).doors()), `${shippers.join()}: ${spelled(order)}`).toEqual(without);
+                }
+            }
+        }
+    }, 60_000);
+
+    it.each(['form', 'queue', 'sharing_rule', 'assignment_rule', 'translation'])('%s: /layers beside one enabled package\'s row answers that row, on both kernels', async (type) => {
+        for (const environment of ['env_test', null]) for (const order of withOff([ON_ROW])) {
+            const d = await boot(type, order, { shippers: [ON, THIRD], environment });
+            const answer = await d.get('/:type/:name/layers', d.at);
+            expect(answer, spelled(order)).toMatchObject({ status: 200, body: { overlay: { label: 'on row' } } });
+            expect(JSON.stringify(answer.body)).not.toContain(OFF);
+        }
+    });
+
+    it('translation: by name, previewed and through _env, the enabled package\'s row', async () => {
+        for (const order of withOff([ON_ROW])) {
+            const d = await boot('translation', order, { shippers: [ON, THIRD] });
+            for (const answer of [await d.get('/:type/:name', d.at), await d.get('/:type/:name', d.at, { preview: 'draft' }), await d.get('/:type/:ns/:name', { ...d.at, ns: '_env' })]) {
+                expect(answer, spelled(order)).toMatchObject({ status: 200, body: { item: { label: 'on row', _packageId: ON } } });
+            }
+        }
+    });
+
+    it.each(['translation', 'view', 'dashboard', 'email_template'])('%s: the row of the disabled package\'s customization package is hidden with it, in the list too', async (type) => {
+        for (const seeds of [[], [ON_ROW]]) {
+            const without = await (await boot(type, seeds, { shippers: [ON, THIRD] })).doors();
+            for (const order of withOff([...seeds, PAIR_ROW])) {
+                expect(await (await boot(type, order, { shippers: [ON, THIRD] })).doors(), spelled(order)).toEqual(without);
+            }
+        }
+    });
+
+    it('dashboard: beside the disabled package\'s row, the row of no package is still the item of the name', async () => {
+        for (const order of withOff([ENV_ROW])) {
+            const d = await boot('dashboard', order, { shippers: [ON, THIRD] });
+            expect(await d.get('/:type/:name', d.at), spelled(order)).toMatchObject({ status: 200, body: { item: { label: 'env row' } } });
+        }
+    });
+
+    it('CONTROL: a /layers refused between two enabled packages\' rows is refused in the same words, and names those two alone', async () => {
+        for (const type of ['form', 'translation', 'view']) {
+            const without = await (await boot(type, [ON_ROW, THIRD_ROW], { shippers: [ON, THIRD] })).get('/:type/:name/layers', { type, name: nameOf(type) });
+            expect(without).toMatchObject({ status: 409, body: { code: 'RESOURCE_CONFLICT' } });
+            for (const order of withOff([ON_ROW, THIRD_ROW])) {
+                const answer = await (await boot(type, order, { shippers: [ON, THIRD] })).get('/:type/:name/layers', { type, name: nameOf(type) });
+                expect(answer, spelled(order)).toEqual(without);
+                expect(JSON.stringify(answer.body)).not.toContain(OFF);
+            }
+        }
+    });
+});
+
+describe('the list', () => {
+    const NAMES = Array.from({ length: 6 }, (_, i) => `qa_thing_${i}`);
+    const labels = (items: any) => (items.items ?? items).filter((item: any) => NAMES.includes(item?.name)).map((item: any) => item.label);
+
+    it('lists that run at the same time on the control plane, which registers the rows again, list no disabled package\'s row', async () => {
+        const d = await boot('seed', [OFF_ROW], { environment: null, names: NAMES });
+        const engine = d.protocol.engine;
+        const find = engine.find;
+        let n = 0;
+        engine.find = async (...a: unknown[]) => { await new Promise((done) => setTimeout(done, 1 + (n++ % 5))); return find(...a); };
+        const lists = await Promise.all(Array.from({ length: 5 }, () => d.protocol.getMetaItems({ type: 'seed' })));
+        for (const list of lists) expect(labels(list)).toEqual(NAMES.map(() => `shipped by ${ON}`));
+    });
+
+    it('reads the stored rows once for all the names together, as it does with nothing disabled', async () => {
+        const reads = async (disabled: boolean, request: Row) => {
+            const d = await boot('seed', [OFF_ROW], { names: NAMES });
+            if (!disabled) d.registry.enablePackage(OFF);
+            const engine = d.protocol.engine;
+            const find = engine.find;
+            const wheres: string[] = [];
+            engine.find = async (table: string, opts: any) => { if (table === 'sys_metadata') wheres.push(JSON.stringify(opts.where)); return find(table, opts); };
+            const list = await d.protocol.getMetaItems({ type: 'seed', ...request });
+            return { wheres, labels: labels(list) };
+        };
+        for (const request of [{}, { packageId: ON }, { names: [NAMES[0]] }, { names: [] }]) {
+            const enabled = await reads(false, request);
+            const disabled = await reads(true, request);
+            expect(disabled.wheres.sort(), JSON.stringify(request)).toEqual(enabled.wheres.sort());
+        }
+        expect((await reads(true, {})).labels).toEqual(NAMES.map(() => `shipped by ${ON}`));
+        expect((await reads(true, { names: [NAMES[0]] })).labels).toEqual([`shipped by ${ON}`]);
+    });
+
+    // The disabled package's row carries the envelope of the package that shipped first, the third package's row its own.
+    it.each(['translation', 'seed'])('%s: scoped to an enabled package, it never takes the row of the other enabled shipper', async (type) => {
+        for (const order of withOff([THIRD_ROW])) {
+            const d = await boot(type, order, { shippers: [ON, THIRD] });
+            const listed = (await d.protocol.getMetaItems({ type, packageId: ON })).items.filter((item: any) => item.name === d.at.name);
+            expect(listed.map((item: any) => item.label), spelled(order)).toEqual([`shipped by ${ON}`]);
         }
     });
 });

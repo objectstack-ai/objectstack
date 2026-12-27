@@ -78,6 +78,20 @@ interface RecordedSlot {
     readonly recorded: ReadonlyArray<readonly [string | null, unknown]>;
 }
 
+/** Whether a slot entry stamped `item` is `packageId`'s: a registry read naming a package takes no other package's entry. */
+const isStampedWith = (item: unknown, packageId: string): boolean => (item as { _packageId?: unknown } | null | undefined)?._packageId === packageId;
+
+/**
+ * The slot's entry behind `item`, what the registry answers for the name.
+ * Naming a package, the registry passes over an entry stamped with another
+ * shipper and answers the shipped item. The entry still stands where a row of
+ * the package named would.
+ */
+function slotEntryOf(registry: any, type: string, item: unknown, packageId: string | undefined): unknown {
+    const name = (item as { name?: unknown } | null | undefined)?.name;
+    return packageId === undefined || typeof name !== 'string' ? item : registry.getItem(type, name, undefined, bundleMemberOf(type, item));
+}
+
 /**
  * `entry` as a recorded row, where the request could be answered without it:
  * it is of a type that keeps one slot, bound to a package that is disabled or
@@ -147,14 +161,17 @@ export function servedInPlaceOfDisabledRow(
 ): unknown {
     const registry: any = host.engine?.registry;
     if (item === undefined || !keepsOneSlot(registry, request.type) || !anyPackageDisabled(registry)) return item;
-    const slot = recordedSlotOf(host, request.type, item, request.packageId);
+    const member = bundleMemberOf(request.type, item);
+    const entry = slotEntryOf(registry, request.type, item, request.packageId);
+    const slot = recordedSlotOf(host, request.type, entry, request.packageId);
     const instead = slot === undefined ? undefined : inPlaceOf(host, request.type, slot, rows);
     if (instead === undefined) return item;
-    if (instead.row !== undefined) return instead.row;
-    const stamp = (item as { _packageId?: unknown })._packageId;
-    const shipper = [request.packageId, stamp].find((id): id is string => typeof id === 'string' && instead.shippers.includes(id))
-        ?? instead.shippers[0];
-    return host.lookupArtifactItem(request.type, request.name, shipper, bundleMemberOf(request.type, item));
+    if (instead.row !== undefined && (request.packageId === undefined || isStampedWith(instead.row, request.packageId))) return instead.row;
+    if (request.packageId !== undefined && !instead.shippers.includes(request.packageId)) return item === entry ? instead.row : item;
+    const stamp = (entry as { _packageId?: unknown })._packageId;
+    const shipper = request.packageId
+        ?? (typeof stamp === 'string' && instead.shippers.includes(stamp) ? stamp : instead.shippers[0]);
+    return host.lookupArtifactItem(request.type, request.name, shipper, member);
 }
 
 /** What a list asks of {@link withoutDisabledRowsInSlots}. */
@@ -182,11 +199,15 @@ export async function withoutDisabledRowsInSlots(
     const registry: any = host.engine?.registry;
     if (!keepsOneSlot(registry, type) || !anyPackageDisabled(registry)) return items;
     const wanted = names === undefined ? undefined : new Set<unknown>(names);
-    const slots = new Map<unknown, RecordedSlot>();
+    const listed = new Set(items);
+    const slots = new Map<unknown, RecordedSlot & { readonly passedOver: boolean }>();
     for (const item of items) {
         if (wanted !== undefined && !wanted.has((item as { name?: unknown } | null | undefined)?.name)) continue;
-        const slot = recordedSlotOf(host, type, item, packageId);
-        if (slot !== undefined) slots.set(item, slot);
+        const entry = slotEntryOf(registry, type, item, packageId);
+        // Listed itself, the entry is judged at its own place.
+        if (entry !== item && listed.has(entry)) continue;
+        const slot = recordedSlotOf(host, type, entry, packageId);
+        if (slot !== undefined) slots.set(item, { ...slot, passedOver: entry !== item });
     }
     if (slots.size === 0) return items;
     let rows: readonly StoredOverlayRow[] = [];
@@ -199,9 +220,40 @@ export async function withoutDisabledRowsInSlots(
     for (const item of items) {
         const slot = slots.get(item);
         const instead = slot === undefined ? undefined : inPlaceOf(host, type, slot, rows);
-        if (instead === undefined) kept.push(item);
+        // Where the registry passed over the disabled package's row, the item is
+        // the shipped one, which it lists beside the slot.
+        if (instead === undefined || slot?.passedOver) kept.push(item);
         // Listed under the package it is served as: a list scoped to a package never takes another package's row.
-        else if (instead.row !== undefined && (packageId === undefined || (instead.row as { _packageId?: unknown })._packageId === packageId)) kept.push(instead.row);
+        if (instead?.row !== undefined && (packageId === undefined || isStampedWith(instead.row, packageId))) kept.push(instead.row);
     }
     return kept;
+}
+
+/** A stored row as the list read has it: which item it is of. */
+type ListedRow = StoredOverlayRow & { readonly name?: unknown; readonly bundle_member?: unknown };
+
+/**
+ * The type's stored active `rows` the list naming no package lays over its
+ * items: `rows` itself, less each row in the customization pair of a disabled
+ * package that is hidden with that package while an enabled one holds the name
+ * ({@link hiddenRowsOf}, the by-name read's judgment). The disabled package's own rows stay: the list
+ * withholds them by their package once they are merged. Its pair is not
+ * disabled, so the pair's row was listed as an item of its own, or in an
+ * enabled package's place (FROM `main` c1ee52aa).
+ */
+export function withoutHiddenPairRows<R extends ListedRow>(host: Pick<ProtocolHost, 'engine'>, type: string, rows: R[]): R[] {
+    const registry: any = host.engine?.registry;
+    const singular = pluralToSingular(type);
+    if (singular === 'object' || singular === 'package' || !anyPackageDisabled(registry)) return rows;
+    const pairs = new Map<string, boolean>();
+    const isHiddenPair = (id: string): boolean => {
+        if (!pairs.has(id)) pairs.set(id, registry.isPackageDisabled(id) !== true && isPairOfDisabledPackage(host.engine, id));
+        return pairs.get(id) === true;
+    };
+    const isHidden = (row: R): boolean => {
+        if (typeof row.package_id !== 'string' || !isHiddenPair(row.package_id)) return false;
+        const published = rows.filter((other) => other.name === row.name && (other.bundle_member ?? null) === (row.bundle_member ?? null));
+        return hiddenRowsOf(host.engine, { type, name: String(row.name), published, draftPackages: [] })?.hidesRow(row) === true;
+    };
+    return rows.some(isHidden) ? rows.filter((row) => !isHidden(row)) : rows;
 }
