@@ -66,7 +66,6 @@ import { useHomePath } from '../hooks/useHomePath.js';
 // names stopped colliding in objectui#4167): this is the spec's resolver (new in
 // @objectstack/spec 17.0.0-rc.6) for the INLINE per-locale map form of
 // `I18nLabel`, not for a translation-key ref.
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import { useObjectTranslation } from '@object-ui/i18n';
 // The served app label as given; the `{ns}.apps.{name}.label` bundle lookup
 // only for an app no server translated (objectstack#30311).
@@ -117,7 +116,7 @@ import { areasAsDrawn, areasOnAppAddress, hasAreas, landingAreaId, visibleAppAre
 import { pageToRemember, readAreaMemory, rememberArea } from './areaPages.js';
 import { useAreaPageScope } from './useAreaNavigation.js';
 import { usePublishOpenAppAreas } from './OpenAppAreasContext.js';
-import { AppAreaName } from './MenuAppAreas.js';
+import { AppAreaName, useAreaLabel } from './MenuAppAreas.js';
 import type { FavoriteItem } from '../hooks/useFavorites.js';
 import { usePhoneAppHomeSlot } from './PhoneAppHome.js';
 import { useSidebarFooterSlot } from './sidebarFooterSlot.js';
@@ -261,6 +260,7 @@ export function UnifiedSidebar({
   const { isMobile, setOpenMobile } = useSidebar();
   const location = useLocation();
   const { t, language } = useObjectTranslation();
+  const areaName = useAreaLabel();
   const { appLabel } = useServedAppLabel();
   const { context, currentAppName } = useNavigationContext();
   const { user, activeOrganization } = useAuth();
@@ -901,12 +901,7 @@ export function UnifiedSidebar({
                    {visibleAreas.map((area) => {
                      const AreaIcon = getIcon(area.icon);
                      const isActiveArea = area.id === activeArea?.id;
-                     // `NavigationArea.label` is the spec's `I18nLabel`,
-                     // widened in @objectstack/spec 17.0.0-rc.6 to
-                     // `string | Record<string, string>`, so the inline
-                     // per-locale form has to be resolved before it reaches a
-                     // text slot or it renders as `[object Object]`.
-                     const areaLabel = resolveInlineI18nLabel(area.label, language);
+                     const areaLabel = areaName(area);
                      return (
                        <SidebarMenuItem key={area.id}>
                          <SidebarMenuButton
@@ -1000,7 +995,7 @@ export function UnifiedSidebar({
             <AppMark app={activeApp} size="md" />
             <span className="flex-1 truncate text-[15px] font-semibold">
               {railOverlay && activeArea && hasAreas(visibleAreas) ? (
-                <AppAreaName app={appLabel(activeApp)} area={resolveInlineI18nLabel(activeArea.label, language) || activeArea.id} />
+                <AppAreaName app={appLabel(activeApp)} area={areaName(activeArea)} />
               ) : (
                 appLabel(activeApp)
               )}

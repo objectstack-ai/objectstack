@@ -4127,6 +4127,7 @@ const fr = {
     starredWhen: "Ajouté aux favoris {{time}}",
     allFavorites: "Tous les favoris",
     favoritesUnowned: "Autres",
+    otherArea: "Autres",
     favoriteEvicted: "Limite de {{max}} favoris atteinte : « {{name}} » a été retiré des favoris",
     allReports: "Tous les rapports",
     collapse: 'Réduire la barre latérale',

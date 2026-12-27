@@ -4167,6 +4167,7 @@ const zh = {
     starredWhen: '{{time}}收藏',
     allFavorites: '全部收藏',
     favoritesUnowned: '其他',
+    otherArea: '其他',
     favoriteEvicted: '已达 {{max}} 个上限，「{{name}}」已移出收藏',
     allReports: '全部报表',
     collapse: '收起侧边栏',

@@ -4234,6 +4234,7 @@ const ru = {
     starredWhen: "Добавлено в избранное {{time}}",
     allFavorites: "Всё избранное",
     favoritesUnowned: "Другое",
+    otherArea: "Другое",
     favoriteEvicted: "Достигнут предел в {{max}} избранных: «{{name}}» удалено из избранного",
     allReports: "Все отчёты",
     collapse: 'Свернуть боковую панель',

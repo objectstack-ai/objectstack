@@ -4420,6 +4420,7 @@ const ar = {
     starredWhen: "أُضيف إلى المفضلة {{time}}",
     allFavorites: "كل المفضلة",
     favoritesUnowned: "أخرى",
+    otherArea: "أخرى",
     favoriteEvicted: "تم بلوغ الحد الأقصى للمفضلة ({{max}}): أُزيل «{{name}}» من المفضلة",
     allReports: "كل التقارير",
     collapse: 'طي الشريط الجانبي',

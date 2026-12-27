@@ -30,7 +30,10 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 // The page reaches a dynamic `@objectstack/lint` import; its first load is paid
 // here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
@@ -225,7 +228,7 @@ describe('AppContent — a member who can read nothing an app names gets one acc
     expect(screen.queryByTestId('app-no-access-empty-state')).not.toBeInTheDocument();
   });
 
-  it('an object named only under `areas` counts: readable there, the member lands as before', async () => {
+  it('an object named only under `areas` counts: readable there, the member lands on it', async () => {
     metadataApps = [
       {
         ...crmApp(),
@@ -234,8 +237,9 @@ describe('AppContent — a member who can read nothing an app names gets one acc
     ];
     renderConsoleAt('/apps/crm', { initialPermissions: permissionsDenying('crm_case', 'crm_account') });
 
-    expect(await screen.findByTestId('dashboard-view')).toBeInTheDocument();
-    expect(pathname()).toBe('/apps/crm/dashboard/executive_dashboard');
+    // The areas come before the top-level navigation (objectstack#46266).
+    expect(await screen.findByTestId('object-view')).toBeInTheDocument();
+    expect(pathname()).toBe('/apps/crm/crm_ticket');
     expect(screen.queryByTestId('app-no-access-empty-state')).not.toBeInTheDocument();
   });
 });

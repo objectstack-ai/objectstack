@@ -4033,6 +4033,7 @@ const ko = {
     starredWhen: "{{time}} 즐겨찾기함",
     allFavorites: "전체 즐겨찾기",
     favoritesUnowned: "기타",
+    otherArea: "기타",
     favoriteEvicted: "즐겨찾기 한도({{max}}개)에 도달하여 “{{name}}”이(가) 즐겨찾기에서 제거되었습니다",
     allReports: "모든 보고서",
     collapse: '사이드바 접기',

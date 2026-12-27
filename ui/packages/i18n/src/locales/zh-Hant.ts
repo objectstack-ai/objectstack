@@ -4167,6 +4167,7 @@ const zhHant = {
     starredWhen: '{{time}}收藏',
     allFavorites: '全部收藏',
     favoritesUnowned: '其他',
+    otherArea: '其他',
     favoriteEvicted: '已達 {{max}} 個上限，「{{name}}」已移出收藏',
     allReports: '全部報表',
     collapse: '收起側邊欄',

@@ -525,8 +525,15 @@ Both trees hold the same `NavigationItem` shape, and every item property means
 the same thing in either one. What differs is which tree the shell renders:
 
 - **Areas take precedence.** With areas declared, the active area's
-  `navigation` is what the sidebar renders; the top-level `navigation` is the
-  fallback, rendered when no area is visible to this user.
+  `navigation` is what the sidebar renders. What the top-level `navigation`
+  holds is one more area at the end, **Other**, for a user who can see at least
+  one of its entries. When it is the only area visible to this user, it is
+  rendered as an ordinary sidebar. Entries that other packages
+  [contribute](#contributing-navigation-to-another-app) are merged there, never into an area,
+  so in an app with areas they are found under Other.
+- **The app opens on an area.** With no `landing` that applies, the root opens
+  the first entry of the areas, in order, and an entry of the top-level
+  `navigation` only when no area has one.
 - **Declaration order is display order.** Both the sidebar and
   `AppSchemaRenderer` iterate the `areas` array exactly as authored — nothing
   sorts areas. To rearrange them, reorder the array itself.
@@ -701,8 +708,8 @@ const fieldServiceApp = defineApp({
     },
   ],
 
-  // The fallback tree: rendered only when NO area is visible to the caller
-  // (every area's items gated away, or the areas list filtered empty).
+  // Beside areas, the top-level tree is one more area at the end, "Other".
+  // It is all the caller sees when every area's items are gated away.
   navigation: [
     { id: 'nav_handbook', type: 'url', label: 'Service Handbook', url: 'https://help.example.com/service', icon: 'book-open', target: '_blank' },
   ],
