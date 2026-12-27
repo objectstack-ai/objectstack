@@ -16,6 +16,9 @@
 - **修订**（2026-12-25，决策卡 [#45641](https://github.com/objectstack-ai/objectstack/issues/45641)）: 维护者 2026-12-25 定了三件事：公司写进新列 `owning_company_id`；平台不再自动创建
   `owning_business_unit_id`；专题 [#44845](https://github.com/objectstack-ai/objectstack/issues/44845) 的第三步加一种共享方式。本次只加注记，与原文或 2026-12-24 的注记不一致时以本次为准。
   裁定 1、2 和一条**提议**（退役 `ownership: 'business_unit'`；不是裁定，批准带这些注记的 PR 才算批准）在 D1 下，裁定 3 在 D6 下。
+- **修订**（2026-12-27，[#44085](https://github.com/objectstack-ai/objectstack/issues/44085)）: 维护者 2026-12-25 在决策卡上选了「只比同一家公司」，规则 4 不再比上级公司。
+  本次只在 D5 下加一条注记，与原文或此前的注记不一致时以本次为准。第三个值的写法和其余做法是**提议**（不是裁定，批准带这条注记的 PR 才算批准），
+  写在 [ADR-0120](./0120-unique-scope-vocabulary-and-null-safe-tenant-uniqueness.md) D1 下同日的修订里。
 - **关联**: ADR-0057（BU 树与深度档位）、ADR-0090（岗位与任职锚点）、ADR-0091（授权时效）、
   ADR-0103（`managedBy` 写策略）、ADR-0105（租户姿态与 org 作用域）
 - **动因**: 集团管控场景需要"记录属于哪个部门/法人"成为结构事实，而不是从所有者推导
@@ -273,6 +276,14 @@ company 祖先。本 ADR **提供框架侧解析helper，不新增物化列**。
 > 怎样处理，由 [#44085](https://github.com/objectstack-ai/objectstack/issues/44085) 的 PR 写明。
 
 > **注记（2026-12-25，决策卡 [#45641](https://github.com/objectstack-ai/objectstack/issues/45641)）。** 标题里的「不新增列」不再成立：公司有了自己的列（裁定 1），不从旧列沿树向上找。
+
+> **注记（2026-12-27，[#44085](https://github.com/objectstack-ai/objectstack/issues/44085)）：规则 4 只比同一家公司。** 维护者 2026-12-25 在决策卡上选了「只比同一家公司」（裁决记录
+> [`8057218844`](https://github.com/objectstack-ai/objectstack/issues/44085#issuecomment-8057218844)）。规则 4 引文里的「and the companies above it」作废：
+> 记录只和同一家公司的记录比，仍然不看写入的人在哪家公司。上面例子的后半句改为：华东已有的值，华东下面的苏州公司也可以用，华东自己不能再用。
+>
+> 以下是**提议**，不是裁定，批准带这条注记的 PR 才算批准，写在
+> [ADR-0120](./0120-unique-scope-vocabulary-and-null-safe-tenant-uniqueness.md) D1 下 2026-12-27 的修订里：
+> 第三个值写作 `'company'`；没有归属的记录算作一组，彼此不能重复；转公司或补归属时撞号，只拒绝撞号的那一条。
 
 ### D6 契约变更：解析器返回"谓词规格"而非 owner id 列表 💥 *破坏性*
 

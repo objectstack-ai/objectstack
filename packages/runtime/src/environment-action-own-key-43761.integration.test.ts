@@ -68,6 +68,8 @@ const SAME: Pairing[] = [
 const ALL = [...APART, ...SAME];
 /** The package ships it inside its own object's `actions`, and the row is on that object. */
 const INSIDE: Pairing = { name: 'both_inside_own', env: INVOICE, pkg: INVOICE };
+/** 88 characters, shipped inside the object too: the longest name the REST door's sibling rows deliver whole. */
+const LONG_INSIDE = `inside_${'x'.repeat(81)}`;
 
 /** One thing an action may declare that a door judges, and what the two doors answer to a caller who does not meet it. */
 interface Clause { key: string; declares: object; http: string | number; tool: string | number }
@@ -98,7 +100,7 @@ const customization = { ...script(CUSTOMIZED, INVOICE, 'customization'), require
 const HOST_MANIFEST = { id: HOST, name: 'host', namespace: 'host', version: '1.0.0', type: 'app' };
 const BETA_MANIFEST = {
     id: BETA, name: 'Beta', namespace: 'beta', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' },
-    objects: [{ ...objectOf(INVOICE), actions: [script(CUSTOMIZED, INVOICE, 'package'), script(INSIDE.name, INSIDE.pkg, 'package'), ...JUDGED.filter(({ inside }) => inside).map((p) => judgedOf('package', p))] }],
+    objects: [{ ...objectOf(INVOICE), actions: [script(CUSTOMIZED, INVOICE, 'package'), script(INSIDE.name, INSIDE.pkg, 'package'), script(LONG_INSIDE, INVOICE, 'package'), ...JUDGED.filter(({ inside }) => inside).map((p) => judgedOf('package', p))] }],
     actions: [script(CUSTOMIZED, INVOICE, 'package'), ...ALL.map(({ name, pkg }) => script(name, pkg, 'package')), ...JUDGED.filter(({ inside }) => !inside).map((p) => judgedOf('package', p))],
 };
 
@@ -464,4 +466,105 @@ describe('[#43761, #43917] an action of the environment beside an installed pack
             }
         }, 60_000);
     });
+});
+
+/**
+ * A save naming no package of an action the package ships only inside its
+ * object's `actions`, on that object, and the read naming no package of such
+ * an action. The package's action is the one that runs there, so a row stored
+ * on that key is served nowhere: the save is refused as the save of an action
+ * the package ships as an item is (the control), and says what works; the read
+ * does not answer the stored row while the package holds the key, and answers
+ * it again once the package is uninstalled.
+ */
+describe('a save and a read by name of an action the package ships only inside its object', () => {
+    const priorHome = process.env.OS_HOME;
+    const scratch: string[] = [];
+    afterAll(() => {
+        if (priorHome === undefined) delete process.env.OS_HOME;
+        else process.env.OS_HOME = priorHome;
+        for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
+    });
+    /** Shipped as an item on the same object: the save is refused today. */
+    const STANDALONE = APART[2].name;
+    /** Shipped inside the object too: its row is moved here to another object, a key no package ships. */
+    const [INSIDE_ELSEWHERE] = JUDGED.filter(({ inside }) => inside);
+    const save = (rig: Rig, name: string, object: string) => http(rig, 'PUT', `/meta/action/${name}`, script(name, object, 'environment'));
+    const opener = (message: unknown) => String(message).split('. ')[0];
+    /** The whole refusal, as the REST door delivers it (it cuts a message of 500 characters or more). */
+    const sealedInside = (name: string, where: string) => `Metadata item 'action/${name}' is provided by a managed package and is sealed against in-place edits. `
+        + `It ships inside ${where}: save your own under a new name in a writable package, or switch it off `
+        + '(POST /api/v1/actions/_activation/:object_or_global/:action, body {enabled: false}; operator-only where one install serves several organizations). '
+        + 'See docs/adr/0126-packaged-metadata-customization-model.md.';
+
+    it.each(KERNELS)('on $title', async ({ environmentId }) => {
+        const root = mkdtempSync(join(tmpdir(), 'os-embedded-action-case-'));
+        process.env.OS_HOME = mkdtempSync(join(tmpdir(), 'os-embedded-action-home-'));
+        scratch.push(root, process.env.OS_HOME);
+        let rig = await boot(root, environmentId, 'absent');
+        try {
+            // A row from before the package came, on the object the package ships the action inside.
+            for (const name of [INSIDE.name, INSIDE_ELSEWHERE.name]) {
+                await rig.engine.insert('sys_metadata', { type: 'action', name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1, metadata: JSON.stringify(script(name, INVOICE, 'environment')) }, { context: SYS });
+            }
+            await rig.kernel.shutdown();
+            rig = await boot(root, environmentId, 'installed');
+            expect(await run(rig, INVOICE, INSIDE.name), 'what runs').toBe('package');
+            // The read by name does not answer the stored row, which nothing runs.
+            expect(await read(rig, INSIDE.name), 'read by name').toBe(404);
+
+            const control = await save(rig, STANDALONE, INVOICE);
+            expect({ status: control.status, code: control.code }, `control: ${control.message}`).toEqual({ status: 403, code: 'NOT_OVERRIDABLE' });
+            // Two shipped artifacts of the object's name, the first of another package and carrying no such
+            // action: the refusal names the package whose object carries it.
+            const shipped = rig.protocol.shippedArtifactsOf;
+            rig.protocol.shippedArtifactsOf = (type: string, name: string, ...rest: unknown[]) => {
+                const found = shipped.call(rig.protocol, type, name, ...rest);
+                return type === 'object' && name === INVOICE ? [{ ...objectOf(INVOICE), actions: [], _packageId: HOST }, ...found] : found;
+            };
+            let refused: Awaited<ReturnType<typeof save>>;
+            let long: Awaited<ReturnType<typeof save>>;
+            try {
+                refused = await save(rig, INSIDE.name, INVOICE);
+                long = await save(rig, LONG_INSIDE, INVOICE);
+            } finally {
+                rig.protocol.shippedArtifactsOf = shipped;
+            }
+            expect({ status: refused.status, code: refused.code }, String(refused.message)).toEqual({ status: 403, code: 'NOT_OVERRIDABLE' });
+            expect(opener(refused.message)).toBe(opener(control.message).replace(STANDALONE, INSIDE.name));
+            expect(refused.message).toBe(sealedInside(INSIDE.name, `object '${INVOICE}' of '${BETA}'`));
+            // An 88-character name arrives whole: the sentence drops the object and the package to stay under the bound.
+            expect(LONG_INSIDE).toHaveLength(88);
+            expect({ status: long.status, code: long.code }).toEqual({ status: 403, code: 'NOT_OVERRIDABLE' });
+            expect(long.message).toBe(sealedInside(LONG_INSIDE, 'its object'));
+            // This dispatcher relays the message uncut; the REST door cuts one of 500 characters or more.
+            expect(long.message!.length).toBeLessThan(500);
+            expect(await run(rig, INVOICE, INSIDE.name), 'what runs after the refusal').toBe('package');
+
+            // What the refusal names works: an action of one's own under a new name, and the switch.
+            const { packageId: writable } = (await http(rig, 'POST', `/packages/${BETA}/ensure-customization`, {})).data;
+            const mine = await http(rig, 'PUT', `/meta/action/${INSIDE.name}_mine`, script(`${INSIDE.name}_mine`, INVOICE, 'environment'), { package: writable });
+            expect(mine.status, `${mine.code}: ${mine.message}`).toBe(200);
+            expect(await run(rig, INVOICE, `${INSIDE.name}_mine`)).toBe('environment');
+            expect((await flip(rig, INVOICE, INSIDE.name, false)).status).toBe(200);
+            expect(await run(rig, INVOICE, INSIDE.name)).toBe(409);
+            expect((await flip(rig, INVOICE, INSIDE.name, true)).status).toBe(200);
+            expect(await run(rig, INVOICE, INSIDE.name)).toBe('package');
+
+            // Moved to another object it is a key of its own: saved, read and run as the environment's.
+            const moved = await save(rig, INSIDE_ELSEWHERE.name, NOTE);
+            expect(moved.status, `${moved.code}: ${moved.message}`).toBe(200);
+            expect(await read(rig, INSIDE_ELSEWHERE.name)).toBe(`${NOTE}|environment|environment`);
+            expect(await run(rig, NOTE, INSIDE_ELSEWHERE.name)).toBe('environment');
+
+            // Once the package is gone, the stored row is the environment's action again.
+            rig.engine.registry.uninstallPackage(BETA);
+            await rig.ctx.getService<{ unregister(type: string, name: string): Promise<void> }>('metadata').unregister('object', INVOICE);
+            rig.engine.removeActionsByPackage(`app:${BETA}`);
+            await rig.ctx.trigger('metadata:reloaded', { changed: [`app/${BETA}`] });
+            expect(await read(rig, INSIDE.name), 'read by name, uninstalled').toBe(`${INVOICE}|environment|environment`);
+        } finally {
+            await rig.kernel.shutdown();
+        }
+    }, 120_000);
 });

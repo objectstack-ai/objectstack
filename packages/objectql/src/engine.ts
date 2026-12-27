@@ -5069,9 +5069,9 @@ export class ObjectQL implements IObjectQLEngine {
    * Listing is the recycle-bin manager's: a caller whose effective permissions
    * do not grant `manageRecycleBin` on `object` is refused `403
    * PERMISSION_DENIED`, and so is every caller when no effective-permission
-   * resolver answers. The snapshot is served unmasked; field-level security is
-   * the caller's to apply. The body lives in `recycle-bin/list.ts`, its
-   * docblock with it.
+   * resolver answers. Only `object` is asked about, and rows are served unmasked:
+   * whether the caller may read the object of each row inside an entry, and its
+   * field-level security, are the direct caller's to apply (`recycle-bin/list.ts`).
    */
   listRecycleBin(object: string, options?: RecycleBinListOptions): Promise<RecycleBinListResult> {
     return listRecycleBin.call(recycleBinHost.of(this), object, options);
