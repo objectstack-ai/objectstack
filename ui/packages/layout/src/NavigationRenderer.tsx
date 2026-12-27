@@ -1458,6 +1458,10 @@ function itemMatchScore(
   const ref = (item as any).componentRef as string | undefined;
   if (ref && ref.split(':')[1] === 'directory') return 0;
 
+  // The app's own root is the address above every page of the app, so an entry
+  // that opens it is marked there alone (objectstack#46233).
+  if (hrefPath === basePath) return 0;
+
   return pathname.startsWith(`${hrefPath}/`) ? MATCH_PREFIX : 0;
 }
 

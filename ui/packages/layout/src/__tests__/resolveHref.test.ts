@@ -217,6 +217,27 @@ describe('resolveActiveNavItem — single winner across the tree', () => {
 // objectstack#41604 — a record whose id the entry's own `dataSource` selects.
 // ============================================================================
 
+describe('resolveActiveNavItem — `url` entries', () => {
+  const settings: NavigationItem = { id: 'nav_auth', type: 'url', label: 'Sign-in', url: `${BASE}/system/settings/auth` };
+  const root: NavigationItem = { id: 'nav_root', type: 'url', label: 'Start', url: BASE };
+  const elsewhere: NavigationItem = { id: 'nav_else', type: 'url', label: 'Else', url: '/apps/other/system/settings/auth' };
+
+  it('round-trips resolveHref, and claims the pages below its own', () => {
+    const { href } = resolveHref(settings, BASE);
+    expect(resolveActiveNavItem([elsewhere, settings], href, '', BASE)?.id).toBe('nav_auth');
+    expect(resolveActiveNavItem([elsewhere, settings], `${href}/mfa`, '', BASE)?.id).toBe('nav_auth');
+  });
+
+  it('an entry into another app is never the active one', () => {
+    expect(resolveActiveNavItem([elsewhere], `${BASE}/system/settings/auth`, '', BASE)).toBeNull();
+  });
+
+  it("an entry that opens the app's root is marked there alone (objectstack#46233)", () => {
+    expect(resolveActiveNavItem([root], BASE, '', BASE)?.id).toBe('nav_root');
+    expect(resolveActiveNavItem([root], `${BASE}/page/unlisted`, '', BASE)).toBeNull();
+  });
+});
+
 describe('`recordId: \'{data}\'` — the entry\'s own bound value (objectstack#41604)', () => {
   const dataSource = { provider: 'api', read: { url: '/api/v1/env/production' }, path: 'data.id' } as const;
   const SYSTEM: NavigationItem = {
