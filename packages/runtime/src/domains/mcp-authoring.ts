@@ -16,8 +16,8 @@
  * its `createSeed`, never a second derivation. A flag, not a sixth tool: it
  * costs `tools/list` fewer bytes (the PR states both). The default answer is
  * the schema's lean form, a one-level projection of that served schema;
- * `contractPath` drills into it, and no contract exceeds
- * `CONTRACT_REPLY_BYTE_CAP`.
+ * `contractPath` drills into it and is answered without the item listing, and
+ * no contract exceeds `CONTRACT_REPLY_BYTE_CAP`.
  *
  * ## Who is admitted (seat ruling D1 A)
  *
@@ -359,7 +359,7 @@ const READ_TOOLS: readonly AIToolDefinition[] = Object.freeze([
                 },
                 contractPath: {
                     type: 'string',
-                    description: 'With `contract: true`, a JSON Pointer such as `/properties/fields`: answers the full schema there, or its lean form marked `truncated` when over the reply cap.',
+                    description: 'With `contract: true`, a JSON Pointer such as `/properties/fields`: answers `contract` alone, without `items`: the full schema there, or its lean form marked `truncated` when over the reply cap.',
                 },
             },
             required: ['type'],
@@ -914,7 +914,9 @@ export function createOpenAuthoringRegistry(opts: {
                 type: 'tool-result',
                 toolCallId: toolCall.toolCallId,
                 toolName: toolCall.toolName,
-                output: { type: 'text', value: JSON.stringify(body, null, 2) },
+                // Written without indentation: the reader is a model, and an answer stays
+                // in its window for the rest of the turn.
+                output: { type: 'text', value: JSON.stringify(body) },
             });
             const refuse = (code: ErrorCode, message: string, status: number, issues?: unknown[]): OpenAuthoringToolResult => ({
                 ...answer({ error: { code, message, status, ...(issues ? { issues } : {}) } }),
@@ -971,6 +973,9 @@ export function createOpenAuthoringRegistry(opts: {
                         const contract = input.contract === true ? await typeContractOf(protocol, type, contractPath as string | undefined) : undefined;
                         if (contract === null) return unavailable();
                         if (contract && 'unresolved' in contract) return refuse(VALIDATION_ERROR, contract.unresolved, 400);
+                        // A drilled part is a follow-up to a `contract: true` read that
+                        // listed the items already, so the listing is not read or sent again.
+                        if (contract && contractPath !== undefined) return answer({ type, contract });
                         // `state: "draft"` reads the draft-overlaid list and keeps its
                         // drafts, rather than `listDrafts({ type })`: the list gate
                         // below judges each item's BODY (its `requiredPermissions`,
@@ -1665,12 +1670,12 @@ function personVerdictOf(decision: ExplainDecision): ObjectAccessPersonVerdict {
 }
 
 /**
- * [#35761] The most bytes a contract may take in a reply, measured as the
- * pretty-printed `{ contract }` the door answers. 24 KiB: MCP clients commonly
+ * [#35761] The most bytes a contract may take in a reply, measured as an
+ * indented `{ contract }` ({@link contractReplyBytes}). 24 KiB: MCP clients commonly
  * cap one tool result near 25,000 tokens (Claude Code's default), and JSON
  * dense with punctuation tokenizes at about two bytes a token at worst, so a
  * capped contract stays near half that budget and leaves the rest for the
- * item list it rides with. The served schemas of the most-written types are
+ * item list the first read carries. The served schemas of the most-written types are
  * far larger (`object` about 185 KB compact, `view` about 370 KB), which is
  * why the default answer is the lean form and the full schema is read one
  * `contractPath` at a time.
@@ -1757,7 +1762,11 @@ function fitContract(candidates: readonly TypeContract[], path: string): TypeCon
     };
 }
 
-/** The bytes a contract takes in the door's pretty-printed reply. */
+/**
+ * The bytes a contract takes when it is indented. The door's reply is not, so
+ * it is always smaller: the cap is measured this way to keep what fits under it
+ * unchanged, not to say how large a reply is.
+ */
 export function contractReplyBytes(contract: unknown): number {
     return new TextEncoder().encode(JSON.stringify({ contract }, null, 2)).length;
 }
