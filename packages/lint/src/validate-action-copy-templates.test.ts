@@ -328,8 +328,11 @@ describe('a `row-table` row action\'s copy (#43253)', () => {
     });
 
     it('refuses a blank one with what it costs here, and judges no input of a `url` entry', () => {
-      const issues = issuesOf(table(api(inputs(' ')), url(inputs('Asked by {{ user.name }}'))));
-      expect(issues.map((i) => i.where)).toEqual([`${AT}[0] params[0].helpText`]);
+      const issues = issuesOf(table(
+        api(inputs(' ', { en: 'Why drop it?', 'zh-CN': ' ' })),
+        url(inputs('Asked by {{ user.name }}')),
+      ));
+      expect(issues.map((i) => i.where)).toEqual([`${AT}[0] params[0].helpText`, `${AT}[0] params[1].helpText.zh-CN`]);
       expect(issues[0]!.message).toContain('in place of the table');
     });
 

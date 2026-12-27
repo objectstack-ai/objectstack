@@ -21,8 +21,9 @@ export const entry: SemanticMigration = {
     + 'and `record`. `Remove ${record.name}?` becomes `Remove {{ record.name }}?`, and `Invited by {{ user.name }}` '
     + 'names a field of the row or of the answer instead, or drops the hole. Remove a blank key.',
   reason: 'The console fills these texts as templates, so a hole over any other root was a blank in the sentence '
-    + 'and a `{x}` token was shown raw to the person who clicked, with no word from any door. The same sentence on an '
-    + 'object\'s action, on an `action:button` or on an `action:menu` member was already refused; now `objectstack '
+    + 'and a `{x}` token was shown raw to the person who clicked, with no word from any door. The same text on an '
+    + 'object\'s action, an input\'s `helpText` included, was already refused, and so was the same question or '
+    + 'message on an `action:button` or an `action:menu` member; now `objectstack '
     + 'validate`, `compile` and the publish of a page refuse it here too (422 INVALID_METADATA at the publish door). '
     + 'A stored page keeps loading and is judged at its next publish.',
   acceptanceCriteria: 'Run `objectstack validate`: it reports no finding at '
