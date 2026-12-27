@@ -235,7 +235,6 @@ for (const cell of CELLS) {
   describe(`[#46331] two engines install the default organization at once (${cell.label})`, { timeout: 60_000 }, () => {
     type Engine = Parameters<typeof installDefaultOrganization>[0];
     type Driver = NonNullable<ReturnType<Engine['getDriverForObject']>>;
-    const WHERE = { where: { id: DEFAULT_ORGANIZATION_ID } };
     let admin: SqlDriver;
     let engines: ObjectQL[] = [];
 
@@ -262,6 +261,7 @@ for (const cell of CELLS) {
     });
 
     const driverOf = (engine: ObjectQL) => (engine as any).getDriverForObject('sys_organization') as SqlDriver;
+    const readRow = (engine: ObjectQL) => driverOf(engine).findOne('sys_organization', { where: { id: DEFAULT_ORGANIZATION_ID } });
     /** `engine` as the kit sees it, with `over` in place of those calls of its driver. */
     const withDriver = (engine: ObjectQL, over: Partial<Driver>): Engine => ({
       registry: engine.registry as any,
@@ -269,11 +269,11 @@ for (const cell of CELLS) {
       syncSchemas: () => engine.syncSchemas(),
       getDriverForObject: () => ({
         create: (object, data) => driverOf(engine).create(object, data),
-        findOne: (object, query) => driverOf(engine).findOne(object, query as any),
+        findOne: () => readRow(engine),
         ...over,
       }),
     });
-    const stored = async () => (await driverOf(engines[0]!).find('sys_organization', { where: {} } as any)).map((row: any) => row.id);
+    const stored = async () => (await driverOf(engines[0]!).find('sys_organization', { where: {} })).map((row: any) => row.id);
 
     it('both read "not there" before either inserts: both return, and one row is stored', async () => {
       const firstReads: unknown[] = [];
@@ -282,8 +282,8 @@ for (const cell of CELLS) {
       const held = (engine: ObjectQL) => {
         let first = true;
         return withDriver(engine, {
-          findOne: async (object, query) => {
-            const row = await driverOf(engine).findOne(object, query as any);
+          findOne: async () => {
+            const row = await readRow(engine);
             if (!first) return row;
             first = false;
             firstReads.push(row ?? null);
@@ -311,7 +311,7 @@ for (const cell of CELLS) {
       const failure = await installDefaultOrganization(refused).then(() => 'returned', (error) => error);
       expect(refusal).toBeInstanceOf(Error);
       expect(failure).toBe(refusal);
-      expect(await driverOf(engine).findOne('sys_organization', WHERE as any)).toBeFalsy();
+      expect(await readRow(engine)).toBeFalsy();
     });
   });
 }
