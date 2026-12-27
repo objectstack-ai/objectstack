@@ -53,13 +53,14 @@ import { evaluateValidationRules, hasParentScopedRequiredWhen, stripReadonlyFiel
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
 import { attachInsertSummaryDependents } from './engine-update.js';
 import {
-  applyStoredExpressionsToPatch, computeStoredExpressions, declaredOptionLabels, formulaValuesFor, hookMatchesObject,
+  applyStoredExpressionsToPatch, computeStoredExpressions, formulaValuesFor, hookMatchesObject,
   planStoredExpressions, replacedStoredExpressionFields, storedExpressionsReading,
 } from './engine-top-level.js';
 import type { FormulaPlanEntry, StoredExpressionServing } from './engine-top-level.js';
 import { withoutAwaitedNumberFaults } from './autonumber-reader-faults.js';
 import { AwaitedRequirements } from './autonumber-required-readers.js';
 import { insertRowBlanks, storedRowBlanks } from './declared-fields.js';
+import { declaredOptionLabels } from './formula-option-labels.js';
 import { formulaWorkCalendarsFor } from './formula-work-calendars.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
 import { assertRecordCurrencyCodes, CURRENCY_CODE_REQUIRED_CODE, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs, RecordCurrencyCodeRequiredError, touchesRecordCurrency } from './validation/record-currency-code.js';
@@ -634,8 +635,8 @@ export async function validate(
   }, rows, storedRows, withheldColumns, rawRows, (i) => wallRefusalOf(i) !== undefined);
   // [#45535] A record number is issued after the write validates, so a required
   // field that waits for one is not refused here. The insert's own condition.
-  const numbering = mode === 'insert' && storedExpressionPlan.length > 0 ? this.getDriver(object) as any : undefined;
-  const awaitedRequirements = numbering && AwaitedRequirements.of(
+  const numbering = storedExpressionPlan.length > 0 && mode === 'insert' ? this.getDriver(object) as any : undefined;
+  const awaitedRequirements = numbering === undefined ? undefined : AwaitedRequirements.of(
     schemaForValidation, storedExpressionPlan, numbering.supports?.autonumber !== true || typeof numbering.issueAutonumbers === 'function', messages,
   );
 
