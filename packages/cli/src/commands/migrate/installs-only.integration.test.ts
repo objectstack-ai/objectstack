@@ -47,6 +47,7 @@ import ValueShapes from './value-shapes.js';
 import '@objectstack/runtime';
 import '@objectstack/objectql';
 import '@objectstack/platform-objects/plugin';
+import '@objectstack/platform-objects/system';
 import '@objectstack/service-datasource';
 import '@objectstack/cloud-connection';
 import '@objectstack/driver-turso';

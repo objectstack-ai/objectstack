@@ -1,0 +1,104 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#46124] A boot of installed apps with no project beside them: what its
+ * database holds that nothing declares, and the words of the refusals. The
+ * commands' own runs over a real install ledger are
+ * `commands/migrate/installs-only.integration.test.ts` and the last cases of
+ * `commands/migrate/value-shapes.installed-apps.integration.test.ts`; pinned
+ * here is what those cannot stage: a database that cannot be asked, and each
+ * way a run can load no app object.
+ */
+
+import { describe, expect, it } from 'vitest';
+import {
+  measureInstalledAppsAlone,
+  refuseWithoutAppObjects,
+  verifiedRunIncomplete,
+  verifiedRunRecordedOver,
+  verifiedRunRefusal,
+} from './installed-packages-reading.js';
+// Pay the first transform of these dist-resolved workspace deps at MODULE LOAD: the
+// source under test reaches them through dynamic `import()`s (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/metadata-core';
+import '@objectstack/metadata-protocol';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/system';
+
+const APP = { id: 'com.example.crm', version: '1.0.0' };
+const UNREAD = { file: 'com.example.old.json', id: 'com.example.old', version: '2.0.0', reason: 'incompatible_protocol', message: 'built for another protocol major' };
+const reading = (read: unknown[], notRead: unknown[] = []) => ({ installedPackages: { reading: { ledger: '/ledger', read, notRead } } });
+const NO_PROJECT = { servedBoot: { mirrored: false, reason: 'nothing-to-compose' } };
+const kernel = { getService: () => ({ registry: { getAllObjects: () => [], getObjectContributors: () => [] } }) };
+
+const messageOf = (composition: unknown, loaded: string[] = ['sys_user']): string | null => {
+  try { refuseWithoutAppObjects(composition as never, loaded, 'walk'); return null; } catch (error) { return (error as Error).message; }
+};
+
+describe('measureInstalledAppsAlone', () => {
+  it('asks nothing where a project was composed, or no installed app was read', async () => {
+    const driver = { execute: () => { throw new Error('asked'); } };
+    expect(await measureInstalledAppsAlone({ composition: reading([APP]) as never, driver, kernel })).toBeNull();
+    expect(await measureInstalledAppsAlone({ composition: { ...NO_PROJECT, ...reading([]) } as never, driver, kernel })).toBeNull();
+  });
+
+  it('a database that cannot be asked is unread, and a full --apply is refused over it', async () => {
+    const composition = { ...NO_PROJECT, ...reading([APP]) };
+    const alone = await measureInstalledAppsAlone({ composition: composition as never, driver: {}, kernel });
+    expect(alone).toMatchObject({ undeclared: [], unread: expect.any(String) });
+    const measured = { ...composition, installedAppsAlone: alone } as never;
+    expect(verifiedRunRefusal(measured, 'x', null, 'Nothing was written.')).toMatchObject({
+      error: 'tables_not_declared',
+      message: expect.stringContaining('whether the database also holds the tables of a project could not be read'),
+    });
+    expect(verifiedRunIncomplete(measured, 'No violation found', null)?.error).toBe('tables_not_declared');
+  });
+});
+
+describe('the answers over tables that nothing declares', () => {
+  const over = (studioObjects: boolean) => ({
+    ...NO_PROJECT, ...reading([APP]), installedAppsAlone: { undeclared: ['gone_a', 'gone_b'], unread: null, studioObjects },
+  }) as never;
+
+  it('refuse a full --apply, the safest way out first', () => {
+    const message = verifiedRunRefusal(over(false), 'x', null, 'Nothing was written.')?.message ?? '';
+    expect(message).toContain('2 table(s) of this database hold rows and are declared by nothing here (gone_a, gone_b)');
+    const order = ['project\'s root', 'install it again', 'back the tables up and remove them'].map((words) => message.indexOf(words));
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(message).not.toMatch(/DROP|DELETE/);
+  });
+
+  it('do not refuse it where an object made in Studio is loaded, and never read as a clean pass', () => {
+    expect(verifiedRunRefusal(over(true), 'x', null, 'Nothing was written.')).toBeNull();
+    const incomplete = verifiedRunIncomplete(over(true), 'No violation found', null);
+    expect(incomplete).toMatchObject({ error: 'tables_not_declared', refused: expect.stringContaining('--apply is not refused') });
+    expect(verifiedRunRecordedOver(over(true), 'The flag was recorded.')).toMatch(/^The flag was recorded\. But 2 table\(s\) .*\(gone_a, gone_b\), so they were NOT examined/);
+  });
+
+  it('are absent when every table is declared', () => {
+    const all = { ...NO_PROJECT, ...reading([APP]), installedAppsAlone: { undeclared: [], unread: null, studioObjects: false } } as never;
+    expect(verifiedRunRefusal(all, 'x', null, 'Nothing was written.')).toBeNull();
+    expect(verifiedRunIncomplete(all, 'No violation found', null)).toBeNull();
+    expect(verifiedRunRecordedOver(all, 'The flag was recorded.')).toBeNull();
+  });
+});
+
+describe('refuseWithoutAppObjects', () => {
+  it('passes a run that loaded an app object', () => {
+    expect(messageOf({ ...NO_PROJECT, ...reading([APP]) }, ['sys_user', 'crm_lead'])).toBeNull();
+  });
+
+  it.each([
+    ['a config that does not load', { hostConfigPath: '/p/objectstack.config.ts', hostConfigLoaded: false }, 'The host config /p/objectstack.config.ts could not be loaded'],
+    ['no project and no installed app', { ...NO_PROJECT, ...reading([]) }, 'and no app is installed in /ledger'],
+    ['no project and an app that cannot be read', { ...NO_PROJECT, ...reading([], [UNREAD]) }, '1 installed package(s) could not be read (com.example.old@2.0.0)'],
+    ['a project with no object', { servedBoot: { mirrored: true }, ...reading([]) }, 'If the compiled artifact is missing or out of date, run "os build"'],
+  ])('says what is missing: %s', (_name, composition, words) => {
+    const message = messageOf(composition);
+    expect(message).toMatch(/^No app objects are loaded, so the walk would examine nothing\. /);
+    expect(message).toContain(words);
+  });
+});
