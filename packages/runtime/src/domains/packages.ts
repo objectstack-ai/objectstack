@@ -4223,7 +4223,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             if (unknownQuery !== undefined) {
                 return { handled: true, response: deps.error(unknownQuery, 400, { code: 'VALIDATION_ERROR' }) };
             }
-            return answerPackageSummaries(deps, qlService, registry, _context, withServedVerdicts);
+            return answerPackageSummaries(deps, qlService, registry, _context);
         }
 
         // GET /packages/:id/export → assemble a portable manifest from
