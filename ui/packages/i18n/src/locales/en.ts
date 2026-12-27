@@ -5249,6 +5249,7 @@ const en = {
       settings: 'Settings',
       productHome: '{{product}} home',
       addApp: 'Add app',
+      areasOf: 'Areas of {{app}}',
     },
     systemNav: {
       systemSettings: 'System Settings',

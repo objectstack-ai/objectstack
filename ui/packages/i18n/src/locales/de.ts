@@ -4434,6 +4434,7 @@ const de = {
       settings: "Einstellungen",
       productHome: "{{product}} Startseite",
       addApp: 'App hinzufügen',
+      areasOf: 'Bereiche von {{app}}',
     },
     activityFeed: {
       title: "Letzte Aktivitäten",
