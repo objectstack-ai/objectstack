@@ -186,6 +186,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:record-site-date-number-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:refusal-reasons-list-literal-judged': ['hooks', 'actions', 'objects'],
+  '19:refusal-translation-template-judged': ['translations'],
   '19:related-lists-declared-is-tab-list': ['objects', 'objectExtensions'],
   '19:revise-window-way-back-label-refused': ['flows'],
   '19:row-table-row-action-copy-templates-refused': ['pages'],

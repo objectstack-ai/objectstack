@@ -328,10 +328,10 @@ function MobileBottomNav({
   // lights — never a per-type spelling of either. The arguments are the ones
   // `InternalSidebar` hands `NavigationRenderer`: `basePath` and no template
   // context, which `AppSchemaRendererProps` does not carry. The election runs
-  // over the whole tree, as the sidebar's does, so at most one tab lights and
+  // over every entry this person sees, as the sidebar's does, so at most one tab lights and
   // it is the row the sidebar highlights.
   const activeId =
-    resolveActiveNavItem(items, location.pathname, location.search, basePath)?.id ?? null;
+    resolveActiveNavItem(items, location.pathname, location.search, basePath, undefined, guards)?.id ?? null;
 
   return (
     <div

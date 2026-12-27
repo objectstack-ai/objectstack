@@ -376,7 +376,7 @@ const BaseNavItemSchema = z.object({
    *  1. the bundle entry `apps.<app>.navigation.<id>.label` for the active
    *     locale chain — applied at the `/meta` boundary by `translateApp`
    *     (`system/i18n-resolver.ts`), the one place this step runs, over the
-   *     app's `navigation` tree (it does not walk `areas`);
+   *     app's `navigation` tree and the tree of each of its `areas`;
    *  2. else a present label, the author's source text: its inline locale
    *     map's value for that locale, else the text as authored;
    *  3. else (absent) the CURRENT label of what the entry opens, **at render
@@ -402,7 +402,7 @@ const BaseNavItemSchema = z.object({
   label: I18nLabelSchema.optional().describe(
     'Display proper label. Optional. Resolved in one order: (1) the bundle entry '
     + "`apps.<app>.navigation.<id>.label` for the active locale chain, keyed by this entry's `id` — `translateApp` "
-    + "applies it at the `/meta` boundary, over the app's `navigation` tree (not `areas`); (2) else a present label "
+    + "applies it at the `/meta` boundary, over the app's `navigation` tree and the tree of each of its `areas`; (2) else a present label "
     + "as authored — its inline locale map's value for that locale, else its text; (3) else (absent) the CURRENT "
     + "label of what the entry opens, at render time — the view's label when it names a labelled view, else the "
     + "object's plural label (`pluralLabel`, falling back to the object's `label` when it declares none), else the "
