@@ -438,7 +438,9 @@ export type IdentityNotSavedReason =
   // user's membership of it has ended.
   | 'ambiguous' | 'switchedOff' | 'membershipEnded'
   // A position and the row's business unit: the unit was not assigned; the
-  // position is already held, in another unit or in none.
+  // database refused a second unit for a position the user holds in another one
+  // (it still has the key of one per person, objectstack#45334); the position is
+  // already held, with no unit.
   | 'unitNotAssigned' | 'heldElsewhere' | 'heldWithoutUnit';
 
 /** One part of a row that was not saved: the refused names, or none where the
@@ -501,8 +503,8 @@ function positionsNotSaved(row: IdentityRowExtras): IdentityNotSavedPart['names'
 /**
  * The users who were imported while a part of their row was not: an added
  * field, the business unit, a position or the manager the server refused, or a
- * position the user already holds outside the row's unit (pure; exported for
- * tests). Read from the row's own outcomes, never from its `error` sentence,
+ * position the user already holds with no unit where the row names one (pure;
+ * exported for tests). Read from the row's own outcomes, never from its `error` sentence,
  * which holds one of them at most.
  */
 export function collectNotSaved(

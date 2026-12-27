@@ -267,7 +267,7 @@ const zhHant = {
         switchedOff: '該業務單元已停用',
         membershipEnded: '該使用者以前在這個業務單元，任職已到期；要重新加入，請修改「失效時間」',
         unitNotAssigned: '業務單元沒有分配',
-        heldElsewhere: '已在另一個業務單元任職',
+        heldElsewhere: '未新增：在用「os migrate apply」更新資料庫之前，一個人只能在一個業務單元擔任同一職位；已在另一個業務單元任職',
         heldWithoutUnit: '已任職，但沒有指定業務單元',
         unreadable: '單元格內容無法識別',
       },

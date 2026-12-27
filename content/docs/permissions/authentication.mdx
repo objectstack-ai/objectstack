@@ -1691,9 +1691,16 @@ every row through better-auth so the accounts are login-capable:
   `unresolved` or `refused`), and `summary.positions` counts them. A `refused`
   entry carries the refusal's `code`, or no `code` and
   `cause: 'business_unit_not_assigned'` when the row's business unit was not
-  assigned (next item). `held_elsewhere` means the user already holds the
-  position in another business unit than the row's; it stays there and counts
-  under `alreadyAssigned`. A cell that
+  assigned (next item). A user can hold a position once in each business unit,
+  so one they hold only in other units is `assigned` in the row's unit too, and
+  the assignments they have stay as they are. On a row that names no unit, held
+  in any unit is `already_assigned`: an assignment without a unit would widen
+  their access. A position they hold with no unit is `already_assigned` as well,
+  and the row says so. `held_elsewhere` means the position was not added in the
+  row's unit because the database still allows one assignment of it per person;
+  it counts under `refused`, and
+  [Positions](/docs/permissions/positions#record-depth-with-several-positions)
+  says how to update the database. A cell that
   is not a list of names (a number or an object on a JSON row) assigns
   nothing, and that row's `rows[].positions` is the **string**
   `'unreadable'`, not an array — check for it before reading the entries. It

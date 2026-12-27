@@ -151,7 +151,10 @@
  * importing administrator's own access: see `admin-import-users-business-unit.ts`.
  * The row's positions are held in that unit, and the answer names the unit of
  * each. A row that names no unit writes its positions with none, and a row
- * whose unit was not assigned gets no position.
+ * whose unit was not assigned gets no position. A person holds a position once
+ * in each unit (#45334): one they hold in other units only is assigned in the
+ * row's unit too, and the assignments they have stay as they are. A row that
+ * names no unit adds nothing to a position the person holds in any unit.
  *
  * ## The fields a package adds, and the columns nothing takes (#42798)
  *
@@ -192,7 +195,7 @@ import type {
   ImportRowResult,
 } from '@objectstack/rest';
 import { prepareImportRequest, runImport } from '@objectstack/rest';
-import { resolveThrownHttpError, validationFailureDetails } from '@objectstack/types';
+import { isUniqueViolationError, resolveThrownHttpError, validationFailureDetails } from '@objectstack/types';
 import { generatePlaceholderEmail, isPlaceholderEmail } from './placeholder-email.js';
 import {
   generateTemporaryPassword,
@@ -509,10 +512,13 @@ export type ImportManagerOutcome = 'linked' | 'unresolved' | SetUserManagerRefus
  * [#33113] One named position's outcome on a row.
  *
  * - `assigned` — the `sys_user_position` row was written;
- * - `already_assigned` — the user already held it (an upserted row), so
- *   nothing was written;
- * - `held_elsewhere` — [#44077] the same, but they hold it in another business
- *   unit than the one the row names; `businessUnit` is that other unit;
+ * - `already_assigned` — nothing was written, because the user already held it:
+ *   in the business unit the row names, with no unit, or, on a row whose unit is
+ *   not named or was not assigned, in any unit;
+ * - `held_elsewhere` — [#45334] not added: the user holds it in another
+ *   business unit than the one the row names, and the database refused a second
+ *   one, because it still has the key that allowed a position once per person in
+ *   an organization (see {@link OLD_KEY_REMEDY});
  * - `unresolved` — the catalog holds no position by that name;
  * - `refused` — any other refusal of the assignment; `code` is the refusal's
  *   own error code (e.g. `PERMISSION_DENIED`, or `VALIDATION_FAILED` for a
@@ -528,7 +534,10 @@ export interface ImportPositionOutcome {
   outcome: 'assigned' | 'already_assigned' | 'held_elsewhere' | 'unresolved' | 'refused';
   /**
    * [#44077] The unit the user now holds the position in. Absent when they
-   * hold it with no unit, and when they do not hold it.
+   * hold it with no unit, and when they do not hold it. [#45334] Where they
+   * hold it in several, the row's own unit is named; without that one, an
+   * assignment with no unit comes first, and then the assignment with the
+   * lowest id.
    */
   businessUnit?: ImportNamedUnit;
   code?: string;
@@ -700,21 +709,61 @@ async function resolveImportInviter(
 }
 
 /**
+ * [#45334] What lifts a refusal of the old key, for the row's sentence. The steps
+ * are those of `content/docs/permissions/positions.mdx`: the first run builds the
+ * new rule where no start has, and only the next one retires the old key.
+ */
+const OLD_KEY_REMEDY = 'This database still allows a position once per person in an organization, whatever the '
+  + 'business unit. Whoever runs the system has to update it with `os migrate apply` (a second run is needed where '
+  + 'the first one had to build the new rule), then import this row again. MySQL before 8.0.13 and MariaDB before '
+  + '10.3 need a newer server version first.';
+
+/**
+ * The units a user holds each of `positions` in, `undefined` for an assignment
+ * with no unit: that one first, then by the assignment's id. Read in the
+ * organization the rows join, by the one read this pass makes per row.
+ */
+async function readHolds(
+  engine: IdentityImportEngine,
+  userId: string,
+  positions: string[],
+  organizationId: string | undefined,
+): Promise<Map<string, Array<string | undefined>>> {
+  const found = await engine.find('sys_user_position', {
+    where: { user_id: userId, position: { $in: positions }, ...(organizationId ? { organization_id: organizationId } : {}) },
+    fields: ['id', 'position', 'business_unit_id'], context: SYSTEM_CTX,
+  });
+  const rows = (Array.isArray(found) ? found : []).map((r) => ({
+    id: String(r.id), position: String(r.position), unit: r.business_unit_id ? String(r.business_unit_id) : undefined,
+  }));
+  rows.sort((a, b) => Number(!!a.unit) - Number(!!b.unit) || (a.id < b.id ? -1 : 1));
+  const holds = new Map<string, Array<string | undefined>>();
+  for (const { position, unit } of rows) holds.set(position, [...(holds.get(position) ?? []), unit]);
+  return holds;
+}
+
+/**
  * [#33113] Assign one landed row's positions, each through the data engine
  * under the administrator's own context, and answer one outcome per position.
  *
  * ⛔ The checks are NOT re-derived here: the catalog refusal, the delegated
  * administration gate and the membership refusal run on the insert, and their
- * answer is classified, never re-worded. Only an UPDATED row is read for an
- * existing hold first — a row this batch just created holds nothing — so a
+ * answer is classified, never re-worded. Only an UPDATED row is read for what
+ * the user holds first — a row this batch just created holds nothing — so a
  * re-run batch reports `already_assigned` rather than a duplicate refusal.
- * A hold is one per person, position and organization, so it is looked for in
- * the organization the rows join.
  *
  * [#44077] `unit` is the business unit the row's positions are held in:
  * `undefined` when the row names none, `null` when it names one that was not
- * assigned, and then ⛔ nothing is written. A position the user already holds
- * stays as it is, its unit included, and the outcome names that unit.
+ * assigned, and then ⛔ nothing is written.
+ *
+ * [#45334] A position the user holds in other units only is written in `unit` as
+ * well; their other assignments are never touched. One they hold in `unit`, or
+ * with no unit, is not written again. With no `unit`, held anywhere is held: an
+ * assignment without a unit would widen the user's access.
+ *
+ * A duplicate refusal is read against what the user holds by then. The row's
+ * unit among it: another request assigned the position at the same moment.
+ * Another unit alone: the database still has the old key (`held_elsewhere`).
  */
 async function assignRowPositions(
   grant: { engine: IdentityImportEngine; context: Record<string, unknown> },
@@ -725,24 +774,31 @@ async function assignRowPositions(
   organizationId: string | undefined,
   nameOf: (unitId: string, context: Record<string, unknown>) => Promise<ImportNamedUnit>,
 ): Promise<ImportPositionOutcome[]> {
+  const read = () => readHolds(grant.engine, userId, positions, organizationId);
+  /** How the user holds `position` for this row, or `undefined` when they do not hold it. */
+  const heldAs = (holds: Map<string, Array<string | undefined>>, position: string) => {
+    const units = holds.get(position);
+    if (!units) return undefined;
+    const heldIn = unit && units.includes(unit.id) ? unit.id : units[0];
+    return { heldIn, elsewhere: !!unit && heldIn !== undefined && heldIn !== unit.id };
+  };
+  const answer = async (
+    position: string,
+    outcome: ImportPositionOutcome['outcome'],
+    heldIn: string | undefined,
+  ): Promise<ImportPositionOutcome> => ({
+    position,
+    outcome,
+    ...(heldIn ? { businessUnit: heldIn === unit?.id ? unit : await nameOf(heldIn, grant.context) } : {}),
+  });
+
+  const before = existingUser ? await read() : new Map<string, Array<string | undefined>>();
   const outcomes: ImportPositionOutcome[] = [];
   for (const position of positions) {
-    if (existingUser) {
-      const held = await grant.engine.find('sys_user_position', {
-        where: { user_id: userId, position, ...(organizationId ? { organization_id: organizationId } : {}) },
-        fields: ['id', 'business_unit_id'], limit: 1, context: SYSTEM_CTX,
-      });
-      if (Array.isArray(held) && held.length > 0) {
-        const heldIn = held[0]?.business_unit_id ? String(held[0].business_unit_id) : undefined;
-        outcomes.push({
-          position,
-          outcome: unit && heldIn && heldIn !== unit.id ? 'held_elsewhere' : 'already_assigned',
-          ...(heldIn
-            ? { businessUnit: heldIn === unit?.id ? unit : await nameOf(heldIn, grant.context) }
-            : {}),
-        });
-        continue;
-      }
+    const held = heldAs(before, position);
+    if (held && !held.elsewhere) {
+      outcomes.push(await answer(position, 'already_assigned', held.heldIn));
+      continue;
     }
     if (unit === null) {
       outcomes.push({ position, outcome: 'refused', cause: 'business_unit_not_assigned' });
@@ -754,8 +810,16 @@ async function assignRowPositions(
         { user_id: userId, position, ...(unit ? { business_unit_id: unit.id } : {}) },
         { context: grant.context },
       );
-      outcomes.push({ position, outcome: 'assigned', ...(unit ? { businessUnit: unit } : {}) });
+      outcomes.push(await answer(position, 'assigned', unit?.id));
     } catch (error) {
+      // A read that fails here leaves the refusal as it came.
+      const now = isUniqueViolationError(error)
+        ? heldAs(await read().catch(() => new Map<string, Array<string | undefined>>()), position)
+        : undefined;
+      if (now) {
+        outcomes.push(await answer(position, now.elsewhere ? 'held_elsewhere' : 'already_assigned', now.heldIn));
+        continue;
+      }
       const fields = validationFailureDetails(error)?.fields ?? [];
       const namesNoPosition = fields.some(
         (f: any) => f?.field === 'position' && f?.code === 'reference_not_found',
@@ -1460,26 +1524,37 @@ export async function runAdminImportUsers(
       );
       r.positions = outcomes;
       const failed: string[] = [];
+      const oldKey: string[] = [];
+      const noUnit: string[] = [];
       for (const o of outcomes) {
         if (o.outcome === 'assigned') positionLinks.assigned++;
-        else if (o.outcome === 'already_assigned' || o.outcome === 'held_elsewhere') positionLinks.alreadyAssigned++;
-        else {
-          if (o.outcome === 'unresolved') positionLinks.unresolved++;
-          else positionLinks.refused++;
+        else if (o.outcome === 'already_assigned') {
+          positionLinks.alreadyAssigned++;
+          if (unit && !o.businessUnit) noUnit.push(o.position);
+        } else if (o.outcome === 'unresolved') {
+          positionLinks.unresolved++;
           failed.push(o.position);
+        } else {
+          positionLinks.refused++;
+          (o.outcome === 'held_elsewhere' ? oldKey : failed).push(o.position);
         }
       }
-      if (failed.length > 0 && r.error === undefined) {
-        r.error = `${failed.length === 1 ? 'Position' : 'Positions'} ${failed.join(', ')} could not be assigned `
-          + '(see rows[].positions for each reason). This row landed; only those assignments did not.';
-      }
-      // [#44077] Held already, but not in the unit the row names.
-      const unmoved = unit
-        ? outcomes.filter((o) => o.outcome === 'held_elsewhere' || (o.outcome === 'already_assigned' && !o.businessUnit))
-        : [];
-      if (unmoved.length > 0 && r.error === undefined) {
-        r.error = `${unmoved.map((o) => o.position).join(', ')}: already held, but not in the business unit this row `
-          + 'names (see rows[].positions for where). The import does not move a position a user holds.';
+      if (r.error === undefined) {
+        const notes: string[] = [];
+        if (failed.length > 0) {
+          notes.push(`${failed.length === 1 ? 'Position' : 'Positions'} ${failed.join(', ')} could not be assigned `
+            + '(see rows[].positions for each reason). This row landed; only those assignments did not.');
+        }
+        // [#45334] Refused by the old key; [#44077] held already, with no unit.
+        if (oldKey.length > 0) {
+          notes.push(`${oldKey.join(', ')}: not added in the business unit this row names, because the user holds it `
+            + `in another one (see rows[].positions for where). ${OLD_KEY_REMEDY}`);
+        }
+        if (noUnit.length > 0) {
+          notes.push(`${noUnit.join(', ')}: already held, with no business unit, so nothing was added in the one this `
+            + 'row names. The import does not change a position a user holds.');
+        }
+        if (notes.length > 0) r.error = notes.join(' ');
       }
     }
 
