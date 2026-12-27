@@ -478,13 +478,66 @@ describe('#46056 a number and its unit go back together or stay together', () =>
     expect(values).toEqual({ weight: 500, unit: 'GRM', note: 'before' });
   });
 
-  it('leaves a value as held, and unpaired, where an older request does not say whether the save or the window changed it', async () => {
+  it('leaves a number and its unit where an older request does not say which of two units the number was in', async () => {
+    const live = { weight: 0.7, unit: 'KGM', note: 'revised' };
     const { values, fields } = await restoreOf({
       set: { weight: 0.6, note: 'by the flow' }, names: null, sentBackOn: { ...FLOW_WROTE, note: 'by the flow' },
-      live: { weight: 0.7, unit: 'KGM', note: 'revised' }, opening: { weight: 0.7, unit: 'KGM', note: 'revised' }, saved: { ...SAVED, note: 'before' },
+      live, opening: live, saved: { ...SAVED, note: 'before' },
     });
-    expect(values).toEqual({ weight: 0.6, unit: 'KGM', note: 'by the flow' });
-    expect(fields).toEqual({ weight: 'restored', note: 'restored' });
+    expect(values).toEqual({ ...live, note: 'by the flow' });
+    expect(fields).toEqual({ weight: 'moved', note: 'restored' });
+  });
+
+  it('puts the number of such a request back as held where its unit never changed', async () => {
+    const { values } = await restoreOf({
+      set: { weight: 600 }, names: null, sentBackOn: SAVED, live: { ...SAVED, weight: 700 }, opening: { ...SAVED, weight: 700 },
+    });
+    expect(values).toEqual({ ...SAVED, weight: 600 });
+  });
+
+  it('leaves the whole group where somebody set another number of it to its old value after it was converted', async () => {
+    const live = { ...FLOW_WROTE, tare: 20 };
+    const { values, updates, fields } = await restoreOf({ live });
+    expect(updates).toEqual([]);
+    expect(values).toEqual(live);
+    expect(fields).toEqual({ weight: 'moved', tare: 'moved', unit: 'moved' });
+  });
+
+  it('puts another number back to the last value read of it in the unit that goes back', async () => {
+    // Somebody set the tare to 30 gram before the send-back; the submitter converted everything in the window.
+    const { values } = await restoreOf({
+      set: { weight: 500, tare: 30, unit: 'GRM' }, names: ['tare', 'unit'], sentBackOn: { weight: 600, tare: 30, unit: 'GRM' },
+    });
+    expect(values).toEqual({ weight: 500, tare: 30, unit: 'GRM' });
+  });
+
+  it('does not take the submitter\'s own revision for the value to go back to', async () => {
+    // The flow had converted before the send-back, and the submitter wrote gram again with another tare.
+    const revised = { weight: 650, tare: 25, unit: 'GRM' };
+    const { values } = await restoreOf({ set: { weight: 500, tare: 0.02, unit: 'KGM' }, names: ['tare', 'unit'], sentBackOn: FLOW_WROTE, live: revised, opening: revised });
+    expect(values).toEqual({ weight: 500, tare: 20, unit: 'GRM' });
+  });
+
+  it.each<[what: string, written: Record<string, unknown>, live: Record<string, unknown>]>([
+    ['the number that is written', { weight: 500 }, SAVED],
+    ['the number and the unit that are written', { weight: 500, unit: 'GRM' }, { weight: 0.6, tare: 20, unit: 'KGM' }],
+  ])('names every number and the unit in the condition of a write on a record with no updated_at, beside %s', async (_what, written, live) => {
+    const { updates } = await restoreOf({ live: { ...live, updated_at: null }, opening: live });
+    expect(updates).toEqual([{ data: written, where: { id: 'x1', ...live } }]);
+  });
+
+  const lockedError = (...fields: string[]) => Object.assign(new Error('locked'), { code: 'ERR_READONLY_FIELD_REJECTED', fields });
+  it('asks the lock with the write itself, and writes no half of a number whose unit is locked', async () => {
+    SCHEMA.fields.unit = { type: 'text', readonlyWhen: 'record.note == "x"' } as any;
+    try {
+      const live = { ...FLOW_WROTE, note: 'new' };
+      const { values, updates, fields } = await restoreOf({
+        live, opening: live, saved: { ...SAVED, note: 'new' }, set: { weight: 500, note: 'old' }, onUpdate: (n) => { if (n === 1) throw lockedError('unit'); return undefined; },
+      });
+      expect(updates.map((u) => u.data)).toEqual([{ weight: 500, tare: 20, unit: 'GRM', note: 'old' }, { note: 'old' }]);
+      expect(values).toEqual({ ...FLOW_WROTE, note: 'old' });
+      expect(fields).toEqual({ weight: 'not_landed', tare: 'not_landed', unit: 'not_landed', note: 'restored' });
+    } finally { SCHEMA.fields.unit = { type: 'text' }; }
   });
 
   it('pairs an older request that was never sent back', async () => {

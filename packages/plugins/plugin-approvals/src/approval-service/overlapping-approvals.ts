@@ -41,7 +41,7 @@ import type { ApprovalEngine } from './options.js';
 import { parseJson } from './parse-json.js';
 import { supersededReturnedIds } from './superseded.js';
 import { ABANDONED_KEY } from './status-mirror.js';
-import { heldBeforeSave, type Moment, type PutBackSet } from './values-before-save.js';
+import { byTime, heldBeforeSave, readingsOf, type Moment, type PutBack, type PutBackSet } from './values-before-save.js';
 
 /** How many requests of one record are read (the newest). */
 const RECORD_SCAN_LIMIT = 500;
@@ -125,16 +125,13 @@ interface Approval {
   restores: boolean;
 }
 
-/** One value of a field, and when the record held it. */
-interface Reading { at: number; values: Values }
-
-/** Values an approval's changes replaced, and the moment they are from. */
-interface Change { values: Values; moment: Moment }
+/** Values to put back for an approval's changes, the moment they are from, and the moment just before the change. */
+interface Change { values: Values; moment: Moment; read: Moment }
 
 /** The approvals whose changes end with one request, and what the record held over their time. */
 export interface OverlappingApprovals {
-  /** The values to put back, each with its moment, for the record as it now stands (`live`). */
-  valuesFor(live: Values): PutBackSet;
+  /** What to put back, for the record as it now stands (`live`). */
+  valuesFor(live: Values): PutBack;
 }
 
 /**
@@ -183,11 +180,17 @@ export async function overlappingApprovals(host: OverlapHost, request: Row): Pro
     return undefined;
   }
   const statusFields = new Set([own, ...rest].map((a) => a.statusField));
-  const readings = readingsOf([own, ...rest]);
+  const readings = momentsOf([own, ...rest]);
+  // One that ended and put back its own changes left nothing of what it read of them.
+  const standing = momentsOf([own, ...rest.filter((a) => a.endedAt === undefined || ending.includes(a) || keeping.includes(a))]);
   return {
-    valuesFor: (live) => earliestOf(
-      ending.filter((a) => a.restores).flatMap((a) => changesOf(a, readings, live, { at: approvedAt, values: approved }, keeping)), statusFields,
-    ),
+    valuesFor: (live) => ({
+      set: earliestOf(
+        ending.filter((a) => a.restores).flatMap((a) => changesOf(a, readings, live, { at: approvedAt, values: approved }, keeping)), statusFields,
+      ),
+      readings: standing,
+      kept: (field, since) => keptBetween(keeping, field, since, Infinity),
+    }),
   };
 }
 
@@ -229,18 +232,14 @@ function endingWith(own: Approval, rest: readonly Approval[]): Approval[] {
 }
 
 /** Every reading of the record the approvals took, oldest first. */
-function readingsOf(approvals: readonly Approval[]): Reading[] {
-  const out: Reading[] = [];
-  for (const a of approvals) {
-    const saved = storedHeldReadings(a.requests[0])?.prior_values;
-    if (isValues(saved)) out.push({ at: a.openedAt, values: savedOver(saved, storedHeldReadings(a.requests[0])!) });
-    for (const r of a.requests) {
-      const held = storedHeldReadings(r);
-      if (held?.opening_reading) out.push({ at: timeOf(r.created_at), values: held.opening_reading });
-      if (held?.send_back_reading && held.send_back_read_at) out.push({ at: timeOf(held.send_back_read_at), values: held.send_back_reading });
-    }
-  }
-  return out.filter((r) => Number.isFinite(r.at)).sort((a, b) => a.at - b.at);
+function momentsOf(approvals: readonly Approval[]): Moment[] {
+  return approvals.flatMap(({ requests, openedAt }) => {
+    const set = carriedPriorValues(requests)?.carried;
+    return [
+      ...(isValues(storedHeldReadings(requests[0])?.prior_values) && isValues(set) ? [heldBeforeSave(requests, set, openedAt).moment] : []),
+      ...readingsOf(requests),
+    ];
+  }).filter((m) => Number.isFinite(m.at)).sort(byTime);
 }
 
 /** The fields of the first request's set that its triggering save changed, without those a revise window added. */
@@ -260,7 +259,7 @@ function keptBetween(keeping: readonly Approval[], field: string, from: number, 
 
 /** What `approval` changed on the record since `since`: each field with the value to put back, and the moment that is from. */
 function changesOf(
-  approval: Approval, readings: readonly Reading[], live: Values, since: { at: number; values?: Values }, keeping: readonly Approval[],
+  approval: Approval, readings: readonly Moment[], live: Values, since: { at: number; values?: Values }, keeping: readonly Approval[],
 ): Change[] {
   const { requests, openedAt } = approval;
   const out: Change[] = [];
@@ -271,9 +270,9 @@ function changesOf(
   if (!isValues(first?.prior_values) || !isValues(set)) return out;
   const { moment: beforeSave, joined } = heldBeforeSave(requests, set, openedAt);
   const saved = Object.entries(savedOver(first.prior_values, first)).filter(([f]) => !joined.has(f));
-  if (openedAt >= since.at) out.push({ values: Object.fromEntries(saved), moment: beforeSave });
+  if (openedAt >= since.at) out.push({ values: Object.fromEntries(saved), moment: beforeSave, read: beforeSave });
   /** The moment what a revise window changed goes back to. */
-  const base: Moment = since.at > openedAt ? { at: since.at, record: since.values ?? {} } : beforeSave;
+  const base: Moment = since.at > openedAt ? { at: since.at, order: 0, record: since.values ?? {} } : beforeSave;
   for (const [i, r] of requests.entries()) {
     const held = storedHeldReadings(r);
     const sentBackAt = timeOf(held?.send_back_read_at);
@@ -283,28 +282,32 @@ function changesOf(
     if (closedAt <= since.at) continue;
     const spans = sentBackAt < since.at;
     if (spans && (!next || !since.values)) continue;
-    const from: Reading = spans ? { at: since.at, values: since.values! } : { at: sentBackAt, values: held.send_back_reading };
+    const from: Moment = spans ? { at: since.at, order: 0, record: since.values! } : { at: sentBackAt, order: 2, record: held.send_back_reading };
     // The last value read in the window: one that changed and came back did not change (R8).
-    const last: Values = Object.assign({}, ...readings.filter((one) => one.at > from.at && one.at <= closedAt).map((one) => one.values),
+    const last: Values = Object.assign({}, ...readings.filter((one) => one.at > from.at && one.at <= closedAt).map((one) => one.record),
       closedAt === Infinity ? live : {});
-    const changed = Object.entries(from.values).filter(([f, v]) =>
+    const changed = Object.entries(from.record).filter(([f, v]) =>
       (f in last && !sameHeldValue(last[f], v))
       // Joined the set as this window closed.
       || (!spans && isValues(held.prior_values) && f in held.prior_values && sameHeldValue(held.prior_values[f], v)));
     const atBase = (f: string) => f in base.record && !keptBetween(keeping, f, base.at, from.at);
     out.push(
-      { values: Object.fromEntries(changed.filter(([f]) => atBase(f)).map(([f]) => [f, base.record[f]])), moment: base },
-      { values: Object.fromEntries(changed.filter(([f]) => !atBase(f))), moment: { at: from.at, record: from.values } },
+      { values: Object.fromEntries(changed.filter(([f]) => atBase(f)).map(([f]) => [f, base.record[f]])), moment: base, read: from },
+      { values: Object.fromEntries(changed.filter(([f]) => !atBase(f))), moment: from, read: from },
     );
   }
   return out;
 }
 
-/** Per field, the value from the earliest moment. */
+/** Per field, the value from the earliest moment, and the moment just before the first change. */
 function earliestOf(changes: Change[], except: ReadonlySet<string | null>): PutBackSet {
   const out: PutBackSet = {};
-  for (const { values, moment } of changes.sort((a, b) => a.moment.at - b.moment.at)) {
-    for (const [f, value] of Object.entries(values)) if (!(f in out) && !except.has(f)) out[f] = { value, moment };
+  for (const { values, moment, read } of changes.sort((a, b) => byTime(a.moment, b.moment))) {
+    for (const [f, value] of Object.entries(values)) {
+      if (except.has(f)) continue;
+      out[f] ??= { value, moment, read };
+      if (byTime(read, out[f].read!) < 0) out[f].read = read;
+    }
   }
   return out;
 }

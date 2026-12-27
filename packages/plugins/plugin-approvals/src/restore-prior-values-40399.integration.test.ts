@@ -30,6 +30,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import type { EngineAggregateOptions, EngineQueryOptions } from '@objectstack/spec/data';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
+import { SysUnit } from '@objectstack/platform-objects/system';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
@@ -572,18 +573,37 @@ describe('#46056 a number and its unit are put back together', () => {
       approval_status: { name: 'approval_status', label: 'Approval Status', type: 'text' },
     },
   };
+  /** The same, with one of the two locked while the other holds a value: only the write itself can tell. */
+  const lockedLoad = (name: string, field: 'weight' | 'weight_unit', readonlyWhen: string) => ({
+    ...load, name, fields: { ...load.fields, [field]: { ...load.fields[field], readonlyWhen: { dialect: 'cel', source: readonlyWhen } } },
+  });
+  /** A quantity in packs, with the app's factor of its unit. */
+  const pack = {
+    name: 'wh_pack', label: 'Pack',
+    fields: {
+      quantity: {
+        name: 'quantity', label: 'Quantity', type: 'number',
+        unitConfig: { unitMode: 'record', unitField: 'unit', baseQuantity: { field: 'pieces', factorField: 'per_unit', factorUsedField: 'factor_used' } },
+      },
+      unit: { name: 'unit', label: 'Unit', type: 'text' },
+      per_unit: { name: 'per_unit', label: 'Per Unit', type: 'number' },
+      pieces: { name: 'pieces', label: 'Pieces', type: 'number', scale: 0, readonly: true, unitConfig: { unitMode: 'fixed', unit: 'H87' } },
+      factor_used: { name: 'factor_used', label: 'Factor Used', type: 'number', scale: 12, readonly: true },
+      note: load.fields.note, approval_status: load.fields.approval_status,
+    },
+  };
   const approval = (id: string) => ({
     id, type: 'approval', label: id,
     config: { approvers: [{ type: 'user', value: 'approver' }], approvalStatusField: 'approval_status' },
   });
   /** Two steps, and the flow's own rewrite before the first one or between them. */
-  const review = (name: string, order: string[]) => ({
+  const review = (name: string, order: string[], object = 'wh_load', fields: Record<string, unknown> = { weight: 0.6, weight_unit: 'KGM' }) => ({
     name, label: name, type: 'record_change', runAs: 'system',
     nodes: [
-      { id: 'start', type: 'start', label: 'Start', config: { objectName: 'wh_load', triggerType: 'record-after-update', condition: `note == "${name}" && previous.note != note` } },
+      { id: 'start', type: 'start', label: 'Start', config: { objectName: object, triggerType: 'record-after-update', condition: `note == "${name}" && previous.note != note` } },
       {
         id: 'to_kilogram', type: 'update_record', label: 'To Kilogram',
-        config: { objectName: 'wh_load', filter: { id: { dialect: 'cel', source: 'record.id' } }, fields: { weight: 0.6, weight_unit: 'KGM' } },
+        config: { objectName: object, filter: { id: { dialect: 'cel', source: 'record.id' } }, fields },
       },
       approval('first'), approval('second'),
       { id: 'revise', type: 'approval_revise', label: 'Revise' },
@@ -615,7 +635,10 @@ describe('#46056 a number and its unit are put back together', () => {
     await driver.connect();
     ql.registerDriver(driver, true);
     noise.captureEngine(ql);
-    for (const def of [load, SysApprovalRequest, SysApprovalAction, SysApprovalApprover]) {
+    for (const def of [
+      load, pack, lockedLoad('wh_unit_locked', 'weight_unit', 'record.weight == 500'), lockedLoad('wh_weight_locked', 'weight', 'record.weight_unit == "GRM"'),
+      SysUnit, SysApprovalRequest, SysApprovalAction, SysApprovalApprover,
+    ]) {
       ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
     }
     for (const o of authzResolverObjects) ql.registry.registerObject(o.def as any, o.owner);
@@ -638,6 +661,7 @@ describe('#46056 a number and its unit are put back together', () => {
     await ql.insert('wh_load', { id: 'l1', weight: 500, weight_unit: 'GRM', note: 'old', approval_status: 'draft' }, { context: { isSystem: true } });
   });
 
+  const automationOf = () => kernel.getService<AutomationEngine>('automation');
   const SYSTEM = { isSystem: true } as any;
   const OWNER = { userId: 'owner', isSystem: true, positions: [], permissions: [] } as any;
   const read = async () => {
@@ -704,6 +728,58 @@ describe('#46056 a number and its unit are put back together', () => {
     expect((await ql.find('sys_approval_request', { where: { id: request }, context: SYSTEM }))[0]).toMatchObject({ status: 'rejected' });
     const [row] = await ql.find('sys_approval_action', { where: { request_id: request, action: 'restore' }, context: SYSTEM }) as any[];
     expect(row.comment).toBe('The values before submission were not put back: the write was refused.');
+  });
+
+  it.each<[what: string, save: Record<string, unknown>]>([
+    ['the quantity', { quantity: 2 }],
+    ['the factor', { per_unit: 100 }],
+  ])('one pack of 200 comes back with its factor, and so does the note: the save changed %s, and the flow wrote pieces', async (_what, save) => {
+    automationOf().registerFlow('counts', review('counts', ['start', 'to_kilogram', 'first', 'second', 'end'], 'wh_pack', { quantity: 400, unit: 'H87', per_unit: 1 }) as any);
+    await ql.insert('wh_pack', { id: 'l1', quantity: 1, unit: 'XBX', per_unit: 200, note: 'old' }, { context: SYSTEM });
+    await ql.update('wh_pack', { ...save, note: 'counts' }, { where: { id: 'l1' }, context: OWNER });
+    await at('pending');
+    expect((await ql.find('wh_pack', { where: { id: 'l1' }, context: SYSTEM }))[0]).toMatchObject({ quantity: 400, unit: 'H87', per_unit: 1, pieces: 400 });
+
+    await decide('reject');
+
+    expect((await ql.find('wh_pack', { where: { id: 'l1' }, context: SYSTEM }))[0]).toMatchObject({
+      quantity: 1, unit: 'XBX', per_unit: 200, pieces: 200, factor_used: 200, note: 'old',
+    });
+  });
+
+  /** What the restore of `request` recorded of each field. */
+  const recordedOf = async (request: string) => {
+    const [row] = await ql.find('sys_approval_action', { where: { request_id: request, action: 'restore' }, context: SYSTEM }) as any[];
+    return JSON.parse(String((await ql.resolveInternalField('sys_approval_action', [row.id], 'restore_outcome')).get(row.id)));
+  };
+  const recordOf = async (object: string) => (await ql.find(object, { where: { id: 'l1' }, context: SYSTEM }))[0];
+
+  it.each(['wh_unit_locked', 'wh_weight_locked'])('a lock on one half keeps both, and the note goes back: %s', async (object) => {
+    automationOf().registerFlow('locks', review('locks', ['start', 'to_kilogram', 'first', 'second', 'end'], object) as any);
+    // The lock holds once both are back, not on the record as it is.
+    await ql.insert(object, { id: 'l1', weight: 500, weight_unit: 'GRM', note: 'old' }, { context: SYSTEM });
+    await ql.update(object, { weight: 600, weight_unit: 'TNE', note: 'locks' }, { where: { id: 'l1' }, context: OWNER });
+    const request = await at('pending');
+    await decide('reject');
+    expect(await recordOf(object)).toMatchObject({ weight: 0.6, weight_unit: 'KGM', note: 'old' });
+    expect(await recordedOf(request)).toEqual({ weight: 'not_landed', weight_unit: 'not_landed', note: 'restored' });
+  });
+
+  it.each(['converts_first', 'converts_never'])('a unit of the organization that was retired since keeps the number and the unit, and the note goes back: %s', async (flow) => {
+    const own = { ...SYSTEM, tenantId: 'org_default' };
+    await ql.insert('sys_unit', { id: 'u1', code: 'JIN1', label: 'Jin', dimension: 'mass', ratio: 0.5, organization_id: 'org_default' }, { context: own });
+    await ql.update('wh_load', { weight_unit: 'JIN1' }, { where: { id: 'l1' }, context: own });
+    await ql.update('wh_load', { weight: 600, note: flow }, { where: { id: 'l1' }, context: { ...OWNER, tenantId: 'org_default' } });
+    const request = await at('pending');
+    const before = await recordOf('wh_load');
+    await ql.update('sys_unit', { id: 'u1', retired: true }, { context: own });
+
+    await decide('reject');
+
+    expect(await recordOf('wh_load')).toMatchObject({ weight: before.weight, weight_unit: before.weight_unit, note: 'old' });
+    expect(await recordedOf(request)).toEqual({
+      weight: 'closed_value', note: 'restored', ...(flow === 'converts_first' ? { weight_unit: 'closed_value' } : {}),
+    });
   });
 
   it('takes the unit from the approval whose save its number goes back before, where two overlap', async () => {

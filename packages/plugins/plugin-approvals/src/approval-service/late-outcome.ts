@@ -242,7 +242,7 @@ export async function unapprovedChange(
   const settled = [
     held.opening_reading, rejected ? held.prior_values : undefined,
     // [#46056] What its restore writes: a field a revise window changed, and a unit, are not in the set at that value.
-    rejected && !partial ? heldOncePutBack(host.engine, object, own, statusFieldOf(request)) : undefined,
+    ...(rejected && !partial ? heldOncePutBack(host.engine, object, own, statusFieldOf(request)) : []),
     approved && storedHeldReadings(approved.newest)?.opening_reading, found,
   ];
   const statusFields = new Set([request, ...others.flatMap((a) => a.requests)].map(statusFieldOf));
