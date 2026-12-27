@@ -196,6 +196,25 @@ describe('manager-chain org gate — refuses a crossing link, admits an in-org o
     ).resolves.toBeUndefined();
   });
 
+  it('a batch insert judges each row against its own manager, not against every manager in the batch', async () => {
+    const e = bench();
+    // Two links, one per organization, each fine on its own. `brep` reports to a
+    // user who is in no organization, `arep` to one of its own.
+    await expect(
+      assertManagerChainWithinOrganization(
+        e,
+        insertCtx([{ id: 'arep', manager_id: 'amgr' }, { id: 'brep', manager_id: 'ghost' }]),
+      ),
+    ).resolves.toBeUndefined();
+    // The same batch with one crossing link is refused, and names that link.
+    await expect(
+      assertManagerChainWithinOrganization(
+        e,
+        insertCtx([{ id: 'arep', manager_id: 'amgr' }, { id: 'brep', manager_id: 'gcfo' }]),
+      ),
+    ).rejects.toMatchObject({ details: { userId: 'brep', managerId: 'gcfo' } });
+  });
+
   it('non-write operations on sys_user, and writes to other objects, are ignored', async () => {
     const e = bench();
     await expect(

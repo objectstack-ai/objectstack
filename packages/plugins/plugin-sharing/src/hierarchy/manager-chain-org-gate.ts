@@ -197,36 +197,36 @@ export async function assertManagerChainWithinOrganization(
   if (!WRITE_OPS.has(op)) return;
 
   const rows = Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data];
-  const managerIds = new Set<string>();
-  for (const row of rows) {
-    const proposed = readManagerId(row);
-    if (proposed) managerIds.add(proposed);
-  }
+  const proposals = rows
+    .map((row) => ({ row, managerId: readManagerId(row) }))
+    .filter((proposal) => proposal.managerId !== '');
   // `manager_id: null` (clearing the link) is not a crossing and needs no lookup;
   // neither does any write that never mentions the field.
-  if (managerIds.size === 0) return;
+  if (proposals.length === 0) return;
 
-  const reportIds = await resolveTargetUserIds(engine, opCtx, rows);
+  const links: Array<{ userId: string; managerId: string }> = [];
+  for (const { row, managerId } of proposals) {
+    // Each row against its OWN manager: a batch carries one link per row, and two
+    // links that each stay inside an organization say nothing about each other.
+    for (const userId of await resolveTargetUserIds(engine, opCtx, row)) links.push({ userId, managerId });
+  }
   // An insert whose row carries no id yet names a user that cannot hold a
   // membership row, so there is no evidence either way and nothing to refuse.
-  if (reportIds.length === 0) return;
+  if (links.length === 0) return;
 
-  const memberships = await orgMembershipsOf(engine, [...reportIds, ...managerIds]);
+  const memberships = await orgMembershipsOf(engine, links.flatMap((link) => [link.userId, link.managerId]));
   const empty = new Set<string>();
-  for (const managerId of managerIds) {
+  for (const { userId, managerId } of links) {
+    if (userId === managerId) continue; // self-reference is a different defect
+    const userOrgs = memberships.get(userId) ?? empty;
     const managerOrgs = memberships.get(managerId) ?? empty;
-    if (managerOrgs.size === 0) continue; // absence of evidence
-    for (const userId of reportIds) {
-      if (userId === managerId) continue; // self-reference is a different defect
-      const userOrgs = memberships.get(userId) ?? empty;
-      if (!provablyDisjointOrgs(userOrgs, managerOrgs)) continue;
-      throw new CrossOrganizationManagerError({
-        userId,
-        managerId,
-        userOrganizationIds: [...userOrgs].sort(),
-        managerOrganizationIds: [...managerOrgs].sort(),
-      });
-    }
+    if (!provablyDisjointOrgs(userOrgs, managerOrgs)) continue;
+    throw new CrossOrganizationManagerError({
+      userId,
+      managerId,
+      userOrganizationIds: [...userOrgs].sort(),
+      managerOrganizationIds: [...managerOrgs].sort(),
+    });
   }
 }
 
@@ -239,9 +239,9 @@ function readManagerId(row: unknown): string {
 }
 
 /**
- * The `sys_user` ids this write lands on.
+ * The `sys_user` ids one row of this write lands on.
  *
- * Ids stated on the payload or in a by-id `where` are taken directly; a
+ * Ids stated on the row or in a by-id `where` are taken directly; a
  * predicate-shaped update (`multi: true` over a filter) is resolved with one
  * system read, so a bulk re-parent is judged row by row rather than waved
  * through. A `where` the engine cannot answer degenerates to "no targets",
@@ -251,13 +251,11 @@ function readManagerId(row: unknown): string {
 async function resolveTargetUserIds(
   engine: ResolverEngine,
   opCtx: WriteOpContext,
-  rows: readonly unknown[],
+  row: unknown,
 ): Promise<string[]> {
   const direct = new Set<string>();
-  for (const row of rows) {
-    const id = idOf(row);
-    if (id) direct.add(id);
-  }
+  const own = idOf(row);
+  if (own) direct.add(own);
   const where = (opCtx.options?.where ?? opCtx.options?.filter) as unknown;
   for (const id of idsFromWhere(where)) direct.add(id);
   if (direct.size > 0) return [...direct];
