@@ -3,7 +3,7 @@
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { bindSecurityCatalogReader, createSecurityCatalogReader, STACK_TIER_PRESETS } from '@objectstack/core';
-import type { RecordReach, RecordReachChange, RecordReachOwner, RecordReachPerson, RecordReachReport, RecordReachUser } from '@objectstack/plugin-security';
+import type { RecordReach, RecordReachBefore, RecordReachChange, RecordReachOwner, RecordReachPerson, RecordReachReport, RecordReachUser } from '@objectstack/plugin-security';
 import {
   printHeader,
   printSuccess,
@@ -102,6 +102,12 @@ function printOwners(owners: readonly RecordReachOwner[]): void {
  * what it gives the person and for whose records are the unit's, and a unit that
  * is switched off gives its own people nothing.
  *
+ * Before these rules a deployment without a hierarchy resolver left every such
+ * depth at the person's own records; the resolver now comes with the platform,
+ * so a depth that was declared there begins to apply. That is the side "before"
+ * is read on unless `--resolver-before` says that a distribution's resolver was
+ * running: a forgotten flag then lists too many people, never too few.
+ *
  * Read-only, its only form. Run it against the deployment's database before
  * upgrading. Per person, object and read/write it compares what the version
  * without these rules reads for the person ("reach before") with what these rules
@@ -131,12 +137,14 @@ function printOwners(owners: readonly RecordReachOwner[]): void {
  */
 export default class MigrateRecordDepth extends Command {
   static override description =
-    'List the people whose record reach changes when a record depth is read post by post, each in the post\'s own '
+    'List the people whose record reach changes when the record depths unit, unit_and_below and own_and_reports begin '
+    + 'to apply on a deployment that had no hierarchy resolver, and when a record depth is read post by post, each in the post\'s own '
     + 'business unit, and a business unit membership counts within its dates: who gains, who loses, whose records leave '
     + 'a unit, and what to do about each. Read-only: writes nothing. Run before upgrading.';
 
   static override examples = [
     '$ os migrate record-depth',
+    '$ os migrate record-depth --resolver-before',
     '$ os migrate record-depth --json',
     '$ os migrate record-depth --database-url postgres://localhost/app',
   ];
@@ -145,6 +153,10 @@ export default class MigrateRecordDepth extends Command {
     'database-url': Flags.string({
       description: 'Database to examine (defaults to $OS_DATABASE_URL / the project DB)',
       env: 'OS_DATABASE_URL',
+    }),
+    'resolver-before': Flags.boolean({
+      description: 'The version before the upgrade ran with a hierarchy resolver (a distribution\'s own), so the depths '
+        + 'applied already. Without it the list takes every such depth as having left people at their own records.',
     }),
     json: Flags.boolean({ description: 'Output the machine-readable result as JSON.' }),
     preset: Flags.string({
@@ -198,7 +210,7 @@ export default class MigrateRecordDepth extends Command {
     // Collected rather than thrown: `this.exit()` raises an oclif ExitError.
     let exitCode = 0;
     try {
-      exitCode = await this.report(stack, json, timer);
+      exitCode = await this.report(stack, json, timer, flags['resolver-before'] === true ? 'depths' : 'own_records');
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       exitCode = 1;
@@ -215,6 +227,7 @@ export default class MigrateRecordDepth extends Command {
     stack: Awaited<ReturnType<typeof bootSchemaStack>>,
     json: boolean,
     timer: { elapsed: () => number; display: () => string },
+    before: RecordReachBefore,
   ): Promise<number> {
     const refuse = async (error: string, message: string): Promise<number> => {
       if (json) await emitJson({ error, message }, 0, { compact: true });
@@ -235,7 +248,7 @@ export default class MigrateRecordDepth extends Command {
     bindSecurityCatalogReader(engine, createSecurityCatalogReader({ registry: engine.registry, metadata }));
     const report: RecordReachReport = reads.absent('sys_user_position')
       ? EMPTY_RECORD_REACH_REPORT()
-      : await buildRecordReachReport({ ql: engine, metadata, tableAbsent: (object) => reads.absent(object) });
+      : await buildRecordReachReport({ ql: engine, metadata, before, tableAbsent: (object) => reads.absent(object) });
 
     // An installed package this boot could not load is named, never passed over:
     // the list is without the permission sets it brings.
@@ -247,6 +260,7 @@ export default class MigrateRecordDepth extends Command {
       reads.notice(true);
       await emitJson({
         database: stack.dbLabel,
+        before,
         hostConfig: stack.composition.hostConfigPath,
         installedPackages: installed,
         checked: report.checked,
@@ -269,7 +283,11 @@ export default class MigrateRecordDepth extends Command {
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
     if (installed !== null) printInfo(describeInstalledPackagesRead(installed));
     reads.notice(false);
-    printInfo('Reach before: what the version without these rules reads for the person. Reach after: what these rules read, each post\'s depth in the post\'s unit, a membership within its dates, and nothing from a unit that is switched off for its own people.');
+    printInfo(before === 'depths'
+      ? 'Reach before: the depths as a version with a hierarchy resolver and without these rules reads them (--resolver-before).'
+      : 'Reach before: the person\'s own records for every unit or manager-chain depth, as a version without a hierarchy resolver reads it. '
+        + 'If a distribution\'s resolver was running, run this again with --resolver-before.');
+    printInfo('Reach after: what these rules read, each post\'s depth in the post\'s unit, a membership within its dates, and nothing from a unit that is switched off for its own people.');
     console.log('');
     printSide(`Reach gained (${report.gaining})`, report.people, 'gained');
     printSide(`Reach lost (${report.losing})`, report.people, 'lost');

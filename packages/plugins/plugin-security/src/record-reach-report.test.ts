@@ -203,6 +203,47 @@ describe('the people whose reach changes (ADR-0057 D1, ADR-0090 Addendum)', () =
   });
 });
 
+describe('a deployment that ran without a hierarchy resolver', () => {
+  let own: RecordReachReport;
+  const of = (id: string) => (own.people.find((p) => p.userId === id)?.changes ?? []).map((c) => ({
+    access: c.access, objects: c.objects, before: reach(c.reachBefore), after: reach(c.reachAfter), gained: reach(c.gained), lost: reach(c.lost),
+    repairs: c.repairs.map((r) => [r.kind, r.position ?? r.permissionSet]),
+  }));
+  beforeAll(async () => { own = await buildRecordReachReport({ ql: engine, nowMs: NOW, before: 'own_records' }); });
+
+  it('names everyone a declared depth begins to widen, from their own records, and the set to put back', () => {
+    // Sam and Hal are on no other list: with a resolver their reach stays.
+    const repairs = [['keep_own_records', 'rr_lead']];
+    expect(of('sam')).toEqual([
+      { access: 'read', objects: [DEAL, QUOTE], before: [], after: EAST, gained: EAST, lost: [], repairs },
+      { access: 'write', objects: [DEAL, OPEN, QUOTE], before: [], after: EAST, gained: EAST, lost: [], repairs },
+    ]);
+    const { repairs: [repair] } = own.people.find((p) => p.userId === 'sam')!.changes[0]!;
+    expect(repair).toMatchObject({ kind: 'keep_own_records', permissionSet: 'rr_lead', position: 'rr_lead' });
+    expect(repair!.text).toContain("The depth 'unit_and_below' of permission set 'rr_lead' had no effect before the upgrade");
+    expect(repair!.text).toContain("set that depth to 'own' before the upgrade");
+  });
+
+  it('names the people below on the manager chain as gained, and an assignment that has no unit to give', () => {
+    expect(of('gil').find((c) => c.access === 'read' && c.gained.includes('reports'))).toMatchObject({ before: [], gained: [...EAST, 'reports'] });
+    expect(of('lee').find((c) => c.access === 'write')).toMatchObject({
+      before: [], gained: ['Home'], lost: [], repairs: [['keep_own_records', 'rr_lead'], ['give_assignment_its_unit', 'rr_lead']],
+    });
+  });
+
+  it('an organization-wide depth needed no resolver: it is neither gained nor taken for own records', () => {
+    expect(of('olga')).toEqual([]);
+    expect(of('kim').find((c) => c.access === 'write' && c.objects.includes(DEAL))).toMatchObject({ before: ['everything'], lost: ['everything'] });
+  });
+
+  it('nobody loses anything a depth gave, and a depth that reaches no unit names nobody', () => {
+    expect(own.people.flatMap((p) => p.changes).filter((c) => c.lost && !c.reachBefore.organizationWide)).toEqual([]);
+    // Una is in no unit and her assignments name none; Rex reports to somebody and holds nothing.
+    for (const id of ['una', 'rex']) expect(of(id)).toEqual([]);
+    expect(own.checked).toBe(report.checked);
+  });
+});
+
 describe('the assignments without a unit', () => {
   it('names each that brings a unit depth to a person in several units of the organization, whether or not they change', () => {
     expect(report.unitlessAssignments).toEqual([{
