@@ -47,8 +47,8 @@ const isValues = (v: unknown): v is Values => v !== null && typeof v === 'object
 /** What the record held at one moment. */
 export interface Moment {
   at: number;
-  /** Which came first of two at one instant: before a save, as its request opened, as it was sent back. */
-  order: 0 | 1 | 2;
+  /** Which came first of two at one instant: before a save, as saved, as its request opened, as it was sent back. */
+  order: 0 | 1 | 2 | 3;
   /** The record then, as far as it is known. */
   record: Values;
 }
@@ -107,13 +107,20 @@ export function heldBeforeSave(requests: readonly unknown[], set: Values, at: nu
   return { moment: { at, order: 0, record }, joined };
 }
 
+/** The record as the save that started the approval of `requests` left it, before anything else wrote on it. */
+export function asSaved(requests: readonly unknown[]): Moment[] {
+  const first = requests[0] as Values | undefined;
+  const record = parseJson<unknown>(first?.payload_json, undefined);
+  return isValues(record) ? [{ at: timeOf(first!.created_at), order: 1, record }] : [];
+}
+
 /** What the requests of one approval read of the record, oldest first. */
 export function readingsOf(requests: readonly unknown[]): Moment[] {
   return requests.flatMap((r): Moment[] => {
     const { opening_reading: opening, send_back_reading: sentBack, send_back_read_at: at } = storedHeldReadings(r) ?? {};
     return [
-      ...(opening ? [{ at: timeOf((r as Values).created_at), order: 1 as const, record: opening }] : []),
-      ...(sentBack ? [{ at: timeOf(at), order: 2 as const, record: sentBack }] : []),
+      ...(opening ? [{ at: timeOf((r as Values).created_at), order: 2 as const, record: opening }] : []),
+      ...(sentBack ? [{ at: timeOf(at), order: 3 as const, record: sentBack }] : []),
     ];
   }).filter((m) => Number.isFinite(m.at)).sort(byTime);
 }
@@ -131,7 +138,7 @@ export function putBackOf(requests: readonly unknown[], set: Values, at: number,
   // The first send-back of a request whose set holds the field: the window after it changed the field first.
   const readAt = (f: string, v: unknown) => (joined.has(f) ? requests
     .filter((r) => grown.includes(f) || f in (storedHeldReadings(r)?.prior_values ?? {}))
-    .flatMap((r) => readingsOf([r]).filter((m) => m.order === 2 && f in m.record && sameHeldValue(m.record[f], v)))
+    .flatMap((r) => readingsOf([r]).filter((m) => m.order === 3 && f in m.record && sameHeldValue(m.record[f], v)))
     .sort(byTime)[grown.includes(f) ? 'pop' : 'shift']() : moment);
   return {
     readings: [moment, ...readings].sort(byTime),

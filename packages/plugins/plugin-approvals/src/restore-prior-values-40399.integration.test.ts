@@ -637,6 +637,7 @@ describe('#46056 a number and its unit are put back together', () => {
     noise.captureEngine(ql);
     for (const def of [
       load, pack, lockedLoad('wh_unit_locked', 'weight_unit', 'record.weight == 500'), lockedLoad('wh_weight_locked', 'weight', 'record.weight_unit == "GRM"'),
+      { ...pack, name: 'wh_pack_locked', fields: { ...pack.fields, per_unit: { ...pack.fields.per_unit, readonlyWhen: { dialect: 'cel', source: 'record.quantity == 1' } } } },
       SysUnit, SysApprovalRequest, SysApprovalAction, SysApprovalApprover,
     ]) {
       ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
@@ -763,6 +764,16 @@ describe('#46056 a number and its unit are put back together', () => {
     await decide('reject');
     expect(await recordOf(object)).toMatchObject({ weight: 0.6, weight_unit: 'KGM', note: 'old' });
     expect(await recordedOf(request)).toEqual({ weight: 'not_landed', weight_unit: 'not_landed', note: 'restored' });
+  });
+
+  it('a lock on the factor keeps the unit and the number, also where the factor holds its value', async () => {
+    automationOf().registerFlow('counts', review('counts', ['start', 'to_kilogram', 'first', 'second', 'end'], 'wh_pack_locked', { quantity: 3, unit: 'XPK', per_unit: 200 }) as any);
+    await ql.insert('wh_pack_locked', { id: 'l1', quantity: 1, unit: 'XBX', per_unit: 200, note: 'old' }, { context: SYSTEM });
+    await ql.update('wh_pack_locked', { quantity: 2, note: 'counts' }, { where: { id: 'l1' }, context: OWNER });
+    const request = await at('pending');
+    await decide('reject');
+    expect(await recordOf('wh_pack_locked')).toMatchObject({ quantity: 3, unit: 'XPK', per_unit: 200, note: 'old' });
+    expect(await recordedOf(request)).toEqual({ quantity: 'not_landed', unit: 'not_landed', pieces: 'not_landed', note: 'restored' });
   });
 
   it.each(['converts_first', 'converts_never'])('a unit of the organization that was retired since keeps the number and the unit, and the note goes back: %s', async (flow) => {

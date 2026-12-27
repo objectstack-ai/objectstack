@@ -430,6 +430,16 @@ describe('#46056 a number and its unit go back together or stay together', () =>
     expect(values).toEqual({ price: 100, money: 'USD' });
   });
 
+  it.each(['ERR_EXCHANGE_RATE_MISSING', 'ERR_HOME_CURRENCY_UNSET', 'ERR_CURRENCY_CODE_REQUIRED'])('leaves an amount and its currency where the engine refuses them, and puts the note back: %s', async (code) => {
+    const live = { price: 90, money: 'EUR', note: 'new' };
+    const { values, fields } = await restoreOf({
+      live, opening: live, saved: { price: 120, money: 'USD', note: 'new' }, set: { price: 100, note: 'old' },
+      onUpdate: (n) => { if (n === 1) throw Object.assign(new Error('refused'), { code, object: OBJECT, field: 'price' }); return undefined; },
+    });
+    expect(values).toEqual({ ...live, note: 'old' });
+    expect(fields).toEqual({ price: 'closed_value', money: 'closed_value', note: 'restored' });
+  });
+
   it('puts back the number alone where its unit did not change', async () => {
     const { updates, fields } = await restoreOf({ live: SAVED, opening: SAVED });
     expect(updates.map((u) => u.data)).toEqual([{ weight: 500 }]);

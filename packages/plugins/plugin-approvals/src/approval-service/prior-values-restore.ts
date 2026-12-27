@@ -93,10 +93,10 @@ import {
 } from './held-readings-store.js';
 import { uid } from './ids.js';
 import type { ApprovalEngine, ApprovalServiceOptions } from './options.js';
-import { overlappingApprovals, type OverlappingApprovals } from './overlapping-approvals.js';
+import { overlappingApprovals } from './overlapping-approvals.js';
 import { parseJson } from './parse-json.js';
 import { fieldTypesOf, sameFieldValue, type FieldValueDef } from './stored-value-equality.js';
-import { inputsOf, putBackOf, unitGroupsOf, withUnits, type PutBack, type PutBackSet, type Together, type UnitGroup } from './values-before-save.js';
+import { byTime, inputsOf, putBackOf, unitGroupsOf, withUnits, type Moment, type PutBack, type PutBackSet, type Together, type UnitGroup } from './values-before-save.js';
 
 /** The `sys_approval_action` column a `restore` row records its fields in. */
 export const RESTORE_OUTCOME_COLUMN = 'restore_outcome';
@@ -252,9 +252,14 @@ function guardOf(live: Record<string, any>, write: Record<string, unknown>, unit
   return guard;
 }
 
-/** The engine's refusals of a number in its unit, each naming the field: a retired unit, an unknown one, none, one of another dimension, one with no factor. */
+/**
+ * The engine's refusals of a number in its unit or currency, each naming the
+ * field: a retired unit, an unknown one, none, one of another dimension, one
+ * with no factor; no currency, one with no exchange rate, no home currency.
+ */
 const UNIT_REFUSALS: ReadonlySet<unknown> = new Set([
   'ERR_UNIT_CODE_RETIRED', 'ERR_UNIT_CODE_UNKNOWN', 'ERR_UNIT_CODE_REQUIRED', 'ERR_UNIT_DIMENSION_MISMATCH', 'ERR_UNIT_FACTOR_MISSING',
+  'ERR_CURRENCY_CODE_REQUIRED', 'ERR_EXCHANGE_RATE_MISSING', 'ERR_HOME_CURRENCY_UNSET',
 ]);
 
 /** The fields of `object` that a write refused for a unit cannot write: the unit and all the numbers in it. */
@@ -449,12 +454,17 @@ export async function restorePriorValues(
   let prior: Record<string, unknown> | null | undefined;
   /** The approval's requests, oldest first, where its own set is read. */
   let requests: Record<string, any>[] = [];
-  let overlap: OverlappingApprovals | undefined;
+  /** What the approvals beside it read of the record. */
+  let beside: readonly Moment[] = [];
+  /** What to put back, where that is not its own set alone. */
+  let overlap: ((live: Record<string, unknown>) => PutBack) | undefined;
   /** The answer where the approval's own set is not recorded and nothing else is put back. */
   let unrecorded: ApprovalRestoreOutcome | undefined;
   try {
     if (await hasRestoreRow(host, requestId)) return undefined;
-    overlap = await overlappingApprovals(host, request);
+    const others = await overlappingApprovals(host, request);
+    beside = others?.readings ?? [];
+    overlap = others?.valuesFor;
     // The switch is the node's own (R6): the fields of an approval that left
     // them to this one are put back all the same.
     if (!restoreSwitchedOff(request)) {
@@ -531,11 +541,12 @@ export async function restorePriorValues(
       // window's first changes, as a recall from the window grew it.
       let putBack: PutBack;
       if (overlap) {
-        putBack = overlap.valuesFor(live);
+        putBack = overlap(live);
       } else {
         const kind = heldFieldKindOf(host.engine, object, statusField) ?? Object.keys(live);
         const own = (inWindow && grownPriorValues(prior, held.send_back_reading, live, kind)) || prior;
         putBack = putBackOf(requests, own, openedAt, Object.keys(own).filter((f) => !(f in prior!)));
+        putBack = { ...putBack, readings: [...putBack.readings, ...beside].sort(byTime) };
       }
       // [R5] An empty set (the save changed only the status mirror field or
       // stamped fields) restores nothing: no row, no outcome.
@@ -555,7 +566,7 @@ export async function restorePriorValues(
         refusal = RESTORE_PLATFORM_REFUSALS.unguarded;
         break;
       }
-      const lockable: boolean = strict && paired.together.some((one) => one.fields.some((f) => f in decided.write && declared?.[f]?.readonlyWhen));
+      const lockable: boolean = strict && paired.together.some((one) => [...one.fields, ...Object.keys(one.beside)].some((f) => f in decided.write && declared?.[f]?.readonlyWhen));
       let changed: unknown;
       try {
         changed = await host.engine.update(object, decided.write, {

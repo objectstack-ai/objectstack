@@ -720,6 +720,53 @@ it('a late rejection is written on a number its restore put back to a value read
   expect(await marks(id)).not.toContain(true);
 });
 
+it('a late rejection is written on a number put back to a value another approval read in the old unit', async () => {
+  const { id, write, open, decide } = await parcel();
+  const older = await open('slow_between', { amount: 600 });
+  let newer: any;
+  // Between its steps somebody sets the tare, which an approval reads that is over by then, and the record is converted.
+  meanwhile = async () => {
+    await write({ tare: 30 });
+    await recall(await open('one_step_keep', { note: 'kept' }));
+    await write({ amount: 0.6, tare: 0.03, unit: 'KGM' });
+    newer = await open('revisable', { name: 'renamed' });
+    await sendBack(newer);
+  };
+  try { await decide(older, 'approve'); } finally { meanwhile = async () => undefined; }
+  await withoutDoor(async () => { await decide(await requestOf(id, 'pending'), 'reject'); });
+
+  await recall(newer);
+
+  expect(await recordOf('crm_parcel', id)).toMatchObject({ approval_status: 'rejected', amount: 500, tare: 30, unit: 'GRM', note: 'kept', name: id });
+});
+
+describe('a late rejection is not written on half of one state beside half of another', () => {
+  it('a number in kilogram beside the unit gram', async () => {
+    const { id, write, open, decide, resubmit } = await parcel();
+    const older = await open('revisable', { amount: 600 }, { amount: 0.6, unit: 'KGM' });
+    await sendBack(older);
+    const newer = await open('revisable', { name: 'renamed' });
+    await sendBack(newer);
+    await resubmit(older);
+    await withoutDoor(async () => { await decide(await requestOf(id, 'pending'), 'reject'); });
+    await resubmit(newer);
+    // Somebody sets the unit alone.
+    await write({ unit: 'GRM' });
+    await recall(await requestOf(id, 'pending'));
+    expect(await recordOf('crm_parcel', id)).toMatchObject({ approval_status: 'recalled', amount: 0.6, unit: 'GRM' });
+  });
+
+  it('the number from before the save of a newer approval beside the unit its flow wrote', async () => {
+    const { id, write, open, decide } = await parcel();
+    const older = await open('one_step', { note: 'saved' });
+    await withoutDoor(async () => { await decide(older, 'reject'); });
+    const newer = await open('revisable', { amount: 700 }, { amount: 0.7, unit: 'KGM' });
+    await write({ amount: 500 });
+    await recall(newer);
+    expect(await recordOf('crm_parcel', id)).toMatchObject({ approval_status: 'recalled', amount: 500, unit: 'KGM' });
+  });
+});
+
 /** The marks on the record, and the requests' last change, stood for longer than the reconciler's age bound. */
 async function aged(id: string): Promise<void> {
   const past = new Date(Date.now() - 2 * RECONCILER_AGE_BOUND_MS).toISOString();
