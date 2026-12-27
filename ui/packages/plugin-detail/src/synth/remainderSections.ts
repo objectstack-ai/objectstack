@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { ExpressionEvaluator, columnIdentity, hasDeclaredPredicate, type RestOfPage } from '@object-ui/core';
+import { ExpressionEvaluator, columnIdentity, hasDeclaredPredicate, withoutOfferedCompany, type RestOfPage } from '@object-ui/core';
 import { FIELD_GROUP_SYSTEM_FIELDS } from '@objectstack/spec/browser-safe';
 import { deriveFieldGroupDetailEntries, type FieldGroupDetailEntry, type ObjectDefLike } from './buildDefaultPageSchema';
 
@@ -109,7 +109,7 @@ export function deriveRemainderEntries(
 
 /** The visible, non-system fields of an object whose field groups do not apply, in declaration order. */
 function ungroupedFieldNames(def: ObjectDefLike | undefined): string[] {
-  return Object.entries(def?.fields ?? {})
+  return Object.entries(withoutOfferedCompany(def)?.fields ?? {})
     .filter(([name, field]) => (field as { hidden?: unknown } | undefined)?.hidden !== true && !FIELD_GROUP_SYSTEM_FIELDS.has(name))
     .map(([name]) => name);
 }
