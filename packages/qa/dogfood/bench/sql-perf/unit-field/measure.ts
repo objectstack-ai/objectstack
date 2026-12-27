@@ -20,7 +20,7 @@
 import { writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 
-type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Any = any;
 type Variant = 'off' | 'unit' | 'lock' | 'full' | 'once';
 
 const CASE = 'benchuf_case';

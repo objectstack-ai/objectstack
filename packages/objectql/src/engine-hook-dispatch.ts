@@ -87,12 +87,14 @@ export interface HookDispatchHost {
  *
  * [ADR-0172 D2] For a hook that asked with `'savepoint'` the write runs in one
  * savepoint of the transaction that is open now, and in such a unit where none is.
+ * An entry of `updateEach` that is `'covered'` runs in its call's.
  */
 export async function inAfterAbortUnit<T>(
   this: Pick<HookDispatchHost, 'transaction' | 'txStore'>,
   write: () => Promise<T>,
   kind?: OwnWriteUnit,
 ): Promise<T> {
+  if (kind === 'covered') return write();
   let written: SummaryRecomputeError | undefined;
   const body = async (): Promise<T> => {
     try {

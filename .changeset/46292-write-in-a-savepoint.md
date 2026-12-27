@@ -15,5 +15,6 @@ feat(objectql): a hook can have its write undone alone inside a transaction that
 - `updateEach` runs in one savepoint as a whole, so one refused entry undoes every entry of the call. With no transaction open it answers as before.
 - On a transaction that takes no savepoint, the in-memory driver's or MongoDB's, the write is refused with `ERR_TRANSACTION_UNSUPPORTED` before anything is written.
 - Any other value of `requireTransaction` is refused at registration.
+- A new option beside it, `transactionFields`, narrows an update hook to the updates whose data carries one of the fields it names. Every other update opens nothing for the hook, which still runs on it. An update to which another code hook adds such a field, with no transaction around it, is refused with `ERR_TRANSACTION_UNSUPPORTED` and leaves the record unchanged.
 
 No hook of the platform asks with it yet, and `true` does what it did.

@@ -300,9 +300,8 @@ export async function updateEach(
   const fields = host.getSchema(object)?.fields ?? {};
   const joins = !judgedOnOtherRecords(host, rollUps, object) && !entries.some((entry) => readsRelated(entry.where, fields))
     && driver.supports?.lockRows === true && typeof driver.updateMany === 'function' && !isExternalDriverFloor(driver);
-  const own = host.opensAfterAbortUnit('afterUpdate', object, context);
+  const own = host.opensAfterAbortUnit('afterUpdate', object, context, entries.map((entry) => entry.data));
   const inSavepoint = typeof own === 'object' ? own.around() : undefined;
-  const entryHost = typeof own === 'object' ? inTheUnitOfTheCall(host) : host;
   const run = async (inContext: ExecutionContext | undefined, inTransaction: boolean): Promise<Outcome> => {
     const outcome: Outcome = { unchanged: [], stale: [] };
     if (inTransaction && joins && entries.length > 1) await runJoined(entryHost, driver, object, entries, inContext, outcome);
@@ -311,6 +310,8 @@ export async function updateEach(
   };
   const defaultDriver = unit.defaultDriver ? unit.drivers.get(unit.defaultDriver) : undefined;
   const opens = !open && driver === defaultDriver && driverSupportsTransactions(defaultDriver);
+  // Undone as a whole on a refusal, so an entry needs no unit of its own.
+  const entryHost = opens || inSavepoint ? inTheUnitOfTheCall(host) : host;
   // The open transaction may be another datasource's: then none holds these rows.
   const runWhereItIs = () => run(context, open && host.buildDriverOptions(object, context)?.transaction !== undefined);
   const { unchanged, stale } = opens
@@ -325,10 +326,7 @@ export async function updateEach(
 function inTheUnitOfTheCall(host: UpdateHost): UpdateHost {
   return Object.create(host, {
     opensAfterAbortUnit: {
-      value: (...asked: Parameters<UpdateHost['opensAfterAbortUnit']>) => {
-        const own = host.opensAfterAbortUnit(...asked);
-        return typeof own === 'object' ? false : own;
-      },
+      value: () => 'covered',
     },
   }) as UpdateHost;
 }

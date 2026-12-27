@@ -39,6 +39,12 @@
  * With that value the hook asks for the same unit, and where a transaction is
  * already open for ONE savepoint around the write and all its hooks
  * (`write-savepoint.ts`, ADR-0172 D2). The hook bodies get none of their own for it.
+ *
+ * With `transactionFields` a hook asks for the updates that carry one of
+ * these fields, and no other update pays. The door decides from what the caller
+ * sends. A field that a hook adds later is covered where the update has a unit of
+ * its own by then, as it has with a metadata `before*` hook on the object, and
+ * refused where it has none ({@link refuseFieldAddedOutsideUnit}).
  */
 
 import { driverSupportsTransactions } from '@objectstack/spec/data';
@@ -59,10 +65,10 @@ const WRITE_EVENTS = [
  * Why the write door opens a unit of its own: `'abort'` for a metadata hook
  * that can abort or write early (#22782, #34412), `'required'` for a hook that
  * asked. A {@link WriteSavepoint} for one that asked with `'savepoint'`: a unit
- * as for `'required'`, or a savepoint of the transaction that is open. `false`:
- * it opens none.
+ * as for `'required'`, or a savepoint of the transaction that is open.
+ * `'covered'`: an entry of `updateEach`, whose call has the unit. `false`: none.
  */
-export type OwnWriteUnit = false | 'abort' | 'required' | WriteSavepoint;
+export type OwnWriteUnit = false | 'abort' | 'required' | 'covered' | WriteSavepoint;
 
 /**
  * The driver's mark on the error of a savepoint it rolled back because the body
@@ -106,21 +112,74 @@ export function assertValidRequireTransaction(requireTransaction: unknown, event
   );
 }
 
-/** Does a hook on this verb of `object` ask for the unit, and one of them with `'savepoint'`? */
+/**
+ * Refuse `transactionFields` where nothing reads it: on any event but
+ * those of an update, without `requireTransaction`, or with no field named.
+ */
+export function assertValidTransactionFields(fields: unknown, requireTransaction: unknown, event: string): void {
+  if (fields === undefined) return;
+  const named = Array.isArray(fields) && fields.length > 0 && fields.every((field) => typeof field === 'string' && field !== '');
+  if (named && requireTransaction && (event === 'beforeUpdate' || event === 'afterUpdate')) return;
+  throw new Error(
+    `[ObjectQL] Hook '${event}' declares \`transactionFields: ${JSON.stringify(fields)}\`. It takes a list of at `
+    + "least one field name, on 'beforeUpdate' or 'afterUpdate', beside `requireTransaction`: it says for which updates that "
+    + 'option asks.',
+  );
+}
+
+/** Does one of `payloads` carry a field of `fields`? */
+const carries = (payloads: readonly unknown[], fields: readonly string[]): boolean =>
+  payloads.some((data) => data !== null && typeof data === 'object' && fields.some((field) => Object.prototype.hasOwnProperty.call(data, field)));
+
+/**
+ * Does a hook on this verb of `object` ask for the unit, and one of them with
+ * `'savepoint'`? A hook that names fields asks where one of `payloads`, what the
+ * caller writes, carries one, and with `everyUpdate` whatever they carry.
+ */
 export function asksForUnit(
   host: Pick<UnitHost, 'hooks'>,
   events: readonly string[],
   object: string,
+  payloads: readonly unknown[] = [],
+  everyUpdate = false,
 ): boolean | 'savepoint' {
   let asked: boolean | 'savepoint' = false;
   for (const event of events) {
     for (const entry of (host.hooks.get(event) ?? []) as HookEntry[]) {
       if (!entry.requireTransaction || !hookMatchesObject(entry, object)) continue;
+      if (entry.transactionFields && !everyUpdate && !carries(payloads, entry.transactionFields)) continue;
       if (entry.requireTransaction === 'savepoint') return 'savepoint';
       asked = true;
     }
   }
   return asked;
+}
+
+/**
+ * Throw where an update that opened no unit now carries a field some hook asks
+ * one for: the caller did not send it, so a `beforeUpdate` hook or a middleware
+ * added it after the door had decided. Called when the last of them has run.
+ */
+export function refuseFieldAddedOutsideUnit(
+  host: Pick<UnitHost, 'getDriver' | 'hooks'>,
+  object: string,
+  data: unknown,
+  unit: OwnWriteUnit,
+): void {
+  if (unit) return;
+  for (const event of ['beforeUpdate', 'afterUpdate']) {
+    for (const entry of (host.hooks.get(event) ?? []) as HookEntry[]) {
+      const field = entry.transactionFields?.find((name) => carries([data], [name]));
+      if (field === undefined || !hookMatchesObject(entry, object)) continue;
+      throw new TransactionUnsupportedError(
+        host.getDriver(object).name,
+        `The update of '${object}' was refused, and its record is unchanged: a hook or a middleware set '${field}' during the `
+          + 'save, and a change of that field must run in a transaction with the hooks that follow it, which had to be opened '
+          + "before. Register the 'beforeUpdate' hook that sets the field with `requireTransaction: 'savepoint'`, or send the "
+          + 'field with the update.',
+      );
+    }
+  }
 }
 
 /** Can the engine open a unit that covers a write to `object`? The body of `ObjectQL#canRequireTransaction`. */

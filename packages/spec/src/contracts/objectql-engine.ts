@@ -576,6 +576,32 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              * runs in its transaction.
              */
             requireTransaction?: boolean | 'savepoint';
+            /**
+             * For which updates {@link requireTransaction} asks (ADR-0172 D2):
+             * those whose data carries one of these fields, whatever its
+             * value, one entry of an `updateEach` list included. Any other
+             * update opens nothing for this hook, and the hook runs on it all
+             * the same. Inside a transaction that only the update's context
+             * names, and that is not the one the engine has open, every update
+             * asks: a hook has nowhere to leave work for after its commit.
+             * Without this member every update asks. Valid on `beforeUpdate`
+             * and `afterUpdate`, beside `requireTransaction`; refused
+             * elsewhere.
+             *
+             * The engine decides before any hook runs. For a field that is
+             * added after that:
+             *
+             * - Where the object has a `beforeUpdate` hook from metadata, the
+             *   update is covered: such a hook has it in a transaction
+             *   already, and inside an open one the update asks as if it
+             *   carried the field.
+             * - Otherwise a `beforeUpdate` hook registered in code, or a
+             *   middleware, that adds the field to an update without a
+             *   transaction of its own has the update refused with
+             *   `ERR_TRANSACTION_UNSUPPORTED`, and the record is unchanged.
+             *   Such a hook asks with `requireTransaction: 'savepoint'` itself.
+             */
+            transactionFields?: readonly string[];
         },
     ): void;
     /**

@@ -3841,6 +3841,11 @@ export interface HookEntry {
    */
   requireTransaction?: boolean | 'savepoint';
   /**
+   * [ADR-0172 D2] The fields a `requireTransaction` hook on an update asks for;
+   * see `IObjectQLEngine.registerHook`. Absent: it asks for every update.
+   */
+  transactionFields?: readonly string[];
+  /**
    * Original metadata-form `Hook` definition this entry was bound from
    * (when registered via `bindHooksToEngine`). Pure code-paths that call
    * `engine.registerHook` directly leave this undefined.

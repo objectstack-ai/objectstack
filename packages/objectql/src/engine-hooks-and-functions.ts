@@ -65,7 +65,7 @@ import {
 } from './engine-top-level.js';
 import type { FunctionEntry, FunctionRegistrationOptions, HookEntry, HookHandler, HookRegistrationOptions } from './engine-top-level.js';
 import {
-  asksForUnit, assertValidRequireTransaction, canOpenUnitFor, refuseUncoveredWrite, runHandlerInUnit, type OwnWriteUnit,
+  asksForUnit, assertValidRequireTransaction, assertValidTransactionFields, canOpenUnitFor, refuseUncoveredWrite, runHandlerInUnit, type OwnWriteUnit,
 } from './hook-write-unit.js';
 import { WriteSavepoint } from './write-savepoint.js';
 import { handlerOwnerPackageId } from './bare-name-one-holder.js';
@@ -226,6 +226,7 @@ export class HooksAndFunctionsFacet {
     assertValidUnscopedMultiWriteFlag(options?.dispatchUnscopedMultiWrite, event);
     // [#44854] A transaction asked for on an event that has none to give.
     assertValidRequireTransaction(options?.requireTransaction, event);
+    assertValidTransactionFields(options?.transactionFields, options?.requireTransaction, event);
     // [#17713] An event inside the engine's OWN lifecycle namespace that the
     // engine never dispatches — `beforeCount`, `beforeFindOne` and their four
     // siblings. #3195 warned and registered anyway; the handler then never ran,
@@ -259,6 +260,7 @@ export class HooksAndFunctionsFacet {
       dispatchUnscopedMultiWrite: options?.dispatchUnscopedMultiWrite,
       accessReads: options?.accessReads,
       requireTransaction: options?.requireTransaction,
+      transactionFields: options?.transactionFields,
       meta: options?.meta,
       hookName: options?.hookName,
     });
@@ -547,12 +549,20 @@ export class HooksAndFunctionsFacet {
    *
    * [ADR-0172 D2] Asked with `'savepoint'`, an open unit is not simply joined:
    * the write runs in one savepoint of it, and is refused here where it takes
-   * none (`write-savepoint.ts`).
+   * none (`write-savepoint.ts`). A hook that names fields asks for an update
+   * whose `payloads` carry one. Inside an open unit it asks for every update
+   * where a metadata `beforeUpdate` hook could add one (with none open, that
+   * hook has the write in a unit already), and where the unit is not the
+   * ambient one: a hook that leaves its work for after the commit cannot there.
    */
-  static opensAfterAbortUnit(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'facade' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'transactionCoversDriverFor' | 'txStore'>, event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined): OwnWriteUnit {
+  static opensAfterAbortUnit(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'facade' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'transactionCoversDriverFor' | 'txStore'>, event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined, payloads?: readonly unknown[]): OwnWriteUnit {
     const threaded = context?.transaction;
-    const open = threaded !== undefined && !this.isClosedUnitHandle(threaded) ? threaded : this.txStore.getStore()?.transaction;
-    const required = asksForUnit(this, [BEFORE_EVENT_OF[event], event], object);
+    const ambient = this.txStore.getStore()?.transaction;
+    const open = threaded !== undefined && !this.isClosedUnitHandle(threaded) ? threaded : ambient;
+    const automated = !(context as { skipAutomations?: unknown } | undefined)?.skipAutomations;
+    const sideWriting = automated && (this.hooks.get(BEFORE_EVENT_OF[event]) ?? []).some((entry) =>
+      entry.meta && hookMatchesObject(entry, object));
+    const required = asksForUnit(this, [BEFORE_EVENT_OF[event], event], object, payloads, open !== undefined && (sideWriting || open !== ambient));
     if (required) refuseUncoveredWrite(this, object, open);
     if (required === 'savepoint') {
       const savepoint = new WriteSavepoint(this.facade, object, threaded);
@@ -561,12 +571,10 @@ export class HooksAndFunctionsFacet {
     }
     if (open !== undefined) return false;
     if (required) return 'required';
-    if ((context as { skipAutomations?: unknown } | undefined)?.skipAutomations) return false;
+    if (!automated) return false;
     const aborting = (this.hooks.get(event) ?? []).some((entry) =>
       entry.meta && hookMatchesObject(entry, object)
       && ((!entry.meta.async && (entry.meta.onError ?? 'abort') === 'abort') || declaredHookCondition(entry.meta) !== undefined));
-    const sideWriting = (this.hooks.get(BEFORE_EVENT_OF[event]) ?? []).some((entry) =>
-      entry.meta && hookMatchesObject(entry, object));
     if (!aborting && !sideWriting) return false;
     return canOpenUnitFor(this, object) && 'abort'; // the write itself reports an unroutable object
   }

@@ -37,6 +37,7 @@ import type { DriverOptions, DroppedFieldsEvent, EngineUpdateOptions, HookContex
 import type { UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 import { collectComposableReadableIds } from './filter-comparand-shape.js';
 import { refuseHookSyncProvenanceWrite, refuseSyncProvenanceWrite, snapshotSyncKeys } from './sync-provenance-write.js';
+import { refuseFieldAddedOutsideUnit } from './hook-write-unit.js';
 // [ADR-0155 D4] The fixed-read leaf seam reads the engine through the security
 // resolvers' host, built once per engine, which carries every member it reads.
 import { hooksAndFunctionsHost, securityResolversHost, summariesAndExpansionHost } from './engine-facet-hosts.js';
@@ -224,7 +225,7 @@ export class UpdateFacet {
      // the conditional write whose 0-row answer is `ConcurrentUpdateError`.
      // Everything the unit exists for — the `before*` hooks' `ctx.api` writes,
      // the row, the `after*` chain — runs inside the executor.
-     let ownUnit = this.opensAfterAbortUnit('afterUpdate', object, options?.context);
+     let ownUnit = this.opensAfterAbortUnit('afterUpdate', object, options?.context, [data, options?.increment]);
      const inOwnUnit = <T>(body: () => Promise<T>): (() => Promise<T>) =>
        ownUnit ? () => this.inAfterAbortUnit(body, ownUnit) : body;
      this.logger.debug('Update operation starting', { object });
@@ -1296,6 +1297,7 @@ export class UpdateFacet {
        // [ADR-0153 D4] A `_sync_` key a hook assigned, changed or removed is refused,
        // the pull's own write included (sync-provenance-write.ts, "The hooks' own writes").
        refuseHookSyncProvenanceWrite(object, syncBeforeHooks, hookContext.input.data, 'update');
+       refuseFieldAddedOutsideUnit(hooksAndFunctionsHost.of(this.facade), object, hookContext.input.data, ownUnit);
 
        // ── [#16344] HAND BACK what was hidden from the hooks ────────────────
        //
