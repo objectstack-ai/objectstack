@@ -290,7 +290,9 @@ async function undoUnfinished(
     if (now && now.file_id === file.id && currentNumberOf(now) === call.versionNumber) return true;
     if (now) {
       await engine.delete(ATTACHMENT_VERSION_OBJECT, {
-        where: { id: call.rowId },
+        // A predicate, not a by-id delete: a winner may have removed the row, and
+        // a by-id delete of a row that is gone throws.
+        where: { id: { $in: [call.rowId] } },
         multi: true,
         context: { isSystem: true, ...(nonEmpty(attachment.organization_id) ? { tenantId: attachment.organization_id } : {}) },
       });
