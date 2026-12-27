@@ -11,6 +11,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { storedHookRow } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 
@@ -369,7 +370,8 @@ describe('canHaveChanged: only the stored row can answer no', () => {
     ['two unreadable dates', { c: at('no') }, { c: at('no') }, true],
     ['true and 1', { c: true }, { c: 1 }, true],
     ['the column before only', { c: null }, {}, true],
-    ['the column after only', {}, { c: null }, true],
+    ['the column after only, with a value', {}, { c: 'a' }, true],
+    ['the column after only, null: a store that keeps no key for no value', {}, { c: null }, false],
     ['no row after', { c: 'a' }, null, true],
     ['a count after', { c: 'a' }, 1, true],
     ['no row before', undefined, { c: 'a' }, true],
@@ -402,6 +404,33 @@ describe('canHaveChanged: only the stored row can answer no', () => {
     const [row] = await t.ql.find(object, { where: { id }, context: SYSTEM } as never);
     await t.ql.update(object, { id, [watched]: row![watched] === true ? false : 'u2' }, { context: SYSTEM } as never);
     expect(seen).toEqual([false, false, true]);
+  });
+
+  it('on a store that keeps only written keys, a column with no value is no change, and one that lost its value is', async () => {
+    const t = await bootDatedUnits();
+    closing.push(() => t.close());
+    const written = (row: any) => row && typeof row === 'object'
+      ? Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null)) : row;
+    const { find, findOne, update } = t.driver as any;
+    Object.assign(t.driver, {
+      find: async (...args: unknown[]) => (await find.apply(t.driver, args)).map(written),
+      findOne: async (...args: unknown[]) => written(await findOne.apply(t.driver, args)),
+      update: async (...args: unknown[]) => written(await update.apply(t.driver, args)),
+    });
+    await t.member('m1', 'u1', 'bu_mid');
+    await t.member('m2', 'u2', 'bu_mid', { effective_to: new Date(Date.now() + 86_400_000).toISOString() });
+    const seen: Array<[string, boolean]> = [];
+    for (const object of [UNIT, UNIT_MEMBER]) {
+      t.ql.registerHook('afterUpdate', async (c) => {
+        const stored = storedHookRow(c) as any;
+        expect('parent_business_unit_id' in stored.previous || 'effective_to' in stored.previous).toBe(stored.previous.id === 'm2');
+        seen.push([stored.previous.id, writeCanChangeExpansion(object, 'afterUpdate', c)]);
+      }, { object });
+    }
+    await t.ql.update(UNIT, { id: 'bu_top', name: 'Renamed' }, { context: SYSTEM } as never);
+    await t.ql.update(UNIT_MEMBER, { id: 'm1', is_primary: false }, { context: SYSTEM } as never);
+    await t.ql.update(UNIT_MEMBER, { id: 'm2', effective_to: null }, { context: SYSTEM } as never);
+    expect(seen).toEqual([['bu_top', false], ['m1', false], ['m2', true]]);
   });
 
   it('an update another write overtook is recomputed: the row before it is read ahead of its statement', async () => {

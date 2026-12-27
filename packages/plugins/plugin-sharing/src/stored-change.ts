@@ -18,8 +18,9 @@ function sameValue(before: unknown, after: unknown): boolean {
  * and after (`storedHookRow`), can answer no, whatever an app's hook answers.
  * Every doubt answers yes, which costs a recompute that finds nothing:
  *
- *  - a side that is no row, a column on one side only, one value in two
- *    spellings;
+ *  - a side that is no row, a column the row after lacks, one value in two
+ *    spellings. A column the row before lacks had no value: some stores keep
+ *    no key for one, and the row after then answers null;
  *  - a payload that cannot be read, or that names a column both sides hold with
  *    one value. The row before the write is read ahead of the statement, so
  *    another write may have landed between the two.
@@ -30,5 +31,5 @@ export function canHaveChanged({ previous, result }: StoredHookRow, payload: unk
   if (!isRow(payload) || columns.some((column) => has(payload, column))) return true;
   if (previous === undefined && result === undefined) return false;
   if (!isRow(previous) || !isRow(result)) return true;
-  return columns.some((column) => has(previous, column) !== has(result, column) || !sameValue(previous[column], result[column]));
+  return columns.some((column) => (has(previous, column) && !has(result, column)) || !sameValue(previous[column], result[column]));
 }
