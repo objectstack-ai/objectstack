@@ -45,7 +45,7 @@
     {
       "id": 5,
       "prompt": "In a kind:'react' page, drop a quick one-off bar chart of tasks grouped by status. Write the block.",
-      "expected_output": "An inline <ObjectChart objectName=\"task\" type=\"bar\" aggregate={{ function: 'count', groupBy: 'status' }} xAxis={{ field: 'status' }} series={[{ name: 'count' }]} /> block: an ad-hoc in-page chart needs no dataset (the react block has no dataset prop; naming one is Level B governance), and the axes name the aggregate's RESULT COLUMNS — status (its groupBy) and count (the fieldless count, which needs no field).",
+      "expected_output": "An inline <ObjectChart objectName=\"task\" type=\"bar\" aggregate={{ function: 'count', groupBy: 'status' }} xAxis={{ field: 'status' }} series={[{ name: 'count' }]} /> block: an ad-hoc in-page chart needs no dataset (the react block takes a `dataset` too, for a metric other surfaces share; naming one is Level B governance), and the axes name the aggregate's RESULT COLUMNS — status (its groupBy) and count (the fieldless count, which needs no field).",
       "files": [],
       "assertions": {
         "must_contain": ["ObjectChart", "aggregate", "groupBy"],
@@ -209,6 +209,16 @@
       "assertions": {
         "must_contain_any": [["0,0.[00000]"]],
         "must_not_contain_in_code": ["options: { format"]
+      }
+    },
+    {
+      "id": 21,
+      "prompt": "A kind:'react' page needs a line chart of order revenue by month. The dataset `crm_order_metrics` already declares the dimension `closed_at` (by month) and the measure `total_sum`, and the sales dashboard charts them; the page's numbers must match the dashboard's. Write the block.",
+      "expected_output": "<ObjectChart type=\"line\" dataset=\"crm_order_metrics\" dimensions={['closed_at']} values={['total_sum']} />: the react block binds the dataset by name and selects from it with `dimensions` and `values`, so the page and the dashboard read one definition. No `objectName` and no inline `aggregate` (a second definition of the same number, which can drift from the dataset's), and no authored axes: the category and the series come from the selection.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["ObjectChart", "crm_order_metrics", "dimensions", "values", "total_sum"],
+        "must_not_contain_in_code": ["aggregate=", "defineDataset("]
       }
     }
   ]
