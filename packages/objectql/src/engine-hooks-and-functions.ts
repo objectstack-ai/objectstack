@@ -189,6 +189,9 @@ export class HooksAndFunctionsFacet {
     // holders of that capability — the row the `/meta` type gate reads. In the
     // constructor, so no engine serves those tables without it. See
     // `stored-metadata-type-read-gate.ts`.
+    // The same gate serves the rows it leaves in, and the activity stream's
+    // copies of them, without handler source to a caller who may not author
+    // metadata.
     for (const object of STORED_METADATA_TYPE_READ_GATE_OBJECTS) {
       this.registerMiddleware(storedMetadataTypeReadGate, { object });
     }

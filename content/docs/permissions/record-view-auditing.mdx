@@ -221,7 +221,10 @@ the reader cannot open, or of a record that has since been deleted, unless the
 reader holds the `view_all_audit_log` capability. Its holder is served every
 ledger row its grant on `sys_audit_log` reaches (under a walled tenancy
 posture, its own organization's rows), with each snapshot still narrowed by
-field-level security. Platform administrators hold it by default;
+field-level security. The ledger is the record of what was changed, so its
+holder is served what an author changed in a stored metadata document, the
+source of a handler included: grant it as you would grant the reading of that
+code. Platform administrators hold it by default;
 anyone else holds it only through a permission set whose `systemPermissions`
 grant it. Those rows stay stored, and a system-context read still returns them.
 A row about no organization (its `tenant_id` empty: a global settings change, a
