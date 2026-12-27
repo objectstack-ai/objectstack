@@ -261,6 +261,10 @@ export default class MigrateUnitCodes extends Command {
       return;
     }
 
+    // Before any work: the run a skipped sync breaks (a declared column the remote lacks, read by name)
+    // fails in its walk, so the note is printed now, not with the answer (`os migrate apply` alike).
+    if (!flags.json && stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
+
     // On a SQLite file the boot's connect may switch the journal mode (its header, no row).
     const journalNote = describeDriverSqliteFile(stack.driver?.config) !== undefined ? ` ${JOURNAL_MODE_SWITCH_NOTE}` : '';
     try {
@@ -317,7 +321,6 @@ export default class MigrateUnitCodes extends Command {
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
       printInstalledPackages(stack.composition, 'Its objects were not read.');
-      if (stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
       console.log('');
       console.log(`${withoutCleanAnswer(formatUnitCodeBackfillReport(report), incomplete).join('\n')}${!report.applied && report.mapped > 0 ? journalNote : ''}`);
       console.log('');
@@ -352,7 +355,7 @@ export default class MigrateUnitCodes extends Command {
       const unmatched = Array.isArray(error?.unmatched) ? error.unmatched : undefined;
       if (flags.json) {
         await emitJson(
-          { error: error.message, ...errorCodeFields(error), ...(organizations ? { organizations } : {}), ...(unmatched ? { unmatched } : {}) },
+          { error: error.message, ...errorCodeFields(error), ...skippedSchemaSyncField(stack), ...(organizations ? { organizations } : {}), ...(unmatched ? { unmatched } : {}) },
           0,
           { compact: true },
         );

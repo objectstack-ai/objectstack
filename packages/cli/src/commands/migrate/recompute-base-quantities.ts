@@ -197,6 +197,10 @@ export default class MigrateRecomputeBaseQuantities extends Command {
       return;
     }
 
+    // Before any work: the run a skipped sync breaks (a declared column the remote lacks, read by name)
+    // fails in its walk, so the note is printed now, not with the answer (`os migrate apply` alike).
+    if (!flags.json && stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
+
     try {
       const engine: BaseQuantityRecomputeEngine & { getConfigs?(): Record<string, unknown> } =
         stack.kernel.getService('objectql');
@@ -260,7 +264,6 @@ export default class MigrateRecomputeBaseQuantities extends Command {
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
       printInstalledPackages(stack.composition, 'Its objects were not read.');
-      if (stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
       console.log('');
       // The report's dry-run line claims no row or table; on a SQLite file the
       // read-only boot's connect may still have switched the journal mode (its
@@ -298,7 +301,7 @@ export default class MigrateRecomputeBaseQuantities extends Command {
       if (gap) this.exit(1);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
-      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
+      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error), ...skippedSchemaSyncField(stack) }, 0, { compact: true }); this.exit(1); }
       // `INVALID_FIELD` is the run refusing the object or field before its walk
       // ("Refused before the walk read or wrote any row."). The boot above ran
       // first, so on a SQLite file the note naming a journal-mode switch follows.

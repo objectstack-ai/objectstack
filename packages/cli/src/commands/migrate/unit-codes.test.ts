@@ -316,4 +316,30 @@ describe('os migrate unit-codes', () => {
     expect(text).toContain('Dry run — no row or table was written. Re-run with --apply to convert.');
     expect(text).toContain('Dry run only — 2 row(s) would be rewritten. Re-run with --apply.');
   }, RUN_TIMEOUT);
+
+  const SKIPPED_SYNC_ROWS: [string, boolean][] = [['its walk returns', false], ['its walk throws', true]];
+  // [S2] The run a skipped sync breaks is the one whose walk then fails (a column this release declares and
+  // the remote lacks, read by name), so the note is printed before any work and the error document carries
+  // the key too. Both faces, on a walk that returns and on one that throws.
+  it.each(SKIPPED_SYNC_ROWS)('--apply on a transport that cannot hold DDL back says, in both faces, that schema sync was skipped when %s', async (_when, throws) => {
+    for (const asJson of [true, false]) {
+      stdout.mockClear();
+      log.mockClear();
+      vi.mocked(bootSchemaStack).mockResolvedValue({
+        kernel: { getService: () => engine },
+        dbLabel: 'libsql://app.turso.io',
+        schemaSync: 'skipped',
+        shutdown: vi.fn(async () => {}),
+        composition: NO_COMPOSITION,
+        flushSchemaDdl: vi.fn(async () => []),
+      } as any);
+      if (throws) vi.mocked(backfillUnitCodes).mockRejectedValueOnce(new Error('no such column: material.uom'));
+      await MigrateUnitCodes.run([...(asJson ? ['--json'] : []), '--apply', '--yes', ...NAMING, '--map-file', file('skipped.json', '{ "kg": "KGM" }')], { root: CLI_ROOT }).catch(() => undefined);
+      if (asJson) {
+        expect(jsonOut()).toMatchObject({ schemaSync: 'skipped', ...(throws ? { error: 'no such column: material.uom' } : { apply: true }) });
+      } else {
+        expect(printed()).toContain('Schema sync was SKIPPED');
+      }
+    }
+  }, RUN_TIMEOUT);
 });

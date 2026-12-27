@@ -460,7 +460,9 @@ export function rewritingBoot(apply: boolean): {
  * primary's transport cannot hold DDL back (the Turso REMOTE transport): its
  * boot skipped schema sync (`SchemaStack.schemaSync` `'skipped'`), so no table
  * or column was created and {@link flushBeforeWriting} had none to run. Printed
- * under the database; the `--json` document carries the same fact as
+ * right after the boot, before any work, so a run whose walk then fails (a
+ * declared column the database lacks) says it too; every `--json` document of
+ * such a run, the error included, carries the same fact as
  * `schemaSync: 'skipped'` ({@link skippedSchemaSyncField}), as `os migrate plan`
  * and `apply` do.
  */

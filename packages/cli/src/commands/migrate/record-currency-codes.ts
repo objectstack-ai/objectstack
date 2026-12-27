@@ -278,6 +278,10 @@ export default class MigrateRecordCurrencyCodes extends Command {
       return;
     }
 
+    // Before any work: the run a skipped sync breaks (a declared column the remote lacks, read by name)
+    // fails in its walk, so the note is printed now, not with the answer (`os migrate apply` alike).
+    if (!flags.json && stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
+
     try {
       const engine: RecordCurrencyBackfillEngine & { getConfigs?(): Record<string, unknown> } =
         stack.kernel.getService('objectql');
@@ -338,7 +342,6 @@ export default class MigrateRecordCurrencyCodes extends Command {
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
       printInstalledPackages(stack.composition, 'Its objects were not read.');
-      if (stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
       console.log('');
       // The report's dry-run line claims no row or table; on a SQLite file the
       // read-only boot's connect may still have switched the journal mode (its
@@ -381,7 +384,7 @@ export default class MigrateRecordCurrencyCodes extends Command {
         Array.isArray(error?.organizations) ? error.organizations : undefined;
       if (flags.json) {
         await emitJson(
-          { error: error.message, ...errorCodeFields(error), ...(organizations ? { organizations } : {}) },
+          { error: error.message, ...errorCodeFields(error), ...skippedSchemaSyncField(stack), ...(organizations ? { organizations } : {}) },
           0,
           { compact: true },
         );
