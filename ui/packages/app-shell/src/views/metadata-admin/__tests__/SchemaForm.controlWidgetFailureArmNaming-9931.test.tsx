@@ -174,7 +174,7 @@ const CASES: ControlCase[] = [
   { key: 'secret', schema: { type: 'string' }, value: 's3cr3t', banner: null },
   // No catalog: the one face is the trigger, on every arm.
   { key: 'field-history', schema: { type: 'boolean' }, value: false, banner: null },
-  { key: 'default-on', schema: { type: 'boolean' }, value: false, banner: null },
+  { key: 'caller-check', schema: { type: 'boolean' }, value: false, banner: null },
   // A refused store read offers the three modes and lets the save judge: no block.
   { key: 'knowledge-retrieval-mode', schema: { type: 'string' }, value: 'keyword', banner: null },
 ];

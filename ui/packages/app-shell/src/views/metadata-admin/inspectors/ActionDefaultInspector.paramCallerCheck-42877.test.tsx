@@ -185,10 +185,10 @@ describe('the served form row (objectstack#42877)', () => {
 
   it('Off stores false and Default removes the key', async () => {
     mountForm({ name: 'owner', type: 'user' });
-    expect(screen.getByTestId('default-on-choice')).toHaveTextContent('Default (On)');
-    await choose(screen.getByTestId('default-on-choice'), 'Off');
+    expect(screen.getByTestId('caller-check-choice')).toHaveTextContent('Default (On)');
+    await choose(screen.getByTestId('caller-check-choice'), 'Off');
     expect(sentParam()).toStrictEqual({ name: 'owner', type: 'user', checkAsCaller: false });
-    await choose(screen.getByTestId('default-on-choice'), 'Default (On)');
+    await choose(screen.getByTestId('caller-check-choice'), 'Default (On)');
     expect(sentParam()).toStrictEqual({ name: 'owner', type: 'user' });
   });
 
@@ -201,25 +201,31 @@ describe('the served form row (objectstack#42877)', () => {
     [{ name: 'a' }, false],
   ] as Array<[Param, boolean]>)('%j draws it: %s', (param, drawn) => {
     mountForm(param);
-    expect(screen.queryAllByTestId('default-on-choice')).toHaveLength(drawn ? 1 : 0);
+    expect(screen.queryAllByTestId('caller-check-choice')).toHaveLength(drawn ? 1 : 0);
   });
 
   it('draws a stored true as On, and lists it', async () => {
     mountForm({ name: 'owner', type: 'user', checkAsCaller: true });
-    const trigger = screen.getByTestId('default-on-choice');
+    const trigger = screen.getByTestId('caller-check-choice');
     expect(trigger).toHaveTextContent(/^On$/);
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
     await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Default (On)', 'On', 'Off']));
   });
 
   it.each([
-    ['a param that carries no record id, marked not in effect', { name: 'note', type: 'text' }, true],
-    ['a param with no type, where it is in effect', { field: 'account' }, false],
-  ] as Array<[string, Param, boolean]>)('a key left on %s stays in view, and Default removes it', async (_name, param, notInEffect) => {
-    mountForm({ ...param, checkAsCaller: false });
-    expect(screen.getByTestId('default-on-choice')).toHaveTextContent(/^Off$/);
+    [{ name: 'note', type: 'text' }, false, 'Off', true],
+    [{ field: 'account' }, false, 'Off', false],
+    [{ field: 'account' }, true, 'On', false],
+  ] as Array<[Param, boolean, string, boolean]>)('%j with a stored %s reads %s and can only have it removed', async (param, stored, face, notInEffect) => {
+    mountForm({ ...param, checkAsCaller: stored });
+    const trigger = screen.getByTestId('caller-check-choice');
+    expect(trigger).toHaveTextContent(new RegExp(`^${face}$`));
     expect(screen.queryAllByText(/^Not in effect/)).toHaveLength(notInEffect ? 1 : 0);
-    await choose(screen.getByTestId('default-on-choice'), 'Default (On)');
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Default (On)']));
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('option')).toBeNull());
+    await choose(screen.getByTestId('caller-check-choice'), 'Default (On)');
     expect(sentParam()).toStrictEqual(param);
   });
 });

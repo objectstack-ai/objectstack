@@ -45,7 +45,7 @@ import {
   objectColorOrDefault,
   cn,
 } from '@object-ui/components';
-import { OBJECT_COLORS, resolveFieldHistory } from '@objectstack/spec/browser-safe';
+import { OBJECT_COLORS, REFERENCE_VALUE_TYPES, resolveFieldHistory } from '@objectstack/spec/browser-safe';
 import { isRelatedListsRemainder, type ObjectColor } from '@objectstack/spec/data';
 import type { RegistryComponentMeta } from '@object-ui/core';
 import { builderRulesOfSpecFilter } from '@object-ui/core';
@@ -4065,23 +4065,30 @@ function FieldHistoryWidget({ value, onChange, readOnly, formData, id, ariaLabel
 }
 
 /**
- * `default-on`: a boolean key whose absence always means on (#42877, an action
- * param's `checkAsCaller`). Default removes the key, Off writes `false`; the
- * choices are `fieldHistoryChoice.ts`'s, shared with the action inspector.
+ * `caller-check`: an action param's `checkAsCaller` (#42877), a boolean whose
+ * absence means on. Default removes the key, Off writes `false`; the choices
+ * are `fieldHistoryChoice.ts`'s, shared with the action inspector.
+ *
+ * A param not typed as a reference can only have the setting removed: the list
+ * holds Default alone, and the face still says what is stored.
  */
-function DefaultOnWidget({ value, onChange, readOnly, id, ariaLabelledBy, required }: WidgetProps) {
+function CallerCheckWidget({ value, onChange, readOnly, formData, id, ariaLabelledBy, required }: WidgetProps) {
   const locale = useMetadataLocale();
+  const type = formData?.type;
+  const removeOnly = !(typeof type === 'string' && REFERENCE_VALUE_TYPES.has(type));
+  const choice = fieldHistoryChoiceOf(value);
+  const options = defaultOnOptions(value, locale);
   return (
     <Select
-      value={fieldHistoryChoiceOf(value)}
+      value={choice}
       onValueChange={(next) => onChange(fieldHistoryValueOf(next))}
       disabled={readOnly}
     >
-      <SelectTrigger {...controlNaming({ id, ariaLabelledBy, required })} data-testid="default-on-choice" className="h-8 text-sm">
-        <SelectValue />
+      <SelectTrigger {...controlNaming({ id, ariaLabelledBy, required })} data-testid="caller-check-choice" className="h-8 text-sm">
+        <SelectValue>{options.find((o) => o.value === choice)?.label}</SelectValue>
       </SelectTrigger>
       <SelectContent>
-        {defaultOnOptions(value, locale).map((o) => (
+        {options.filter((o) => !removeOnly || o.value === 'default').map((o) => (
           <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
         ))}
       </SelectContent>
@@ -4121,7 +4128,7 @@ export const WIDGETS = {
   'secret': SecretWidget,
   'dynamic-config': DynamicConfigWidget,
   'field-history': FieldHistoryWidget,
-  'default-on': DefaultOnWidget,
+  'caller-check': CallerCheckWidget,
   'knowledge-retrieval-mode': KnowledgeRetrievalModeWidget,
   'tool-binding': ToolBindingWidget,
   'tool-parameters': ToolParametersWidget,
@@ -4241,7 +4248,7 @@ export const WIDGET_LABELLING: Record<RegisteredWidgetKey, WidgetLabelling> = {
   'secret': 'control',
   'dynamic-config': 'group',
   'field-history': 'control',
-  'default-on': 'control',
+  'caller-check': 'control',
   'knowledge-retrieval-mode': 'control',
   // objectstack#40519 — both are composites (pickers, mapping rows, add
   // controls), named by IDREF on their `role="group"` container.

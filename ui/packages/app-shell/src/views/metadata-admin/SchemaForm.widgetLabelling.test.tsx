@@ -194,7 +194,7 @@ const CASES: Case[] = [
   { key: 'code', schema: { type: 'string', title: TITLE }, spec: { language: 'javascript' }, value: 'x = 1' },
   { key: 'secret', schema: { type: 'string', title: TITLE }, value: 's3cr3t' },
   { key: 'field-history', schema: { type: 'boolean', title: TITLE }, formData: { type: 'json' }, value: false },
-  { key: 'default-on', schema: { type: 'boolean', title: TITLE }, value: false },
+  { key: 'caller-check', schema: { type: 'boolean', title: TITLE }, value: false },
   { key: 'knowledge-retrieval-mode', schema: { type: 'string', title: TITLE, enum: ['vector', 'keyword', 'hybrid'] }, value: 'keyword' },
   { key: 'tool-binding', schema: { type: 'object', title: TITLE }, value: { type: 'flow', name: 'notify_owner' } },
   { key: 'tool-parameters', schema: { type: 'object', title: TITLE }, value: { type: 'object', properties: { query: { type: 'string' } } } },

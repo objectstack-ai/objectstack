@@ -136,14 +136,14 @@ export const actionForm = defineMetadataForm({
             { field: 'reference', label: 'Reference Object', helpText: 'The object a lookup param picks its record from.' },
             // Absent means on (#40212), so not the two-state boolean cell: that
             // draws an absent key as off and stores `false`, the exemption, after
-            // one toggle. `default-on` has a Default state that removes the key.
-            // Offered only on a param typed as a reference. A key stored on a
-            // param with no `type` stays in view, so it can be removed.
+            // one toggle. `caller-check` has a Default state that removes the key.
+            // Offered only on a param typed as a reference. A param not typed as
+            // a reference can only have the setting removed.
             // `label` is the sentence the locales carry, not the schema's title.
             {
               field: 'checkAsCaller',
               label: 'The person must be able to see the record',
-              widget: 'default-on',
+              widget: 'caller-check',
               visibleWhen: "data.type in ['lookup', 'master_detail', 'user', 'tree'] || (data.type == null && data.checkAsCaller != null)",
               helpText: 'On: the action is refused when the person running it cannot see the record picked here. Off: any record is accepted, and the action\'s own code must check it.',
             },
