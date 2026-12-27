@@ -6,7 +6,9 @@
  *
  * A declared column of a table this platform does not own may be named outside
  * the plain shape, so the read and write doors escape the name and refuse
- * nothing. The doors that check the name first keep refusing it.
+ * nothing. The doors that check the name first keep refusing it. The same holds
+ * for the name of a dropped table, and a sort direction is one of the two words
+ * the query schema declares.
  *
  * Every case pins the statement text and runs it: libsql is SQLite, so
  * `makeLibsqlSqliteStub` executes what the transport sends.
@@ -61,6 +63,28 @@ describe('RemoteTransport: a column name is one quoted name', () => {
       const rows = await transport.find('line', { orderBy: [{ field: 'not "there"', order: 'asc' }] });
       expect(seen[0]).toBe('SELECT * FROM "line" ORDER BY "not ""there""" ASC');
       expect(rows).toHaveLength(3);
+    });
+
+    it('sort direction: every spelling of desc is DESC, everything else is ASC', async () => {
+      const cases: Array<[unknown, string]> = [
+        ['desc', 'DESC'], ['DESC', 'DESC'], ['Desc', 'DESC'],
+        ['asc', 'ASC'], ['ASC', 'ASC'], [undefined, 'ASC'], [null, 'ASC'], ['', 'ASC'], ['down', 'ASC'], ['descending', 'ASC'],
+      ];
+      for (const [order] of cases) await transport.find('line', { orderBy: [{ field: 'id', order }] });
+      expect(seen).toEqual(cases.map(([, sql]) => `SELECT * FROM "line" ORDER BY "id" ${sql}`));
+    });
+
+    it('sort direction in the order of a field\'s options', async () => {
+      const read = async (order: string) => ids(await transport.find('line', {
+        orderBy: [{ field: ORG, order }, { field: 'id' }], [Symbol.for('objectstack.driver.find.optionOrder')]: new Map([[ORG, ['o2', 'o1']]]),
+      }));
+      expect(await read('desc')).toEqual(['a', 'b', 'c']);
+      expect(await read('DESC')).toEqual(['a', 'b', 'c']);
+      expect(await read('down')).toEqual(['c', 'a', 'b']);
+      const [desc, upper, other] = seen;
+      expect(upper).toBe(desc);
+      expect(desc).toContain(`, ${ORG_SQL} DESC, "id" ASC`);
+      expect(other).toContain(`, ${ORG_SQL} ASC, "id" ASC`);
     });
 
     it('projection: the value comes back under the column\'s own name', async () => {
@@ -125,6 +149,13 @@ describe('RemoteTransport: a column name is one quoted name', () => {
       expect(seen[0]).toBe(`INSERT INTO "line" (${SKU_SQL}) SELECT NULL WHERE 0 ON CONFLICT(${SKU_SQL}) DO NOTHING`);
       expect(stored()).toHaveLength(4);
     });
+  });
+
+  it('dropTable: the table name is one quoted name', async () => {
+    stub.raw.prepare('CREATE TABLE "line ""old""" (id TEXT)').run();
+    await transport.dropTable('line "old"');
+    expect(seen).toEqual(['DROP TABLE IF EXISTS "line ""old"""']);
+    expect(stub.raw.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all()).toEqual([{ name: 'line' }]);
   });
 
   it('the doors that check the name first still refuse it, and send nothing', async () => {

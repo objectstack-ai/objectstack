@@ -2602,7 +2602,7 @@ export class RemoteTransport {
 
   async dropTable(object: string): Promise<void> {
     await this.ensureConnected();
-    await this.sendStatement(`DROP TABLE IF EXISTS "${object}"`);
+    await this.sendStatement(`DROP TABLE IF EXISTS ${this.tableSql(object)}`);
   }
 
   /**
@@ -3419,7 +3419,8 @@ export class RemoteTransport {
         .filter((item: any) => item.field)
         .map((item: any) => {
           const column = quoteSqliteIdentifier(this.mapSortField(item.field));
-          const direction = (item.order || 'asc').toUpperCase();
+          // One of the two directions `SortNodeSchema` declares.
+          const direction = String(item.order).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
           const codes = optionOrder?.get(item.field);
           if (codes === undefined) return `${column} ${direction}`;
           // Always ascending: `desc` reverses the listed positions, so an

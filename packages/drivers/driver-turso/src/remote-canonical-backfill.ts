@@ -144,11 +144,12 @@
  * the transport boundary.
  */
 
+import { quoteSqliteIdentifier } from '@objectstack/driver-sql';
+
 // [#14287] The unsafe-identifier refusal's ADR-0112 envelope, from the one
 // place that decides it. Imported rather than re-spelled so this module and
 // `RemoteTransport` cannot answer one condition two ways; `turso-driver.ts`
 // already loads both modules together, so the edge costs nothing at runtime.
-import { quoteSqliteIdentifier } from '@objectstack/driver-sql';
 import { unsafeIdentifierError } from './remote-transport.js';
 
 /** The `@libsql/client` surface this module uses — nothing more. */
