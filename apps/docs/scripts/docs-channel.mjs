@@ -75,8 +75,10 @@ function npmAnswer() {
 /** The commit of a release's tag. */
 function releaseCommit(release) {
   const tag = sourceRef('released', release);
-  // An annotated tag has a second line, with the commit it points at.
-  const commit = git('ls-remote', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`).trim().split('\n').at(-1).split('\t')[0];
+  const ref = `refs/tags/${tag}`;
+  // Exact name. An annotated tag has a second line, `^{}`, with the commit it points at.
+  const named = new Map(git('ls-remote', 'origin', ref, `${ref}^{}`).trim().split('\n').map((line) => line.split('\t').reverse()));
+  const commit = named.get(`${ref}^{}`) ?? named.get(ref);
   if (!commit) throw new Error(`npm serves ${release} as latest and there is no tag ${tag} on origin. The release pushes it.`);
   // Hardening. `main`'s history, commits only, goes to a directory of its own.
   const history = mkdtempSync(join(tmpdir(), 'docs-main-'));

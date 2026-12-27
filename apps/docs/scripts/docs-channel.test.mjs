@@ -109,4 +109,13 @@ describe('the real script, on a repository between two releases', () => {
     assert.equal(git(clone, 'for-each-ref'), before);
     assert.equal(git(clone, 'rev-list', '--count', 'HEAD'), '1');
   });
+
+  test('only the ref with the exact name of the tag is taken', () => {
+    for (const release of ['1.0.0', '1.0.1']) {
+      git(origin, 'tag', `z/refs/tags/@objectstack/spec@${release}`, 'HEAD');
+    }
+    assert.match(plan().stdout, new RegExp(`^sha=${git(origin, 'rev-parse', `refs/tags/${TAG}^{commit}`)}$`, 'm'));
+    npmAnswers('echo 1.0.1');
+    refused(plan(), /there is no tag @objectstack\/spec@1\.0\.1/);
+  });
 });
