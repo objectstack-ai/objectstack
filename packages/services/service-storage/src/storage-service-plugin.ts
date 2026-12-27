@@ -2120,16 +2120,18 @@ function buildUploadAttacher(
     } catch {
       service = undefined;
     }
-    if (!service || typeof service.attachUploadAs !== 'function' || typeof service.uploadNewVersionAs !== 'function') {
-      throw refusal(
+    const unavailable = () =>
+      refusal(
         503,
         'SERVICE_UNAVAILABLE',
         'The file-attachments service is not registered in this kernel, so an upload cannot be attached.',
       );
+    if ('attachmentId' in upload) {
+      if (!service || typeof service.uploadNewVersionAs !== 'function') throw unavailable();
+      return service.uploadNewVersionAs(upload, context);
     }
-    return 'attachmentId' in upload
-      ? service.uploadNewVersionAs(upload, context)
-      : service.attachUploadAs(upload, context);
+    if (!service || typeof service.attachUploadAs !== 'function') throw unavailable();
+    return service.attachUploadAs(upload, context);
   };
 }
 
