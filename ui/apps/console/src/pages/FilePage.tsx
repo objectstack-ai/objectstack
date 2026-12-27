@@ -11,13 +11,12 @@
  * it offers is the server's answer for this file, as in the dialog.
  */
 
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { createAuthenticatedFetch } from '@object-ui/auth';
-import { FilePreviewDialog } from '@object-ui/fields';
-import { fileFromFragment } from '../components/FilePageHost';
+import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating } from '@object-ui/fields';
+import { SERVER_URL, fileFromFragment } from '../components/FilePageHost';
 
-const SERVER_URL = String(import.meta.env.VITE_SERVER_URL || '').replace(/\/$/, '');
 const stay = () => undefined;
 
 export default function FilePage() {
@@ -32,6 +31,20 @@ export default function FilePage() {
     () => createAuthenticatedFetch({ sameOriginOnly: true, trustedOrigin: SERVER_URL || undefined }) as typeof fetch,
     [],
   );
+  // One of the file's doors on the configured server, which need not be the
+  // page's own origin; the link in its answer is made absolute the same way.
+  const askDoor = useCallback(
+    async (door: '/url' | '/preview/url'): Promise<FilePreviewCopy | FilePreviewGenerating> => {
+      const res = await fetchImpl(`${SERVER_URL}/api/v1/storage/files/${encodeURIComponent(fileId)}${door}`);
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw Object.assign(new Error(), { code: body?.error?.code });
+      const data = body?.data;
+      return typeof data?.url === 'string' && data.url.startsWith('/') ? { ...data, url: `${SERVER_URL}${data.url}` } : data;
+    },
+    [fetchImpl, fileId],
+  );
+  const resolveUrl = useCallback(async () => ((await askDoor('/url')) as FilePreviewCopy).url, [askDoor]);
+  const resolvePreviewUrl = useCallback(() => askDoor('/preview/url'), [askDoor]);
   const { name } = files[0]!;
   useEffect(() => {
     const before = document.title;
@@ -40,5 +53,16 @@ export default function FilePage() {
       document.title = before;
     };
   }, [name]);
-  return <FilePreviewDialog files={files} index={0} open page onOpenChange={stay} fetchImpl={fetchImpl} />;
+  return (
+    <FilePreviewDialog
+      files={files}
+      index={0}
+      open
+      page
+      onOpenChange={stay}
+      fetchImpl={fetchImpl}
+      resolveUrl={resolveUrl}
+      resolvePreviewUrl={resolvePreviewUrl}
+    />
+  );
 }

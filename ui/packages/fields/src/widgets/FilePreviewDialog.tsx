@@ -644,31 +644,39 @@ export function FilePreviewDialog({
   );
 
   // Where downloads are restricted, the download door says which this file is.
-  // Any other answer is left to the read that follows, which says it itself.
+  // Any other failure is an error, never a yes: the preview door serves an
+  // Office file to everyone, so a read after it would not say no.
   const checking = open && access === 'checking';
   React.useEffect(() => {
     if (!checking || !file) return;
     let live = true;
+    setState({ status: 'loading' });
     (async () => {
-      let refused = false;
       try {
+        let refused = false;
+        const route = resolveUrl ? undefined : storageRouteOf(file, '/url');
         if (resolveUrl) {
           await resolve(file, index);
-        } else {
-          const route = storageRouteOf(file, '/url');
-          if (route) refused = await isViewOnlyAnswer(await doFetch(route, { credentials: 'same-origin' }));
+        } else if (route) {
+          const res = await doFetch(route, { credentials: 'same-origin' });
+          refused = await isViewOnlyAnswer(res);
+          if (!refused && !res.ok) {
+            throw new PreviewRefusal(tr(res.status === 401 || res.status === 403 ? 'fields.filePreview.denied' : 'fields.filePreview.loadFailed'));
+          }
         }
+        if (live) settleAccess(key, refused);
       } catch (err) {
-        refused = isViewOnlyRefusal(err);
+        if (!live) return;
+        if (isViewOnlyRefusal(err)) settleAccess(key, true);
+        else setState({ status: 'error', message: err instanceof Error && err.message ? err.message : tr('fields.filePreview.loadFailed') });
       }
-      if (live) settleAccess(key, refused);
     })();
     return () => {
       live = false;
     };
     // Keyed on the file's primitives, as the read below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checking, key, resolve, settleAccess]);
+  }, [checking, key, resolve, setState, settleAccess]);
 
   React.useEffect(() => {
     if (!needsBody || !file) return;
@@ -922,7 +930,7 @@ export function FilePreviewDialog({
     (state.status === 'door' && state.refusal !== 'converterBusy') ||
     ((kind === 'pdf' || kind === 'office') && state.status === 'ready' && undrawable === state.url);
   let body: React.ReactNode;
-  if (access === 'checking') {
+  if (access === 'checking' && state.status !== 'error') {
     body = notice(<Loader2 className="size-6 animate-spin" aria-hidden="true" />, t('fields.filePreview.loading'), 'loading');
   } else if (access === 'view' && outOfReach) {
     body = notice(<Lock className="size-10" aria-hidden="true" />, t('fields.filePreview.viewOnlyCannotShow'), 'view-only');

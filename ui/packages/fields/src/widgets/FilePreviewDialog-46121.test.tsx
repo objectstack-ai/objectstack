@@ -151,6 +151,19 @@ describe('FilePreviewDialog — who may download (objectstack#46121)', () => {
     expect(asked(server)).toContain(`${FILE}/url`);
   });
 
+  it('a question that fails is an error, never a yes, though the preview door would serve the file', async () => {
+    const server = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith('/preview/url')
+        ? json({ status: 'ready', url: 'https://bucket.test/inline' })
+        : new Response('{}', { status: 503 }),
+    );
+    mount({ id: 'f1', name: 'a.docx', url: FILE }, server);
+    expect(await screen.findByText('The preview could not be loaded.')).toBeInTheDocument();
+    expect(button('Download')).toBeNull();
+    expect(button('Print')).toBeNull();
+    expect(asked(server)).toEqual([`${FILE}/url`]);
+  });
+
   it('where nothing restricts them, the download door is not asked, and the new tab is the file itself', async () => {
     state.restricted = undefined;
     const server = served();

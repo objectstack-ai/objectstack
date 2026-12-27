@@ -9,7 +9,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
-import { FilePreviewHostContext } from '@object-ui/fields';
+import { FilePreviewHostContext, type FilePreviewItem } from '@object-ui/fields';
 
 const { door } = vi.hoisted(() => ({ door: vi.fn() }));
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -22,16 +22,17 @@ import { ApprovalActionTimeline } from './ApprovalActionTimeline';
 const ACTIONS = [
   {
     id: 'a1', request_id: 'r1', action: 'approve', actor_id: 'u1', actor_name: 'Amy',
-    created_at: '2026-12-27T08:00:00Z', attachments: [{ id: 'f1', name: 'terms.pdf' }],
+    created_at: '2026-12-27T08:00:00Z', attachments: [{ id: 'f1', name: 'terms.pdf', mimeType: 'application/pdf', size: 9 }],
   },
 ];
 const tab = { location: { href: '' }, close: vi.fn() };
 let open: ReturnType<typeof vi.spyOn>;
 
+const pageHref = vi.fn((file: FilePreviewItem) => `/files/${file.id}`);
 function openFile(marked = false) {
   render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
-      <FilePreviewHostContext.Provider value={{ marked, pageHref: (file) => `/files/${file.id}` }}>
+      <FilePreviewHostContext.Provider value={{ marked, pageHref }}>
         <ApprovalActionTimeline actions={ACTIONS} />
       </FilePreviewHostContext.Provider>
     </I18nProvider>,
@@ -56,6 +57,8 @@ describe('ApprovalActionTimeline — view-only files (objectstack#46121)', () =>
     );
     openFile();
     await waitFor(() => expect(tab.location.href).toBe('/files/f1'));
+    // The page knows what the file is only by what it is told here.
+    expect(pageHref).toHaveBeenCalledWith({ id: 'f1', name: 'terms.pdf', mimeType: 'application/pdf', size: 9 });
   });
 
   it('a file the door serves opens as it did', async () => {

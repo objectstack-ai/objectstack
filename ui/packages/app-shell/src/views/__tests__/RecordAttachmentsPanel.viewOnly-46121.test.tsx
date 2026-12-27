@@ -83,8 +83,16 @@ describe('RecordAttachmentsPanel — view only (objectstack#46121)', () => {
 
   it('a person the door serves sees the list as it was', async () => {
     await mount(serve);
+    expect(await screen.findByRole('button', { name: 'More for contract.pdf' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'More for plan.pdf' })).toBeInTheDocument();
+    expect(asked()).toHaveLength(1);
+  });
+
+  it('a question that fails offers no download but of the reader\'s own upload', async () => {
+    await mount(() => new Response('{}', { status: 503 }));
     await waitFor(() => expect(asked()).toHaveLength(1));
-    expect(screen.getByRole('button', { name: 'More for contract.pdf' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'More for contract.pdf' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'More for mine.pdf' })).toBeInTheDocument();
   });
 
   it('where nothing restricts downloads, nothing is asked', async () => {

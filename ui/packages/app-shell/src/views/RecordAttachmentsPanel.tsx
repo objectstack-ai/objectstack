@@ -46,7 +46,7 @@ import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged, sameRelatedRows, useMetadata, useRelatedReader } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
-import { FilePreviewDialog, isViewOnlyRefusal, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
+import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
 import { useRecordCounts } from '@object-ui/plugin-detail/core';
 import { formatDate, resolveAffordance, type ConfirmationHandler } from '@object-ui/core';
 import {
@@ -759,18 +759,20 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
 
   // Where the organization restricts downloads (objectstack#46121), the answer
   // hangs on the right to edit this record and on who uploaded the file, so one
-  // file somebody else uploaded answers for them all. The preview asks again
-  // for the file it shows, and a refused download says why.
+  // file somebody else uploaded is asked about for the menus of them all, not a
+  // signed link per row. Download waits for a yes. A file another record holds
+  // too may be answered differently: the preview asks for the very file it
+  // shows, and a refused download says why.
   const restricted = perms.fileDownloadsRestricted === true;
   const askedRow = restricted ? rows.find((row) => !isOwnUpload(row)) : undefined;
   const askedFileId = askedRow?.file_id;
-  const [refusedFileId, setRefusedFileId] = React.useState<string | null>(null);
+  const [servedFileId, setServedFileId] = React.useState<string | null>(null);
   React.useEffect(() => {
     if (!askedRow) return;
     let live = true;
     void signedUrlFor(askedRow).then(
-      () => live && setRefusedFileId(null),
-      (err) => live && setRefusedFileId(isViewOnlyRefusal(err) ? askedRow.file_id : null),
+      () => live && setServedFileId(askedRow.file_id),
+      () => live && setServedFileId(null),
     );
     return () => {
       live = false;
@@ -778,7 +780,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     // Keyed on the file's id, never on the row object (ui/AGENTS.md #10).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askedFileId, signedUrlFor]);
-  const othersViewOnly = !!askedFileId && refusedFileId === askedFileId;
+  const mayDownloadOthers = !askedFileId || servedFileId === askedFileId;
 
   const handleDownload = React.useCallback(
     async (row: AttachmentRow) => {
@@ -1116,7 +1118,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         <ul className="divide-y border-t">
           {rows.map((row, index) => {
             const name = row.file_name || row.file_id;
-            const mayDownload = !othersViewOnly || isOwnUpload(row);
+            const mayDownload = mayDownloadOthers || isOwnUpload(row);
             const uploader = uploaderOf(row);
             return (
               // One 33 px row: type mark, name, size, uploader, date, ⋮. Size

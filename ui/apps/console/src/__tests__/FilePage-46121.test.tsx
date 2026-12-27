@@ -6,8 +6,8 @@
  */
 import { useContext } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { cleanup, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { FilePreviewHostContext, type FilePreviewItem } from '@object-ui/fields';
 import { I18nProvider } from '@object-ui/i18n';
 
@@ -19,6 +19,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 }));
 
 import { FilePageHost, fileFromFragment } from '../components/FilePageHost';
+import { LoginRedirect } from '../components/ProtectedRoute';
 import FilePage from '../pages/FilePage';
 
 const FILE: FilePreviewItem = { id: 'f 1', name: 'Q4 & plan.txt', mimeType: 'text/plain', size: 12 };
@@ -52,11 +53,13 @@ describe('FilePageHost (objectstack#46121)', () => {
   });
 
   it('reads the id out of a stored file\'s address, and names no page for any other', () => {
-    expect(said({ name: 'a.pdf', url: 'https://crm.test/api/v1/storage/files/f9' })[1]).toBe('/_console/files/f9#name=a.pdf');
+    expect(said({ name: 'a.pdf', url: '/api/v1/storage/files/f9' })[1]).toBe('/_console/files/f9#name=a.pdf');
   });
 
   it('names no page for a file this server does not hold', () => {
-    expect(said({ name: 'a.pdf', url: 'https://elsewhere.test/a.pdf' })[1]).toBeNull();
+    expect(said({ name: 'a.pdf', url: 'https://elsewhere.test/api/v1/storage/files/f9' })[1]).toBeNull();
+    cleanup();
+    expect(said({ name: 'a.pdf', url: '/api/v1/storage/files/%' })[1]).toBeNull();
   });
 
   it('is marked while the session carries a watermark', () => {
@@ -67,7 +70,11 @@ describe('FilePageHost (objectstack#46121)', () => {
 
 describe('FilePage (objectstack#46121)', () => {
   it('draws the file the address names, as the page', async () => {
-    door.mockImplementation(async () => new Response('the words of the file'));
+    door.mockImplementation(async (url: string) =>
+      url === '/api/v1/storage/files/f1/url'
+        ? new Response(JSON.stringify({ success: true, data: { url: '/api/v1/storage/_local/raw/tok' } }))
+        : new Response(url === '/api/v1/storage/_local/raw/tok' ? 'the words of the file' : 'elsewhere'),
+    );
     render(
       <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
         <MemoryRouter initialEntries={['/files/f1#name=a.txt&type=text%2Fplain']}>
@@ -77,8 +84,22 @@ describe('FilePage (objectstack#46121)', () => {
     );
     expect(await screen.findByText('the words of the file')).toBeTruthy();
     expect(document.title).toBe('a.txt');
-    expect(String(door.mock.calls[0]![0])).toContain('/api/v1/storage/files/f1');
     expect(screen.queryByRole('button', { name: 'Open in new tab' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  });
+
+  it('a person signed out on the way comes back to the file with its name and type', async () => {
+    function Login() {
+      return <output>{new URLSearchParams(useLocation().search).get('redirect')}</output>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/files/f1#name=a.txt&type=text%2Fplain']}>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="*" element={<LoginRedirect />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('/files/f1#name=a.txt&type=text%2Fplain')).toBeTruthy();
   });
 });

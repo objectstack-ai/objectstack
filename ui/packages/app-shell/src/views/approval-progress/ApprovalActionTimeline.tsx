@@ -217,7 +217,7 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
   const openAttachment = React.useCallback(async (att: ApprovalActionAttachmentLite) => {
     // The console's own page for the file, where the screen is marked or this
     // person may view the file and not download it (objectstack#46121).
-    const pageHref = host?.pageHref({ id: att.id, name: att.name || att.id });
+    const pageHref = host?.pageHref({ id: att.id, name: att.name || att.id, mimeType: att.mimeType, size: att.size });
     if (host?.marked && pageHref) {
       window.open(pageHref, '_blank', 'noopener');
       return;

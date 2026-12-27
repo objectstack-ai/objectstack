@@ -24,10 +24,20 @@ export function fileFromFragment(id: string, hash: string): FilePreviewItem {
   };
 }
 
-/** The `sys_file` id a preview names: its own, or the one in a stable storage address. */
+/** The server the console talks to; empty for the page's own origin. */
+export const SERVER_URL = String(import.meta.env.VITE_SERVER_URL || '').replace(/\/$/, '');
+
+/** The `sys_file` id a preview names: its own, or the one in this server's stable storage address. */
 function fileIdOf(file: FilePreviewItem): string | undefined {
-  const inUrl = /\/api\/v1\/storage\/files\/([^/?#]+)$/.exec(file.url ?? '')?.[1];
-  return file.id ?? (inUrl && decodeURIComponent(inUrl));
+  if (file.id || !file.url) return file.id;
+  try {
+    const server = new URL(SERVER_URL || '/', window.location.href);
+    const url = new URL(file.url, server);
+    const inPath = url.origin === server.origin && /\/api\/v1\/storage\/files\/([^/]+)$/.exec(url.pathname);
+    return inPath ? decodeURIComponent(inPath[1]!) : undefined;
+  } catch {
+    return undefined; // no address of ours
+  }
 }
 
 export function FilePageHost({ children }: { children: ReactNode }) {
