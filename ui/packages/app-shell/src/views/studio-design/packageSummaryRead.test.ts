@@ -85,16 +85,25 @@ describe('fetchPackageSummaries (objectstack#42688)', () => {
     expect(listed.get('app.acme.crm')?.admittedTypes).toBeUndefined();
   });
 
+  it('an entry carries what the row declares: its source, its enabled state and its dependencies (objectstack#44850)', async () => {
+    fetchMock.mockImplementationOnce(async () =>
+      answer([{
+        ...CRM,
+        manifest: { ...CRM.manifest, type: 'module', dependencies: { 'com.acme.base': '^1.0.0' } },
+        source: 'marketplace',
+        enabled: false,
+      }]),
+    );
+    const entry = (await fetchListedPackageSummaries()).get('app.acme.crm');
+    expect(entry?.manifest.dependencies).toEqual({ 'com.acme.base': '^1.0.0' });
+    expect(entry?.source).toBe('marketplace');
+    expect(entry?.enabled).toBe(false);
+  });
+
   it('a member only the full list serves does not compile on a summary entry', async () => {
     const entry = (await fetchListedPackageSummaries()).get('app.acme.crm');
-    // @ts-expect-error `dependencies` is a manifest member the summary does not serve.
-    expect(entry?.manifest.dependencies).toBeUndefined();
     // @ts-expect-error `description` is a manifest member the summary does not serve.
     expect(entry?.manifest.description).toBeUndefined();
-    // @ts-expect-error `source` is a row member the summary does not serve.
-    expect(entry?.source).toBeUndefined();
-    // @ts-expect-error `enabled` is a row member the summary does not serve.
-    expect(entry?.enabled).toBeUndefined();
   });
 
   it('rejects with the server\'s sentence, or the status when there is none', async () => {

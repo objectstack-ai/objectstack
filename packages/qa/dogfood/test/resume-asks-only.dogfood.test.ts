@@ -7,6 +7,9 @@
 // reader of run state who did not, and after the server restarted. The answer
 // for a record out of reach is the start door's own.
 //
+// What it sends for the step itself takes a place the run holds nothing in; a
+// step the flow comes back to takes its answer again.
+//
 // A run at a timed wait goes on when its time comes: its starter waits for it,
 // and an operator may continue it before.
 //
@@ -92,7 +95,20 @@ const FIELDS_DOC = flowActing('rao_fields_doc', FIELDS, UPDATES, 'vars.ask.doc')
 const DEEP_DOC = flowActing('rao_deep_doc', SIGNAL_WAIT, READS, 'vars["wait-1"].payload.docId', 'wait-1');
 const TIMED_PARENT = calling('rao_timed_parent', TIMED);
 const DOC_PARENT = calling('rao_doc_parent', SIGNAL_DOC);
-const FLOWS = [FORM, PICK, SIGNAL, MESSAGE, START, PARENT, TIMED, SHORT, TIMED_PARENT, SIGNAL_DOC, MESSAGE_DOC, FIELDS_DOC, DEEP_DOC, DOC_PARENT];
+/** The step's id is a variable's name, so the run holds its place. */
+const TAKEN = flowAsking('rao_taken', { ...SIGNAL_WAIT, id: 'quote' }, { held: cel('string(quote.amount)') }, [{ name: 'quote', type: 'object', defaultValue: { amount: 10 } }]);
+TAKEN.edges = TAKEN.edges.map((edge) => ({ ...edge, source: edge.source.replace('ask', 'quote'), target: edge.target.replace('ask', 'quote') }));
+/** Asks, keeps the answer, and comes back to ask once more. */
+const TWICE = flowAsking('rao_twice', { type: 'screen', config: { title: 'Read this', waitForInput: true } }, { held: cel('ask.note') }, [
+  { name: 'rounds', type: 'number', defaultValue: 0 },
+  { name: 'last', type: 'object', isOutput: true },
+]);
+TWICE.nodes.splice(3, 0, { id: 'count', type: 'assignment', label: 'Count', config: { assignments: { rounds: cel('rounds + 1'), last: cel('vars.ask') } } } as never);
+TWICE.edges = [
+  { id: 'e1', source: 'start', target: 'ask' }, { id: 'e2', source: 'ask', target: 'keep' }, { id: 'e3', source: 'keep', target: 'count' },
+  { id: 'e4', source: 'count', target: 'end', condition: 'rounds >= 2' }, { id: 'e5', source: 'count', target: 'ask', type: 'back', condition: 'rounds < 2' },
+] as never;
+const FLOWS = [TAKEN, TWICE, FORM, PICK, SIGNAL, MESSAGE, START, PARENT, TIMED, SHORT, TIMED_PARENT, SIGNAL_DOC, MESSAGE_DOC, FIELDS_DOC, DEEP_DOC, DOC_PARENT];
 
 const actionFor = (flow: { name: string }) => ({
   name: `run_${flow.name}`, label: flow.name, type: 'flow', target: flow.name, locations: ['record_page'],
@@ -303,6 +319,58 @@ describe('a resume supplies only what the step asks for', () => {
     });
   });
 
+  describe('`output` takes a place the run holds nothing in', () => {
+    it('a step whose id is a variable’s name takes none, and goes on without it', async () => {
+      const runId = await start(starter, TAKEN);
+      for (const output of [{ amount: 1 }, { note: 'x' }]) {
+        const refused = await resume(starter, TAKEN, runId, { output });
+        expect(refused, JSON.stringify(refused.body)).toMatchObject({ status: 400, code: 'INVALID_SIGNAL' });
+        expect(refused.body.error.message).toContain(`'${Object.keys(output)[0]}'`);
+        expect(await parked(runId)).toBe(true);
+      }
+      expect((await resume(starter, TAKEN, runId, {})).status).toBe(200);
+      expect(await held(TAKEN)).toEqual(['10']);
+    });
+
+    it('nor the time a timed wait ends at, from an operator', async () => {
+      const runId = await start(starter, TIMED);
+      expect(await resume(reader, TIMED, runId, { output: { waitUntil: '2020-01-01T00:00:00.000Z' } })).toMatchObject({ status: 400, code: 'INVALID_SIGNAL' });
+      expect(await parked(runId)).toBe(true);
+      expect((await resume(reader, TIMED, runId, { output: { note: 'x' } })).status).toBe(200);
+    });
+
+    it('a step that is asked again takes its answer again, and the record of it is in no answer', async () => {
+      const runId = await start(starter, TWICE);
+      const answers: unknown[] = [];
+      const answer = async (body: unknown): Promise<Answer> => {
+        const given = await resume(starter, TWICE, runId, body);
+        answers.push(given.body);
+        return given;
+      };
+      expect((await answer({ output: { note: 'first' } })).status).toBe(200);
+      expect(await parked(runId)).toBe(true);
+      const run = (as: string, rest = '') => stack!.apiAs(as, 'GET', `/automation/${TWICE.name}/runs/${runId}${rest}`);
+      const screen = await answerOf(await run(starter, '/screen') as never);
+      expect(screen.status).toBe(200);
+      answers.push(screen.body);
+      const read = await answerOf(await run(starter) as never);
+      expect(read.status).toBe(403);
+      answers.push(read.body);
+      for (const body of [{ output: { $answered: {} } }, { output: { calc: { $answered: {} } } }]) {
+        expect(await resume(starter, TWICE, runId, body)).toMatchObject({ status: 400, code: 'INVALID_SIGNAL' });
+      }
+      // An operator's read of the paused run shows it, beside the run's other variables.
+      const operated = await answerOf(await run(reader) as never);
+      expect(operated.body.data.variables).toMatchObject({ 'ask.note': 'first', 'ask.$answered': { note: expect.stringContaining('sha256:') } });
+
+      const done = await answer({ output: { note: 'second' } });
+      expect(done.status, JSON.stringify(done.body)).toBe(200);
+      expect(done.body.data.output).toEqual({ last: { note: 'second' } });
+      expect(await held(TWICE)).toEqual(['first', 'second']);
+      expect(JSON.stringify(answers)).not.toContain('$answered');
+    });
+  });
+
   describe('a timed wait ends when its time comes', () => {
     /** The refusal of a resume before the wait's time: it says until when, and leaves the run parked. */
     const refusedUntil = async (flow: { name: string }, runId: string, body: unknown = {}): Promise<void> => {
@@ -360,6 +428,19 @@ describe('a resume supplies only what the step asks for', () => {
       expect(await parked(runId)).toBe(false);
     });
 
+    it('sends no `output`: a run asked again goes on by its values, and no answer holds the record of the one before', async () => {
+      const runId = await run(TWICE);
+      const named = await tool(starter, 'resume_run', { runId, values: {}, output: { note: 'x' } });
+      expect(named.isError, named.raw).toBe(true);
+      expect(await parked(runId)).toBe(true);
+      expect((await resume(starter, TWICE, runId, { output: { note: 'x' } })).status).toBe(200);
+      const done = await tool(starter, 'resume_run', { runId, values: {} });
+      expect(done.isError, done.raw).toBe(false);
+      expect(done.body.result.output).toEqual({ last: { note: 'x' } });
+      expect(done.raw).not.toContain('$answered');
+      expect(await parked(runId)).toBe(false);
+    });
+
     it('a timed wait is no screen: it is left to its timer', async () => {
       for (const flow of [TIMED, TIMED_PARENT]) {
         const runId = await run(flow);
@@ -379,6 +460,8 @@ describe('a resume supplies only what the step asks for', () => {
     const form = await start(starter, FORM);
     const wait = await start(starter, SIGNAL);
     const timed = await start(starter, TIMED);
+    const twice = await start(starter, TWICE);
+    expect((await resume(starter, TWICE, twice, { output: { note: 'x', calc: { b: 1, a: 'x' } } })).status).toBe(200);
     await stack!.stop();
     await boot();
     expect(await resume(starter, FORM, form, { inputs: { case_id: cases.reader } })).toMatchObject({ status: 404, code: 'RECORD_NOT_FOUND' });
@@ -388,6 +471,8 @@ describe('a resume supplies only what the step asks for', () => {
     expect((await resume(starter, FORM, form, { inputs: { case_id: cases.starter } })).status).toBe(200);
     expect((await resume(starter, SIGNAL, wait, {})).status).toBe(200);
     expect((await resume(reader, TIMED, timed, {})).status).toBe(200);
-    expect([await parked(form), await parked(wait), await parked(timed)]).toEqual([false, false, false]);
+    // The answer from before the restart is still the step's own.
+    expect((await resume(starter, TWICE, twice, { output: { note: 'y', 'calc.a': 'y' } })).status).toBe(200);
+    expect([await parked(form), await parked(wait), await parked(timed), await parked(twice)]).toEqual([false, false, false, false]);
   }, 180_000);
 });

@@ -275,7 +275,9 @@ on the same record for this caller:
   the result that carried it. A call that names another screen than the run is on
   is refused `409`, so values sent twice are not taken by the next screen. The
   tool asks for it on every call; a call without it goes to whichever screen the
-  run is on.
+  run is on. A screen is known by its node id alone, so the author gives the
+  screens of a flow, and of the flows it calls,
+  [different node ids](/docs/automation/flows#an-answer-names-the-screen-it-is-for).
 
 A submission that does not satisfy the screen (a required field missing, a
 field the screen does not declare, any value for a screen with no fields) is

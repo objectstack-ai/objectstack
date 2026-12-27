@@ -64,6 +64,7 @@
  * | `unique: 'organization'`, tenant column NOT listed | present | `(tenant, …listed)` | `columns` = `[tenant, …listed]`, `scopeColumns` = `[tenant]` |
  * | `unique: 'organization'`, tenant column ALREADY listed | present | listed verbatim | `columns` = listed (order kept), `scopeColumns` = `[tenant]` |
  * | `unique: 'organization'` | absent | degrades to the listed columns alone | `columns` = listed, no NULL-safe part |
+ * | `unique: 'company'` | any | `(tenant, folded company, …listed)` | {@link companyUniqueConstraints} |
  *
  * ⚠️ **bare `true` inverts between the two surfaces.** On a declared index it
  * is the positional spelling of **`'global'`** — the listed columns verbatim,
@@ -201,6 +202,7 @@ import {
   isOrganizationUnique,
   isTenancyDisabled,
 } from '@objectstack/spec/data';
+import { SystemFieldName } from '@objectstack/spec/system';
 
 /**
  * The wire identity of the refusal (ADR-0112). `UNIQUE_VIOLATION` is the
@@ -251,13 +253,15 @@ export interface MemoryDeclaredIndexConstraint {
   readonly columns: readonly string[];
   /**
    * The subset of {@link columns} whose NULL FOLDS onto one shared bucket
-   * instead of exempting the row (ADR-0120 D3). Empty from every declaration
-   * since ADR-0131 D1, which keys the plain organization column.
+   * instead of exempting the row (ADR-0120 D3). Since ADR-0131 D1, which keys
+   * the plain organization column, only the company part of a `'company'`
+   * unique ({@link companyUniqueConstraints}).
    */
   readonly nullSafeColumns: readonly string[];
   /**
    * The organization key part the `'organization'` spelling prepended or
-   * named — what the refusal states as the scope. Absent otherwise.
+   * named, and for `'company'` the company part too — what the refusal states
+   * as the scope. Absent otherwise.
    */
   readonly scopeColumns?: readonly string[];
 }
@@ -414,6 +418,7 @@ export function uniqueConstraintsFromFields(
   const out: MemoryUniqueConstraint[] = [];
   for (const [name, field] of Object.entries(fields)) {
     const unique = (field as { unique?: unknown } | null | undefined)?.unique;
+    if (unique === 'company') continue; // {@link companyUniqueConstraints}
     if (!isUniqueDeclared(unique)) continue;
     // `'global'` opts out of organization scoping; a unique declaration ON the
     // tenant column itself cannot be scoped by it (`(org_id, org_id)` is not a
@@ -466,6 +471,7 @@ export function uniqueConstraintsFromDeclaredIndexes(
       ? idx.fields.filter((f: unknown): f is string => typeof f === 'string' && f.length > 0)
       : [];
     if (listed.length === 0) continue;
+    if (idx?.unique === 'company') continue; // {@link companyUniqueConstraints}
     // Absent / `false` declares a PLAIN index — an access path, not a
     // constraint. This store is a linear scan, so there is nothing to build.
     if (!isUniqueDeclared(idx?.unique)) continue;
@@ -483,6 +489,55 @@ export function uniqueConstraintsFromDeclaredIndexes(
     out.push({ columns: listed, nullSafeColumns: [] });
   }
   return out;
+}
+
+/** The platform's column that names a record's company (ADR-0117). */
+const COMPANY_KEY_COLUMN: string = SystemFieldName.OWNING_COMPANY_ID;
+
+/**
+ * The `unique: 'company'` constraints of an object, from a field and from a
+ * declared index alike (ADR-0120 D1, the note of 2026-12-27): one holder per
+ * company the record itself names. The word means one thing on both surfaces,
+ * so one function answers both.
+ *
+ * The key is `driver-sql`'s: the organization part (plain, absent without a
+ * tenant column), the company part right after it unless the author listed it,
+ * then the author's columns. The company part folds, so the records without a
+ * company are one group, on `null` itself: no literal is needed here.
+ *
+ * On an object with no company column the scope cannot be kept, and it never
+ * degrades to another one: such a declaration comes back in `unenforced`, by
+ * its columns, for the driver to say at `error`.
+ */
+export function companyUniqueConstraints(
+  schema: UniqueAwareSchema | null | undefined,
+  tenantField: string | null = tenantFieldOf(schema),
+): { enforced: MemoryDeclaredIndexConstraint[]; unenforced: string[][] } {
+  const declared: string[][] = [];
+  for (const [name, field] of Object.entries(schema?.fields ?? {})) {
+    if ((field as { unique?: unknown } | null | undefined)?.unique === 'company') declared.push([name]);
+  }
+  for (const idx of Array.isArray(schema?.indexes) ? schema.indexes : []) {
+    if (idx?.unique !== 'company' || !Array.isArray(idx.fields)) continue;
+    const listed = idx.fields.filter((f: unknown): f is string => typeof f === 'string' && f.length > 0);
+    if (listed.length > 0) declared.push(listed);
+  }
+  const hasColumn = Object.prototype.hasOwnProperty.call(schema?.fields ?? {}, COMPANY_KEY_COLUMN);
+  if (!hasColumn) return { enforced: [], unenforced: declared };
+  return {
+    enforced: declared.map((listed) => {
+      const columns = tenantField && !listed.includes(tenantField) ? [tenantField, ...listed] : [...listed];
+      if (!columns.includes(COMPANY_KEY_COLUMN)) {
+        columns.splice(tenantField ? columns.indexOf(tenantField) + 1 : 0, 0, COMPANY_KEY_COLUMN);
+      }
+      return {
+        columns,
+        nullSafeColumns: [COMPANY_KEY_COLUMN],
+        scopeColumns: tenantField ? [tenantField, COMPANY_KEY_COLUMN] : [COMPANY_KEY_COLUMN],
+      };
+    }),
+    unenforced: [],
+  };
 }
 
 /**
@@ -503,8 +558,8 @@ export function uniqueKeyOf(
   const parts: unknown[] = [];
   for (const part of keyPartsOf(constraint)) {
     // A NULL-SAFE part folds: `null` IS its bucket, and the row stays
-    // constrained: the constant platform scope of a field-level constraint.
-    // The organization key part is plain (ADR-0131 D1).
+    // constrained: the constant platform scope of a field-level constraint, or
+    // the company of a `'company'` one. The organization key part is plain (ADR-0131 D1).
     if (part.nullSafe) {
       parts.push(part.column === null ? null : (record[part.column] ?? null));
       continue;

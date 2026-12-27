@@ -32,7 +32,7 @@ import { pathToFileURL } from 'node:url';
 
 import { applyArtifactForwardConversions } from '@objectstack/metadata-core';
 
-import { resolveArtifactCollections } from './artifact-collections.js';
+import { resolveNamedArtifactCollections } from './artifact-collections.js';
 import { rememberBodyMapsOf } from './sandbox/body-source-map.js';
 
 /**
@@ -221,7 +221,7 @@ export async function mergeRuntimeModule(bundle: any, artifactAbsPath: string, t
         // are still counted as none (#4396's silent un-declaring, third
         // spelling; #4354's broken-sweep filter stays quiet on the one run that
         // needed it). Identical reference on any bundle without `packages[]`.
-        const declaredFunctions = (resolveArtifactCollections(bundle) as { functions?: unknown })?.functions;
+        const declaredFunctions = (resolveNamedArtifactCollections(bundle, ['functions']) as { functions?: unknown })?.functions;
         // The ARRAY form (`[{ name, handler: '<ref>', effect }]`) carries its
         // declaration exactly like the map form, but names itself by an entry's
         // `name` instead of by a map key. Rebuilding it as a map below would

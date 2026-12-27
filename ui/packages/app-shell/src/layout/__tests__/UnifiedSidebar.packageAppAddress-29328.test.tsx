@@ -17,9 +17,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { NavigationArea } from '@object-ui/types';
 
@@ -37,9 +37,10 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
   }),
 }));
 
+let currentUser: { id: string } | null = null;
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useAuth: () => ({ user: null, activeOrganization: null }),
+  useAuth: () => ({ user: currentUser, activeOrganization: null }),
   useWorkspaceAdminStatus: () => ({ isAdmin: false, isResolved: true }),
 }));
 
@@ -88,6 +89,12 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
 
 import { SidebarProvider } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
+// The `import()` targets the source under test reaches, paid at collection
+// (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 // ---------------------------------------------------------------------------
 // Fixtures — `com.example.crm` ships `crm` (first) and `crm_service`;
@@ -130,6 +137,36 @@ const APPS = [
     _packageId: 'com.example.hr',
     active: true,
     navigation: [{ id: 'nav-employee', type: 'object', label: 'Employees', objectName: 'hr_employee' }],
+  },
+  // Its `url` entries name the app, as Setup's settings pages do (objectstack#46233).
+  {
+    name: 'admin',
+    label: 'Administration',
+    _packageId: 'com.example.admin',
+    active: true,
+    navigation: [
+      { id: 'nav-elsewhere', type: 'url', label: 'Employees elsewhere', url: '/apps/hr/system/settings/auth' },
+      {
+        id: 'grp-security',
+        type: 'group',
+        label: 'Security',
+        expanded: false,
+        children: [
+          { id: 'nav-auth', type: 'url', label: 'Sign-in methods', url: '/apps/admin/system/settings/auth' },
+          { id: 'nav-policy', type: 'url', label: 'Access policy', url: '/apps/admin/system/settings/access_policy?tab=a' },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'desk',
+    label: 'Desk',
+    _packageId: 'com.example.desk',
+    active: true,
+    areas: [
+      { id: 'area-first', label: 'First', navigation: [{ id: 'nav-first', type: 'object', label: 'Firsts', objectName: 'first' }] },
+      { id: 'area-rules', label: 'Rules', navigation: [{ id: 'nav-rules', type: 'url', label: 'Desk rules', url: '/apps/desk/page/rules' }] },
+    ],
   },
 ];
 
@@ -185,5 +222,62 @@ describe("UnifiedSidebar addresses a package's second app by its own address", (
   it("control: a package's only app keeps its package-id address", () => {
     renderAt('/apps/com.example.hr/hr_employee');
     expect(href('Employees')).toBe('/apps/com.example.hr/hr_employee');
+  });
+});
+
+describe('UnifiedSidebar marks a `url` entry that names its own app (objectstack#46233)', () => {
+  const groupHeader = () => screen.getByRole('button', { name: /^Security/ });
+  const row = (label: string) => screen.getByText(label).closest('[data-sidebar="menu-button"]');
+  // A person's choice for a group is kept only when someone is signed in.
+  const KEY = 'nav-group-open:u1:/apps/com.example.admin:grp-security';
+  const remembered = () => Object.keys(localStorage).filter((key) => key.startsWith('nav-group-open'));
+  beforeEach(() => {
+    localStorage.clear();
+    currentUser = { id: 'u1' };
+  });
+  afterEach(() => {
+    currentUser = null;
+  });
+
+  it('marks the entry, opens its closed group, and writes no choice down', () => {
+    renderAt('/apps/com.example.admin/system/settings/auth');
+    expect(groupHeader()).toHaveAttribute('aria-expanded', 'true');
+    expect(row('Sign-in methods')).toHaveAttribute('data-active', 'true');
+    expect(row('Access policy')).toHaveAttribute('data-active', 'false');
+    expect(row('Employees elsewhere')).toHaveAttribute('data-active', 'false');
+    expect(remembered()).toEqual([]);
+  });
+
+  it('opens a group the person closed, and keeps their choice', () => {
+    localStorage.setItem(KEY, 'closed');
+    renderAt('/apps/com.example.admin/system/settings/auth');
+    expect(groupHeader()).toHaveAttribute('aria-expanded', 'true');
+    expect(localStorage.getItem(KEY)).toBe('closed');
+  });
+
+  it('control: a toggle is remembered under that very key', () => {
+    renderAt('/apps/com.example.admin/system/settings/auth');
+    fireEvent.click(groupHeader());
+    expect(localStorage.getItem(KEY)).toBe('closed');
+  });
+
+  it('marks the entry a click opens; each link carries the app address, its query kept', () => {
+    renderAt('/apps/com.example.admin/system/settings/auth');
+    expect(href('Access policy')).toBe('/apps/com.example.admin/system/settings/access_policy?tab=a');
+    expect(href('Employees elsewhere')).toBe('/apps/hr/system/settings/auth');
+    fireEvent.click(screen.getByText('Access policy'));
+    expect(row('Access policy')).toHaveAttribute('data-active', 'true');
+    expect(row('Sign-in methods')).toHaveAttribute('data-active', 'false');
+  });
+
+  it('control: on a page no entry opens, the group stays closed', () => {
+    renderAt('/apps/com.example.admin/system/settings/unlisted');
+    expect(groupHeader()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('elects the area that holds such an entry', () => {
+    renderAt('/apps/com.example.desk/page/rules');
+    expect(areaButton('Rules')).toHaveAttribute('data-active', 'true');
+    expect(row('Desk rules')).toHaveAttribute('data-active', 'true');
   });
 });

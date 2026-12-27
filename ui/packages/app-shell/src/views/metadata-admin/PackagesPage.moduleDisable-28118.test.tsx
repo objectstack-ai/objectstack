@@ -99,7 +99,7 @@ function stubWire(packages: unknown[] = [], answer?: (path: string, method: stri
       const own = answer?.(path, method);
       if (own) return own;
       if (path.startsWith('/api/v1/meta/_drafts')) return reply(200, { success: true, data: { drafts: [] } });
-      if (path === '/api/v1/packages' && method === 'GET') return reply(200, { success: true, data: { packages } });
+      if (path === '/api/v1/packages/summary' && method === 'GET') return reply(200, { success: true, data: { packages } });
       if (path === '/api/v1/cloud-connection/installed') return reply(404, {});
       if (path === '/api/v1/marketplace/install-local' && method === 'GET') {
         return reply(200, { success: true, data: { items: [] } });

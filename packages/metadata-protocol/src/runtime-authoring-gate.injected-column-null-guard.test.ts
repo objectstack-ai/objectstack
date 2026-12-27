@@ -106,6 +106,17 @@ describe('[#34194] the hook publish door judges a beforeInsert ordering over cre
         });
     }
 
+    it('[#41981] a subtraction from a timestamp follows the same priority: refused at 5, publishes at 10 and by default', () => {
+        const span = "now() - record.created_at > duration('1h')";
+        for (const pending of [undefined, [structuredClone(account)]]) {
+            const early = publish(hookOn(span, 5), pending);
+            expect(early?.code).toBe('INVALID_METADATA');
+            expect((early?.issues ?? []).filter((i) => i.message.includes('declares as nullable'))).toHaveLength(1);
+            expect(publish(hookOn(span, 10), pending)).toBeNull();
+            expect(publish(hookOn(span, 'none'), pending)).toBeNull();
+        }
+    });
+
     it('CONTROL: after the stamp a `previous.` read is still refused: `previous` is null on an insert', () => {
         const err = publish(hookOn('record.updated_at > previous.updated_at', 'none'));
         expect(err?.code).toBe('INVALID_METADATA');

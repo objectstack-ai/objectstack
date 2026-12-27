@@ -390,7 +390,9 @@ describe("objectstack#45464 — the record's streams after the assistant's turn"
     const asked = await turnOver(held);
     expect(panel.textContent).not.toContain('contract.pdf');
     expect(attachmentCount()).toBe(1);
-    expect(asked.map((h) => h.path)).toEqual([`/api/v1/data/${OBJECT}/c1/page`]);
+    // objectstack#46129 — the open list names another set of files, so it asks
+    // their comment counts: one grouped read, and only with the tab open.
+    expect(asked.map((h) => h.path)).toEqual([`/api/v1/data/${OBJECT}/c1/page`, '/api/v1/data/sys_comment/query']);
   });
 
   it('a turn that changed nothing moves nothing, for the one request', async () => {

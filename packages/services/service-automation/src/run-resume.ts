@@ -27,7 +27,7 @@
 
 import { decisionEndsAgentChain } from '@objectstack/core';
 import { branchesNotNaming } from './dag-traversal.js';
-import { admitSuppliedValues, refuseUnaskedSupply } from './engine-resume-admission.js';
+import { admitSuppliedValues, refuseLongOutputKeys, refuseUnaskedSupply } from './engine-resume-admission.js';
 import { refuseEarlyWaitEnd } from './timed-wait-admission.js';
 import { withFlowRunSlot } from './flow-slots.js';
 import { stampFlowBodyOwner } from './flow-body-owner.js';
@@ -685,7 +685,9 @@ export async function expandDeclaredLookups(this: Pick<RunResumeHost, 'recordExp
 }
 
 /** The body of {@link AutomationEngine.resume}; that method's docblock is its contract. */
-export async function resume(this: Pick<RunResumeHost, 'refuseGatedResume' | 'resumeInternal'>, runId: string, signal?: ResumeSignal): Promise<AutomationResult> {
+export async function resume(this: Pick<RunResumeHost, 'refuseGatedResume' | 'resumeInternal' | 'logger'>, runId: string, signal?: ResumeSignal): Promise<AutomationResult> {
+    const long = signal && refuseLongOutputKeys(this.logger, runId, signal);
+    if (long) return long;
     const gated = await this.refuseGatedResume(runId, signal);
     // A continuation past a cancelled `map` item is that map's own pause's to
     // build: the frame that loads the pause asks again (`refuseTakenPause`).

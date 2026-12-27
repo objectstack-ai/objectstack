@@ -97,6 +97,7 @@ import {
   markSwitchedOffActions,
   convertFiltersToAST,
   emulateBatchTransaction,
+  applyOwningCompanyOffer,
   normalizeSchemaReferenceKeys,
   isApiAccessDeniedError,
   declaredUserMessage,
@@ -6543,6 +6544,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       // through — so no consumer needs a dual-key fallback. `reference_to` is
       // never stamped. Idempotent on the cached object.
       normalizeSchemaReferenceKeys(schema);
+      // objectstack#44083 — shown or hidden by the session's answer, on every read of the cached copy.
+      applyOwningCompanyOffer(schema);
 
       return schema;
     } catch (error: unknown) {
@@ -6573,7 +6576,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
 
   /** {@link getObjectSchema}'s answer when the cache holds it, with no request. */
   peekObjectSchema(objectName: string): unknown {
-    return normalizeSchemaReferenceKeys(this.metadataCache.getCachedSync(objectName));
+    return applyOwningCompanyOffer(normalizeSchemaReferenceKeys(this.metadataCache.getCachedSync(objectName)));
   }
 
   /**
