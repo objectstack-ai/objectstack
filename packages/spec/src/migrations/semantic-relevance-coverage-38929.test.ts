@@ -249,6 +249,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'saves, installs and reloads on a running server; not the cold boot a stack makes',
   },
+  '19:resume-output-takes-a-free-place': {
+    class: 'deployment',
+    why: 'what clients, producers and host code send to resume a paused run',
+  },
   '19:resume-supplies-what-the-step-asks-for': {
     class: 'deployment',
     why: 'what clients, producers and host code send to resume a paused run',

@@ -239,7 +239,7 @@ describe('the resume chokepoint refuses the same keys, whoever calls it', () => 
     it('control: ordinary keys are folded', () => {
         const variables = new Map<string, unknown>();
         expect(applyResumeSignal(variables, { output: { decision: 'ok' }, variables: { 'step.result': 1 } }, 'n1')).toEqual([]);
-        expect([...variables.keys()].sort()).toEqual(['n1.decision', 'step.result']);
+        expect([...variables.keys()].sort()).toEqual(['n1.$answered', 'n1.decision', 'step.result']);
     });
 });
 
