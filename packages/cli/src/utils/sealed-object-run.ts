@@ -171,7 +171,8 @@ export async function runWithSealedObjects<R extends object, S extends object = 
     ...(done.lostLock ? { lockLost: done.lostLock } : {}),
   };
   if (dry) {
-    // What the write of a sealed row would be refused for by the object's own rules: the dry run tells it as well.
+    // What the engine refuses before it hands the row over (a field's own check): the dry run tells it as well.
+    // ⛔ Not what it refuses after that: a validation rule, a reference check, a unique index. Only `--apply` meets those.
     const met = ownFailures(done.result);
     for (const { object, recordId, error } of met ?? []) run.warn(`Sealed row ${object ?? objects.join(', ')} ${recordId} would not be written: ${error}`);
     return { ...dry, ...(met ? { failures: [...((dry as { failures?: readonly Failure[] }).failures ?? []), ...met] } : {}), sealed };
