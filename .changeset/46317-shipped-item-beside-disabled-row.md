@@ -15,7 +15,7 @@ A disabled package holds no name (ADR-0150 D3). Where an enabled package ships a
 - **Two or more enabled packages ship a `dashboard`, an `email_template` or a `report`, and a row of it is stored under no package.** Beside a disabled package's row, by name, through `_env`, `/published`, `/layers`, the preview and the execution read: FROM `409 RESOURCE_CONFLICT` TO the row stored under no package, which is what these reads serve without the disabled package's row.
 - **The disabled package depends on the enabled package that ships the item.** Its row was the `overlay` of `/layers`, with or without `?package=` naming the enabled package, and for a `view`, `translation`, `dashboard`, `email_template`, `report` or `permission` the document of `/published`. FROM that row TO the shipped item, with no overlay.
 - **The type's list** shows no row of the disabled package's paired `.custom` package while an enabled package holds the name. FROM one more item: for a `view`; for a `translation`, `dashboard`, `email_template` or `report` two or more enabled packages ship; and for any type where an enabled package holds the item only as a stored row.
-- **The disabled package ships the item in code too.** In the list, a stored row that counts and was loaded before the disabled package's: FROM the shipped item TO that row, as by name.
+- **The disabled package ships the item in code too.** Beside two or more enabled packages that ship it, by name and through `_env`, `/published`, `/layers` and the preview: FROM `404`, for the types the registry keeps one entry per name for, TO what the read answers with that row not stored. In the list, where a stored row that counts was loaded before the disabled package's: FROM the shipped item TO that row, as by name.
 
 No request that was answered is refused.
 
@@ -23,10 +23,13 @@ A save sent with a body such a read served no longer stores the disabled package
 
 A server whose packages come from their manifests refuses to start while a stored `position` or `capability` row stands beside a package that ships the name, and refuses that package's install. That is unchanged, so for these two types the fix shows where items are registered another way.
 
-Three answers still differ from what the same request gets with the disabled package's row not stored, as before this change:
+These answers still differ from what the same request gets with the disabled package's row not stored, as before this change:
 
 - An `action` two or more enabled packages ship is refused `409` either way and names the same packages, but the message beside the disabled package's row is shorter.
-- `/layers` of an `action` or a `permission` that one enabled package ships answers beside the disabled package's row and the rows of two enabled packages, where it is refused `409` without the first. For an `action`, `overlay` there leaves out a row stored under no package.
+- `/layers` of an `action` or a `permission` that one enabled package ships answers beside the disabled package's row and the rows of two enabled packages (an enabled package and its paired `.custom` package count as two), where it is refused `409` without the first. For an `action`, `overlay` there leaves out a row stored under no package.
 - While a disabled package has a published row of an item one enabled package ships, the draft read, the preview and the `draft` of `/layers` take the shipping package's draft alone. Without that row they also read a third package's draft where it is the only one, take a draft of no package first, and refuse `409` between two packages' drafts.
+- Where the disabled package ships the item in code too: a `hook`, `page`, `app` or `book` answers the enabled package's shipped item where that package's stored row is answered without the disabled package's; and a `doc` two or more enabled packages ship is refused `409` by name, and its list leaves out a stored row, where the row is answered without it.
+- Where an enabled package that ships the item was installed on a running server after the rows were loaded, a read can answer the shipped item where a stored row is answered after a restart, or the other way round.
+- A `_lock` in the disabled package's row is still reported as the item's: the write gate counts every stored row.
 
 Unchanged: the stored rows; every read while the disabled package is enabled, which is the case again once it is enabled, with no restart; a request that names the disabled package; every answer where no enabled package ships the item in code, except the list bullet above and that a `/layers` refusal no longer names the disabled package; and the per-package export list.
