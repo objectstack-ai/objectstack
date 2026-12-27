@@ -14,8 +14,9 @@ export const entry: SemanticMigration = {
     + 'that number in one run. A hook or action body whose language is expression has no memoryMb and is held to the '
     + 'default. What counts is everything the body builds and keeps and what is handed to it: ctx.input, ctx.previous, '
     + 'ctx.records, ctx.result and the answer of every ctx.api read. Most often it is a body that reads or writes many records in one call, or a batch hook: under the default, a ctx.api call with 10,000 '
-    + 'records of twenty short fields passes and one with 15,000 does not, and a hook that is handed 5,000 such records '
-    + 'in ctx.records passes and one that is handed 10,000 does not',
+    + 'records of twenty short fields passes and one with 15,000 does not, and for a batch hook the default '
+    + 'has room for 5,000 such records in ctx.records and not for 10,000 (the time limit is separate, and at its default '
+    + 'it may end such a hook earlier)',
   replacement:
     'Read a page at a time (`limit`, then the next page) and keep only what the next step needs, select only the '
     + '`fields` the body uses, write in batches, or raise `body.memoryMb` on that hook, action or job, at most 256. A batch '

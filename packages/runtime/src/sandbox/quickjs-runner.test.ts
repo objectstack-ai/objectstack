@@ -2084,7 +2084,7 @@ describe('QuickJSScriptRunner — a body\'s memory limit covers all the memory t
   }, 30_000);
 
   it.each(['beforeInsert', 'afterInsert'])('under the default limit a batch hook on %s handed 5,000 of them in ctx.records passes, and one handed 10,000 ends', async (event) => {
-    const batch = (count: number) => run('return ctx.records.length;', { records: rows(count).map((input, index) => ({ index, input, ...(event === 'afterInsert' ? { result: { ...input } } : {}) })) } as never);
+    const batch = (count: number) => run('return ctx.records.length;', { event, records: rows(count).map((input, index) => ({ index, input, ...(event === 'afterInsert' ? { result: { ...input } } : {}) })) } as never);
     expect((await batch(5_000)).value).toBe(5_000);
     expect(await refusalOf(batch(10_000))).toMatchObject({ message: ended() });
   }, 30_000);

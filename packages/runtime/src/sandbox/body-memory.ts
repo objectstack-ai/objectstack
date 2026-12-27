@@ -46,7 +46,14 @@ interface EngineModule {
 
 type DoorFunction = Parameters<QuickJSContext['newFunctionWithOptions']>[0]['fn'];
 
-const outOfMemory = (): Error => Object.assign(new Error('out of memory'), { name: 'InternalError' });
+/** The engine did not give a block. */
+class OutOfMemory extends Error {
+  override readonly name = 'InternalError';
+  constructor() {
+    super('out of memory');
+  }
+}
+const outOfMemory = (): Error => new OutOfMemory();
 
 /** A memory that serves one run at a time. Without a cap, as while the engine starts, it grows as any other does. */
 export class RunMemory extends WebAssembly.Memory {
@@ -138,16 +145,20 @@ export function limitBodyMemory(mod: QuickJSWASMModule, vm: QuickJSContext, memo
   const setAside = (bytes: number): void => {
     const before = memory.work;
     memory.work = 'settled'; // It does not grow for this, and the run does not end for it.
-    let left = bytes;
-    for (let block = left; block >= SMALLEST_ASIDE; block = Math.min(block, left)) {
-      try {
-        aside.push(engine._malloc(block));
-        left -= block;
-      } catch {
-        block = Math.floor(block / 2);
+    try {
+      let left = bytes;
+      for (let block = left; block >= SMALLEST_ASIDE; block = Math.min(block, left)) {
+        try {
+          aside.push(engine._malloc(block));
+          left -= block;
+        } catch (err) {
+          if (!(err instanceof OutOfMemory)) throw err;
+          block = Math.floor(block / 2);
+        }
       }
+    } finally {
+      memory.work = before;
     }
-    memory.work = before;
   };
   const allow = (extra: number): void => {
     const most = (probe + memoryMb * MB + extra) * SMALLEST_ASK;

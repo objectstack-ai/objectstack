@@ -8,7 +8,7 @@
 
 import { newQuickJSWASMModule } from 'quickjs-emscripten';
 import { describe, expect, it } from 'vitest';
-import { limitBodyMemory } from './body-memory.js';
+import { limitBodyMemory, type RunMemory } from './body-memory.js';
 import { openHookResultCarry } from './hook-result-carry.js';
 import { SandboxMemoryPool } from './sandbox-memory.js';
 
@@ -149,7 +149,8 @@ describe('body memory', () => {
     expect(() => back.body(keep(0.7, 'more'))).toThrow('out of memory');
   });
 
-  it.each([1, 32])('a ctx.result that cannot be shown leaves the body its whole limit of %d MB', async (memoryMb) => {
+  // At 1 MB, `above` is less than the room that was given for the comparison: it ends the run only where that is taken back.
+  it.each([[1, 0.6], [32, 2.4]])('a ctx.result that cannot be shown leaves the body its whole limit of %d MB, and no more', async (memoryMb, above) => {
     const run = await open(memoryMb);
     // The time for the comparison is up while it takes the result in.
     let stopped = false;
@@ -170,8 +171,17 @@ describe('body memory', () => {
     expect([stopped, run.memory.over]).toEqual([true, false]);
     expect(run.body('let said; try { ctx.result } catch (e) { said = e.message } said')).toContain('too large or too deeply nested');
     expect(run.body(keep(memoryMb - 0.2))).toBe(Math.round((memoryMb - 0.2) * 10));
-    expect(() => run.body(keep(Math.ceil(memoryMb * 0.05) + 0.4, 'more'))).toThrow('out of memory');
+    expect(() => run.body(keep(above, 'more'))).toThrow('out of memory');
     carry.dispose();
+  });
+
+  it('while memory is set aside, only the engine\'s refusal of a block is passed over', async () => {
+    const run = await open(1);
+    const engine = (run.mod.getWasmMemory() as unknown as RunMemory).engine!;
+    const malloc = engine._malloc;
+    engine._malloc = () => { throw new Error('something else'); };
+    expect(() => run.memory.allowExtra(0)).toThrow('something else');
+    engine._malloc = malloc;
   });
 
   it('a queued job that grows the memory leaves the run its one context', async () => {
