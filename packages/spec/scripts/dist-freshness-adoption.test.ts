@@ -119,7 +119,7 @@ function seedClientSdkSurface(root: string): void {
 
 /**
  * The platform-skill surface, seeded for the reason the client-SDK one is: one
- * marked, always-fresh example under `skills/objectstack-platform`, and the four
+ * marked, always-fresh example under `skills/objectstack-platform`, and the five
  * packages that surface resolves beside spec, each built. Their exports carry
  * the `.d.ts` under `import` and a `.d.cts` under `require`, the shape of the
  * real core and runtime, so the fresh-dist control also proves that shape
@@ -138,6 +138,7 @@ function seedPlatformSkillSurface(root: string): void {
     { dir: 'runtime', name: '@objectstack/runtime' },
     { dir: 'objectql', name: '@objectstack/objectql' },
     { dir: 'drivers/driver-memory', name: '@objectstack/driver-memory' },
+    { dir: 'metadata', name: '@objectstack/metadata' },
   ]) {
     const pkgDir = path.join(root, 'packages', dir);
     fs.mkdirSync(path.join(pkgDir, 'src'), { recursive: true });
@@ -409,6 +410,24 @@ describe('check:skill-examples refuses a stale dist (#7181)', () => {
 
     const run = runGate(tree.spec, SKILL);
     expectRefusal(run, 'pnpm --filter @objectstack/spec check:skill-examples');
+    expect(run.stdout).not.toContain('prose examples type-check across');
+  }, 60_000);
+
+  it('names a nested package by its whole directory when that package is the stale one', () => {
+    // `packages/drivers/driver-memory` sits one directory below the others. The
+    // label used to stop at the first segment and send the reader to
+    // `packages/drivers`, which holds neither `src` nor `dist`.
+    seed(tree.spec, { distMtime: NEW, srcMtime: OLD });
+    seedSkill(tree.root, ['export const greeting: string = "ok";']);
+    const now = Math.floor(Date.now() / 1000);
+    fs.utimesSync(path.join(tree.root, 'packages', 'drivers', 'driver-memory', 'src', 'index.ts'), now, now);
+
+    const run = runGate(tree.spec, SKILL);
+    expect(run.status).toBe(EXIT_PREREQUISITE_NOT_MET);
+    expect(run.stderr).toContain('platform skill');
+    expect(run.stderr).toContain('OLDER than packages/drivers/driver-memory/src');
+    expect(run.stderr).not.toContain('packages/drivers/src');
+    expect(run.stderr).toContain('pnpm --filter @objectstack/driver-memory build');
     expect(run.stdout).not.toContain('prose examples type-check across');
   }, 60_000);
 
