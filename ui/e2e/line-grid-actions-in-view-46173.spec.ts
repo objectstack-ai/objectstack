@@ -305,9 +305,10 @@ test.describe('the buttons of a line stay in view while its grid is wider than i
       const last = await page.evaluate(() => {
         const cell = document.querySelector('tbody tr td:nth-last-child(2)')!.getBoundingClientRect();
         const pinned = document.querySelector('tbody tr [data-line-actions]')!.getBoundingClientRect();
-        return Math.round(document.documentElement.dir === 'rtl' ? cell.left - pinned.right : pinned.left - cell.right);
+        return document.documentElement.dir === 'rtl' ? cell.left - pinned.right : pinned.left - cell.right;
       });
-      expect(last).toBeGreaterThanOrEqual(0);
+      // A box scrolls by whole pixels, and with some fonts the table is a fraction wider.
+      expect(last).toBeGreaterThan(-1);
     });
 
     test(`${c.name}: a long text grown out of its cell stays under the buttons, and no key but Tab scrolls`, async ({ page }) => {
