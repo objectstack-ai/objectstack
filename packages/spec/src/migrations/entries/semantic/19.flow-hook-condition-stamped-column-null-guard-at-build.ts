@@ -24,7 +24,9 @@ export const entry: SemanticMigration = {
   replacement:
     'Guard each operand in the same branch: '
     + 'previous != null && previous.created_at != null && previous.created_at > …. A start condition\'s guard '
-    + 'holds at every edge and branch of the flow. has() is no guard.',
+    + 'holds at every edge and branch of the flow. has() is no guard. For *, /, % or a unary minus on '
+    + 'record.created_at or record.updated_at a guard repairs nothing: the runtime holds the column as text, so they '
+    + 'fault on every row. Measure a span (now() - record.created_at) or convert with datetime() instead.',
   reason:
     'The publish gate judges a flow or hook condition over the object as served, where created_at and '
     + 'updated_at are declared nullable fields, and leaves out only an ordering, a + or a - over the current '
