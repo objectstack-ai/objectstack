@@ -7,9 +7,11 @@
  * `$OS_TEST_BENCH_OUT`.
  *
  * No hook of ADR-0172 exists yet. The hooks here are stand-ins that ask for the unit
- * as its hook will (`requireTransaction: 'savepoint'`) and send what its D2 says one
- * sends on an object with no such rule: the object's lock (`objectLockFor`) and one
- * read of the rules. The variants, taken in turn on the same rows:
+ * as its hook will, on an update that carries the business unit field, and send what
+ * its D2 says one sends on an object with no such rule: the object's lock
+ * (`objectLockFor`) and one read of the rules. On an update that leaves the field alone
+ * the hook has no unit, and sends the read alone, after the commit. Each part names its
+ * writes `moved` or `left alone`. The variants, taken in turn on the same rows:
  *
  *   off    no hook
  *   unit   a hook that asks for the write's unit and sends nothing
@@ -79,17 +81,29 @@ export class UnitFieldBench {
     if (variant === 'off') return;
     const done = new WeakSet<object>();
     this.engine.registerHook('afterUpdate', async (ctx: Any) => {
+      const moved = 'unit' in ctx.input.data;
       if (variant === 'unit') return;
       // A write of many rows takes the lock and reads the rules once.
       const scope = ctx.dispatch?.scope;
       // `once`: one lock and one read for a whole transaction of the caller's.
       const key = variant === 'once' ? this.caller ?? scope : scope;
       if (key) { if (done.has(key)) return; done.add(key); }
-      await this.takeLock(object, 10_000);
+      if (moved) await this.takeLock(object, 10_000);
       if (variant !== 'lock') await this.readRules(object);
-    }, { object, packageId: PKG, priority: 180, requireTransaction: 'savepoint' });
+    }, { object, packageId: PKG, priority: 180, requireTransaction: 'savepoint', transactionFields: ['unit'] });
   }
   caller: object | undefined;
+
+  /** Whether the updates carry the business unit field. */
+  moved = true;
+  data(values: Any, object = CASE) { return this.moved && object === CASE ? { ...values, unit: null } : values; }
+  /** `measure` for updates that carry the field, and for updates that do not: those know no lock and no unit. */
+  async both(measure: (kind: string, variants: Variant[]) => Promise<void>, once = false) {
+    this.moved = true;
+    await measure('moved', [...(this.pg ? ['off', 'unit', 'lock', 'full'] : ['off', 'unit', 'full']) as Variant[], ...(once ? ['once' as Variant] : [])]);
+    this.moved = false;
+    try { await measure('left alone', ['off', 'full']); } finally { this.moved = true; }
+  }
 
   /** The insert's stand-in: it asks without waiting, for two seconds in all for one call. */
   bindInsert(object: string, variant: 'off' | 'record' | 'call') {
@@ -123,7 +137,7 @@ export class UnitFieldBench {
 
   update(object: string, id: string, context = this.member) {
     this.n++;
-    return this.engine.update(object, { amount: this.n, note: `note ${this.n}` }, { where: { id }, context });
+    return this.engine.update(object, this.data({ amount: this.n, note: `note ${this.n}` }, object), { where: { id }, context });
   }
 
   /** `body` inside a caller's transaction. */
@@ -211,17 +225,18 @@ export class UnitFieldBench {
   }
 
   async part_one() {
-    const all: Variant[] = this.pg ? ['off', 'unit', 'lock', 'full'] : ['off', 'unit', 'full'];
     const pick = (o: string, i: number) => this.rows[o]![2000 + (i % 2000)]!;
-    await this.compare('one update', CASE, all, 30, 20, (_v, i) => this.update(CASE, pick(CASE, i)));
+    await this.both(async (kind, variants) => {
+      await this.compare(`one update, ${kind}`, CASE, variants, 30, 20, (_v, i) => this.update(CASE, pick(CASE, i)));
+      await this.compare(`one update, ${kind}, HTTP`, CASE, variants, 20, 15, (_v, i) => this.http('PATCH', `/data/${CASE}/${pick(CASE, i)}`, this.data({ amount: i, note: `h ${i}` })));
+    });
     await this.compare('one update, A/A', PLAIN, ['off', 'unit' as Variant], 30, 20, (_v, i) => this.update(PLAIN, pick(PLAIN, i)), () => { this.engine.unregisterHooksByPackage(PKG); });
-    await this.compare('one update, HTTP', CASE, all, 20, 15, (_v, i) => this.http('PATCH', `/data/${CASE}/${pick(CASE, i)}`, { amount: i, note: `h ${i}` }));
   }
 
   async part_bulk() {
-    const all: Variant[] = this.pg ? ['off', 'unit', 'lock', 'full'] : ['off', 'unit', 'full'];
     const r = Number(process.env.OS_TEST_BENCH_ROUNDS ?? 5);
-    await this.compare('bulk update of 2000', CASE, all, r, 1, () => { this.n++; return this.engine.update(CASE, { amount: this.n }, { where: { note: 'bulk' }, multi: true, context: this.member }); });
+    await this.both((kind, variants) => this.compare(`bulk update of 2000, ${kind}`, CASE, variants.filter((v) => v === 'off' || v === 'full'), r, 1,
+      () => { this.n++; return this.engine.update(CASE, this.data({ amount: this.n }), { where: { note: 'bulk' }, multi: true, context: this.member }); }));
   }
 
   /** `count` sessions at once, each on rows of its own, for `ms`; with a rule write every `every` ms, where asked. */
@@ -261,19 +276,17 @@ export class UnitFieldBench {
   }
 
   async part_many() {
-    for (const count of [2, 8, 24]) for (let round = 0; round < 2; round++) for (const v of (this.pg ? ['off', 'unit', 'full'] : ['off', 'full']) as Variant[]) await this.stream('many sessions', v, count, 4000);
+    for (const count of [2, 8, 24]) await this.both(async (kind) => {
+      for (let round = 0; round < 2; round++) for (const v of ['off', 'full'] as Variant[]) await this.stream(`many sessions, ${kind}`, v, count, 4000);
+    });
     if (this.pg) for (const count of [8, 24]) for (const v of ['off', 'full'] as Variant[]) await this.stream('many sessions and a rule write every 200 ms', v, count, 8000, 200);
   }
 
   /** The default largest batch, saved as one transaction. */
   async part_batch() {
     const ids = this.ids(CASE, 2000, 501);
-    const all: Variant[] = ['off', 'full', 'once'];
-    await this.compare('atomic batch of 501 updates, HTTP', CASE, all, 4, 1, (_v, i) => {
-      this.caller = {};
-      return this.http('POST', `/data/${CASE}/batch`, { operation: 'update', records: ids.map((id) => ({ id, data: { amount: i, note: `batch ${i}` } })), options: { atomic: true } });
-    });
-    this.caller = undefined;
+    await this.both((kind, variants) => this.compare(`atomic batch of 501 updates, ${kind}, HTTP`, CASE, variants.filter((v) => v === 'off' || v === 'full'), 3, 1, (_v, i) =>
+      this.http('POST', `/data/${CASE}/batch`, { operation: 'update', records: ids.map((id) => ({ id, data: this.data({ amount: i, note: `batch ${i}` }) })), options: { atomic: true } })));
   }
 
   /** What creates come to while a rule write holds the object's lock, or waits for it. */
@@ -324,14 +337,15 @@ export class UnitFieldBench {
   }
 
   async part_lists() {
-    const all: Variant[] = this.pg ? ['off', 'unit', 'lock', 'full'] : ['off', 'unit', 'full'];
-    const withOnce: Variant[] = [...all, 'once'];
     const list = this.ids(CASE, 2000, 200);
     const r = Number(process.env.OS_TEST_BENCH_ROUNDS ?? 8);
-    await this.compare('200 updates', CASE, all, r, 1, async () => { for (const id of list) await this.update(CASE, id); });
-    await this.compare("200 updates in the caller's transaction", CASE, withOnce, r, 1, () => this.inCallers(async (c) => { for (const id of list) await this.update(CASE, id, c); }));
-    const entries = () => { this.n++; return list.map((id) => ({ where: { id }, data: { amount: this.n, note: `e ${this.n}` } })); };
-    await this.compare('updateEach of 200', CASE, withOnce, r * 2, 1, () => this.engine.updateEach(CASE, entries(), { context: this.member }));
-    await this.compare("updateEach of 200 in the caller's transaction", CASE, withOnce, r * 2, 1, () => this.inCallers((c) => this.engine.updateEach(CASE, entries(), { context: c })));
+    const entries = () => { this.n++; return list.map((id) => ({ where: { id }, data: this.data({ amount: this.n, note: `e ${this.n}` }) })); };
+    await this.both(async (kind, variants) => {
+      const alone = variants.filter((v) => v !== 'once');
+      await this.compare(`200 updates, ${kind}`, CASE, alone, r, 1, async () => { for (const id of list) await this.update(CASE, id); });
+      await this.compare(`200 updates in the caller's transaction, ${kind}`, CASE, variants, r, 1, () => this.inCallers(async (c) => { for (const id of list) await this.update(CASE, id, c); }));
+      await this.compare(`updateEach of 200, ${kind}`, CASE, variants, r * 2, 1, () => this.engine.updateEach(CASE, entries(), { context: this.member }));
+      await this.compare(`updateEach of 200 in the caller's transaction, ${kind}`, CASE, variants, r * 2, 1, () => this.inCallers((c) => this.engine.updateEach(CASE, entries(), { context: c })));
+    }, true);
   }
 }

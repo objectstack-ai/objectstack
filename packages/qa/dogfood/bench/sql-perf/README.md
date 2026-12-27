@@ -217,9 +217,9 @@ node packages/qa/dogfood/bench/sql-perf/unit-field.mjs --parts one,lists,batch \
   --db-url postgres://postgres@127.0.0.1:5432/bench                                           # an empty database
 ```
 
-ADR-0172 D2 has every update of an object with a business unit field ask for one unit of
-work, the object's lock and one read of the sharing rules, also where no rule names the
-field. This leg starts `os dev` on `./unit-field`, so every write meets the hooks a default
-stack binds, and times the same writes with none of the three, with the unit, with the lock
-and with all of them. `--audit` adds the audit plugin where the stack has none. The header
-of the script lists the parts.
+ADR-0172 D2 has an update that carries a business unit field run in one unit of work, with
+the object's lock and one read of the sharing rules, also where no rule names the field. An
+update that leaves the field alone pays the read. This leg starts `os dev` on `./unit-field`,
+so every write meets the hooks a default stack binds, and times both kinds of update with
+none of the three, with the unit, with the lock and with all of them. `--audit` adds the
+audit plugin where the stack has none. The header of the script lists the parts.
