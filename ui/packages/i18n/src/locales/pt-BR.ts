@@ -1847,6 +1847,7 @@ const pt = {
     attachmentsDropHint: "Solte arquivos aqui ou",
     attachmentsChooseFile: "escolha um arquivo",
     attachmentActions: "Mais para {{name}}",
+    attachmentComments: "Comentários em {{name}}",
     // objectstack#27055 — the record page v3.
     emptySections: "{{count}} seções vazias",
     emptySections_one: "{{count}} seção vazia",

@@ -125,8 +125,10 @@ export async function readHoldersOfDeclaredRules(
   };
   const idsOf = (unitRowsOnly: boolean): string[] =>
     [...new Set(rules.filter((rule) => onlyUnitRowsAreAsked(rule) === unitRowsOnly).map((rule) => String(rule.id)))];
-  await ask(idsOf(false), {});
-  await ask(idsOf(true), { recipient_type: { $in: UNIT_WORDS } });
+  await Promise.all([
+    ask(idsOf(false), {}),
+    ask(idsOf(true), { recipient_type: { $in: UNIT_WORDS } }),
+  ]);
   return held;
 }
 

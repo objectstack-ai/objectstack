@@ -2014,6 +2014,7 @@ const en = {
     attachmentsDropHint: 'Drop files here, or',
     attachmentsChooseFile: 'choose a file',
     attachmentActions: 'More for {{name}}',
+    attachmentComments: 'Comments on {{name}}',
     // objectstack#27055 — the record page v3.
     emptySections: '{{count}} empty sections',
     emptySections_one: '{{count}} empty section',

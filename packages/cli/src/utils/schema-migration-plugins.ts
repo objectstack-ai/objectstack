@@ -21,6 +21,7 @@ import {
   installLocalDoorFor,
   unavailableDatasource,
   uncomposedInstalledPackagesReading,
+  type InstalledAppsAlone,
   type InstalledPackagesProbe,
 } from './installed-packages-reading.js';
 import {
@@ -1410,6 +1411,12 @@ export interface SchemaMigrationComposition {
    * missing from the composed set.
    */
   installedPackages?: InstalledPackagesProbe;
+  /**
+   * [#46124] Set once the boot is up, on a data command's boot that composed
+   * the installed apps with no project beside them: what its database holds that
+   * none of them declares (`measureInstalledAppsAlone`).
+   */
+  installedAppsAlone?: InstalledAppsAlone;
   /** Where the plugins `os plugin install` installed were read from, when the caller asked for them (`installedPlugins`). */
   installedPlugins?: InstalledPluginsReading;
 }
@@ -1662,8 +1669,15 @@ export async function buildSchemaMigrationPlugins(opts: {
    * `serve` would mount when {@link servedPlatform} did not compose it (#44990).
    */
   installedPackages?: boolean;
-  /** [#44990] With {@link installedPackages}: connect their declared datasources too, on a boot that plans those. */
+  /** [#44990] With {@link installedPackages}: connect their declared datasources too, on a boot that reads or plans those. */
   connectInstalledDatasources?: boolean;
+  /**
+   * [#44990] With {@link installedPackages}: this boot plans tables (`plan`,
+   * `apply`, `unmapped-columns`), so with neither a host config nor a compiled
+   * artifact it composes nothing and names each installed package as not
+   * examined. [#46124] Every other boot composes the installed packages there.
+   */
+  plansTables?: boolean;
   /**
    * Also compose the plugins `os plugin install` installed, which `os serve`
    * registers after the config's `plugins` (`registerInstalledPlugins`): loaded
@@ -1697,8 +1711,11 @@ export async function buildSchemaMigrationPlugins(opts: {
     // [#44990] ⛔ Not for a boot that plans tables (`plan`, `apply`,
     // `unmapped-columns`): run from a wrong directory it would list the columns
     // the project adds to the platform's tables as orphaned, to be dropped. Each
-    // install record is named as not examined there.
-    if (opts.connectInstalledDatasources) {
+    // install record is named as not examined there. [#46124] A command that
+    // reads or rewrites rows drops nothing, so it goes on over the installed
+    // apps: what a run from a wrong directory leaves out is measured once the
+    // boot is up ({@link SchemaMigrationComposition.installedAppsAlone}).
+    if (opts.plansTables) {
       return { ...NOTHING_COMPOSED, installedPackages: { plugin: null, reading: await uncomposedInstalledPackagesReading() } };
     }
   }

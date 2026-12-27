@@ -1967,6 +1967,7 @@ const ar = {
     attachmentsDropHint: "أفلت الملفات هنا، أو",
     attachmentsChooseFile: "اختر ملفًا",
     attachmentActions: "المزيد لـ {{name}}",
+    attachmentComments: "التعليقات على {{name}}",
     // objectstack#27055 — the record page v3.
     emptySections: "أقسام فارغة: {{count}}",
     emptySections_zero: "أقسام فارغة: {{count}}",

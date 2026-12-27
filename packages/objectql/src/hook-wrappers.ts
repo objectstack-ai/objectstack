@@ -298,6 +298,12 @@ function isResultNotCarried(err: unknown, ctx: HookContext): boolean {
  * after its hook's `timeoutMs` reads `over` and changes neither `ctx.input` nor
  * `ctx.result`. Read by `packages/runtime/src/sandbox/body-runner.ts`, which
  * spells the same registered symbol.
+ *
+ * A run that has refused already, and only looks up the names its sentence
+ * prints, puts the refusal on the object: `refusal` answers the error to leave
+ * with. The time-out then ends the hook with that error, not with its own. Only
+ * this makes sure of it: a shorter limit inside the run can still end second,
+ * when the process stands still and both are due at once.
  */
 const HOOK_RUN_WAIT = Symbol.for('objectstack.hookRunWait');
 
@@ -442,7 +448,7 @@ export function wrapDeclarativeHook(
     let timer: ReturnType<typeof setTimeout> | undefined;
     // One per attempt. Set in the timer itself, so a handler that finishes in
     // the same tick already reads it, and again however else the wait ends.
-    const wait = { over: false };
+    const wait: { over: boolean; refusal?: () => unknown } = { over: false };
     const start = () => {
       Reflect.defineProperty(ctx, HOOK_RUN_WAIT, { value: wait, configurable: true });
       try {
@@ -457,7 +463,9 @@ export function wrapDeclarativeHook(
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             wait.over = true;
-            reject(markHookTimeLimit(new Error(`Hook '${meta.name}' timed out after ${timeoutMs}ms`)));
+            reject(wait.refusal
+              ? wait.refusal()
+              : markHookTimeLimit(new Error(`Hook '${meta.name}' timed out after ${timeoutMs}ms`)));
           }, timeoutMs);
         }),
       ]);
