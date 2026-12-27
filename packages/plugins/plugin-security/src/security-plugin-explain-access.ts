@@ -70,7 +70,7 @@
 import { isExternalAudienceContext, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
 import { fixedInnerReadOf } from '@objectstack/spec/data';
 import { OWNERSHIP_QUEUE_SERVICE, type AuthoredRowWriteOperation, type IOwnershipQueueService, type RecordDepth } from '@objectstack/spec/contracts';
-import { resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
+import { resolveCeilingDepth, resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
 import type { ExplainDecision, ExplainOperation, PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
 import { absentUnderCallerRead, readUnlessRefused, requiredCapsForOperation, unreadableUnderCallerRead } from './security-plugin.js';
@@ -90,7 +90,6 @@ import {
   delegatedOrganizationRefusal,
   explainAccessForAsker,
   explainRecordsForAsker,
-  intersectDelegatedScope,
   readSysUserRow,
   resolveDelegatorContext,
 } from './explain-engine.js';
@@ -104,6 +103,7 @@ import {
  * for which members are getters.
  */
 export interface ExplainAccessHost {
+  readonly companyDepth: SecurityPlugin['companyDepth'];
   readonly baselinePermissionSets: SecurityPlugin['baselinePermissionSets'];
   readonly logger: SecurityPlugin['logger'];
   readonly delegatedAdminGate: SecurityPlugin['delegatedAdminGate'];
@@ -178,7 +178,7 @@ export async function mayDescribeAnotherUser(
 }
 
 /** The members of the security plugin the explain answer reads. */
-type ExplainCallerHost = Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>;
+type ExplainCallerHost = Pick<ExplainAccessHost, 'companyDepth' | 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>;
 
 /**
  * The `security/explain` answer for a caller: the body both explain doors
@@ -469,8 +469,7 @@ async function explainForCallerSettledOnce(
       this.getObjectSecurityMeta(o),
     ]);
     const delegatorDepth = await resolveRecordDepth(this, 'write', o, del.context, delegatorSets, { isPrivate: meta.isPrivate });
-    const declared = this.permissionEvaluator.getDeclaredScope('write', o, sets, { isPrivate: meta.isPrivate });
-    const agentDepth: RecordDepth = { scope: intersectDelegatedScope(declared, delegatorDepth.scope).agentLegScope };
+    const agentDepth = await resolveCeilingDepth(this, 'write', o, c, sets, { isPrivate: meta.isPrivate });
     const agent = {
       ...c,
       __writeScope: agentDepth,
@@ -539,6 +538,7 @@ async function explainForCallerSettledOnce(
       sharingServiceWired: this.resolveKernelService?.('sharing') != null,
       resolveSets: (c: any) => this.resolvePermissionSetsForContext(c),
       evaluator: this.permissionEvaluator,
+      companyDepth: this.companyDepth,
       getObjectSecurityMeta: (o: string) => this.getObjectSecurityMeta(o),
       requiredCaps: (meta: any, engineOp: string) => requiredCapsForOperation(meta, engineOp),
       computeRlsFilter: (sets, o, engineOp, c) => this.computeRlsFilter(sets as any, o, engineOp, c),

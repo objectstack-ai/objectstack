@@ -633,6 +633,7 @@ const en = {
           own_and_reports: "the ones they and their reports own, plus the ones visible by default",
           unit: "the ones their department own, plus the ones visible by default",
           unit_and_below: "the ones their department and the ones below it own, plus the ones visible by default",
+          company: "all of their company, whoever owns them, plus the ones visible by default",
           org: "the ones anyone in the organization own, plus the ones visible by default",
           default: 'as the default says ("{{owd}}")',
           rowRule: "only the ones the row rules of permission set {{sets}} let them see",
@@ -935,6 +936,7 @@ const en = {
         deleteTransfer: "delete, manage recycle bin or transfer on “{{obj}}”",
         export: "export on “{{obj}}”", guestWildcard: "access to every object",
         guestEdit: "edit on “{{obj}}”", guestDeleteOwn: "delete one’s own records on “{{obj}}”",
+        guestCompanyScope: "the record scope “Own company” on “{{obj}}”",
       },
       adj: {
         adjust: "Adjust", done: "Finish adjusting",

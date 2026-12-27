@@ -114,7 +114,7 @@ import {
 // re-derived: step 3.6 needs to know which row the ENGINE will write.
 import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from '@objectstack/metadata-core';
 import type { II18nService, IMetadataService, IObjectQLEngine, RecordDepth, SharingWriteVerdict } from '@objectstack/spec/contracts';
-import { resolveRecordDepth } from './record-depth.js';
+import { resolveCeilingDepth, resolveRecordDepth } from './record-depth.js';
 import { crossFieldClassRefusalCarriedBy, findCrossFieldClassRefusal } from '@objectstack/formula';
 import { declaredHttpStatus } from '@objectstack/types';
 import type { SecurityPlugin } from './security-plugin.js';
@@ -129,9 +129,6 @@ import { applyAppAutomationOrganizationWall, RunCallerFactsMemo } from './app-au
 import { delegatedUnitReadScope, isUnreadableAddressedRowRefusal } from './delegated-admin-gate.js';
 import { assertRecordsHoldable } from './record-hold-gate.js';
 import { isRowWriteProbe, logGateRefusal, type AuthzMiddlewareFn } from './record-row-write-probe.js';
-import {
-  intersectDelegatedScope,
-} from './explain-engine.js';
 import { jsonColumnCheckRefusalCarriedBy, storedFormCheckJudge } from './rls-check-stored-form.js';
 import { compiledPolicyNameOf, policyDeclaresClause } from './rls-compiler.js';
 import { andComposeLayers, intersectTenantLayer0Verdicts } from './tenant-layer.js';
@@ -620,7 +617,7 @@ function labelList(ctx: PluginContext, labels: readonly string[], locale: Denial
  * probe, whose verdict is admitted or refused and nothing more.
  */
 async function readDoorAnswerForGateRefusal(
-  this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'getCallerPreImage'>,
+  this: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'getCallerPreImage'>,
   opCtx: any,
   refusal: unknown,
   nestedInOperation: boolean,
@@ -653,6 +650,7 @@ async function readDoorAnswerForGateRefusal(
  * for which members are getters.
  */
 export interface AuthzMiddlewareHost {
+  readonly companyDepth: SecurityPlugin['companyDepth'];
   readonly delegatedAdminGate: SecurityPlugin['delegatedAdminGate'];
   readonly engineOperationScope: SecurityPlugin['engineOperationScope'];
   readonly epoch: SecurityPlugin['epoch'];
@@ -733,7 +731,7 @@ function judgedUnderObjectName(opCtx: any, ql: IObjectQLEngine): any {
 
 /** The authorization middleware registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerAuthzMiddleware(
-  this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'>,
+  this: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -1588,7 +1586,7 @@ export function registerAuthzMiddleware(
       // [ADR-0090 D10 — maintainer ruling 2026-09-08, option 1] The DELEGATED
       // principal's own depth is its ceiling's DECLARED depth, and a ceiling
       // that declares none says nothing about visibility — so the delegator's
-      // depth stands (`intersectDelegatedScope`). Before this, the ceiling's
+      // depth stands (`resolveCeilingDepth`). Before this, the ceiling's
       // silence was read as `own` by `getEffectiveScope`'s owner-only default
       // and every `viewAllRecords` manager collapsed to `own + shares` the
       // moment an OAuth MCP client asked on their behalf.
@@ -1600,12 +1598,12 @@ export function registerAuthzMiddleware(
       //
       // The delegator's leg is the delegator's own depth, from the delegator's
       // own context, units included; the agent's is a ceiling, held at no post,
-      // so it carries a scope alone.
+      // so it carries no legs.
       const depthFor = async (opClass: 'read' | 'write'): Promise<{ agentLeg: RecordDepth; delegatorLeg: RecordDepth } | null> => {
         if (!delegatorSets) return null;
         const delegatorLeg = await resolveRecordDepth(this, opClass, opCtx.object, delegatorContext, delegatorSets, { isPrivate: secMeta.isPrivate });
-        const declared = this.permissionEvaluator.getDeclaredScope(opClass, opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate });
-        return { agentLeg: { scope: intersectDelegatedScope(declared, delegatorLeg.scope).agentLegScope }, delegatorLeg };
+        const agentLeg = await resolveCeilingDepth(this, opClass, opCtx.object, opCtx.context, permissionSets, { isPrivate: secMeta.isPrivate });
+        return { agentLeg, delegatorLeg };
       };
       // The AGENT's own depth drives plugin-sharing's owner-match for the
       // agent identity (unchanged on the non-delegated path).
@@ -3715,7 +3713,7 @@ function asksForTransfer(opCtx: { data?: unknown; options?: unknown }): boolean 
  * readable scope beside this one still binds.
  */
 async function predicateWriteFloorRelief(
-  this: Pick<AuthzMiddlewareHost, 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeWriteCheckFilter' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
+  this: Pick<AuthzMiddlewareHost, 'companyDepth' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeWriteCheckFilter' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   opCtx: any,
   permissionSets: PermissionSet[],
   floored: Record<string, unknown>,

@@ -633,6 +633,7 @@ const zh = {
           own_and_reports: "本人及下属负责的，加上默认可见的",
           unit: "本部门负责的，加上默认可见的",
           unit_and_below: "本部门及下级负责的，加上默认可见的",
+          company: "本公司的全部记录，加上默认可见的",
           org: "全组织负责的，加上默认可见的",
           default: "按默认：{{owd}}",
           rowRule: "只有权限集{{sets}}的行级规则放行的记录",
@@ -921,6 +922,7 @@ const zh = {
         system: "系统功能", viewModifyAll: "「{{obj}}」的查看全部或修改全部", viewAllFields: "「{{obj}}」的全部字段",
         deleteTransfer: "「{{obj}}」的删除、管理回收站或转移", export: "「{{obj}}」的导出", guestWildcard: "全部对象的权限",
         guestEdit: "「{{obj}}」的编辑", guestDeleteOwn: "「{{obj}}」里删除自己负责的记录",
+        guestCompanyScope: "「{{obj}}」的记录范围「本公司」",
       },
       adj: {
         adjust: "调整", done: "结束调整", intro: "在 {{app}} 默认之上调整了 {{n}} 项", header: "已调整 {{count}} 处",

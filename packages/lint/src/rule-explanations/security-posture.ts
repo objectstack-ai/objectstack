@@ -389,6 +389,23 @@ export const SECURITY_CROSS_SET_FIELD_REOPEN_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const SECURITY_COMPANY_SCOPE_NO_COMPANY_EXPLANATION: RuleExplanation = {
+  rule: 'security-company-scope-no-company',
+  covers: 'where the record scope `company` has no effect',
+  paragraphs: [
+    'The record scope `company` reaches the records marked with a company of the position that grants it ' +
+      '(ADR-0117 D6). The mark is the platform column `owning_company_id`, which an object carries exactly where ' +
+      'it carries `owner_id`: its records belong to people (`ownership: \'user\'`, or none declared) and are ' +
+      'stored here. On an object with another `ownership`, or one whose records are held in another system, no ' +
+      'record names a company, so the scope adds nothing.',
+    'Use `org` where the holders should reach every record, or a sharing rule for some of them. Where the records ' +
+      'do belong to people, declare `ownership: \'user\'`, and each new record is marked with a company.',
+    'The finding is a `warning` and no door refuses the set: in an organization with fewer than two companies ' +
+      '`company` reads as `org`, on such an object too, so the set stops reaching these records only when the ' +
+      'second company is created. An object that another package provides is not judged.',
+  ],
+};
+
 export const SECURITY_UPDATE_POLICY_NO_CHECK_EXPLANATION: RuleExplanation = {
   rule: 'security-update-policy-no-check',
   covers: 'why a caller-keyed update policy should declare a check',

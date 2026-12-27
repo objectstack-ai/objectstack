@@ -92,8 +92,9 @@ two units of kind `company`, the top one included, the interface shows it as
 With one company, or none, nothing changes on any screen, and nothing changes for
 a person who may not read business units, such as an external member. The fields
 of a record page stay as they are, and an object of an external datasource does
-not offer it. An open page shows it after a reload. The company is a record's origin and never a permission: it
-decides nobody's access.
+not offer it. An open page shows it after a reload. The company is a record's origin. It
+decides access only through a permission set with the record scope
+**Own company** ([Step 3](#step-3--assign-positions)).
 
 A new record gets the company of its master or of the record it comes from, else
 that of its owner's department. The last field of the form shows it before the
@@ -296,6 +297,17 @@ position's unit. Organization-wide depth and
 View All / Modify All ignore the unit, and `own_and_reports` follows the
 manager chain. The depth reaches the people of the unit: someone who belongs to
 two units brings the records they own to both managers.
+
+In a group of companies, choose **Own company** as the record scope of a
+permission set to give its holders all records of one company, whoever owns them.
+Which company follows from the unit the position is assigned in: "finance clerk"
+held in East reaches East, held at the group's top unit it reaches every company.
+Viewing and changing are chosen apart. A position held in a department beside the
+companies, such as a finance department of the group, has no company and reaches
+nothing by this scope; assign it at the top unit if its people work for every
+company. While the organization has fewer than two companies,
+**Own company** is the whole organization
+([details](/docs/permissions/permission-sets#one-company-of-a-group)).
 
 One person can hold the same position in several units, one assignment for each:
 "sales manager of East" and "sales manager of South" are two rows, and the depth

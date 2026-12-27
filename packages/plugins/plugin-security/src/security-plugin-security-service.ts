@@ -69,7 +69,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
-import { resolveRecordDepth } from './record-depth.js';
+import { depthName, resolveCeilingDepth, resolveRecordDepth } from './record-depth.js';
 import {
   resolveDelegatorContext,
   delegatedOrganizationRefusal,
@@ -99,6 +99,7 @@ import {
  * for which members are getters.
  */
 export interface SecurityServiceHost {
+  readonly companyDepth: SecurityPlugin['companyDepth'];
   readonly acceptedDefaultPermissionSets: SecurityPlugin['acceptedDefaultPermissionSets'];
   readonly baselinePermissionSets: SecurityPlugin['baselinePermissionSets'];
   readonly bootstrapPermissionSets: SecurityPlugin['bootstrapPermissionSets'];
@@ -139,7 +140,7 @@ export interface SecurityServiceHost {
 
 /** The `security` service registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerSecurityService(
-  this: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
+  this: Pick<SecurityServiceHost, 'companyDepth' | 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -254,7 +255,7 @@ export function registerSecurityService(
       },
       // [ADR-0111 D1 DEPTH] Effective WRITE scope — the scope of the depth
       // `resolveWriteDepth` answers, for a caller that reads no legs.
-      resolveWriteScope: async (object: string, context?: any): Promise<ObjectAccessScope> => (await resolveWriteDepth(object, context)).scope,
+      resolveWriteScope: async (object: string, context?: any): Promise<RecordDepth['scope']> => (await resolveWriteDepth(object, context)).scope,
       resolveWriteDepth,
       // [ADR-0090 D10 — maintainer ruling 2026-09-08, consequence 2] The
       // delegated-read diagnostic. NOT an enforcement path: it decides
@@ -264,7 +265,7 @@ export function registerSecurityService(
       // because the caller is an AI that will otherwise report `total: 0` as
       // an answer (the measured failure on #16549).
       //
-      // Resolved from the SAME two evaluator calls the CRUD middleware makes
+      // Resolved by the SAME two calls the CRUD middleware makes
       // when it stashes `__readScope` (step 2.6), folded by the SAME
       // `intersectDelegatedScope`. That is what stops it becoming a phantom
       // check: it cannot report a narrowing the query did not have, and it
@@ -286,9 +287,9 @@ export function registerSecurityService(
           const meta = await this.getObjectSecurityMeta(object);
           const sets = await this.resolvePermissionSetsForContext(context);
           const delegatorSets = await this.resolvePermissionSetsForContext(del.context);
-          const delegatorScope = (await resolveRecordDepth(this, 'read', object, del.context, delegatorSets, { isPrivate: meta.isPrivate })).scope;
-          const declared = this.permissionEvaluator.getDeclaredScope('read', object, sets, { isPrivate: meta.isPrivate });
-          const folded = intersectDelegatedScope(declared, delegatorScope);
+          const delegatorScope = depthName(await resolveRecordDepth(this, 'read', object, del.context, delegatorSets, { isPrivate: meta.isPrivate }));
+          const ceiling = await resolveCeilingDepth(this, 'read', object, context, sets, { isPrivate: meta.isPrivate });
+          const folded = intersectDelegatedScope(depthName(ceiling), delegatorScope);
           if (!folded.narrowedByCeiling) return none;
           return {
             narrowed: true,

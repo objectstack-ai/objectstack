@@ -115,7 +115,7 @@ import type {
 import { objectPermissionGrants, type EffectiveObjectPermission, type PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
-import { recordDepthOver, type HeldPost, type PermissionSetHolding } from './record-depth.js';
+import { depthByPost, recordDepthOver, type HeldPost, type PermissionSetHolding } from './record-depth.js';
 import { PermissionDeniedError } from './errors.js';
 import { EXTERNAL_DEFAULT_PERMISSION_SET } from './objects/default-permission-sets.js';
 import {
@@ -308,10 +308,13 @@ async function objectAccessEntryOf(
       (op) => evaluator.checkObjectPermission(op, object, [set], { isPrivate }),
     ))
     .map((set) => set.name);
-  const declaredDepth = (opClass: 'read' | 'write') =>
-    evaluator.getDeclaredScope(opClass, object, [...sets], { isPrivate }) === undefined
-      ? null
-      : recordDepthOver(evaluator, opClass, object, holdings, { isPrivate }).scope;
+  const declaredDepth = (opClass: 'read' | 'write') => {
+    if (evaluator.getDeclaredScope(opClass, object, [...sets], { isPrivate }) === undefined) return null;
+    const { scope } = recordDepthOver(evaluator, opClass, object, holdings, { isPrivate });
+    // The page is about the position, not about one organization's companies: it names the depth as declared.
+    const company = scope !== 'org' && depthByPost(evaluator, opClass, object, holdings, { isPrivate }).some((post) => post.company);
+    return company ? 'company' : scope;
+  };
   return {
     object,
     allowRead,

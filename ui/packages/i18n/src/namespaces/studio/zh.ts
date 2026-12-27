@@ -56,6 +56,7 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.scope.value.own_and_reports': '本人及下属',
   'perm.scope.value.unit': '本部门',
   'perm.scope.value.unit_and_below': '本部门及下级',
+  'perm.scope.value.company': '本公司',
   'perm.scope.value.org': '全组织',
   'perm.scope.hierarchyHint': '需要企业版；否则仅限本人',
   'perm.scope.readTip': '读取范围：本权限集的读取按用户在组织中的位置覆盖哪些记录。',

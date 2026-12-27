@@ -650,6 +650,7 @@ const es = {
           own_and_reports: "los propios, los de las personas a su cargo y los visibles de forma predeterminada",
           unit: "los de su departamento y los visibles de forma predeterminada",
           unit_and_below: "los de su departamento y de los departamentos inferiores y los visibles de forma predeterminada",
+          company: "todos los de su empresa y los visibles de forma predeterminada",
           org: "los de cualquier propietario de la organización y los visibles de forma predeterminada",
           default: "según el valor predeterminado («{{owd}}»)",
           rowRule: "solo los que permiten las reglas de fila (conjunto de permisos: {{sets}})",
@@ -965,6 +966,7 @@ const es = {
         deleteTransfer: "eliminar, administrar la papelera o transferir en «{{obj}}»",
         export: "exportar en «{{obj}}»", guestWildcard: "acceso a todos los objetos",
         guestEdit: "editar en «{{obj}}»", guestDeleteOwn: "eliminar lo propio en «{{obj}}»",
+        guestCompanyScope: "el alcance de registros «Empresa propia» en «{{obj}}»",
       },
       adj: {
         adjust: "Ajustar", done: "Terminar el ajuste",

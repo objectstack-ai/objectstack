@@ -650,6 +650,7 @@ const fr = {
           own_and_reports: "les siens, ceux des personnes sous sa responsabilité et ceux visibles par défaut",
           unit: "ceux de son service et ceux visibles par défaut",
           unit_and_below: "ceux de son service et des services subordonnés, et ceux visibles par défaut",
+          company: "tous ceux de son entreprise et ceux visibles par défaut",
           org: "ceux de tous les propriétaires de l’organisation et ceux visibles par défaut",
           default: "selon la valeur par défaut (« {{owd}} »)",
           rowRule: "seulement ceux que les règles de ligne laissent voir (ensemble d’autorisations : {{sets}})",
@@ -966,6 +967,7 @@ const fr = {
         deleteTransfer: "supprimer, gérer la corbeille ou transférer sur « {{obj}} »",
         export: "exporter sur « {{obj}} »", guestWildcard: "accès à tous les objets",
         guestEdit: "modifier sur « {{obj}} »", guestDeleteOwn: "supprimer ses propres enregistrements sur « {{obj}} »",
+        guestCompanyScope: "la portée « Son entreprise » sur « {{obj}} »",
       },
       adj: {
         adjust: "Ajuster", done: "Terminer l’ajustement",

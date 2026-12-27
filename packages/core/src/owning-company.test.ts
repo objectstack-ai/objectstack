@@ -5,6 +5,7 @@ import {
   OWNING_COMPANY_CHAIN_MAX_DEPTH,
   judgeOwningCompanies,
   resolveCoveredCompanies,
+  resolveGroupCoverage,
   resolveOwningCompanies,
   type OwningCompanyReader,
   type OwningCompanyUnit,
@@ -189,6 +190,16 @@ describe('[ADR-0117 D6] which companies a unit covers', () => {
       // No mark: the group's top covers what is below it, the head-office department nothing.
       else expect([...covered.get(id)!.companies].sort()).toEqual(id === 'group' ? ['east', 'south', 'suzhou'] : []);
     }
+  });
+
+  it('names the group each unit stands in: the top of its own tree, where a company is below that top', async () => {
+    const groupOf = async (rows: Row[], ...ids: string[]) => Object.fromEntries((await resolveGroupCoverage(ids, readerOver(rows))).groupOf);
+    expect(await groupOf(RULED, 'east_sales', 'gone')).toEqual({ east_sales: 'group' });
+    expect(await groupOf(GROUP, 'finance')).toEqual({ finance: 'group' });
+    // A second group, a company alone and a tree without a company, in one organization.
+    const more: Row[] = [...GROUP, ['other', 'company'], ['mill', 'company', 'other'], ['solo', 'company'], ['office', 'department', 'solo'], ['club', 'division']];
+    expect(await groupOf(more, 'finance', 'mill', 'other', 'office', 'solo', 'club')).toEqual({ finance: 'group', mill: 'other', other: 'other' });
+    expect(await groupOf(RULED)).toEqual({});
   });
 
   it('reads the companies once, and one level at a time for everybody together', async () => {

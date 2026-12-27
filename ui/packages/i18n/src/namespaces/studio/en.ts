@@ -66,6 +66,7 @@ const STUDIO_EN: Record<string, string> = {
   'perm.scope.value.own_and_reports': 'Own and reports',
   'perm.scope.value.unit': 'My unit',
   'perm.scope.value.unit_and_below': 'My unit and below',
+  'perm.scope.value.company': 'Own company',
   'perm.scope.value.org': 'Whole org',
   'perm.scope.hierarchyHint': 'requires enterprise; otherwise owner-only',
   'perm.scope.readTip': 'Read scope: which records this set’s read reaches, by where the user sits in the org.',

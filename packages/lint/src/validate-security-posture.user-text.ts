@@ -21,6 +21,7 @@
  * | rule id | params |
  * |---|---|
  * | `security-private-no-readscope` | `permissionSet`, `object` |
+ * | `security-company-scope-no-company` | `permissionSet`, `object` |
  * | `security-master-detail-ungranted` | `object`, `master` (`''` when the runtime's parent names none) |
  * | `security-book-audience-unknown-set` | `book`, `permissionSet` |
  * | `security-controlled-by-parent-master-reference-hidden` | `permissionSet`, `field` |
@@ -50,6 +51,7 @@ import {
   SECURITY_BOOK_AUDIENCE_UNKNOWN_SET,
   SECURITY_CBP_MASTER_REFERENCE_HIDDEN,
   SECURITY_CBP_OWNER_POLICY_WITHOUT_OPT_IN,
+  SECURITY_COMPANY_SCOPE_NO_COMPANY,
   SECURITY_CROSS_SET_FIELD_REOPEN,
   SECURITY_MASTER_DETAIL_UNGRANTED,
   SECURITY_PRIVATE_NO_READSCOPE,
@@ -124,6 +126,45 @@ export const SECURITY_POSTURE_USER_TEXT: UserTextCatalog = Object.freeze({
       `권한 세트 "${p.permissionSet}"의 보유자는 자신이 소유하거나 공유받은 "${p.object}" 레코드만 볼 수 있습니다. ` +
       `"${p.object}"은(는) 비공개이고, 이 권한 세트는 읽기 범위 없이 읽기 권한을 부여합니다. 더 많은 레코드를 ` +
       `보아야 한다면 권한 세트에 읽기 범위(Read scope)를 지정하거나 개체의 공유 설정을 넓히세요.`,
+  },
+  [SECURITY_COMPANY_SCOPE_NO_COMPANY]: {
+    en: (p) =>
+      `The record scope "Own company" in permission set "${p.permissionSet}" has no effect on "${p.object}": its ` +
+      `records name no company. Choose the whole organization, or share the records with a sharing rule.`,
+    'zh-Hans': (p) =>
+      `权限集“${p.permissionSet}”中的记录范围“本公司”对“${p.object}”不起作用：它的记录没有写公司。` +
+      `请改选全组织，或用共享规则共享这些记录。`,
+    'zh-Hant': (p) =>
+      `權限集「${p.permissionSet}」中的記錄範圍「本公司」對「${p.object}」不起作用：它的記錄沒有寫公司。` +
+      `請改選全組織，或用共用規則共用這些記錄。`,
+    es: (p) =>
+      `El alcance de registros "Empresa propia" del conjunto de permisos "${p.permissionSet}" no tiene efecto en ` +
+      `"${p.object}": sus registros no indican ninguna empresa. Elija toda la organización o comparta los registros ` +
+      `con una regla de uso compartido.`,
+    ar: (p) =>
+      `لا أثر لنطاق السجلات "شركته" في مجموعة الأذونات "${p.permissionSet}" على "${p.object}": سجلاته لا تذكر أي شركة. ` +
+      `اختر المؤسسة كلها أو شارك السجلات بقاعدة مشاركة.`,
+    fr: (p) =>
+      `La portée « Son entreprise » de l’ensemble d’autorisations « ${p.permissionSet} » n’a aucun effet sur ` +
+      `« ${p.object} » : ses enregistrements n’indiquent aucune entreprise. Choisissez toute l’organisation, ou ` +
+      `partagez les enregistrements avec une règle de partage.`,
+    'pt-BR': (p) =>
+      `O escopo de registros "Própria empresa" do conjunto de permissões "${p.permissionSet}" não tem efeito em ` +
+      `"${p.object}": os registros não indicam nenhuma empresa. Escolha toda a organização ou compartilhe os ` +
+      `registros com uma regra de compartilhamento.`,
+    ru: (p) =>
+      `Область записей «Своей компании» в наборе разрешений «${p.permissionSet}» не действует для «${p.object}»: в ` +
+      `его записях не указана компания. Выберите всю организацию или предоставьте доступ к записям правилом общего доступа.`,
+    de: (p) =>
+      `Der Datensatzumfang „Eigenes Unternehmen“ im Berechtigungssatz „${p.permissionSet}“ hat keine Wirkung auf ` +
+      `„${p.object}“: Die Datensätze nennen kein Unternehmen. Wählen Sie die gesamte Organisation, oder geben Sie ` +
+      `die Datensätze mit einer Freigaberegel frei.`,
+    ja: (p) =>
+      `権限セット「${p.permissionSet}」のレコード範囲「自社」は「${p.object}」には効果がありません。レコードに会社が` +
+      `記録されていないためです。組織全体を選ぶか、共有ルールでレコードを共有してください。`,
+    ko: (p) =>
+      `권한 세트 "${p.permissionSet}"의 레코드 범위 "소속 회사"는 "${p.object}"에 효과가 없습니다. 이 레코드에는 회사가 ` +
+      `기록되어 있지 않습니다. 조직 전체를 선택하거나 공유 규칙으로 레코드를 공유하세요.`,
   },
   [SECURITY_MASTER_DETAIL_UNGRANTED]: {
     en: (p) =>

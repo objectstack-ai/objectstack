@@ -352,13 +352,14 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
    * Read-only OUTPUT (maintainer ruling 「允许加只读字段」), `depth` layer
    * only: the effective record depth the layer's `detail` names, as a value.
    * Present when the depth axis applies (the record baseline is not already
-   * org-wide) and the depth is one of the five canonical values; it answers
+   * org-wide) and the depth is one of the canonical values; it answers
    * which records the operation reaches when
-   * `allowed` is true and means nothing otherwise. Omitted on every other
-   * layer, and by engines that predate it.
+   * `allowed` is true and means nothing otherwise. `company` stands for that
+   * depth and whatever narrower one the person holds beside it. Omitted on
+   * every other layer, and by engines that predate it.
    */
   scope: ObjectAccessScopeSchema.optional()
-    .describe('depth layer only: the effective record depth (own, own_and_reports, unit, unit_and_below, org) the detail names; present when the depth axis applies, meaningful only when the operation is allowed.'),
+    .describe('depth layer only: the effective record depth (own, own_and_reports, unit, unit_and_below, company, org) the detail names; present when the depth axis applies, meaningful only when the operation is allowed.'),
   /**
    * Read-only OUTPUT (maintainer ruling 「允许加只读字段」), `owd_baseline`
    * layer only: the record baseline the layer's `detail` names, as values.

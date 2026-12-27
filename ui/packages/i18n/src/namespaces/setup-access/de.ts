@@ -633,6 +633,7 @@ const de = {
           own_and_reports: "die eigenen, die der unterstellten Personen und die standardmäßig sichtbaren",
           unit: "die der eigenen Abteilung und die standardmäßig sichtbaren",
           unit_and_below: "die der eigenen Abteilung und der untergeordneten Abteilungen und die standardmäßig sichtbaren",
+          company: "alle des eigenen Unternehmens und die standardmäßig sichtbaren",
           org: "die aller Eigentümer in der Organisation und die standardmäßig sichtbaren",
           default: "gemäß Standard („{{owd}}“)",
           rowRule: "nur die, die von den Zeilenregeln freigegeben werden (Berechtigungssatz: {{sets}})",
@@ -937,6 +938,7 @@ const de = {
         deleteTransfer: "Löschen, Papierkorb verwalten oder Übertragen bei „{{obj}}“",
         export: "Exportieren bei „{{obj}}“", guestWildcard: "Zugriff auf alle Objekte",
         guestEdit: "Bearbeiten bei „{{obj}}“", guestDeleteOwn: "Löschen eigener Datensätze bei „{{obj}}“",
+        guestCompanyScope: "der Datensatzumfang „Eigenes Unternehmen“ bei „{{obj}}“",
       },
       adj: {
         adjust: "Anpassen", done: "Anpassung beenden",
