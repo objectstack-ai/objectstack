@@ -761,7 +761,7 @@ async function readHolds(
  * with no unit, is not written again. With no `unit`, held anywhere is held: an
  * assignment without a unit would widen the user's access.
  *
- * A duplicate refusal is read against what the user holds by then. The row's
+ * A duplicate refusal of `sys_user_position` is read against what the user holds by then. The row's
  * unit among it: another request assigned the position at the same moment.
  * Another unit alone: the database still has the old key (`held_elsewhere`).
  */
@@ -813,7 +813,8 @@ async function assignRowPositions(
       outcomes.push(await answer(position, 'assigned', unit?.id));
     } catch (error) {
       // A read that fails here leaves the refusal as it came.
-      const now = isUniqueViolationError(error)
+      // One on another object is a hook's own write, and says nothing about this key.
+      const now = isUniqueViolationError(error) && (error as { object?: unknown }).object === 'sys_user_position'
         ? heldAs(await read().catch(() => new Map<string, Array<string | undefined>>()), position)
         : undefined;
       if (now) {

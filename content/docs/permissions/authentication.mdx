@@ -1714,7 +1714,9 @@ every row through better-auth so the accounts are login-capable:
   are held in that unit. A unit that is not found, that several units match, or
   that is refused costs the row its unit and its new positions, never the user:
   `rows[].businessUnit` says what happened and `summary.businessUnits` counts
-  it. Nobody can be added to a unit that is switched off: the row is `refused`
+  it. One import gives a person one unit: the same person twice in one file is
+  refused, so two units take two imports, the second with `mode: 'upsert'`.
+  Nobody can be added to a unit that is switched off: the row is `refused`
   with `cause: 'business_unit_switched_off'`. A person who already belongs to
   the unit is `already_assigned`, also when the unit was switched off since, or
   when the membership only begins later. One whose membership of it has ended is

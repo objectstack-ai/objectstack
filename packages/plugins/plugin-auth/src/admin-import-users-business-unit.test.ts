@@ -19,8 +19,8 @@ const ACTOR_CTX = { userId: 'admin-1', positions: [], permissions: [] };
 const refusal = (code: string, status: number, message = code) => Object.assign(new Error(message), { code, status });
 
 /** The engine's duplicate envelope, with the driver's error as its cause (`DuplicateRecordError`). */
-const DUPLICATE = () => Object.assign(new Error('A record with these values already exists'), {
-  name: 'DuplicateRecordError', code: 'DUPLICATE_RECORD', status: 409,
+const DUPLICATE = (object = 'sys_user_position') => Object.assign(new Error('A record with these values already exists'), {
+  name: 'DuplicateRecordError', code: 'DUPLICATE_RECORD', status: 409, object,
   cause: Object.assign(new Error('UNIQUE constraint failed'), { code: 'SQLITE_CONSTRAINT_UNIQUE' }),
 });
 
@@ -536,6 +536,20 @@ describe('import-users: the business unit column', () => {
       expect(await importOld(m, 'buyer', 'E-S')).toMatchObject({
         positions: [{ position: 'buyer', outcome: 'refused', code }], counts: { assigned: 0, alreadyAssigned: 0, refused: 1 },
       });
+    });
+
+    it('in another unit, a duplicate that a hook of the write met on another object keeps its own code, without the advice', async () => {
+      const m = setup([hold('p-1', 'buyer', 'bu-fin')]);
+      const write = m.insert.getMockImplementation()!;
+      m.insert.mockImplementation(async (object, data, options) => {
+        if (object === 'sys_user_position') throw DUPLICATE('crm_badge');
+        return write(object, data, options);
+      });
+      const answer = await importOld(m, 'buyer', 'E-S');
+      expect(answer).toMatchObject({
+        positions: [{ position: 'buyer', outcome: 'refused', code: 'DUPLICATE_RECORD' }], counts: { assigned: 0, alreadyAssigned: 0, refused: 1 },
+      });
+      expect(answer.error).not.toContain('os migrate apply');
     });
 
     it('a duplicate refusal that no assignment of theirs explains keeps its own code, also when the read of them fails', async () => {
