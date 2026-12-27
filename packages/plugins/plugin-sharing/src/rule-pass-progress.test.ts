@@ -33,6 +33,7 @@ import { ruleRegrantQueue } from './rule-hooks.js';
 import { recomputeRuleRecipients } from './queue-hooks.js';
 import { DECLARED_RULE_RECONCILE_PAGE as PAGE, DeclaredRuleReconcileStopped } from './declared-rule-reconcile.js';
 import { RulePassProgress, SHARING_RULE_PASS_OBJECT, inPassOrder } from './rule-pass-progress.js';
+import { storingPersonRows } from './unit-row-storage.testkit.js';
 
 const TASK = 'qa_place_task';
 const DECLARED = 'qa_place_assignee';
@@ -89,7 +90,8 @@ async function boot(file: string, opts: BootOptions = {}): Promise<Booted> {
     async init(ctx: PluginContext) {
       const warn = ctx.logger.warn.bind(ctx.logger);
       ctx.logger.warn = ((message: string, ...rest: unknown[]) => { warnings.push(String(message)); warn(message, ...(rest as [])); }) as never;
-      driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
+      // Rows of people, for a unit too: how those follow a pass that stops is what these cases are about.
+      driver = storingPersonRows(new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true }));
       const find = driver.find.bind(driver);
       driver.find = (async (object: string, query: unknown, options?: unknown) => {
         const start = pageStart(object, JSON.stringify(query));

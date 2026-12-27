@@ -53,6 +53,7 @@ import { authoredKnowledgeSourceRefusal } from '@objectstack/metadata-core';
 import { resolveKnowledgeServiceForSave } from '../knowledge-service-lookup.js';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { isMissingTableError } from '@objectstack/types';
+import { standaloneActionOwnerKey } from '@objectstack/objectql';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { packagePatchBodyKeyRefusal, packagePatchBodyTypeRefusal } from './package-patch-body-keys.js';
 // [#21727] ADR-0087 D1's protocol handshake and the brand predicate for its
@@ -5363,6 +5364,11 @@ function declaresOverrideOf(item: unknown, packageId: string): boolean {
  * none beside it, and dropped otherwise. The artifact is the registry's
  * prefer-local answer for the package (`getArtifactItem`), kept only when it is
  * the package's own (`_packageId`) and declares no override itself.
+ *
+ * [#44410, ADR-0150 D4] An action's slot is its object too: a package may ship
+ * one name on two objects, or on an object and on none, and those are two
+ * actions. The prefer-local read sees no object, so the shipped action of an
+ * override's object is read with `getPackageOwnActions`, never the name's one.
  */
 function ownDocumentsOf(items: any[], type: string, packageId: string, registry: any): any[] {
     // [#43792] One document per name, or per member of it for a type whose
@@ -5371,7 +5377,7 @@ function ownDocumentsOf(items: any[], type: string, packageId: string, registry:
     // the package holds the name in another.
     const slotOf = (it: unknown) => {
         const name = (it as { name?: unknown } | null)?.name;
-        const member = itemDiscriminator(type, it);
+        const member = type === 'action' ? standaloneActionOwnerKey(it) : itemDiscriminator(type, it);
         return member === undefined ? name : `${String(name)}\u0000${member}`;
     };
     const own = new Set(items.filter((it) => !declaresOverrideOf(it, packageId)).map(slotOf));
@@ -5386,7 +5392,10 @@ function ownDocumentsOf(items: any[], type: string, packageId: string, registry:
         let artifact: unknown;
         try {
             const member = itemDiscriminator(type, it);
-            artifact = member === undefined
+            artifact = type === 'action'
+                ? (registry?.getPackageOwnActions?.(name, packageId) ?? [])
+                    .find((action: unknown) => standaloneActionOwnerKey(action) === standaloneActionOwnerKey(it))
+                : member === undefined
                 ? registry?.getArtifactItem?.(type, name, packageId)
                 : registry?.getArtifactItem?.(type, name, packageId, member);
         } catch {

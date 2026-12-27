@@ -43,6 +43,7 @@ import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { servedAmountField, servedColumns } from './servedColumns';
+import { totalsToCorrect } from './storedTotals';
 import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies, lineColumnCurrencies } from './parentCurrencyColumns';
 import { schemaDefaultValues } from './schemaDefaults';
@@ -92,6 +93,7 @@ const useLineItemsTranslation = createSafeTranslation(
     'form.lineItems.notLoaded': 'This record’s line items have not been loaded.',
     'form.lineItems.loadFailed': 'Failed to load line items',
     'form.lineItems.saveFailed': 'Failed to save line items',
+    'form.lineItems.totalNotSaved': 'The lines were saved, but the total could not be updated',
     'form.lineItems.noChildObject':
       'This panel has no child object configured: set {{property}} to the object whose rows it lists.',
   },
@@ -104,11 +106,12 @@ const useLineItemsTranslation = createSafeTranslation(
  * fallback for the operation that failed (`op`), resolved when the banner
  * renders, so it reads the session locale (objectui#11145). `failedSave` is the
  * error of a save, for the one refusal that has a sentence in place of the
- * server's: more changes than one save takes (objectstack#45358).
+ * server's: more changes than one save takes (objectstack#45358). The operation
+ * `total` is the parent's total alone: its lines are saved (objectstack#45942).
  */
 type PanelError =
   | { message: string; failedSave?: unknown }
-  | { op: 'load' | 'save' }
+  | { op: 'load' | 'save' | 'total' }
   | { notExecuted: unknown }
   | { outcome: unknown };
 
@@ -127,6 +130,12 @@ function panelError(e: unknown, op: 'load' | 'save'): PanelError {
   if (!message) return { op };
   return op === 'save' ? { message, failedSave: e } : { message };
 }
+
+const PANEL_ERROR_KEY = {
+  load: 'form.lineItems.loadFailed',
+  save: 'form.lineItems.saveFailed',
+  total: 'form.lineItems.totalNotSaved',
+} as const;
 
 /** The banner of a load that failed, not of a save. */
 const isFailedLoad = (error: PanelError | null): boolean =>
@@ -911,6 +920,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
           perms,
         },
       ]);
+      let totalNotSaved = false;
       if (ops.length) {
         // objectstack#43203 — every line update and delete carries the version
         // of the row as this panel read it, or the one its own last save
@@ -918,13 +928,14 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // and the conflict dialog decides. The parent's total carries the
         // version of the record the page read; a panel whose parent is not the
         // page's record has read no parent, and that one write stays unguarded.
+        const parentIndex = canRollup ? editBatchParentIndex(ops, parentObject!, parentId) : -1;
         const outcome = await attemptSave((options) => saveBatchWithOcc({
           dataSource,
           options,
           operations: ops,
           baseRecords: masterDetailBaseRecords(
             ops,
-            canRollup ? editBatchParentIndex(ops, parentObject!, parentId) : -1,
+            parentIndex,
             recordIsParent ? record?.data : undefined,
             [{ childObject: schema.childObject, original }],
           ),
@@ -932,8 +943,38 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // "Keep editing": nothing was written, so the lines stay as edited and
         // the reload that would replace them does not run.
         if (outcome.status === 'cancelled') return;
+        // The lines are stored, with the amounts the server gave them. A total
+        // summed without one of those is written again (objectstack#45942). The
+        // save itself has landed, so a refusal here is said beside the lines as
+        // they are now stored.
+        if (parentPatch) {
+          try {
+            const correct = await totalsToCorrect(
+              dataSource,
+              ops,
+              outcome.result?.results,
+              [{
+                childObject: schema.childObject,
+                relationshipField: schema.relationshipField,
+                rows,
+                childSchema,
+                amountField,
+                totalField: schema.totalField,
+              }],
+              parentPatch,
+              parentIndex,
+            );
+            if (Object.keys(correct).length > 0) await dataSource.update(parentObject!, parentId, correct);
+          } catch (e) {
+            console.error('[LineItemsPanel] the lines are saved, but the total they add up to was not', e);
+            totalNotSaved = true;
+          }
+        }
       }
       if (parentStillShown()) await latestLoadRef.current.load('save');
+      if (totalNotSaved && parentStillShown()) {
+        setError({ op: 'total' });
+      }
     } catch (e: any) {
       if (parentStillShown()) setError(panelError(e, 'save'));
     } finally {
@@ -1220,7 +1261,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               ? saveOutcomeMessage(error.outcome, t, { inForm: true })
               : 'message' in error
                 ? saveTooLargeMessage(error.failedSave, t) ?? error.message
-                : t(error.op === 'load' ? 'form.lineItems.loadFailed' : 'form.lineItems.saveFailed')}
+                : t(PANEL_ERROR_KEY[error.op])}
           </p>
         )}
         {/* An unresolvable panel gets its OWN branch, ahead of `loading`

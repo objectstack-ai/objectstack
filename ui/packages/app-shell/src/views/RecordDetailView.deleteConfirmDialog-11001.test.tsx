@@ -602,6 +602,12 @@ describe('record page Delete on a task the member owns goes through the owner do
         });
       }));
 
+    /** The operations asked of the explain engine so far. */
+    const explained = () =>
+      vi.mocked(fetch).mock.calls
+        .filter(([url]) => url === '/api/v1/security/explain')
+        .map(([, init]) => (JSON.parse(String(init?.body)) as { operation?: string }).operation);
+
     it('the owner deletes through the data door, and Undo restores the entry it wrote', async () => {
       const { dataSource, door } = doorDataSource(rowOf({ id: 'u1', name: 'Ada' }));
       dataSource.delete = vi.fn(async (_r: string, _id: string, o?: { onRecycleBinEntry?: (id: string) => void }) => {
@@ -623,12 +629,14 @@ describe('record page Delete on a task the member owns goes through the owner do
       expect(door).not.toHaveBeenCalled();
       const [message, options] = (toast.success as any).mock.calls[0];
       expect(message).toBe(fill(EN.objectActions.movedToRecycleBinNamed, { label: 'Call', name: 'Intro call' }));
+      const askedBefore = explained().length;
       options.action.onClick();
       await waitFor(() => expect(dataSource.restoreRecycleBinEntry).toHaveBeenCalledTimes(1));
       expect(dataSource.restoreRecycleBinEntry.mock.calls[0]).toContain('rb1');
-      // The verdicts asked while the record was gone are dropped, so the page
-      // comes back with its Edit and Delete.
+      // The verdicts asked while the record was gone are dropped and asked
+      // again, so the page comes back with its Edit and Delete.
       await waitFor(() => expect(changes).toContainEqual({ objectName: OBJECT_NAME, recordId: RECORD_ID }));
+      await waitFor(() => expect(explained().slice(askedBefore).sort()).toEqual(['delete', 'update']));
       stop();
     });
 

@@ -1050,8 +1050,9 @@ export function renderSnapshotCardBody({ identity, kind, reason, runUrl, commit,
 // A PR or queue build carries the FAST SET since #22998 (ci.yml's THE TWO
 // SPEEDS; a queue build adds the dogfood shards since #30461 and, since
 // #43502, runs one package of Test Core and no Test UI);
-// `dogfood-verify` and the temporal leg run only on `main`'s push, 4-hourly
-// schedule and dispatch runs. "Tested before a release" is
+// `dogfood-verify` runs only on `main`'s push, 4-hourly schedule and dispatch
+// runs, and the two live-database jobs there and on a queue entry whose paths
+// name them. "Tested before a release" is
 // therefore a statement about those runs, and this half makes it a gate:
 // release.yml's `full-battery` job, which `publish` needs, so a refusal here
 // means no deployment is queued at the `release` environment at all.
@@ -1661,11 +1662,12 @@ const PR_EVENT_TERMS = "github.event_name != 'pull_request' && github.event_name
 export const QUEUE_VERDICT_IF = `${PR_EVENT_TERMS} && github.event_name == 'push'`;
 export const BORROWED_VERDICT_IF = `\${{ success() && ${PR_EVENT_TERMS} && needs.${QUEUE_VERDICT_JOB}.outputs.covered == 'true' }}`;
 // The jobs a push never borrows, because the queue does not run all of what they carry:
-// the three main-only jobs, and Test Core's and Test UI's plan, shards and
+// the main-only jobs, the two the queue runs by path, and Test Core's and Test UI's plan, shards and
 // aggregate (#43502). The aggregates do report on the queue, over one package or
 // a skip; that green is no verdict on the suite, so a push may not borrow it.
 export const MAIN_ONLY_JOBS = Object.freeze([
   'temporal-conformance',
+  'dogfood-live-databases',
   'dogfood-verify',
   'ui-published-artifacts',
   'test-plan',

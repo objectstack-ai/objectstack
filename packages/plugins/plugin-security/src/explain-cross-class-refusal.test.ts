@@ -32,8 +32,7 @@
  * future fork between the two turns a cell here red. The control, a same-class
  * comparison, keeps its row verdict on both sides.
  *
- * PostgreSQL runs when `OS_TEST_POSTGRES_URL` names a server (CI does not run
- * this package against a live server, so there it is skipped).
+ * PostgreSQL runs when `OS_TEST_POSTGRES_URL` names a server (CI sets it).
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';

@@ -74,7 +74,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       highlightFields: {
         label: "Campos destacados",
-        helpText: "Nombres de campo de este objeto, del más importante al menos; donde solo cabe uno, gana la primera entrada (ADR-0085). Determinan las columnas predeterminadas de las listas y de las listas relacionadas, las tarjetas, las vistas previas de registros hijos, la tarjeta flotante del registro y el selector de registros. Un nombre que no sea un campo de este objeto se rechaza al publicar."
+        helpText: "Nombres de campo de este objeto, del más importante al menos; donde solo cabe uno, gana la primera entrada (ADR-0085). Determinan las columnas predeterminadas de las listas y de las listas relacionadas, las tarjetas en el teléfono de una lista que no declara columnas y de una lista relacionada que no indica ninguna, las tarjetas de un tablero que no indica campos de tarjeta ni columnas, las vistas previas de registros hijos, la tarjeta flotante del registro y el selector de registros. Un nombre que no sea un campo de este objeto se rechaza al publicar."
       },
       relatedLists: {
         label: "Pestañas de la página de registro",
@@ -82,7 +82,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       pinOverview: {
         label: "Fijar resumen",
-        helpText: "Si la página de registro de escritorio ancha fija el resumen (los campos propios del registro) en una columna izquierda junto a las demás pestañas. Sin definir: se fija como antes siempre que la página sea lo bastante ancha y tenga otras pestañas; un interruptor sin tocar no escribe nada, por lo que aparece desactivado mientras la página sigue fijada. Desactivado una vez definido: la página completa de escritorio nunca se fija, en ningún ancho, y el resumen es su primera pestaña, abierta por defecto, con los campos dispuestos según el ancho en hasta tres columnas, también cuando el resumen contiene una tabla relacionada. La vista previa lateral y un teléfono se ven igual en ambos casos."
+        helpText: "Si la página de registro de escritorio ancha fija el resumen (los campos propios del registro) en una columna izquierda junto a las demás pestañas. Activado, también cuando no se ha definido nada: se fija siempre que la página sea lo bastante ancha y tenga otras pestañas. Desactivado: la página completa de escritorio nunca se fija, en ningún ancho, y el resumen es su primera pestaña, abierta por defecto, con los campos dispuestos según el ancho en hasta tres columnas, también cuando el resumen contiene una tabla relacionada. La vista previa lateral y un teléfono se ven igual en ambos casos."
       },
       fieldTabs: {
         label: "Pestañas de campos",
@@ -649,7 +649,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       userActions: {
         label: "Acciones de usuario",
-        helpText: "Qué entradas genéricas (Nuevo, Importar, Editar, Eliminar, Exportar) ofrecen los clientes de UI en los registros de este objeto, sustituyendo el valor predeterminado de managedBy entrada por entrada. Una entrada sin definir mantiene ese valor predeterminado: platform ofrece las cinco; config y system-data todas salvo Importar; engine-owned, append-only y better-auth solo Exportar. Un interruptor que no se ha tocado no escribe nada, así que aparece desactivado aunque el valor predeterminado ofrezca la entrada. En un objeto engine-owned o append-only, activar una entrada también permite a los usuarios hacer esa escritura a través de la API de datos. Los usuarios siguen necesitando el permiso correspondiente. Cambiar propietario no forma parte de esa matriz: su valor predeterminado sigue el modelo de uso compartido (vea su entrada)."
+        helpText: "Qué entradas genéricas (Nuevo, Importar, Editar, Eliminar, Exportar) ofrecen los clientes de UI en los registros de este objeto, sustituyendo el valor predeterminado de managedBy entrada por entrada. Una entrada sin definir mantiene ese valor predeterminado: platform ofrece las cinco; config y system-data todas salvo Importar; engine-owned, append-only, synced y better-auth solo Exportar. Un interruptor que no se ha tocado no escribe nada: Exportar aparece activado, porque todos los valores predeterminados lo ofrecen; los demás aparecen desactivados aunque el valor predeterminado ofrezca la entrada. En un objeto engine-owned o append-only, activar una entrada también permite a los usuarios hacer esa escritura a través de la API de datos. Los usuarios siguen necesitando el permiso correspondiente. Cambiar propietario no forma parte de esa matriz: su valor predeterminado sigue el modelo de uso compartido (vea su entrada)."
       },
       "userActions.create": {
         label: "Crear",
@@ -920,6 +920,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           bar: "Barra",
           plain: "Simple"
         }
+      },
+      nullLabel: {
+        label: "Texto del valor vacío",
+        helpText: "Palabra que se muestra en lugar de un guion cuando el valor está vacío, p. ej. Ilimitado. Solo visualización: el valor sigue vacío en filtros, informes y exportaciones. Una fórmula que no se puede calcular también está vacía y muestra esta palabra."
       },
       currencyConfig: {
         label: "Configuración de moneda",
@@ -1318,6 +1322,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       handler: {
         label: "Manejador",
         helpText: "Nombre de función manejadora (obsoleto — preferir `body`)"
+      },
+      batch: {
+        label: "Por lote",
+        helpText: "Se ejecuta una sola vez para todos los registros de una inserción, que el código lee en ctx.records, en lugar de una vez por registro. Solo eventos de inserción"
       },
       async: {
         label: "Asíncrono",

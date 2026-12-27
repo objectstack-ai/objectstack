@@ -559,3 +559,138 @@ describe('objectstack#45905 — the `job-ref` face names a platform job in the r
     expect(cell(0).textContent).toBe('sharing_passed_dates_recompute');
   });
 });
+
+describe('objectstack#46018 — the `job-ref` face names a flow\'s job by the flow and an app\'s job by its label', () => {
+  const FLOWS = [
+    { name: 'crm_digest', label: 'Send the weekly digest', _packageId: 'com.example.crm' },
+    { name: 'renewal_check', label: 'Check renewals', _packageId: 'com.example.crm' },
+    { name: 'sync_all', label: 'Sync orders', _packageId: 'com.example.orders' },
+    { name: 'sync_all', label: 'Sync stock', _packageId: 'com.example.stock' },
+    { name: 'env_flow', label: 'Remind the owner' },
+  ];
+  const JOBS = [
+    { name: 'health_sweep', label: 'Nightly health sweep', _packageId: 'com.example.crm' },
+    { name: 'no_label', _packageId: 'com.example.crm' },
+    { name: 'pull_orders', label: 'Pull the orders', _packageId: 'com.example.orders' },
+    { name: 'nightly', label: 'Close the day', _packageId: 'com.example.orders' },
+    { name: 'nightly', label: 'Count the stock', _packageId: 'com.example.stock' },
+  ];
+  /** Run rows as the automation service stores them: a parked run under its id, an ended one under `run_` and its id. */
+  const RUNS = [
+    { id: 'run_a1', flow_name: 'renewal_check' },
+    { id: 'run_run_b2', flow_name: 'env_flow' },
+  ];
+  const runSource = () => ({
+    find: vi.fn(async (_object: string, params: any) => ({
+      data: RUNS.filter((r) => params.$filter.id.$in.includes(r.id)),
+    })),
+  });
+
+  function renderJobs(
+    names: string[],
+    {
+      language = 'en',
+      translations = {},
+      store = metadataStore({ flow: FLOWS, job: JOBS }),
+      dataSource = runSource(),
+    }: { language?: string; translations?: Record<string, unknown>; store?: ReturnType<typeof metadataStore>; dataSource?: any } = {},
+  ) {
+    const i18n = createI18n({
+      defaultLanguage: language,
+      detectBrowserLanguage: false,
+      resources: { [language]: transformSpecTranslations(translations as any) },
+    });
+    render(
+      <I18nProvider instance={i18n}>
+        <MetadataCtx.Provider value={store}>
+          <SchemaRendererProvider dataSource={dataSource}>
+            {names.map((name, i) => (
+              <div key={i} data-testid={`cell-${i}`}>
+                <JobRefCellFace value={name} field={{ name: 'job_name', type: 'text' } as any} />
+              </div>
+            ))}
+          </SchemaRendererProvider>
+        </MetadataCtx.Provider>
+      </I18nProvider>,
+    );
+    return { store, dataSource };
+  }
+
+  it('draws the flow label for both kinds of schedule, with it as the tooltip, from one list read', async () => {
+    const { store, dataSource } = renderJobs(['flow-schedule:crm_digest', 'flow-time-relative:renewal_check', 'flow-schedule:env_flow']);
+    await waitFor(() => expect(cell(0).textContent).toBe('Send the weekly digest'));
+    expect(cell(0).querySelector('[title]')?.getAttribute('title')).toBe('Send the weekly digest');
+    expect(cell(1).textContent).toBe('Check renewals');
+    expect(cell(2).textContent).toBe('Remind the owner');
+    expect(store.ensureType.mock.calls).toEqual([['flow']]);
+    expect(dataSource.find).not.toHaveBeenCalled();
+  });
+
+  it('draws the flow label in the reader\'s language where the app translates it', async () => {
+    renderJobs(['flow-schedule:crm_digest', 'flow-schedule:renewal_check'], {
+      language: 'zh-CN',
+      translations: { flows: { crm_digest: { label: '发送每周摘要' } } },
+    });
+    await waitFor(() => expect(cell(0).textContent).toBe('发送每周摘要'));
+    expect(cell(1).textContent).toBe('Check renewals');
+  });
+
+  it('names the flow of the package the stored name gives, and none where two packages label one bare name differently', async () => {
+    renderJobs(['flow-schedule:com.example.orders/sync_all', 'flow-schedule:com.example.stock/sync_all', 'flow-schedule:sync_all']);
+    await waitFor(() => expect(cell(0).textContent).toBe('Sync orders'));
+    expect(cell(1).textContent).toBe('Sync stock');
+    expect(cell(2).textContent).toBe('flow-schedule:sync_all');
+  });
+
+  it('names a wait timer by the flow of its run, parked or ended, in one read of two columns', async () => {
+    const { dataSource } = renderJobs(['flow-wait:run_a1:wait_30_days', 'flow-wait:run_b2:pause', 'flow-wait:run_gone:pause']);
+    await waitFor(() => expect(cell(0).textContent).toBe('Check renewals'));
+    await waitFor(() => expect(cell(1).textContent).toBe('Remind the owner'));
+    expect(cell(2).textContent).toBe('flow-wait:run_gone:pause');
+    expect(dataSource.find).toHaveBeenCalledTimes(1);
+    expect(dataSource.find).toHaveBeenCalledWith('sys_automation_run', {
+      $filter: { id: { $in: ['run_a1', 'run_run_a1', 'run_b2', 'run_run_b2', 'run_gone', 'run_run_gone'] } },
+      $top: 6,
+      $select: ['id', 'flow_name'],
+    });
+  });
+
+  it('draws the label an app gives its job, else the job name, under each name it can be scheduled as', async () => {
+    const { store } = renderJobs([
+      'health_sweep',
+      'com.example.crm:no_label',
+      'runtime:pull_orders',
+      'runtime:com.example.orders:pull_orders',
+      'com.example.orders:nightly',
+      'com.example.stock:nightly',
+      'nightly',
+    ]);
+    await waitFor(() => expect(cell(0).textContent).toBe('Nightly health sweep'));
+    expect([1, 2, 3, 4, 5, 6].map((i) => cell(i).textContent)).toEqual([
+      'no_label', 'Pull the orders', 'Pull the orders', 'Close the day', 'Count the stock', 'nightly',
+    ]);
+    expect(store.ensureType.mock.calls).toEqual([['job']]);
+  });
+
+  it('prefers the message an app gives its job in the reader\'s language, and reads no list for it', async () => {
+    const { store } = renderJobs(['health_sweep'], {
+      language: 'zh-CN',
+      translations: { messages: { jobName_health_sweep: '每晚健康检查' } },
+    });
+    expect(cell(0).textContent).toBe('每晚健康检查');
+    // A read the face asked for would have started by the next task.
+    await Promise.resolve();
+    expect(store.ensureType).not.toHaveBeenCalled();
+  });
+
+  it('draws the stored name, not muted, where the flow or the app is gone or a read fails', async () => {
+    const gone = ['flow-schedule:deleted_flow', 'com.example.gone:sweep', 'old_sweep', 'flow-wait:run_a1:wait'];
+    const { store, dataSource } = renderJobs(gone, { dataSource: { find: vi.fn(async () => { throw new Error('403'); }) } });
+    await waitFor(() => expect(store.ensureType).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(dataSource.find).toHaveBeenCalled());
+    gone.forEach((name, i) => {
+      expect(cell(i).textContent).toBe(name);
+      expect(unresolvedMark(i)).toBeNull();
+    });
+  });
+});

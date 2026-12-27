@@ -70,8 +70,9 @@ export interface ReportTimeWindow {
 
 /**
  * The comparison the viewer turned on beside the chip (objectstack#36645): the
- * dataset contract's `DatasetSelection.compareTo`, always the equal-length
- * window just before the active one, shifted on the window's own dimension.
+ * dataset contract's `DatasetSelection.compareTo`, always the window
+ * just before the active one (whole calendar months step back by that many
+ * months, any other window by its number of days), on the window's own dimension.
  */
 export interface ReportCompareTo {
   kind: 'previousPeriod';
@@ -346,12 +347,11 @@ const COMPARABLE_SINGLE_VALUE_CHART_TYPES: ReadonlySet<string> = new Set(['metri
  *   dimension, not the measure, so no one series pairs with the measure's
  *   earlier window.
  * - A series chart whose x axis IS the window's own date dimension is
- *   excluded. The earlier window is the same number of days just before the
- *   current one, and its date buckets pair with the current ones by position
- *   from each window's start; when the two windows split into a different
- *   number of buckets (a 31-day month against the 31 days before it, by
- *   month) the bars would pair with the wrong period. A category axis, or a
- *   single number, compares clean totals and stays offered.
+ *   excluded. Its date buckets pair with the current ones by position from each
+ *   window's start; when the two windows split into a different number of
+ *   buckets (a hand-picked 18 days against the 18 days before them, by month)
+ *   the bars would pair with the wrong period. A category axis, or a single
+ *   number, compares clean totals and stays offered.
  * - The window's dimension must be known: until it is, nothing is offered.
  */
 export function reportChartComparable(
@@ -369,8 +369,8 @@ export function reportChartComparable(
 
 /**
  * The comparison a query carries: only while the switch is on AND the period
- * names a window. All time, or a custom pick missing an end, has no length to
- * step back by, so nothing is compared.
+ * names a window. All time, or a custom pick missing an end, has no window to
+ * step back, so nothing is compared.
  */
 export function reportCompareTo(on: boolean, window: ReportTimeWindow | undefined): ReportCompareTo | undefined {
   if (!on || !window) return undefined;

@@ -256,6 +256,7 @@ export const FieldTranslationSchema = lazySchema(() => strictObject({
   label: z.string().optional().describe('Translated field label'),
   help: z.string().optional().describe('Translated help text'),
   placeholder: z.string().optional().describe('Translated placeholder text for form inputs'),
+  nullLabel: z.string().optional().describe('Translated word shown where the value is null (overlays the field\'s authored `nullLabel`; a field that authors none gains none)'),
   options: z.record(z.string(), z.string()).optional().describe('Option value to translated label map'),
   /** Retired (19.1): see {@link FIELD_TRANSLATION_INLINE_TITLE_RETIRED}. */
   inlineTitle: retiredKey(FIELD_TRANSLATION_INLINE_TITLE_RETIRED),

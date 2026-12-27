@@ -307,8 +307,8 @@ export function createRuntimeIndexesAtSchemaSync(
     };
 
     return async () => {
-        const outcomes: Record<string, RuntimeIndexPassOutcome> = {};
-        for (const migration of MIGRATIONS) outcomes[migration.table] = await ensureOne(migration);
-        return outcomes;
+        // Each asks about its own table and never throws, so none waits for another's answer.
+        const outcomes = await Promise.all(MIGRATIONS.map(async (migration) => [migration.table, await ensureOne(migration)] as const));
+        return Object.fromEntries(outcomes);
     };
 }

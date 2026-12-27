@@ -19,7 +19,8 @@
  * The version is a hash of what decides the rule's grants: its object,
  * criteria, recipient, access level (normalised), whether it is active and,
  * for a criteria that names a day, how that day is read
- * ({@link declaredRuleVersion}). It is recorded in `sys_sharing_rule_backfill`,
+ * ({@link declaredRuleVersion}). It also says when the rule's grants name a
+ * business unit. It is recorded in `sys_sharing_rule_backfill`,
  * one row per rule, keyed by the rule's name. A boot whose declaration hashes
  * to the recorded version reads none of the records that rule matches; it only
  * checks the rule's recipients (below).
@@ -133,8 +134,13 @@ const DAY_READING = 'organization';
  * A criteria that names a day also hashes how that day is read
  * ({@link DAY_READING}): the grants such a rule holds from before the reading
  * changed are owed one pass, and no other rule's version moves.
+ *
+ * [ADR-0170 D7] `unitRows`: the rule's grants are stored as rows that name its unit
+ * (`SharingRuleService.storesUnitRows`). The version then says so, and is one that a
+ * release from before those rows does not compute: started again, that release runs
+ * the rule and builds its own grants, and so does this one the other way round.
  */
-export function declaredRuleVersion(rule: DeclaredSharingRule): string {
+export function declaredRuleVersion(rule: DeclaredSharingRule, unitRows = false): string {
   return canonicalHash({
     object: rule.object,
     criteria: rule.criteria,
@@ -143,6 +149,7 @@ export function declaredRuleVersion(rule: DeclaredSharingRule): string {
     accessLevel: normalizeStoredAccessLevel(rule.accessLevel),
     active: rule.active,
     ...(criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {}),
+    ...(unitRows ? { rows: 'unit' } : {}),
   });
 }
 
@@ -155,6 +162,8 @@ export interface DeclaredRuleBackfillEngine {
 
 export interface DeclaredRuleBackfillRules {
   listDeclaredRules(): Promise<DeclaredSharingRule[] | null>;
+  /** Are the grants of such a rule stored as rows that name its unit? Absent: no. */
+  storesUnitRows?(rule: { recipient_type: DeclaredSharingRule['recipientType'] }): boolean;
   reconcileDeclaredRule(
     name: string,
     options: { half?: DeclaredRuleReconcileHalf; organization?: string; shouldStop?: () => boolean; resume?: boolean },
@@ -201,7 +210,12 @@ interface MarkerRow {
   version: string;
 }
 
-async function readMarkers(engine: DeclaredRuleBackfillEngine): Promise<MarkerRow[]> {
+/** The version `rules` records for a completed pass of `rule` in this process. */
+export function versionToRecord(rules: Pick<DeclaredRuleBackfillRules, 'storesUnitRows'>, rule: DeclaredSharingRule): string {
+  return declaredRuleVersion(rule, rules.storesUnitRows?.({ recipient_type: rule.recipientType }) === true);
+}
+
+async function readMarkers(engine: Pick<DeclaredRuleBackfillEngine, 'find'>): Promise<MarkerRow[]> {
   const rows = await engine.find(DECLARED_RULE_BACKFILL_OBJECT, {
     fields: ['id', 'rule', 'version'],
     limit: MARKER_READ_LIMIT,
@@ -210,6 +224,11 @@ async function readMarkers(engine: DeclaredRuleBackfillEngine): Promise<MarkerRo
   return (Array.isArray(rows) ? rows : []).map((row: Record<string, unknown>) => ({
     id: String(row.id), rule: String(row.rule), version: String(row.version),
   }));
+}
+
+/** The version recorded for each declared rule, by its name. */
+export async function recordedDeclaredRuleVersions(engine: Pick<DeclaredRuleBackfillEngine, 'find'>): Promise<Map<string, string>> {
+  return new Map((await readMarkers(engine)).map(({ rule, version }) => [rule, version]));
 }
 
 async function deleteMarker(engine: DeclaredRuleBackfillEngine, id: string): Promise<void> {
@@ -287,7 +306,7 @@ export async function prepareDeclaredRuleBackfill(deps: {
   // write since then may have taken the grants away and been stopped before
   // it gave them back: such a rule is owed a pass whatever its version.
   const judged = declared.map((rule) => {
-    const version = declaredRuleVersion(rule);
+    const version = versionToRecord(rules, rule);
     const marker = recorded.get(rule.name);
     return { rule, version, marker, current: marker?.version === version && standing.get(rule.name)?.owed !== true };
   });

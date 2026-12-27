@@ -74,7 +74,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       highlightFields: {
         label: "重点字段",
-        helpText: "本对象的字段名，按重要性从高到低排列——只能放下一个时取第一项（ADR-0085）。决定默认列表列和相关列表列、卡片、子记录预览、记录悬停卡片和记录选择器。不是本对象字段的名称会在发布时被拒绝。"
+        helpText: "本对象的字段名，按重要性从高到低排列——只能放下一个时取第一项（ADR-0085）。决定默认列表列和相关列表列、未声明列的列表和未指定列的相关列表在手机上的卡片、既未指定卡片字段也未指定列的看板的卡片、子记录预览、记录悬停卡片和记录选择器。不是本对象字段的名称会在发布时被拒绝。"
       },
       relatedLists: {
         label: "记录页页签",
@@ -82,7 +82,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       pinOverview: {
         label: "固定概览",
-        helpText: "桌面宽屏记录页是否把概览（记录自己的字段）固定在左栏、其他页签排在旁边。未设置：只要页面够宽且有其他页签，就照旧固定；没动过的开关不写任何值，所以它显示为关闭，页面却仍然固定。设置为关闭后：桌面整页在任何宽度下都不再固定，概览是第一个页签并默认打开，字段按页面宽度最多排三列，概览里有子表时也一样。侧边预览和手机无论设不设都一样。"
+        helpText: "桌面宽屏记录页是否把概览（记录自己的字段）固定在左栏、其他页签排在旁边。打开时（未设置时也是打开）：只要页面够宽且有其他页签，就固定。关闭时：桌面整页在任何宽度下都不再固定，概览是第一个页签并默认打开，字段按页面宽度最多排三列，概览里有子表时也一样。侧边预览和手机无论设不设都一样。"
       },
       fieldTabs: {
         label: "字段页签",
@@ -649,7 +649,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       userActions: {
         label: "用户操作",
-        helpText: "UI 客户端在本对象的记录上提供哪些通用入口（新建、导入、编辑、删除、导出），逐项覆盖 managedBy 的默认值。未设置的入口保持该默认值：platform 提供全部五项；config 和 system-data 提供除导入外的全部；engine-owned、append-only 和 better-auth 只提供导出。未改动过的开关不写入任何值，所以即使默认提供该入口，它也显示为关闭。在 engine-owned 或 append-only 对象上，打开某个入口还会允许用户通过数据 API 执行该写入。用户仍需要相应的权限。更改负责人不属于该矩阵：其默认值取决于共享模型（见其条目）。"
+        helpText: "UI 客户端在本对象的记录上提供哪些通用入口（新建、导入、编辑、删除、导出），逐项覆盖 managedBy 的默认值。未设置的入口保持该默认值：platform 提供全部五项；config 和 system-data 提供除导入外的全部；engine-owned、append-only、synced 和 better-auth 只提供导出。未改动过的开关不写入任何值：每种默认值都提供导出，所以“导出”显示为打开；其他开关即使默认提供该入口，也显示为关闭。在 engine-owned 或 append-only 对象上，打开某个入口还会允许用户通过数据 API 执行该写入。用户仍需要相应的权限。更改负责人不属于该矩阵：其默认值取决于共享模型（见其条目）。"
       },
       "userActions.create": {
         label: "新建",
@@ -920,6 +920,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           bar: "进度条",
           plain: "纯数字"
         }
+      },
+      nullLabel: {
+        label: "空值显示文字",
+        helpText: "值为空时代替短横线显示的文字，例如：不限。仅影响显示：在筛选、报表和导出中，值仍为空。无法计算的公式也是空值，同样显示这段文字。"
       },
       currencyConfig: {
         label: "货币配置",
@@ -1318,6 +1322,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       handler: {
         label: "处理程序",
         helpText: "处理程序函数名（已废弃——建议使用 body）"
+      },
+      batch: {
+        label: "批量",
+        helpText: "一次新增的所有记录只运行一次，代码从 ctx.records 读取，而不是每条记录运行一次。仅限新增事件"
       },
       async: {
         label: "异步",

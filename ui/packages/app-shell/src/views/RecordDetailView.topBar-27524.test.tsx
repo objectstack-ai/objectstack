@@ -67,6 +67,8 @@ vi.mock('./MetadataInspector', () => ({
 import { RecordDetailView } from './RecordDetailView';
 import { RecordStackDrawer, useRecordDrawerStack } from './recordDrawerStack';
 import { ShellPageActionsScope } from '../layout/ShellPageActions';
+// Loaded here so its first load is paid during collection, not inside a case's clocked window.
+import '@objectstack/formula/eval-permissions';
 
 const APP = 'demo';
 const LEAD = 'crm_lead';
@@ -154,6 +156,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Unmounted before the stub goes: a page still up can ask once more, of the real network.
+  cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });

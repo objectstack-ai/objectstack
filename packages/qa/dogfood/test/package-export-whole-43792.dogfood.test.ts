@@ -23,8 +23,9 @@
 //      seed sets of its ONE object, the label, both languages of the template,
 //      the base's own text in the language its pair overrides; its datasource
 //      is named in `leftOut` and no setting of it is in the answer;
-//   3. its `.custom` pair: the templates travel, the translation is named, the
-//      install says its seed was not loaded;
+//   3. its `.custom` pair: the templates and the translation travel (#43949:
+//      the target serves the pair's text), the install says its seed was not
+//      loaded;
 //   4. an unmanaged install accepts the export as it came, and the copy's own
 //      export carries each seed set and translation once.
 //
@@ -150,6 +151,12 @@ describe('dogfood: an exported app arrives whole on another server, or the expor
       target.reexport = await ok(stack, token, 'GET', `/packages/${SHIPPED}/export`);
       target.installPair = await ok(stack, token, 'POST', INSTALL, { manifest: source.exportPair });
       target.pair = await holds(stack, token, 'shipped_item', 'shipped_custom.note');
+      // [#43949] The served texts are re-read after a translation is written,
+      // without the write waiting for it: asked again until the text is there.
+      for (let tries = 0; target.pair.label !== '改' && tries < 40; tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        target.pair = await holds(stack, token, 'shipped_item', 'shipped_custom.note');
+      }
     } finally {
       await stack.stop();
     }
@@ -208,9 +215,10 @@ describe('dogfood: an exported app arrives whole on another server, or the expor
     }
   });
 
-  it('its customization package carries its texts, names its translation, and its install says the seed was not loaded', () => {
-    expect(source.exportPair).not.toHaveProperty('translations');
-    expect(source.exportPair.leftOut).toEqual([{ type: 'translation', count: 1, names: ['shipped_custom_zh'], reason: 'customization_package' }]);
+  it('its customization package carries its texts and its translation, and its install says the seed was not loaded', () => {
+    expect(source.exportPair.translations).toEqual([{ 'zh-CN': { objects: { shipped_item: { label: '改' } } } }]);
+    expect(source.exportPair).not.toHaveProperty('leftOut');
+    expect(target.pair.label).toBe('改');
     expect(source.exportPair.data).toEqual([seed('shipped_item', ['p'])]);
     expect(target.installPair.seeded, JSON.stringify(target.installPair)).toMatchObject({ mode: 'skipped' });
     expect(target.pair.subjects).toEqual(['en-US Note', 'zh-CN 通知']);

@@ -74,6 +74,7 @@ function sandboxSpec(): { root: string; spec: string } {
   // decoupled from the `distMtime`/`srcMtime` knobs `seed()` takes for `tree.spec` --
   // these tests are about spec's own staleness ordering, not the client surface's.
   seedClientSdkSurface(root);
+  seedPlatformSkillSurface(root);
   return { root, spec };
 }
 
@@ -104,6 +105,51 @@ function seedClientSdkSurface(root: string): void {
           name,
           version: '0.0.0',
           exports: { '.': { types: './dist/index.d.ts', import: './dist/index.mjs', require: './dist/index.js' } },
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+    fs.mkdirSync(path.join(pkgDir, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(pkgDir, 'dist', 'index.d.ts'), 'export {};\n', 'utf8');
+    fs.utimesSync(path.join(pkgDir, 'dist', 'index.d.ts'), NEW, NEW);
+  }
+}
+
+/**
+ * The platform-skill surface, seeded for the reason the client-SDK one is: one
+ * marked, always-fresh example under `skills/objectstack-platform`, and the four
+ * packages that surface resolves beside spec, each built. Their exports carry
+ * the `.d.ts` under `import` and a `.d.cts` under `require`, the shape of the
+ * real core and runtime, so the fresh-dist control also proves that shape
+ * resolves.
+ */
+function seedPlatformSkillSurface(root: string): void {
+  const skill = path.join(root, 'skills', 'objectstack-platform');
+  fs.mkdirSync(skill, { recursive: true });
+  fs.writeFileSync(
+    path.join(skill, 'fixture.md'),
+    ['# Fixture platform skill', '', '<!-- os:check -->', '```ts', 'export const ok = 1;', '```', ''].join('\n'),
+    'utf8',
+  );
+  for (const { dir, name } of [
+    { dir: 'core', name: '@objectstack/core' },
+    { dir: 'runtime', name: '@objectstack/runtime' },
+    { dir: 'objectql', name: '@objectstack/objectql' },
+    { dir: 'drivers/driver-memory', name: '@objectstack/driver-memory' },
+  ]) {
+    const pkgDir = path.join(root, 'packages', dir);
+    fs.mkdirSync(path.join(pkgDir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(pkgDir, 'src', 'index.ts'), 'export const marker = 1;\n', 'utf8');
+    fs.utimesSync(path.join(pkgDir, 'src', 'index.ts'), OLD, OLD);
+    fs.writeFileSync(
+      path.join(pkgDir, 'package.json'),
+      JSON.stringify(
+        {
+          name,
+          version: '0.0.0',
+          exports: { '.': { import: { types: './dist/index.d.ts' }, require: { types: './dist/index.d.cts' } } },
         },
         null,
         2,
@@ -348,11 +394,12 @@ describe('check:skill-examples refuses a stale dist (#7181)', () => {
     // #10969: the surface-parameterised success message names surface COUNT,
     // not any one package -- it now covers this skills+docs surface, the
     // client-SDK one `seedClientSdkSurface` populates in every case in this
-    // file, and (#10924) the spec-source one `seed()` populates. The count is
+    // file, (#10924) the spec-source one `seed()` populates, and the
+    // platform-skill one `seedPlatformSkillSurface` populates. The count is
     // asserted literally, and moving it is the point: every surface added has
     // to be seeded here deliberately, or its zero-block guard fires ahead of
     // the refusal these cases probe.
-    expect(run.stdout).toContain('prose examples type-check across 3 surface(s)');
+    expect(run.stdout).toContain('prose examples type-check across 4 surface(s)');
     expect(run.stderr).not.toContain('OLDER than');
   }, 60_000);
 
@@ -364,6 +411,46 @@ describe('check:skill-examples refuses a stale dist (#7181)', () => {
     expectRefusal(run, 'pnpm --filter @objectstack/spec check:skill-examples');
     expect(run.stdout).not.toContain('prose examples type-check across');
   }, 60_000);
+
+  it('refuses the platform surface when a package behind its own packages is not built', () => {
+    // The platform surface compiles against core, runtime, objectql and
+    // driver-memory, whose declarations import other workspace packages. Under
+    // `skipLibCheck` an import a declaration file cannot resolve is silent and
+    // its types are `any`, so without this refusal a half-built workspace
+    // reports the marked plugin examples green. Everything the surface names is
+    // fresh here; the one unbuilt package sits one dependency behind core.
+    seed(tree.spec, { distMtime: NEW, srcMtime: OLD });
+    seedSkill(tree.root, ['export const greeting: string = "ok";']);
+    const core = path.join(tree.root, 'packages', 'core');
+    const behind = path.join(tree.root, 'packages', 'behind-core');
+    fs.mkdirSync(behind, { recursive: true });
+    fs.writeFileSync(
+      path.join(behind, 'package.json'),
+      JSON.stringify({ name: '@objectstack/behind-core', exports: { '.': { types: './dist/index.d.ts' } } }),
+      'utf8',
+    );
+    const corePkg = JSON.parse(fs.readFileSync(path.join(core, 'package.json'), 'utf8')) as Record<string, unknown>;
+    corePkg.dependencies = { '@objectstack/behind-core': 'workspace:*' };
+    fs.writeFileSync(path.join(core, 'package.json'), JSON.stringify(corePkg), 'utf8');
+    fs.mkdirSync(path.join(core, 'node_modules', '@objectstack'), { recursive: true });
+    fs.symlinkSync(behind, path.join(core, 'node_modules', '@objectstack', 'behind-core'), 'dir');
+
+    const refused = runGate(tree.spec, SKILL);
+    expect(refused.status).toBe(EXIT_PREREQUISITE_NOT_MET);
+    expect(refused.stderr).toContain('PREREQUISITE NOT MET');
+    expect(refused.stderr).toContain('platform skill');
+    expect(refused.stderr).toContain('packages/behind-core/dist/index.d.ts (missing)');
+    expect(refused.stderr).toContain('pnpm --filter @objectstack/behind-core build');
+    expect(refused.stdout).not.toContain('prose examples type-check across');
+
+    // The same tree with that one package built: the ordinary verdict. Without
+    // this half the refusal above would also pass on a sandbox that cannot run.
+    fs.mkdirSync(path.join(behind, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(behind, 'dist', 'index.d.ts'), 'export {};\n', 'utf8');
+    const built = runGate(tree.spec, SKILL);
+    expect(built.status).toBe(0);
+    expect(built.stdout).toContain('prose examples type-check across 4 surface(s)');
+  }, 120_000);
 
   it('lets the dist-independent guards above it speak first, even on a stale dist', () => {
     // Deliberate ordering, and the reason this gate's guard is not at the top of

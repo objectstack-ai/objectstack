@@ -45,7 +45,9 @@
  *     convention (`resolveSettingsText`), so it follows the reader's language;
  *   - `job-ref` (the name a job is scheduled under, objectstack#45905) → the
  *     loaded translations, `messages.jobName_<stored name>`, contributed by
- *     the platform package that schedules the job. Nothing is read for it;
+ *     the package that schedules the job. A job without one is a flow's or an
+ *     app's (objectstack#46018), and is named by the metadata store's `flow`
+ *     or `job` list; a flow's wait timer names a run, whose row names the flow;
  *   - `sharing-rule-ref` (a sharing grant's `source_id`, objectstack#39706) →
  *     the metadata store's `ensureType('sharing_rule')` by NAME (a declared
  *     rule, which has no row), and otherwise `sys_sharing_rule` by exact row
@@ -94,7 +96,7 @@ import { MetadataCtx, SchemaRendererContext } from '@object-ui/react';
 import { extractRecords, withoutDeniedFields } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { createAuthenticatedFetch } from '@object-ui/auth';
-import { useObjectTranslation } from '@object-ui/i18n';
+import { useFlowLabelTranslations, useObjectTranslation } from '@object-ui/i18n';
 import { resolveSettingsText } from '../../utils/settingsText.js';
 import type { DataSource } from '@object-ui/types';
 import {
@@ -131,9 +133,21 @@ const SHARING_RULE_RECORD = Object.freeze({ object: 'sys_sharing_rule', storeFie
 /** The registry type a declared sharing rule is listed under (`GET /meta/sharing_rule`). */
 const DECLARED_SHARING_RULE_TYPE = 'sharing_rule';
 
-/** The `{ object, storeField }` a record kind is read from. */
-function recordKindMapping(kind: string): { object: string; storeField: string } | undefined {
-  return kind === SHARING_RULE_RECORD_KIND ? SHARING_RULE_RECORD : RECIPIENT_RECORD_KINDS[kind];
+/** The run a flow's wait timer belongs to: read for its flow's name alone, never for the run's stored state. */
+const AUTOMATION_RUN_KIND = 'automation_run';
+const AUTOMATION_RUN = Object.freeze({
+  object: 'sys_automation_run',
+  storeField: 'id',
+  select: Object.freeze(['id', 'flow_name']),
+});
+
+/** The `{ object, storeField }` a record kind is read from, and the columns to read where not all of them. */
+function recordKindMapping(
+  kind: string,
+): { object: string; storeField: string; select?: readonly string[] } | undefined {
+  if (kind === SHARING_RULE_RECORD_KIND) return SHARING_RULE_RECORD;
+  if (kind === AUTOMATION_RUN_KIND) return AUTOMATION_RUN;
+  return RECIPIENT_RECORD_KINDS[kind];
 }
 
 /** One queued record read: the entry it fills, and what a miss or a failure leaves there. */
@@ -276,6 +290,7 @@ class LabelBook {
           const res = await this.dataSource.find(mapping.object, {
             $filter: { [mapping.storeField]: { $in: chunk } },
             $top: chunk.length,
+            ...(mapping.select ? { $select: [...mapping.select] } : {}),
           });
           for (const row of extractRecords(res)) {
             const stored = (row as Record<string, unknown> | null)?.[mapping.storeField];
@@ -570,18 +585,115 @@ export function useSettingRefLabel(
 /** Job names hold `:` (`mailbox:imap-sync`), which i18next would take for a namespace. */
 const JOB_NAME_KEY = Object.freeze({ nsSeparator: false as const });
 
+/** The flow or the job whose label names a scheduled job: by name, and by package where the stored name says it. */
+interface JobSource {
+  type: 'flow' | 'job';
+  name: string;
+  packageId?: string;
+}
+
 /**
- * The platform job a stored `job-ref` value names (objectstack#45905): the
- * name its package gives it in the reader's language, or `undefined` for a job
- * that has none. The served `messages` lie under the `app` namespace
- * (`transformSpecTranslations`).
+ * What a stored job name says of the job, by the shapes the schedulers write:
+ *
+ *   - `flow-schedule:FLOW` and `flow-time-relative:FLOW`, a flow's schedule
+ *     (`@objectstack/trigger-schedule`); FLOW is `PACKAGE/NAME` while two
+ *     packages hold a flow of the name;
+ *   - `flow-wait:RUN:NODE`, the timer of a run parked at a wait step
+ *     (`@objectstack/service-automation`): it names the run, whose row names
+ *     the flow;
+ *   - `NAME`, an app's own job, `PACKAGE:NAME` while another package holds the
+ *     name, and either behind `runtime:` for a job stored in the environment
+ *     (`@objectstack/runtime`).
+ */
+function parseJobName(stored: string): { source?: JobSource; runId?: string } {
+  const wait = /^flow-wait:([^:]+):./.exec(stored);
+  if (wait) return { runId: wait[1] };
+  const flow = /^flow-(?:schedule|time-relative):(?:(.+)\/)?([^/]+)$/.exec(stored);
+  if (flow) return { source: { type: 'flow', name: flow[2], packageId: flow[1] } };
+  const job = /^(?:runtime:)?(?:(.+):)?([^:]+)$/.exec(stored);
+  return job ? { source: { type: 'job', name: job[2], packageId: job[1] } } : {};
+}
+
+/** The catalog key of `source`. */
+const jobSourceKey = ({ name, packageId }: Omit<JobSource, 'type'>): string => JSON.stringify([packageId ?? null, name]);
+
+/**
+ * Every listed flow or job by its package and name, and by its name alone. A
+ * name two packages give different labels is left out by name alone: the
+ * stored name then does not say which of the two it is.
+ */
+function jobSourceCatalog(items: unknown): ReadonlyMap<string, CatalogItem> {
+  const map = new Map<string, CatalogItem>();
+  const ambiguous = new Set<string>();
+  for (const item of Array.isArray(items) ? items : []) {
+    const { name, label: authored, _packageId: packageId } = (item ?? {}) as Record<string, unknown>;
+    if (typeof name !== 'string' || !name) continue;
+    const label = typeof authored === 'string' && authored.trim() ? authored : name;
+    if (typeof packageId === 'string' && packageId) map.set(jobSourceKey({ name, packageId }), { label });
+    const bare = jobSourceKey({ name });
+    if ((map.get(bare)?.label ?? label) !== label) ambiguous.add(bare);
+    map.set(bare, { label });
+  }
+  for (const bare of ambiguous) map.delete(bare);
+  return map;
+}
+
+/**
+ * The flow of the run `runId`, or `''` until it is read and where no row names
+ * it. A parked run's row is stored under the run id; the row kept once the run
+ * has ended is stored under `run_` and that id. Both are asked in one read.
+ */
+function useFlowNameOfRun(runId: string): string {
+  const dataSource = React.useContext(SchemaRendererContext)?.dataSource ?? null;
+  const readable = !!runId && typeof dataSource?.find === 'function';
+  const endedId = `run_${runId}`;
+  const keyOf = (id: string) => (readable ? JSON.stringify(['record', AUTOMATION_RUN_KIND, id]) : '');
+  const parked = useBookEntry(dataSource, keyOf(runId), (book) =>
+    book.askRecord(AUTOMATION_RUN_KIND, runId, keyOf(runId)));
+  const ended = useBookEntry(dataSource, keyOf(endedId), (book) =>
+    book.askRecord(AUTOMATION_RUN_KIND, endedId, keyOf(endedId)));
+  for (const entry of [parked, ended]) {
+    if (entry.state === 'record' && typeof entry.row.flow_name === 'string') return entry.row.flow_name;
+  }
+  return '';
+}
+
+/**
+ * The job a stored `job-ref` value names, in the reader's language, or
+ * `undefined` for one nothing names (its flow or its app is gone, a list that
+ * could not be read, a name two packages label differently): the face then
+ * draws the stored name. In order:
+ *
+ *   1. the message the job's package gives it (objectstack#45905). The served
+ *      `messages` lie under the `app` namespace (`transformSpecTranslations`),
+ *      and nothing is read for them;
+ *   2. for a flow's job, the flow's label (objectstack#46018), translated as
+ *      every other surface translates it (`flows.<flow>.label`);
+ *   3. for an app's own job, the label the app gives it, else its name.
  */
 export function useJobRefLabel(value: unknown): string | undefined {
   const { t, i18n } = useObjectTranslation();
-  if (typeof value !== 'string' || !value) return undefined;
-  const key = `app.messages.jobName_${value}`;
+  const dataSource = React.useContext(SchemaRendererContext)?.dataSource ?? null;
+  const store = useMetadataStoreRef();
+  const stored = typeof value === 'string' ? value : '';
+  const messageKey = `app.messages.jobName_${stored}`;
   // Asked before it is read: a miss is an app's or a flow's job, not a missing string.
-  if (typeof i18n?.exists !== 'function' || !i18n.exists(key, JOB_NAME_KEY)) return undefined;
-  const label: unknown = t(key, JOB_NAME_KEY);
-  return typeof label === 'string' && label ? label : undefined;
+  const named = !!stored && typeof i18n?.exists === 'function' && i18n.exists(messageKey, JOB_NAME_KEY);
+  const message: unknown = named ? t(messageKey, JOB_NAME_KEY) : undefined;
+  const hasMessage = typeof message === 'string' && !!message;
+
+  const parsed = stored && !hasMessage && store.present ? parseJobName(stored) : {};
+  const flowOfRun = useFlowNameOfRun(parsed.runId ?? '');
+  const source: JobSource | undefined = parsed.source ?? (flowOfRun ? { type: 'flow', name: flowOfRun } : undefined);
+  const key = source ? JSON.stringify(['job-source', source.type, jobSourceKey(source)]) : '';
+  const entry = useBookEntry(dataSource, key, (book) => {
+    if (!source) return;
+    book.ask(`job-source:${source.type}`, jobSourceKey(source), key, async () =>
+      jobSourceCatalog(await store.ref.current?.ensureType(source.type)));
+  });
+  const flowLabel = useFlowLabelTranslations(source?.type === 'flow' ? source.name : '')?.flowLabel;
+
+  if (hasMessage) return message as string;
+  if (entry.state !== 'resolved') return undefined;
+  return flowLabel ?? entry.label;
 }
