@@ -39,8 +39,13 @@ export function underLineHeader<T extends object>(defs: T[] | undefined, header:
   });
 }
 
-/** The header an `ObjectForm` that edits one line is entered under: a host's hand-off, never metadata. */
+/**
+ * What the host of an `ObjectForm` that edits one line hands it, never metadata:
+ * the header the line is entered under, and the id its form takes, so buttons
+ * outside the form can submit it.
+ */
 export interface LineHeaderHandoff {
+  formId?: string;
   lineHeader?: LineHeader;
 }
 
