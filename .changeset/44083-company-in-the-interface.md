@@ -1,17 +1,18 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/plugin-hono-server': patch
 '@object-ui/core': patch
 '@object-ui/data-objectstack': patch
 '@object-ui/permissions': patch
 '@object-ui/components': patch
 '@object-ui/app-shell': patch
+'@object-ui/console': patch
 ---
 
 feat(console): from the second company on, the record header, lists and reports show the company a record belongs to
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added (`MePermissionsAuthenticatedResponse.hasSeveralCompanies`, an optional key of the permissions answer)
 Skills-docs: none — no published skill teaches the Console's own screens; `content/docs/permissions/administrator-guide.mdx` carries it and is updated here
 
 A record names its company in `owning_company_id`, and no screen showed it. An organization with two or more business units of kind `company` (the top one counts) now sees it as **Owning Company**. One with a single company, or none, sees and requests nothing new.
