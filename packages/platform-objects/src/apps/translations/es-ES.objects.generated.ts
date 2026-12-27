@@ -573,7 +573,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motivo de la revocación",
-        help: "Por qué terminó antes la sesión: inactiva demasiado tiempo (`idle_timeout`), duración máxima alcanzada (`absolute_max`), demasiadas sesiones (`concurrent_cap`), dirección no permitida (`ip_not_allowed`), terminada por el usuario (`user_revoked`) o por un administrador (`admin`), fin de la pertenencia a la organización (`organization_membership_ended`), contraseña restablecida por el usuario (`password_reset`) o por un administrador (`admin_password_reset`), contraseña de desarrollo retirada (`dev_seed_retired`), proveedor de inicio de sesión único eliminado (`sso_provider_deleted`) o necesidad de iniciar sesión de nuevo porque se usa el inicio de sesión único (`sso_sign_in_renewal`)."
+        help: "Por qué terminó antes la sesión: inactiva demasiado tiempo (`idle_timeout`), duración máxima alcanzada (`absolute_max`), demasiadas sesiones (`concurrent_cap`), dirección no permitida (`ip_not_allowed`), terminada por el usuario (`user_revoked`) o por un administrador (`admin`), fin de la pertenencia a la organización (`organization_membership_ended`), contraseña restablecida por el usuario (`password_reset`) o por un administrador (`admin_password_reset`), contraseña de desarrollo retirada (`dev_seed_retired`), proveedor de inicio de sesión único eliminado (`sso_provider_deleted`) o necesidad de iniciar sesión de nuevo porque la sesión no registró cómo se inició (`sso_sign_in_renewal`)."
       },
       sso_provider_id: {
         label: "Proveedor SSO",
@@ -4166,7 +4166,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "ID del paquete",
-        help: "ID del paquete, tal como lo guardan los registros antiguos. Los nuevos usan «Versión del paquete»."
+        help: "ID del paquete al que pertenece este elemento. Vacío si no pertenece a ningún paquete."
       },
       package_version_id: {
         label: "Versión del paquete",
@@ -4567,7 +4567,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Identificador del secreto. Quien usa el secreto guarda este identificador: un ajuste, un registro de negocio o un origen de datos. Por eso, un secreto al que no apunta ningún ajuste puede seguir en uso."
+        help: "Identificador del secreto. Quien usa el secreto guarda este identificador: un ajuste, un registro de negocio, un origen de datos o los sellos del registro de auditoría. Por eso, un secreto al que no apunta ningún ajuste puede seguir en uso."
       },
       created_at: {
         label: "Creado el",
@@ -4678,7 +4678,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "ID de solicitud",
-        help: "ID de la solicitud que hizo el cambio. Sirve para encontrar la misma solicitud en «Registro de auditoría» y en las trazas."
+        help: "ID de la solicitud que hizo el cambio. Vacío si no se registró ninguno."
       }
     },
     _views: {
@@ -4800,7 +4800,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "Desviación observada el",
-        help: "Cuándo admitió por última vez esta implementación un valor que sus propias reglas verificadas rechazan, porque una excepción (`OS_ALLOW_LAX_*`) estaba activada. Desde entonces ya no se borra definitivamente el contenido de los archivos; las comprobaciones y las marcas de eliminación continúan, y «Verificado el» se conserva. La siguiente ejecución que escriba cambios lo vacía."
+        help: "Cuándo admitió esta implementación por primera vez, desde la última ejecución que escribió cambios, un valor que sus propias reglas verificadas rechazan, porque una excepción (`OS_ALLOW_LAX_*`) estaba activada. Desde entonces ya no se borra definitivamente el contenido de los archivos; las comprobaciones y las marcas de eliminación continúan, y «Verificado el» se conserva. La siguiente ejecución que escriba cambios lo vacía."
       },
       deviation_detail: {
         label: "Detalle de la desviación (JSON)",
@@ -5021,7 +5021,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "Purgar después del",
-        help: "Cuándo se puede quitar la entrada definitivamente: «Eliminado el» más «Retención (días)», fijado al eliminar el registro. Ninguna entrada se quita antes."
+        help: "Cuándo se puede quitar la entrada definitivamente: «Eliminado el» más «Retención (días)», fijado al eliminar el registro. Antes no se quita automáticamente; quien administra la papelera puede quitarla antes."
       },
       organization_id: {
         label: "Organización",

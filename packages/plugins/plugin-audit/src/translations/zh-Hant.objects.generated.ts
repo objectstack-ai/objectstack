@@ -199,7 +199,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "來源",
-        help: "新增此條目的應用程式碼：所屬的套件、程式碼的種類和名稱。不是由應用程式碼新增的條目為空。"
+        help: "新增此條目的應用程式碼：所屬的套件、程式碼的種類和名稱。平台新增的條目為空；應用程式碼直接寫入的條目也為空。"
       },
       changed_fields: {
         label: "變更欄位",
@@ -233,7 +233,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "討論串",
-        help: "此留言所屬的會話，通常由物件和記錄 ID 用冒號連接而成，例如 `account:9001`。"
+        help: "此留言所屬的對話，通常由物件和記錄 ID 用冒號連接而成，例如 `account:9001`。"
       },
       object_name: {
         label: "父物件",
@@ -400,7 +400,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_handle: {
         label: "種子控制代碼",
-        help: "指向保存種子的密鑰記錄；該種子用於為此檢查點的值欄加鹽。"
+        help: "指向保存種子的金鑰記錄；該種子用於為此檢查點的值欄加鹽。"
       },
       fencing_token: {
         label: "隔離權杖"
@@ -447,7 +447,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       private_handle: {
         label: "私鑰控制代碼",
-        help: "指向保存已加密私密金鑰的密鑰記錄。"
+        help: "指向保存已加密私鑰的金鑰記錄。"
       }
     }
   },

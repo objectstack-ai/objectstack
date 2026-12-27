@@ -199,7 +199,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "Origin",
-        help: "The app code that added this entry: its package, what kind of code it is, and its name. Empty when no app code added the entry."
+        help: "The app code that added this entry: its package, what kind of code it is, and its name. Empty when the platform added the entry, or when app code wrote it directly."
       },
       changed_fields: {
         label: "Changed Fields",

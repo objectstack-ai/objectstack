@@ -177,9 +177,7 @@ export const SysSettingAudit = ObjectSchema.create({
     request_id: Field.text({
       label: 'Request ID',
       maxLength: 128,
-      description:
-        'ID of the request that made the change. Use it to find the same request in “Audit Log” and in ' +
-        'traces.',
+      description: 'ID of the request that made the change. Empty when none was recorded.',
     }),
   },
 

@@ -63,7 +63,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "개체",
-        help: "이벤트가 다룬 객체입니다."
+        help: "이벤트가 다룬 개체입니다."
       },
       record_id: {
         label: "레코드",
@@ -168,7 +168,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "개체",
-        help: "이 활동이 다루는 객체입니다."
+        help: "이 활동이 다루는 개체입니다."
       },
       record_id: {
         label: "레코드"
@@ -179,11 +179,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       source_object: {
         label: "원본 개체",
-        help: "이 활동이 만들어진 원본 레코드의 객체입니다. 예: 이메일. 비어 있으면 활동이 대상 레코드 자체에 관한 것입니다."
+        help: "이 활동이 만들어진 원본 레코드의 개체입니다. 예: 이메일. 비어 있으면 활동이 대상 레코드 자체에 관한 것입니다."
       },
       source_id: {
         label: "원본 ID",
-        help: "이 활동이 만들어진 원본 레코드의 ID입니다. 레코드가 속한 객체는 ‘원본 개체’에 표시됩니다. 타임라인에서 전체 이메일, 통화, 회의를 여는 데 쓰입니다."
+        help: "이 활동이 만들어진 원본 레코드의 ID입니다. 레코드가 속한 개체는 ‘원본 개체’에 표시됩니다. 타임라인에서 전체 이메일, 통화, 회의를 여는 데 쓰입니다."
       },
       url: {
         label: "URL",
@@ -199,7 +199,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "출처 코드",
-        help: "이 항목을 추가한 앱 코드입니다. 패키지, 코드의 종류, 이름을 나타냅니다. 앱 코드가 추가하지 않은 항목은 비어 있습니다."
+        help: "이 항목을 추가한 앱 코드입니다. 패키지, 코드의 종류, 이름을 나타냅니다. 플랫폼이 추가한 항목과 앱 코드가 직접 기록한 항목은 비어 있습니다."
       },
       changed_fields: {
         label: "변경된 필드",
@@ -233,11 +233,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "스레드",
-        help: "이 댓글이 속한 대화입니다. 보통 객체와 레코드 ID를 콜론으로 이은 값입니다. 예: `account:9001`."
+        help: "이 댓글이 속한 대화입니다. 보통 개체와 레코드 ID를 콜론으로 이은 값입니다. 예: `account:9001`."
       },
       object_name: {
         label: "상위 개체",
-        help: "‘스레드’가 가리키는 레코드의 객체입니다. 플랫폼이 채우며 작성자는 쓸 수 없습니다."
+        help: "‘스레드’가 가리키는 레코드의 개체입니다. 플랫폼이 채우며 작성자는 쓸 수 없습니다."
       },
       record_id: {
         label: "상위 레코드",

@@ -199,7 +199,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "Código de origem",
-        help: "O código do app que adicionou esta entrada: o pacote, o tipo de código e o nome. Vazio quando a entrada não foi adicionada por código de app."
+        help: "O código do app que adicionou esta entrada: o pacote, o tipo de código e o nome. Vazio quando a plataforma adicionou a entrada ou quando o código do app a gravou diretamente."
       },
       changed_fields: {
         label: "Campos alterados",

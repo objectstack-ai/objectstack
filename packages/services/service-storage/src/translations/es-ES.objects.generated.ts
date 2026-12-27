@@ -146,7 +146,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "Fecha de eliminación",
-        help: "Cuándo se marcó el archivo para eliminarlo: al quitar su último adjunto o al subirlo por un enlace sin añadirlo a un registro. Tras un periodo de gracia se eliminan el archivo y su contenido. Se vacía cuando un registro empieza a usar el archivo; vacío en los demás archivos."
+        help: "Cuándo se marcó el archivo para eliminarlo: al quitar su último adjunto, cuando el campo de archivo de un registro dejó de usarlo o al subirlo por un enlace sin haberlo añadido aún a un registro. Tras un periodo de gracia se eliminan el archivo y su contenido. Se vacía cuando un registro empieza a usar el archivo."
       }
     }
   },

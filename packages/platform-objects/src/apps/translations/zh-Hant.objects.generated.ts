@@ -573,7 +573,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "撤銷原因",
-        help: "工作階段被提前結束的原因：閒置太久（`idle_timeout`）、達到最長時限（`absolute_max`）、工作階段數過多（`concurrent_cap`）、位址不被允許（`ip_not_allowed`）、由使用者結束（`user_revoked`）、由管理員結束（`admin`）、組織成員身分已終止（`organization_membership_ended`）、使用者重設了密碼（`password_reset`）、管理員重設了密碼（`admin_password_reset`）、開發用初始密碼已停用（`dev_seed_retired`）、單一登入提供者已刪除（`sso_provider_deleted`），或因使用單一登入而需要重新登入（`sso_sign_in_renewal`）。"
+        help: "工作階段被提前結束的原因：閒置太久（`idle_timeout`）、達到最長時限（`absolute_max`）、工作階段數過多（`concurrent_cap`）、位址不被允許（`ip_not_allowed`）、由使用者結束（`user_revoked`）、由管理員結束（`admin`）、組織成員身分已終止（`organization_membership_ended`）、使用者重設了密碼（`password_reset`）、管理員重設了密碼（`admin_password_reset`）、開發用初始密碼已停用（`dev_seed_retired`）、單一登入提供者已刪除（`sso_provider_deleted`），或因工作階段沒有記錄登入方式而需要重新登入（`sso_sign_in_renewal`）。"
       },
       sso_provider_id: {
         label: "SSO 提供方",
@@ -3462,7 +3462,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "來源記錄",
-        help: "關聯記錄的 ID，所屬物件見「來源物件」。"
+        help: "來源記錄的 ID，所屬物件見「來源物件」。"
       },
       actor_id: {
         label: "執行人",
@@ -4166,7 +4166,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "套件 ID",
-        help: "套件的 ID，僅舊記錄使用。新記錄使用「套件版本」。"
+        help: "此項目所屬套件的 ID。不屬於任何套件時為空。"
       },
       package_version_id: {
         label: "套件版本",
@@ -4552,7 +4552,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       value_enc: {
         label: "加密值",
-        help: "指向保存加密後內容的密鑰記錄。僅在「已加密」開啟時有值。"
+        help: "指向保存加密後內容的金鑰記錄。僅在「已加密」開啟時有值。"
       },
       updated_by: {
         label: "更新者",
@@ -4567,7 +4567,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "密鑰的識別碼。使用密鑰的一方會保存這個識別碼，可能是設定、業務記錄或資料來源。因此，沒有任何設定指向的密鑰仍可能在使用中。"
+        help: "金鑰的識別碼。使用金鑰的一方會保存這個識別碼，可能是設定、業務記錄、資料來源或稽核日誌的封存資料。因此，沒有任何設定指向的金鑰仍可能在使用中。"
       },
       created_at: {
         label: "建立時間",
@@ -4678,7 +4678,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "請求 ID",
-        help: "作出此次變更的要求的 ID。可用它在「稽核日誌」和鏈路追蹤中找到同一要求。"
+        help: "作出此次變更的要求的 ID。沒有記錄時為空。"
       }
     },
     _views: {
@@ -4800,7 +4800,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "偏差發現時間",
-        help: "本部署最近一次放行不符合自身已驗證規則的值的時間，原因是開啟了放行開關（`OS_ALLOW_LAX_*`）。此後不再徹底刪除檔案內容；驗證和刪除標記照常進行，「通過自檢時間」也保留。下一次實際寫入的執行會清空此時間。"
+        help: "自上次實際寫入的執行以來，本部署首次放行不符合自身已驗證規則的值的時間，原因是開啟了放行開關（`OS_ALLOW_LAX_*`）。此後不再徹底刪除檔案內容；驗證和刪除標記照常進行，「通過自檢時間」也保留。下一次實際寫入的執行會清空此時間。"
       },
       deviation_detail: {
         label: "偏差詳細資料（JSON）",
@@ -4808,7 +4808,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       columns_moved_at: {
         label: "欄遷移時間",
-        help: "本部署最近一次完成該遷移的欄遷移的時間，即把相關的欄改為新類型，並把其中的值改寫為新格式。「寫入執行時間」和「通過自檢時間」不包含這一步：兩者都有值時，資料仍可能是舊格式。為空就表示這種情況，屬於正常狀態，不是錯誤。"
+        help: "本部署最近一次完成欄遷移的時間，即把相關的欄改為新類型，並把其中的值改寫為新格式。「寫入執行時間」和「通過自檢時間」不包含這一步：兩者都有值時，資料仍可能是舊格式。為空就表示這種情況，屬於正常狀態，不是錯誤。"
       },
       created_at: {
         label: "建立時間"
@@ -5021,7 +5021,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "清除期限",
-        help: "條目可以被徹底清除的時間：「刪除時間」加上「保留期（天）」，在刪除時確定。在此之前不會清除任何條目。"
+        help: "條目可以被徹底清除的時間：「刪除時間」加上「保留期（天）」，在刪除時確定。在此之前系統不會自動清除；有權管理回收站的人可以提前清除。"
       },
       organization_id: {
         label: "組織",

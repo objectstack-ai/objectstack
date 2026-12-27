@@ -573,7 +573,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "失効理由",
-        help: "セッションが途中で終了した理由。長時間操作がなかった（`idle_timeout`）、最長時間に達した（`absolute_max`）、セッションが多すぎた（`concurrent_cap`）、許可されていないアドレスだった（`ip_not_allowed`）、ユーザーが終了した（`user_revoked`）、管理者が終了した（`admin`）、組織のメンバーシップが終わった（`organization_membership_ended`）、ユーザーがパスワードを再設定した（`password_reset`）、管理者がパスワードを再設定した（`admin_password_reset`）、開発用の初期パスワードが廃止された（`dev_seed_retired`）、シングルサインオンのプロバイダーが削除された（`sso_provider_deleted`）、シングルサインオンを使うため再度のサインインが必要になった（`sso_sign_in_renewal`）のいずれかです。"
+        help: "セッションが途中で終了した理由。長時間操作がなかった（`idle_timeout`）、最長時間に達した（`absolute_max`）、セッションが多すぎた（`concurrent_cap`）、許可されていないアドレスだった（`ip_not_allowed`）、ユーザーが終了した（`user_revoked`）、管理者が終了した（`admin`）、組織のメンバーシップが終わった（`organization_membership_ended`）、ユーザーがパスワードを再設定した（`password_reset`）、管理者がパスワードを再設定した（`admin_password_reset`）、開発用の初期パスワードが廃止された（`dev_seed_retired`）、シングルサインオンのプロバイダーが削除された（`sso_provider_deleted`）、サインインの方法が記録されていないため再度のサインインが必要になった（`sso_sign_in_renewal`）のいずれかです。"
       },
       sso_provider_id: {
         label: "SSO プロバイダー",
@@ -4166,7 +4166,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "パッケージ ID",
-        help: "パッケージの ID。古いレコードでの保存方法です。新しいレコードでは「パッケージバージョン」を使います。"
+        help: "この項目が属するパッケージの ID。どのパッケージにも属さない場合は空です。"
       },
       package_version_id: {
         label: "パッケージバージョン",
@@ -4567,7 +4567,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "シークレットの識別子。シークレットを使う側（設定、業務レコード、データソース）がこの識別子を保持します。そのため、どの設定からも参照されていないシークレットでも、使用中の場合があります。"
+        help: "シークレットの識別子。シークレットを使う側（設定、業務レコード、データソース、監査ログの封印）がこの識別子を保持します。そのため、どの設定からも参照されていないシークレットでも、使用中の場合があります。"
       },
       created_at: {
         label: "作成日時",
@@ -4678,7 +4678,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "リクエスト ID",
-        help: "変更を行ったリクエストの ID。「監査ログ」やトレースで同じリクエストを探すときに使います。"
+        help: "変更を行ったリクエストの ID。記録されていない場合は空です。"
       }
     },
     _views: {
@@ -4800,7 +4800,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "逸脱検出日時",
-        help: "緩和スイッチ（`OS_ALLOW_LAX_*`）がオンだったために、このデプロイメントが検証済みのルールに合わない値を最後に受け入れた日時。以後、ファイルの内容の完全な削除は止まります。検証と削除の印付けは続き、「検証日時」も残ります。次に書き込みを行う実行でクリアされます。"
+        help: "緩和スイッチ（`OS_ALLOW_LAX_*`）がオンだったために、このデプロイメントが検証済みのルールに合わない値を、前回の書き込みを行う実行のあと最初に受け入れた日時。以後、ファイルの内容の完全な削除は止まります。検証と削除の印付けは続き、「検証日時」も残ります。次に書き込みを行う実行でクリアされます。"
       },
       deviation_detail: {
         label: "逸脱の詳細（JSON）",
@@ -5021,7 +5021,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "消去期限",
-        help: "記録を完全に消去できるようになる日時。「削除日時」に「保持期間（日）」を足したもので、削除時に決まります。それより前に消去されることはありません。"
+        help: "記録を完全に消去できるようになる日時。「削除日時」に「保持期間（日）」を足したもので、削除時に決まります。それより前に自動で消去されることはありませんが、ごみ箱を管理できる人は先に消去できます。"
       },
       organization_id: {
         label: "組織",

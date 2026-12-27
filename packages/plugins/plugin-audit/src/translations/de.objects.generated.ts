@@ -199,7 +199,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "Herkunftscode",
-        help: "Der App-Code, der diesen Eintrag hinzugefügt hat: sein Paket, die Art des Codes und sein Name. Leer, wenn kein App-Code den Eintrag hinzugefügt hat."
+        help: "Der App-Code, der diesen Eintrag hinzugefügt hat: sein Paket, die Art des Codes und sein Name. Leer, wenn die Plattform den Eintrag hinzugefügt hat oder wenn App-Code ihn direkt geschrieben hat."
       },
       changed_fields: {
         label: "Geänderte Felder",

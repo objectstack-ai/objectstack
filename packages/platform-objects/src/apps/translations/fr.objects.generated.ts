@@ -573,7 +573,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motif de la révocation",
-        help: "Pourquoi la session a pris fin plus tôt : inactivité trop longue (`idle_timeout`), durée maximale atteinte (`absolute_max`), trop de sessions (`concurrent_cap`), adresse non autorisée (`ip_not_allowed`), fin décidée par l’utilisateur (`user_revoked`) ou par un administrateur (`admin`), fin de l’appartenance à l’organisation (`organization_membership_ended`), mot de passe réinitialisé par l’utilisateur (`password_reset`) ou par un administrateur (`admin_password_reset`), mot de passe de développement retiré (`dev_seed_retired`), fournisseur d’authentification unique supprimé (`sso_provider_deleted`) ou nouvelle connexion nécessaire car l’authentification unique est utilisée (`sso_sign_in_renewal`)."
+        help: "Pourquoi la session a pris fin plus tôt : inactivité trop longue (`idle_timeout`), durée maximale atteinte (`absolute_max`), trop de sessions (`concurrent_cap`), adresse non autorisée (`ip_not_allowed`), fin décidée par l’utilisateur (`user_revoked`) ou par un administrateur (`admin`), fin de l’appartenance à l’organisation (`organization_membership_ended`), mot de passe réinitialisé par l’utilisateur (`password_reset`) ou par un administrateur (`admin_password_reset`), mot de passe de développement retiré (`dev_seed_retired`), fournisseur d’authentification unique supprimé (`sso_provider_deleted`) ou nouvelle connexion nécessaire car la session n’a pas enregistré son mode de connexion (`sso_sign_in_renewal`)."
       },
       sso_provider_id: {
         label: "Fournisseur SSO",
@@ -4166,7 +4166,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "ID du package",
-        help: "ID du package, tel que le conservent les anciens enregistrements. Les nouveaux utilisent « Version du package »."
+        help: "ID du package auquel appartient cet élément. Vide s’il n’appartient à aucun package."
       },
       package_version_id: {
         label: "Version du package",
@@ -4567,7 +4567,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Identifiant du secret. Ce qui utilise le secret conserve cet identifiant : un paramètre, un enregistrement métier ou une source de données. Un secret vers lequel aucun paramètre ne pointe peut donc rester utilisé."
+        help: "Identifiant du secret. Ce qui utilise le secret conserve cet identifiant : un paramètre, un enregistrement métier, une source de données ou les sceaux du journal d’audit. Un secret vers lequel aucun paramètre ne pointe peut donc rester utilisé."
       },
       created_at: {
         label: "Créé le",
@@ -4678,7 +4678,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "ID de la requête",
-        help: "ID de la requête à l’origine de la modification. Il permet de retrouver la même requête dans « Journal d’audit » et dans les traces."
+        help: "ID de la requête à l’origine de la modification. Vide si aucun n’a été enregistré."
       }
     },
     _views: {
@@ -4800,7 +4800,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "Écart observé le",
-        help: "Date à laquelle ce déploiement a accepté pour la dernière fois une valeur que ses propres règles vérifiées refusent, parce qu’une dérogation (`OS_ALLOW_LAX_*`) était active. Depuis, le contenu des fichiers n’est plus supprimé définitivement ; les contrôles et les marques de suppression continuent, et « Vérifié le » est conservé. Effacé par la prochaine exécution qui écrit des modifications."
+        help: "Date à laquelle ce déploiement a accepté pour la première fois, depuis la dernière exécution qui a écrit des modifications, une valeur que ses propres règles vérifiées refusent, parce qu’une dérogation (`OS_ALLOW_LAX_*`) était active. Depuis, le contenu des fichiers n’est plus supprimé définitivement ; les contrôles et les marques de suppression continuent, et « Vérifié le » est conservé. Effacé par la prochaine exécution qui écrit des modifications."
       },
       deviation_detail: {
         label: "Détail de l’écart (JSON)",
@@ -5021,7 +5021,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "Purger après le",
-        help: "Date à partir de laquelle l’entrée peut être retirée définitivement : « Supprimé le » plus « Conservation (jours) », fixée à la suppression. Aucune entrée n’est retirée avant."
+        help: "Date à partir de laquelle l’entrée peut être retirée définitivement : « Supprimé le » plus « Conservation (jours) », fixée à la suppression. Elle n’est pas retirée automatiquement avant ; une personne qui gère la corbeille peut la retirer plus tôt."
       },
       organization_id: {
         label: "Organisation",

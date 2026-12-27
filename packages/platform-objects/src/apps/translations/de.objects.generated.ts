@@ -573,7 +573,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Widerrufsgrund",
-        help: "Warum die Sitzung vorzeitig endete: zu lange inaktiv (`idle_timeout`), Höchstdauer erreicht (`absolute_max`), zu viele Sitzungen (`concurrent_cap`), Adresse nicht erlaubt (`ip_not_allowed`), vom Benutzer (`user_revoked`) oder von einem Administrator (`admin`) beendet, Organisationsmitgliedschaft beendet (`organization_membership_ended`), Passwort vom Benutzer (`password_reset`) oder von einem Administrator (`admin_password_reset`) zurückgesetzt, Entwicklungspasswort stillgelegt (`dev_seed_retired`), Single-Sign-On-Anbieter gelöscht (`sso_provider_deleted`) oder neue Anmeldung nötig, weil Single Sign-On verwendet wird (`sso_sign_in_renewal`)."
+        help: "Warum die Sitzung vorzeitig endete: zu lange inaktiv (`idle_timeout`), Höchstdauer erreicht (`absolute_max`), zu viele Sitzungen (`concurrent_cap`), Adresse nicht erlaubt (`ip_not_allowed`), vom Benutzer (`user_revoked`) oder von einem Administrator (`admin`) beendet, Organisationsmitgliedschaft beendet (`organization_membership_ended`), Passwort vom Benutzer (`password_reset`) oder von einem Administrator (`admin_password_reset`) zurückgesetzt, Entwicklungspasswort stillgelegt (`dev_seed_retired`), Single-Sign-On-Anbieter gelöscht (`sso_provider_deleted`) oder neue Anmeldung nötig, weil die Sitzung nicht festhielt, wie sie angemeldet wurde (`sso_sign_in_renewal`)."
       },
       sso_provider_id: {
         label: "SSO-Anbieter",
@@ -4166,7 +4166,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "Paket-ID",
-        help: "ID des Pakets, wie ältere Datensätze sie speichern. Neue Datensätze verwenden „Paketversion“."
+        help: "ID des Pakets, zu dem dieses Element gehört. Leer, wenn es zu keinem Paket gehört."
       },
       package_version_id: {
         label: "Paketversion",
@@ -4567,7 +4567,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Kennung des Geheimnisses. Wer das Geheimnis nutzt, bewahrt diese Kennung auf: eine Einstellung, ein Geschäftsdatensatz oder eine Datenquelle. Ein Geheimnis, auf das keine Einstellung verweist, kann also trotzdem in Gebrauch sein."
+        help: "Kennung des Geheimnisses. Wer das Geheimnis nutzt, bewahrt diese Kennung auf: eine Einstellung, ein Geschäftsdatensatz, eine Datenquelle oder die Siegel des Audit-Protokolls. Ein Geheimnis, auf das keine Einstellung verweist, kann also trotzdem in Gebrauch sein."
       },
       created_at: {
         label: "Erstellt am",
@@ -4678,7 +4678,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "Anfrage-ID",
-        help: "ID der Anfrage, die die Änderung vorgenommen hat. Damit finden Sie dieselbe Anfrage im „Audit-Protokoll“ und in Traces."
+        help: "ID der Anfrage, die die Änderung vorgenommen hat. Leer, wenn keine erfasst wurde."
       }
     },
     _views: {
@@ -4800,7 +4800,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "Abweichung beobachtet am",
-        help: "Wann diese Bereitstellung zuletzt einen Wert zugelassen hat, den ihre eigenen geprüften Regeln ablehnen, weil eine Ausnahme (`OS_ALLOW_LAX_*`) aktiv war. Seitdem werden Dateiinhalte nicht mehr endgültig gelöscht; Prüfungen und Löschmarkierungen laufen weiter, und „Geprüft am“ bleibt erhalten. Der nächste Lauf, der Änderungen schreibt, leert das Feld."
+        help: "Wann diese Bereitstellung seit dem letzten Lauf, der Änderungen geschrieben hat, zum ersten Mal einen Wert zugelassen hat, den ihre eigenen geprüften Regeln ablehnen, weil eine Ausnahme (`OS_ALLOW_LAX_*`) aktiv war. Seitdem werden Dateiinhalte nicht mehr endgültig gelöscht; Prüfungen und Löschmarkierungen laufen weiter, und „Geprüft am“ bleibt erhalten. Der nächste Lauf, der Änderungen schreibt, leert das Feld."
       },
       deviation_detail: {
         label: "Abweichungsdetail (JSON)",
@@ -5021,7 +5021,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "Endgültige Löschung ab",
-        help: "Ab wann der Eintrag endgültig entfernt werden darf: „Gelöscht am“ plus „Aufbewahrung (Tage)“, beim Löschen festgelegt. Vorher wird kein Eintrag entfernt."
+        help: "Ab wann der Eintrag endgültig entfernt werden darf: „Gelöscht am“ plus „Aufbewahrung (Tage)“, beim Löschen festgelegt. Vorher wird er nicht automatisch entfernt; wer den Papierkorb verwaltet, kann ihn früher entfernen."
       },
       organization_id: {
         label: "Organisation",

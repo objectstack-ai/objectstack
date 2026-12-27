@@ -146,7 +146,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "Gelöscht am",
-        help: "Wann die Datei zum Löschen markiert wurde: als ihr letzter Anhang entfernt wurde oder als sie über einen Link hochgeladen wurde, ohne zu einem Datensatz zu gehören. Nach einer Schonfrist werden die Datei und ihr Inhalt gelöscht. Wird geleert, sobald ein Datensatz die Datei verwendet; bei allen anderen Dateien leer."
+        help: "Wann die Datei zum Löschen markiert wurde: als ihr letzter Anhang entfernt wurde, als das Dateifeld eines Datensatzes sie nicht mehr verwendete oder als sie über einen Link hochgeladen wurde und noch zu keinem Datensatz gehörte. Nach einer Schonfrist werden die Datei und ihr Inhalt gelöscht. Wird geleert, sobald ein Datensatz die Datei verwendet."
       }
     }
   },

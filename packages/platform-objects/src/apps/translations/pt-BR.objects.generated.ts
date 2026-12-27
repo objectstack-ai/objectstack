@@ -573,7 +573,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motivo da revogação",
-        help: "Por que a sessão terminou antes: inativa por muito tempo (`idle_timeout`), duração máxima atingida (`absolute_max`), sessões demais (`concurrent_cap`), endereço não permitido (`ip_not_allowed`), encerrada pelo usuário (`user_revoked`) ou por um administrador (`admin`), fim da associação à organização (`organization_membership_ended`), senha redefinida pelo usuário (`password_reset`) ou por um administrador (`admin_password_reset`), senha de desenvolvimento desativada (`dev_seed_retired`), provedor de login único excluído (`sso_provider_deleted`) ou novo login necessário porque o login único está em uso (`sso_sign_in_renewal`)."
+        help: "Por que a sessão terminou antes: inativa por muito tempo (`idle_timeout`), duração máxima atingida (`absolute_max`), sessões demais (`concurrent_cap`), endereço não permitido (`ip_not_allowed`), encerrada pelo usuário (`user_revoked`) ou por um administrador (`admin`), fim da associação à organização (`organization_membership_ended`), senha redefinida pelo usuário (`password_reset`) ou por um administrador (`admin_password_reset`), senha de desenvolvimento desativada (`dev_seed_retired`), provedor de login único excluído (`sso_provider_deleted`) ou novo login necessário porque a sessão não registrou como o login foi feito (`sso_sign_in_renewal`)."
       },
       sso_provider_id: {
         label: "Provedor de SSO",
@@ -4166,7 +4166,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "ID do pacote",
-        help: "ID do pacote, como os registros antigos o guardam. Os novos usam “Versão do pacote”."
+        help: "ID do pacote ao qual este item pertence. Vazio quando ele não pertence a nenhum pacote."
       },
       package_version_id: {
         label: "Versão do pacote",
@@ -4567,7 +4567,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Identificador do segredo. Quem usa o segredo guarda este identificador: uma configuração, um registro de negócio ou uma fonte de dados. Por isso, um segredo para o qual nenhuma configuração aponta ainda pode estar em uso."
+        help: "Identificador do segredo. Quem usa o segredo guarda este identificador: uma configuração, um registro de negócio, uma fonte de dados ou os selos do log de auditoria. Por isso, um segredo para o qual nenhuma configuração aponta ainda pode estar em uso."
       },
       created_at: {
         label: "Criado em",
@@ -4678,7 +4678,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "ID da solicitação",
-        help: "ID da solicitação que fez a alteração. Use-o para encontrar a mesma solicitação em “Log de auditoria” e nos rastreamentos."
+        help: "ID da solicitação que fez a alteração. Vazio quando nenhum foi registrado."
       }
     },
     _views: {
@@ -4800,7 +4800,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "Desvio observado em",
-        help: "Quando esta implantação aceitou pela última vez um valor que suas próprias regras verificadas rejeitam, porque uma exceção (`OS_ALLOW_LAX_*`) estava ativada. Desde então, o conteúdo dos arquivos não é mais excluído em definitivo; as verificações e as marcas de exclusão continuam, e “Verificado em” é mantido. A próxima execução que gravar alterações limpa este campo."
+        help: "Quando esta implantação aceitou pela primeira vez, desde a última execução que gravou alterações, um valor que suas próprias regras verificadas rejeitam, porque uma exceção (`OS_ALLOW_LAX_*`) estava ativada. Desde então, o conteúdo dos arquivos não é mais excluído em definitivo; as verificações e as marcas de exclusão continuam, e “Verificado em” é mantido. A próxima execução que gravar alterações limpa este campo."
       },
       deviation_detail: {
         label: "Detalhe do desvio (JSON)",
@@ -5021,7 +5021,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "Expurgar após",
-        help: "Quando a entrada pode ser removida em definitivo: “Excluído em” mais “Retenção (dias)”, definido na exclusão. Nenhuma entrada é removida antes disso."
+        help: "Quando a entrada pode ser removida em definitivo: “Excluído em” mais “Retenção (dias)”, definido na exclusão. Antes disso ela não é removida automaticamente; quem gerencia a lixeira pode removê-la mais cedo."
       },
       organization_id: {
         label: "Organização",

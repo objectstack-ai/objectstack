@@ -146,7 +146,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "Excluído em",
-        help: "Quando o arquivo foi marcado para exclusão: ao remover o último anexo dele ou ao ser enviado por um link sem ser adicionado a um registro. Após um período de carência, o arquivo e seu conteúdo são excluídos. É limpo quando um registro passa a usar o arquivo; vazio nos demais arquivos."
+        help: "Quando o arquivo foi marcado para exclusão: ao remover o último anexo dele, quando o campo de arquivo de um registro deixou de usá-lo ou ao ser enviado por um link sem ainda ter sido adicionado a um registro. Após um período de carência, o arquivo e seu conteúdo são excluídos. É limpo quando um registro passa a usar o arquivo."
       }
     }
   },

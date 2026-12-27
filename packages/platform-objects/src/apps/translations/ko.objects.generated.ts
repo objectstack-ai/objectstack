@@ -573,7 +573,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "취소 사유",
-        help: "세션이 일찍 끝난 이유입니다. 오래 사용하지 않음(`idle_timeout`), 최대 시간 도달(`absolute_max`), 세션이 너무 많음(`concurrent_cap`), 허용되지 않은 주소(`ip_not_allowed`), 사용자가 종료(`user_revoked`), 관리자가 종료(`admin`), 조직 멤버십 종료(`organization_membership_ended`), 사용자가 비밀번호 재설정(`password_reset`), 관리자가 비밀번호 재설정(`admin_password_reset`), 개발용 초기 비밀번호 폐기(`dev_seed_retired`), 싱글 사인온 공급자 삭제(`sso_provider_deleted`), 싱글 사인온 사용으로 다시 로그인 필요(`sso_sign_in_renewal`) 중 하나입니다."
+        help: "세션이 일찍 끝난 이유입니다. 오래 사용하지 않음(`idle_timeout`), 최대 시간 도달(`absolute_max`), 세션이 너무 많음(`concurrent_cap`), 허용되지 않은 주소(`ip_not_allowed`), 사용자가 종료(`user_revoked`), 관리자가 종료(`admin`), 조직 멤버십 종료(`organization_membership_ended`), 사용자가 비밀번호 재설정(`password_reset`), 관리자가 비밀번호 재설정(`admin_password_reset`), 개발용 초기 비밀번호 폐기(`dev_seed_retired`), 싱글 사인온 공급자 삭제(`sso_provider_deleted`), 로그인 방법이 기록되지 않아 다시 로그인 필요(`sso_sign_in_renewal`) 중 하나입니다."
       },
       sso_provider_id: {
         label: "SSO 공급자",
@@ -4166,7 +4166,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "패키지 ID",
-        help: "패키지의 ID로, 이전 레코드가 쓰는 방식입니다. 새 레코드는 ‘패키지 버전’을 사용합니다."
+        help: "이 항목이 속한 패키지의 ID입니다. 어떤 패키지에도 속하지 않으면 비어 있습니다."
       },
       package_version_id: {
         label: "패키지 버전",
@@ -4567,7 +4567,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "비밀의 식별자입니다. 비밀을 사용하는 쪽(설정, 업무 레코드, 데이터 소스)이 이 식별자를 보관합니다. 따라서 어떤 설정도 가리키지 않는 비밀이라도 사용 중일 수 있습니다."
+        help: "비밀의 식별자입니다. 비밀을 사용하는 쪽(설정, 업무 레코드, 데이터 소스, 감사 로그의 봉인)이 이 식별자를 보관합니다. 따라서 어떤 설정도 가리키지 않는 비밀이라도 사용 중일 수 있습니다."
       },
       created_at: {
         label: "생성 시각",
@@ -4678,7 +4678,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "요청 ID",
-        help: "변경한 요청의 ID입니다. ‘감사 로그’와 추적에서 같은 요청을 찾을 때 사용합니다."
+        help: "변경한 요청의 ID입니다. 기록되지 않았으면 비어 있습니다."
       }
     },
     _views: {
@@ -4800,7 +4800,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "편차 관측 시각",
-        help: "완화 스위치(`OS_ALLOW_LAX_*`)가 켜져 있어서, 이 배포가 검증된 규칙에 맞지 않는 값을 마지막으로 받아들인 시각입니다. 그 뒤로는 파일 내용을 완전히 삭제하지 않습니다. 검사와 삭제 표시는 계속되고 ‘검증 시각’도 유지됩니다. 다음에 실제로 쓰는 실행이 이 시각을 지웁니다."
+        help: "완화 스위치(`OS_ALLOW_LAX_*`)가 켜져 있어서, 이 배포가 검증된 규칙에 맞지 않는 값을 마지막으로 실제로 쓴 실행 이후 처음 받아들인 시각입니다. 그 뒤로는 파일 내용을 완전히 삭제하지 않습니다. 검사와 삭제 표시는 계속되고 ‘검증 시각’도 유지됩니다. 다음에 실제로 쓰는 실행이 이 시각을 지웁니다."
       },
       deviation_detail: {
         label: "편차 세부 정보(JSON)",
@@ -5021,7 +5021,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "영구 삭제 기한",
-        help: "항목을 완전히 제거할 수 있게 되는 시각입니다. ‘삭제 시각’에 ‘보존 기간(일)’을 더한 값으로, 삭제할 때 정해집니다. 그 전에는 어떤 항목도 제거되지 않습니다."
+        help: "항목을 완전히 제거할 수 있게 되는 시각입니다. ‘삭제 시각’에 ‘보존 기간(일)’을 더한 값으로, 삭제할 때 정해집니다. 그 전에는 자동으로 제거되지 않지만, 휴지통을 관리하는 사람은 더 일찍 제거할 수 있습니다."
       },
       organization_id: {
         label: "조직",

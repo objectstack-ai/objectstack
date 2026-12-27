@@ -66,7 +66,7 @@ export const SysMetadataObject = ObjectSchema.create({
       label: 'Package ID',
       required: false,
       maxLength: 255,
-      description: 'ID of the package, as older records store it. New records use “Package Version”.',
+      description: 'ID of the package this item belongs to. Empty when it belongs to no package.',
     }),
 
     /**

@@ -395,7 +395,7 @@ export const SysActivity = ObjectSchema.create({
       maxLength: 500,
       description:
         'The app code that added this entry: its package, what kind of code it is, and its name. Empty when ' +
-        'no app code added the entry.',
+        'the platform added the entry, or when app code wrote it directly.',
       group: 'Context',
     }),
 

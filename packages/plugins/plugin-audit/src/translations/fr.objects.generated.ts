@@ -199,7 +199,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "Code d’origine",
-        help: "Le code d’application qui a ajouté cette entrée : son package, le type de code et son nom. Vide si l’entrée n’a pas été ajoutée par du code d’application."
+        help: "Le code d’application qui a ajouté cette entrée : son package, le type de code et son nom. Vide si la plateforme a ajouté l’entrée, ou si le code d’application l’a écrite directement."
       },
       changed_fields: {
         label: "Champs modifiés",

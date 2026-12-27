@@ -573,7 +573,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "撤销原因",
-        help: "会话被提前结束的原因：空闲太久（`idle_timeout`）、达到最长时长（`absolute_max`）、会话数过多（`concurrent_cap`）、地址不被允许（`ip_not_allowed`）、由用户结束（`user_revoked`）、由管理员结束（`admin`）、组织成员身份已终止（`organization_membership_ended`）、用户重置了密码（`password_reset`）、管理员重置了密码（`admin_password_reset`）、开发用初始密码已停用（`dev_seed_retired`）、单点登录提供方已删除（`sso_provider_deleted`），或因使用单点登录而需要重新登录（`sso_sign_in_renewal`）。"
+        help: "会话被提前结束的原因：空闲太久（`idle_timeout`）、达到最长时长（`absolute_max`）、会话数过多（`concurrent_cap`）、地址不被允许（`ip_not_allowed`）、由用户结束（`user_revoked`）、由管理员结束（`admin`）、组织成员身份已终止（`organization_membership_ended`）、用户重置了密码（`password_reset`）、管理员重置了密码（`admin_password_reset`）、开发用初始密码已停用（`dev_seed_retired`）、单点登录提供方已删除（`sso_provider_deleted`），或因会话没有记录登录方式而需要重新登录（`sso_sign_in_renewal`）。"
       },
       sso_provider_id: {
         label: "SSO 提供方",
@@ -3462,7 +3462,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "来源记录",
-        help: "关联记录的 ID，所属对象见「来源对象」。"
+        help: "来源记录的 ID，所属对象见「来源对象」。"
       },
       actor_id: {
         label: "执行人",
@@ -4166,7 +4166,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "包 ID",
-        help: "包的 ID，仅旧记录使用。新记录使用「包版本」。"
+        help: "此条目所属的包的 ID。不属于任何包时为空。"
       },
       package_version_id: {
         label: "包版本",
@@ -4567,7 +4567,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "密钥的标识。使用密钥的一方会保存这个标识，可能是设置、业务记录或数据源。因此，没有任何设置指向的密钥仍可能在使用中。"
+        help: "密钥的标识。使用密钥的一方会保存这个标识，可能是设置、业务记录、数据源或审计日志的封存数据。因此，没有任何设置指向的密钥仍可能在使用中。"
       },
       created_at: {
         label: "创建时间",
@@ -4678,7 +4678,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "请求 ID",
-        help: "作出此次更改的请求的 ID。可用它在「审计日志」和链路追踪中找到同一请求。"
+        help: "作出此次更改的请求的 ID。没有记录时为空。"
       }
     },
     _views: {
@@ -4800,7 +4800,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "偏差发现时间",
-        help: "本部署最近一次放行不符合自身已验证规则的值的时间，原因是开启了放行开关（`OS_ALLOW_LAX_*`）。此后不再彻底删除文件内容；校验和删除标记照常进行，「通过自检时间」也保留。下一次实际写入的执行会清空此时间。"
+        help: "自上次实际写入的执行以来，本部署首次放行不符合自身已验证规则的值的时间，原因是开启了放行开关（`OS_ALLOW_LAX_*`）。此后不再彻底删除文件内容；校验和删除标记照常进行，「通过自检时间」也保留。下一次实际写入的执行会清空此时间。"
       },
       deviation_detail: {
         label: "偏差详情(JSON)",
@@ -4808,7 +4808,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       columns_moved_at: {
         label: "列迁移时间",
-        help: "本部署最近一次完成该迁移的列迁移的时间，即把相关的列改为新类型，并把其中的值改写为新格式。「写入执行时间」和「通过自检时间」不包含这一步：两者都有值时，数据仍可能是旧格式。为空就表示这种情况，属于正常状态，不是错误。"
+        help: "本部署最近一次完成列迁移的时间，即把相关的列改为新类型，并把其中的值改写为新格式。「写入执行时间」和「通过自检时间」不包含这一步：两者都有值时，数据仍可能是旧格式。为空就表示这种情况，属于正常状态，不是错误。"
       },
       created_at: {
         label: "创建时间"
@@ -5021,7 +5021,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "清除期限",
-        help: "条目可以被彻底清除的时间：「删除时间」加上「保留期（天）」，在删除时确定。在此之前不会清除任何条目。"
+        help: "条目可以被彻底清除的时间：「删除时间」加上「保留期（天）」，在删除时确定。在此之前系统不会自动清除；有权管理回收站的人可以提前清除。"
       },
       organization_id: {
         label: "组织",

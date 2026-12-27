@@ -199,7 +199,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "発生元コード",
-        help: "この記録を追加したアプリのコード。パッケージ、コードの種類、名前を示します。アプリのコードが追加したものでない場合は空です。"
+        help: "この記録を追加したアプリのコード。パッケージ、コードの種類、名前を示します。プラットフォームが追加した記録と、アプリのコードが直接書き込んだ記録では空です。"
       },
       changed_fields: {
         label: "変更フィールド",

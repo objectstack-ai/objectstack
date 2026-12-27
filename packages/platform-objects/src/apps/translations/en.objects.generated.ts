@@ -573,7 +573,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Revoke Reason",
-        help: "Why the session ended early: idle too long (`idle_timeout`), maximum length reached (`absolute_max`), too many sessions (`concurrent_cap`), address not allowed (`ip_not_allowed`), ended by the user (`user_revoked`) or by an administrator (`admin`), organization membership ended (`organization_membership_ended`), password reset by the user (`password_reset`) or by an administrator (`admin_password_reset`), development password retired (`dev_seed_retired`), single sign-on provider deleted (`sso_provider_deleted`), or a new sign-in needed because single sign-on is in use (`sso_sign_in_renewal`)."
+        help: "Why the session ended early: idle too long (`idle_timeout`), maximum length reached (`absolute_max`), too many sessions (`concurrent_cap`), address not allowed (`ip_not_allowed`), ended by the user (`user_revoked`) or by an administrator (`admin`), organization membership ended (`organization_membership_ended`), password reset by the user (`password_reset`) or by an administrator (`admin_password_reset`), development password retired (`dev_seed_retired`), single sign-on provider deleted (`sso_provider_deleted`), or a new sign-in needed because the session did not record how it was signed in (`sso_sign_in_renewal`)."
       },
       sso_provider_id: {
         label: "SSO Provider",
@@ -4166,7 +4166,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "Package ID",
-        help: "ID of the package, as older records store it. New records use “Package Version”."
+        help: "ID of the package this item belongs to. Empty when it belongs to no package."
       },
       package_version_id: {
         label: "Package Version",
@@ -4567,7 +4567,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Identifier of the secret. Whatever uses the secret keeps this identifier: a setting, a business record or a data source. A secret that no setting points to may therefore still be in use."
+        help: "Identifier of the secret. Whatever uses the secret keeps this identifier: a setting, a business record, a data source or the seals of the audit log. A secret that no setting points to may therefore still be in use."
       },
       created_at: {
         label: "Created At",
@@ -4678,7 +4678,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "Request ID",
-        help: "ID of the request that made the change. Use it to find the same request in “Audit Log” and in traces."
+        help: "ID of the request that made the change. Empty when none was recorded."
       }
     },
     _views: {
@@ -4800,7 +4800,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "Deviation Observed At",
-        help: "When this deployment last let in a value that its own verified rules reject, because an override (`OS_ALLOW_LAX_*`) was on. From then on, file contents are no longer deleted for good; checks and deletion marks continue, and “Verified At” is kept. Cleared by the next run that writes changes."
+        help: "When this deployment first let in, since the last run that writes changes, a value that its own verified rules reject, because an override (`OS_ALLOW_LAX_*`) was on. From then on, file contents are no longer deleted for good; checks and deletion marks continue, and “Verified At” is kept. Cleared by the next run that writes changes."
       },
       deviation_detail: {
         label: "Deviation Detail (JSON)",
@@ -5021,7 +5021,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "Purge After",
-        help: "When the entry may be removed for good: “Deleted At” plus “Retention (days)”, fixed when the record is deleted. No entry is removed before then."
+        help: "When the entry may be removed for good: “Deleted At” plus “Retention (days)”, fixed when the record is deleted. It is not removed automatically before then; someone who manages the recycle bin can remove it earlier."
       },
       organization_id: {
         label: "Organization",

@@ -216,7 +216,8 @@ export const RECYCLE_BIN_ENTRY_FIELDS = Object.freeze({
     readonly: true,
     description:
       'When the entry may be removed for good: “Deleted At” plus “Retention (days)”, fixed when the record ' +
-      'is deleted. No entry is removed before then.',
+      'is deleted. It is not removed automatically before then; someone who manages the recycle bin can ' +
+      'remove it earlier.',
   }),
 });
 

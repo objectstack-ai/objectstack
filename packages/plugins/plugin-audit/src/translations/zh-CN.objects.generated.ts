@@ -199,7 +199,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "来源",
-        help: "添加此条目的应用代码：所属的包、代码的种类和名称。不是由应用代码添加的条目为空。"
+        help: "添加此条目的应用代码：所属的包、代码的种类和名称。平台添加的条目为空；应用代码直接写入的条目也为空。"
       },
       changed_fields: {
         label: "变更字段",

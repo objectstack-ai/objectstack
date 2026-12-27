@@ -199,7 +199,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "Código de origen",
-        help: "El código de la aplicación que añadió esta entrada: su paquete, qué clase de código es y su nombre. Vacío si no la añadió ningún código de aplicación."
+        help: "El código de la aplicación que añadió esta entrada: su paquete, qué clase de código es y su nombre. Vacío si la añadió la plataforma o si el código de la aplicación la escribió directamente."
       },
       changed_fields: {
         label: "Campos modificados",

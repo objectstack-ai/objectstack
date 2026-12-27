@@ -146,7 +146,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "Deleted At",
-        help: "When the file was marked for deletion: when its last attachment was removed, or when it was uploaded through a link without being added to a record. After a grace period the file and its content are deleted. Cleared when a record starts to use the file; empty for every other file."
+        help: "When the file was marked for deletion: when its last attachment was removed, when a record's file field stopped using it, or when it was uploaded through a link and has not been added to a record. After a grace period the file and its content are deleted. Cleared when a record starts to use the file."
       }
     }
   },

@@ -128,9 +128,10 @@ export const SysMigration = ObjectSchema.create({
       label: 'Deviation Observed At',
       readonly: true,
       description:
-        'When this deployment last let in a value that its own verified rules reject, because an override ' +
-        '(`OS_ALLOW_LAX_*`) was on. From then on, file contents are no longer deleted for good; checks and ' +
-        'deletion marks continue, and “Verified At” is kept. Cleared by the next run that writes changes.',
+        'When this deployment first let in, since the last run that writes changes, a value that its own ' +
+        'verified rules reject, because an override (`OS_ALLOW_LAX_*`) was on. From then on, file contents ' +
+        'are no longer deleted for good; checks and deletion marks continue, and “Verified At” is kept. ' +
+        'Cleared by the next run that writes changes.',
     }),
 
     deviation_detail: Field.text({

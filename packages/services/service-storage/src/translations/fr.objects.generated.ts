@@ -146,7 +146,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "Supprimé le",
-        help: "Date à laquelle le fichier a été marqué pour suppression : au retrait de sa dernière pièce jointe, ou à son téléversement par un lien sans ajout à un enregistrement. Après un délai de grâce, le fichier et son contenu sont supprimés. Effacé dès qu’un enregistrement utilise le fichier ; vide pour tous les autres fichiers."
+        help: "Date à laquelle le fichier a été marqué pour suppression : au retrait de sa dernière pièce jointe, lorsque le champ de fichier d’un enregistrement a cessé de l’utiliser, ou à son téléversement par un lien tant qu’il n’est ajouté à aucun enregistrement. Après un délai de grâce, le fichier et son contenu sont supprimés. Effacé dès qu’un enregistrement utilise le fichier."
       }
     }
   },

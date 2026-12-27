@@ -280,8 +280,8 @@ export const SysSession = ObjectSchema.create({
         'ended by the user (`user_revoked`) or by an administrator (`admin`), organization membership ended ' +
         '(`organization_membership_ended`), password reset by the user (`password_reset`) or by an ' +
         'administrator (`admin_password_reset`), development password retired (`dev_seed_retired`), single ' +
-        'sign-on provider deleted (`sso_provider_deleted`), or a new sign-in needed because single sign-on ' +
-        'is in use (`sso_sign_in_renewal`).',
+        'sign-on provider deleted (`sso_provider_deleted`), or a new sign-in needed because the session did ' +
+        'not record how it was signed in (`sso_sign_in_renewal`).',
     }),
 
     // ── How the session was obtained ─────────────────────────────

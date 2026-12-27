@@ -76,7 +76,8 @@ export const SysSecret = ObjectSchema.create({
       readonly: true,
       description:
         'Identifier of the secret. Whatever uses the secret keeps this identifier: a setting, a business ' +
-        'record or a data source. A secret that no setting points to may therefore still be in use.',
+        'record, a data source or the seals of the audit log. A secret that no setting points to may ' +
+        'therefore still be in use.',
     }),
 
     created_at: Field.datetime({
