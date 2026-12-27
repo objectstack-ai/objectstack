@@ -305,9 +305,12 @@ const SANDBOX_HALF = `(function () {
     ctx.result = root;
   }
 
-  // The copy did not fit. A body that reads it is told; one that does not is not concerned.
+  // The copy did not fit. A body that reads it is told; one that does not is not
+  // concerned. What was taken in of it is let go of, so none of it is the body's.
   function refuse(context, message, faultMark) {
     ctx = context;
+    numbered = new MapClass(); shown = []; snaps = [];
+    if (root !== undefined) root = create(null);
     refusal = function () { throw define(new Error(message), faultMark, { value: true }); };
     define(ctx, 'result', {
       configurable: true, enumerable: true, get: refusal,
@@ -484,7 +487,7 @@ export interface HookResultCarry {
 export interface HookResultCarryHost {
   /** Run the sandbox half on its own time budget, not the body's. It bounds a getter or a proxy the body left in the result. */
   offBodyBudget<T>(run: () => T): T;
-  /** Raise the sandbox's memory cap this far above the body's own. */
+  /** Raise the sandbox's memory cap this far above the body's own. Until the body has settled, by no more than the limit once again. */
   allowExtraMemory(bytes: number): void;
   /** The key that marks an error in the sandbox as the sandbox's own fault. */
   readonly faultMark: string;
@@ -536,9 +539,9 @@ export function openHookResultCarry(
     ? call('open')
     : call('open', vm.newString(text), vm.newString(JSON.stringify(shown.aliases)), vm.newString(JSON.stringify(shown.unset)));
   if (!opened) {
-    // Nothing was kept, so the body runs under its own limit alone.
-    host.allowExtraMemory(0);
     call('refuse', vm.newString('ctx.result is too large or too deeply nested to hand to this script'), vm.newString(host.faultMark));
+    // There is nothing to compare with, so the body runs under its own limit alone.
+    host.allowExtraMemory(0);
   }
 
   const readDifference = (): string | undefined => {

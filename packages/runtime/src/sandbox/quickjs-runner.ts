@@ -960,10 +960,13 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // A run that went over its memory ends as one block above the limit does,
       // whatever else came of it. Both name the limit in the message, which the
       // log and a job's run history keep; the caller's sentence stays short.
-      const ended = `${args.origin.kind} '${args.origin.name}' threw: ${OUT_OF_MEMORY}`;
-      const failure = memory.over ? new SandboxError(ended, OUT_OF_MEMORY) : err;
-      if (failure instanceof SandboxError && failure.message === ended) failure.message = `${ended} (its memory limit is ${args.memoryMb} MB)`;
-      throw failure;
+      if (memory.over) {
+        throw new SandboxError(`${args.origin.kind} '${args.origin.name}' threw: ${OUT_OF_MEMORY} (its memory limit is ${args.memoryMb} MB)`, OUT_OF_MEMORY);
+      }
+      if (err instanceof SandboxError && err.message === `${args.origin.kind} '${args.origin.name}' threw: ${OUT_OF_MEMORY}`) {
+        err.message += ` (its memory limit is ${args.memoryMb} MB)`;
+      }
+      throw err;
     } finally {
       // First, before anything here waits or frees: no answer is taken any more.
       deferreds.ended = true;

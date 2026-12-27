@@ -36,6 +36,8 @@ const ASKS_PER_REQUEST = 3;
 const SMALLEST_ASK = 1.05;
 /** How far above the cap the runner's own work for the body may go, as a multiple of it. */
 const HOST_ROOM = 2;
+/** The smallest block worth setting aside. */
+const SMALLEST_ASIDE = 1024;
 
 interface EngineModule {
   _malloc(size: number): number;
@@ -127,17 +129,32 @@ export function limitBodyMemory(mod: QuickJSWASMModule, vm: QuickJSContext, memo
 
   // What the engine itself takes ends where a small block lands now. A limit
   // that fits into the first pages beside it is reached by setting aside, and
-  // never touching, what the body may not have of them.
+  // never touching, what the body may not have of them. It is one block, or a few
+  // where something else already lies between: what does not fit is in use, and
+  // counts as the body's.
   const probe = engine._malloc(16);
   engine._free(probe);
-  let aside = 0;
+  let aside: number[] = [];
+  const setAside = (bytes: number): void => {
+    const before = memory.work;
+    memory.work = 'settled'; // It does not grow for this, and the run does not end for it.
+    let left = bytes;
+    for (let block = left; block >= SMALLEST_ASIDE; block = Math.min(block, left)) {
+      try {
+        aside.push(engine._malloc(block));
+        left -= block;
+      } catch {
+        block = Math.floor(block / 2);
+      }
+    }
+    memory.work = before;
+  };
   const allow = (extra: number): void => {
     const most = (probe + memoryMb * MB + extra) * SMALLEST_ASK;
     memory.capPages = Math.max(INITIAL_PAGES, Math.ceil(most / PAGE_BYTES));
-    if (aside) engine._free(aside);
-    aside = 0;
-    const spare = Math.floor(INITIAL_PAGES * PAGE_BYTES - most);
-    if (spare > 0) aside = engine._malloc(spare);
+    for (const at of aside) engine._free(at);
+    aside = [];
+    setAside(Math.floor(INITIAL_PAGES * PAGE_BYTES - most));
   };
   allow(0);
 

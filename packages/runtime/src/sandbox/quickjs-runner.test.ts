@@ -1,5 +1,5 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 20 — spawns the real producer once per single-cause fixture: 121 cases on real QuickJS sandboxes, the slowest being bodies that fill the default memory limit (up to 1.6 s) and real waits that are their subject (600 ms and 500 ms host awaits, 250 ms CPU budgets spent by busy loops, wall-ceiling rollbacks); 16.4 s in a local run, 9.2 s of it the 32 cases on the memory limit; the 89 others took 6.6 s in CI at most (seven runs of 2026-12-27, the slowest scheduled run 52134509785, Test Core shard log), so about 15 s for all x 1.25, rounded up, until CI has a reading of the 121
+// test-budget: 30 — spawns the real producer once per single-cause fixture: 122 cases on real QuickJS sandboxes, the slowest being bodies that fill the default memory limit (up to 1.6 s) and real waits that are their subject (600 ms and 500 ms host awaits, 250 ms CPU budgets spent by busy loops, wall-ceiling rollbacks); CI reading 19.9 s for 121 of them (run 52159335650, Test Core shard log) and 14.7 s in a local run of all; the CI reading x 1.25, rounded up
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TRANSACTION_UNSUPPORTED_CODE } from '@objectstack/objectql';
@@ -2037,7 +2037,7 @@ describe('QuickJSScriptRunner — a body\'s memory limit covers all the memory t
   });
 
   // The comparison needs more room than these limits leave, and gets it.
-  it.each(['carry', 'detect'] as const)('comparing ctx.result (%s) is the runner\'s work: it neither ends the run nor counts as the body\'s', async (resultChange) => {
+  it.each(['carry', 'detect'] as const)('comparing ctx.result (%s) does not end a run whose body is within its limit', async (resultChange) => {
     const result = rows(400);
     const untouched = await run('return ctx.result.length;', { result }, { resultChange, memoryMb: 1 });
     expect([untouched.value, untouched.resultChange, untouched.resultChanged ?? false]).toEqual([400, undefined, false]);
@@ -2083,8 +2083,8 @@ describe('QuickJSScriptRunner — a body\'s memory limit covers all the memory t
     expect(await refusalOf(work(15_000))).toMatchObject({ message: ended("action 't'") });
   }, 30_000);
 
-  it('under the default limit a batch hook handed 5,000 of them in ctx.records passes, and one handed 10,000 ends', async () => {
-    const batch = (count: number) => run('return ctx.records.length;', { records: rows(count).map((input, index) => ({ index, input, result: { ...input } })) } as never);
+  it.each(['beforeInsert', 'afterInsert'])('under the default limit a batch hook on %s handed 5,000 of them in ctx.records passes, and one handed 10,000 ends', async (event) => {
+    const batch = (count: number) => run('return ctx.records.length;', { records: rows(count).map((input, index) => ({ index, input, ...(event === 'afterInsert' ? { result: { ...input } } : {}) })) } as never);
     expect((await batch(5_000)).value).toBe(5_000);
     expect(await refusalOf(batch(10_000))).toMatchObject({ message: ended() });
   }, 30_000);

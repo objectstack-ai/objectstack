@@ -9,6 +9,7 @@
 import { newQuickJSWASMModule } from 'quickjs-emscripten';
 import { describe, expect, it } from 'vitest';
 import { limitBodyMemory } from './body-memory.js';
+import { openHookResultCarry } from './hook-result-carry.js';
 import { SandboxMemoryPool } from './sandbox-memory.js';
 
 const MB = 1024 * 1024;
@@ -134,12 +135,43 @@ describe('body memory', () => {
     above.memory.allowExtra(1000 * MB);
     expect(() => above.body(keep(19))).toThrow('out of memory');
 
+    // On a limit that fits into the engine's first pages it is no more than was given.
+    const small = await open(1);
+    small.memory.allowExtra(0.4 * MB);
+    expect(small.body(keep(1.4))).toBe(14);
+    expect(() => small.body(keep(0.5, 'more'))).toThrow('out of memory');
+
     // Given and taken back unused, it leaves the limit where it was.
-    const back = await open(8);
-    back.memory.allowExtra(4 * MB);
+    const back = await open(1);
+    back.memory.allowExtra(MB);
     back.memory.allowExtra(0);
-    expect(back.body(keep(7.8))).toBe(78);
-    expect(() => back.body(keep(2, 'more'))).toThrow('out of memory');
+    expect(back.body(keep(0.8))).toBe(8);
+    expect(() => back.body(keep(0.7, 'more'))).toThrow('out of memory');
+  });
+
+  it.each([1, 32])('a ctx.result that cannot be shown leaves the body its whole limit of %d MB', async (memoryMb) => {
+    const run = await open(memoryMb);
+    // The time for the comparison is up while it takes the result in.
+    let stopped = false;
+    const offBodyBudget = <T>(work: () => T): T => {
+      if (!stopped) run.vm.runtime.setInterruptHandler(() => (stopped = true));
+      try {
+        return work();
+      } finally {
+        run.vm.runtime.removeInterruptHandler();
+      }
+    };
+    const ctxH = run.vm.newObject();
+    run.vm.setProp(run.vm.global, 'ctx', ctxH);
+    const carry = openHookResultCarry(run.vm, ctxH, Array.from({ length: 3_000 }, () => ({})), {
+      offBodyBudget, allowExtraMemory: run.memory.allowExtra, faultMark: 'fault', refusal: (reason) => new Error(reason),
+    });
+    ctxH.dispose();
+    expect([stopped, run.memory.over]).toEqual([true, false]);
+    expect(run.body('let said; try { ctx.result } catch (e) { said = e.message } said')).toContain('too large or too deeply nested');
+    expect(run.body(keep(memoryMb - 0.2))).toBe(Math.round((memoryMb - 0.2) * 10));
+    expect(() => run.body(keep(Math.ceil(memoryMb * 0.05) + 0.4, 'more'))).toThrow('out of memory');
+    carry.dispose();
   });
 
   it('a queued job that grows the memory leaves the run its one context', async () => {
