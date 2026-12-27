@@ -371,13 +371,19 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       // `closedStates`, so it reads nothing over the shipped corpus (0
       // findings); its pins live in `runtime-gate.approval-closed-states.test.ts`.
       'validateApprovalClosedStates',
+      // [#41954] Its hook twin: the package's live hooks, whose `condition`
+      // reads through a field this write makes a reference. Same subject pass.
+      'validateHookConditionTraversals',
     ]);
     // Every crossed member still judges flow snapshots — the #4463 P1 surface
     // is not narrowed by the member axis existing.
     const offFlow = REFERENCE_INTEGRITY_RULES
       .filter((r) => !(r.runtimeTypes ?? ['flow']).includes('flow'))
       .map((r) => r.name);
-    expect(offFlow).toEqual([]);
+    // [#41954] The one member off it judges the live hooks an object write
+    // carries, a collection no flow snapshot holds; a stack's hooks are
+    // `validateStackExpressions`' on every other run.
+    expect(offFlow).toEqual(['validateHookConditionTraversals']);
   });
 
   it('REFUSES an object whose searchableFields names a field it does not have', () => {

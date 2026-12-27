@@ -69,10 +69,12 @@
 
 import {
   AUTHORING_RULES,
+  EXPRESSION_INVALID,
   type AuthoringFinding,
   type AuthoringRule,
   type AuthoringRuleContext,
 } from './authoring-rules.js';
+import { hookConditionTraversalStableMessage } from './validate-hook-condition-traversals.js';
 import { isSystemObject } from './validate-security-posture.js';
 import {
   RELATED_LIST_GROUP_NOT_BODY,
@@ -384,8 +386,8 @@ const TYPE_TO_STACK_KEY: Readonly<Record<string, string>> = {
  * a write type's verdict needs the collection's entries as JUDGED SUBJECTS
  * (below) — never in advance.
  *
- * [#32666] Judged subjects are the second, narrower admission, and `flows` is
- * the one collection admitted on it. An OBJECT write can break a live flow
+ * [#32666] Judged subjects are the second, narrower admission, and `flows` and
+ * (#41954) `hooks` are the collections admitted on it. An OBJECT write can break a live flow
  * without touching it: the object makes a field `readonly`, and a `runAs:'user'`
  * flow that writes the field becomes a silent no-op (`flow-update-readonly-field`).
  * The verdict is about the flow, so the flow has to be in the snapshot — not as
@@ -401,7 +403,9 @@ const TYPE_TO_STACK_KEY: Readonly<Record<string, string>> = {
  *   reference-integrity suite with `subjectPass` set, which runs only its
  *   members declaring `subjects: ['flows']` (`validateReadonlyFlowWrites`).
  *   The host carries the WRITTEN package's live flows on an `object` write,
- *   and on a `permission` write (`validateDeciderWriteUngranted`).
+ *   and on a `permission` write (`validateDeciderWriteUngranted`), and its live
+ *   hooks on an `object` write (`validateHookConditionTraversals`, the one
+ *   member declaring `subjects: ['hooks']`).
  * - On a write of the subject's own type (a `flow` write), the gate drops the
  *   context copy, so the written flow stays the sole member of its collection
  *   and its findings keep the positional `flows[0]` spelling the flow-write
@@ -508,6 +512,21 @@ export interface RuntimeStackContext {
    * bodies, which are judged on their own writes.
    */
   flows?: readonly unknown[];
+  /**
+   * [#41954] The written package's live hook declarations (stack key `hooks`),
+   * carried as judged subjects on an OBJECT write, for the hooks' `condition`
+   * alone. `validateHookConditionTraversals` judges each against the
+   * candidate's objects: a write that makes a field a reference while a live
+   * hook's condition reads through it (`record.x.name`) adds the finding the
+   * hook's own write is refused with, located on that hook, and the object
+   * write is refused for it. A finding the stored universe already holds is
+   * not charged.
+   *
+   * ⛔ Not carried on a `hook` write: the gate ignores it there
+   * ({@link SUBJECT_ONLY_CONTEXT_KEYS}). Hooks of other packages are out of
+   * scope, as flows of other packages are.
+   */
+  hooks?: readonly unknown[];
 }
 
 /**
@@ -521,7 +540,7 @@ export interface RuntimeStackContext {
  * verdict is the one it always was. On every other write type the collection is
  * an ordinary context collection: in every pass, name-keyed on the wire.
  */
-export const SUBJECT_ONLY_CONTEXT_KEYS: ReadonlySet<keyof RuntimeStackContext> = new Set(['flows']);
+export const SUBJECT_ONLY_CONTEXT_KEYS: ReadonlySet<keyof RuntimeStackContext> = new Set(['flows', 'hooks']);
 
 /**
  * Which package a write belongs to, and what that package is allowed to reach.
@@ -831,6 +850,8 @@ const CONTEXT_STACK_KEY_ORDER = {
   // [#32666] Last, so the four collections ahead of it keep their order, their
   // snapshot key order and the derived pattern's source.
   flows: true,
+  // [#41954] After it, for the same reason.
+  hooks: true,
 } as const satisfies { [K in keyof RuntimeStackContext]-?: true };
 
 /**
@@ -920,6 +941,8 @@ function stableMessage(f: AuthoringFinding): string {
     case TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER:
     case TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE:
       return transferCascadeStableMessage(f.message);
+    case EXPRESSION_INVALID:
+      return hookConditionTraversalStableMessage(f.message);
     default:
       return f.message;
   }
@@ -1236,9 +1259,9 @@ export const WRITTEN_STACK_KEYS: ReadonlySet<string> = new Set(Object.values(TYP
  * ## Measured against the list it replaces (#13390)
  *
  * The members and their order are derived, never transcribed — today `objects`,
- * `permissions`, `books`, `datasets`, `flows`. So **no member needs a hand-written
- * exception** and none is kept. [#32666] `flows` is not one: it is name-keyed by
- * this derivation, and the one write that must keep its index — a `flow` write,
+ * `permissions`, `books`, `datasets`, `flows`, `hooks`. So **no member needs a hand-written
+ * exception** and none is kept. [#32666] `flows` is not one, nor (#41954) is `hooks`: each is name-keyed by
+ * this derivation, and the one write that must keep its index — a write of its own type,
  * where the context copy is dropped — is decided per write by
  * {@link nameKeyFindingPath} from {@link SUBJECT_ONLY_CONTEXT_KEYS}, not by
  * leaving it out of this set. If a future member ever does need one, state it
@@ -1613,7 +1636,7 @@ export function runRuntimeAuthoringRules(args: {
    * against, when they differ from `context.objects`. A package publish folds
    * the batch's drafts into `context.objects`, the written object's own draft
    * among them, so there the written object's stored self IS the candidate and
-   * a finding the write adds on a carried flow would cancel against itself. The
+   * a finding the write adds on a carried flow or hook would cancel against itself. The
    * host hands the fold without the written draft here; the ordinary
    * differential keeps `context.objects`, so no other rule's verdict moves.
    * Omitted, the subject differential uses `context.objects`.
