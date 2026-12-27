@@ -78,6 +78,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:action-target-browser-time-zone-misspelling-refused': ['actions', 'objects', 'pages'],
   '19:agent-access-permissions-retired': ['agents'],
   '19:agent-model-provider-retired': ['agents'],
+  '19:app-context-selector-id-data-reserved': ['apps'],
   '19:app-skill-text-over-cap-refused': ['skills'],
   '19:approval-restore-prior-values-default-on': ['flows'],
   '19:before-insert-hook-stamped-column-ordering-by-priority': ['hooks'],
