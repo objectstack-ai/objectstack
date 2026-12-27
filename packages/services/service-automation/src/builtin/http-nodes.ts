@@ -8,6 +8,7 @@ import type { HttpConfigParsed } from '@objectstack/spec/automation';
 import { randomUUID } from 'node:crypto';
 import type { AutomationEngine } from '../engine.js';
 import { refuseNode } from '../guard-refusal.js';
+import { isResumed, triggerHookEventsOf } from '../root-run.js';
 import { renderTextSlot, type VariableMap } from './template.js';
 import { parseNodeConfig } from './parse-config.js';
 import { resolveValueSlot } from './value-slot-map.js';
@@ -512,17 +513,21 @@ export function registerHttpNodes(engine: AutomationEngine, ctx: PluginContext, 
     ctx.logger.info('[HTTP] http executor registered');
 }
 
-/**
- * The hook events of a run that holds a record's save until it returns: the
- * record-change trigger's after-phase (`triggerTypeToHookEvents` in
- * `@objectstack/trigger-record-change`). A `subflow` / `map` child inherits its
- * caller's context, so a child of such a run is on the save path too.
- */
+/** The hook events after which a record's save waits for the runs it started. */
 const SAVE_PATH_EVENTS = /^after(Insert|Update|Delete)$/;
 
-/** Is this run on a record save's path (an after-record-change run, or a child of one)? */
+/**
+ * Does a record's save wait for this run? It does for a run that a flow's
+ * record-change trigger started after the write, whose `event` is the trigger's
+ * word (`record-after-update`), and for a run that a caller in such a hook
+ * started under the hook's own name (`afterUpdate`). A `subflow` / `map` child
+ * inherits its caller's context, so a child of such a run is on the save path
+ * too. A run that went on after a pause is not: the save was answered when it
+ * paused, so its request keeps its outcome.
+ */
 function onSavePath(context: { event?: unknown } | undefined): boolean {
-    return typeof context?.event === 'string' && SAVE_PATH_EVENTS.test(context.event);
+    if (isResumed(context)) return false;
+    return [context?.event, ...triggerHookEventsOf(context)].some((name) => typeof name === 'string' && SAVE_PATH_EVENTS.test(name));
 }
 
 /**

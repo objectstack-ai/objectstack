@@ -796,3 +796,84 @@ describe('an `expression` approver names the day in the run\'s zone', () => {
     expect(warnings.filter((line) => line.includes('time zone'))).toHaveLength(1);
   });
 });
+
+/**
+ * The names an `expression` approver reads as `vars` are nested by this
+ * plugin's own walk. No name reaches a prototype, by the rule the engine's walk
+ * follows (`scope-key-segments.ts` in `@objectstack/service-automation`, pinned
+ * there by `cel-scope-key-segments.test.ts`).
+ */
+describe('the names an approver expression reads: no name reaches a prototype', () => {
+  const PROBE = 'approvalNamesProbe';
+  /** What a fresh object of this process inherits under {@link PROBE}. */
+  const inherited = () => ({} as Record<string, unknown>)[PROBE];
+
+  afterEach(() => {
+    delete (Object.prototype as Record<string, unknown>)[PROBE];
+  });
+
+  /** The nested names an approval step hands its request, for a run holding `names`. */
+  async function namesFor(names: Array<[name: string, value: unknown]>): Promise<Record<string, any>> {
+    let step: any;
+    let handed: any;
+    registerApprovalNode(
+      { registerNodeExecutor(executor: any) { if (executor.type === 'approval') step = executor; } } as any,
+      { async openNodeRequest(input: any) { handed = input; return { id: 'req' }; } } as any,
+      noopLogger,
+    );
+    const config = { approvers: [{ type: 'user', value: 'u1' }] };
+    const variables = new Map<string, unknown>([['$runId', 'run_1'], ...names]);
+    const result = await step.execute({ id: 'step', type: 'approval', config }, variables, { object: 'crm_deal', record: { id: 'd1' } });
+    expect(result).toMatchObject({ success: true, suspend: true });
+    return handed.variables;
+  }
+
+  it.each([
+    ['at its head', '__proto__'],
+    ['at its head, with a part below', `__proto__.${PROBE}`],
+    ['below a step', `step.__proto__.${PROBE}`],
+    ['below a value the run holds', `record.__proto__.${PROBE}`],
+    ['at its end', 'step.__proto__'],
+  ])('a name with a __proto__ part %s binds nothing, and its siblings bind', async (_where, name) => {
+    const vars = await namesFor([['record', { id: 'd1' }], [name, { [PROBE]: true }], ['step.result', 5]]);
+    expect(inherited()).toBeUndefined();
+    expect(vars).toEqual({ $runId: 'run_1', record: { id: 'd1' }, step: { result: 5 } });
+    expect(Object.getPrototypeOf(vars.record)).toBe(Object.prototype);
+    expect(vars[PROBE]).toBeUndefined();
+    expect(vars.step[PROBE]).toBeUndefined();
+  });
+
+  it('every container made for a name has no prototype, so a constructor or prototype part is an ordinary one', async () => {
+    const vars = await namesFor([['step.a.b', 1], [`other.constructor.prototype.${PROBE}`, 1]]);
+    for (const container of [vars, vars.step, vars.step.a, vars.other, vars.other.constructor]) {
+      expect(Object.getPrototypeOf(container)).toBeNull();
+    }
+    expect(vars.other.constructor.prototype[PROBE]).toBe(1);
+    expect(inherited()).toBeUndefined();
+  });
+
+  it('a run holding such a name opens its step, and the approver expression reads the ordinary names', async () => {
+    const automation = new AutomationEngine(noopLogger as any);
+    const fake = makeFakeEngine();
+    const service = new ApprovalService({ engine: fake as any, logger: noopLogger });
+    service.attachAutomation(automation);
+    registerApprovalNode(automation, service, noopLogger);
+    automation.registerFlow('names', {
+      name: 'names', label: 'Names', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'step', type: 'approval', label: 'Step', config: { approvers: [{ type: 'expression', value: 'vars.route.owner' }] } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'step' },
+        { id: 'e2', source: 'step', target: 'end', label: 'approve' },
+      ],
+    });
+    const record = { id: 'd1', 'route.owner': 'lead', [`__proto__.${PROBE}`]: true };
+    const result = await automation.execute('names', { object: 'crm_deal', record, userId: 'u9' });
+    expect(result.status, JSON.stringify(result)).toBe('paused');
+    expect(inherited()).toBeUndefined();
+    expect((await fake.find('sys_approval_request'))[0].pending_approvers).toBe('lead');
+  });
+});

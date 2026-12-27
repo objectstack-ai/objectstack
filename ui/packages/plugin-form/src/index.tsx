@@ -874,3 +874,12 @@ ComponentRegistry.register('record-pointer', RecordPointerField, {
   skipFallback: true,
   labelling: 'display',
 });
+
+// objectstack#44086 — the company of a new record on its form, and the host's opt-in.
+export { FormCompanyFieldContext } from './formCompanyFieldContext';
+export type { FormCompanyAnswer, FormCompanyHost } from './formCompanyFieldContext';
+import { RecordCompanyField } from './formCompanyField';
+ComponentRegistry.register('record-company', RecordCompanyField, {
+  namespace: 'field',
+  skipFallback: true,
+});

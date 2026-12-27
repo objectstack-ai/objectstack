@@ -129,6 +129,12 @@ callers get byte-identical responses; cache storage unchanged) with an
 escape hatch (D8) — which is the business case for shipping it in the
 current major rather than deferring.
 
+> **Note (2026-12-27).** The sentence above — *a field the caller cannot read does not exist for that
+> caller, on any plane* — speaks of reads and schemas. A write that names a field the caller may not
+> edit is refused with an error that names the field, on purpose
+> (`content/docs/permissions/field-level-security.mdx`, "Why throw instead of silently stripping?").
+> This note adds no rule.
+
 ### What is already in place
 
 - `security.getReadableFields(object, ctx)` (#3547): the authoritative

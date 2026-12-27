@@ -137,6 +137,8 @@ export function useObjectViewListRenderer({
     listViewActions,
     onBulkChangeOwner,
     bulkChangeOwnerOffered,
+    onBulkMoveCompany,
+    bulkMoveCompanyOffered,
     onEffectiveFilterChange,
     fieldCreation,
     fieldEditing,
@@ -241,6 +243,9 @@ export function useObjectViewListRenderer({
      * a selection is open.
      */
     bulkChangeOwnerOffered?: boolean;
+    /** objectstack#44086 — the bulk Move to Another Company, wired and held back as {@link onBulkChangeOwner} is. */
+    onBulkMoveCompany?: (records: any[]) => void;
+    bulkMoveCompanyOffered?: boolean;
     /**
      * objectstack#39085 — the list's effective filter (`ListView`'s
      * `onEffectiveFilterChange`), for the page's comments column, which reads
@@ -264,6 +269,9 @@ export function useObjectViewListRenderer({
     const bulkChangeOwnerRef = useRef(onBulkChangeOwner);
     bulkChangeOwnerRef.current = onBulkChangeOwner;
     const offersBulkChangeOwner = !!onBulkChangeOwner;
+    const bulkMoveCompanyRef = useRef(onBulkMoveCompany);
+    bulkMoveCompanyRef.current = onBulkMoveCompany;
+    const offersBulkMoveCompany = !!onBulkMoveCompany;
     // objectstack#39085 — read through a ref too: the list re-renders only
     // when the column opens or closes.
     const effectiveFilterRef = useRef(onEffectiveFilterChange);
@@ -1248,6 +1256,10 @@ export function useObjectViewListRenderer({
                     ? (records: any[]) => bulkChangeOwnerRef.current?.(records)
                     : undefined}
                 bulkChangeOwnerOffered={offersBulkChangeOwner ? bulkChangeOwnerOffered === true : undefined}
+                onBulkMoveCompany={offersBulkMoveCompany
+                    ? (records: any[]) => bulkMoveCompanyRef.current?.(records)
+                    : undefined}
+                bulkMoveCompanyOffered={offersBulkMoveCompany ? bulkMoveCompanyOffered === true : undefined}
                 onRowClick={(record: any, event?: any) => {
                     handleRowClick(record, event);
                 }}
@@ -1361,7 +1373,7 @@ export function useObjectViewListRenderer({
                 {drawList}
             </RowCommentDots>
         );
-    }, [fieldCreation, fieldEditing, stagedReads, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
+    }, [fieldCreation, fieldEditing, stagedReads, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, offersBulkMoveCompany, bulkMoveCompanyOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
 
     return { renderListView };
 }

@@ -23,6 +23,7 @@ import { seedCreateValues } from './schemaDefaults';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
 import { useComputedDefaultsSource } from './useComputedDefaultsSource';
+import { useFormCompanyField } from './formCompanyField';
 import { closedFormAffordance, fieldWriteGate, gateFormFields } from './fieldWriteGate';
 import { ClosedAffordanceNotice } from './closedAffordanceNotice';
 import { snapshotLoadedRecord, advanceLoadedRecord, type LoadedRecordSnapshot } from './sanitize';
@@ -328,6 +329,8 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
   const [objectSchema, setObjectSchema] = useState<any>(null);
   // The expression defaults a create shows while it is open (objectstack#44589).
   const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
+  // The company of a new record, as the last field (objectstack#44086).
+  const withCompany = useFormCompanyField(schema, objectSchema);
   // Upload-in-flight gate (objectui#10166): a `file`/`image` value is only its
   // fileId once the presigned upload settles, so a save during that window
   // stored the record WITHOUT the attachment and reported success.
@@ -827,7 +830,7 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
   const tabbedFormSchema: FormSchema = {
     type: 'form',
     objectName: schema.objectName,
-    fields: allFields,
+    fields: withCompany(allFields),
     columns: formColumns,
     ...(containerFieldClass ? { fieldContainerClass: containerFieldClass } : {}),
     // The authored label placement, not a hard-coded `vertical`
