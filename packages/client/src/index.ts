@@ -7292,7 +7292,7 @@ export class ObjectStackClient {
    *
    * The dispatcher accepts the record id either in the URL or in the body;
    * this client always sends it in the body (`{ recordId, params }`), which
-   * both server shapes honor.
+   * both server shapes honor. `opts.browserTimeZone` joins it when given.
    *
    * Result shape is `{ success, data | error }` and this surface does NOT
    * throw — a failed business action is a toast, not a crash.
@@ -7325,11 +7325,18 @@ export class ObjectStackClient {
        * with `409 RESOURCE_CONFLICT` names its holders in `candidates`. A
        * namespace the router would not read as one (malformed, or `global`)
        * is refused before any request, as `success: false`.
+       *
+       * [#41475] `opts.browserTimeZone` is the IANA time zone of the person the
+       * call is made for (`Asia/Singapore`). An action whose target reads
+       * `${ctx.browserTimeZone}` needs it, and the server has no other source
+       * for it. In a browser it is
+       * `Intl.DateTimeFormat().resolvedOptions().timeZone`. A value not shaped
+       * like an IANA name fails the call; omitted, none is sent.
        */
       invoke: async <T = any>(
           objectName: string,
           actionName: string,
-          opts?: { recordId?: string; params?: Record<string, unknown> } & QualifiedAddressOptions,
+          opts?: { recordId?: string; params?: Record<string, unknown>; browserTimeZone?: string } & QualifiedAddressOptions,
       ): Promise<ActionInvokeResult<T>> => {
           try {
               const qualifier = actionsQualifier(opts);
@@ -7337,7 +7344,11 @@ export class ObjectStackClient {
                   `${this.baseUrl}/api/v1/actions${qualifier}/${encodeURIComponent(objectName)}/${encodeURIComponent(actionName)}`,
                   {
                       method: 'POST',
-                      body: JSON.stringify({ recordId: opts?.recordId, params: opts?.params ?? {} }),
+                      body: JSON.stringify({
+                          recordId: opts?.recordId,
+                          params: opts?.params ?? {},
+                          ...(opts?.browserTimeZone ? { browserTimeZone: opts.browserTimeZone } : {}),
+                      }),
                   },
               );
               return normalizeActionResult<T>(await this.unwrapResponse<any>(res));
@@ -7367,7 +7378,7 @@ export class ObjectStackClient {
        */
       invokeGlobal: async <T = any>(
           actionName: string,
-          opts?: { recordId?: string; params?: Record<string, unknown> } & QualifiedAddressOptions,
+          opts?: { recordId?: string; params?: Record<string, unknown>; browserTimeZone?: string } & QualifiedAddressOptions,
       ): Promise<ActionInvokeResult<T>> => {
           return this.actions.invoke<T>('global', actionName, opts);
       },

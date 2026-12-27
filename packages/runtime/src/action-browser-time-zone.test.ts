@@ -25,7 +25,14 @@ describe('buildApiActionRequest — `${ctx.browserTimeZone}` (#41301)', () => {
     it('refuses 400 naming the hole when the caller sent no zone', () => {
         const built = buildApiActionRequest(CREATE, { params: {}, ec });
         expect(built).toMatchObject({ status: 400 });
-        expect('message' in built && built.message).toContain('${ctx.browserTimeZone}');
+        const message = 'message' in built ? String(built.message) : '';
+        expect(message).toContain('${ctx.browserTimeZone}');
+        // [#41475] A person who pressed the button in the Console is told what
+        // to do there, never to go to the Console.
+        expect(message).toContain('your browser reported no named time zone');
+        expect(message).toContain('Over MCP it cannot be sent: leave this action to a person in the Console');
+        expect(message).toContain('send it as `browserTimeZone`');
+        expect(message).not.toContain('from the console');
     });
 
     it('an empty zone is no zone', () => {
