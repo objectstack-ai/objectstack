@@ -12,7 +12,7 @@ A **Page** lays out **components** in **regions**. Register: `defineStack({ page
 
 ### Page Types
 
-`PageTypeSchema` has exactly **five** values (ADR-0049 enforce-or-remove):
+`PageTypeSchema` values (ADR-0049 enforce-or-remove):
 
 | `type` | Purpose |
 |:----------|:--------|
@@ -48,7 +48,7 @@ A `slotted` record page has no `tabs` slot — see [Record Page](./record-page.m
 | `element:button` | Button — `properties.label` + `variant`/`size` + optional `action`; an `api` / `script` / `flow` one may add `onSuccess: { navigate }` reading `${result.*}` ([Actions](./actions.md#examples)) |
 | `record:highlights` | Highlights strip of key fields (`properties.fields`) |
 | `record:path` | Stage progress bar — `statusField` + `stages: [{ value, label }]` |
-| `record:related_list` | Related-list (child records via lookup) |
+| `record:related_list` | Child records via lookup. Inside a `page:card`, `variant: 'bare'` drops the list's own outline, fill and inset; the related column and the enlarged tab ignore it |
 | `nav:menu` | Quick-create / nav menu bound to current context |
 | `object-metric` | Single KPI widget (count/sum/avg); trend colour = `polarity`, see [compareTo](dashboards.md#period-over-period--compareto) |
 | `object-chart` | Embedded chart |
@@ -306,8 +306,8 @@ const card: PageComponent = {
 };
 ```
 
-**In the source tiers (`kind:'html'` / `kind:'react'`) the same rule holds — no
-Tailwind `className` — but the primitive differs:**
+**The source tiers (`kind:'html'` / `kind:'react'`) take no Tailwind `className`
+either; the primitive differs:**
 
 - **`kind:'html'`** — lay out with the components' structured props
   (`<flex direction="col" gap={6}>`, `<grid columns={4}>`) and add CSS with a **`style`
@@ -328,7 +328,7 @@ Tailwind `className` — but the primitive differs:**
 
 ## Docs — Package Documentation (ADR-0046)
 
-A **Doc** is a page of package documentation shipped *as metadata*. Author
+A **Doc** ships *as metadata*: author
 Markdown in `src/docs/`; `os build`
 compiles each `*.md` into a `doc` item. Docs are also the
 grounding the AI assistant reads about a package.
@@ -393,7 +393,7 @@ const navigation: NavigationItem[] = [
 A `metadata` fenced block embeds a **read-only** view of one metadata
 item, resolved from the *current* metadata at render time. The body is flat
 `key: value`
-**data, not code**, so it stays inside the §3.4 trust boundary.
+**data, not code**.
 
 | `type` | renders | required | optional |
 |:--|:--|:--|:--|

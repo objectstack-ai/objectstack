@@ -303,7 +303,7 @@ At runtime, dataset queries are executed through the analytics service. When
 the base object and joined objects.
 
 ObjectUI currently renders dataset-backed metric, chart,
-table/list, pivot, funnel, and gauge-style widgets with type-aware cells,
+table/list, pivot and funnel widgets with type-aware cells,
 field/option labels, date bucketing, and numeric/currency formatting.
 A click on a number, a table row or a chart mark opens the exact records behind
 it (see [Drill-down](#drill-down) below).
@@ -320,13 +320,16 @@ it (see [Drill-down](#drill-down) below).
 | `scatter` | Scatter plot | Correlation |
 | `radar` | Radar chart | Multi-dimensional comparison |
 | `funnel` | Funnel chart | Conversion stages |
-| `gauge` | Gauge (single value) | Progress toward goal |
 | `treemap` | Tree map | Hierarchical proportions |
 | `table` | Data table widget | Detailed records |
 | `pivot` | Pivot table | Cross-tab summaries |
 
-Additional types: `horizontal-bar`, `column`, `donut`, `sankey`, `solid-gauge`,
-`kpi`, and `bullet`. The default type is `metric`.
+Additional types: `horizontal-bar`, `column`, `donut`, `sankey` and `kpi`. The
+default type is `metric`.
+
+`gauge`, `solid-gauge` and `bullet` are accepted, so a stored dashboard that
+uses one still loads, but each draws the same plain number as `metric`, with no
+dial. Use `metric` or `kpi` for a single value.
 
 ### Drill-down
 
