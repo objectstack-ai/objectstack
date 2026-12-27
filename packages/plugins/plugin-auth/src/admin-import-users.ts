@@ -720,8 +720,8 @@ const OLD_KEY_REMEDY = 'This database still allows a position once per person in
 
 /**
  * The units a user holds each of `positions` in, `undefined` for an assignment
- * with no unit: that one first, then by the assignment's id. Read in the
- * organization the rows join, by the one read this pass makes per row.
+ * with no unit: that one first, then by the assignment's id. One read for
+ * all of a row's positions, in the organization the rows join.
  */
 async function readHolds(
   engine: IdentityImportEngine,
