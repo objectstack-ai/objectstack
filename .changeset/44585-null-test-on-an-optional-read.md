@@ -5,7 +5,7 @@
 
 fix(lint)!: a null test spelled on the optional read `record.?field` no longer counts as a guard
 
-Clause-②: yes (narrowing)
+Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 Skills-docs: none — the skills and docs teach the plain spelling, `!isBlank(record.x)` or `record.x != null`
 
