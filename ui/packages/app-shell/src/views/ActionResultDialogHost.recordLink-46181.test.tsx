@@ -263,14 +263,14 @@ describe('a linked value of a result opens its record (objectstack#46181)', () =
     expect(await panel()).toBeInTheDocument();
   });
 
-  it.each([['person', ['u2', 'o1']], ['organization', ['u1', 'o2']]] as const)(
+  it.each([['person', 'u2', 'o1'], ['organization', 'u1', 'o2']])(
     'takes the panel away with the %s',
-    async (_what, session) => {
+    async (_what, person, organization) => {
       answers({ bills: FIVE });
       const { dialog, rerender } = await run([TABLE]);
       fireEvent.click(await within(dialog).findByRole('link', { name: 'BILL-1' }));
       await panel();
-      signIn(...session);
+      signIn(person, organization);
       rerender(console_([TABLE]));
       await waitFor(() => expect(screen.queryByTestId('action-result-panel')).not.toBeInTheDocument());
       expect(settled).not.toHaveBeenCalled();
