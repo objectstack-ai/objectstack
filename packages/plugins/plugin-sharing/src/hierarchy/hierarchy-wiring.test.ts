@@ -229,3 +229,22 @@ describe('guard: the links that cross already are named at boot', () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 });
+
+describe('the line of the first boot on which the depths apply', () => {
+  const metadata = { list: async (type: string) => (type === 'permission' ? [{ name: 'sales_lead', objects: { deal: { allowRead: true, readScope: 'unit' } } }] : []) };
+
+  it('is said after the boot, for the permission sets of the deployment', async () => {
+    const { ctx, logger, boot } = fakeContext({ metadata });
+    installHierarchy(ctx, fakeEngine().engine);
+    await boot();
+    await vi.waitFor(() => expect(said(logger.warn)).toContain("now reach what the depth declares: 'sales_lead' (deal)"));
+  });
+
+  it('is not said where a distribution’s resolver answers', async () => {
+    const { ctx, logger, boot } = fakeContext({ metadata, [HIERARCHY_SCOPE_RESOLVER_SERVICE]: distribution() });
+    installHierarchy(ctx, fakeEngine().engine);
+    await boot();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(said(logger.warn)).not.toContain('apply on this deployment from now on');
+  });
+});

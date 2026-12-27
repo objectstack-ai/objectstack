@@ -28,6 +28,9 @@
  *  - the manager links that cross an organization already are named once per
  *    boot (`crossing-manager-audit.ts`). It reads, and repairs nothing.
  *
+ * Once per deployment, the first boot on which the depths apply says for which
+ * permission sets (`first-boot-notice.ts`).
+ *
  * Beside them, every write to an object that shapes the hierarchy drops the
  * resolver's cached owner sets.
  */
@@ -35,6 +38,7 @@
 import { runAfterBoot, type PluginContext } from '@objectstack/core';
 import type { IHierarchyScopeResolver } from '@objectstack/spec/contracts';
 import { auditCrossingManagerLinks, formatCrossingManagerAuditReport } from './crossing-manager-audit.js';
+import { noticeRecordDepthsApply, type NoticeEngine } from './first-boot-notice.js';
 import { installManagerChainOrgGuard, type GuardableEngine } from './manager-chain-org-gate.js';
 import { HierarchyScopeResolver, unreadDepthLegNotice } from './resolver.js';
 import { validatePrivateHierarchyTenantScoping } from './tenant-scope-gate.js';
@@ -54,14 +58,17 @@ export interface InstalledHierarchy {
   resolverInUse(): IHierarchyScopeResolver;
 }
 
-/** The registered resolver, or `null` while there is none. */
-function registeredResolver(ctx: PluginContext): IHierarchyScopeResolver | null {
+/** The service registered under `name`, or `null` while there is none. */
+function serviceOrNull<T>(ctx: PluginContext, name: string): T | null {
   try {
-    return ctx.getService<IHierarchyScopeResolver>(HIERARCHY_SCOPE_RESOLVER_SERVICE) ?? null;
+    return ctx.getService<T>(name) ?? null;
   } catch {
     return null;
   }
 }
+
+const registeredResolver = (ctx: PluginContext): IHierarchyScopeResolver | null =>
+  serviceOrNull<IHierarchyScopeResolver>(ctx, HIERARCHY_SCOPE_RESOLVER_SERVICE);
 
 /**
  * Install the resolver and its guards on `engine`. Called from the sharing
@@ -93,6 +100,12 @@ export function installHierarchy(ctx: PluginContext, engine: GuardableEngine): I
   });
   // Reads a whole table, so it does not hold the boot.
   runAfterBoot(ctx, 'sharing: manager links across organizations', () => runCrossingManagerAudit(ctx, engine));
+  runAfterBoot(ctx, 'sharing: the record depths that begin to apply', () => noticeRecordDepthsApply({
+    engine: engine as unknown as NoticeEngine,
+    metadata: serviceOrNull(ctx, 'metadata'),
+    distributionResolver: (registeredResolver(ctx) ?? own) !== own,
+    logger: ctx.logger,
+  }));
 
   return { resolverInUse: () => registeredResolver(ctx) ?? own };
 }
@@ -126,8 +139,7 @@ function installCacheInvalidation(ctx: PluginContext, engine: GuardableEngine, r
 async function runTenantScopeGate(ctx: PluginContext): Promise<void> {
   const strict = String(process.env[STRICT_TENANT_GATE_ENV] ?? '') === '1';
   try {
-    let meta: any = null;
-    try { meta = ctx.getService('metadata'); } catch { meta = null; }
+    const meta = serviceOrNull<any>(ctx, 'metadata');
     if (typeof meta?.list !== 'function') return;
     const objects = typeof meta.listObjects === 'function' ? await meta.listObjects() : await meta.list('object');
     const permissions = await meta.list('permission');
