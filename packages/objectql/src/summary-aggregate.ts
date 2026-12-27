@@ -139,6 +139,35 @@ export async function aggregateSummaryValue(
 }
 
 /**
+ * [#46215] {@link aggregateSummaryValue} of several descriptors for ONE parent,
+ * in one aggregate. `descs` read the same rows ({@link summaryRowsKey}); the
+ * values come back in their order.
+ */
+export async function aggregateSummaryValuesTogether(
+  engine: SummaryAggregateEngine,
+  descs: readonly SummaryDescriptor[],
+  parentId: string,
+  execCtx?: unknown,
+): Promise<unknown[]> {
+  const [{ childObject, fkField, filter }] = descs as [SummaryDescriptor];
+  const fkMatch = { [fkField]: parentId };
+  const rows = await engine.aggregate(childObject, {
+    where: filter ? { $and: [fkMatch, filter] } : fkMatch,
+    aggregations: descs.map((desc, at) => ({
+      function: desc.fn,
+      ...(desc.fn === 'count' ? {} : { field: desc.sourceField }),
+      alias: `value_${at}`,
+    })),
+    context: execCtx,
+  }, { [ROLLUP_AGGREGATE_OPTION]: fkField });
+  return descs.map((desc, at) => rows?.[0]?.[`value_${at}`] ?? summaryEmptySetValue(desc.fn));
+}
+
+/** The same for two descriptors that aggregate the same child rows of a parent. */
+export const summaryRowsKey = (desc: SummaryDescriptor): string =>
+  JSON.stringify([desc.childObject, desc.fkField, desc.filter ?? null]);
+
+/**
  * The most parent ids one grouped roll-up aggregate names in its `$in`. A
  * batch touching more parents asks one grouped aggregate per chunk, so the
  * bound-parameter count of a statement stays far below every dialect's limit

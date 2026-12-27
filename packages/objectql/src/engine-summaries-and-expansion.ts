@@ -44,7 +44,7 @@ import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { withTransientRetry } from '@objectstack/core';
 import { SummaryRecomputeError, type SummaryRecomputeFailure } from './summary-errors.js';
-import { aggregateSummaryValue, aggregateSummaryValues, summaryEmptySetValue } from './summary-aggregate.js';
+import { aggregateSummaryValue, aggregateSummaryValues, aggregateSummaryValuesTogether, summaryEmptySetValue, summaryRowsKey } from './summary-aggregate.js';
 import { ruleReadKey, summaryFieldsReadByRules, type RuleReads } from './summary-rule-reads.js';
 import { conversionsPassed, convertedFields, type ConvertingAmount } from './summary-computed-values.js';
 import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
@@ -1036,7 +1036,25 @@ export class SummariesAndExpansionFacet {
     }
 
     const values = new Map<SummaryDescriptor, Map<string, unknown>>();
+    // [#46215] Totals of the same rows of one parent are one question. When it
+    // fails, each is asked alone below, with its own retries and its own failure.
+    const together = new Map<string, { parentId: string; descs: SummaryDescriptor[] }>();
+    for (const [desc, [parentId, another]] of idsByDesc) {
+      if (parentId === undefined || another !== undefined) continue;
+      const key = `${parentId}|${summaryRowsKey(desc)}`;
+      const same = together.get(key) ?? { parentId, descs: [] };
+      same.descs.push(desc);
+      together.set(key, same);
+    }
+    for (const { parentId, descs } of together.values()) {
+      if (descs.length < 2) continue;
+      try {
+        const found = await aggregateSummaryValuesTogether(this.facade, descs, parentId, systemCtx);
+        descs.forEach((desc, at) => values.set(desc, new Map([[parentId, found[at]]])));
+      } catch { /* asked one by one */ }
+    }
     for (const [desc, parentIds] of idsByDesc) {
+      if (values.has(desc)) continue;
       try {
         values.set(desc, await withTransientRetry(async () => {
           // One parent — a single-row write — asks today's one-parent

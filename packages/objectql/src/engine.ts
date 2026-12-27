@@ -6203,6 +6203,7 @@ export class ObjectQL implements IObjectQLEngine {
       datasourceNameOf: (...a) => engine.datasourceNameOf(...a),
       get defaultDriver() { return engine.defaultDriver; },
       get drivers() { return engine.drivers; },
+      facade: engine,
       newTransactionScope: (...a) => engine.newTransactionScope(...a),
       get openedUnits() { return engine.openedUnits; },
       runOpenedUnit: (...a) => engine.runOpenedUnit(...a),
