@@ -373,7 +373,7 @@ export function relationFilterRefusal(error: unknown): RelationFilterRefusal | u
 /** What is stated about a company that was not added, beside the sentence. */
 export type CompanyLimitDetails =
   | {
-      /** `license_ended`: `allowed` is what an ended licence left. */
+      /** `license_ended`: the licence has ended, and `allowed` is one. */
       readonly reason: 'company_limit' | 'license_ended';
       /** How many companies the organization may have. */
       readonly allowed: number;

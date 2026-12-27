@@ -32,9 +32,9 @@ afterEach(async () => {
   for (const engine of engines.splice(0)) await engine.destroy().catch(() => {});
 });
 
-interface Boot { gate?: () => MultiCompanyAnswer | Promise<MultiCompanyAnswer>; guard?: boolean; requireTransaction?: boolean }
+interface Boot { organizations?: string[]; gate?: () => MultiCompanyAnswer | Promise<MultiCompanyAnswer>; guard?: boolean; requireTransaction?: boolean }
 
-async function boot({ gate, guard = true, requireTransaction = true }: Boot = {}) {
+async function boot({ organizations = [ORG, OTHER], gate, guard = true, requireTransaction = true }: Boot = {}) {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   await driver.connect();
   const engine = new ObjectQL();
@@ -43,21 +43,22 @@ async function boot({ gate, guard = true, requireTransaction = true }: Boot = {}
   await engine.init();
   for (const def of [SysOrganization, SysBusinessUnit]) engine.registry.registerObject(def as never, 'platform-objects', 'sys');
   await engine.syncSchemas();
-  for (const id of [ORG, OTHER]) await engine.insert('sys_organization', { id, name: id, slug: id }, { context: inOrg(id) });
+  for (const id of organizations) await engine.insert('sys_organization', { id, name: id, slug: id }, { context: inOrg(id) });
 
   const asked: unknown[] = [];
   const reads: string[] = [];
   const service: IMultiCompanyGate | undefined = gate && { companiesAllowed: (question) => { asked.push(question.organizationId); return gate(); } };
   const warn = vi.fn();
+  const debug = vi.fn();
   const find = engine.find.bind(engine);
   const bind = () => bindCompanyLimitGuard(
     { ...(engine as any), registerHook: engine.registerHook.bind(engine), unregisterHooksByPackage: engine.unregisterHooksByPackage.bind(engine),
       getDriverForObject: engine.getDriverForObject.bind(engine), getSchema: engine.getSchema.bind(engine), systemWriteOrganization: engine.systemWriteOrganization.bind(engine),
       find: (object: string, query: any, options: any) => { reads.push(object); return find(object, query, options); } } as unknown as CompanyLimitEngine,
-    { gate: async () => service, requireTransaction, logger: { warn } },
+    { gate: async () => service, requireTransaction, logger: { warn, debug } },
   );
   if (guard) bind();
-  return { engine, asked, reads, warn, bind };
+  return { engine, asked, reads, warn, debug, bind };
 }
 type Booted = Awaited<ReturnType<typeof boot>>;
 
@@ -146,6 +147,34 @@ describe('with no gate, an organization has one company', () => {
     expect((await engine.find(BU, { where: { id: 'acme' }, context: SYS }) as any[])[0].organization_id).toBe(ORG);
   });
 
+  it('a unit that leaves an organization is counted in the one it leaves too', async () => {
+    const { engine } = await boot();
+    await add(engine, 'group', 'company');
+    await add(engine, 'region', 'division', 'group');
+    await add(engine, 'acme', 'company', 'region');
+    // Without `region` between them, `group` and `acme` are two companies.
+    const person = { userId: 'u1', positions: [], permissions: [], tenantId: ORG } as any;
+    await refused(change(engine, 'region', { organization_id: OTHER, parent_business_unit_id: null }, person));
+    // Taking the company itself away leaves one.
+    await change(engine, 'acme', { organization_id: OTHER, parent_business_unit_id: null }, person);
+  });
+
+  it.each([
+    ['in the context', SYS, {}],
+    ['on the unit', { isSystem: true }, { organization_id: ORG }],
+    ['nowhere, by the system', { isSystem: true }, {}],
+    ['nowhere, by a person', { userId: 'u1', positions: [], permissions: [] }, {}],
+    ['nowhere, with no context', undefined, {}],
+  ])('a unit is counted in the organization it is stored in, which the write names %s', async (_name, context, organization) => {
+    const { engine } = await boot({ organizations: [ORG] });
+    const write = (id: string) => engine.insert(BU, { id, name: id, kind: 'company', ...organization }, { context } as { context: any });
+    await write('acme');
+    expect((await engine.find(BU, { where: { id: 'acme' }, context: SYS }) as any[])[0].organization_id).toBe(ORG);
+    await refused(write('globex'));
+    await refused(add(engine, 'initech', 'company'));
+    expect(await ids(engine)).toEqual(['acme']);
+  });
+
   it('other kinds are neither counted nor refused', async () => {
     const { engine, reads } = await boot();
     await add(engine, 'acme', 'company');
@@ -170,8 +199,15 @@ describe('with no gate, an organization has one company', () => {
     const { engine, reads } = await boot();
     await add(engine, 'globex', 'company', null, OTHER);
     reads.length = 0;
-    const error: any = await change(engine, 'globex', { parent_business_unit_id: 'nowhere' }, SYS).catch((e) => e);
-    expect(error).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'organization_id' }] });
+    const writes = [
+      () => change(engine, 'globex', { parent_business_unit_id: 'nowhere' }, SYS),
+      () => change(engine, 'globex', { organization_id: ORG }, SYS),
+      () => engine.insert(BU, unit('initech', 'company', null, OTHER), { context: SYS }),
+    ];
+    for (const write of writes) {
+      const error: any = await write().then(() => undefined, (e) => e);
+      expect(error).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'organization_id' }] });
+    }
     expect(reads).toEqual([]);
   });
 
@@ -289,6 +325,12 @@ describe('the gate', () => {
     expect(error.message).toBe('Your Enterprise licence has ended, so no company can be added. The companies you have are not affected.');
   });
 
+  it.each([[5], ['unlimited' as const]])('an ended licence adds none beyond the first, also beside %s', async (allowed) => {
+    const { engine } = await boot({ gate: () => ({ allowed, licenseEnded: true }) });
+    await add(engine, 'a', 'company');
+    await refused(add(engine, 'b', 'company'), { reason: 'license_ended', allowed: 1, current: 1 });
+  });
+
   it('a number below one is one', async () => {
     const { engine } = await boot({ gate: () => ({ allowed: 0 }) });
     await add(engine, 'a', 'company');
@@ -302,6 +344,27 @@ describe('the gate', () => {
     await add(engine, 'b', 'company');
     allowed = 1;
     await refused(add(engine, 'c', 'company'), { reason: 'company_limit', allowed: 1, current: 2 });
+  });
+});
+
+describe('a count that nothing holds is in the log, once', () => {
+  it('as a warning where the organization is not found', async () => {
+    const { engine, warn } = await boot();
+    await add(engine, 'acme', 'company', null, 'org_gone');
+    await refused(add(engine, 'globex', 'company', null, 'org_gone'));
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain('the organization the unit names was not found');
+  });
+
+  it('at debug level while the server starts, and not at all where it is held', async () => {
+    const starting = await boot({ requireTransaction: false });
+    await add(starting.engine, 'acme', 'company');
+    expect(starting.warn).not.toHaveBeenCalled();
+    expect(starting.debug.mock.calls.map(([message]) => message)).toEqual([expect.stringContaining('the server is starting')]);
+    const held = await boot();
+    await add(held.engine, 'acme', 'company');
+    expect(held.warn).not.toHaveBeenCalled();
+    expect(held.debug).not.toHaveBeenCalled();
   });
 });
 

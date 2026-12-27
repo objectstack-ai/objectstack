@@ -61,7 +61,7 @@ async function spaceIn(database: Database): Promise<Record<string, unknown>> {
 }
 
 /** One server: its own engine and connections. `counted` runs when its guard has read the companies. */
-async function server(config: Record<string, unknown>, counted: () => Promise<void> = async () => {}) {
+async function server(config: Record<string, unknown>, counted: () => Promise<void> = async () => {}, allowed = 1) {
   const driver = new SqlDriver(config as never);
   const engine = new ObjectQL({ logger: { debug() {}, info() {}, warn() {}, error() {} } } as never);
   engine.registerDriver(driver as never, true);
@@ -84,7 +84,7 @@ async function server(config: Record<string, unknown>, counted: () => Promise<vo
       return rows;
     },
   } as unknown as CompanyLimitEngine, {
-    gate: async () => undefined, requireTransaction,
+    gate: async () => (allowed === 1 ? undefined : { companiesAllowed: () => ({ allowed }) }), requireTransaction,
   });
   return engine;
 }
@@ -110,6 +110,22 @@ describe.each(DATABASES)('two servers at the same moment on $id', (database) => 
     if (database.id !== 'sqlite') expect(outcomes).toContain('COMPANY_LIMIT_REACHED');
     // Tried again, it is refused by the count on every database.
     expect(await outcomeOf(two.insert(BU, company('initech'), { context: SYS }))).toBe('COMPANY_LIMIT_REACHED');
+  });
+
+  it.skipIf(!database.url)('a change of kind and a move at the same moment: one of them adds a company', { timeout: 60_000 }, async () => {
+    if (database.id === 'sqlite') return; // one writer for the whole file, as for any two writes
+    const config = await spaceIn(database);
+    const pause = () => new Promise<void>((resolve) => { setTimeout(resolve, 300); });
+    // A limit of two, reached by either of the writes: `group` has one company below it.
+    const one = await server(config, pause, 2);
+    const two = await server(config, pause, 2);
+    await one.insert('sys_organization', { id: ORG, name: ORG, slug: ORG }, { context: SYS });
+    await one.insert(BU, [company('group'), { ...company('acme'), parent_business_unit_id: 'group' }, { ...company('dept'), kind: 'department' }], { context: SYS });
+    const outcomes = await Promise.all([
+      outcomeOf(one.update(BU, { id: 'dept', kind: 'company' }, { where: { id: 'dept' }, context: SYS })),
+      outcomeOf(two.update(BU, { id: 'acme', parent_business_unit_id: null }, { where: { id: 'acme' }, context: SYS })),
+    ]);
+    expect(outcomes.sort()).toEqual(['COMPANY_LIMIT_REACHED', 'stored']);
   });
 
   it.skipIf(!database.url)('a department is created while the other server adds a company', { timeout: 60_000 }, async () => {

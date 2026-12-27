@@ -25,14 +25,19 @@
  * organization. Any other write reads nothing here. Deleting a unit, or giving a
  * company another kind, never adds one: at most the unit at the top of its tree
  * is counted in its place. A business unit is never put in the recycle bin, so
- * there is no way back to count.
+ * there is no way back to count. A unit that changes organization is judged in
+ * the one it enters and in the one it leaves.
+ *
+ * A unit is counted in the organization it is stored in, whether the write names
+ * one or not.
  *
  * ## How many are allowed
  *
  * The kernel service `multi-company-gate` answers (`IMultiCompanyGate`,
  * `@objectstack/spec/contracts`). With none registered it is one. It is asked
  * only once a write would add a company beyond the first, and at every such
- * write: no answer is kept. An answer that cannot be had adds no company.
+ * write: no answer is kept. An answer that cannot be had adds no company, and
+ * neither does one that says the licence has ended.
  *
  * ## Rows written together
  *
@@ -48,8 +53,12 @@
  * write and first locks the organization's row, where the driver has row locks.
  * A second write that could add a company waits there until the first has
  * committed. The engine reads at READ COMMITTED, so it then counts the company
- * the first one added. SQLite has one writer. A driver with no transactions or no
- * row locks keeps the count of each write by itself.
+ * the first one added. SQLite has one writer.
+ *
+ * Each write counts by itself, and the log says so once, where nothing can be
+ * held: a driver with no transactions or no row locks, a unit that names no
+ * organization, seed data written while the server starts, an organization that
+ * is not found, and one on another datasource than its units.
  *
  * ## When it is bound
  *
@@ -113,7 +122,7 @@ export interface CompanyLimitGuardOptions {
   /** Run the guard in the transaction of the write. Only where `canRequireTransaction` answers `true`. */
   readonly requireTransaction?: boolean;
   readonly translator?: () => ValidationMessageTranslator | undefined;
-  readonly logger?: { warn?: (message: string, meta?: Record<string, unknown>) => void };
+  readonly logger?: Partial<Record<'warn' | 'debug', (message: string, meta?: Record<string, unknown>) => void>>;
 }
 
 /** How many companies are allowed, or that nobody could say. */
@@ -162,7 +171,7 @@ class StoredUnits {
 
 /** What the rows of one write share: the units it has judged so far, and what was read for them. */
 interface WriteState {
-  /** `organization_id` is `undefined` on a new unit that names none, until a row is counted: see {@link landIn}. */
+  /** `organization_id` is `undefined` on a new unit that names none, until a row is counted: see {@link bindCompanyLimitGuard}. */
   readonly written: Map<string, OwningCompanyUnit>;
   readonly stored: Map<string | null, StoredUnits>;
   /** The organization of a new unit that names none, one for the whole write. */
@@ -203,10 +212,10 @@ async function askGate(options: CompanyLimitGuardOptions, organizationId: string
     if (gate === undefined) return { most: 1 };
     const answer = await gate.companiesAllowed({ organizationId });
     const allowed: unknown = answer?.allowed;
+    const known = allowed === 'unlimited' || (typeof allowed === 'number' && Number.isSafeInteger(allowed));
+    if (known && answer.licenseEnded === true) return { most: 1, ended: true };
     if (allowed === 'unlimited') return { most: Number.POSITIVE_INFINITY };
-    if (typeof allowed === 'number' && Number.isSafeInteger(allowed)) {
-      return { most: Math.max(1, allowed), ended: answer.licenseEnded === true };
-    }
+    if (typeof allowed === 'number' && known) return { most: Math.max(1, allowed) };
     return unconfirmed(options, allowed === 'unconfirmed' ? undefined : new Error('the answer names no whole number'));
   } catch (error) {
     return unconfirmed(options, error);
@@ -259,43 +268,70 @@ export function bindCompanyLimitGuard(engine: CompanyLimitEngine, options: Compa
     ...(ctx?.transaction != null ? { transaction: ctx.transaction } : {}),
   });
 
+  const unheld = new Set<string>();
+  /** Say once per binding that companies were counted with nothing holding their organization, and why. */
+  const countedWithoutHold = (level: 'warn' | 'debug', reason: string, organizationId: string | null): void => {
+    if (unheld.has(reason)) return;
+    unheld.add(reason);
+    options.logger?.[level]?.(
+      `[company-limit] The companies of an organization were counted without a lock: ${reason}. `
+      + 'Two writes at the same moment may each add one.',
+      { organizationId },
+    );
+  };
+
   /** Hold the organization's row until the write commits: see "Two writes at the same moment". */
   const holdOrganization = async (ctx: any, organizationId: string | null): Promise<void> => {
-    if (options.requireTransaction !== true || organizationId === null || !engine.getSchema?.(ORGANIZATION_OBJECT)) return;
+    if (organizationId === null) return countedWithoutHold('debug', 'the unit names no organization', organizationId);
+    if (options.requireTransaction !== true) {
+      return countedWithoutHold('debug', 'the server is starting, or the database has no transactions', organizationId);
+    }
+    if (!engine.getSchema?.(ORGANIZATION_OBJECT)) {
+      return countedWithoutHold('debug', 'this deployment has no organization records', organizationId);
+    }
     const driver = engine.getDriverForObject?.(ORGANIZATION_OBJECT) as { supports?: { lockRows?: boolean } } | undefined;
-    if (driver?.supports?.lockRows !== true || driver !== engine.getDriverForObject?.(UNIT_OBJECT)) return;
-    await engine.find(
+    if (driver !== engine.getDriverForObject?.(UNIT_OBJECT)) {
+      return countedWithoutHold('warn', 'the organization is on another datasource than its business units', organizationId);
+    }
+    if (driver?.supports?.lockRows !== true) return countedWithoutHold('debug', 'the database has no row locks', organizationId);
+    const held = await engine.find(
       ORGANIZATION_OBJECT,
       { where: { id: organizationId }, fields: ['id'], context: contextFor(ctx, organizationId) },
       { lockRows: true },
     );
+    if (!Array.isArray(held) || held.length === 0) {
+      countedWithoutHold('warn', 'the organization the unit names was not found', organizationId);
+    }
   };
 
-  /** The organization of a new unit that names none. */
+  /**
+   * The organization a new unit that names none is stored in: the engine's own
+   * decision, which it makes after the hooks. Where that is none, the engine
+   * refuses the write itself or stores the unit with no organization.
+   */
   const landingOf = async (ctx: any): Promise<string | null> => {
     const active = idOf(ctx?.session?.organizationId);
-    if (active !== null || ctx?.session?.isSystem !== true) return active;
-    // The engine puts the deployment's one organization on a system insert that names none, after the hooks.
+    if (active !== null) return active;
     const derived = await engine.systemWriteOrganization?.();
-    return derived?.kind === 'derived' ? derived.organizationId ?? null : null;
+    return derived?.kind === 'derived' ? idOf(derived.organizationId) : null;
   };
 
-  /** Put the units of this write that name no organization where they land, and answer the one `unit` is in. */
-  const landIn = async (ctx: any, state: WriteState, unit: OwningCompanyUnit): Promise<string | null> => {
+  /** Put the units of this write that name no organization where they land. */
+  const landAll = async (ctx: any, state: WriteState, unit: OwningCompanyUnit): Promise<void> => {
     for (const each of [...state.written.values(), unit]) {
       if (each.organization_id === undefined) each.organization_id = await (state.landing ??= landingOf(ctx));
     }
-    const organizationId = idOf(unit.organization_id);
+  };
+
+  /** ⛔ A system write never judges a unit outside the organization its context names. */
+  const refuseElsewhere = (ctx: any, organizationId: string | null): void => {
     const active = idOf(ctx?.session?.organizationId);
-    if (ctx?.session?.isSystem === true && active !== null && organizationId !== null && organizationId !== active) {
-      // ⛔ A system write never judges a unit outside the organization its context names.
-      const message =
-        `This write runs for organization '${active}' and changes a business unit of organization '${organizationId}'. `
-        + 'How many companies that one has is not read from here, so the change is not saved. Write it in the '
-        + "unit's own organization.";
-      throw validationFailure(message, [{ field: ORGANIZATION_FIELD, code: 'invalid_value', message }]);
-    }
-    return organizationId;
+    if (ctx?.session?.isSystem !== true || active === null || organizationId === null || organizationId === active) return;
+    const message =
+      `This write runs for organization '${active}' and changes a business unit of organization '${organizationId}'. `
+      + 'How many companies that one has is not read from here, so the change is not saved. Write it in the '
+      + "unit's own organization.";
+    throw validationFailure(message, [{ field: ORGANIZATION_FIELD, code: 'invalid_value', message }]);
   };
 
   const guard = (insert: boolean) => async (ctx: any): Promise<void> => {
@@ -338,22 +374,28 @@ export function bindCompanyLimitGuard(engine: CompanyLimitEngine, options: Compa
       return;
     }
 
-    const organizationId = await landIn(ctx, state, unit);
-    let stored = state.stored.get(organizationId);
-    if (!stored) {
+    await landAll(ctx, state, unit);
+    // A unit that changes organization can add a company to the one it leaves too: a group whose only company it takes
+    // out of the tree is a company itself again. One order for both, so that two such writes never hold one each.
+    const organizations = [idOf(unit.organization_id)];
+    if (!insert && changes(ORGANIZATION_FIELD)) organizations.push(idOf(before[ORGANIZATION_FIELD]));
+    for (const organizationId of organizations) refuseElsewhere(ctx, organizationId);
+    organizations.sort((a, b) => ((a ?? '') < (b ?? '') ? -1 : 1));
+    for (const organizationId of organizations) {
+      if (state.stored.has(organizationId)) continue;
       await holdOrganization(ctx, organizationId);
-      stored = new StoredUnits(read(organizationId), organizationId);
-      state.stored.set(organizationId, stored);
+      state.stored.set(organizationId, new StoredUnits(read(organizationId), organizationId));
     }
     const next = new Map(state.written).set(id, unit);
-    const tree = treeOf(stored, organizationId, next);
-    if ((await tree.companies()).length > 1) {
+    for (const organizationId of organizations) {
+      const stored = state.stored.get(organizationId)!;
+      const tree = treeOf(stored, organizationId, next);
+      if ((await tree.companies()).length < 2) continue;
       const count = await countCompanies(tree);
       const current = count > 1 ? await countCompanies(treeOf(stored, organizationId, state.written)) : count;
-      if (count > current) {
-        const allowed = await askGate(options, organizationId);
-        if (allowed === 'unconfirmed' || count > allowed.most) throw limitRefusal(options, ctx, allowed, current);
-      }
+      if (count <= current) continue;
+      const allowed = await askGate(options, organizationId);
+      if (allowed === 'unconfirmed' || count > allowed.most) throw limitRefusal(options, ctx, allowed, current);
     }
     state.written.set(id, unit);
   };

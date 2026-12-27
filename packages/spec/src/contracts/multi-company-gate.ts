@@ -24,8 +24,10 @@
  * - `{ allowed: 'unconfirmed' }`, a throw, a rejection, or an answer of
  *   another shape: no company is added now, and the person reads that the
  *   licence could not be confirmed. Answer this for a licence that cannot be
- *   READ. A licence that has ended is known: answer the number that is left,
- *   with `licenseEnded: true`, and the person reads that it has ended.
+ *   READ.
+ * - `licenseEnded: true` beside a number or `'unlimited'`: no company is added
+ *   beyond the first, whatever the number, and the person reads that the
+ *   licence has ended. Answer this for a licence that was read and has ended.
  *
  * An answer decides about ADDING only. Whatever it says, companies that exist
  * stay, and can be renamed, deactivated, moved and deleted.
@@ -52,7 +54,7 @@ export interface MultiCompanyQuestion {
 export interface MultiCompanyAnswer {
   /** A whole number, `'unlimited'`, or `'unconfirmed'` where the licence cannot be read. */
   readonly allowed: number | 'unlimited' | 'unconfirmed';
-  /** `true` where `allowed` is what an ended licence left. It chooses the sentence, not the number. */
+  /** `true` where the licence has ended: no company is added beyond the first, whatever `allowed` says. */
   readonly licenseEnded?: boolean;
 }
 

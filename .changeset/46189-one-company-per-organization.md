@@ -25,7 +25,15 @@ service under `multi-company-gate` (`IMultiCompanyGate`,
 `MULTI_COMPANY_GATE_SERVICE`, `@objectstack/spec/contracts`). With none
 registered the number is one. Where the answer cannot be had, no company is
 added and the reason reads `license_unconfirmed`; where it says that a licence
-has ended, the reason reads `license_ended`.
+has ended, none is added beyond the first and the reason reads `license_ended`.
+
+**BREAKING** for code that writes business units as the system: a write whose
+context names one organization, for a unit of another, is refused with
+`400 VALIDATION_FAILED` on `organization_id` where it could add a company. Write
+the unit under the context of its own organization.
+
+An insert or an update of a business unit now runs in a transaction where the
+database has them, so a hook that fails after the write undoes it.
 
 A test whose organization has several companies boots with
 `bootStack(app, { companies: 'any-number' })` (`@objectstack/verify`).
