@@ -493,7 +493,8 @@
  *      objectstack alone, because no other repository's own queue guard has a
  *      Tier S arm (objectui's, measured, refuses `.claude/**` without an
  *      authorized approval; cloud's, objectos' and hotcrm's are unread and fail
- *      closed to H).
+ *      closed to H). One exception: an exact copy of the released skills in
+ *      hotcrm or hoterp (`PUBLISHED_COPY_EXCEPTIONS`, #46086).
  *   S  席内达档 L2 审核落地 — objectstack's `.claude/**` tree, since 2026-11-19 only where the
  *      pull request declares it changes no fleet rule and the record verifies that: the owning seat lands it
  *      through the queue once the PR thread (or its card) carries a
@@ -547,7 +548,7 @@
  * arm's (`pending`, read, asked again), and the queue guard — whose own record
  * leg judges the record — says so (`RULE_CHANGE_RECORD_LEG_DEFERRED`) and
  * enforces 3 there. `ui/.claude/**` and every other repository's `.claude/**`
- * are Tier H as before.
+ * are Tier H as before, the published copies (`PUBLISHED_COPY_EXCEPTIONS`) apart.
  *
  * The two readers that decide no landing chain the split too, on the same
  * reading: the hand-off door (`label-write.mjs --handoff`, which takes this
@@ -1344,8 +1345,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⚖️ the sweep judges each merge with the register its parent carried': 14,
   // The queue guard's narrowed leg, asked by `--pr` before the enqueue: fourteen rows end to end, six on the pure pieces.
   '⭐ the NARROWED leg: `--pr` gives the queue guard\'s own answer before the enqueue': 20,
-  // The published-copy exception (#46086): the planted table (36), what sits beside a sync (4), and the pieces.
-  '⭐ the published copy: a skill folder that IS the published one is lifted, and nothing else is': 51,
+  // The published-copy exception (#46086): the planted table (38), what sits beside a sync (4), and the pieces.
+  '⭐ the published copy: a skill folder that IS the published one is lifted, and nothing else is': 53,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -1711,8 +1712,11 @@ export function generatorCoEditProvenance(paths, entry) {
  * skill folder there is a candidate, and only `publishedSkillCopies` (`governed-instruments.mjs`) lifts it, by showing
  * that its whole folder at the pull request's head IS the published one. `--pr` and the write relay's `automerge_enable` ask
  * through the one `readPublishedCopies` below. `--branch` and `--test` read no pull request head, so they never lift.
- * ⚠️ The pull request names the version, so a move to an OLDER published version is lifted too: that text was approved
- * here as well. ⛔ `objectstack` is never on this list: its `.claude/**` is the source, not a copy.
+ * ⚠️ The pull request names the version, and any RELEASED one will do, an older one included. A pre-release or a `next`
+ * snapshot of `main` stays governed: no release has shipped its text. A released text landed in this repository under its
+ * own landing rule (an approval, an authorized enqueue, or the low-risk arm's review of record, #33501) and was published
+ * under the `release` environment's approval. ⛔ Not every line of it had a maintainer's own review: never argue from that.
+ * ⛔ `objectstack` is never on this list: its `.claude/**` is the source, not a copy.
  */
 export const PUBLISHED_COPY_EXCEPTIONS = Object.freeze([
   Object.freeze({
@@ -6551,8 +6555,9 @@ export function attributionCell(entry) {
  * in every visible way to a hand-authored governed merge.
  *
  * ⛔ This cell LIFTS NOTHING and excuses nothing, and it is not a second
- * membership mechanism: it calls the register's own `generatedExceptionFor`,
- * and it repeats that function's own doctrine rather than softening it — a
+ * membership mechanism: it calls the register's own `generatedExceptionFor`
+ * (and `publishedCopyFor`, for an application repository's skill copies),
+ * and it repeats those functions' own doctrine rather than softening it — a
  * candidate earns the QUESTION, never the answer. Certification, if any, is in
  * that landing's own queue-guard log, and this cell says so and says where.
  */
@@ -13362,6 +13367,8 @@ export const PUBLISHED_COPY_CASES = Object.freeze([
   ['a registry that answers another version', (s) => { s.registry = { version: '18.2.0' }; }, 'https://registry.npmjs.org answered another package for @objectstack/skills@19.0.0'],
   ['a lock file that names another integrity', (s) => { s.integrity = `sha512-${'A'.repeat(86)}==`; }, "the integrity pnpm-lock.yaml names for @objectstack/skills@19.0.0 is not the registry's"],
   ['a tarball that is not the one its integrity names', (s) => { s.answers['GET /@objectstack/skills/-/skills-19.0.0.tgz'] = { status: 200, bytes: publishedTarballFixture(new Map([['objectui/SKILL.md', 'other\n']])) }; }, 'the tarball of @objectstack/skills@19.0.0 does not match its integrity'],
+  ['a pre-release the registry holds', (s) => Object.assign(s, { pinned: '19.0.0-next.6', locked: '19.0.0-next.6', listed: { ...s.listed, version: '19.0.0-next.6' }, held: '19.0.0-next.6' }), 'package.json names @objectstack/skills@19.0.0-next.6, a pre-release: only a released version is lifted'],
+  ['a `next` snapshot of `main` the registry holds', (s) => Object.assign(s, { pinned: '0.0.0-next-20261226081131', locked: '0.0.0-next-20261226081131', listed: { ...s.listed, version: '0.0.0-next-20261226081131' }, held: '0.0.0-next-20261226081131' }), 'package.json names @objectstack/skills@0.0.0-next-20261226081131, a pre-release: only a released version is lifted'],
   ['a range in package.json', (s) => { s.pinned = '^19.0.0'; }, 'package.json names @objectstack/skills as "^19.0.0", which is not one exact version'],
   ['an alias in package.json', (s) => { s.pinned = 'npm:@mine/skills@19.0.0'; }, 'package.json names @objectstack/skills as "npm:@mine/skills@19.0.0", which is not one exact version'],
   ['two versions in package.json', (s) => { s.pinned = { dependencies: { '@objectstack/skills': '19.0.0' }, devDependencies: { '@objectstack/skills': '18.2.0' } }; }, 'package.json names two versions of @objectstack/skills'],

@@ -408,8 +408,9 @@ export async function decideDeferredCandidates({ deferredArg, rows, mergeBase, r
 
 /**
  * An application repository keeps the platform's skills as a copy: `.claude/skills/NAME/**`, taken from
- * `dist/skills/NAME/**` of the published `@objectstack/skills`. The text was approved in this repository before it was
- * published, so an exact copy of the folder needs no second approval. The reader below decides "exact copy".
+ * `dist/skills/NAME/**` of the published `@objectstack/skills`. That text landed in this repository under its own
+ * landing rule and was published under the release approval, so an exact copy of the folder is not judged a second time
+ * in the application. The reader below decides "exact copy".
  *
  * ⭐ The package and the registry are constants HERE. The pull request names a VERSION and nothing else: an `.npmrc`, a
  * registry override, an `npm:` alias, a lock entry with another tarball or an environment variable is never read, and
@@ -433,12 +434,16 @@ export function skillCopyOf(path) {
   return m ? { name: m[2], file: m[1] } : null;
 }
 
-/** The one version `package.json` pins the package at. THROWS on none, two different ones, or anything but an exact version. */
+/** A RELEASED version: MAJOR.MINOR.PATCH alone. A pre-release and a `next` snapshot carry text no release has shipped yet. */
+const RELEASED_VERSION = /^\d+\.\d+\.\d+$/;
+
+/** The one released version `package.json` pins the package at. THROWS on none, two different ones, a pre-release, or anything but an exact version. */
 export function pinnedSkillsVersion(text) {
   const manifest = JSON.parse(text);
   const named = ['dependencies', 'devDependencies', 'optionalDependencies'].map((k) => manifest?.[k]?.[PUBLISHED_SKILLS.pkg]).filter((v) => v !== undefined);
   if (new Set(named).size !== 1) throw new Error(`package.json names ${named.length === 0 ? 'no version' : 'two versions'} of ${PUBLISHED_SKILLS.pkg}`);
   if (typeof named[0] !== 'string' || !EXACT_VERSION.test(named[0])) throw new Error(`package.json names ${PUBLISHED_SKILLS.pkg} as ${JSON.stringify(named[0])}, which is not one exact version`);
+  if (!RELEASED_VERSION.test(named[0])) throw new Error(`package.json names ${PUBLISHED_SKILLS.pkg}@${named[0]}, a pre-release: only a released version is lifted`);
   return named[0];
 }
 
