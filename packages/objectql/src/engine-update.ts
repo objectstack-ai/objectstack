@@ -1466,12 +1466,16 @@ export class UpdateFacet {
            // 'only')`, below), not by this one.
            // [#22183] `keptOptionValues`: the option values an import kept for
            // this write.
-           const judgeStrippedPayload = (payload: Record<string, unknown>): void => {
+           const judgeStrippedPayload = (payload: Record<string, unknown>, judged?: (name: string) => boolean): void => {
                normalizeMultiValueFields(updateSchema, payload, 'skip');
+               judgeValues(payload, judged);
+           };
+           const judgeValues = (payload: Record<string, unknown>, judged?: (name: string) => boolean): void => {
+               const values = judged ? Object.fromEntries(Object.entries(payload).filter(([name]) => judged(name))) : payload;
                // [ADR-0113 D1, as amended] `'deferred'`: a clear of a field
                // required only when shown is judged by `evaluateValidationRules`
                // (both branches below), against its visibility and the prior row.
-               validateRecordInScope(updateSchema, payload, 'update', 'skip', { mediaValueShapeStrict, valueShapeStrict, messages: updateMsgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues }, 'deferred');
+               validateRecordInScope(updateSchema, values, 'update', 'skip', { mediaValueShapeStrict, valueShapeStrict, messages: updateMsgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues }, 'deferred');
            };
            // [#19887] A `readonlyWhen` predicate's `record` is the payload the
            // write STORES, so it reads each multi-valued field in its stored
@@ -1844,8 +1848,11 @@ export class UpdateFacet {
                noOpUpdate = everyCallerKeyDropped(hookContext.input.data as Record<string, unknown>)
                  || (Object.keys(opCtx.writePrecondition ?? {}).length === 0
                    && holdsOnlyFederatedAddress(updateSchema, hookContext.input.data as Record<string, unknown>, hookContext.input.id));
-               // Both strips are done: wrap and judge what is left.
-               judgeStrippedPayload(hookContext.input.data as Record<string, unknown>);
+               // Both strips are done: wrap and judge what is left. [#46080] A field
+               // that reads a home amount or a base quantity holds its value over
+               // the last save here, so it is judged once it is computed (below).
+               const computedLater = new Set(steps.rounds.flatMap((round) => round.expressions.map((entry) => entry.name)));
+               judgeStrippedPayload(hookContext.input.data as Record<string, unknown>, computedLater.size > 0 ? (name) => !computedLater.has(name) : undefined);
                // [#44638] From here to the statement, one step over `priorRecord`
                // and the options the statement rides: a write that stores a
                // computed value runs it on a row read again under a lock, in a
@@ -1926,6 +1933,8 @@ export class UpdateFacet {
                    assertNoStrictDrops();
                    throw err;
                }
+               // [#46080] The judgement put off above, on the value stored and still ahead of the strict verdict.
+               if (computedLater.size > 0) judgeValues(hookContext.input.data as Record<string, unknown>, (name) => computedLater.has(name));
                emitDrop(replaced, 'stored_expression');
                assertNoStrictDrops();
                await convert(steps.finish);

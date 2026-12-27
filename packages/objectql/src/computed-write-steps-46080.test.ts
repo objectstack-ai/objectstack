@@ -78,7 +78,15 @@ const LOOP = { name: 'ci_loop', fields: {
 const REQUIRED = { name: 'ci_required', fields: { ...HEAD, fee: { type: 'number', required: true, expression: 'record.amount_home * 2' }, ...amountField('amount') } };
 const RULED = { name: 'ci_ruled', fields: BILL.fields, validations: [{ type: 'script', name: 'cap', severity: 'error', message: 'Too much.', condition: 'record.fee > 500' }] };
 const PRICED = { name: 'ci_priced', fields: { ...HEAD, pieces: { type: 'number' }, cost: { type: 'number', expression: 'record.amount_home * record.pieces' }, ...amountField('amount') } };
-const ALL = [PRICED, RATE_OBJECT, BILL, PARCEL, CHAIN, LOOP, REQUIRED, RULED];
+/** `fee` is four times `n`, at most 500 and never blank, whatever it reads: a plain number, a home amount, a base quantity. */
+const LIMITS = { type: 'number', required: true, max: 500 };
+const OWN = { ...HEAD, note: { type: 'text', maxLength: 3 }, locked: { type: 'number', readonly: true } };
+const LIMITED = [
+  { name: 'ci_limit_plain', fields: { ...OWN, n: { type: 'number' }, fee: { ...LIMITS, expression: 'record.n == null ? null : record.n * 4' } } },
+  { name: 'ci_limit_home', fields: { ...OWN, ...amountField('n'), fee: { ...LIMITS, expression: 'record.n_home == null ? null : record.n_home * 2' } } },
+  { name: 'ci_limit_base', fields: { ...OWN, ...weightField('n'), fee: { ...LIMITS, expression: 'record.n_kg == null ? null : record.n_kg * 4000' } } },
+];
+const ALL = [...LIMITED, PRICED, RATE_OBJECT, BILL, PARCEL, CHAIN, LOOP, REQUIRED, RULED];
 
 function makeDriver() {
   const stores = new Map<string, Map<string, Row>>();
@@ -237,6 +245,47 @@ describe('expressions that read each other', () => {
       seen.push([amount, amount_home, fee]);
     }
     expect(seen).toEqual([[1, 2, 4], [3, 6, 12], [7, 14, 28]]);
+  });
+});
+
+describe.each(LIMITED)('an edit by id judges the own limits of a computed field: $name', ({ name }) => {
+  /** A row that holds the `fee` its `n` gives, over the limit or not. */
+  const hold = (n: number) => t.storeFor(name).set('a', {
+    id: 'a', code: 'USD', unit: 'GRM', day: '2026-03-01', n, n_home: n * 2, n_rate: 0.5, n_kg: n / 1000, n_factor: 0.001, fee: n * 4,
+  });
+  /** What the write answers and what the row holds after it, once the preview has given the same answer. */
+  const edit = async (patch: Row, options?: Row) => {
+    const { results } = await t.engine.validate(name, { id: 'a', ...patch }, { mode: 'update' }) as any;
+    const refusal = await refusalOf(t.update(name, { id: 'a', ...patch }, options));
+    if (!options) expect(results[0].valid, 'the preview').toBe(refusal === null);
+    return [refusal && [refusal.code, ...refusal.fields.map((f: any) => (typeof f === 'string' ? f : `${f.field} ${f.code}`))], t.row(name, 'a').fee];
+  };
+  const OVER = ['VALIDATION_FAILED', 'fee max_value'];
+
+  it('refuses the value the edit would store, and only that', async () => {
+    hold(100);
+    expect(await edit({ n: 200 })).toEqual([OVER, 400]);
+    expect(await edit({ n: 200, fee: 9 })).toEqual([OVER, 400]);
+    expect(await edit({ n: null })).toEqual([['VALIDATION_FAILED', 'fee required'], 400]);
+    expect(await edit({ title: 'x', fee: 900 })).toEqual([null, 400]);
+    expect(await edit({ n: 125 })).toEqual([null, 500]);
+  });
+
+  it('leaves a record that is over the limit already open to other edits, and to one that brings it back', async () => {
+    hold(200);
+    expect(await edit({ title: 'x' })).toEqual([null, 800]);
+    expect(await edit({ n: 200 })).toEqual([null, 800]);
+    expect(await edit({ n: 300 })).toEqual([OVER, 800]);
+    expect(await edit({ n: 50, fee: 800 })).toEqual([null, 200]);
+  });
+
+  it('answers after another wrong value and before `strictReadonlyWrites`', async () => {
+    hold(100);
+    expect((await edit({ n: 200, note: 'long' }))[0]).toContain('note max_length');
+    for (const own of [{ locked: 9 }, { fee: 9 }]) {
+      expect(await edit({ n: 200, ...own }, { strictReadonlyWrites: true })).toEqual([OVER, 400]);
+      expect(await edit({ n: 100, ...own }, { strictReadonlyWrites: true })).toEqual([['ERR_READONLY_FIELD_REJECTED', Object.keys(own)[0]], 400]);
+    }
   });
 });
 

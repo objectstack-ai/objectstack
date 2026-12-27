@@ -42,7 +42,7 @@ const APP = {
       code: { type: 'text', label: 'Currency' },
       day: { type: 'date', label: 'Date' },
       unit: { type: 'text', label: 'Unit' },
-      fee: { type: 'number', label: 'Fee', required: true, expression: 'coalesce(record.amount_home, 0) * 2' },
+      fee: { type: 'number', label: 'Fee', required: true, max: 2000, expression: 'coalesce(record.amount_home, 0) * 2' },
       freight: { type: 'number', label: 'Freight', expression: 'coalesce(record.weight_kg, 0) * 3' },
       amount: {
         type: 'currency', label: 'Amount',
@@ -154,6 +154,20 @@ describe('a computed field that reads a home amount or a base quantity (#46080)'
     expect(await send(again, { ...upsert, dryRun: true })).toMatchObject({ ok: 2, errors: 0 });
     expect(await send(again, upsert)).toMatchObject({ ok: 2, updated: 1, created: 1, errors: 0 });
     expect(stored('i1', 'i3')).toEqual([right(30, 100), right(40)]);
+  });
+
+  it('an import that takes the field over its own limit is refused, as its dry run says', async () => {
+    const send = (rows: unknown[], how: object) => call('POST', '/data/hbill/import', { format: 'json', rows, writeMode: 'upsert', matchFields: ['name'], ...how });
+    await call('POST', '/data/hbill/createMany', [bill('l1', 100), bill('l2', 100)]);
+    await driver.execute("UPDATE hbill SET amount = 600, amount_home = 1200, fee = 2400 WHERE name = 'l2'");
+    // 600 USD is a fee of 2400. The second bill is over the limit already, and its row changes the date alone.
+    const rows = [{ name: 'l1', amount: 600 }, { name: 'l2', day: '2026-03-05' }, bill('l3', 600)];
+    for (const how of [{ dryRun: true }, {}]) {
+      const answer = await send(rows, how);
+      expect(answer).toMatchObject({ ok: 1, errors: 2 });
+      expect(answer.results.map((r: any) => r.ok)).toEqual([false, true, false]);
+    }
+    expect(stored('l1', 'l2')).toEqual([right(100), right(600, 1000)]);
   });
 
   it('a bill brought back from the recycle bin holds what it held', async () => {
