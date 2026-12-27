@@ -26,6 +26,10 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { ComponentPropsMap } from '@objectstack/spec/ui';
+// Loaded here, not in the first case that reaches them: the source imports them lazily.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 // The builder lives inside a Radix popover, which does not open in jsdom; the
 // popover parts render inline (this directory's existing way of reaching it).
