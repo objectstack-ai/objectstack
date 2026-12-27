@@ -79,7 +79,7 @@ const [CLOSES_ON_APPROVED, CLOSES_ON_REJECTED, CLOSES_ON_PAID, CLOSES_ON_ITS_OWN
 /** Closes on its outcome, and its amount is in the unit of another field. */
 const PARCEL = {
   ...INVOICE, name: 'crm_parcel', label: 'Parcel',
-  fields: { ...INVOICE.fields, amount: { ...MEMO.fields.amount, unitConfig: { unitMode: 'record', unitField: 'unit' } }, unit: text('unit'), note: text('note') },
+  fields: { ...INVOICE.fields, amount: { ...MEMO.fields.amount, unitConfig: { unitMode: 'record', unitField: 'unit' } }, tare: { ...MEMO.fields.amount, name: 'tare', unitConfig: { unitMode: 'record', unitField: 'unit' } }, unit: text('unit'), note: text('note') },
 };
 
 const edge = (source: string, target: string, label?: string, type?: string) =>
@@ -656,14 +656,10 @@ describe.each(['crm_invoice', 'crm_invoice_plain'])('a late outcome of an approv
   });
 });
 
-/**
- * [#46056] A rejection waits for a newer approval, whose end puts back what
- * both changed: the unit of the rejected number, and a field first changed in
- * a revise window, go back to values the rejected request's set does not hold.
- */
-it('a late rejection is written on the number, the unit and the note its restore put back', async () => {
+/** A parcel of 500 gram, and what the tests do with it. */
+const parcel = async () => {
   const id = `crm_parcel_${++records}`;
-  await ql.insert('crm_parcel', { id, name: id, amount: 500, unit: 'GRM', note: 'before', organization_id: ORG }, { context: { ...SYS, tenantId: ORG } as any });
+  await ql.insert('crm_parcel', { id, name: id, amount: 500, tare: 20, unit: 'GRM', note: 'before', organization_id: ORG }, { context: { ...SYS, tenantId: ORG } as any });
   const write = (values: Record<string, unknown>) => ql.update('crm_parcel', { id, ...values }, { context: SYS });
   const open = async (flowName: string, values: Record<string, unknown>, since: Record<string, unknown> = {}) => {
     const previous = await recordOf('crm_parcel', id);
@@ -679,7 +675,16 @@ it('a late rejection is written on the number, the unit and the note its restore
     await svc.resubmit(request.id, { actorId: 'owner' } as any, as('owner'));
     await new Promise((r) => setTimeout(r, 3));
   };
+  return { id, write, open, decide, resubmit };
+};
 
+/**
+ * [#46056] A rejection waits for a newer approval, whose end puts back what
+ * both changed: the unit of the rejected number, and a field first changed in
+ * a revise window, go back to values the rejected request's set does not hold.
+ */
+it('a late rejection is written on the number, the unit and the note its restore put back', async () => {
+  const { id, write, open, decide, resubmit } = await parcel();
   // 500 to 600 gram, and the flow writes it as 0.6 kilogram and a note before its request opens.
   const older = await open('revisable', { amount: 600 }, { amount: 0.6, unit: 'KGM', note: 'by the flow' });
   await sendBack(older);
@@ -694,6 +699,24 @@ it('a late rejection is written on the number, the unit and the note its restore
   await recall(await requestOf(id, 'pending'));
 
   expect(await recordOf('crm_parcel', id)).toMatchObject({ approval_status: 'rejected', amount: 500, unit: 'GRM', note: 'before', name: id });
+  expect(await marks(id)).not.toContain(true);
+});
+
+it('a late rejection is written on a number its restore put back to a value read in the old unit after the save', async () => {
+  const { id, write, open, decide, resubmit } = await parcel();
+  // Somebody sets the tare to 30 gram before the request opens; the flow converts the record once it was submitted again.
+  const older = await open('slow_on_resubmit', { amount: 600 }, { tare: 30 });
+  await sendBack(older);
+  const newer = await open('revisable', { name: 'renamed' });
+  await sendBack(newer);
+  meanwhile = async () => { await write({ amount: 0.6, tare: 0.03, unit: 'KGM' }); };
+  try { await resubmit(older); } finally { meanwhile = async () => undefined; }
+  await withoutDoor(async () => { await decide(await requestOf(id, 'pending'), 'reject'); });
+  await resubmit(newer);
+
+  await recall(await requestOf(id, 'pending'));
+
+  expect(await recordOf('crm_parcel', id)).toMatchObject({ approval_status: 'rejected', amount: 500, tare: 30, unit: 'GRM', name: id });
   expect(await marks(id)).not.toContain(true);
 });
 
