@@ -4590,6 +4590,30 @@ describe('translateObject — a field\'s translated help is served on `descripti
     expect(unrecognizedKeys(field)).toEqual([]);
   });
 
+  it('serves the translated `nullLabel` where the field authors one, and gives none where it does not (#45528)', () => {
+    const packaged = {
+      name: 'account',
+      fields: {
+        credit_limit: { name: 'credit_limit', type: 'currency', label: 'Credit Limit', nullLabel: 'Unlimited' },
+        available: { name: 'available', type: 'formula', label: 'Available', expression: 'record.credit_limit', nullLabel: 'Unlimited' },
+        revenue: { name: 'revenue', type: 'currency', label: 'Revenue' },
+      },
+    };
+    const bundle = {
+      en: { objects: { account: { fields: { credit_limit: { nullLabel: 'Unlimited' } } } } },
+      'zh-CN': {
+        objects: { account: { fields: { credit_limit: { nullLabel: '不限' }, revenue: { nullLabel: '未填写' } } } },
+      },
+    } as unknown as TranslationBundle;
+    const zh = fieldsOf(translateObject(clone(packaged), bundle, { locale: 'zh-CN', packagedBase: packaged }));
+    expect(zh.credit_limit.nullLabel).toBe('不限');
+    expect(zh.available.nullLabel, 'no entry: the authored word stands').toBe('Unlimited');
+    expect('nullLabel' in zh.revenue, 'an entry alone gives a field no word').toBe(false);
+    expect(unrecognizedKeys(zh.credit_limit)).toEqual([]);
+    const en = fieldsOf(translateObject(clone(packaged), bundle, { locale: 'en', packagedBase: packaged }));
+    expect(en.credit_limit.nullLabel).toBe('Unlimited');
+  });
+
   it('leaves a field with no bundle entry exactly as it came — the control', () => {
     const doc = clone(PACKAGED);
     const field = fieldsOf(translateObject(doc, BUNDLE, { locale: 'zh-CN', packagedBase: PACKAGED })).nickname;

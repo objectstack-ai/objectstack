@@ -145,10 +145,10 @@ describe('ObjectChart — inline compareTo overlay under { kind }', () => {
     expect(lastSchema.series[0]).toMatchObject({ dataKey: 'amount', variant: 'current' });
     expect(lastSchema.series[1]).toMatchObject({ dataKey: 'amount__comparison', variant: 'comparison' });
     // Label derived from `.kind`, not from the filter's quarter tokens.
-    expect(lastSchema.series[1].label).toBe('Previous year');
+    expect(lastSchema.series[1].label).toBe('vs previous year');
   });
 
-  it('previousPeriod substitutes current_* tokens and labels by the filter’s window', async () => {
+  it('previousPeriod compares with the quarter before and labels it', async () => {
     const src = makeSource();
     renderChart({ kind: 'previousPeriod' }, src);
 
@@ -158,7 +158,7 @@ describe('ObjectChart — inline compareTo overlay under { kind }', () => {
     expect(String(comparisonFromOf(src)) < CURRENT_FROM).toBe(true);
 
     await waitFor(() => expect(lastSchema?.series?.length).toBe(2));
-    expect(lastSchema.series[1].label).toBe('Previous quarter');
+    expect(lastSchema.series[1].label).toBe('vs previous quarter');
   });
 
   it('a dimension changes nothing here — it names a DATASET time dimension', async () => {
@@ -178,5 +178,59 @@ describe('ObjectChart — inline compareTo overlay under { kind }', () => {
     await waitFor(() => expect(lastSchema).not.toBeNull());
     expect(src.aggregate).toHaveBeenCalledTimes(1);
     expect(lastSchema.data[0]).not.toHaveProperty('amount__comparison');
+  });
+});
+
+// objectstack#45811 — the window compared with is the one the filter resolves to.
+describe('ObjectChart — the window and the values of the earlier period', () => {
+  const chart = (filter: unknown, fn: string, dataSource: unknown) =>
+    render(
+      <ObjectChart
+        schema={{
+          type: 'object-chart',
+          objectName: 'deal',
+          chartType: 'bar',
+          aggregate: { field: 'amount', function: fn, groupBy: 'stage' },
+          filter,
+          xAxisKey: 'stage',
+          compareTo: { kind: 'previousPeriod' },
+        } as any}
+        dataSource={dataSource}
+      />,
+    );
+  const PICKED = { close_date: { $gte: '2026-03-03', $lte: '2026-03-20' } };
+
+  it('a hand-picked range compares with the days before it, not with itself', async () => {
+    const src = {
+      aggregate: vi.fn(async (_object: string, q: any) => [
+        { stage: 'won', amount: q.filter.close_date.$gte === '2026-03-03' ? 120 : 100 },
+      ]),
+    };
+    chart(PICKED, 'sum', src);
+    await waitFor(() => expect(lastSchema?.series?.length).toBe(2));
+    expect(src.aggregate.mock.calls.map((c: any[]) => c[1].filter.close_date)).toContainEqual({
+      $gte: '2026-02-13', $lte: '2026-03-02',
+    });
+    expect(lastSchema.data[0]).toMatchObject({ amount: 120, amount__comparison: 100 });
+    expect(lastSchema.series[1].label).toBe('vs previous period');
+  });
+
+  it('draws no comparison when the filter closes no window', async () => {
+    const src = { aggregate: vi.fn(async () => [{ stage: 'won', amount: 120 }]) };
+    chart({ close_date: { $gte: '{current_year_start}' } }, 'sum', src);
+    await waitFor(() => expect(lastSchema?.data?.length).toBe(1));
+    expect(src.aggregate).toHaveBeenCalledTimes(1);
+    expect(lastSchema.data[0]).not.toHaveProperty('amount__comparison');
+  });
+
+  it('a group with no value in the earlier window gets none, never 0', async () => {
+    const src = {
+      aggregate: vi.fn(async (_object: string, q: any) => (q.filter.close_date.$gte === '2026-03-03'
+        ? [{ stage: 'won', amount: 120 }, { stage: 'lost', amount: 30 }]
+        : [{ stage: 'won', amount: 100 }, { stage: 'lost', amount: null }])),
+    };
+    chart(PICKED, 'avg', src);
+    await waitFor(() => expect(lastSchema?.series?.length).toBe(2));
+    expect(lastSchema.data.map((r: any) => r.amount__comparison ?? 'none')).toEqual([100, 'none']);
   });
 });

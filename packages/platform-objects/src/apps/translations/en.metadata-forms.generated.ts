@@ -685,7 +685,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.list.pinned": {
         label: "Buttons",
-        helpText: "Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More."
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More."
       },
       "actionLayout.list.more": {
         label: "More menu",
@@ -697,7 +697,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.record.pinned": {
         label: "Buttons",
-        helpText: "Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More."
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More."
       },
       "actionLayout.record.more": {
         label: "More menu",
@@ -709,7 +709,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.selection.pinned": {
         label: "Buttons",
-        helpText: "Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More."
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More."
       },
       "actionLayout.selection.more": {
         label: "More menu",
@@ -920,6 +920,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           bar: "Bar",
           plain: "Plain"
         }
+      },
+      nullLabel: {
+        label: "Empty value text",
+        helpText: "Word shown where the value is empty, instead of a dash, e.g. Unlimited. Display only: the value stays empty in filters, reports and exports. A formula that cannot be computed is empty too and shows this word."
       },
       currencyConfig: {
         label: "Currency Config",

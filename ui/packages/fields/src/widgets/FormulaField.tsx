@@ -1,7 +1,7 @@
 import React from 'react';
 import { EmptyValue } from '@object-ui/components';
 import { useDisplayLocale } from '@object-ui/i18n';
-import { formatDate, isEmptyValue, toDisplayDate } from '@object-ui/core';
+import { formatDate, isEmptyValue, nullLabelOf, toDisplayDate } from '@object-ui/core';
 import type { FormulaFieldMetadata } from '@object-ui/types';
 import { FieldWidgetComponentProps } from './types.js';
 import { useBooleanValueLabel } from './booleanValueLabel.js';
@@ -74,7 +74,7 @@ export function FormulaField({ value, field, ...props }: FieldWidgetComponentPro
   // shared affordance in the table.
   const safe = coerceToSafeValue(value);
   if (isEmptyValue(safe)) {
-    return <EmptyValue className={props.className} />;
+    return <EmptyValue className={props.className} nullLabel={nullLabelOf(value, field)} />;
   }
 
   // The spec's `returnType` (`number` / `text` / `boolean` / `date` /

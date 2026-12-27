@@ -553,16 +553,18 @@ through the `@object-ui/i18n/namespaces/list-fields` subpath. app-shell's list
 page fetches it only for a person who may create a field there, and offers the
 entry once it has landed.
 
-## The `settings-pages` namespace — three single pages' strings
+## The `settings-pages` namespace — single settings pages' strings
 
 `linkedAccounts.*` (the account app's Linked accounts page),
-`connectorConnections.*` (Setup's Connector connections page) and
-`publicFormsSetup.*` (Setup's Public forms page) are each read by one page. They
-live together in
+`connectorConnections.*` (Setup's Connector connections page),
+`publicFormsSetup.*` (Setup's Public forms page), `mobileApp.*` (the account
+app's Mobile App page), `notificationSettings.*` and `slackLink.*` (its
+Notification Settings page) and `slackSetup.*` (Setup's Slack page) are each read
+by one page. They live together in
 [`src/namespaces/settings-pages/`](./src/namespaces/settings-pages/index.ts),
 reached through the `@object-ui/i18n/namespaces/settings-pages` subpath, shaped
 and gated like `organization`: `useSettingsPagesNamespace()`, with app-shell's
-`I18nNamespaceGate` as the frame each of the three pages renders under.
+`I18nNamespaceGate` as the frame each of those pages renders under.
 
 ## The `setup-access` namespace — Setup's access pages' strings
 

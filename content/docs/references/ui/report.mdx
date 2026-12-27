@@ -123,7 +123,7 @@ const result = JoinedReportBlockSchema.parse(data);
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **formats** | `Enum<'csv' \| 'xlsx'>[]` | optional | Formats the report's export control offers (default: ['csv', 'xlsx']); an empty list turns the control off |
-| **includeHeaders** | `boolean` | optional | Include column headers in the exported file (default true) |
+| **includeHeaders** | `boolean` | optional (default: `true`) | Include column headers in the exported file (default true) |
 | **fileNamePrefix** | `string` | optional | Download file name prefix — replaces the report label in the generated file name |
 
 ### Nested Shape: `Report.blocks[number]`

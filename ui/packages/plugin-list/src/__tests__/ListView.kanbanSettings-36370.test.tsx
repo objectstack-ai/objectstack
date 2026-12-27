@@ -156,6 +156,21 @@ describe('ListView on a board: the settings it offers (objectstack#36370)', () =
     await waitFor(() => expect(laneMenus.at(-1)?.onHideLane).toBeDefined());
     laneMenus.at(-1)!.onHideLane('gold');
     expect(onKanbanChange).toHaveBeenCalledWith({ lanes: ['silver'] });
+    cleanup();
+
+    // One the view lists itself stays, counted and hidden like the others.
+    mount({ onKanbanChange, schemaExtras: { kanban: { groupByField: 'tier', lanes: ['gold', 'silver', 'typo'] } } });
+    fireEvent.click(await screen.findByTestId('toolbar-display-trigger'));
+    await waitFor(() => expect(screen.getByTestId('options-row-lanes')).toHaveTextContent('3 / 3'));
+    laneMenus.at(-1)!.onHideLane('typo');
+    expect(onKanbanChange).toHaveBeenLastCalledWith({ lanes: ['gold', 'silver'] });
+    cleanup();
+
+    // A list that names it is written even when it is every option in order: a view with no list draws its lane for a card alone.
+    mount({ onKanbanChange, schemaExtras: { kanban: { groupByField: 'tier', lanes: ['gold', 'silver', 'typo', 'gone'] } } });
+    await waitFor(() => expect(laneMenus.at(-1)?.onHideLane).toBeDefined());
+    laneMenus.at(-1)!.onHideLane('gone');
+    expect(onKanbanChange).toHaveBeenLastCalledWith({ lanes: ['gold', 'silver', 'typo'] });
   });
 
   it('keys lane collapse by the reader, the object and the view', async () => {

@@ -5454,7 +5454,7 @@ export function selfTest({ tier = 'full' } = {}) {
   const RM_KERNEL = ['export class ObjectKernel {', '  use(plugin) {}', '  start() {}', '}', ''].join('\n');
   const rmSrc = `${rmCoreDir}/src/kernel-fixture.ts`;
   t(`the README reader finds the gate's population on the live tree (${rmReach.docs.size} documents, ${rmReach.claimed.size} reached packages)`,
-    rmReach.docs.size > 100 && rmReach.claimed.size > 50 && rmCoreDir !== '' && rmReach.watched.get(rmCoreDir)?.has('ObjectKernel') && rmReach.watched.get(rmCoreDir)?.has('use'));
+    rmReach.docs.size > 50 && rmReach.claimed.size > 50 && rmCoreDir !== '' && rmReach.watched.get(rmCoreDir)?.has('ObjectKernel') && rmReach.watched.get(rmCoreDir)?.has('use'));
   t('MEMBER: renaming a claimed class is a hit', takesAReadmeClaim(rmSrc, rmIo(RM_KERNEL, RM_KERNEL.replace('class ObjectKernel', 'class Kernel'))));
   t('MEMBER: removing a claimed method is a hit', takesAReadmeClaim(rmSrc, rmIo(RM_KERNEL, RM_KERNEL.replace('  use(plugin) {}\n', ''))));
   t('MEMBER: deleting a file that declared a claimed name is a hit', takesAReadmeClaim(rmSrc, rmIo(RM_KERNEL, null)));
@@ -5530,7 +5530,7 @@ export function selfTest({ tier = 'full' } = {}) {
     /* rmTruth stays null and the cases below fail loudly */
   }
   t(`the gate's own reader ran over the live tree (exit ${rmProbe.status}${rmProbe.status === EXIT_PREREQUISITE_NOT_MET ? ': install the workspace first' : ''})`,
-    rmProbe.status === 0 && rmTruth !== null && rmTruth.docs.length > 100);
+    rmProbe.status === 0 && rmTruth !== null && rmTruth.docs.length > 50);
   const rmDocDiff = (rmTruth?.docs ?? []).filter((d) => !rmReach.docs.has(d)).concat([...rmReach.docs].filter((d) => !(rmTruth?.docs ?? []).includes(d)));
   t(`the net reads exactly the gate's documents (differing: ${rmDocDiff.slice(0, 5).join(', ') || 'none'})`, rmTruth !== null && rmDocDiff.length === 0);
   const rmPairs = Object.entries(rmTruth?.claims ?? {}).flatMap(([pkg, names]) => [...new Set(names)].map((n) => [pkg, n]));

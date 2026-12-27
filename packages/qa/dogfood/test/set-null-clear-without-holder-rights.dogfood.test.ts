@@ -6,8 +6,8 @@
 // order line they cannot see names. Over the real HTTP stack, with security,
 // sharing and audit on, on SQLite and on PostgreSQL.
 //
-//   WHERE it runs: PostgreSQL where `OS_TEST_POSTGRES_URL` names an empty
-//   database, and a named skip otherwise.
+//   WHERE it runs: PostgreSQL where `OS_TEST_POSTGRES_URL` names a server,
+//   in a database of its own, and a named skip otherwise.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { AuditPlugin } from '@objectstack/plugin-audit';
@@ -16,13 +16,14 @@ import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { ownPostgresDatabase } from './live-database.testkit.js';
 
 type Row = Record<string, any>;
 
 const PG_URL = process.env.OS_TEST_POSTGRES_URL;
 const CELLS = [
-  { name: 'sqlite', url: 'sqlite', boot: {} },
-  { name: 'postgresql (OS_TEST_POSTGRES_URL)', url: PG_URL, boot: { databaseDriver: 'postgres' as const, databaseUrl: PG_URL } },
+  { name: 'sqlite', runs: true, live: false },
+  { name: 'postgresql (OS_TEST_POSTGRES_URL)', runs: !!PG_URL, live: true },
 ];
 
 /** What Sales deletes: a line of its own order. */
@@ -91,8 +92,9 @@ const without = (row: Row, ...keys: string[]) =>
   Object.fromEntries(Object.entries(row).filter(([key]) => ![...keys, 'updated_at', 'updated_by'].includes(key)));
 
 for (const cell of CELLS) {
-  describe.skipIf(!cell.url)(`[#44797] a delete empties a set_null link the person has no right on (${cell.name})`, () => {
+  describe.skipIf(!cell.runs)(`[#44797] a delete empties a set_null link the person has no right on (${cell.name})`, () => {
     let stack: VerifyStack;
+    let database: Awaited<ReturnType<typeof ownPostgresDatabase>> | undefined;
     let ql: any;
     let owner: Row;
     const token = {} as Record<Person, string>;
@@ -119,8 +121,9 @@ for (const cell of CELLS) {
         objects,
         hooks: hooks as never,
       });
+      if (cell.live) database = await ownPostgresDatabase(PG_URL!, import.meta.url);
       stack = await bootStack(app, {
-        ...cell.boot,
+        ...(database ? { databaseDriver: 'postgres' as const, databaseUrl: database.url } : {}),
         security: new SecurityPlugin({
           defaultPermissionSets: [...securityDefaultPermissionSets, PermissionSetSchema.parse({ name: 'snc_base', label: 'Base', objects: {} }), ...Object.values(PEOPLE)],
           fallbackPermissionSet: 'snc_base',
@@ -138,7 +141,10 @@ for (const cell of CELLS) {
       await ql.insert('snc_vault', { id: 'vault_1', name: 'as it was' }, owner);
     }, 180_000);
 
-    afterAll(async () => { await stack?.stop(); });
+    afterAll(async () => {
+      await stack?.stop();
+      await database?.drop();
+    });
 
     it.each(Object.keys(PEOPLE) as Person[])('%s: the delete goes through on every kind of holder, open or confirmed, and only the link empties', async (who) => {
       for (const object of HOLDERS) {

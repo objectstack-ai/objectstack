@@ -118,6 +118,10 @@ export interface CanvasRecordBinding {
 /** The canvas's record binding, for its live blocks at any depth. */
 const CanvasRecordBindingContext = React.createContext<CanvasRecordBinding | null>(null);
 
+/** What the page draws in place of a draft block, for the blocks another block
+ *  of the page changes (`withRestOfPage`, objectstack#45872). */
+const DrawnBlocksContext = React.createContext<ReadonlyMap<object, object> | null>(null);
+
 /** Draw a block's preview against the bound sample record. With no sample there
  *  is no record context at all, which is what a `record:*` block's "bind a
  *  record" placeholder reads. The binding sits here, below the canvas, because
@@ -161,6 +165,7 @@ function BlockLivePreview({
 }) {
   const typeStr = String(block?.type ?? '');
   const { ref, inView } = useLazyInView<HTMLDivElement>();
+  const drawn = (React.useContext(DrawnBlocksContext)?.get(block) ?? block) as Block;
   return (
     <div ref={ref} className={cn('pointer-events-none select-none overflow-hidden p-3', maxHeightClass)}>
       {inView ? (
@@ -168,7 +173,7 @@ function BlockLivePreview({
           <PreviewErrorBoundary fallbackHint={tFormat('engine.pageBlockCanvas.renderFailed', locale, { type: typeStr })}>
             <PreviewModeProvider>
               <React.Suspense fallback={<BlockPreviewPending />}>
-                <SchemaRenderer schema={toCanvasSchema(block) as never} />
+                <SchemaRenderer schema={toCanvasSchema(drawn) as never} />
               </React.Suspense>
             </PreviewModeProvider>
           </PreviewErrorBoundary>
@@ -270,6 +275,8 @@ export interface PageBlockCanvasProps {
   locale?: string;
   /** The sample record the blocks draw against; absent or `null` while there is none. */
   recordBinding?: CanvasRecordBinding | null;
+  /** The draft blocks the page draws differently, each beside what it draws. */
+  drawnBlocks?: ReadonlyMap<object, object> | null;
 }
 
 /** Canonical record-page slots, in render order. A `kind:'slotted'` page
@@ -409,6 +416,7 @@ export function PageBlockCanvas({
   onSelectionChange,
   locale,
   recordBinding = null,
+  drawnBlocks = null,
 }: PageBlockCanvasProps) {
   const readOnly = !onPatch;
   const { regions, shape } = React.useMemo(() => readRegions(draft), [draft]);
@@ -601,6 +609,7 @@ export function PageBlockCanvas({
 
   return (
     <CanvasRecordBindingContext.Provider value={recordBinding}>
+    <DrawnBlocksContext.Provider value={drawnBlocks}>
       <div className="h-full overflow-auto bg-muted/20" onClick={handleBgClick}>
         <div
           className={cn('mx-auto px-6 py-6 space-y-5', columnWidth === null && 'max-w-3xl')}
@@ -647,6 +656,7 @@ export function PageBlockCanvas({
           )}
         </div>
       </div>
+    </DrawnBlocksContext.Provider>
     </CanvasRecordBindingContext.Provider>
   );
 }

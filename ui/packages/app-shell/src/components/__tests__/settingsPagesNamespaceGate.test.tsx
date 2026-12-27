@@ -1,11 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#43743 — the three pages whose strings are the lazy `settings-pages` namespace never
+ * objectstack#43743, #46041 — the pages whose strings are the lazy `settings-pages` namespace never
  * show them in English or as raw keys while it loads.
  *
- * `linkedAccounts.*`, `connectorConnections.*` and `publicFormsSetup.*` left the
- * language packs for `@object-ui/i18n/namespaces/settings-pages`. Each page
+ * The groups `SETTINGS_PAGES_NAMESPACE_GROUPS` names left the language packs for
+ * `@object-ui/i18n/namespaces/settings-pages`. Each page that reads one
  * renders its body under `I18nNamespaceGate`, fed `useSettingsPagesNamespace()`:
  * a copy-free skeleton until the catalogue is in, then the page, in the
  * console's language from the first frame that has text. A catalogue that cannot
@@ -36,7 +36,7 @@ const chunks = vi.hoisted(() => {
     });
     return { arrived, release };
   };
-  return { 'zh-Hans': hold(), de: hold(), ja: hold(), arFails: true, arRequests: 0 };
+  return { 'zh-Hans': hold(), de: hold(), ja: hold(), ko: hold(), fr: hold(), es: hold(), arFails: true, arRequests: 0 };
 });
 
 vi.mock('@object-ui/i18n/namespaces/settings-pages/zh-Hans', async (importOriginal) => {
@@ -49,6 +49,18 @@ vi.mock('@object-ui/i18n/namespaces/settings-pages/de', async (importOriginal) =
 });
 vi.mock('@object-ui/i18n/namespaces/settings-pages/ja', async (importOriginal) => {
   await chunks.ja.arrived;
+  return { ...(await importOriginal<Record<string, unknown>>()) };
+});
+vi.mock('@object-ui/i18n/namespaces/settings-pages/ko', async (importOriginal) => {
+  await chunks.ko.arrived;
+  return { ...(await importOriginal<Record<string, unknown>>()) };
+});
+vi.mock('@object-ui/i18n/namespaces/settings-pages/fr', async (importOriginal) => {
+  await chunks.fr.arrived;
+  return { ...(await importOriginal<Record<string, unknown>>()) };
+});
+vi.mock('@object-ui/i18n/namespaces/settings-pages/es', async (importOriginal) => {
+  await chunks.es.arrived;
   return { ...(await importOriginal<Record<string, unknown>>()) };
 });
 vi.mock('@object-ui/i18n/namespaces/settings-pages/ar', async (importOriginal) => {
@@ -70,8 +82,8 @@ vi.mock('@object-ui/auth', async (importActual) => {
   };
 });
 
-// The page is refused its list, so it draws its own "not allowed" sentence and
-// needs no adapter.
+// The Public forms and Slack pages are refused, so each draws its own "not
+// allowed" sentence and needs no adapter.
 vi.mock('@object-ui/permissions', async (importActual) => ({
   ...(await importActual<typeof import('@object-ui/permissions')>()),
   usePermissions: () => ({ hasCapabilities: () => false }),
@@ -98,8 +110,11 @@ import ru from '@object-ui/i18n/locales/ru';
 import ar from '@object-ui/i18n/locales/ar';
 import { loadSettingsPagesCatalogue } from '@object-ui/i18n/namespaces/settings-pages';
 import { LinkedAccountsPage } from '../../console/linked-accounts/LinkedAccountsPage';
+import { MobileAppPage } from '../../console/mobile-app/MobileAppPage';
+import { NotificationSettingsPage } from '../../console/notification-settings/NotificationSettingsPage';
 import { ConnectorConnectionsPage } from '../../views/setup/ConnectorConnectionsPage';
 import { PublicFormsSetupPage } from '../../views/setup/PublicFormsSetupPage';
+import { SlackSetupPage } from '../../views/setup/SlackSetupPage';
 
 const PACKS: Record<string, Record<string, unknown>> = {
   en, 'zh-Hans': zhHans, 'zh-Hant': zhHant, ja, ko, de, fr, es, 'pt-BR': ptBr, ru, ar,
@@ -111,9 +126,12 @@ interface Texts {
   linkedAccounts: { noneOffered: string };
   connectorConnections: { emptyTitle: string };
   publicFormsSetup: { notAllowed: string };
+  mobileApp: { unpublishedBody: string };
+  notificationSettings: { loadFailed: string };
+  slackSetup: { notAllowed: string };
 }
 
-const RAW_KEY = /\b(?:linkedAccounts|connectorConnections|publicFormsSetup)\.[A-Za-z]/;
+const RAW_KEY = /\b(?:linkedAccounts|connectorConnections|publicFormsSetup|mobileApp|notificationSettings|slackLink|slackSetup)\.[A-Za-z]/;
 
 afterEach(cleanup);
 
@@ -155,6 +173,10 @@ describe('the settings-pages namespace is waited for', () => {
     ['LinkedAccountsPage', 'zh-CN', 'zh-Hans', 'linkedAccounts', LinkedAccountsPage, (texts: Texts) => texts.linkedAccounts.noneOffered],
     ['ConnectorConnectionsPage', 'de', 'de', 'connectorConnections', ConnectorConnectionsPage, (texts: Texts) => texts.connectorConnections.emptyTitle],
     ['PublicFormsSetupPage', 'ja', 'ja', 'publicFormsSetup', PublicFormsSetupPage, (texts: Texts) => texts.publicFormsSetup.notAllowed],
+    // The server publishes no public address, and the host supplies no fetch: each page's own refusal.
+    ['MobileAppPage', 'ko', 'ko', 'mobileApp', MobileAppPage, (texts: Texts) => texts.mobileApp.unpublishedBody],
+    ['NotificationSettingsPage', 'fr', 'fr', 'notificationSettings', NotificationSettingsPage, (texts: Texts) => texts.notificationSettings.loadFailed],
+    ['SlackSetupPage', 'es', 'es', 'slackSetup', SlackSetupPage, (texts: Texts) => texts.slackSetup.notAllowed.replace('{{capability}}', 'setup.write')],
   ] as const)('%s on a slow load (%s): the skeleton, then its own language, never English or a raw key', async (_name, language, tag, group, Page, lastSentence) => {
     const view = renderRecording(Page, language);
     // The English catalogue is in and the page's own is not: the moment a page

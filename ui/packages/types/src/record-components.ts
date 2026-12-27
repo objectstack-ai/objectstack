@@ -166,8 +166,9 @@ export interface RecordDetailsComponentProps {
      * section out.
      *
      * `{ group: '*' }`, written once and with no other key, is the rest: every
-     * field no other section of the block draws, a field another package adds
-     * to the object included (objectstack#43131).
+     * field no other section draws, a field another package adds to the object
+     * included (objectstack#43131). The sections of every details block of the
+     * page that shows the same record count (objectstack#45872).
      */
     group?: string;
     /**

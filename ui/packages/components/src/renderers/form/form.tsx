@@ -53,7 +53,7 @@ import { SuggestedFieldChangesContext, SuggestedFieldsContext } from './suggeste
 import { hasOwn, isEmptyish, valuesEqualForDirty } from './formValueEquality';
 import { pickTargetsOf, useComputedDefaultLedger, useComputedDefaults } from './computedDefaults';
 import { FormSectionNavContext, type FormSectionNavItem, type FormSectionNavSink } from './section-nav-context';
-import { FormLiveValuesContext, type FormLiveValuesSink } from './live-values-context';
+import { FormKeepsInputContext, FormLiveValuesContext, type FormLiveValuesSink } from './live-values-context';
 import { useSuggestFrom } from './suggestFrom';
 
 /**
@@ -2208,6 +2208,7 @@ ComponentRegistry.register('form',
     // renders off it.
     const sectionNavSink = React.useContext(FormSectionNavContext);
     const liveValuesSink = React.useContext(FormLiveValuesContext);
+    const keepsInput = React.useContext(FormKeepsInputContext);
     const sectionRowsRef = React.useRef<Map<string, { collapsed: boolean; toggle?: () => void }> | undefined>(undefined);
     const sectionRows = (sectionRowsRef.current ??= new Map<string, { collapsed: boolean; toggle?: () => void }>());
     /**
@@ -3338,7 +3339,11 @@ ComponentRegistry.register('form',
           // list), the caller said nothing new about any field: every change
           // made here is carried, a cleared field among them
           // (objectstack#45181).
-          (!callerSpoke ||
+          //
+          // A host whose form stays on one record says so
+          // (`FormKeepsInputContext`): there every change made here is carried
+          // too, whatever the caller now says about the field.
+          (!callerSpoke || keepsInput ||
             ((!hasOwn(incoming, name) || (seeds.seeded.has(name) && last.rulesOnly.has(name))) &&
               (!hasOwn(outgoing, name) ||
                 computedDefaults.joinedBaseline(name) ||
@@ -3346,7 +3351,9 @@ ComponentRegistry.register('form',
           // The same empty-ish comparison the dirty check uses, so a widget
           // normalizing its own empty value on mount ('' -> null, undefined ->
           // '') is not mistaken for input and does not keep a field alive.
-          !valuesEqualForDirty(outgoing[name], value),
+          !valuesEqualForDirty(outgoing[name], value) &&
+          // The caller now says what was typed: no change any more.
+          !(keepsInput && valuesEqualForDirty(incoming[name], value)),
       );
       // Set the baseline before resetting: `reset`/`setValue` notify the watcher
       // below synchronously, and it reads this to compute dirtiness.
@@ -5070,6 +5077,7 @@ ComponentRegistry.register('form',
       // sink: the host's navigation belongs to the outermost form, and so do
       // the values the host reads.
       <FormLiveValuesContext.Provider value={null}>
+      <FormKeepsInputContext.Provider value={false}>
       <FormSectionNavContext.Provider value={null}>
       {liveValuesSink && <LiveValuesReporter sink={liveValuesSink} values={watched} />}
       {sectionNavSink && <SectionNavReporter sink={sectionNavSink} items={sectionNavItems} />}
@@ -5304,6 +5312,7 @@ ComponentRegistry.register('form',
         </form>
       </Form>
       </FormSectionNavContext.Provider>
+      </FormKeepsInputContext.Provider>
       </FormLiveValuesContext.Provider>
     );
   },

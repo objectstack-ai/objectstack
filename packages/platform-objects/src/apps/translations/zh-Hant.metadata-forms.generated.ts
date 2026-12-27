@@ -685,7 +685,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "actionLayout.list.pinned": {
         label: "按鈕",
-        helpText: "顯示為按鈕的動作名稱，按此順序排列，最多 3 個。空清單會把所有動作移到「更多」中。"
+        helpText: "顯示為按鈕的動作名稱，按此順序排列，最多 3 個。這裡和「更多」都留空時，按動作原來的順序選出按鈕；這裡留空而「更多」裡填了名稱時，所有動作都在「更多」裡。"
       },
       "actionLayout.list.more": {
         label: "「更多」選單",
@@ -697,7 +697,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "actionLayout.record.pinned": {
         label: "按鈕",
-        helpText: "顯示為按鈕的動作名稱，按此順序排列，最多 3 個。空清單會把所有動作移到「更多」中。"
+        helpText: "顯示為按鈕的動作名稱，按此順序排列，最多 3 個。這裡和「更多」都留空時，按動作原來的順序選出按鈕；這裡留空而「更多」裡填了名稱時，所有動作都在「更多」裡。"
       },
       "actionLayout.record.more": {
         label: "「更多」選單",
@@ -709,7 +709,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "actionLayout.selection.pinned": {
         label: "按鈕",
-        helpText: "顯示為按鈕的動作名稱，按此順序排列，最多 3 個。空清單會把所有動作移到「更多」中。"
+        helpText: "顯示為按鈕的動作名稱，按此順序排列，最多 3 個。這裡和「更多」都留空時，按動作原來的順序選出按鈕；這裡留空而「更多」裡填了名稱時，所有動作都在「更多」裡。"
       },
       "actionLayout.selection.more": {
         label: "「更多」選單",
@@ -920,6 +920,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
           bar: "進度條",
           plain: "純數字"
         }
+      },
+      nullLabel: {
+        label: "空值顯示文字",
+        helpText: "值為空時代替短橫線顯示的文字，例如：不限。僅影響顯示：在篩選、報表和匯出中，值仍為空。無法計算的公式也是空值，同樣顯示這段文字。"
       },
       currencyConfig: {
         label: "貨幣設定",

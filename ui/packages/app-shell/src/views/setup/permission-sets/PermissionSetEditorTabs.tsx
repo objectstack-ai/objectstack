@@ -118,6 +118,42 @@ const SELECT_CLASS = 'h-8 rounded-md border border-input bg-background px-1.5 te
 const NARROW_OBJECTS_TABLE =
   '@max-7xl:[&>*>tr>*]:px-1.5 @max-7xl:[&>*>tr>*:first-child]:ps-4 @max-7xl:[&>*>tr>*:last-child]:pe-4 @max-7xl:[&>thead>tr>th]:whitespace-normal [&>thead>tr>th]:break-keep';
 
+/**
+ * objectstack#45984 — the Objects table's name column, header and rows alike,
+ * stays at the start of the box while the other columns scroll under it, so on
+ * a phone every box keeps its object in view. Its background, its edge and the
+ * row's hover tint over that background are drawn only once the box has
+ * scrolled: a table that fits looks as it does without them.
+ */
+const PINNED_NAME_CELL =
+  'sticky start-0 z-[1] group-data-[scrolled-x=true]/objects:bg-background after:pointer-events-none after:absolute after:inset-y-0 after:end-0 after:hidden after:w-px after:bg-border group-data-[scrolled-x=true]/objects:after:block';
+const PINNED_NAME_HOVER =
+  'group-data-[scrolled-x=true]/objects:group-hover/row:bg-gradient-to-r group-hover/row:from-muted/50 group-hover/row:to-muted/50';
+
+/**
+ * objectstack#46020 — an object's open field list stays where the box shows it
+ * while the object columns scroll, no wider than the box (`cqw` reads the
+ * box's `@container`; 1rem is the cell's own padding, on each side), so a
+ * field's name and its two boxes are seen together.
+ */
+const PINNED_FIELD_LIST = 'sticky start-4 w-[calc(100cqw-2rem)]';
+/**
+ * A list wider than that, as on a phone with Studio's row conditions, scrolls
+ * in a box of its own, its field names pinned as {@link PINNED_NAME_CELL}'s
+ * are. From `4xl` up the list always fits, and no such box is made.
+ */
+const FIELD_LIST_SCROLLER = 'group/fields @max-4xl:overflow-x-auto @max-4xl:scroll-ps-32';
+const PINNED_FIELD_NAME =
+  'sticky start-0 z-[1] @max-4xl:pe-2 group-data-[scrolled-x=true]/fields:bg-background after:pointer-events-none after:absolute after:inset-y-0 after:end-0 after:hidden after:w-px after:bg-border group-data-[scrolled-x=true]/fields:after:block';
+const PINNED_FIELD_NAME_HOVER =
+  'group-data-[scrolled-x=true]/fields:group-hover/row:bg-gradient-to-r group-hover/row:from-muted/50 group-hover/row:to-muted/50';
+/**
+ * A list that scrolls draws each column at its narrowest, and Chinese wraps
+ * after any character: without this a field's name stands one character to a
+ * line. Only with the row conditions; Setup's list fits a phone as it is.
+ */
+const FIELD_NAME_ROOM = '@max-4xl:min-w-24';
+
 /** The fields of one object, by name. */
 function useObjectFields(object: string): Array<{ name: string; label: string; hiddenSystem: boolean }> {
   const { rows } = useObjectRows();
@@ -214,6 +250,7 @@ function FieldRows({
   const unrestricted = fields.filter((f) => !rows.has(f.name));
   const [picking, setPicking] = React.useState(false);
   const [openCondition, setOpenCondition] = React.useState<string | null>(null);
+  const [scrolledX, setScrolledX] = React.useState(false);
   const app = adjust?.editing ? adjust.app : null;
   const edit = (field: string, access: 'edit' | 'read' | 'none') =>
     onChange?.(app ? withFieldCells(definition, app, object, field, access) : withFieldAccess(definition, object, field, access));
@@ -223,7 +260,7 @@ function FieldRows({
   const restore = (field: string, cell: 'readable' | 'editable') =>
     app && onChange?.(withCellRestored(definition, app, 'field', `${object}.${field}`, cell));
   return (
-    <div className="space-y-2 py-1 ps-4" data-testid="permission-set-field-rows">
+    <div className={cn(PINNED_FIELD_LIST, 'space-y-2 py-1 ps-4')} data-testid="permission-set-field-rows">
       {tools && onChange && (
         <tools.FieldShortcuts
           definition={definition}
@@ -233,103 +270,111 @@ function FieldRows({
           onChange={onChange}
         />
       )}
-      <table className={cn('w-full text-xs', tools ? 'max-w-3xl' : 'max-w-lg')}>
-        <thead>
-          <tr className="text-muted-foreground">
-            <th className="py-1 text-start font-normal">{c('obj.field')}</th>
-            <th className="py-1 font-normal">{c('obj.fieldReadable')}</th>
-            <th className="py-1 font-normal">{c('obj.fieldEditable')}</th>
-            {tools && <tools.ConditionHead />}
-            {onChange && <th />}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.size === 0 ? (
-            <tr>
-              <td className="py-1 text-muted-foreground">{c('obj.fieldDefault')}</td>
-              <td className="text-center">
-                <Checkbox checked disabled aria-label={c('obj.fieldReadable')} />
-              </td>
-              <td className="text-center">
-                <Checkbox checked disabled aria-label={c('obj.fieldEditable')} />
-              </td>
-              {tools && <td />}
-              {onChange && <td />}
+      <div
+        className={FIELD_LIST_SCROLLER}
+        // Right to left, `scrollLeft` counts down from 0.
+        onScroll={(e) => setScrolledX(e.currentTarget.scrollLeft !== 0)}
+        data-scrolled-x={scrolledX || undefined}
+        data-testid="permission-set-fields-scroll"
+      >
+        <table className={cn('w-full text-xs', tools ? 'max-w-3xl' : 'max-w-lg')}>
+          <thead>
+            <tr className="break-keep text-muted-foreground">
+              <th className={cn(PINNED_FIELD_NAME, PINNED_FIELD_NAME_HOVER, tools && FIELD_NAME_ROOM, 'py-1 text-start font-normal')}>{c('obj.field')}</th>
+              <th className="py-1 font-normal @max-4xl:px-1">{c('obj.fieldReadable')}</th>
+              <th className="py-1 font-normal @max-4xl:px-1">{c('obj.fieldEditable')}</th>
+              {tools && <tools.ConditionHead />}
+              {onChange && <th />}
             </tr>
-          ) : (
-            [...rows.entries()].map(([field, row]) => (
-              <React.Fragment key={field}>
-                <tr data-field={field}>
-                  <td className="py-1">
-                    {labelOf(field)}
-                    {adjust && (
-                      <RowMarkLine
-                        mark={rowMarkOf(adjust.marks, 'field', `${object}.${field}`)}
-                        editing={!!app && !!onChange}
-                        onRestore={() => app && onChange?.(withRowRestored(definition, app, 'field', `${object}.${field}`))}
-                      />
-                    )}
-                  </td>
-                  <td className="text-center">
-                    <MarkedCell adjust={adjust} kind="field" target={`${object}.${field}`} cell="readable" onRestore={() => restore(field, 'readable')}>
-                      <Checkbox
-                        checked={row.readable}
-                        disabled={!onChange}
-                        aria-label={`${labelOf(field)} ${c('obj.fieldReadable')}`}
-                        onCheckedChange={(v) => tick(field, v === true ? (row.editable ? 'edit' : 'read') : 'none')}
-                      />
-                    </MarkedCell>
-                  </td>
-                  <td className="text-center">
-                    <MarkedCell adjust={adjust} kind="field" target={`${object}.${field}`} cell="editable" onRestore={() => restore(field, 'editable')}>
-                      <Checkbox
-                        checked={row.editable}
-                        disabled={!onChange}
-                        aria-label={`${labelOf(field)} ${c('obj.fieldEditable')}`}
-                        onCheckedChange={(v) => tick(field, v === true ? 'edit' : row.readable ? 'read' : 'none')}
-                      />
-                    </MarkedCell>
-                  </td>
-                  {tools && (
-                    <td className="px-2 py-1">
-                      <tools.ConditionCell
-                        condition={fieldConditionOf(definition, object, field)}
-                        readable={row.readable}
-                        fieldLabel={labelOf(field)}
-                        open={row.readable && openCondition === field}
-                        canEdit={!!onChange}
-                        onToggle={() => setOpenCondition(openCondition === field ? null : field)}
-                      />
-                    </td>
-                  )}
-                  {onChange && (
-                    <td className="text-end">
-                      {/* A field entry the app's set names is restored, never taken out (the door refuses it). */}
-                      {!(app && appCarriesField(app, object, field)) && (
-                        <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => edit(field, 'edit')}>
-                          {c('obj.fieldRemove')}
-                        </Button>
+          </thead>
+          <tbody>
+            {rows.size === 0 ? (
+              <tr>
+                <td className={cn(PINNED_FIELD_NAME, PINNED_FIELD_NAME_HOVER, 'py-1 text-muted-foreground')}>{c('obj.fieldDefault')}</td>
+                <td className="text-center">
+                  <Checkbox checked disabled aria-label={c('obj.fieldReadable')} />
+                </td>
+                <td className="text-center">
+                  <Checkbox checked disabled aria-label={c('obj.fieldEditable')} />
+                </td>
+                {tools && <td />}
+                {onChange && <td />}
+              </tr>
+            ) : (
+              [...rows.entries()].map(([field, row]) => (
+                <React.Fragment key={field}>
+                  <tr data-field={field}>
+                    <td className={cn(PINNED_FIELD_NAME, PINNED_FIELD_NAME_HOVER, 'py-1')}>
+                      {labelOf(field)}
+                      {adjust && (
+                        <RowMarkLine
+                          mark={rowMarkOf(adjust.marks, adjust.app, 'field', `${object}.${field}`)}
+                          editing={!!app && !!onChange}
+                          onRestore={() => app && onChange?.(withRowRestored(definition, app, 'field', `${object}.${field}`))}
+                        />
                       )}
                     </td>
-                  )}
-                </tr>
-                {tools && row.readable && openCondition === field && (
-                  <tr>
-                    <td colSpan={onChange ? 5 : 4} className="py-2">
-                      {tools.conditionEditor({ object, field })}
+                    <td className="text-center">
+                      <MarkedCell adjust={adjust} kind="field" target={`${object}.${field}`} cell="readable" onRestore={() => restore(field, 'readable')}>
+                        <Checkbox
+                          checked={row.readable}
+                          disabled={!onChange}
+                          aria-label={`${labelOf(field)} ${c('obj.fieldReadable')}`}
+                          onCheckedChange={(v) => tick(field, v === true ? (row.editable ? 'edit' : 'read') : 'none')}
+                        />
+                      </MarkedCell>
                     </td>
+                    <td className="text-center">
+                      <MarkedCell adjust={adjust} kind="field" target={`${object}.${field}`} cell="editable" onRestore={() => restore(field, 'editable')}>
+                        <Checkbox
+                          checked={row.editable}
+                          disabled={!onChange}
+                          aria-label={`${labelOf(field)} ${c('obj.fieldEditable')}`}
+                          onCheckedChange={(v) => tick(field, v === true ? 'edit' : row.readable ? 'read' : 'none')}
+                        />
+                      </MarkedCell>
+                    </td>
+                    {tools && (
+                      <td className="px-2 py-1">
+                        <tools.ConditionCell
+                          condition={fieldConditionOf(definition, object, field)}
+                          readable={row.readable}
+                          fieldLabel={labelOf(field)}
+                          open={row.readable && openCondition === field}
+                          canEdit={!!onChange}
+                          onToggle={() => setOpenCondition(openCondition === field ? null : field)}
+                        />
+                      </td>
+                    )}
+                    {onChange && (
+                      <td className="text-end">
+                        {/* A field entry the app's set names is restored, never taken out (the door refuses it). */}
+                        {!(app && appCarriesField(app, object, field)) && (
+                          <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => edit(field, 'edit')}>
+                            {c('obj.fieldRemove')}
+                          </Button>
+                        )}
+                      </td>
+                    )}
                   </tr>
-                )}
-              </React.Fragment>
-            ))
-          )}
-        </tbody>
-      </table>
+                  {tools && row.readable && openCondition === field && (
+                    <tr>
+                      <td colSpan={onChange ? 5 : 4} className="py-2">
+                        {tools.conditionEditor({ object, field })}
+                      </td>
+                    </tr>
+                  )}
+                </React.Fragment>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
       {onChange &&
         (picking ? (
           <select
             autoFocus
-            className={SELECT_CLASS}
+            className={cn(SELECT_CLASS, 'max-w-full')}
             defaultValue=""
             onChange={(e) => {
               if (e.target.value) edit(e.target.value, 'read');
@@ -425,6 +470,7 @@ export function ObjectPermissionsTab({
   const { label, objects } = useObjectLabels();
   const [open, setOpen] = React.useState<string | null>(null);
   const [filter, setFilter] = React.useState('');
+  const [scrolledX, setScrolledX] = React.useState(false);
   const rows = objectGrantsOf(definition);
   const needle = filter.trim().toLowerCase();
   const shownRows = needle
@@ -475,12 +521,20 @@ export function ObjectPermissionsTab({
       ) : tools && shownRows.length === 0 ? (
         <tools.NoMatches />
       ) : (
-        <div className="@container overflow-x-auto rounded-md border">
-          <Table className={cn('text-xs', NARROW_OBJECTS_TABLE)}>
+        <div
+          // `scroll-ps`: a box reached by keyboard is not left under the pinned names.
+          // `isolate`: the names lie over the table's own columns, not over the page's save bar.
+          className="group/objects @container isolate overflow-x-auto scroll-ps-48 rounded-md border"
+          // Right to left, `scrollLeft` counts down from 0.
+          onScroll={(e) => setScrolledX(e.currentTarget.scrollLeft !== 0)}
+          data-scrolled-x={scrolledX || undefined}
+          data-testid="permission-set-objects-scroll"
+        >
+          <Table className={cn('text-xs', NARROW_OBJECTS_TABLE)} containerClassName="overflow-visible">
             <TableHeader>
               <TableRow>
                 {/* A host's row shortcuts stand beside the name, on its line. */}
-                <TableHead className={tools ? 'min-w-[10.5rem]' : 'min-w-[8rem]'}>{c('obj.object')}</TableHead>
+                <TableHead className={cn(PINNED_NAME_CELL, tools ? 'min-w-[10.5rem]' : 'min-w-[8rem]')}>{c('obj.object')}</TableHead>
                 {columns.map((f) => (
                   <TableHead key={f} className="whitespace-nowrap text-center" title={f === 'allowDeleteOwn' ? c('obj.deleteOwnTip') : undefined}>
                     {f === 'allowDeleteOwn' ? breakAfter(c(FLAG_KEY.allowDelete), c(FLAG_KEY[f])) : c(FLAG_KEY[f])}
@@ -544,8 +598,8 @@ export function ObjectPermissionsTab({
                 );
                 return (
                   <React.Fragment key={object}>
-                    <TableRow data-object={object} data-testid="permission-set-object-row">
-                      <TableCell className="font-medium">
+                    <TableRow className="group/row" data-object={object} data-testid="permission-set-object-row">
+                      <TableCell className={cn(PINNED_NAME_CELL, PINNED_NAME_HOVER, 'font-medium')}>
                         {label(object)}
                         {tools && onChange && (
                           <tools.RowMenu definition={definition} object={object} label={label(object)} onChange={onChange} />
@@ -553,7 +607,7 @@ export function ObjectPermissionsTab({
                         {tools?.rowNote(object)}
                         {adjust && (
                           <RowMarkLine
-                            mark={rowMarkOf(adjust.marks, 'object', object)}
+                            mark={rowMarkOf(adjust.marks, adjust.app, 'object', object)}
                             editing={!!app && !!onChange}
                             onRestore={() => app && onChange?.(withRowRestored(definition, app, 'object', object))}
                           />
@@ -596,7 +650,7 @@ export function ObjectPermissionsTab({
                       </TableCell>
                     </TableRow>
                     {expanded && (
-                      <TableRow>
+                      <TableRow className="group/row">
                         <TableCell colSpan={columns.length + OBJECT_EXTRA_COLUMNS.length + 4}>
                           <FieldRows
                             definition={definition}

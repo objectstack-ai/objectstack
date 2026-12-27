@@ -99,6 +99,11 @@ export const SysJobRun = ObjectSchema.create({
       maxLength: 255,
       searchable: true,
       group: 'Identity',
+      // A platform job is drawn by its name in the reader's language, not by
+      // the name it is scheduled under (#45905): the face looks the stored
+      // name up in the `messages` of the package that schedules the job. Any
+      // other job, and one without a message, is drawn as stored.
+      widget: 'job-ref',
     }),
 
     // [#7072] `degraded` = ran to completion, work did not happen (#5548's

@@ -34,7 +34,7 @@
 
 import * as React from 'react';
 import { cn } from '@object-ui/components';
-import { getRecordDisplayName, isEmptyValue, columnIdentity, isDeadlineSettled, declaresQuantityUnit, withObjectUnitCode } from '@object-ui/core';
+import { getRecordDisplayName, isEmptyValue, nullLabelOf, columnIdentity, isDeadlineSettled, declaresQuantityUnit, withObjectUnitCode } from '@object-ui/core';
 import { usePredicateScope } from '@object-ui/react';
 import { getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
 import { RelatedColumnCell, relatedCellValue, relatedRecordRefused, type RelatedColumnResolver } from '@object-ui/plugin-grid';
@@ -184,7 +184,8 @@ function useListCells({ objectName, objectDef, relatedColumn }: Pick<ListViewCom
         : <RelatedColumnCell face={related} row={record} />;
     }
     const value = record[name];
-    if (isEmptyValue(value)) return null;
+    // A `null` whose field has a word for it reads the word, through its cell.
+    if (isEmptyValue(value) && nullLabelOf(value, objectDef?.fields?.[name]) === undefined) return null;
     // A unit reads by its name, also where a quantity of this object points at
     // the field (ADR-0158); the row says whose unit it is and holds the code of
     // a quantity beside it.

@@ -685,7 +685,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.list.pinned": {
         label: "Schaltflächen",
-        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Eine leere Liste verschiebt alle Aktionen nach „Mehr“."
+        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Bleibt das Feld leer und steht auch unter „Mehr“ nichts, bestimmt die übliche Reihenfolge der Aktionen die Schaltflächen; bleibt es leer und stehen Namen unter „Mehr“, sind alle Aktionen in „Mehr“."
       },
       "actionLayout.list.more": {
         label: "Menü „Mehr“",
@@ -697,7 +697,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.record.pinned": {
         label: "Schaltflächen",
-        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Eine leere Liste verschiebt alle Aktionen nach „Mehr“."
+        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Bleibt das Feld leer und steht auch unter „Mehr“ nichts, bestimmt die übliche Reihenfolge der Aktionen die Schaltflächen; bleibt es leer und stehen Namen unter „Mehr“, sind alle Aktionen in „Mehr“."
       },
       "actionLayout.record.more": {
         label: "Menü „Mehr“",
@@ -709,7 +709,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.selection.pinned": {
         label: "Schaltflächen",
-        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Eine leere Liste verschiebt alle Aktionen nach „Mehr“."
+        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Bleibt das Feld leer und steht auch unter „Mehr“ nichts, bestimmt die übliche Reihenfolge der Aktionen die Schaltflächen; bleibt es leer und stehen Namen unter „Mehr“, sind alle Aktionen in „Mehr“."
       },
       "actionLayout.selection.more": {
         label: "Menü „Mehr“",
@@ -920,6 +920,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           bar: "Balken",
           plain: "Einfach"
         }
+      },
+      nullLabel: {
+        label: "Text für leeren Wert",
+        helpText: "Wort, das anstelle eines Strichs angezeigt wird, wenn der Wert leer ist, z. B. Unbegrenzt. Nur Anzeige: In Filtern, Berichten und Exporten bleibt der Wert leer. Eine Formel, die nicht berechnet werden kann, ist ebenfalls leer und zeigt dieses Wort."
       },
       currencyConfig: {
         label: "Währungskonfiguration",

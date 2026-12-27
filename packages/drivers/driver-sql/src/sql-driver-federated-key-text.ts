@@ -107,6 +107,15 @@
  * [#43784] `driver-turso`'s remote face compiles its own SQL, so it asks these
  * same functions through a host of its own: {@link KeyColumnHost.keyCatalog}
  * and {@link KeyColumnHost.ownsTableOf} are what differs there.
+ *
+ * ## A yes/no over a wider bit column
+ *
+ * [#45794] On PostgreSQL the same reading finds the `bit` columns that hold more
+ * than one bit, and the `bit varying` ones. A record shows such a column as a
+ * boolean when it is declared so, but a comparison with true or false matches no
+ * row of it, and "not true" matches every one. Such a filter is refused. So on
+ * PostgreSQL a filter that holds a true or a false reads the catalog too, for an
+ * external object. With no reading, the filter is compiled as it is for a `bit(1)`.
  */
 
 import type { Knex } from 'knex';
@@ -261,8 +270,8 @@ function firstRefusal(texts: readonly unknown[], column: KeyColumn | undefined, 
   return undefined;
 }
 
-/** What a column's type says of the texts it is compared with; `undefined` when it says nothing. */
-type ColumnKind = KeyColumn | 'uuid' | undefined;
+/** What a column's type says of the values it is compared with; `undefined` when it says nothing. */
+type ColumnKind = KeyColumn | 'uuid' | 'bits' | undefined;
 
 /** The dialects that match a column name in any case, so theirs are kept in lower case too. SQL Server's collation can say otherwise: {@link tableColumns}. */
 const ANY_CASE = new Set(['sqlite3', 'mysql', 'mssql']);
@@ -273,6 +282,8 @@ interface KeyColumns {
   readonly numbers: ReadonlyMap<string, KeyColumn | undefined>;
   /** MySQL's `BINARY(16)` columns. */
   readonly uuids: ReadonlySet<string>;
+  /** [#45794] PostgreSQL's `bit` columns of more than one bit, and its `bit varying` ones. */
+  readonly bits: ReadonlySet<string>;
 }
 
 /** What was read through one knex client. */
@@ -320,8 +331,16 @@ const COLUMN_READERS: Readonly<Record<string, ColumnReader>> = {
  * `to_regclass` resolves the name as the statement does; a domain answers as the
  * type under it, and as that type's modifier. A `numeric` is read for its scale
  * alone, which rounds a text that is stored; a comparison with one is exact.
+ *
+ * In a caller's transaction it runs in a savepoint: PostgreSQL gives up a
+ * transaction in which a statement failed, and a failed read must not do that.
  */
 async function postgresColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind]>> {
+  const trx = runner as Knex.Transaction;
+  return trx.isTransaction ? trx.transaction((savepoint) => readPostgresColumns(savepoint, path)) : readPostgresColumns(runner, path);
+}
+
+async function readPostgresColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind]>> {
   const { rows } = (await runner.raw(
     `WITH RECURSIVE col AS (
        SELECT a.attname::text AS name, a.atttypid AS oid, a.atttypmod AS modifier FROM pg_catalog.pg_attribute a
@@ -335,7 +354,9 @@ async function postgresColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promi
   return rows.map(({ name, type, modifier }) => [name, postgresKind(type, Number(modifier))]);
 }
 
-function postgresKind(type: string, modifier: number): KeyColumn | undefined {
+function postgresKind(type: string, modifier: number): ColumnKind {
+  // The modifier of a `bit` is its width, or -1 where a view does not say.
+  if (type === 'varbit' || (type === 'bit' && modifier > 1)) return 'bits';
   if (/^int[248]$/.test(type)) return PG_INTEGER;
   if (/^float[48]$/.test(type)) return PG_FLOAT;
   // A `numeric` with no precision (its modifier is -1) rounds nothing. The scale is
@@ -437,16 +458,18 @@ async function tableColumns(
     if (rows.length === 0) return undefined;
     const numbers = new Map<string, KeyColumn | undefined>();
     const uuids = new Set<string>();
+    const bits = new Set<string>();
     for (const [spelled, kind] of rows) {
       const name = ANY_CASE.has(dialect) ? spelled.toLowerCase() : spelled;
       if (kind === 'uuid') uuids.add(name);
+      else if (kind === 'bits') bits.add(name);
       else if (kind !== undefined) numbers.set(name, kind);
     }
     // On PostgreSQL, and under a case-sensitive collation of SQL Server, a text `id`
     // may stand beside a number `ID`: each is judged by its own type under its exact
     // spelling, any other spelling by the fold.
-    for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, kind);
-    const columns: KeyColumns = { numbers, uuids };
+    for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, kind === 'bits' ? undefined : kind);
+    const columns: KeyColumns = { numbers, uuids, bits };
     byTable.set(key, columns);
     return columns;
   } catch (err) {
@@ -486,16 +509,24 @@ export function isBinaryUuidColumn(client: object, object: string, column: strin
   return uuids !== undefined && (uuids.has(column.toLowerCase()) || uuids.has(unqualified(column).toLowerCase()));
 }
 
+/** [#45794] Whether `column` of `object`, as the statement names it, is one of its {@link KeyColumns.bits}, as its last prime read them. */
+function holdsMoreThanOneBit(client: object, object: string, column: string): boolean {
+  const bits = readingsByClient.get(client)?.byObject.get(object)?.bits;
+  return bits !== undefined && (bits.has(column) || bits.has(unqualified(column)));
+}
+
 /** Whether `value` can be compared with a uuid column: nothing, or what {@link binaryUuidBytes} reads. */
 const namesUuid = (value: unknown): boolean => value === null || value === undefined || binaryUuidBytes(value) !== undefined;
 
 /**
  * Add to `out` the object each suspect text in `node` is compared under; `object`
  * until a `ReadableIds` scope names its own. On MySQL such an object is added
- * for its uuid columns too, whatever its scope holds.
+ * for its uuid columns too, whatever its scope holds. [#45794] On PostgreSQL a
+ * true or a false that is compared adds it as a suspect text does; the flag of
+ * `$null` and of `$exists` is no value of the column, and adds nothing.
  */
 function collectSuspectObjects(node: unknown, object: string, dialect: string, out: Set<string>): void {
-  if (isSuspect(node, dialect)) {
+  if (isSuspect(node, dialect) || (typeof node === 'boolean' && dialect === 'postgresql')) {
     out.add(object);
     return;
   }
@@ -511,14 +542,17 @@ function collectSuspectObjects(node: unknown, object: string, dialect: string, o
   if (node === null || typeof node !== 'object') return;
   const proto = Object.getPrototypeOf(node);
   if (proto !== Object.prototype && proto !== null) return;
-  for (const value of Object.values(node)) collectSuspectObjects(value, object, dialect, out);
+  for (const [key, value] of Object.entries(node)) {
+    if (typeof value === 'boolean' && key.startsWith('$') && !COMPARISONS.has(key)) continue;
+    collectSuspectObjects(value, object, dialect, out);
+  }
 }
 
 /**
  * Read the column types {@link assertExactKeyText} will ask for as `where`
  * compiles. Called by every door that compiles one, beside its other catalog
  * primes; a `where` with no suspect text reads nothing, but on MySQL, where a
- * read also asks which columns hold uuids.
+ * read also asks which columns hold uuids, and on PostgreSQL for a true or a false.
  */
 export async function primeKeyColumnTypes(
   host: KeyColumnHost,
@@ -547,8 +581,15 @@ const NOT_PLAIN = 'is not a plain number, and the key is a number in the databas
 const REMEDY = 'Send the key as a string of its digits, the way the record answers it.';
 const RELATED_REMEDY = "Send the related record's key as a string of its digits, the way that record answers it, or null for no related record.";
 
+/** [#45794] Why a true or a false is not compared with a column of {@link KeyColumns.bits}, and what to do. */
+const MORE_THAN_ONE_BIT =
+  'its column can hold more than one bit, so the database would find no record by true or false. ' +
+  'Declare the field as text, or point it at a bit(1) or a boolean column. The filter was NOT applied.';
+
 /** What {@link assertExactKeyText} reads from the driver. */
 export interface KeyTextFilterHost {
+  /** Absent on a host whose dialect has no `bit` column. */
+  readonly booleanFields?: SqlDriver['booleanFields'];
   readonly knex: SqlDriver['knex'];
   readonly managedObjectFields: SqlDriver['managedObjectFields'];
   readonly valueShapeFields: SqlDriver['valueShapeFields'];
@@ -557,8 +598,9 @@ export interface KeyTextFilterHost {
 /**
  * Refuse (`INVALID_FILTER` / 400) a comparison of a key of `object`, an external
  * object, with a text its column would round or misread, and of any uuid column
- * kept as bytes with a value that is no uuid. `column` is the field's column, as
- * the statement names it.
+ * kept as bytes with a value that is no uuid. [#45794] And, on PostgreSQL, of a
+ * declared boolean over a wider bit column with true or false. `column` is the
+ * field's column, as the statement names it.
  */
 export function assertExactKeyText(
   host: KeyTextFilterHost,
@@ -580,7 +622,19 @@ export function assertExactKeyText(
       subtree,
     );
   }
-  if (!members.some((member) => isSuspect(member, dialectOf(host.knex.client)))) return;
+  const dialect = dialectOf(host.knex.client);
+  if (
+    dialect === 'postgresql' && members.some((member) => typeof member === 'boolean') &&
+    host.booleanFields?.[object]?.includes(field) && holdsMoreThanOneBit(host.knex.client, object, column)
+  ) {
+    throw withheldFilterError(
+      `This filter compares a boolean field with true or false, but ${MORE_THAN_ONE_BIT} ` +
+        'The field is withheld from the message; the full diagnostic is in the server log.',
+      `"${field}" is a boolean and is compared with true or false, but ${MORE_THAN_ONE_BIT}`,
+      subtree,
+    );
+  }
+  if (!members.some((member) => isSuspect(member, dialect))) return;
   if (host.managedObjectFields.has(object)) return;
   if (field !== 'id' && !REFERENCE_VALUE_TYPES.has(String(host.valueShapeFields[object]?.[field]?.type ?? ''))) return;
   const columns = readingsByClient.get(host.knex.client)?.byObject.get(object);

@@ -117,7 +117,7 @@ const LIST_VIEW_EXPORT_OPTIONS_SHAPE = {
     .describe("Formats offered in the export menu (default: ['csv', 'json']). XLSX is delivered by the server stream only."),
   maxRecords: z.number().int().nonnegative().optional()
     .describe('Maximum number of records to export; 0 or absent = every matching record, up to the most one file holds'),
-  includeHeaders: z.boolean().optional()
+  includeHeaders: z.boolean().optional().meta({ default: true })
     .describe('Include column headers in the exported file (default true)'),
   fileNamePrefix: z.string().optional()
     .describe('Download file name prefix — replaces the object label and suppresses the view label in the generated file name'),

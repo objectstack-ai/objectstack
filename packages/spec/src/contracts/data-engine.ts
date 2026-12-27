@@ -292,6 +292,25 @@ export interface WriteObservabilityOptions {
 }
 
 /**
+ * What one row of a multi-row {@link IDataEngine.insert} reports to its caller
+ * alone. Every report of {@link WriteObservabilityOptions} is made once per
+ * write, so for many rows `onFieldsDropped` names the fields and not the rows.
+ */
+export interface InsertRowListenersOptions {
+  /**
+   * Answers the listeners of the row at `index` (0-based, in the order given).
+   * They are called instead of the write's own, with what happened to that row:
+   * the engine reports its dropped fields and its advisory rule hits, and its
+   * hooks find the two others (`onNotice`, `onMentionsWithheld`) on their
+   * `ctx.input.options`, and `ctx.notice(message)` reaches this one.
+   *
+   * Asked once per row, before its first hook runs. Read only when the insert
+   * is handed an array; a row that is refused may have reported before that.
+   */
+  listenersOfRow?: (index: number) => Omit<WriteObservabilityOptions, 'strictReadonlyWrites'>;
+}
+
+/**
  * The scalar a by-id update's precondition compares a stored column against —
  * see {@link UpdatePreconditionOptions.expect}.
  */
@@ -746,7 +765,7 @@ export interface IDataEngine {
    * not have it.
    */
   insertMany?(objectName: string, rows: Record<string, unknown>[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<InsertManyOutcome[]>;
-  insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
+  insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions & InsertRowListenersOptions): Promise<any>;
   update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null>;
   /**
    * Change many rows of one object in one call, each with its own values and

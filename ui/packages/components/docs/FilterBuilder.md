@@ -162,6 +162,10 @@ null checks and the opt-in `exists` / `notExists` (offered only through the
 - `is_empty` - Is empty
 - `is_not_empty` - Is not empty
 
+### Password and Secret Fields
+- `is_empty` - Is empty
+- `is_not_empty` - Is not empty
+
 ### Number Fields
 - `equals` - Equals
 - `not_equals` - Does not equal

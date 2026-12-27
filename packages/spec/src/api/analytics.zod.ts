@@ -428,8 +428,9 @@ export function datasetCompareKindRefusalMessage(
     : 'Refused past the schema door, by the analytics executor that received it (DATASET_INVALID / 400)';
   return (
     `compareTo.kind ${JSON.stringify(input)} is not a comparison window this platform implements. `
-    + "The two it runs are 'previousPeriod' (the equal-length window ending the day before this one "
-    + "starts) and 'previousYear' (the same window one calendar year back). Name one of those, or "
+    + "The two it runs are 'previousPeriod' (the window ending the day before this one starts: whole "
+    + 'calendar months step back by that many months, any other window by its number of days) and '
+    + "'previousYear' (the same window one calendar year back). Name one of those, or "
     + `drop compareTo. ${refusedAt}: an unrecognised spelling used to reach the executor and answer `
     + 'with a previous-period comparison under an ordinary 200, which no status, header or field in '
     + 'the response distinguished from the comparison the caller asked for.'
@@ -446,12 +447,12 @@ export function datasetCompareKindRefusalMessage(
 const COMPARE_TO_OFFSET_ON_THE_WIRE_RETIRED =
   '`compareTo.offset` is not a member of this contract and never was — the analytics executor has '
   + 'no `offset` concept, so a body carrying one reached it and threw. Write the kind instead: '
-  + "`compareTo: { kind: 'previousPeriod' }` for the equal-length window immediately before, "
+  + "`compareTo: { kind: 'previousPeriod' }` for the window just before this one, "
   + "`compareTo: { kind: 'previousYear' }` for the same window a calendar year back — "
   + "`{ offset: '1y' }` is exactly `previousYear`. For any other duration (`'7d'`, `'1M'`, …) there "
   + 'is no faithful one-key rewrite: state the window you want on the `timeDimensions[]` entry this '
-  + 'comparison anchors on, and compare it with `previousPeriod`, which shifts by whatever length '
-  + 'that window resolves to.';
+  + 'comparison anchors on, and compare it with `previousPeriod`, which steps whole calendar months '
+  + '(a month, a quarter, a year) back by that many months, and any other window back by its number of days.';
 
 // The bare-string form the pre-#5011 dashboard documented. It is not a key, so
 // `guidance` cannot reach it: it arrives as `invalid_type` (a string where an
@@ -528,8 +529,10 @@ export const DatasetCompareToSchema = lazySchema(() => strictObject(
     /**
      * Which comparison window to run.
      *
-     * `previousPeriod` = the equal-length window immediately before the
-     * resolved one; `previousYear` = the same window one calendar year back.
+     * `previousPeriod` = the window just before the resolved one: whole calendar
+     * months step back by that many months, any other window by its number of
+     * days (`shared/previous-window.ts`); `previousYear` = the same window one
+     * calendar year back.
      * Those are the two the executor implements, and the refusal for anything
      * else is the shared sentence, not zod's bare option list — an
      * unrecognised spelling used to come back as a previous-period comparison
@@ -538,8 +541,9 @@ export const DatasetCompareToSchema = lazySchema(() => strictObject(
     kind: z.enum(['previousPeriod', 'previousYear'], {
       error: (issue) => datasetCompareKindRefusalMessage(issue.input, 'schema'),
     }).describe(
-      'Comparison window: previousPeriod (equal-length, immediately before) or previousYear '
-      + '(the same window one calendar year back)',
+      'Comparison window: previousPeriod (just before this one: whole calendar months step back by '
+      + 'that many months, any other window by its number of days) or previousYear (the same window '
+      + 'one calendar year back)',
     ),
     /**
      * The time dimension (by name) whose `dateRange` is shifted.
@@ -754,7 +758,10 @@ export const DatasetSelectionSchema = lazySchema(() => {
       offset: shared.offset,
       /**
        * Compare-to directive — runs a shifted query and attaches
-       * `<measure>__compare` columns.
+       * `<measure>__compare` columns. On a bucketed time axis, a bucket the
+       * shifted window has no counterpart for (29 to 31 March against February)
+       * answers `null` there; one whose counterpart holds no records answers
+       * the empty value of its aggregate (`0` for a count or a sum).
        */
       compareTo: DatasetCompareToSchema.optional().describe(
         'Period-over-period comparison window ({ kind, dimension? }); attaches `<measure>__compare` '

@@ -2926,10 +2926,13 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const menuRight = menuLeft === 1 ? -1 : 1;
   const contextMenuIndex = contextMenuColumn ? columns.indexOf(contextMenuColumn) : -1;
   // Offered where the header may be dragged, and on a list page, whose header
-  // opens this menu instead. Never past a column the table adds (its row menu).
+  // opens this menu instead. A host that takes the header click shows the order
+  // it stores, so it offers a move only where it stores one. Never past a column the table adds (its row menu),
+  // nor in or out of the pinned ones, which the host draws at their own end.
+  const pinnedTo = (col: TableColumn | undefined) => (col as { pinned?: string } | undefined)?.pinned ?? '';
   const columnMovesBy = (by: -1 | 1) => {
-    const beside = contextMenuIndex >= 0 ? columns[contextMenuIndex + by]?.accessorKey : undefined;
-    return (reorderEnabled || headerOpensMenu) && !!beside && !beside.startsWith('_');
+    const beside = contextMenuIndex >= 0 ? columns[contextMenuIndex + by] : undefined;
+    return (reorderEnabled || (headerOpensMenu && !columnMenuLabel)) && !!beside && !beside.accessorKey.startsWith('_') && pinnedTo(beside) === pinnedTo(contextMenuColumn);
   };
   const fieldEntry = contextMenu && fieldAuthoring?.columnMenuEntry?.offers(contextMenu.columnKey) ? fieldAuthoring.columnMenuEntry : undefined;
 

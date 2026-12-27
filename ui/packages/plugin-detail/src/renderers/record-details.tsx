@@ -13,7 +13,7 @@
  */
 
 import React from 'react';
-import { useRecordContext, useHighlightFieldNames, useInlineEdit, useSafeFieldLabel, usePredicateScope, usePrintPage, resolveApprovalLock } from '@object-ui/react';
+import { useRecordContext, useHighlightFieldNames, useInlineEdit, useSafeFieldLabel, usePredicateScope, usePageVariables, usePrintPage, buildNodeEvaluationScope, resolveApprovalLock } from '@object-ui/react';
 import { useFieldPermissions, usePermissions } from '@object-ui/permissions';
 import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import type { RecordDetailsComponentProps } from '@object-ui/types';
@@ -26,6 +26,7 @@ import {
   isElementDataSourceConfig,
   resolveAffordance,
   type FieldRulePredicate,
+  type RestOfPage,
   recordDisplayValueAt,
   resolveNameField,
   servedFieldTest,
@@ -37,7 +38,7 @@ import { EmptySectionsLineContext, FieldTabTitledGroupContext } from '../default
 import { RecordPageProvenanceContext } from '../recordPageProvenance';
 import { RecordFieldAccessForRecord } from '../recordFieldAccess';
 import { deriveFieldGroupDetailEntries, type FieldGroupDetailEntry } from '../synth/buildDefaultPageSchema';
-import { deriveRemainderEntries } from '../synth/remainderSections';
+import { claimedByOthers, deriveRemainderEntries, restDrawnEarlier } from '../synth/remainderSections';
 import { useRecordAriaProps } from './recordComponentAria';
 import { recordBindingBlock } from './recordBinding';
 import { dropFieldPredicateHidden, fieldGroupPredicateVisible, recordPredicateGate, type RecordPredicateGate } from '../fieldPredicateVisibility';
@@ -389,6 +390,7 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
   // same predicate (objectui#11630). Called here with the other hooks because
   // the returns below are conditional.
   const predicateScope = usePredicateScope();
+  const { variables: pageVariables } = usePageVariables();
   // objectstack#37802 — the group a one-group field tab is titled by: drawn
   // without its own heading (`FieldTabTitledGroupContext`).
   const tabTitledGroup = React.useContext(FieldTabTitledGroupContext);
@@ -993,8 +995,15 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
       `group '${key}' of record:details on object '${objectName}'`,
     );
 
+  /** Is the record in hand the page's, not the first row of a binding of this block? */
+  const readsPageRecord = !isElementDataSourceConfig(
+    (schema as { dataSource?: unknown }).dataSource,
+  );
+
   // objectstack#43131 — `{ group: '*' }`, the rest: what no other section of
-  // this block draws. What the others draw is read off what the author WROTE,
+  // the page draws on this record: this block's, and those of the page's other
+  // details blocks, which the page hands to the section (`restOfPage`,
+  // objectstack#45872). What the others draw is read off what the author WROTE,
   // before any filter: a group its own `visibleWhen` hides, or a field the
   // reader may not read, stays the other section's and is never drawn (or
   // hinted at) here instead.
@@ -1011,17 +1020,13 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
    * named in the line that closes the body (`EmptySectionsLine`), never
    * dropped without a trace.
    */
-  const remainderSections = (): any[] => {
-    const others = authoredSections.filter((s) => !isSectionGroupsRemainder(s));
-    const claimed = {
-      groups: new Set<string>(others.map((s) => s?.group).filter((g) => typeof g === 'string')),
-      fields: new Set<string>(
-        others
-          .flatMap((s) => (typeof s?.group !== 'string' && Array.isArray(s?.fields) ? s.fields : []))
-          .map(fieldName)
-          .filter((n): n is string => !!n),
-      ),
-    };
+  const remainderSections = (remainder: { restOfPage?: RestOfPage }): any[] => {
+    const onPage = remainder.restOfPage;
+    // The page's own record decides its blocks' conditions; a bound block does
+    // not hold it, so there a `record` condition reads as not met.
+    const scope = () => buildNodeEvaluationScope(predicateScope, readsPageRecord ? ctx.data : undefined, pageVariables);
+    if (restDrawnEarlier(onPage, perms.hasCapabilities, scope)) return [];
+    const claimed = claimedByOthers(authoredSections.filter((s) => !isSectionGroupsRemainder(s)), onPage, objSchema);
     return deriveRemainderEntries(objSchema, claimed)
       .filter((entry) => entry.key === undefined || groupVisible(entry.key, entry))
       .map((entry) => ({ ...entry.section, hideEmpty: false, ...(entry.key === undefined ? { ungroupedRest: true } : {}) }));
@@ -1065,7 +1070,7 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
     ? (schema.sections as any[]).flatMap((s, index) => {
         // Written once by contract; a stored repeat draws nothing.
         if (isSectionGroupsRemainder(s)) {
-          return index === authoredSections.findIndex(isSectionGroupsRemainder) ? remainderSections() : [];
+          return index === authoredSections.findIndex(isSectionGroupsRemainder) ? remainderSections(s) : [];
         }
         return [resolveSectionGroup(s)];
       }).filter((s) => s != null).map((s) => {
@@ -1307,10 +1312,8 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
   // binding, the record context above is the record page's (see the module doc
   // of `./recordBinding`). A bound node shows the first row of its own query —
   // a record the page does not show — and keeps its footer. The predicate is
-  // the one the binding gate and `recordBinding`'s `isBound` read.
-  const readsPageRecord = !isElementDataSourceConfig(
-    (schema as { dataSource?: unknown }).dataSource,
-  );
+  // the one the binding gate and `recordBinding`'s `isBound` read
+  // (`readsPageRecord`, above).
   return (
     <div
       className={className}

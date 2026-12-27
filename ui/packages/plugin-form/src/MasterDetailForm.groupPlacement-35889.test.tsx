@@ -251,9 +251,9 @@ describe('MasterDetailForm — a refused save marks the tab of the placed lines 
       details: { code: 'VALIDATION_FAILED', fields: [{ field, message: `${field} is not valid` }], ...(failedOperation ? { failedOperation } : {}) },
     });
 
-  async function saveRefusedWith(err: Error) {
+  async function saveRefusedWith(err: Error, formFields?: string[]) {
     const parent = parentWith([HEADER_GROUP, LINES_GROUP, TOTALS_GROUP]);
-    const child = { name: 'po_line', fields: { qty: { type: 'number', label: 'Qty' }, po: { type: 'master_detail', label: 'PO', reference: 'po' } } };
+    const child = { name: 'po_line', fields: { qty: { type: 'number', label: 'Qty' }, note: { type: 'text', label: 'Note' }, po: { type: 'master_detail', label: 'PO', reference: 'po' } } };
     const batchTransaction = vi.fn().mockRejectedValue(err);
     const ds = makeDataSource(parent, {
       batchTransaction,
@@ -263,7 +263,7 @@ describe('MasterDetailForm — a refused save marks the tab of the placed lines 
         Promise.resolve({ data: object === 'po_line' ? [{ id: 'l1', po: 'po1', qty: 3 }] : [] }),
       ),
     });
-    const { container } = render(<MasterDetailForm schema={tabbed as any} dataSource={ds} />);
+    const { container } = render(<MasterDetailForm schema={{ ...tabbed, details: [{ ...details[0], ...(formFields ? { formFields } : {}) }] } as any} dataSource={ds} />);
     const qty = await waitFor(() => {
       const el = [...container.querySelectorAll('[data-form-slot] [data-testid="md-collection"] input')]
         .find((input) => (input as HTMLInputElement).value === '3') as HTMLInputElement | undefined;
@@ -310,6 +310,27 @@ describe('MasterDetailForm — a refused save marks the tab of the placed lines 
     await waitFor(() => expect(marked()).toBe('true'));
     fireEvent.click(screen.getByTestId('md-row-form').querySelector('button')!);
     await waitFor(() => expect(marked()).toBeNull());
+  });
+
+  it('the end of an open line\'s hold leaves the mark of a refused save (objectstack#45941)', async () => {
+    // A field the grid does not draw: the line offers its full form.
+    const container = await saveRefusedWith(refusal('qty'), ['qty', 'note']);
+    const marked = () => screen.getByTestId('form-tab:lines').getAttribute('data-error');
+    await waitFor(() => expect(marked()).toBe('true'));
+    const submit = screen.getByTestId('md-form-submit') as HTMLButtonElement;
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    fireEvent.click(container.querySelector('[data-testid="line-items-expand-0"]')!);
+    const qty = await waitFor(() => {
+      const el = container.querySelector('[data-testid="md-row-form"] [data-field="qty"] input');
+      if (!el) throw new Error('line form not drawn');
+      return el;
+    });
+    fireEvent.change(qty, { target: { value: '9' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(screen.queryByTestId('md-open-line-hold')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('md-row-form').querySelector('button')!);
+    await waitFor(() => expect(screen.queryByTestId('md-open-line-hold')).toBeNull());
+    expect(marked()).toBe('true');
   });
 
   it('control: a refusal on the header\'s own field marks its tab and leaves the lines tab unmarked', async () => {

@@ -140,6 +140,6 @@ export function useFlowLabelTranslations(flowName: string): FlowLabelTranslation
     activeFlowsBundle(i18n, language, flowName),
     flowName,
     language,
-    flowsResolveOptions(i18n, language),
+    flowsResolveOptions(i18n, language, flowName),
   );
 }

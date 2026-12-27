@@ -29,9 +29,10 @@ const TREND_LABEL_DEFAULTS: Record<string, string> = {
   'dashboard.trend.vsLastWeek': 'vs last week',
   'dashboard.trend.vsLastYear': 'vs last year',
   'dashboard.trend.vsYesterday': 'vs yesterday',
+  'dashboard.trend.vsPreviousMonth': 'vs previous month',
+  'dashboard.trend.vsPreviousQuarter': 'vs previous quarter',
+  'dashboard.trend.vsPreviousYear': 'vs previous year',
   'dashboard.trend.vsPreviousPeriod': 'vs previous period',
-  'dashboard.trend.vsThisMonth': 'vs this month',
-  'dashboard.trend.vsThisQuarter': 'vs this quarter',
 };
 
 const useTrendT = createSafeTranslation(TREND_LABEL_DEFAULTS, 'dashboard.trend.vsLastQuarter');
@@ -45,21 +46,20 @@ function trendLabelKey(label: string): string | undefined {
   const normalized = label.trim().toLowerCase().replace(/\s+/g, ' ');
   switch (normalized) {
     case 'vs last quarter':
-    case 'vs previous quarter':
       return 'dashboard.trend.vsLastQuarter';
+    case 'vs previous quarter':
+      return 'dashboard.trend.vsPreviousQuarter';
     case 'vs last month':
-    case 'vs previous month':
       return 'dashboard.trend.vsLastMonth';
+    case 'vs previous month':
+      return 'dashboard.trend.vsPreviousMonth';
     case 'vs last week':
     case 'vs previous week':
       return 'dashboard.trend.vsLastWeek';
     case 'vs last year':
-    case 'vs previous year':
       return 'dashboard.trend.vsLastYear';
-    case 'vs this month':
-      return 'dashboard.trend.vsThisMonth';
-    case 'vs this quarter':
-      return 'dashboard.trend.vsThisQuarter';
+    case 'vs previous year':
+      return 'dashboard.trend.vsPreviousYear';
     case 'vs yesterday':
       return 'dashboard.trend.vsYesterday';
     case 'vs previous period':

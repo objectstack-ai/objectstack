@@ -213,6 +213,7 @@ adapter):
 - `update(resource, id, data, opts?)` - Update a record
 - `delete(resource, id, opts?)` - Delete a record
 - `getObjectSchema(objectName)` - Fetch schema metadata (cached)
+- `peekObjectSchema(objectName)` - The cached schema metadata, or `undefined`; sends no request
 - `bulk?(resource, operation, data)` - Batch create/update/delete on one object
 - `batchTransaction?(operations, options?)` - Cross-object atomic batch (master-detail)
 - `onMutation?(listener)` - Subscribe to create/update/delete events
@@ -446,6 +447,11 @@ shows a record count passes `$count: false`: the adapter sends `count=false`,
 the server skips the count, and the result carries no `total` (the page length
 is not put in its place). `hasMore` is still answered from the page. An absent
 `$count`, or `$count: true`, gets the total as before.
+
+`$expand` brings whole related records. With `$expandFields` beside it
+(`{ account: { object: 'account', fields: ['id', 'name'] } }`) the adapter asks
+for those fields only, through `POST /data/:object/query`. If the server
+refuses one of them as unknown, the adapter reads the whole records instead.
 
 ### Mutations
 

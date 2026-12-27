@@ -208,11 +208,12 @@ export interface PackageExportContentBesideCollections {
  * callers those refuse, and must not list for them what they may not list. The
  * capability alone is asked, so a caller without it gets the count and reason.
  *
- * A paired customization package (`<base>.custom`) carries no `translations`:
- * its install writes each item through the save door and refuses a body with
- * that key whole, so carrying them would make the package uninstallable. They
- * are named instead. Its seeds are carried: that install accepts `data`, does
- * not load it, and says so in its answer.
+ * A paired customization package (`<base>.custom`) carries its translations
+ * the same way (#43949): its install writes each language back as one
+ * `translation` item of the target's pair, named by the pair's namespace and
+ * the language, so one bundle per item, in the order the server merges them,
+ * loses no text that is served here. Its seeds are carried: that install
+ * accepts `data`, does not load it, and says so in its answer.
  */
 export async function readContentBesideCollections(args: {
     packageId: string;
@@ -221,7 +222,7 @@ export async function readContentBesideCollections(args: {
     clean: (item: any) => any;
     readOwnItems: (type: string) => Promise<any[] | undefined>;
 }): Promise<PackageExportContentBesideCollections> {
-    const { packageId, manifest, caller, clean, readOwnItems } = args;
+    const { manifest, caller, clean, readOwnItems } = args;
     const withheldTypes = storedMetadataTypesWithheldFrom(caller);
     const leftOut: PackageExportLeftOut[] = [];
     const leave = (type: string, reason: LeftOutReason, items: readonly unknown[]) => {
@@ -237,15 +238,9 @@ export async function readContentBesideCollections(args: {
 
     const data = exportedSeedData((await readOwnItems('seed')) ?? [], manifest, clean);
 
-    const translationItems = (await readOwnItems('translation')) ?? [];
-    const translated = exportedTranslations(translationItems, manifest, clean);
-    let translations = translated.bundles;
-    if (customizationBasePackageId(packageId) !== null) {
-        translations = [];
-        leave('translation', 'customization_package', translationItems);
-    } else {
-        leave('translation', 'no_language', translated.languageless);
-    }
+    const translated = exportedTranslations((await readOwnItems('translation')) ?? [], manifest, clean);
+    const translations = translated.bundles;
+    leave('translation', 'no_language', translated.languageless);
 
     for (const { type, decided } of LEFT_OUT_EXPORT_TYPES) {
         leave(type, decided.reason, (await readOwnItems(type)) ?? []);

@@ -952,9 +952,19 @@ export function unmanagedTranslationItemName(namespace: string, locale: string):
  * bundles that declare a locale merged in declaration order. Each item is the
  * locale's groups as the bundle declares them, plus `name` and `locale`: the
  * `translation` metadata type's item shape, which takes the same groups as a
- * bundle entry. Problems are reported, never skipped.
+ * bundle entry. Problems are reported, never skipped: a bundle that is not a
+ * map of locales, a locale whose data is not an object, and an item name the
+ * save door's grammar refuses (no item is answered for those).
+ *
+ * [#43949] Exported because a package body's translations are written back as
+ * items by two doors — this unmanaged install and the install of a paired
+ * customization package (`@objectstack/cloud-connection`) — and both name them
+ * alike. A bundle carries no item name, so the name is the locale's: a second
+ * install of the same body saves over the same items, and two items of one
+ * language, exported as two bundles in the order the server merges them, are
+ * merged back into one item that serves every text both served.
  */
-function translationItems(
+export function packageTranslationItems(
     value: unknown,
     namespace: string,
     problems: string[],
@@ -978,9 +988,13 @@ function translationItems(
             byLocale.set(locale, prior ? mergeTranslationData(prior, data) : data);
         }
     });
-    return [...byLocale].map(([locale, data]) => {
+    return [...byLocale].flatMap(([locale, data]) => {
         const name = unmanagedTranslationItemName(namespace, locale);
-        return { name, locale, body: { ...data, name, locale } };
+        if (!METADATA_ITEM_NAME_PATTERN.test(name)) {
+            problems.push(`\`translations\` locale '${locale}' names the item ${JSON.stringify(name)}, which is not a legal metadata item name`);
+            return [];
+        }
+        return [{ name, locale, body: { ...data, name, locale } }];
     });
 }
 
@@ -1000,11 +1014,7 @@ function enumerateItems(
     const items: Array<UnmanagedImportItem & { rank: [number, number, number] }> = [];
     const problems: string[] = [];
     if (unmanagedInstallValueCarries(manifest.translations)) {
-        translationItems(manifest.translations, namespace, problems).forEach(({ name, body }, index) => {
-            if (!METADATA_ITEM_NAME_PATTERN.test(name)) {
-                problems.push(`\`translations\` locale '${String(body.locale)}' names the item ${JSON.stringify(name)}, which is not a legal metadata item name`);
-                return;
-            }
+        packageTranslationItems(manifest.translations, namespace, problems).forEach(({ name, body }, index) => {
             items.push({
                 type: TRANSLATION_TYPE,
                 name,

@@ -502,7 +502,8 @@ export const SysApprovalRequest = ObjectSchema.create({
     // the snapshot, as one JSON value: `prior_values`, the values the fields
     // the run's triggering update changed held before that update (null when
     // the run was not started by an update of this record: holding none is a
-    // recorded fact, apart from an empty set); `opening_reading`, the stored
+    // recorded fact, apart from an empty set), with the names of those first
+    // read at a send-back; `opening_reading`, the stored
     // record as this request opened, kept on every request; and
     // `send_back_reading`, the record as the request was sent back, once it
     // is. Engine-written; null on a request opened before requests recorded

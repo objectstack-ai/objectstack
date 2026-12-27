@@ -28,14 +28,15 @@ afterEach(() => {
   document.documentElement.style.direction = '';
 });
 
-function mount({ headerMenu = true, authoring, describeColumn }: {
+function mount({ headerMenu = true, authoring, describeColumn, columns = COLUMNS }: {
+  columns?: object[];
   headerMenu?: boolean;
   authoring?: GridFieldAuthoring;
   describeColumn?: (key: string) => string | undefined;
 } = {}) {
   const onColumnsReorder = vi.fn();
   const table = React.createElement(ComponentRegistry.get('data-table') as React.ComponentType<{ schema: object }>, {
-    schema: { type: 'data-table', data: [{ id: '1', name: 'Bob', status: 'open', owner: 'Ada' }], columns: COLUMNS, pagination: false, onColumnsReorder },
+    schema: { type: 'data-table', data: [{ id: '1', name: 'Bob', status: 'open', owner: 'Ada' }], columns, pagination: false, onColumnsReorder },
   });
   render(
     <GridFieldAuthoringProvider value={authoring ?? null}>
@@ -72,6 +73,12 @@ describe('data-table — moving a column from its menu (objectstack#45521)', () 
     expect(moves('name')).toEqual(['Move right']);
     expect(moves('status')).toEqual(['Move left', 'Move right']);
     expect(moves('owner')).toEqual(['Move left']);
+  });
+
+  it('not in or out of the pinned columns', () => {
+    mount({ columns: [{ ...column('name', 'Name'), pinned: 'left' }, column('status', 'Status'), column('owner', 'Owner')] });
+    expect(moves('name')).toEqual([]);
+    expect(moves('status')).toEqual(['Move right']);
   });
 
   it('"left" is the reader\'s left in a right-to-left page', () => {

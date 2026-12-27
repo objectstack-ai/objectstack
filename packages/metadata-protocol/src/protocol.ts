@@ -614,7 +614,7 @@ import {
 } from './protocol-exact-qualifier.js';
 import { getMetaItemLayered, packagelessLayeredReadRefusal } from './protocol-meta-layered-reads.js';
 // [#25467 E2 section 3] The single-record data writes.
-import { assertRecordVersion, createData, deleteData, updateData, validateData } from './protocol-data-writes.js';
+import { assertRecordVersion, createData, createRowsData, deleteData, updateData, validateData } from './protocol-data-writes.js';
 // [#29985 codemod] Class head: fields, stored-row conversion, resolvers, registration hooks, authoring gates, mutation pub/sub, overlay index: the members below delegate to its facet, `ProtocolClassHeadFacet`.
 import { ProtocolClassHeadFacet } from './protocol-class-head.js';
 import type { StoredExtensionReading } from './protocol-object-extension-item.js';
@@ -5338,9 +5338,9 @@ export class ObjectStackProtocolImplementation implements
         return updateData(protocolHost(this), request);
     }
 
-    async deleteData(request: { object: string, id: string, expectedVersion?: string, context?: any }) {
-        return deleteData(protocolHost(this), request);
-    }
+    /** Several records of one object with one insert, each answered as `createData` answers it; all or none, in the caller's transaction. */
+    async createRowsData(request: { object: string, records: any[], context?: any }) { return createRowsData(protocolHost(this), request); }
+    async deleteData(request: { object: string, id: string, expectedVersion?: string, context?: any }) { return deleteData(protocolHost(this), request); }
     async assertRecordVersion(request: { object: string, id: string, expectedVersion?: string, context?: any }): Promise<void> { return assertRecordVersion(protocolHost(this), request); }
 
     /**

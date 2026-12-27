@@ -1,7 +1,7 @@
 # Platform — bootstrap examples and composition notes
 
-`check:skill-examples` skips the unmarked blocks: they need project files, an
-app helper or runtime packages.
+`check:skill-examples` skips the unmarked blocks: each imports a file of the
+project or calls an app helper.
 
 ### Minimal Example
 

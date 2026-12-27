@@ -20,7 +20,7 @@
 
 import { ITEM_KEY_DISCRIMINATORS, isTenantAuthored, packageDependencyClosure, pairsOf } from '@objectstack/metadata-core';
 import { storedItemPackageId } from '@objectstack/metadata/stored-item-package';
-import { isNameHolderRow, shippedItemsFirst } from './protocol-own-package-item.js';
+import { isListedOwnItemRow, shippedItemsFirst } from './protocol-own-package-item.js';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { isAggregatedViewContainer, isServedViewItem } from '@objectstack/spec/ui';
@@ -1111,7 +1111,9 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             // name ({@link isNameHolderRow}) is a holder of its own beside
             // the shippers, listed as a second shipper's item is (ADR-0048
             // §3.3), never dropped as a dependent's copy of the shipper's.
-            if (isNameHolderRow(host.engine, request.type, itemName, { package_id: bound, metadata: it })) return true;
+            // [#44111] …and so is a package's own published `view`
+            // ({@link isListedOwnItemRow}), judged by its literal name's rule.
+            if (isListedOwnItemRow(host.engine, request.type, itemName, { package_id: bound, metadata: it })) return true;
             if (shippers.size > 1) {
                 return ![...shippers].some((shipper) =>
                     isServedOverrideRowOf({ type: request.type, package_id: bound, metadata: it }, shipper, installed)
@@ -1324,10 +1326,12 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         // package's envelope on any layer: the lookup's fallback is the
         // shipper's artifact, which would serve the item under the shipper's
         // package and lock, where the by-name read at its address serves it
-        // under its own.
+        // under its own. [#44111] …and a package's own published `view`
+        // ({@link isListedOwnItemRow}): a list naming that package served it
+        // under the shipper's stamp.
         if (a !== undefined && typeof itemName === 'string' && typeof itemPackageId === 'string'
             && (a as { _packageId?: unknown })._packageId !== itemPackageId
-            && isNameHolderRow(host.engine, request.type, itemName, { package_id: itemPackageId, metadata: it })) {
+            && isListedOwnItemRow(host.engine, request.type, itemName, { package_id: itemPackageId, metadata: it })) {
             a = undefined;
         }
         // [#43741] …and in a list read by package, a DRAFT of that package

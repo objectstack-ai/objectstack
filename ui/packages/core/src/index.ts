@@ -79,6 +79,7 @@ export * from './utils/expand-fields.js';
 // A list column that shows a field of the related record (`<lookup>.<field>`):
 // the one reader of the form, and of what a request asks for because of it.
 export * from './utils/related-column.js';
+export * from './utils/related-read-fields.js';
 // The `enable`-block API denial predicate, read by `@object-ui/react` and
 // re-exported by `@object-ui/data-objectstack` (objectstack#25917).
 export * from './utils/api-access-denied.js';
@@ -409,6 +410,9 @@ export * from './utils/without-denied-fields.js';
 // One implementation, imported by BOTH the row query and the tab-badge count
 // probe — objectui#8882 is what two of them cost.
 export * from './utils/parent-scope.js';
+// What the other `record:details` blocks of a page draw, for `{ group: '*' }` (objectstack#45872).
+export { withRestOfPage } from './utils/rest-of-page.js';
+export type { RestOfPage } from './utils/rest-of-page.js';
 // The other half of a view's field appetite: the fields its PREDICATES read,
 // which the column-derived `$select` never asked the server for.
 export * from './utils/predicate-fields.js';

@@ -21,6 +21,11 @@ import { bootSchemaStack, type SchemaStack } from './schema-migrate.js';
  * so it holds neither the ledger's crypto nor the host's checkpoint signer.
  * {@link rewriteSealedObjects} boots the composition those commands use, for
  * these objects alone; every other object keeps the migration's own boot.
+ *
+ * That boot also composes the apps installed on the deployment (`os package
+ * install`, Setup), as the migration's own boot does and as `os audit verify`
+ * does: a sealed object one of them declares is a candidate there, and a boot
+ * that did not register it would stop the whole run over it, dry run included.
  */
 
 /** What became of one row: rewritten (with or without an amendment), or refused and why. */
@@ -77,6 +82,8 @@ export async function rewriteSealedObjects<T>(options: {
       ...redaction.plugins,
     ],
     ...sealedRewriteBoot(apply),
+    // The installed apps, whose sealed objects the migration's own boot walks too.
+    composeInstalledPackages: true,
   });
   try {
     const engine = stack.kernel.getService('objectql') as Engine & { getObject(name: string): unknown };

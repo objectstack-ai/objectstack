@@ -71,14 +71,53 @@ describe('a package that declares no source language', () => {
 });
 
 describe('a package that declares its source language', () => {
-  it('reads the deployment\'s chain and authored language, unchanged', () => {
+  it('reads the deployment\'s chain; written in the deployment\'s language, its options are the deployment\'s own', () => {
     expect(itemTranslateOptions(service(), 'fr', DECLARED)).toEqual(deploymentTranslateOptions(service(), 'fr'));
     expect(itemTranslateOptions(service(), 'fr', DECLARED)).toEqual({ locale: 'fr', fallbackChain: ['en'], defaultLocale: 'en' });
   });
 
-  it('the authored language is the declared `sourceLocale` before `defaultLocale`', () => {
+  it('the deployment\'s authored language is the declared `sourceLocale` before `defaultLocale`', () => {
     const i18n = service({ getSourceLocale: () => 'zh-CN' });
-    expect(itemTranslateOptions(i18n, 'fr', DECLARED)).toMatchObject({ fallbackChain: ['en'], defaultLocale: 'zh-CN' });
+    expect(deploymentTranslateOptions(i18n, 'fr')).toMatchObject({ fallbackChain: ['en'], defaultLocale: 'zh-CN' });
+  });
+});
+
+describe('[#44225] a package written in another language than the deployment\'s', () => {
+  const JAPANESE = 'com.example.chumon';
+  const CHINESE_DEPLOYMENT = {
+    getDefaultLocale: () => 'zh-CN', getSourceLocale: () => 'zh-CN',
+    getPackageSourceLocale: (id: string) => ({ [JAPANESE]: 'ja', [DECLARED]: 'zh-CN' })[id],
+  };
+  const order = { name: 'gd_ticket', label: '注文', fields: {}, _packageId: JAPANESE };
+  const KEY = 'flows.gd_close.label';
+  const read = (locale: string, over: object = {}, bundles = BUNDLES) => {
+    const i18n = service({ ...CHINESE_DEPLOYMENT, getTranslations: (code: string) => (bundles as any)[code] ?? {}, ...over });
+    return [
+      translateObject(order as any, bundles, itemTranslateOptions(i18n, locale, JAPANESE)).label,
+      readItemTranslation(i18n, KEY, locale, JAPANESE),
+    ];
+  };
+
+  it.each(['zh-CN', 'zh-TW', 'fr'])('a %s reader reads the English translation, not the Japanese text', (locale) => {
+    expect(read(locale)).toEqual(['Ticket', 'Close ticket']);
+  });
+
+  it.each(['ja', 'ja-JP'])('a %s reader reads the text as the package wrote it, not the English translation', (locale) => {
+    expect(read(locale)).toEqual(['注文', undefined]);
+  });
+
+  it('a reader whose own language the package translates reads that translation', () => {
+    const own = { ...BUNDLES, 'zh-CN': { objects: { gd_ticket: { label: '订单' } }, flows: { gd_close: { label: '关闭订单' } } } } as unknown as TranslationBundle;
+    const t = (key: string, code: string) => key.split('.').reduce<any>((node, part) => node?.[part], (own as any)[code]) ?? key;
+    expect(read('zh-CN', { t }, own)).toEqual(['订单', '关闭订单']);
+  });
+
+  it('a package written in the deployment\'s language, one that declares nothing, and a provider that cannot tell are unchanged', () => {
+    const i18n = service(CHINESE_DEPLOYMENT);
+    expect(itemTranslateOptions(i18n, 'zh-TW', DECLARED)).toEqual(deploymentTranslateOptions(i18n, 'zh-TW'));
+    expect(itemTranslateOptions(i18n, 'zh-TW', 'com.example.silent')).toEqual({ locale: 'zh-TW' });
+    const untold = service({ ...CHINESE_DEPLOYMENT, getPackageSourceLocale: undefined });
+    expect(itemTranslateOptions(untold, 'zh-TW', JAPANESE)).toEqual(deploymentTranslateOptions(untold, 'zh-TW'));
   });
 });
 

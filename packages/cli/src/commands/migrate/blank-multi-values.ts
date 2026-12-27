@@ -17,6 +17,14 @@ import {
   errorCodeFields,
 } from '../../utils/format.js';
 import { bootSchemaStack, type SchemaStack } from '../../utils/schema-migrate.js';
+import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import {
+  flushBeforeWriting,
+  installedPackagesOf,
+  printInstalledPackages,
+  rewritingBoot,
+  verifiedRunIncomplete,
+} from '../../utils/installed-packages-reading.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import { describeDriverSqliteFile } from '../../utils/connection-display.js';
@@ -143,6 +151,14 @@ export function formatBlankMultiValuesReport(report: BlankSingleValuesReport): s
  * Dry run by default (writes no row), `--apply` to rewrite. `--object` narrows
  * the walk; a name the deployment does not declare is refused.
  *
+ * The apps installed on the deployment (`os package install`, Setup) are
+ * composed as the served boot registers them, and their tables are walked.
+ * While one of them could not be read, or the host config could not be
+ * loaded, the run goes on over what loads, names what it could not read, and
+ * never answers "nothing to clean" (`verifiedRunIncomplete`); `--json` carries
+ * `installedPackages` and `incomplete`. Nothing is refused: this run records
+ * no flag, and a rewrite of the rows it reads loses nothing of an unread app.
+ *
  * ## No deployment flag, deliberately
  *
  * Nothing is gated on this run, as with `blank-single-values`: it repairs
@@ -258,18 +274,24 @@ export default class MigrateBlankMultiValues extends Command {
       printStep(apply ? 'Booting data stack (APPLY mode)…' : 'Booting data stack (dry run)…');
     }
 
-    const boot = async () => bootSchemaStack({
+    // The deployment's composition with the apps installed on it, whose
+    // datasources are connected as `os serve` connects them. Without a config
+    // or a compiled artifact it composes nothing (`plan`'s rule).
+    const boot = async () => flushBeforeWriting(await bootSchemaStack({
       jsonOutput: flags.json,
       databaseUrl: flags['database-url'],
+      composeHostStack: true,
+      composeInstalledPackages: true,
+      composeDeclaredDatasources: true,
       extraPlugins: await buildDataMigrationPlugins(),
-      ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
-    });
+      ...rewritingBoot(apply),
+    }), apply);
     let stack: SchemaStack;
     let up = true;
     try {
       // [#21391] The dry run boots READ-ONLY (`deferSchemaDdl` +
-      // `readOnlyProbe`); `--apply` keeps the plain boot, since the tables must
-      // exist before it writes.
+      // `readOnlyProbe`); `--apply` holds its DDL back and runs it before it
+      // writes, since the tables must exist then (`rewritingBoot`).
       stack = await boot();
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
@@ -328,13 +350,26 @@ export default class MigrateBlankMultiValues extends Command {
         },
       });
 
+      // What the walk could not read: an installed app, or the host config that says which apps there are.
+      const incomplete = verifiedRunIncomplete(stack.composition, 'No stored empty list or empty string found',
+        describeUnloadableHostConfig(stack.composition));
+
       if (flags.json) {
-        await emitJson({ database: stack.dbLabel, apply, report, duration: timer.elapsed() });
+        await emitJson({
+          database: stack.dbLabel,
+          installedPackages: installedPackagesOf(stack.composition),
+          // Why the walk does not cover the whole deployment, or `null`.
+          incomplete: incomplete?.error ?? null,
+          apply,
+          report,
+          duration: timer.elapsed(),
+        });
         if (report.failures.length > 0 || sealedRowsFail(report)) this.exit(1);
         return;
       }
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printInstalledPackages(stack.composition, 'Its tables were not walked.');
       console.log('');
       // [#23726] The read-only boot's connect may still switch a SQLite file's
       // journal mode (its header, no row), so a dry-run line on a SQLite file
@@ -356,6 +391,8 @@ export default class MigrateBlankMultiValues extends Command {
         );
       } else if (!apply && report.blankValues > refusedValues(report)) {
         printInfo(`Dry run only — ${report.blankValues - refusedValues(report)} value(s) would be rewritten to null. Re-run with --apply.`);
+      } else if (report.blankValues === 0 && incomplete !== null) {
+        printWarning(incomplete.answer);
       } else if (report.blankValues === 0) {
         printSuccess('Nothing to clean — no optional multi-value column stores an empty list or empty string.');
       }

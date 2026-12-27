@@ -685,7 +685,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.list.pinned": {
         label: "ボタン",
-        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。空のリストにすると、すべてのアクションが「その他」に入ります。"
+        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。ここと「その他」の両方が空欄の場合は、アクションの通常の順序に従ってボタンを選びます。ここが空欄で「その他」に名前がある場合は、すべてのアクションが「その他」に入ります。"
       },
       "actionLayout.list.more": {
         label: "「その他」メニュー",
@@ -697,7 +697,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.record.pinned": {
         label: "ボタン",
-        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。空のリストにすると、すべてのアクションが「その他」に入ります。"
+        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。ここと「その他」の両方が空欄の場合は、アクションの通常の順序に従ってボタンを選びます。ここが空欄で「その他」に名前がある場合は、すべてのアクションが「その他」に入ります。"
       },
       "actionLayout.record.more": {
         label: "「その他」メニュー",
@@ -709,7 +709,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.selection.pinned": {
         label: "ボタン",
-        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。空のリストにすると、すべてのアクションが「その他」に入ります。"
+        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。ここと「その他」の両方が空欄の場合は、アクションの通常の順序に従ってボタンを選びます。ここが空欄で「その他」に名前がある場合は、すべてのアクションが「その他」に入ります。"
       },
       "actionLayout.selection.more": {
         label: "「その他」メニュー",
@@ -920,6 +920,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           bar: "バー",
           plain: "プレーン"
         }
+      },
+      nullLabel: {
+        label: "空の値の表示文字",
+        helpText: "値が空のときにダッシュの代わりに表示する言葉（例：無制限）。表示のみ：フィルター、レポート、エクスポートでは値は空のままです。計算できない数式も空になり、この言葉が表示されます。"
       },
       currencyConfig: {
         label: "通貨設定",

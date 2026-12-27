@@ -4364,7 +4364,16 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         // and the server skips the `count(*)` it otherwise runs beside every
         // paged read. Only an explicit `false` routes here — an absent
         // `$count` already gets the total, and `true` asks for nothing more.
-        const result = await this.rawFindWithPopulate(resource, params);
+        const result = await this.rawFindWithPopulate(resource, params).catch((err: unknown) => {
+          // A definition read before a field was removed can still name it
+          // among the related fields, and the door then refuses the whole
+          // list. Whole records name no field, so they are asked for instead.
+          // A refusal about anything else is answered again, by that read.
+          const { code, details } = (err ?? {}) as { code?: unknown; details?: { code?: unknown } };
+          if (!params?.$expandFields || (code ?? details?.code) !== 'INVALID_FIELD') throw err;
+          const { $expandFields: _refused, ...whole } = params;
+          return this.rawFindWithPopulate(resource, whole);
+        });
         return this.normalizeQueryResult(result, params);
       }
 
@@ -6560,6 +6569,11 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       wrapped.details = { ...wrapped.details, originalError: error };
       throw wrapped;
     }
+  }
+
+  /** {@link getObjectSchema}'s answer when the cache holds it, with no request. */
+  peekObjectSchema(objectName: string): unknown {
+    return normalizeSchemaReferenceKeys(this.metadataCache.getCachedSync(objectName));
   }
 
   /**

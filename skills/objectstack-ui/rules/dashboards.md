@@ -240,31 +240,29 @@ query against a shifted time window.
 
 | Key | Value | Behaviour |
 |:--|:--|:--|
-| `kind` | `'previousPeriod'` | The equal-length window immediately before the resolved one. |
+| `kind` | `'previousPeriod'` | The window just before the resolved one. Whole calendar months (a month, a quarter, a year) compare with as many months before: March with all of February. Any other window, with as many days before. A day the earlier window lacks shows no comparison. |
 | `kind` | `'previousYear'` | The same window shifted back one calendar year. |
-| `dimension` | dimension name, **optional** | Which time dimension's window to shift. Omit it when the selection dates exactly one — the executor resolves it. With zero or several it errors, naming the candidates; it never guesses: `{ kind: 'previousYear', dimension: 'close_date' }`. |
+| `dimension` | dimension name, **optional** | Which time dimension's window to shift. Omit it when the selection dates exactly one. With zero or several it errors, naming the candidates: `{ kind: 'previousYear', dimension: 'close_date' }`. |
 
-* **Metric widgets** — a delta arrow plus a trend label from the kind (`vs
-  previous period`). Its colour follows `polarity` (the measure's; an inline
-  `object-metric` declares its own): `'lower'` (turnaround, cost) draws a rise
-  red, `'neutral'` uncoloured; undeclared = rise green. `compareTo` is the trend.
+* **Metric widgets** — a delta arrow plus a trend label naming the unit
+  (`vs previous month` / `quarter` / `year`, else `vs previous period`). Its
+  colour follows `polarity` (the measure's; an inline `object-metric` declares
+  its own): `'lower'` (turnaround, cost) draws a rise red, `'neutral'`
+  uncoloured; undeclared = rise green. `compareTo` is the trend.
 * **Cartesian charts** (`line` / `area` / `bar` / `horizontal-bar` /
-  `scatter`) — the comparison series is appended after the primary series
-  with `variant: 'comparison'`, muted per family (dashed `'4 4'` on
+  `scatter`) — the comparison series follows the primary with
+  `variant: 'comparison'`, muted per family (dashed `'4 4'` on
   line/area only; reduced opacity on all). That muting is the renderer's
   default; `chartConfig.colors` is the one palette channel that remains.
 * **Pie / donut / funnel** — `compareTo` is silently ignored.
-* **Requirements** — a comparison needs a **dated window** to shift. When the
-  selection carries no time dimension with a date range (no resolvable date
-  macro in the widget `filter`, no dashboard `dateRange`), the executor says so
-  rather than render an empty comparison column. The shifted query
-  reuses the original `filter` shape and replaces only the date-bound clauses.
+* **Requirements** — a comparison needs a **dated window** to shift. With none
+  (no resolvable date macro in the widget `filter`, no dashboard `dateRange`),
+  the executor says so. Only the date clauses of `filter` shift.
 * **Date key** — the window travels to the dataset query as a time dimension
   named after the date-range field (`dateRange.field`, default `created_at`),
   so the dataset must declare a date dimension with that name; else the query
-  is refused `400 INVALID_FIELD`, naming the remedy. For a related-record date
-  path, declare a date dimension over it (`field: 'account.signed_at'`)
-  under any name.
+  is refused `400 INVALID_FIELD`. For a related-record date path, declare a
+  date dimension over it (`field: 'account.signed_at'`) under any name.
 
 ### Server-side date bucketing — `dateGranularity` (ADR-0021)
 

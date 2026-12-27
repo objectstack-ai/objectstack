@@ -73,7 +73,7 @@ const hostManifest = {
 };
 const instManifest = {
   id: INST, name: 'fri', version: '2.1.0', type: 'app', namespace: 'fri',
-  objects: [{ name: 'fri_doc', label: 'Doc', fields: { title: { name: 'title', label: 'Title', type: 'text' }, scan: { name: 'scan', label: 'Scan', type: 'image' } } }],
+  objects: [{ name: 'fri_doc', label: 'Doc', fields: { title: { name: 'title', label: 'Title', type: 'text' }, scan: { name: 'scan', label: 'Scan', type: 'image' }, pages: { name: 'pages', label: 'Pages', type: 'image', multiple: true } } }],
 };
 const artifact = (...manifests: unknown[]) => ({
   manifest: { id: 'com.example.frbundle', name: 'frbundle', version: '1.0.0', type: 'app' },
@@ -209,6 +209,23 @@ describe('files-to-references over an installed app the release loads', () => {
     expect(applied.payload.verify.scannedObjects).toContain('fri_doc');
     expect(applied.payload.installedPackages.notRead).toEqual([]);
     expect(await flagRows()).toHaveLength(1);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('files-to-references over an installed app whose JSON column holds a local file URL', () => {
+  const LOCAL = '/api/v1/storage/files/fri_page_1';
+  beforeEach(async () => {
+    install({ loads: true });
+    // A multi-valued file field is a JSON column: a list holding one URL that already names a file.
+    await sql(db, `UPDATE fri_doc SET pages = '${JSON.stringify([LOCAL])}' WHERE id = 'd1'`);
+  });
+
+  it('--apply reads it as a list and rewrites the URL to the bare file id', async () => {
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload.backfill.actions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ object: 'fri_doc', recordId: 'd1', field: 'pages', kind: 'resolved_local_url', after: 'fri_page_1' }),
+    ]));
+    expect(await sql(db, "SELECT pages FROM fri_doc WHERE id = 'd1'")).toEqual([{ pages: JSON.stringify(['fri_page_1']) }]);
   }, CASE_TIMEOUT_MS);
 });
 

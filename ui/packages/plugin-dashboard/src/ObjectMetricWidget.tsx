@@ -27,6 +27,7 @@ import {
   resolveFilterPlaceholders,
   shiftFilterByCompareTo,
   compareToTrendLabelKey,
+  COMPARE_PERIOD_LABELS,
   computeMetricDelta,
   type CompareToConfig,
 } from './utils';
@@ -278,16 +279,17 @@ export interface ObjectMetricWidgetProps {
    * Period-over-period comparison configuration — the executor's own
    * `{ kind, dimension? }` contract since objectstack#5011. When set, the
    * widget issues a parallel aggregate for the comparison window and derives a
-   * trend (% delta + direction + i18n label like "vs last quarter").
+   * trend (% delta + direction + i18n label like "vs previous quarter").
    *
-   * - `{ kind: 'previousPeriod' }`: same window length immediately before the current.
+   * - `{ kind: 'previousPeriod' }`: the window just before the current one. A
+   *   window of whole calendar months (a month, a quarter, a year) steps back
+   *   by that many months, any other window by its number of days.
    * - `{ kind: 'previousYear' }`: same window shifted back one year.
    *
    * `dimension` is not read on this inline path — it names the dataset time
    * dimension the EXECUTOR shifts, and this path shifts the widget's own
-   * `filter` instead. Has no effect when no `filter` (or no date filter) is
-   * provided — the shift uses the filter's date range to compute the
-   * comparison window.
+   * `filter` instead. A `previousPeriod` draws no trend when the filter closes
+   * no date window on both ends: there is nothing to step back from.
    */
   compareTo?: CompareToConfig;
   /**
@@ -489,8 +491,10 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   );
 
   // Compute the single-bucket aggregate value for a given filter. Shared
-  // between the current-period and comparison-period queries.
-  const computeOne = useCallback(async (ds: any, filterForRun: any): Promise<number | string | null> => {
+  // between the current-period and comparison-period queries. `null` is an
+  // aggregate with no value (an average over no rows), `undefined` a data
+  // source that can compute none.
+  const computeOne = useCallback(async (ds: any, filterForRun: any): Promise<number | string | null | undefined> => {
     if (aggregate && typeof ds.aggregate === 'function') {
       const groupBy = aggregate.groupBy;
       // Two authored `groupBy` shapes, two wires — the SAME routing the chart
@@ -523,7 +527,10 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
             filter: filterForRun,
           });
       const data = Array.isArray(results) ? results : [];
-      if (data.length === 0) return 0;
+      // A count or a sum over no rows is 0; an average, a minimum or a maximum
+      // has no value, and as a comparison baseline 0 would read as a rise.
+      const noValue = ['avg', 'min', 'max'].includes(aggregate.function) ? null : 0;
+      if (data.length === 0) return noValue;
       if (aggregate.function === 'count') {
         const suffixedKey = `${aggregate.field}_count`;
         return data.reduce((sum: number, r: any) => sum + (
@@ -535,14 +542,14 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
       }
       const row = data[0] as Record<string, any>;
       const suffixedKey = `${aggregate.field}_${aggregate.function}`;
-      return row[suffixedKey] ?? row[aggregate.field] ?? row.value ?? 0;
+      return row[suffixedKey] ?? row[aggregate.field] ?? row.value ?? noValue;
     }
     if (typeof ds.find === 'function') {
       const results = await ds.find(objectName, { $filter: filterForRun });
       const records = Array.isArray(results) ? results : results?.data || results?.records || [];
       return records.length;
     }
-    return null;
+    return undefined;
   }, [objectName, aggregateKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fetchMetric = useCallback(async (ds: any, mounted: { current: boolean }) => {
@@ -555,11 +562,10 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     try {
       // Run current and (optional) comparison aggregates in parallel so
       // a slow backend doesn't double the perceived load time.
-      // Pass the RAW (unresolved) filter so `shiftFilterByCompareTo` can
-      // substitute `{current_*}` tokens with their `{last_*}` counterparts
-      // (`kind: 'previousPeriod'`) or re-resolve macros against a shifted `now`
-      // (`kind: 'previousYear'`). Passing the already-resolved filter would
-      // produce an identical query with no period shift.
+      // Pass the RAW (unresolved) filter: `previousYear` re-resolves its date
+      // macros against a shifted `now`, and `previousPeriod` tells the period
+      // written with date words from a plain date condition beside it. No
+      // comparison runs when there is no window to step back.
       const comparisonFilter = compareTo
         ? shiftFilterByCompareTo(filter, compareTo)
         : null;
@@ -575,10 +581,10 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
           : Promise.resolve(null),
       ]);
 
-      if (current === null) return;
+      if (current === undefined) return;
 
       if (mounted.current) {
-        setFetchedValue(current);
+        setFetchedValue(current ?? 0);
         setPreviousValue(typeof previous === 'number' && Number.isFinite(previous) ? previous : null);
       }
     } catch (e) {
@@ -712,7 +718,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   // `compareTo` is set and both values are finite numbers, this synthesizes
   // a `{ value, direction, label }` trend that overrides any static `trend`
   // prop passed in. The label uses the i18n key derived from `compareTo`
-  // (e.g. `dashboard.trend.vsLastQuarter`). It reaches `MetricWidget` as the
+  // (e.g. `dashboard.trend.vsPreviousQuarter`). It reaches `MetricWidget` as the
   // host-only `derivedTrend`, never as `trend`: from a zero baseline its
   // `value` is `null` — no percentage is defined (objectui#12677) — which the
   // authored `trend.value` number does not admit.
@@ -723,18 +729,8 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     const delta = computeMetricDelta(fetchedValue, previousValue);
     if (!delta) return undefined;
     const labelKey = compareToTrendLabelKey(compareTo, filter);
-    const fullKey = `dashboard.trend.${labelKey}`;
-    const defaults: Record<string, string> = {
-      vsPreviousPeriod: 'vs previous period',
-      vsLastWeek: 'vs last week',
-      vsLastMonth: 'vs last month',
-      vsLastQuarter: 'vs last quarter',
-      vsLastYear: 'vs last year',
-      vsYesterday: 'vs yesterday',
-      vsThisMonth: 'vs this month',
-      vsThisQuarter: 'vs this quarter',
-    };
-    const labelText = tProp ? tProp(fullKey, defaults[labelKey] || labelKey) : (defaults[labelKey] || labelKey);
+    const words = COMPARE_PERIOD_LABELS[labelKey];
+    const labelText = tProp ? tProp(`dashboard.trend.${labelKey}`, words) : words;
     return { value: delta.value, direction: delta.direction, label: labelText };
   }, [compareTo, fetchedValue, previousValue, filter, tProp]);
 
