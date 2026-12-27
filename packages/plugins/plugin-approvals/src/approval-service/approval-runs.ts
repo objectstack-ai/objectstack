@@ -838,13 +838,16 @@ export class ApprovalRuns {
    * A rejection that went on along an out-edge with no label is told at `warn`
    * ({@link RejectPathNotice.rejection}): every door that rejects, the SLA
    * sweep included, resumes here. Read before the resume, which consumes the
-   * suspension.
+   * suspension. A recall says `labelled`: it resumes only down an out-edge
+   * that carries the label ({@link missingBranch} with `recall`), so there is
+   * no such rejection to tell of, and nothing is read for it.
    */
   async serviceResume(
     runId: string,
     signal: { output?: Record<string, unknown>; branchLabel?: string; correlation?: string; resumedBy?: string; impersonatedBy?: string; deciderCredential?: DeciderCredential; chainEndedBy?: DeciderCredential } & Partial<ApprovalDecisionDelegation>,
+    branch?: 'labelled',
   ): Promise<SubflowParentStrandReport | undefined> {
-    const unlabelled = signal.branchLabel === APPROVAL_BRANCH_LABELS.reject ? await this.unlabelledRejectStep(runId) : undefined;
+    const unlabelled = signal.branchLabel === APPROVAL_BRANCH_LABELS.reject && branch !== 'labelled' ? await this.unlabelledRejectStep(runId) : undefined;
     const result = await this.automation!.resume!(runId, { ...signal, [RESUME_AUTHORITY_SERVICE]: true });
     const reported = result as
       | ({ success?: boolean; code?: string; error?: string; status?: string } & ResumeRefusal)
