@@ -980,10 +980,13 @@ export const SNAPSHOT_EXPECTED_REFUSALS = Object.freeze(['same-commit', 'rc-cycl
  * `refusal` output -- pure. `null` is "file nothing": a success, a quiet skip
  * (the preflight green with an expected refusal recorded), an expected
  * refusal refused loudly on a dispatch, a snapshot nobody approved (skipped or
- * cancelled), or a preflight that never ran.
+ * cancelled), an automatic run the guard step withheld (`snapshotRefusal`: a
+ * re-run, or the switch turned off -- it published nothing, and a rewrite would
+ * wipe the version the first attempt may have left half on npm), or a preflight
+ * that never ran.
  */
-export function snapshotCardCase({ preflightResult, preflightRefusal = '', snapshotResult }) {
-  if (snapshotResult === 'failure') return 'publish-failure';
+export function snapshotCardCase({ preflightResult, preflightRefusal = '', snapshotResult, snapshotRefusal = '' }) {
+  if (snapshotResult === 'failure') return String(snapshotRefusal ?? '') === '' ? 'publish-failure' : null;
   if (preflightResult === 'failure' && String(preflightRefusal ?? '') === '') return 'refusal';
   return null;
 }
@@ -3207,6 +3210,7 @@ async function selfTest() {
       for (const snapshotResult of ['success', 'skipped', 'cancelled']) {
         if (snapshotCardCase({ preflightResult: 'success', preflightRefusal: '', snapshotResult }) !== null) throw new Error(`case: a ${snapshotResult} snapshot job filed`);
       }
+      if (snapshotCardCase({ preflightResult: 'success', snapshotResult: 'failure', snapshotRefusal: 'automatic-withheld' }) !== null) throw new Error('snapshotCardCase: a withheld automatic run would rewrite the card');
       if (snapshotCardCase({ preflightResult: 'skipped', preflightRefusal: '', snapshotResult: 'skipped' }) !== null) throw new Error('case: a run where the preflight never ran filed');
     });
     // The body: the reason, the run link, the candidate commit, the case, and

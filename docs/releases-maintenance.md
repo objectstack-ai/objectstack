@@ -227,8 +227,9 @@ Set up once, by a repository administrator, in this order:
    variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` with the value `true`.
 
 **To stop it**, change that variable to `false` or delete it: from the next run on, the
-snapshot waits for an approval at `release` again. To stop a run that is already
-publishing is to leave the group half on npm; let it finish.
+snapshot waits for an approval at `release` again. A run that is already queued may have
+read the old value: cancel it by hand. Do not cancel one that is already publishing: that
+leaves the group half on npm.
 
 While the switch is on, the preflight reads steps 1 and 4 on every day that has something
 to publish, and refuses, with the card, when either does not hold; a missing token fails

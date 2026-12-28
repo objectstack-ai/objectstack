@@ -342,7 +342,19 @@ export const ENVIRONMENT_LINE = `environment: \${{ ${MODE_OUTPUT} == 'automatic'
 export const SNAPSHOT_NAME_LINE = `name: Snapshot next of main \${{ needs.${PREFLIGHT_JOB}.outputs.commit-short }} \${{ ${MODE_OUTPUT} == 'automatic' && '(automatic)' || '(awaiting approval)' }}`;
 export const TOKEN_LINE = `NPM_TOKEN: \${{ ${MODE_OUTPUT} == 'automatic' && secrets.${NEXT_TOKEN_SECRET} || ${MODE_OUTPUT} != 'automatic' && secrets.NPM_TOKEN || '' }}`;
 // The guard step's condition, and the step env it reads.
-export const AUTOMATIC_GUARD = `if [ "\${PUBLISH_MODE}" = 'automatic' ] && { [ "\${EVENT_NAME}" != 'schedule' ] || [ "\${RUN_ATTEMPT}" != '1' ] || [ "\${AUTOPUBLISH_SWITCH}" != 'true' ] || [ "\${NEXT_TOKEN_SET}" != 'true' ]; }; then`;
+export const AUTOMATIC_GUARD = Object.freeze([
+  `if [ "\${PUBLISH_MODE}" = 'automatic' ]; then`,
+  `if [ "\${EVENT_NAME}" != 'schedule' ] || [ "\${RUN_ATTEMPT}" != '1' ] || [ "\${AUTOPUBLISH_SWITCH}" != 'true' ]; then`,
+  'echo "refusal=automatic-withheld" >> "$GITHUB_OUTPUT"',
+  '<error>',
+  'exit 1',
+  'fi',
+  `if [ "\${NEXT_TOKEN_SET}" != 'true' ]; then`,
+  '<error>',
+  'exit 1',
+  'fi',
+  'fi',
+]);
 export const AUTOMATIC_GUARD_ENV = Object.freeze([
   `PUBLISH_MODE: \${{ ${MODE_OUTPUT} }}`,
   `NEXT_TOKEN_SET: \${{ secrets.${NEXT_TOKEN_SECRET} != '' }}`,
@@ -1110,9 +1122,10 @@ export function snapshotWiring(yamlText, publishScriptText) {
   const guardStepAt = snap.findIndex((line) => /^ {6}- name: Guard the approved snapshot\b/.test(line));
   const guardStepEnd = snap.findIndex((line, i) => i > guardStepAt && /^ {6}- /.test(line));
   const guardStep = guardStepAt === -1 ? [] : snap.slice(guardStepAt, guardStepEnd === -1 ? undefined : guardStepEnd).map((line) => line.trim());
-  const conditionAt = guardStep.indexOf(AUTOMATIC_GUARD);
-  const refusesAt = guardStep.indexOf('exit 1', conditionAt);
-  if (conditionAt === -1 || refusesAt === -1 || refusesAt > guardStep.indexOf('fi', conditionAt) || AUTOMATIC_GUARD_ENV.some((line) => !guardStep.includes(line)) || guardStepEnd > snap.findIndex((line) => /setup-workspace\b/.test(line))) findings.push(`\`${SNAPSHOT_JOB}\`'s guard step must refuse an automatic run that is not the first attempt of the schedule with the switch on and its token set, before anything is built, spelled \`${AUTOMATIC_GUARD}\` over ${AUTOMATIC_GUARD_ENV.join(', ')}`);
+  const conditionAt = guardStep.indexOf(AUTOMATIC_GUARD[0]);
+  const spelled = guardStep.slice(conditionAt, conditionAt + AUTOMATIC_GUARD.length).map((line) => (/^echo "::error::/.test(line) ? '<error>' : line));
+  if (conditionAt === -1 || spelled.join('\n') !== AUTOMATIC_GUARD.join('\n') || AUTOMATIC_GUARD_ENV.some((line) => !guardStep.includes(line)) || guardStepEnd > snap.findIndex((line) => /setup-workspace\b/.test(line))) findings.push(`\`${SNAPSHOT_JOB}\`'s guard step must refuse an automatic run that is not the first attempt of the schedule with the switch on and its token set, before anything is built, spelled as AUTOMATIC_GUARD over ${AUTOMATIC_GUARD_ENV.join(', ')}`);
+  if (!guardStep.includes('id: guard') || !has(snap, /^ {6}refusal: \$\{\{ steps\.guard\.outputs\.refusal \}\}$/)) findings.push(`\`${SNAPSHOT_JOB}\` does not hand on the guard step's \`refusal\`: the card would be rewritten by a run that was withheld`);
   const modeCalls = pre.map((line, i) => (line.includes(PUBLISH_MODE_CALL) ? i : -1)).filter((i) => i !== -1);
   if (modeCalls.length !== 1 || modeCalls[0] < pre.findIndex((line) => tooling('dry-run').test(line))) findings.push(`\`${PREFLIGHT_JOB}\` must run \`${PUBLISH_MODE_CALL}\` exactly once, after the dry run`);
   if (!has(pre, /^ {6}publish-mode: \$\{\{ steps\.publish-mode\.outputs\.publish-mode \}\}$/)) findings.push(`\`${PREFLIGHT_JOB}\` does not hand on the \`publish-mode\` output as its step named it`);
@@ -1323,8 +1336,8 @@ export function snapshotWiring(yamlText, publishScriptText) {
     const card = codeLines(cardJob);
     const clock = clocks[CARD_JOB];
     if (!/^(always\(\)|!cancelled\(\)) &&/.test(clock.text)) findings.push(`\`${CARD_JOB}\`'s \`if:\` must open with \`always() &&\` (or \`!cancelled() &&\`): it files on a FAILED preflight or snapshot job, which \`success()\` never reaches`);
-    if (!/needs\.snapshot-next-preflight\.result == 'failure'/.test(clock.text) || !readsRefusal(clock.text) || !/needs\.snapshot-next\.result == 'failure'/.test(clock.text)) {
-      findings.push(`\`${CARD_JOB}\`'s \`if:\` must name its two cases -- a failed preflight whose \`refusal\` output is empty (unexpected), or a failed snapshot job (a publish failure after the approval) -- and no other (if: ${clock.text || 'none'})`);
+    if (!/needs\.snapshot-next-preflight\.result == 'failure'/.test(clock.text) || !readsRefusal(clock.text) || !/needs\.snapshot-next\.result == 'failure' && needs\.snapshot-next\.outputs\.refusal == ''/.test(clock.text)) {
+      findings.push(`\`${CARD_JOB}\`'s \`if:\` must name its two cases -- a failed preflight whose \`refusal\` output is empty (unexpected), or a failed snapshot job whose \`refusal\` output is empty (a publish failure) -- and no other (if: ${clock.text || 'none'})`);
     }
     const cardNeeds = needsOf(card);
     if ([...cardNeeds].sort().join() !== [PREFLIGHT_JOB, SNAPSHOT_JOB].sort().join()) findings.push(`\`${CARD_JOB}\` must need \`${PREFLIGHT_JOB}\` and \`${SNAPSHOT_JOB}\`, nothing else (needs: ${cardNeeds.join(', ') || 'none'})`);
@@ -1333,7 +1346,7 @@ export function snapshotWiring(yamlText, publishScriptText) {
     if (!has(card, /^ {6}contents:\s*read\s*$/) || has(card, /^ {6}contents:\s*write\b/)) findings.push(`\`${CARD_JOB}\` must hold \`contents: read\` and nothing more for contents`);
     if (has(card, /^ {6}actions:\s*write\b/)) findings.push(`\`${CARD_JOB}\` holds \`actions: write\`: a card filer cancels nothing`);
     if (!has(card, new RegExp(escapeRe(CARD_STEP_MODULE))) || !has(card, new RegExp(`\\b${CARD_STEP}\\b`))) findings.push(`\`${CARD_JOB}\` must file through \`${CARD_STEP}\` of \`${CARD_STEP_MODULE}\` -- the full-run card's own filer and de-dup, never a second filer`);
-    for (const key of ['SNAPSHOT_CARD_PREFLIGHT_RESULT', 'SNAPSHOT_CARD_PREFLIGHT_REFUSAL', 'SNAPSHOT_CARD_SNAPSHOT_RESULT', 'SNAPSHOT_CARD_REASON', 'SNAPSHOT_CARD_COMMIT']) {
+    for (const key of ['SNAPSHOT_CARD_PREFLIGHT_RESULT', 'SNAPSHOT_CARD_PREFLIGHT_REFUSAL', 'SNAPSHOT_CARD_SNAPSHOT_RESULT', 'SNAPSHOT_CARD_SNAPSHOT_REFUSAL', 'SNAPSHOT_CARD_REASON', 'SNAPSHOT_CARD_COMMIT']) {
       if (!has(card, new RegExp(`^ {10}${key}:`))) findings.push(`\`${CARD_JOB}\` hands the filer no \`${key}\`: the card could not judge its case, or could not give the reason, the run and the candidate commit`);
     }
     if (has(card, /^\s*continue-on-error:\s*true\b/)) findings.push(`\`${CARD_JOB}\` sets continue-on-error, so a card that did not file cannot conclude failure`);
@@ -1350,11 +1363,11 @@ function readWorkflows(dir = WORKFLOWS_DIR) {
 }
 
 /** A command that publishes to npm, in a workflow's `run:` text. */
-const PUBLISHING_COMMAND = /\brelease-(snapshot-)?publish\.sh\b|\bchangeset["']?\s+publish\b|\b(npm|pnpm|yarn|bun)(\s+(run|exec|--?[\w-]+(=\S+|\s+[^\s-]\S*)?))*\s+(publish|release)(?=\s|$|['\";)&|])/m;
+const PUBLISHING_COMMAND = /\brelease-(snapshot-)?publish\.sh\b|(\bchangeset|@changesets\/cli(@[^\s"']+)?)["']?\s+publish\b|\b(npm|pnpm|yarn|bun)(\s+(run|exec|--?[\w-]+(=\S+|\s+[^\s-]\S*)?))*\s+(publish|release)(?=\s|$|['\";)&|])/m;
 /** Every string under a parsed node, keys left out. */
 const stringsOf = (node) => (typeof node === 'string' ? [node] : node && typeof node === 'object' ? Object.values(node).flatMap(stringsOf) : []);
-/** A `run:` text without its whole-line shell comments and printed lines. */
-const commandsOf = (run) => String(run).split('\n').filter((line) => !/^\s*(#|echo\b)/.test(line)).join('\n');
+/** A `run:` text without its whole-line shell comments and the lines that only print. */
+const commandsOf = (run) => String(run).split('\n').filter((line) => !/^\s*(#|echo\b[^;&|]*$)/.test(line)).join('\n');
 
 /**
  * The stable gate, over every workflow (header, "The publish mode"): the stable
@@ -1387,7 +1400,7 @@ export function releaseGateWiring(workflows) {
       const texts = stringsOf(node).filter((s) => /\$\{\{[\s\S]*\bsecrets\b/i.test(s));
       if (texts.some((s) => new RegExp(`\\b${NEXT_TOKEN_SECRET}\\b`, 'i').test(s))) findings.push(`${where} reads \`${NEXT_TOKEN_SECRET}\`: only \`${SNAPSHOT_JOB}\` may`);
       if (texts.some((s) => /\bNPM_TOKEN\b/i.test(s))) findings.push(`${where} reads \`NPM_TOKEN\`: only \`${PUBLISH_JOB}\` and \`${SNAPSHOT_JOB}\` may`);
-      if (texts.some((s) => /\btojson\s*\(\s*secrets\s*\)|\bsecrets\s*\[(?!\s*'[^']*'\s*\])/i.test(s))) findings.push(`${where} reads its secrets without naming them, so an npm token could be among them`);
+      if (texts.some((s) => /\btojson\s*\(\s*secrets\s*\)|\bsecrets\s*\.\s*\*|\bsecrets\s*\[(?!\s*'[^']*'\s*\])/i.test(s))) findings.push(`${where} reads its secrets without naming them, so an npm token could be among them`);
     };
     secretsIn(outside, file);
     for (const [job, body] of Object.entries(jobs)) {
@@ -1805,7 +1818,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the quiet skip: each expected kind skips on the schedule and refuses loudly on a dispatch; the unexpected stay red': 13,
   'record-commit: gitHead into every manifest, read back by the guard': 4,
   'dry-run: every early return records its reason': 3,
-  'release.yml: the snapshot wiring': 26,
+  'release.yml: the snapshot wiring': 27,
   'the publish mode: automatic only on the schedule, switched on, with settings that hold': 13,
   'every workflow: the stable gate, and one job alone at npm-next': 15,
   'release.yml: exclusivity, evaluated job by job': 7,
@@ -2380,7 +2393,14 @@ export async function selfTest() {
     fires(yml.replace(ENVIRONMENT_LINE, ENVIRONMENT_LINE.replace("== 'automatic' && 'npm-next' || 'release'", "== 'approval' && 'release' || 'npm-next'")), 'environment: release'));
   await t('a job name that hides the approval, or an approval that hides the automatic mode, is refused', () => fires(yml.replace(SNAPSHOT_NAME_LINE, SNAPSHOT_NAME_LINE.replace("'(awaiting approval)'", "'(automatic)'")), 'waits for an approval'));
   await t('a token of the wrong mode, or a fallback to the stable token, is refused', () => fires(yml.replace(TOKEN_LINE, 'NPM_TOKEN: ${{ secrets.NPM_NEXT_TOKEN || secrets.NPM_TOKEN }}'), 'one token per mode'));
-  await t('a guard step that drops the event, the attempt, the switch or the token, or no longer refuses, is refused', () => ["[ \"${EVENT_NAME}\" != 'schedule' ] || ", "[ \"${RUN_ATTEMPT}\" != '1' ] || ", "[ \"${AUTOPUBLISH_SWITCH}\" != 'true' ] || "].every((part) => fires(yml.replace(AUTOMATIC_GUARD, AUTOMATIC_GUARD.replace(part, '')), 'guard step must refuse')) && fires(yml.replace(AUTOMATIC_GUARD, AUTOMATIC_GUARD.replace(" || [ \"${NEXT_TOKEN_SET}\" != 'true' ]", '')), 'guard step must refuse'));
+  await t('a guard step that drops the event, the attempt, the switch, the token, a refusal or its output is refused', () => {
+    const cond = AUTOMATIC_GUARD[1];
+    const at = yml.indexOf(cond);
+    const after = (from, to) => yml.slice(0, at) + yml.slice(at).replace(from, to);
+    return ["[ \"${EVENT_NAME}\" != 'schedule' ] || ", "[ \"${RUN_ATTEMPT}\" != '1' ] || ", " || [ \"${AUTOPUBLISH_SWITCH}\" != 'true' ]"].every((part) => cond.includes(part) && fires(yml.replace(cond, cond.replace(part, '')), 'guard step must refuse'))
+      && fires(after(AUTOMATIC_GUARD[6], 'if false; then'), 'guard step must refuse') && fires(after('exit 1', 'true'), 'guard step must refuse') && fires(after(AUTOMATIC_GUARD[2], 'true'), 'guard step must refuse');
+  });
+  await t('a snapshot job that does not hand on the refusal, or a card job that does not read it, is refused', () => fires(yml.replace('      refusal: ${{ steps.guard.outputs.refusal }}\n', ''), 'hand on the guard') && fires(yml.replace(" &&\n        needs.snapshot-next.outputs.refusal == ''", ''), 'its two cases'));
   await t('a guard step reading any of them from elsewhere is refused', () => AUTOMATIC_GUARD_ENV.every((line) => {
     const at = yml.indexOf('      - name: Guard the approved snapshot');
     return fires(yml.slice(0, at) + yml.slice(at).replace(line, line.replace(/: .*/, ": 'true'")), 'guard step must refuse');
@@ -2463,8 +2483,8 @@ export async function selfTest() {
   await t('an expression or npm-next in a block scalar is refused', () => gate('new.yml', otherJob("    environment: >-\n      ${{ inputs.where }}\n"), 'picks its environment') && gate('new.yml', otherJob('    environment: |\n      npm-next\n'), 'picks its environment'));
   await t('another indentation, a flow mapping, a quoted key and an escaped name are read as GitHub reads them', () => ['on: push\njobs:\n    other:\n        environment: npm-next\n', 'on: push\njobs: { other: { environment: { name: npm-next } } }\n', 'on: push\njobs:\n  other:\n    "environment": "npm\\x2dnext"\n', 'on: push\nenv:\n  E: &e npm-next\njobs:\n  other:\n    environment: *e\n'].every((text) => gate('new.yml', () => text, 'picks its environment')));
   await t('a workflow of another repository is refused, one of this repository is not', () => gate('new.yml', () => 'on: push\njobs:\n  other:\n    uses: o/r/.github/workflows/x.yml@main\n', 'of another repository') && releaseGateWiring(new Map([...workflows, ['new.yml', 'on: push\njobs:\n  other:\n    uses: ./.github/workflows/ci.yml\n']])).length === 0);
-  await t('any publishing command in another job is refused, a printed or commented one is not', () => ['pnpm exec changeset publish', 'npm publish', 'pnpm -r publish --tag latest', 'pnpm --filter @objectstack/cli publish', 'pnpm run release', 'pnpm release', 'bash scripts/release-snapshot-publish.sh'].every((c) => gate('new.yml', otherJob(`    steps:\n      - run: |\n          set -e\n          ${c}\n`), 'runs a publishing command')) && releaseGateWiring(new Map([...workflows, ['new.yml', otherJob('    steps:\n      - run: |\n          # npm publish\n          echo "npm publish"\n')()]])).length === 0);
-  await t('secrets read whole or by a computed name, and a file that does not parse, are refused', () => gate('new.yml', otherJob('    env:\n      T: ${{ toJSON(secrets) }}\n'), 'without naming them') && gate('new.yml', otherJob('    env:\n      T: ${{ secrets[inputs.name] }}\n'), 'without naming them') && gate('new.yml', () => 'jobs: [', 'could not be read'));
+  await t('any publishing command in another job is refused, a printed or commented one is not', () => ['pnpm exec changeset publish', 'npm publish', 'pnpm -r publish --tag latest', 'pnpm --filter @objectstack/cli publish', 'pnpm run release', 'pnpm release', 'npx @changesets/cli publish', 'npx @changesets/cli@3 publish', 'echo x && npm publish', 'bash scripts/release-snapshot-publish.sh'].every((c) => gate('new.yml', otherJob(`    steps:\n      - run: |\n          set -e\n          ${c}\n`), 'runs a publishing command')) && releaseGateWiring(new Map([...workflows, ['new.yml', otherJob('    steps:\n      - run: |\n          # npm publish\n          echo "npm publish"\n')()]])).length === 0);
+  await t('secrets read whole or by a computed name, and a file that does not parse, are refused', () => gate('new.yml', otherJob('    env:\n      T: ${{ toJSON(secrets) }}\n'), 'without naming them') && gate('new.yml', otherJob('    env:\n      T: ${{ secrets[inputs.name] }}\n'), 'without naming them') && gate('new.yml', otherJob('    env:\n      T: ${{ join(secrets.*) }}\n'), 'without naming them') && gate('new.yml', () => 'jobs: [', 'could not be read'));
   await t('an ordinary literal environment is not a finding', () => releaseGateWiring(new Map([...workflows, ['new.yml', otherJob('    environment: staging\n')()]])).length === 0);
 
   battery('release.yml: exclusivity, evaluated job by job');
@@ -2592,11 +2612,11 @@ export async function selfTest() {
   await t('a preflight (either job) without --commit is refused: the same-commit check would not be read', () => fires(mutPre(/(snapshot-next\.mjs"? preflight --main-ref refs\/remotes\/origin\/main) --commit "\$COMMIT"/, '$1'), 'without `--commit`') && fires(mutSnap(/(snapshot-next\.mjs"? preflight --main-ref refs\/remotes\/origin\/main) --commit "\$COMMIT"/, '$1'), 'without `--commit`'));
   await t('a snapshot job that never records the commit, records it after the guard, or guards without reading it back, is refused', () => fires(mutSnap(new RegExp(`\\n {8}run: ${escapeRe(RECORD_COMMIT_CALL)}\\n`), '\n        run: true\n'), 'never runs') && fires(mutSnap(new RegExp(`\\n {6}- name: [^\\n]*\\n(?: {8}[^\\n]*\\n)*? {8}run: ${escapeRe(RECORD_COMMIT_CALL)}\\n`), '\n').replace(new RegExp(`(\\n {8}run: ${escapeRe(LANE_TOOLING_CALL)} guard[^\\n]*\\n)`), `$1      - run: ${RECORD_COMMIT_CALL}\n`), 'before the guard') && fires(mutSnap(/(snapshot-next\.mjs"? guard --pack-dir "\$\{RUNNER_TEMP\}\/snapshot-next-pack") --commit "\$COMMIT"/, '$1'), 'read the recorded commit back'));
   await t('⛔ a snapshot job, or a supersede, whose if: does not require an empty `refusal` output is refused: a quiet skip is a GREEN preflight', () => fires(mutSnap(/\n {6}needs\.snapshot-next-preflight\.outputs\.refusal == '' &&\n/, '\n'), `\`${SNAPSHOT_JOB}\`'s \`if:\` does not require`) && fires(mutSup(/\n {6}needs\.snapshot-next-preflight\.outputs\.refusal == '' &&\n/, '\n'), `\`${SUPERSEDE_JOB}\`'s \`if:\` does not require`));
-  await t('a card job under success() (which never reaches a failed upstream) is refused, and one that lost a case is refused', () => fires(mutCard(/(\n {4}if: >-\n\s*)always\(\) &&/, '$1success() &&'), 'always()') && fires(mutCard(/ \|\|\n\s*needs\.snapshot-next\.result == 'failure'/, ''), 'two cases'));
+  await t('a card job under success() (which never reaches a failed upstream) is refused, and one that lost a case is refused', () => fires(mutCard(/(\n {4}if: >-\n\s*)always\(\) &&/, '$1success() &&'), 'always()') && fires(mutCard(/ \|\|\n\s*\(needs\.snapshot-next\.result == 'failure' &&\n\s*needs\.snapshot-next\.outputs\.refusal == ''\)/, ''), 'two cases'));
   await t('a card job needing the preflight alone, or the supersede too, is refused', () => fires(mutCard(/\n {4}needs: \[snapshot-next-preflight, snapshot-next\]\n/, '\n    needs: [snapshot-next-preflight]\n'), 'nothing else') && fires(mutCard(/\n {4}needs: \[snapshot-next-preflight, snapshot-next\]\n/, '\n    needs: [snapshot-next-preflight, snapshot-next, snapshot-next-supersede]\n'), 'nothing else'));
   await t('a card job without issues: write, with contents: write, with actions: write, or held at an environment is refused', () => fires(mutCard(/\n {6}issues: write\n/, '\n      issues: read\n'), 'issues: write') && fires(mutCard(/(\n {2}snapshot-next-card:[\s\S]*?\n {6})contents: read/, '$1contents: write'), 'contents: read') && fires(mutCard(/(\n {6}issues: write\n)/, '$1      actions: write\n'), 'actions: write') && fires(mutCard(/(\n {4}runs-on: ubuntu-latest\n)/, '$1    environment: release\n'), 'carries an environment'));
   await t('a card job that files through anything but snapshotCardStep of the full-run card module is refused (no second filer)', () => fires(mutCard(new RegExp(escapeRe(CARD_STEP_MODULE), 'g'), 'scripts/ci/snapshot-card.mjs'), 'never a second filer') && fires(mutCard(new RegExp(`\\b${CARD_STEP}\\b`, 'g'), 'fileCardStep'), 'never a second filer'));
-  await t('a card job that hands the filer no reason, no commit or no snapshot result is refused', () => ['SNAPSHOT_CARD_REASON', 'SNAPSHOT_CARD_COMMIT', 'SNAPSHOT_CARD_SNAPSHOT_RESULT'].every((key) => fires(mutCard(new RegExp(`\\n {10}${key}: [^\\n]*\\n`), '\n'), key)));
+  await t('a card job that hands the filer no reason, no commit, no snapshot result or no snapshot refusal is refused', () => ['SNAPSHOT_CARD_REASON', 'SNAPSHOT_CARD_COMMIT', 'SNAPSHOT_CARD_SNAPSHOT_RESULT', 'SNAPSHOT_CARD_SNAPSHOT_REFUSAL'].every((key) => fires(mutCard(new RegExp(`\\n {10}${key}: [^\\n]*\\n`), '\n'), key)));
   await t('a card job on the bookkeeping cron, or one that lost its dispatch arm, is refused', () => fires(mutCard(new RegExp(`github\\.event\\.schedule == '${escapeRe(snapshotCron)}'`), `github.event.schedule == '${bookkeepingCron}'`), 'snapshot cron') && fires(mutCard(/ \|\|\n\s*\(github\.event_name == 'workflow_dispatch' && inputs\.snapshot_next &&\n\s*!inputs\.refresh_version_pr\)\)/, ')'), 'dispatch arm'));
 
   battery('release.yml: the lane\'s tooling runs from the workflow\'s own commit');

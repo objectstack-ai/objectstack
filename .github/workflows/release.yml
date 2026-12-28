@@ -2729,6 +2729,9 @@ jobs:
       # The snapshot version the version step wrote — empty when the job failed
       # before it. The card reads it to say whether anything may be on npm.
       version: ${{ steps.version.outputs.version }}
+      # `automatic-withheld` when the guard step refused an automatic run over
+      # somebody's own act; empty otherwise. The card reads it.
+      refusal: ${{ steps.guard.outputs.refusal }}
     steps:
       - name: Checkout the selected commit
         uses: actions/checkout@v7
@@ -2759,6 +2762,7 @@ jobs:
       # Before anything from the tree is trusted: the checkout is the commit the
       # preflight selected, and that commit is on main.
       - name: Guard the approved snapshot (branch, commit)
+        id: guard
         env:
           COMMIT: ${{ needs.snapshot-next-preflight.outputs.commit }}
           PUBLISH_MODE: ${{ needs.snapshot-next-preflight.outputs.publish-mode }}
@@ -2775,9 +2779,20 @@ jobs:
             echo "::error::the snapshot lane may only run on main (got ${GITHUB_REF})."
             exit 1
           fi
-          if [ "${PUBLISH_MODE}" = 'automatic' ] && { [ "${EVENT_NAME}" != 'schedule' ] || [ "${RUN_ATTEMPT}" != '1' ] || [ "${AUTOPUBLISH_SWITCH}" != 'true' ] || [ "${NEXT_TOKEN_SET}" != 'true' ]; }; then
-            echo "::error::an automatic snapshot is the first attempt of a scheduled run, with the switch OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED on and the secret NPM_NEXT_TOKEN set in the npm-next environment (event ${EVENT_NAME}, attempt ${RUN_ATTEMPT}, switch '${AUTOPUBLISH_SWITCH}', secret set: ${NEXT_TOKEN_SET}). Refusing: this lane never falls back to the stable token. To publish now, dispatch with snapshot_next and have it approved."
-            exit 1
+          if [ "${PUBLISH_MODE}" = 'automatic' ]; then
+            # Somebody's own act (a re-run, the switch turned off): red, and the
+            # `refusal` output keeps it off the card, whose last text may name a
+            # version that is half on npm.
+            if [ "${EVENT_NAME}" != 'schedule' ] || [ "${RUN_ATTEMPT}" != '1' ] || [ "${AUTOPUBLISH_SWITCH}" != 'true' ]; then
+              echo "refusal=automatic-withheld" >> "$GITHUB_OUTPUT"
+              echo "::error::an automatic snapshot is the first attempt of a scheduled run with the switch OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED on (event ${EVENT_NAME}, attempt ${RUN_ATTEMPT}, switch '${AUTOPUBLISH_SWITCH}'). Refusing; nothing was built or published by this attempt. To publish now, dispatch with snapshot_next and have it approved."
+              exit 1
+            fi
+            # A setting that does not hold: the card files.
+            if [ "${NEXT_TOKEN_SET}" != 'true' ]; then
+              echo "::error::the secret NPM_NEXT_TOKEN is not set in the npm-next environment. Refusing: this lane never falls back to the stable token."
+              exit 1
+            fi
           fi
           if ! printf '%s' "$COMMIT" | grep -Eqx '[0-9a-f]{40}'; then
             echo "::error::the preflight named no commit ('${COMMIT}'). An empty ref would check out github.sha, which the battery has not passed. Refusing."
@@ -3011,6 +3026,9 @@ jobs:
   #     complete snapshot with a new timestamp — and what never does: a
   #     republish into the half-published version, or a touch of `latest`. In
   #     the automatic mode the same case reads "the automatic publish failed".
+  #     An automatic run the guard step withheld (a re-run, the switch turned
+  #     off) is no case: it published nothing, and rewriting the card would wipe
+  #     what the first attempt left there.
   # A success files nothing; a quiet skip files nothing.
   #
   # The step reads the step module out of the checkout, so the filer is the
@@ -3027,7 +3045,8 @@ jobs:
         !inputs.refresh_version_pr)) &&
       ((needs.snapshot-next-preflight.result == 'failure' &&
         needs.snapshot-next-preflight.outputs.refusal == '') ||
-       needs.snapshot-next.result == 'failure')
+       (needs.snapshot-next.result == 'failure' &&
+        needs.snapshot-next.outputs.refusal == ''))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -3046,6 +3065,7 @@ jobs:
           SNAPSHOT_CARD_PREFLIGHT_RESULT: ${{ needs.snapshot-next-preflight.result }}
           SNAPSHOT_CARD_PREFLIGHT_REFUSAL: ${{ needs.snapshot-next-preflight.outputs.refusal }}
           SNAPSHOT_CARD_SNAPSHOT_RESULT: ${{ needs.snapshot-next.result }}
+          SNAPSHOT_CARD_SNAPSHOT_REFUSAL: ${{ needs.snapshot-next.outputs.refusal }}
           SNAPSHOT_CARD_REASON: ${{ needs.snapshot-next-preflight.outputs.reason }}
           SNAPSHOT_CARD_COMMIT: ${{ needs.snapshot-next-preflight.outputs.commit }}
           SNAPSHOT_CARD_VERSION: ${{ needs.snapshot-next.outputs.version }}
