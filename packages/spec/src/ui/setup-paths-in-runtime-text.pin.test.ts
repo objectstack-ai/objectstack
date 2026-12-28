@@ -159,7 +159,6 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
   { file: 'packages/services/service-storage/src/multi-replica-local-root.ts', entries: ['nav_settings_storage'] },
   { file: 'packages/plugins/plugin-auth/src/auth-plugin.ts', entries: ['nav_settings_auth'] },
   { file: 'packages/plugins/plugin-auth/src/auth-settings-declared-defaults.ts', entries: ['nav_settings_auth'] },
-  { file: 'packages/plugins/plugin-auth/src/organization-default-currency.ts', entries: ['nav_settings_localization'] },
   // The key-lifetime ceiling is the "API keys" section of the auth settings page, as on sys-api-key.
   { file: 'packages/core/src/security/api-key.ts', entries: ['nav_settings_auth'] },
   {

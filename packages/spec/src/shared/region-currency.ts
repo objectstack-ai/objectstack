@@ -4,11 +4,11 @@
  * A region's current currency: the checked-in CLDR region → currency table and
  * its one lookup.
  *
- * Two readers, one table. plugin-auth gives a new organization the currency of
- * its creator's language or region (`organization-default-currency.ts`), and
- * the console offers an administrator the currency of the browser's region
- * when `localization.currency` is still unset (the workspace prompt). Both read
- * this module, so the console carries no second copy of the table.
+ * One reader: the console offers an administrator the currency of the
+ * browser's region when `localization.currency` is still unset (the workspace
+ * prompt). The server no longer writes that guess when an organization is
+ * created (#46460, ruling record 8142681234); the table stays here, so the
+ * console carries no copy of it.
  *
  * It imports nothing: `Intl.Locale` is the only thing the lookup calls.
  *
