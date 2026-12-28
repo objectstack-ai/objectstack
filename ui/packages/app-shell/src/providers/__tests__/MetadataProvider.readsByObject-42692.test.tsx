@@ -417,6 +417,43 @@ describe('the answers held by object', () => {
     await waitFor(() => expect(calls.filter((c) => c === 'references/sales_deal')).toHaveLength(2));
     await waitFor(() => expect(pointing(drawn.objects, 'sales_deal')).toEqual(['sales_zeta', 'sales_alpha']));
   });
+
+  it.each(['an organization switch', 'an invalidation of the views'])('%s while the views of an added object are awaited reads no whole view list', async (what) => {
+    const { calls, view, adapter } = await open('sales_deal');
+    const host = adapter as any;
+    const { getClient, readItemsOfObject } = host;
+    // A refresh finds one more object pointing at the deal; its views are on the wire.
+    let named = false;
+    host.getClient = () => {
+      const { meta } = getClient();
+      return {
+        meta: {
+          ...meta,
+          getReferences: async (...args: [string, string]) => {
+            const { references } = await meta.getReferences(...args);
+            return { references: [...references, { type: 'object', name: 'lone_order', path: 'fields.deal.reference', kind: 'object reference' }] };
+          },
+        },
+      };
+    };
+    let land!: () => void;
+    const held = new Promise<void>((resolve) => { land = resolve; });
+    host.readItemsOfObject = async (type: string, name: string) => {
+      if (name === 'lone_order' && !named) { named = true; await held; }
+      return readItemsOfObject(type, name);
+    };
+    act(() => { void ctx.refresh(); });
+    await waitFor(() => expect(named).toBe(true));
+    if (what === 'an organization switch') {
+      authState.activeOrganization = { id: 'org_b' };
+      view.rerender(tree('sales_deal', adapter));
+    } else {
+      act(() => ctx.invalidate('view'));
+    }
+    await act(async () => { land(); await held; });
+    await waitFor(() => expect(names(drawn.objects)).toContain('lone_order'));
+    expect(wholeLists(calls)).toEqual([]);
+  });
 });
 
 describe('the embedded record while its object cannot be read', () => {

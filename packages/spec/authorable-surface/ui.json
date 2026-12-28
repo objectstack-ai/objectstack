@@ -449,6 +449,7 @@
     "ui/DatasetMeasure:label",
     "ui/DatasetMeasure:name",
     "ui/DatasetMeasure:polarity",
+    "ui/DatasetMeasure:reverseSign",
     "ui/DatasetMeasure:synonyms",
     "ui/DatasetMeasureBalance:at",
     "ui/DatasetMeasureBalance:dimension",

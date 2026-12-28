@@ -536,7 +536,9 @@ const zh = {
         harmless: "{{subject}}：这处调整不再起作用。",
         lost: "{{subject}}：这处收紧在新版本里不再生效，请重新设置。",
         renamed: "应用把这个岗位改名为「{{name}}」。",
-        unreadable: "{{subject}}：这份调整读不出来（{{reason}}），它不起作用。删除后重新设置。",
+        unreadableSet: "{{subject}}：这份调整无法应用。删除或修复它之前，这个权限集不授予任何权限（{{reason}}）。",
+        unreadablePosition: "{{subject}}：这份调整无法应用。删除或修复它之前，这个岗位不发任何权限集（{{reason}}）。",
+        unreadableObject: "{{subject}}：这份设置无法应用。删除或修复它之前，这个对象按「仅负责人」提供（{{reason}}）。",
         vendorAdded: "应用给「{{position}}」新增了权限集「{{set}}」，已生效。",
       },
       action: {

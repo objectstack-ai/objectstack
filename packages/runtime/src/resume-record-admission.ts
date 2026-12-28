@@ -31,6 +31,7 @@ import {
     type ResumeSignal,
     type ResumeSuppliedStep,
 } from '@objectstack/spec/contracts';
+import { carryAdmittedSession } from '@objectstack/core';
 import { refuseUnreadableFlowStartRecords } from './action-execution.js';
 import { flowWalkReads, runFlowOf } from './flow-slot-view.js';
 import { handedOnVariable } from './flow-start-admission.js';
@@ -48,12 +49,15 @@ export interface ResumeRecordDoor {
 }
 
 /**
- * `signal` with the record check on it, or `signal` itself when it supplies no
- * variable and no output: there is then nothing to judge.
+ * `signal` with the record check on it, left out when it supplies no variable
+ * and no output: there is then nothing to judge. Either way it carries the
+ * session that admitted the caller, for the hooks of the resumed run's writes
+ * (`admitted-session.ts`, `@objectstack/core`).
  */
 export function withSuppliedRecordAdmission(signal: ResumeSignal, door: ResumeRecordDoor): ResumeSignal {
-    if ([signal.variables, signal.output].every((bag) => Object.keys(bag ?? {}).length === 0)) return signal;
-    return { ...signal, [RESUME_SUPPLIED_ADMISSION]: (step) => refuseUnreadableResumeRecords(step, door) };
+    const carried = carryAdmittedSession(door.executionContext, signal);
+    if ([signal.variables, signal.output].every((bag) => Object.keys(bag ?? {}).length === 0)) return carried;
+    return { ...carried, [RESUME_SUPPLIED_ADMISSION]: (step) => refuseUnreadableResumeRecords(step, door) };
 }
 
 /**

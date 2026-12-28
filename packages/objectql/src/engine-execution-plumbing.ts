@@ -39,7 +39,7 @@
  * stays on the class, the contract, and its function keeps the placeholder.
  */
 
-import { isRunCallerGuest, markRunCaller, readAgentChain, runCallerOf } from '@objectstack/core';
+import { carryAdmittedSession, isRunCallerGuest, markRunCaller, readAgentChain, runCallerOf } from '@objectstack/core';
 import type { HookContext } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 
@@ -120,10 +120,12 @@ export function buildSession(execCtx?: ExecutionContext): HookContext['session']
   // began: a run this write starts began for that guest too, with the guest's
   // organization facts the mark carries.
   const runCaller = runCallerOf(execCtx);
-  if (runCaller === null || isRunCallerGuest(runCaller)) {
-    return markRunCaller(session as object, runCaller) as HookContext['session'];
-  }
-  return session;
+  const carried = runCaller === null || isRunCallerGuest(runCaller)
+    ? markRunCaller(session as object, runCaller)
+    : (session as object);
+  // Which session admitted the caller, for a hook that asks whether it still
+  // holds (`admitted-session.ts`, `@objectstack/core`).
+  return carryAdmittedSession(execCtx, carried) as HookContext['session'];
 }
 
 /**

@@ -39,6 +39,7 @@
  * A leaf module: it imports nothing from `../approval-service.ts`.
  */
 
+import { carryAdmittedSession } from '@objectstack/core';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ApprovalRuns } from './approval-runs.js';
 import { deletionDelegationOf, type DeletionWake } from './decision-delegation.js';
@@ -213,8 +214,10 @@ export const isStopped = (request: Row | undefined): boolean => stopNotedOn(requ
  * action moved the request: the next judgement goes on from there.
  * Past `ageBoundMs` a run that never parked is taken as lost with its process.
  * A read that fails is thrown, and leaves the marks too.
+ * `by` is the context of the request that settles it, whose session goes on to
+ * the batch above; the reconciler has none.
  */
-export async function settleStoppedApproval(host: StopHost, latest: Row, marked: readonly Row[], ageBoundMs?: number): Promise<ApprovalJudgement> {
+export async function settleStoppedApproval(host: StopHost, latest: Row, marked: readonly Row[], ageBoundMs?: number, by?: unknown): Promise<ApprovalJudgement> {
   const stop = stopNotedOn(latest)!;
   const id = String(latest.id);
   const now = host.clock.now();
@@ -257,7 +260,7 @@ export async function settleStoppedApproval(host: StopHost, latest: Row, marked:
     if (!noted) return 'in_progress';
   }
   if (parked !== 'ended') {
-    const { left } = await host.runs.cancelRunsOfVoidedRequest(id, stop.run, stop.recordRun, stop.wake, { newerRequest: stop.newer, flow });
+    const { left } = await host.runs.cancelRunsOfVoidedRequest(id, stop.run, stop.recordRun, carryAdmittedSession(by, stop.wake ?? {}), { newerRequest: stop.newer, flow });
     if (left.length > 0 || await host.automation?.suspensionOf?.(stop.run)) return 'in_progress';
   }
   if (!(await hasLine(host, line.id))) {

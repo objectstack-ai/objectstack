@@ -67,6 +67,7 @@
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { AuthSessionApi, IAuthService } from '@objectstack/spec/contracts';
 
+import { markAdmittedSession } from './admitted-session.js';
 import { classifyAdmissionTenancyPosture, type TenancyServiceResolver } from './admission-tenancy-posture.js';
 import { apiKeyLifecyclePolicySourceOf } from './api-key.js';
 import {
@@ -281,6 +282,8 @@ async function resolveInScope(input: RequestExecutionContextInput): Promise<Exec
   const tenancyPosture = input.tenancy ? await classifyAdmissionTenancyPosture(input.tenancy) : undefined;
 
   const session = input.session;
+  // The row id of the session the request itself carries, off the read that admits it.
+  let requestSessionId: string | undefined;
   const readSession = async () => {
     if (session === 'none') return undefined;
     if (typeof session === 'object') return session.established;
@@ -291,7 +294,9 @@ async function resolveInScope(input: RequestExecutionContextInput): Promise<Exec
       // limiter made of this same request answers, where the transport handed
       // this route the limiter's scope, unless a write has landed since it was
       // read.
-      return await readRequestSession(api, headers, ql);
+      const read = await readRequestSession(api, headers, ql);
+      requestSessionId = read?.session?.id;
+      return read;
     } catch {
       return undefined;
     }
@@ -331,5 +336,11 @@ async function resolveInScope(input: RequestExecutionContextInput): Promise<Exec
     accessToken: input.accessToken === 'carry' ? authz.accessToken : undefined,
     authGate,
   };
-  return input.anonymous === 'guest' ? assembleExecutionContextOrGuest(assembly) : assembleExecutionContext(assembly);
+  const context = input.anonymous === 'guest' ? assembleExecutionContextOrGuest(assembly) : assembleExecutionContext(assembly);
+  // Which session admitted the caller, for a hook that has to ask whether it
+  // still holds. A session the door established itself (an OAuth access token's,
+  // a forwarded agent's) is no row in the store, so it is not marked.
+  return context && session === 'request' && authz.userId && authz.credential === 'session'
+    ? markAdmittedSession(context, { sessionId: requestSessionId, userId: authz.userId })
+    : context;
 }

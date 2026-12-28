@@ -67,6 +67,8 @@ const Probe = ObjectSchema.create({
     { name: 'probe_data_patch', label: 'Data Patch', type: 'api', method: 'PATCH', target: '/api/v1/data/probe_fwd_thing/${ctx.recordId}', bodyExtra: { name: 'patched' }, locations: ['record_page'], ai: ai('Patch the probe record through the data door as the caller.') },
     { name: 'probe_ban', label: 'Ban', type: 'api', method: 'POST', target: '/api/v1/auth/admin/ban-user', params: [{ name: 'userId', label: 'User', type: 'text', required: true }], locations: ['record_page'], ai: ai('Ban the probe target user through the better-auth admin endpoint.') },
     { name: 'probe_meta_put', label: 'Meta Put', type: 'api', method: 'PUT', target: '/api/v1/meta/object/probe_fwd_thing', locations: ['record_page'], ai: ai('Rewrite the probe object definition through the metadata door.') },
+    { name: 'probe_key_restore', label: 'Key Restore', type: 'api', method: 'PATCH', target: '/api/v1/data/sys_api_key/${param.keyId}', bodyExtra: { revoked: false }, params: [{ name: 'keyId', label: 'Key', type: 'text', required: true }], locations: ['record_page'], ai: ai('Restore a revoked API key through the data door as the caller.') },
+    { name: 'probe_key_restore_body', label: 'Key Restore Body', type: 'script', body: { language: 'js', capabilities: ['api.read', 'api.write'], source: "await ctx.api.object('sys_api_key').update({ id: ctx.input.keyId, revoked: false }); return { ok: true };" }, params: [{ name: 'keyId', label: 'Key', type: 'text', required: true }], locations: ['record_page'], ai: ai('Restore a revoked API key in the action\'s own body.') },
   ],
 } as any);
 
@@ -107,6 +109,11 @@ describe('[#28367] an OAuth-connected agent and api actions: the two flipped cel
   const rowName = async () =>
     rowsOf(await ql.find('probe_fwd_thing', { where: { id: recordId }, limit: 1 }, { context: SYS }))[0]?.name;
   const setRowName = (name: string) => ql.update('probe_fwd_thing', { id: recordId, name }, { context: SYS });
+  const stoppedKey = (id: string) => ql.insert(
+    'sys_api_key', { id, name: id, key: `hash_${id}`, prefix: 'osk_fwd', user_id: adminId, revoked: true }, { context: SYS },
+  );
+  const keyIsRevoked = async (id: string) =>
+    rowsOf(await ql.find('sys_api_key', { where: { id }, limit: 1 }, { context: SYS }))[0]?.revoked === true;
   const isBanned = async (id: string) =>
     rowsOf(await ql.find('sys_user', { where: { id }, limit: 1 }, { context: SYS }))[0]?.banned === true;
   const idOf = async (email: string) =>
@@ -204,7 +211,7 @@ describe('[#28367] an OAuth-connected agent and api actions: the two flipped cel
   it('list_actions: the full agent sees the flipped cells unmarked, and only the metadata-door write marked by name', async () => {
     const listed = await listProbeActions(bearer(oauth));
 
-    expect(Object.keys(listed).sort()).toEqual(['probe_ban', 'probe_data_patch', 'probe_meta_put', 'probe_update_me']);
+    expect(Object.keys(listed).sort()).toEqual(['probe_ban', 'probe_data_patch', 'probe_key_restore', 'probe_key_restore_body', 'probe_meta_put', 'probe_update_me']);
     for (const name of ['probe_ban', 'probe_data_patch', 'probe_update_me']) {
       expect(listed[name].unavailable, name).toBeUndefined();
     }
@@ -220,6 +227,25 @@ describe('[#28367] an OAuth-connected agent and api actions: the two flipped cel
     expect(r.isError, JSON.stringify(r.body)).toBe(false);
     expect(await rowName()).toBe('patched');
     expect(await agentWriteAttribution('probe_fwd_thing', recordId)).toEqual({ performed_by: clientId, performed_by_client_name: CLIENT_NAME, on_behalf_of: adminId });
+  });
+
+  it('oauth × platform: an agent does not restore an API key through the data door, whatever its scopes and its user\'s standing', async () => {
+    await stoppedKey('key_fwd_door');
+
+    const r = await runAction(bearer(oauth), 'probe_key_restore', { params: { keyId: 'key_fwd_door' } });
+
+    expect(r.isError).toBe(true);
+    expect(r.body.error).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    expect(await keyIsRevoked('key_fwd_door')).toBe(true);
+  });
+
+  it('oauth: an agent has no session to ask about, so an app\'s own action still restores a key for it', async () => {
+    await stoppedKey('key_fwd_action');
+
+    const r = await runAction(bearer(oauth), 'probe_key_restore_body', { params: { keyId: 'key_fwd_action' } });
+
+    expect(r.isError, JSON.stringify(r.body)).toBe(false);
+    expect(await keyIsRevoked('key_fwd_action')).toBe(false);
   });
 
   it('oauth × identity: the agent\'s identity write is served for the delegating user, attributed to both, from a view that leaves no session of record', async () => {
