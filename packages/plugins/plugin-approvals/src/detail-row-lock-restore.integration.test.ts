@@ -5,9 +5,10 @@
  * the recycle bin as it covers an insert: a line that would come back is judged
  * as the same caller's insert of it, by the record it comes back to.
  *
- * The real lock hook, a real {@link ObjectQL} with a recycle bin and driver-sql
- * on better-sqlite3 `:memory:`. The requests are written as an approval leaves
- * them.
+ * The real approvals plugin on a real {@link ObjectQL} with a recycle bin and
+ * driver-sql on better-sqlite3 `:memory:`. The requests are written as an
+ * approval leaves them, and where the record itself is deleted its approval is
+ * opened, cancelled and recalled by the plugin's own service.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -15,7 +16,12 @@ import { appAuthoredSystemContext } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { RECYCLE_BIN_ENTRY_FIELDS } from '@objectstack/spec/data';
-import { bindApprovalLockHook, bindDetailRowLockHook } from './lifecycle-hooks.js';
+import type { ApprovalService } from './approval-service.js';
+import { ApprovalsServicePlugin } from './approvals-plugin.js';
+import { SysApprovalRequest } from './sys-approval-request.object.js';
+import { SysApprovalAction } from './sys-approval-action.object.js';
+import { SysApprovalApprover } from './sys-approval-approver.object.js';
+import { SysApprovalDelegation } from './sys-approval-delegation.object.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
 const text = (name: string) => ({ name, type: 'text' as const });
@@ -29,10 +35,7 @@ const OBJECTS = [
   /** A line of a deal and of a contact. */
   { name: 'deal_contact', label: 'Deal Contact', fields: { ...ID, name: text('name'), deal: masterDetail('deal', 'deal'), contact: masterDetail('contact', 'contact') } },
   { name: 'sys_recycle_bin', label: 'Recycle Bin Entry', managedBy: 'engine-owned', fields: { ...RECYCLE_BIN_ENTRY_FIELDS } },
-  {
-    name: 'sys_approval_request', label: 'Approval Request',
-    fields: Object.fromEntries(['object_name', 'record_id', 'status', 'flow_run_id', 'root_run_id', 'record_run_id', 'node_config_json', 'unjudged_since'].map((f) => [f, text(f)])),
-  },
+  SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation,
 ];
 
 const SYS = { isSystem: true };
@@ -45,7 +48,7 @@ const CALLERS: Record<string, any> = {
   'the platform': SYS,
 };
 const request = (status: string, lockRecord: boolean, more: Record<string, unknown> = {}) =>
-  ({ status, flow_run_id: 'run_approval', root_run_id: 'run_approval', node_config_json: JSON.stringify({ lockRecord, approvalStatusField: 'status' }), ...more });
+  ({ process_name: 'review', status, flow_run_id: 'run_approval', root_run_id: 'run_approval', node_config_json: JSON.stringify({ lockRecord, approvalStatusField: 'status' }), ...more });
 /** The approval on the deal, and who it refuses. */
 const APPROVALS: Record<string, { row?: Record<string, unknown>; refuses: string[] }> = {
   'no approval': { refuses: [] },
@@ -58,6 +61,7 @@ const APPROVALS: Record<string, { row?: Record<string, unknown>; refuses: string
 };
 
 let engine: ObjectQL;
+let approvals: ApprovalService;
 afterEach(async () => { await engine?.destroy(); });
 beforeEach(async () => {
   engine = new ObjectQL();
@@ -66,8 +70,17 @@ beforeEach(async () => {
   for (const o of OBJECTS) engine.registry.registerObject(o as any, 'com.example.deals');
   await engine.syncSchemas();
   await installDefaultOrganization(engine);
-  bindApprovalLockHook(engine as any);
-  bindDetailRowLockHook(engine as any);
+  const services: Record<string, unknown> = { objectql: engine };
+  await new ApprovalsServicePlugin().start({
+    getService: (name: string) => {
+      if (!(name in services)) throw new Error(`Service '${name}' not found`);
+      return services[name];
+    },
+    registerService: (name: string, service: unknown) => { services[name] = service; },
+    hook: () => {}, logger: { debug() {}, info() {}, warn() {}, error() {} },
+  } as any);
+  approvals = services.approvals as ApprovalService;
+  approvals.noteSweepClockScheduled();
   for (const id of ['deal_a', 'deal_b']) await engine.insert('deal', { id, name: id, status: 'pending' }, { context: SYS });
 });
 
@@ -136,14 +149,6 @@ describe('an entry of more than one record', () => {
     expect(await ids('deal_contact')).toEqual(['on_deal_a', 'on_deal_b']);
   });
 
-  it('is written back where it is the record itself with its lines, whose approval ended with the delete', async () => {
-    await engine.insert('deal_line', { id: 'line', name: 'line', deal: 'deal_a' }, { context: SYS });
-    const entry = await remove('deal', 'deal_a');
-    await send(request('cancelled', true));
-    expect(await settle(engine.restore(entry, { context: CALLERS['a person'] }))).toBe('LANDED');
-    expect([await ids('deal'), await ids('deal_line')]).toEqual([['deal_a', 'deal_b'], ['line']]);
-  });
-
   it('is refused whole where it would give a held record its link back', async () => {
     await engine.insert('account', { id: 'account', name: 'account' }, { context: SYS });
     await engine.update('deal', { id: 'deal_a', owner_account: 'account' }, { context: SYS });
@@ -151,5 +156,48 @@ describe('an entry of more than one record', () => {
     await send(APPROVALS['a pending request']!.row);
     expect(await settle(engine.restore(entry, { context: CALLERS['a person'] }))).toMatchObject({ code: 'RECORD_LOCKED' });
     expect([await ids('account'), await ids('sys_recycle_bin')]).toEqual([[], [entry]]);
+  });
+});
+
+describe('a record deleted with its lines while its approval is pending', () => {
+  const requests = async () => await engine.find('sys_approval_request', { where: { record_id: 'deal_a' }, context: SYS }) as any[];
+  /** Send the deal and its line for approval, as `ann`. */
+  const submit = async () => {
+    await engine.insert('deal_line', { id: 'line', name: 'line', deal: 'deal_a' }, { context: SYS });
+    await approvals.openNodeRequest({
+      object: 'deal', recordId: 'deal_a', runId: 'run_approval', nodeId: 'review', flowName: 'review', submitterId: 'ann',
+      config: { approvers: [{ type: 'user', value: 'bob' }], behavior: 'first_response', lockRecord: true, approvalStatusField: 'status' },
+      record: { id: 'deal_a', name: 'deal_a' },
+    } as any, { userId: 'ann' } as any);
+  };
+
+  it('comes back with them where the delete ended the approval', async () => {
+    await submit();
+    // The app has put the status back, so the record does not come back in approval.
+    await engine.update('deal', { id: 'deal_a', status: 'draft' }, { context: SYS });
+    const entry = await remove('deal', 'deal_a');
+    expect(await requests()).toMatchObject([{ status: 'cancelled', cancel_reason: 'record_deleted' }]);
+
+    expect(await settle(engine.restore(entry, { context: CALLERS['a person'] }))).toBe('LANDED');
+    expect([await ids('deal'), await ids('deal_line')]).toEqual([['deal_a', 'deal_b'], ['line']]);
+  });
+
+  it.each([
+    ['its submitter', { userId: 'ann' }],
+    ['an administrator', { userId: 'boss', posture: 'PLATFORM_ADMIN' }],
+  ])('comes back with them once %s recalls the request, where the delete could not end it', async (_who, recaller: any) => {
+    await submit();
+    engine.registerHook('beforeUpdate', async (ctx: any) => {
+      if (ctx.input?.data?.status === 'cancelled') throw new Error('the store did not answer');
+    }, { object: 'sys_approval_request' } as any);
+    const entry = await remove('deal', 'deal_a');
+    const [request] = await requests();
+    expect(request.status).toBe('pending');
+    expect(await settle(engine.restore(entry, { context: CALLERS['a person'] }))).toMatchObject({ code: 'RECORD_LOCKED' });
+    expect([await ids('deal'), await ids('deal_line'), await ids('sys_recycle_bin')]).toEqual([['deal_b'], [], [entry]]);
+
+    await approvals.recall(request.id, { actorId: recaller.userId }, recaller);
+    expect(await settle(engine.restore(entry, { context: CALLERS['a person'] }))).toBe('LANDED');
+    expect([await ids('deal'), await ids('deal_line')]).toEqual([['deal_a', 'deal_b'], ['line']]);
   });
 });

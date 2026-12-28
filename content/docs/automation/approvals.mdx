@@ -455,7 +455,10 @@ deletes made before this release are not cleaned up automatically: find them by
 the cancelled request whose `cancel_reason` is `record_deleted`, which names its
 run in `flow_run_id`, and cancel that run by hand if it is still `paused`
 (requests voided by a delete after this release carry the same reason, and
-their runs already show `cancelled`). The delete removes the record's
+their runs already show `cancelled`). Where the request could not be cancelled,
+it stays `pending`, and a restore of the record with its lines is refused until the
+submitter or the admin override recalls it. The record then comes back with its
+status field as it stood at the delete. The delete removes the record's
 `master_detail` lines with it. In the
 cases below the server refuses the whole delete with `409 RECORD_LOCKED` instead, and
 the record, its lines and its pending request all stay:
