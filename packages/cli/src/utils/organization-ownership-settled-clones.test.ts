@@ -13,6 +13,7 @@ import Database from 'better-sqlite3';
 import { buildOrganizationOwnershipPlan, inventoryDigest } from './organization-ownership-plan.js';
 import {
   applyOrganizationOwnership,
+  checkpointFromDetails,
   reviewedConflictsOf,
   type ApplyExecutor,
   type ApplyOptions,
@@ -21,6 +22,7 @@ import {
   type ColumnDropPort,
   type OrganizationOwnershipApplyReport,
 } from './organization-ownership-apply.js';
+import { declaredPortsOf } from './organization-ownership-declared-ports.js';
 import { cloneNameOf, clonedNamesOf } from './organization-ownership-settled-clones.js';
 
 // Pay the first load of what the source under test reaches through dynamic
@@ -40,7 +42,7 @@ const ORG = 'org_default';
 const PKG = 'com.example.app';
 type Declared = Awaited<ReturnType<NonNullable<ApplyOptions['declaredSharingRules']>['rules']>>[number];
 const declaredRule = (name: string, over: Partial<Declared> = {}): Declared => ({ name, refused: null, packageId: PKG, object: 'crm_deal', ...over });
-let declaredWebhooks: Array<{ name: string; packageId: string | null }>;
+let declaredWebhooks: Array<{ name: string; packageId: string | null; active?: boolean }>;
 let declaredRules: Declared[];
 
 let db: Database.Database;
@@ -82,7 +84,7 @@ function ledger(): Ledger {
   return l;
 }
 
-async function apply(l: Ledger, posture = 'single'): Promise<OrganizationOwnershipApplyReport> {
+async function apply(l: Ledger, posture = 'single', over: Partial<ApplyOptions> = {}): Promise<OrganizationOwnershipApplyReport> {
   const database = 'fixture.db';
   const reviewed = await buildOrganizationOwnershipPlan({ reader: executor(), posture, database });
   return applyOrganizationOwnership({
@@ -103,6 +105,7 @@ async function apply(l: Ledger, posture = 'single'): Promise<OrganizationOwnersh
     columnDrops,
     ledger: l,
     now: () => new Date('2026-10-19T00:00:00Z'),
+    ...over,
   });
 }
 
@@ -162,6 +165,7 @@ async function finished(): Promise<Ledger> {
 }
 
 const switches = (): Record<string, unknown>[] => rows('SELECT metadata_type, name, package_id, active FROM sys_metadata_activation ORDER BY metadata_type, name');
+const switchesLeft = (): unknown => rows('SELECT COUNT(*) AS n FROM sys_metadata_activation')[0]!.n;
 const grants = (): Record<string, unknown>[] => rows('SELECT source_id, recipient_id FROM sys_record_share ORDER BY id');
 const off = (type: string, name: string): Record<string, unknown> => ({ metadata_type: type, name, package_id: PKG, active: 0 });
 const step = (report: OrganizationOwnershipApplyReport, name: string) => report.steps.find((s) => s.step === name)!;
@@ -222,7 +226,7 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     }
   });
 
-  it('⭐ a run that stopped before the switch: the re-run leaves no grant of the declaration, only those of the edited rule', async () => {
+  it('⭐ a sharing rule: the re-run leaves the settled clone\'s grants and none of the switched-off declaration\'s', async () => {
     declaredRules.push(declaredRule('share_b'));
     seededRule('srule_b', 'share_b');
     clonedRule('srule_a', 'share_a_custom');
@@ -268,7 +272,7 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     const [line, ...more] = undecided(report, 'declared-rule-copies');
     expect(more).toEqual([]);
     expect(line).toContain('srule_a');
-    expect(line).toContain('share_a_custom replaces the declared one, switch that one off (POST /api/v1/security/_activation/sharing_rule/share_a?package=com.example.app');
+    expect(line).toContain('share_a_custom replaces the declared one, switch that one off (POST /api/v1/security/_activation/sharing_rule/share_a with');
   });
 
   it('a webhook known by its name alone is reported and nothing is written', async () => {
@@ -306,6 +310,88 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     declaredRules = [declaredRule('share_a', { refused: 'the declaration names no object' })];
     db.exec(`UPDATE sys_sharing_rule SET package_id = NULL`);
     expect((await apply(ledger())).warnings).toEqual([]);
+  });
+
+  it('⭐ declarations that could not all be read: the run says so, decides nothing, and the next one settles as a first pass', async () => {
+    db.exec('CREATE TABLE sys_metadata_audit (id TEXT PRIMARY KEY, organization_id TEXT)');
+    clonedRule('srule_a', 'share_a_custom');
+    grant('g1', 'share_a', 'declared_recipient');
+    const l = ledger();
+    const unread = await apply(l, 'single', { declarationsIncomplete: 'the configuration did not load' });
+    expect(unread).toMatchObject({ complete: true, blocking: 0 });
+    expect(unread.warnings).toEqual([expect.stringMatching(/^NOT CHECKED: .*the configuration did not load/)]);
+    expect(step(unread, 'declared-rule-copies').notes).toEqual(unread.warnings);
+    expect(switches()).toEqual([]);
+    expect(grants()).toHaveLength(1);
+    expect(checkpointFromDetails({ checkpoint: l.stored })?.notLookedAt).toEqual({ 'declared-rule-copies': { ruleNames: ['share_a_custom'] } });
+
+    // Written after that run, so nothing of the first pass speaks of it.
+    declaredRules.push(declaredRule('share_b'));
+    clonedRule('srule_later', 'share_b_custom');
+    const read = await apply(l);
+    expect(read.resumedFrom).not.toContain('declared-rule-copies');
+    expect(switches()).toEqual([off('sharing_rule', 'share_a')]);
+    expect(grants()).toEqual([]);
+    expect(undecided(read, 'declared-rule-copies')).toEqual([expect.stringContaining('srule_later')]);
+    expect(l.stored!.notLookedAt).toBeUndefined();
+  });
+
+  it('a caller with no registry to ask is told the same, and a database with nothing that depends on it is not', async () => {
+    expect((await apply(ledger(), 'single', { declaredSharingRules: undefined })).warnings).toEqual([]);
+    clonedRule('srule_a', 'share_a_custom', { package_id: PKG });
+    const report = await apply(ledger(), 'single', { declaredSharingRules: undefined });
+    expect(report.warnings).toEqual([expect.stringMatching(/^NOT CHECKED: .*no registry to read them from/)]);
+    expect(switches()).toEqual([]);
+  });
+
+  it('the command\'s own port lists every package that declares a webhook name, so the name is never decided for one of them', async () => {
+    const item = (packageId: string) => ({ name: 'deal_won', object: 'crm_deal', triggers: ['create'], url: 'https://hooks.example/x', _packageId: packageId });
+    const registry = { listItems: (type: string) => (type === 'webhook' ? [item(PKG), item('com.example.other'), item(PKG)] : []) };
+    const ports = declaredPortsOf({ getService: (name) => (name === 'objectql' ? { registry } : undefined) });
+    expect(await ports.declaredWebhooks.list()).toEqual([PKG, 'com.example.other'].map((packageId) => ({ name: 'deal_won', packageId, active: true })));
+    clonedWebhook('whk_1', 'deal_won_custom');
+    const report = await apply(ledger(), 'single', ports);
+    expect(switches()).toEqual([]);
+    expect(undecided(report, 'declared-webhooks')).toEqual([expect.stringContaining('deal_won?package=com.example.app, POST /api/v1/security/_activation/webhook/deal_won?package=com.example.other')]);
+  });
+
+  it('the line says what is so: declared inactive, declared twice, declared by a disabled package', async () => {
+    declaredWebhooks = [{ name: 'deal_won', packageId: PKG, active: false }];
+    clonedWebhook('own_1', 'deal_won_custom');
+    declaredRules = [declaredRule('share_a'), declaredRule('share_a', { packageId: 'com.example.other' })];
+    clonedRule('srule_a', 'share_a_custom');
+    clonedRule('srule_b', 'share_b_custom');
+    const rules = { rules: async () => declaredRules, disabled: async () => [{ name: 'share_b', packageId: 'com.example.off' }] };
+    const report = await apply(ledger(), 'single', { declaredSharingRules: rules });
+    expect(report).toMatchObject({ complete: true, blocking: 0 });
+    expect(switches()).toEqual([]);
+    const [inactive, twice, disabled] = report.warnings;
+    expect(inactive).toMatch(/own_1.* is declared inactive, so it is off/);
+    expect(twice).toMatch(/srule_a.* which 2 holders declare \(com\.example\.app, com\.example\.other\)/);
+    expect(disabled).toMatch(/srule_b.* which a disabled package declares \(com\.example\.off\)/);
+    expect(`${twice}${disabled}`).not.toContain('POST');
+    expect(report.warnings).toHaveLength(3);
+  });
+
+  it('a grant made while the switch is written goes too, and the finished settlement keeps its own summary', async () => {
+    const l = await finished();
+    const first = l.stored!.completed['declared-rule-copies']!;
+    clonedRule('srule_a', 'share_a_custom', { package_id: PKG });
+    db.exec(`CREATE TRIGGER beside AFTER INSERT ON sys_metadata_activation BEGIN
+      INSERT INTO sys_record_share (id, organization_id, source, source_id) VALUES ('g_beside', '${ORG}', 'rule', 'share_a'); END`);
+    await apply(l);
+    expect(grants()).toEqual([]);
+    expect(l.stored!.completed['declared-rule-copies']).toEqual({ ...first, finished: { at: expect.any(String), summary: { activationRows: 1, grantsRemoved: 1, clonesFinished: 1 } } });
+  });
+
+  it('switch rows that cannot be read with their package: one line, nothing written', async () => {
+    db.exec('ALTER TABLE sys_metadata_activation DROP COLUMN package_id');
+    clonedRule('srule_a', 'share_a_custom', { package_id: PKG });
+    grant('g1', 'share_a', 'declared_recipient');
+    const report = await apply(ledger());
+    expect(report.warnings).toEqual([expect.stringMatching(/srule_a share_a_custom: .*package_id column, is missing/)]);
+    expect(switchesLeft()).toBe(0);
+    expect(grants()).toHaveLength(1);
   });
 
   it('a declaration whose own name ends as a clone\'s does is not read as a clone', async () => {

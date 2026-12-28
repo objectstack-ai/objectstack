@@ -88,7 +88,7 @@ function undeclaredReasonOf(composition: SchemaMigrationComposition): string | n
   if (composition.hostConfigPath !== null && !composition.hostConfigLoaded) {
     return `${composition.hostConfigPath} did not load (${composition.hostConfigError ?? 'no detail'})`;
   }
-  if (!composition.servedBoot.mirrored) return 'this directory has no objectstack.config.ts and no compiled artifact, so run the plan in the deployment\'s own project directory';
+  if (!composition.servedBoot.mirrored) return 'this directory has no objectstack.config.ts and no compiled artifact, so run this in the deployment\'s own project directory';
   const unread = unreadInstalledPackages(composition);
   return unread > 0 ? `${unread} installed package(s) did not load` : null;
 }
@@ -857,6 +857,7 @@ export default class OrganizationOwnershipCeremony extends Command {
         database: stack.dbLabel,
         catalog,
         ...declaredPortsOf(kernel),
+        declarationsIncomplete: undeclaredReasonOf(stack.composition),
         notNull: {
           // [18.x step 5d] NOT NULL through the drift apply door of the driver
           // that holds the table, for a table this composition declares.

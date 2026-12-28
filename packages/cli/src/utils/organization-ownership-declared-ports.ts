@@ -17,7 +17,7 @@ import {
   type DeclaredWebhooksPort,
 } from './organization-ownership-apply.js';
 import { Sql, type OrganizationOwnershipPlan, type PlanReader } from './organization-ownership-plan.js';
-import { declaredItemsOf, findSettledClones, rulesFirstPassOf } from './organization-ownership-settled-clones.js';
+import { declarationsOf, findSettledClones, rulesPassOf } from './organization-ownership-settled-clones.js';
 
 type ServiceLookup = { getService(name: string): unknown };
 
@@ -32,6 +32,23 @@ async function declaredItems(kernel: ServiceLookup, type: string): Promise<unkno
   return Array.isArray(listed) ? listed : [];
 }
 
+/** The items of `type` a disabled package declares, which no listing serves: each by name and package. */
+function disabledItems(kernel: ServiceLookup, type: string): Array<{ name: string; packageId: string | null }> {
+  const engine = kernel.getService('objectql') as { registry?: unknown; _registry?: unknown };
+  const registry = (engine.registry ?? engine._registry) as {
+    listItems?(type: string, packageId?: string, options?: { includeDisabledPackages?: boolean }): unknown[] | undefined;
+  } | undefined;
+  const keyed = (items: unknown[] | undefined): Map<string, { name: string; packageId: string | null }> => new Map(
+    (items ?? []).map((item) => {
+      const { name, _packageId: packageId } = item as { name?: unknown; _packageId?: unknown };
+      const entry = { name: String(name ?? ''), packageId: typeof packageId === 'string' && packageId ? packageId : null };
+      return [JSON.stringify([entry.packageId, entry.name]), entry];
+    }),
+  );
+  const served = keyed(registry?.listItems?.(type));
+  return [...keyed(registry?.listItems?.(type, undefined, { includeDisabledPackages: true }))].filter(([key]) => !served.has(key)).map(([, item]) => item);
+}
+
 export function declaredPortsOf(kernel: ServiceLookup): {
   declaredSharingRules: DeclaredSharingRulesPort;
   declaredWebhooks: DeclaredWebhooksPort;
@@ -43,6 +60,7 @@ export function declaredPortsOf(kernel: ServiceLookup): {
       // judged by the plugin's own translation, so a name it refuses to
       // serve is never one a mirror's grants are renamed onto.
       rules: async () => judgeDeclaredSharingRules(await declaredItems(kernel, 'sharing_rule')),
+      disabled: async () => disabledItems(kernel, 'sharing_rule'),
     },
     declaredWebhooks: {
       // [18.x step 5a] What plugin-webhooks serves: the registry's declared
@@ -51,15 +69,19 @@ export function declaredPortsOf(kernel: ServiceLookup): {
       // copy is never settled onto it.
       list: async () => {
         const { WebhookSchema } = await import('@objectstack/spec/automation');
-        const out = new Map<string, string | null>();
+        // [ADR-0150 D4] One per package and name: every holder of a name, never the first one listed.
+        const out = new Map<string, { name: string; packageId: string | null; active: boolean }>();
         for (const item of await declaredItems(kernel, 'webhook')) {
           const parsed = WebhookSchema.safeParse(item);
-          if (!parsed.success || out.has(parsed.data.name)) continue;
-          const packageId = (item as { _packageId?: unknown })._packageId;
-          out.set(parsed.data.name, typeof packageId === 'string' && packageId ? packageId : null);
+          if (!parsed.success) continue;
+          const stamped = (item as { _packageId?: unknown })._packageId;
+          const packageId = typeof stamped === 'string' && stamped ? stamped : null;
+          const key = JSON.stringify([packageId, parsed.data.name]);
+          if (!out.has(key)) out.set(key, { name: parsed.data.name, packageId, active: parsed.data.isActive !== false });
         }
-        return [...out].map(([name, packageId]) => ({ name, packageId }));
+        return [...out.values()];
       },
+      disabled: async () => disabledItems(kernel, 'webhook'),
     },
   };
 }
@@ -78,8 +100,8 @@ async function recordedCheckpoint(plan: OrganizationOwnershipPlan, reader: PlanR
  * The lines the plan carries for settled clones whose declaration has no
  * switch row: `--apply` reads the same ones. The plan's own boot composes no
  * host stack, so it does not hold the application's declarations; `declaring`
- * boots one that does, read-only, and only once a stored row carries a clone's
- * name. When that boot or its declarations cannot be read, the line says this
+ * boots one that does, read-only, and only once a stored row depends on the
+ * answer. When that boot or its declarations cannot be read, the line says this
  * part was not checked: the rest of the plan stands.
  */
 export async function settledCloneWarnings(opts: {
@@ -89,11 +111,10 @@ export async function settledCloneWarnings(opts: {
   /** `incomplete`: why that boot holds fewer declarations than the deployment, or `null`. */
   declaring(): Promise<{ kernel: ServiceLookup; incomplete: string | null; shutdown(): Promise<unknown> }>;
 }): Promise<string[]> {
-  const firstPass = rulesFirstPassOf(await recordedCheckpoint(opts.plan, opts.reader));
-  const out: string[] = [];
+  const rules = rulesPassOf(await recordedCheckpoint(opts.plan, opts.reader));
+  const out = new Set<string>();
   let declaring: Awaited<ReturnType<typeof opts.declaring>> | undefined;
-  let failed = false;
-  let incomplete: string | null = null;
+  let failure: string | null = null;
   try {
     for (const kind of ['webhook', 'sharing_rule'] as const) {
       const { warnings } = await findSettledClones(kind, {
@@ -103,31 +124,22 @@ export async function settledCloneWarnings(opts: {
           return new Sql(reader, reader.dialect);
         },
         declared: async () => {
-          if (failed) return null;
-          try {
-            declaring ??= await opts.declaring();
-            incomplete = declaring.incomplete;
-            return await declaredItemsOf(kind, declaredPortsOf(declaring.kernel));
-          } catch (error) {
-            failed = true;
-            incomplete = error instanceof Error ? error.message : String(error);
-            return null;
+          if (failure === null) {
+            try {
+              declaring ??= await opts.declaring();
+              return await declarationsOf(kind, { ...declaredPortsOf(declaring.kernel), declarationsIncomplete: declaring.incomplete });
+            } catch (error) {
+              failure = error instanceof Error ? error.message : String(error);
+            }
           }
+          return { items: [], disabled: [], incomplete: failure };
         },
-        firstPass,
+        rules,
       });
-      out.push(...warnings);
+      for (const warning of warnings) out.add(warning);
     }
   } finally {
     await declaring?.shutdown();
   }
-  if (incomplete !== null) {
-    out.push(
-      'NOT CHECKED in full: whether a stored webhook or sharing rule named as the upgrade names a settled copy (NAME_custom) stands ' +
-        `beside a declared one that has no switch row. What this deployment declares could not all be read: ${incomplete}. The rest of ` +
-        'this plan is complete. Resolve that and plan again to have this part answered before --apply, which checks it again ' +
-        'before its first write.',
-    );
-  }
-  return out;
+  return [...out];
 }

@@ -50,9 +50,11 @@ import {
 import {
   activationDoor,
   cloneNameOf,
-  declaredItemsOf,
+  declarationsOf,
   findSettledClones,
-  rulesFirstPassOf,
+  rulesPassOf,
+  notCheckedLine,
+  type RulesPass,
   type SettledClones,
   type SettledKind,
 } from './organization-ownership-settled-clones.js';
@@ -379,7 +381,9 @@ export interface MetadataLockPort {
  */
 export interface DeclaredSharingRulesPort {
   /** `packageId`: the declaring package, for the switch row a settled copy writes (`declared-rule-copies`). */
-  rules(): Promise<ReadonlyArray<{ name: string; refused: string | null; packageId?: string | null; /** The object it shares. */ object?: string | null }>>;
+  rules(): Promise<ReadonlyArray<{ name: string; refused: string | null; packageId?: string | null; /** The object it shares. */ object?: string | null; /** `false`: declared inactive. */ active?: boolean }>>;
+  /** The declared rules of a disabled package, which {@link rules} leaves out. */
+  disabled?(): Promise<ReadonlyArray<{ name: string; packageId: string | null }>>;
 }
 
 /**
@@ -390,9 +394,9 @@ export interface DeclaredSharingRulesPort {
  */
 export async function judgeDeclaredSharingRules(
   items: readonly unknown[],
-): Promise<Array<{ name: string; refused: string | null; packageId: string | null; object: string | null }>> {
+): Promise<Array<{ name: string; refused: string | null; packageId: string | null; object: string | null; active: boolean }>> {
   const { translateDeclaredSharingRule } = await import('@objectstack/plugin-sharing');
-  const out: Array<{ name: string; refused: string | null; packageId: string | null; object: string | null }> = [];
+  const out: Awaited<ReturnType<typeof judgeDeclaredSharingRules>> = [];
   for (const item of items) {
     const name = (item as { name?: unknown } | null)?.name;
     if (typeof name !== 'string' || name === '') continue;
@@ -403,6 +407,7 @@ export async function judgeDeclaredSharingRules(
       refused: skip ? describeDeclaredRuleSkip(skip) : null,
       packageId: typeof packageId === 'string' && packageId ? packageId : null,
       object: text((item as { object?: unknown }).object),
+      active: (item as { active?: unknown }).active !== false,
     });
   }
   return out;
@@ -470,7 +475,14 @@ export interface CeremonyCheckpoint {
    * ceremony wrote carries none and reads as generation 0.
    */
   shapeGeneration?: number;
-  completed: Partial<Record<CeremonyStep, { at: string; summary: Record<string, number> }>>;
+  /** `finished`: what later runs wrote for a settlement that was already complete, beside its own summary. */
+  completed: Partial<Record<CeremonyStep, { at: string; summary: Record<string, number>; finished?: { at: string; summary: Record<string, number> } }>>;
+  /**
+   * The settlements a run completed without reading everything the deployment
+   * declares: the next run settles them again. `ruleNames`: what
+   * `sys_sharing_rule` held then, when that was the rules' first pass.
+   */
+  notLookedAt?: Partial<Record<CeremonyStep, { ruleNames?: string[] }>>;
   /**
    * The `--metadata-choice` rows whose conflict this ceremony resolved, recorded
    * before the conflict's organization rows are deleted: a rerun after a crash
@@ -726,6 +738,8 @@ export interface ApplyOptions {
    * seeded `sys_webhook` row blocks instead of settling it.
    */
   declaredWebhooks?: DeclaredWebhooksPort;
+  /** Why the two ports above hold fewer declarations than the deployment, or `null`: the run says so and settles again next time. */
+  declarationsIncomplete?: string | null;
   /** [18.x step 5d] The schema door the NOT NULL step applies through. Absent, it applies nothing and says so. */
   notNull?: NotNullPort;
   /**
@@ -838,8 +852,8 @@ interface Run {
    * promotion pass mirror deletion re-runs, so a resumed run verifies afresh.
    */
   verifiedTemplateIds: Set<string>;
-  /** {@link rulesFirstPassOf} the ledger as this run found it. */
-  rulesFirstPass: boolean;
+  /** {@link rulesPassOf} the ledger as this run found it. */
+  rulesPass: RulesPass;
   /** The checkpoint this run writes into (set once the ledger is read). */
   checkpoint?: CeremonyCheckpoint;
   /** This apply's `history-renumber` verified `event_seq` and version uniqueness environment-wide. */
@@ -3279,7 +3293,9 @@ async function freeName(run: Run, table: string, base: string, taken: Set<string
  * service).
  */
 export interface DeclaredWebhooksPort {
-  list(): Promise<ReadonlyArray<{ name: string; packageId: string | null }>>;
+  list(): Promise<ReadonlyArray<{ name: string; packageId: string | null; /** `false`: declared inactive. */ active?: boolean }>>;
+  /** The declared webhooks of a disabled package, which {@link list} leaves out. */
+  disabled?(): Promise<ReadonlyArray<{ name: string; packageId: string | null }>>;
 }
 
 /** The package a `sys_webhook` row's own definition names (`_packageId`), or `null`. */
@@ -4019,36 +4035,51 @@ const settledClonesOf = (run: Run, kind: SettledKind): Promise<SettledClones> =>
   findSettledClones(kind, {
     plan: run.plan,
     sqlOf: (database) => run.databases.get(database)!.sql,
-    declared: async () => declaredItemsOf(kind, run.opts),
-    firstPass: run.rulesFirstPass,
+    declared: () => declarationsOf(kind, run.opts),
+    rules: run.rulesPass,
   });
 
 /** Finish the clones `kind`'s settlement left unfinished: the two writes a clone's declaration owes, and what is only reported. */
-async function finishSettledClones(run: Run, step: CeremonyStep, kind: SettledKind): Promise<StepReport> {
-  const { due, undecided } = await settledClonesOf(run, kind);
+async function finishSettledClones(run: Run, step: CeremonyStep, kind: SettledKind): Promise<StepReport & Pick<SettledClones, 'notChecked' | 'ruleNames'>> {
+  const { due, undecided, notChecked, ruleNames } = await settledClonesOf(run, kind);
   const summary: Record<string, number> = {};
   const notes: string[] = [];
   for (const { table, id, clone, declared, packageId } of due) {
     // The grants first, the switch last: a clone is found by the missing switch row.
-    const grants = kind === 'sharing_rule' ? await removeDeclaredRuleGrants(run, declared) : 0;
-    if (grants > 0) summary.grantsRemoved = (summary.grantsRemoved ?? 0) + grants;
+    // Then the grants once more: a server beside this run may have made some before it saw the switch.
+    let grants = kind === 'sharing_rule' ? await removeDeclaredRuleGrants(run, declared) : 0;
     if (await setActivation(run, kind, declared, packageId, false)) summary.activationRows = (summary.activationRows ?? 0) + 1;
+    if (kind === 'sharing_rule') grants += await removeDeclaredRuleGrants(run, declared);
+    if (grants > 0) summary.grantsRemoved = (summary.grantsRemoved ?? 0) + grants;
     summary.clonesFinished = (summary.clonesFinished ?? 0) + 1;
     notes.push(
       `${table} ${id}: ${clone} was made of the stored copy of the declared ${declared}, which is now switched off. ` +
         `To run both, switch it on (${activationDoor(kind, declared, packageId)} with { "enabled": true }).`,
     );
   }
-  return { step, status: 'done', summary, blockers: [], notes: [...notes, ...undecided] };
+  if (notChecked !== null) notes.push(notCheckedLine(notChecked));
+  return { step, status: 'done', summary, blockers: [], notes: [...notes, ...undecided], notChecked, ruleNames };
 }
+
+/** `a` with the counts of `b` added. */
+const added = (a: Record<string, number>, b: Record<string, number>): Record<string, number> => {
+  const sum = { ...a };
+  for (const [key, n] of Object.entries(b)) sum[key] = (sum[key] ?? 0) + n;
+  return sum;
+};
 
 /** A settlement, after what an earlier one left unfinished: before it, so a clone it makes now is not read as one. */
 const afterUnfinished = (step: CeremonyStep, kind: SettledKind, settle: (run: Run) => Promise<StepReport>) => async (run: Run): Promise<StepReport> => {
   const finished = await finishSettledClones(run, step, kind);
   const report = await settle(run);
-  const summary = { ...report.summary };
-  for (const [key, n] of Object.entries(finished.summary)) summary[key] = (summary[key] ?? 0) + n;
-  return { ...report, summary, notes: [...finished.notes, ...report.notes] };
+  // Kept with the checkpoint, so the step is settled again by a run that can read what this one could not.
+  const checkpoint = run.checkpoint!;
+  const unread: NonNullable<CeremonyCheckpoint['notLookedAt']> = { ...checkpoint.notLookedAt };
+  delete unread[step];
+  if (finished.notChecked !== null) unread[step] = finished.ruleNames ? { ruleNames: finished.ruleNames } : {};
+  if (Object.keys(unread).length > 0) checkpoint.notLookedAt = unread;
+  else delete checkpoint.notLookedAt;
+  return { ...report, summary: added(report.summary, finished.summary), notes: [...finished.notes, ...report.notes] };
 };
 
 // ── The run ──────────────────────────────────────────────────────────────────
@@ -4235,7 +4266,7 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
     movedIn: new Map(),
     saved: new Map(),
     verifiedTemplateIds: new Set(),
-    rulesFirstPass: false,
+    rulesPass: { first: false, stoodThen: null },
   };
   // Refuses (driver, catalog, an uninventoried table) before anything is written.
   run.plan = await planFor(run);
@@ -4246,7 +4277,11 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
 
   const stored = await opts.ledger.read();
   // The applied choices outlive a new digest: their rows are already resolved.
-  const applied = stored?.metadataChoicesApplied?.length ? { metadataChoicesApplied: [...stored.metadataChoicesApplied] } : {};
+  // So does what an earlier run could not look at.
+  const applied = {
+    ...(stored?.metadataChoicesApplied?.length ? { metadataChoicesApplied: [...stored.metadataChoicesApplied] } : {}),
+    ...(stored?.notLookedAt ? { notLookedAt: { ...stored.notLookedAt } } : {}),
+  };
   const checkpoint: CeremonyCheckpoint =
     stored && stored.ceremony === 'ADR-0131 D10' && stored.inventoryDigest === before.inventoryDigest
       ? { ceremony: 'ADR-0131 D10', inventoryDigest: before.inventoryDigest, shapeGeneration: ORGANIZATION_OWNERSHIP_SHAPE_GENERATION, completed: { ...stored.completed }, ...applied }
@@ -4254,14 +4289,17 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
   await validateMetadataChoices(run, new Set(checkpoint.metadataChoicesApplied ?? []));
   refuseUnreviewedChoices(run.plan, opts);
   run.checkpoint = checkpoint;
-  run.rulesFirstPass = rulesFirstPassOf(stored);
+  run.rulesPass = rulesPassOf(stored);
   for (const kind of Object.values(SETTLEMENTS)) {
     for (const warning of (await settledClonesOf(run, kind)).warnings) {
+      if (before.warnings.includes(warning)) continue;
       before.warnings.push(warning);
       opts.onWarning?.(warning);
     }
   }
-  const resumedFrom = CEREMONY_STEPS.filter((s) => checkpoint.completed[s]);
+  /** A step an earlier run finished, having read what it needed. */
+  const doneOf = (s: CeremonyStep) => (checkpoint.notLookedAt?.[s] ? undefined : checkpoint.completed[s]);
+  const resumedFrom = CEREMONY_STEPS.filter((s) => doneOf(s));
   const steps: StepReport[] = [];
   const superseded = stored && stored.inventoryDigest !== before.inventoryDigest
     ? CEREMONY_STEPS.filter((s) => stored.completed?.[s])
@@ -4279,7 +4317,7 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
       steps.push({ step, status: 'not-reached', summary: {}, blockers: [], notes: [] });
       continue;
     }
-    const done = checkpoint.completed[step];
+    const done = doneOf(step);
     // `attribution` runs again even when checkpointed, when the plan derives
     // an owner for rows still NULL: it writes only where `organization_id IS
     // NULL`, so it never re-derives an owner already written (D10 item 3), and
@@ -4370,8 +4408,8 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
         steps.push({ step, status: 'checkpointed', summary: done.summary, blockers: [], notes: again.notes });
         continue;
       }
-      steps.push(again);
-      checkpoint.completed[step] = { at: now().toISOString(), summary: again.summary };
+      steps.push({ step, status: again.status, summary: again.summary, blockers: [], notes: again.notes });
+      checkpoint.completed[step] = { ...done, finished: { at: now().toISOString(), summary: added(done.finished?.summary ?? {}, again.summary) } };
       await opts.ledger.write(checkpoint, { complete: false, blocking: 0, advisory: 0 });
       run.columns.clear();
       continue;
@@ -4405,7 +4443,8 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
       stopped = true;
       continue;
     }
-    checkpoint.completed[step] = { at: now().toISOString(), summary: report.summary };
+    // What a run that could not read every declaration settled stays in the summary of the one that could.
+    checkpoint.completed[step] = { at: now().toISOString(), summary: added(checkpoint.completed[step]?.summary ?? {}, report.summary) };
     await opts.ledger.write(checkpoint, { complete: false, blocking: 0, advisory: 0 });
     // Later steps read the tables as this one left them.
     run.columns.clear();
@@ -4508,5 +4547,6 @@ export function checkpointFromDetails(details: unknown): CeremonyCheckpoint | nu
     ...(typeof cp.shapeGeneration === 'number' ? { shapeGeneration: cp.shapeGeneration } : {}),
     completed: { ...cp.completed },
     ...(applied.length ? { metadataChoicesApplied: applied } : {}),
+    ...(cp.notLookedAt && typeof cp.notLookedAt === 'object' ? { notLookedAt: { ...cp.notLookedAt } } : {}),
   };
 }

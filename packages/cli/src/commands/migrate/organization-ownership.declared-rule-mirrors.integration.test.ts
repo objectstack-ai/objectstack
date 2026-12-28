@@ -45,12 +45,14 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
-import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ORGANIZATION_OWNERSHIP_MIGRATION_ID } from '@objectstack/spec/system';
 import { bootStack } from '@objectstack/verify';
+import { MessagingServicePlugin } from '@objectstack/service-messaging';
+import { WebhookOutboxPlugin } from '@objectstack/plugin-webhooks';
 import { findV17ShapeTables, OrganizationOwnershipBootGuardPlugin } from '@objectstack/runtime';
 import { isExitSignal } from '../../utils/format.js';
 import { readOrganizationOwnershipMarker } from '../../utils/organization-ownership-drop-gate.js';
@@ -80,7 +82,10 @@ const OVERRIDING_ENV = [
   'OS_MULTI_ORG_ENABLED', 'OS_SKIP_SCHEMA_SYNC', 'NODE_ENV',
 ] as const;
 
-/** A package declaring one sharing rule; built anew per boot, as `bootStack` asks. */
+/** What `requires: ['webhooks']` mounts in the command's boot; `bootStack` is handed it. */
+const webhookPlugins = () => [new MessagingServicePlugin(), new WebhookOutboxPlugin()];
+
+/** A package declaring one webhook and the sharing rules; built anew per boot, as `bootStack` asks. */
 const stackConfig = () => ({
   manifest: { id: 'com.test.declared_rule_mirrors', name: 'Declared rule mirrors', type: 'app', version: '1.0.0' },
   objects: [
@@ -90,6 +95,8 @@ const stackConfig = () => ({
       fields: { name: { type: 'text', label: 'Name' }, status: { type: 'text', label: 'Status' } },
     },
   ],
+  requires: ['webhooks'],
+  webhooks: [{ name: 'deal_changed', object: 'crm_deal', triggers: ['create'], url: 'https://hooks.example/deal' }],
   sharingRules: DECLARED.map((name) => ({
     name,
     type: 'criteria',
@@ -203,7 +210,7 @@ describe('os migrate organization-ownership on a database whose packages declare
     writeFileSync(join(dir, 'objectstack.config.mjs'), `export default ${JSON.stringify(stackConfig(), null, 2)};\n`);
 
     // The served boot of this release, over the file.
-    const stack = await bootStack(stackConfig(), { databaseFile: file });
+    const stack = await bootStack(stackConfig(), { databaseFile: file, extraPlugins: webhookPlugins() });
     try {
       servedAtBoot = await servedRules(stack.kernel);
     } finally {
@@ -310,7 +317,7 @@ describe('os migrate organization-ownership on a database whose packages declare
     sql('ALTER TABLE sys_job ADD COLUMN organization_id varchar(255)');
     const served = await bootStack(stackConfig(), {
       databaseFile: file,
-      extraPlugins: [new OrganizationOwnershipBootGuardPlugin({ dev: true })],
+      extraPlugins: [...webhookPlugins(), new OrganizationOwnershipBootGuardPlugin({ dev: true })],
     });
     try {
       const engine = served.kernel.getService('objectql') as Parameters<typeof findV17ShapeTables>[0] &
@@ -339,6 +346,11 @@ describe('os migrate organization-ownership on a database whose packages declare
       );
     clone('rule_clone_1', `${DECLARED[0]}_custom`, 'com.test.declared_rule_mirrors');
     clone('rule_clone_2', `${DECLARED[1]}_custom`, null);
+    sql(
+      'INSERT INTO sys_webhook (id, organization_id, name, label, object_name, triggers, url, method, active, managed_by, customized) ' +
+        `SELECT 'hook_clone', id, 'deal_changed_custom', 'Deal', 'crm_deal', '["create"]', 'https://hooks.example/own', 'post', 1, 'admin', 0 ` +
+        `FROM sys_organization WHERE slug = 'default'`,
+    );
     // The lifecycle-classed objects have a database of their own, so the plan reads two.
     const telemetry = new Database(join(dir, 'telemetry.db'));
     telemetry.exec(`CREATE TABLE sys_audit_log (id TEXT PRIMARY KEY, object_name TEXT, record_id TEXT, old_value TEXT, new_value TEXT);
@@ -351,6 +363,11 @@ describe('os migrate organization-ownership on a database whose packages declare
     let plan: Awaited<ReturnType<typeof run>>;
     let unloadable: Awaited<ReturnType<typeof run>>;
     let outside: Awaited<ReturnType<typeof run>>;
+    let notLoaded: Awaited<ReturnType<typeof run>>;
+    const applied: Array<Awaited<ReturnType<typeof run>>> = [];
+    const applyOf = (reviewed: string, out: string) => run([
+      '--dev', '--apply', '--backup-taken', '--plan-file', join(dir, reviewed), '--database-url', `file:${file}`, '--json', '--out', join(dir, out),
+    ]);
     try {
       plan = await run([...planArgs, planFile]);
       // The plan's boots — the one that holds the declarations among them — wrote the plan file and nothing else.
@@ -364,15 +381,40 @@ describe('os migrate organization-ownership on a database whose packages declare
       outside = await run([...planArgs, join(dir, 'plan-3.json')]);
       writeFileSync(config, `throw new Error('refused by the test');\n`);
       unloadable = await run([...planArgs, join(dir, 'plan-4.json')]);
+      applied.push(await applyOf('plan-4.json', 'apply-4.json'));
       renameSync(join(dir, 'kept.mjs'), config);
+
+      // An installed package this release does not load.
+      const ledger = join(dir, 'home', 'installed-packages');
+      mkdirSync(ledger, { recursive: true });
+      const installed = { id: 'com.test.installed', name: 'Installed', type: 'app', version: '1.0.0', engines: { protocol: '^3' } };
+      writeFileSync(join(ledger, 'com.test.installed.json'), JSON.stringify({
+        packageId: installed.id, versionId: '1.0.0', manifestId: installed.id, version: '1.0.0', manifest: installed,
+        installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
+      }));
+      process.env.OS_HOME = join(dir, 'home');
+      notLoaded = await run([...planArgs, join(dir, 'plan-5.json')]);
+      applied.push(await applyOf('plan-5.json', 'apply-5.json'));
     } finally {
       delete process.env.OS_TELEMETRY_DB;
+      delete process.env.OS_HOME;
     }
-    for (const [{ payload, exitCode }, why] of [[outside, /no objectstack\.config\.ts/], [unloadable, /refused by the test/]] as const) {
+    // --apply says the same, writes no switch, and leaves this part to the next run.
+    for (const { payload, exitCode } of applied) {
+      expect(payload.error, JSON.stringify(payload).slice(0, 800)).toBeUndefined();
+      expect([exitCode, payload.report.complete]).toEqual([0, true]);
+    }
+    expect(applied.map((a) => a.payload.report.warnings.filter((w: string) => w.startsWith('NOT CHECKED: ')))).toEqual([
+      [expect.stringMatching(/refused by the test/)], [expect.stringMatching(/1 installed package\(s\) did not load/)],
+    ]);
+    expect(sql('SELECT COUNT(*) AS n FROM sys_metadata_activation')).toEqual([{ n: 0 }]);
+    for (const [{ payload, exitCode }, why] of [
+      [outside, /no objectstack\.config\.ts/], [unloadable, /refused by the test/], [notLoaded, /1 installed package\(s\) did not load/],
+    ] as const) {
       expect(payload.error, JSON.stringify(payload).slice(0, 800)).toBeUndefined();
       expect(exitCode).toBe(0);
       expect(payload.plan.tables.length).toBe(plan.payload.plan.tables.length);
-      expect(payload.plan.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^NOT CHECKED in full: /)]));
+      expect(payload.plan.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^NOT CHECKED: /)]));
       expect(payload.plan.warnings.find((w: string) => w.startsWith('NOT CHECKED'))).toMatch(why);
     }
     expect(plan.payload.error, JSON.stringify(plan.payload).slice(0, 800)).toBeUndefined();
@@ -395,5 +437,23 @@ describe('os migrate organization-ownership on a database whose packages declare
     expect(sql(`SELECT name, package_id, active FROM sys_metadata_activation WHERE metadata_type = 'sharing_rule'`)).toEqual([
       { name: DECLARED[0], package_id: 'com.test.declared_rule_mirrors', active: 0 },
     ]);
+
+    // Every address the lines print is one the door itself takes, as printed.
+    const lines = [...report.warnings, ...report.steps.flatMap((s: { notes: string[] }) => s.notes)].join('\n');
+    const doors = [...new Set([...lines.matchAll(/POST \/api\/v1(\/security\/_activation\/\S+) with/g)].map((m) => m[1]!))].sort();
+    expect(doors).toHaveLength(3);
+    const served = await bootStack(stackConfig(), { databaseFile: file, extraPlugins: webhookPlugins() });
+    try {
+      const admin = await served.signIn();
+      for (const door of doors) for (const enabled of [false, true]) {
+        const res = await served.apiAs(admin, 'POST', door, { enabled });
+        expect([door, res.status, res.status === 200 ? '' : await res.text()]).toEqual([door, 200, '']);
+      }
+    } finally {
+      await served.stop();
+    }
+    expect(sql('SELECT name, active FROM sys_metadata_activation ORDER BY name')).toEqual(
+      ['deal_changed', DECLARED[0], DECLARED[1]].map((name) => ({ name, active: 1 })),
+    );
   }, CASE_TIMEOUT_MS);
 });
