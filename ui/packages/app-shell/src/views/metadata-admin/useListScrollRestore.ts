@@ -73,6 +73,7 @@ export function useListScrollRestore<T extends HTMLElement>(key: string, ready: 
   // draws a skeleton first has no anchor, and so no scroller of its own, until
   // it is drawn.
   React.useLayoutEffect(() => {
+    if (!ready) return;
     const scroller = scrollParentOf(anchorRef.current);
     if (!scroller) return;
     const isPage = typeof document !== 'undefined' && scroller === document.scrollingElement;

@@ -51,8 +51,9 @@ describe('configurableHomeEntries', () => {
   it('judges by what an entry opens: a fixed id pointed elsewhere stays, under an id of its own', () => {
     const own = { id: HOME.id, type: 'url', label: 'Portal', url: '/apps/crm/page/portal' };
     const list = { id: 'nav_workbench_approvals', type: 'object', label: 'To sign', objectName: 'contract' };
-    const kept = configurableHomeEntries(items(own, list, TASKS), []);
-    expect(kept.map((e) => e.label)).toEqual(['Portal', 'To sign', 'Tasks']);
+    const kept = configurableHomeEntries(items(own, list, TASKS, { ...own, label: 'Portal 2' }), []);
+    expect(kept.map((e) => e.label)).toEqual(['Portal', 'To sign', 'Tasks', 'Portal 2']);
+    expect(new Set(kept.map((e) => e.id)).size).toBe(kept.length);
     const taken = fixedHomeEntries({ segment: 'w', labels, unread: 0, approvals: 0 }).map((e) => e.id);
     expect(kept.filter((e) => taken.includes(e.id))).toEqual([]);
   });

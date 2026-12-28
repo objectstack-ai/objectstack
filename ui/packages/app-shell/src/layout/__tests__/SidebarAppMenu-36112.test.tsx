@@ -765,6 +765,15 @@ describe('the workbench is the first row of the app menu (objectstack#39885)', (
     expect(screen.getByTestId('address')).toHaveTextContent('/apps/com.objectstack.workbench/component/workbench/home');
   });
 
+  it('an override with `active: false` takes neither the row nor the name of the workbench away (objectstack#46560)', async () => {
+    apps = [CRM, { ...WORKBENCH, active: false }];
+    await renderServed(['crm', 'workbench']);
+    expect(rowIds()[0]).toBe('sidebar-app-menu-row-workbench');
+    cleanup();
+    await renderServed(['crm', 'workbench'], 'com.objectstack.workbench');
+    expect(menu().getByTestId('sidebar-app-menu-row-workbench').querySelector('svg.lucide-check')).not.toBeNull();
+  });
+
   it('first, and checked, inside the workbench', async () => {
     apps = [CRM, SERVICE, WORKBENCH];
     await renderServed(['crm', 'service', 'workbench'], 'com.objectstack.workbench');

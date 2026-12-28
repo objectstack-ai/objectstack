@@ -68,6 +68,7 @@ vi.mock('./MetadataInspector', () => ({
   useMetadataInspector: () => ({ showDebug: false, toggle: () => {} }),
 }));
 
+import { REMEMBERED_PAGE_STATE } from '../components/RememberedPageFallback';
 import { RecordDetailView } from './RecordDetailView';
 import { NavigationProvider } from '../context/NavigationContext';
 import { RECORD_NAMED_PAGE_ROUTE } from '../console/AppContent';
@@ -153,15 +154,16 @@ function makeMetadata(pages: unknown[], loading = false) {
   } as never;
 }
 
-function mount(url: string, opts: { loading?: boolean } = {}) {
+function mount(url: string, opts: { loading?: boolean; state?: object } = {}) {
   const { ds, release } = makeDataSource();
   const view = <RecordDetailView dataSource={ds as never} objects={[objectDef] as never} onEdit={() => {}} />;
   const utils = render(
-    <MemoryRouter initialEntries={[url]}>
+    <MemoryRouter initialEntries={[{ pathname: url, state: opts.state }]}>
       <MetadataCtx.Provider value={makeMetadata(PAGES, opts.loading)}>
         <NavigationProvider>
           <Routes>
             <Route path="/apps/:appName">
+              <Route index element={<h1>Landing</h1>} />
               <Route path=":objectName/record/:recordId" element={view} />
               <Route path={RECORD_NAMED_PAGE_ROUTE} element={view} />
             </Route>
@@ -270,6 +272,12 @@ describe('the named record page route (objectui#12715)', () => {
       ['a page that is not a record page', APP_PAGE.name],
       ["another object's record page", OTHER_OBJECT_PAGE.name],
     ];
+
+    it('gives way to the landing when it was opened as the last page of its app (objectstack#46560)', async () => {
+      mount(`/apps/demo/${OBJECT}/record/${REC}/page/no_such_page`, { state: { [REMEMBERED_PAGE_STATE]: '/apps/demo' } });
+      expect(await screen.findByRole('heading', { name: 'Landing' })).toBeInTheDocument();
+      expect(screen.queryByTestId('record-page-not-found')).toBeNull();
+    });
 
     it.each(cases)('%s shows page-not-found, never the default page or the other page', async (_label, name) => {
       const { container, ds } = mount(`/apps/demo/${OBJECT}/record/${REC}/page/${name}`);

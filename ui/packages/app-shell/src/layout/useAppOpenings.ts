@@ -119,15 +119,19 @@ export function useAppOpenings(): (app: any) => AppOpening {
       gates,
       templateContext,
     };
-    if (!view.areas.some((area) => area.id === memory.areaId)) return landing;
     // An area picked and left without a page of its own opens on its first entry.
     const page = memory.page === undefined ? firstAreaPage(view, memory.areaId) : `${basePath}${memory.page}`;
-    const entry = page === null ? null : areaPageEntry(view, memory.areaId, page);
-    if (page === null || entry === null) return landing;
-    return {
-      to: page,
-      state: { [SIDEBAR_AREA_STATE]: memory.areaId, [REMEMBERED_PAGE_STATE]: basePath },
-      lastPage: entryName(entry, t, targetLabel, language),
-    };
+    if (page === null) return landing;
+    // The remembered area first, then the others: an entry may have moved to one of them.
+    for (const areaId of new Set([memory.areaId, ...view.areas.map((area) => area.id)])) {
+      const entry = areaPageEntry(view, areaId, page);
+      if (entry === null) continue;
+      return {
+        to: page,
+        state: { [SIDEBAR_AREA_STATE]: areaId, [REMEMBERED_PAGE_STATE]: basePath },
+        lastPage: entryName(entry, t, targetLabel, language),
+      };
+    }
+    return landing;
   };
 }

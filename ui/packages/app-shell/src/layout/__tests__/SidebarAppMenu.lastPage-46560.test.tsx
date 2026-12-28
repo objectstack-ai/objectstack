@@ -66,12 +66,14 @@ vi.mock('../../providers/ExpressionProvider', () => ({
   useHasExpressionScope: () => true,
 }));
 
-vi.mock('../../utils', () => ({
-  resolveKeyedI18nLabel: (label: unknown) => (typeof label === 'string' ? label : ''),
-  matchAppBySegment: (apps: Array<{ name?: string }>, segment?: string) =>
-    apps.find((a) => a?.name === segment),
-  appRouteSegment: (app: { name?: string }) => app?.name,
-}));
+vi.mock('../../utils', async () => {
+  const { matchAppBySegment, appRouteSegment } = await import('../../utils/appRoute');
+  return {
+    resolveKeyedI18nLabel: (label: unknown) => (typeof label === 'string' ? label : ''),
+    matchAppBySegment,
+    appRouteSegment,
+  };
+});
 
 // Lazy lucide DynamicIcon would suspend mid-test; a null icon is enough here.
 vi.mock('../../utils/getIcon', () => ({ getIcon: () => () => null }));
@@ -138,7 +140,8 @@ import { AdapterCtx } from '@object-ui/react';
 import { NotFoundState } from '../../components/NotFoundState';
 import { registerUnsavedEdits } from '../../chrome/unsavedEdits';
 import { WorkbenchAppDock } from '../../console/workbench/WorkbenchAppDock';
-import { readAreaMemory, rememberArea } from '../areaPages';
+import { rememberArea } from '../areaPages';
+import { SIDEBAR_AREA_STATE } from '../sidebarAreaElection';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 
 // ---------------------------------------------------------------------------
@@ -177,12 +180,13 @@ const workbench = {
 };
 const every = [erp, workshop, expenses, workbench];
 
-const page: { path: string; navigate: NavigateFunction | null } = { path: '', navigate: null };
+const page: { path: string; state: unknown; navigate: NavigateFunction | null } = { path: '', state: null, navigate: null };
 function PageProbe() {
   const location = useLocation();
   const navigate = useNavigate();
   React.useEffect(() => {
     page.path = `${location.pathname}${location.search}`;
+    page.state = location.state;
     page.navigate = navigate;
   });
   return null;
@@ -290,9 +294,9 @@ describe('switching to another app', () => {
   });
 
   it('opens the workbench on the address of the home, across no redirect', () => {
-    open('/apps/workbench/sys_task');
-    expect(readAreaMemory(ada, 'workbench')).toEqual({});
-    rememberArea(ada, 'workbench', 'platform:menu', '/sys_task');
+    open('/apps/com.objectstack.workbench/sys_task');
+    expect(localStorage).toHaveLength(0);
+    rememberArea(ada, 'com.objectstack.workbench', 'platform:menu', '/sys_task');
     go('/apps/crm/order');
     openMenu();
     expect(lastPageOf('Workbench')).toBeNull();
@@ -340,11 +344,52 @@ describe('a page the menu holds no more', () => {
     expect(page.path).toBe('/apps/expenses');
   });
 
-  it('opens the landing when the area it was in is gone', () => {
-    rememberArea(ada, 'crm', 'retired', '/order');
+  it.each([
+    ['a page of an area that is gone', '/invoice'],
+    ['an area that is gone, with no page', null],
+  ])('opens the landing for %s', (_what, last) => {
+    rememberArea(ada, 'crm', 'retired', last);
     open('/apps/expenses/trip');
     switchTo('Northwind');
     expect(page.path).toBe('/apps/crm');
+  });
+
+  it('opens the landing when its area is closed to the person now', () => {
+    open('/apps/crm/movement');
+    go('/apps/expenses/trip');
+    permissionsState = { can: (name) => name !== 'movement', hasCapabilities: () => true };
+    openMenu();
+    expect(lastPageOf('Northwind')).toBeNull();
+    act(() => void fireEvent.click(row('Northwind')));
+    expect(page.path).toBe('/apps/crm');
+  });
+});
+
+describe('a page whose entry moved', () => {
+  it('opens in the area that holds it now', () => {
+    const view = open('/apps/crm/customer');
+    view.unmount();
+    const [sales, stock] = erp.areas;
+    const moved = {
+      ...erp,
+      areas: [
+        { ...sales, navigation: [sales!.navigation[0]] },
+        { ...stock, navigation: [...stock!.navigation, sales!.navigation[1]] },
+      ],
+    };
+    open('/apps/expenses/trip', [moved, workshop, expenses, workbench]);
+    switchTo('Northwind');
+    expect(page.path).toBe('/apps/crm/customer');
+    expect(page.state).toMatchObject({ [SIDEBAR_AREA_STATE]: 'stock' });
+  });
+
+  it('opens in an app that got areas since', () => {
+    const view = open('/apps/expenses/trip');
+    view.unmount();
+    const { navigation, ...bare } = expenses;
+    open('/apps/crm/order', [erp, { ...bare, areas: [{ id: 'all', label: 'All', navigation }] }]);
+    switchTo('Expenses');
+    expect(page.path).toBe('/apps/expenses/trip');
   });
 });
 

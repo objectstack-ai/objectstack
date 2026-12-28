@@ -187,9 +187,10 @@ function AddAppSubmenu({ entries }: { entries: readonly AddAppEntry[] }) {
 function LastPage({ name }: { name: string | null | undefined }) {
   const { t } = useObjectTranslation();
   if (!name) return null;
+  const text = t('layout.appSwitcher.lastPage', { defaultValue: 'Last at “{{page}}”', page: name });
   return (
-    <span className="max-w-[55%] shrink-0 truncate text-xs font-normal text-muted-foreground" data-testid="sidebar-app-menu-last-page">
-      {t('layout.appSwitcher.lastPage', { defaultValue: 'Last at “{{page}}”', page: name })}
+    <span className="max-w-[55%] shrink-0 truncate text-xs font-normal text-muted-foreground" title={text} data-testid="sidebar-app-menu-last-page">
+      {text}
     </span>
   );
 }

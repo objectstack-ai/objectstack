@@ -23,7 +23,7 @@ From a window 1024 px wide:
 At every width:
 
 - The default home page no longer shows My tasks, the greeting no longer counts them, and the ask box no longer suggests the overdue ones. Add the block `workbench:tasks` to an override of `workbench_home` to get all three back. An existing override that names `workbench:today` loses the tasks column until it adds the block. The Tasks entry stays in the menu.
-- Someone who can open no app lands on the workbench's home instead of the no-apps page. An override of the workbench with `active: false` no longer takes the home away either; one with `requiredPermissions` still withholds it from whoever lacks them.
+- Someone who can open no app lands on the workbench's home instead of the no-apps page. An override of the workbench with `active: false` no longer takes the home away either. **An environment that switched the workbench off so that people land on a product app** now lands whoever has no last app on the workbench: mark that app `isDefault`, or `default_on` in a permission set, to land them on it. An override with `requiredPermissions` still withholds it from whoever lacks them.
 - Coming back to the home draws what it showed last at once, at the same scroll position, and refreshes behind it.
 
 `NavigationRenderer` takes `afterEntries`: what the host draws between the menu's own entries and a Favorites section placed at the `end`. It also takes `entryTileColors`: the palette colour of an entry that opens no object, by entry id.

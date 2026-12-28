@@ -133,12 +133,17 @@ function repeatsFixedEntry(item: NavigationItem): boolean {
  * The served entries less the repeats. One that keeps a fixed entry's id but
  * opens something else gets an id of its own, so the two are told apart.
  */
-function withoutFixedEntries(items: readonly NavigationItem[]): NavigationItem[] {
+function withoutFixedEntries(items: readonly NavigationItem[], given = new Map<string, number>()): NavigationItem[] {
   return items.flatMap((item): NavigationItem[] => {
     if (repeatsFixedEntry(item)) return [];
-    const own = FIXED_IDS.has(item.id) ? { ...item, id: `${item.id}:own` } : item;
+    let own = item;
+    if (FIXED_IDS.has(item.id)) {
+      const nth = (given.get(item.id) ?? 0) + 1;
+      given.set(item.id, nth);
+      own = { ...item, id: `${item.id}:own${nth > 1 ? nth : ''}` };
+    }
     if (!own.children?.length) return [own];
-    const children = withoutFixedEntries(own.children);
+    const children = withoutFixedEntries(own.children, given);
     if (own.type === 'group' && children.length === 0) return [];
     return [{ ...own, children }];
   });
