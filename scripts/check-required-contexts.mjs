@@ -622,39 +622,13 @@ export const REQUIRED_CONTEXTS = [
  */
 export const INSTRUCTION_SURFACES = [
   {
-    // The merge-queue rule ("the queue enforces only the required set"),
-    // naming every blocking context. States the required set ⇒ statesTheSet.
-    // Widened 2→6 by the #9677 ruling (2026-08-18): the sentence had named
-    // two and called the other four advisory-and-rides-through, which is the
-    // misclassification that puts a PR into the queue to be ejected. Then
-    // 6→7 by #17798 — the same misclassification, one enrolment later and
-    // with every gate green, which is what put the exclusivity rule below in
-    // the judge. Then 7→5 by #22998 (two-speed CI: the dogfood and temporal
-    // contexts moved to the full battery). Then 5→7 by #25853 (the `ui/`
-    // import's `Lint UI` and `Build & E2E UI`), 7→8 with `Type Check UI`
-    // once bill item 49 closed (#25856), 8→9 with the `Test UI` aggregate
-    // (#26460), 9→10 with `Live E2E UI` (#27154), 10→11 with `Dogfood
-    // Regression Gate` back (#30461), and 11→12 with `Temporal Conformance
-    // (live PG + MySQL)` back (#38087), when the sentence also dropped its
-    // count word (AGENTS.md's volatile-counts rule). The full set is pinned
-    // here so the corrected sentence cannot rot back — a rename in ANY of them
-    // reddens this gate instead.
+    // Names single contexts (`Test Core` and `Test UI` in Prime Directive #14,
+    // `Type Check UI` in the `ui/` removal rule) and no longer states the set:
+    // the merge-queue sentence that did moved to `landing-operations.md`, which
+    // points at the readings-ci.md row below for the names ⇒ scan-only. The row
+    // stays for the standing ban on writing a retired name fresh here.
     file: 'AGENTS.md',
-    statesTheSet: true,
-    mustName: [
-      'Lint & Repo Gates',
-      'TypeScript Type Check',
-      'Test Core',
-      'Build Core',
-      'Governed Surface Queue Guard',
-      'Lint UI',
-      'Build & E2E UI',
-      'Type Check UI',
-      'Test UI',
-      'Live E2E UI',
-      'Dogfood Regression Gate',
-      'Temporal Conformance (live PG + MySQL)',
-    ],
+    mustName: [],
   },
   {
     // The L1 reviewer's gate-clearance step: confirm both jobs' `conclusion`
@@ -669,7 +643,10 @@ export const INSTRUCTION_SURFACES = [
   },
   {
     // The seat's readings ledger states the required set it reads before a PR
-    // may be enqueued ⇒ statesTheSet, the whole registry.
+    // may be enqueued ⇒ statesTheSet, the whole registry. The one surface that
+    // states it since the AGENTS.md sentence moved out. That sentence is why
+    // the exclusivity rule exists: it called an enrolled context
+    // advisory-and-rides-through twice (#9677, #17798), every gate green.
     file: '.claude/skills/pm-dispatch/references/readings-ci.md',
     statesTheSet: true,
     mustName: [
@@ -709,10 +686,8 @@ export const INSTRUCTION_SURFACES = [
  * own source, and "looks like a path" there means "carries a separator". Five
  * of the six surfaces have one; `AGENTS.md` does not, because a repo-root FILE
  * has no separator to be found by — so an AGENTS.md card derived this gate not
- * at all, while that surface is the one carrying `mustName` for every
- * required context (widened 2→6 by #9677, 6→7 by #17798, 7→5 by #22998, 5→7 by #25853, 7→8, 8→9 by #26460, 9→10 by #27154, 10→11 by #30461, 11→12 by #38087). Editing the merge-queue
- * paragraph there is precisely how this gate goes red, and it was reachable
- * only by judgment.
+ * at all, while that surface names required contexts. Writing a retired name there
+ * is how this gate goes red on it, and it was reachable only by judgment.
  *
  * `<file>/**` is the form that reaches a root file: the extractor accepts it,
  * and `collapseHint` reduces it back to that one path and to nothing else.
@@ -2382,6 +2357,7 @@ async function selfTest() {
   // block-the-sitting failure the budget design exists to avoid.
   battery('instruction surfaces (#9491): the stale-name scan');
   const CHECKLIST_SURFACE = '.claude/skills/pm-dispatch/references/l1-review-checklist.md';
+  const LEDGER_SURFACE = '.claude/skills/pm-dispatch/references/readings-ci.md';
   const surfaceSources = Object.fromEntries(
     INSTRUCTION_SURFACES.map((s) => [s.file, readFileSync(join(root, s.file), 'utf8')]),
   );
@@ -2596,8 +2572,8 @@ async function selfTest() {
   // A ledger row that under-enumerates its sites: every un-budgeted surface
   // still naming the old literal is red with its real count — the gate tells
   // the rename PR exactly which budgets to record.
-  const { 'AGENTS.md': droppedBudget, ...partialCounts } = typecheckCounts;
-  assert(droppedBudget > 0, 'the under-budget fixture is not vacuous: AGENTS.md names the old literal today');
+  const { [LEDGER_SURFACE]: droppedBudget, ...partialCounts } = typecheckCounts;
+  assert(droppedBudget > 0, 'the under-budget fixture is not vacuous: the readings ledger names the old literal today');
   const renameUnderBudgeted = judgeSurfaces({
     registry: renamedRegistry,
     surfaces: renamedSurfaces,
@@ -2608,7 +2584,7 @@ async function selfTest() {
   });
   assert(
     renameUnderBudgeted.problems.some(
-      (p) => p.includes('AGENTS.md') && p.includes("'TypeScript Type Check'") && p.includes('budgeted: 0'),
+      (p) => p.includes(LEDGER_SURFACE) && p.includes("'TypeScript Type Check'") && p.includes('budgeted: 0'),
     ),
     'a ledger row that under-enumerates its stale sites ⇒ red naming the site and its real count',
   );
@@ -2674,7 +2650,6 @@ async function selfTest() {
   // The readings ledger, the copy a seat consults at the moment it decides
   // whether a PR may be enqueued: enrolled, and carrying every required
   // context rather than a subset.
-  const LEDGER_SURFACE = '.claude/skills/pm-dispatch/references/readings-ci.md';
   const ledgerEntry = INSTRUCTION_SURFACES.find((s) => s.file === LEDGER_SURFACE);
   assert(
     ledgerEntry !== undefined &&
@@ -2720,7 +2695,7 @@ async function selfTest() {
   // declaration that opts a surface into it, and the floor under the whole rule.
   const setStating = INSTRUCTION_SURFACES.filter((s) => s.statesTheSet === true).map((s) => s.file);
   assert(
-    setStating.length === 2 && setStating.includes('AGENTS.md') && setStating.includes(LEDGER_SURFACE),
+    setStating.length === 1 && setStating.includes(LEDGER_SURFACE),
     `the surfaces that state the required set are declared by NAME, never by count — got ${JSON.stringify(setStating)}`,
   );
   assert(
@@ -2744,17 +2719,17 @@ async function selfTest() {
   );
   // THE PIN: a set-stating surface one name short of the registry ⇒ red,
   // naming the surface and the literal it dropped. The FILES are the ones that
-  // ship — AGENTS.md still names all five — so the floor half sees nothing
+  // ship — the readings ledger still names them all — so the floor half sees nothing
   // and this red can only be the census.
   const shortOfTheSet = judgeSurfaces({
     surfaces: INSTRUCTION_SURFACES.map((s) =>
-      s.file === 'AGENTS.md' ? { ...s, mustName: s.mustName.filter((c) => c !== 'Governed Surface Queue Guard') } : s,
+      s.file === LEDGER_SURFACE ? { ...s, mustName: s.mustName.filter((c) => c !== 'Governed Surface Queue Guard') } : s,
     ),
   });
   assert(
     shortOfTheSet.problems.some(
       (p) =>
-        p.includes('AGENTS.md') && p.includes("'Governed Surface Queue Guard'") && p.includes('statesTheSet: true'),
+        p.includes(LEDGER_SURFACE) && p.includes("'Governed Surface Queue Guard'") && p.includes('statesTheSet: true'),
     ),
     `a set-stating surface listing ${REQUIRED_CONTEXTS.length - 1} of ${REQUIRED_CONTEXTS.length} ⇒ red, naming the omitted literal`,
   );
@@ -2798,19 +2773,19 @@ async function selfTest() {
   // the registry's length while still covering it, so coverage alone would
   // pass a surface that has quietly lost a member to a typo.
   const padded = judgeSurfaces({
-    surfaces: INSTRUCTION_SURFACES.map((s) => (s.file === 'AGENTS.md' ? { ...s, mustName: [...s.mustName, 'Test Core'] } : s)),
+    surfaces: INSTRUCTION_SURFACES.map((s) => (s.file === LEDGER_SURFACE ? { ...s, mustName: [...s.mustName, 'Test Core'] } : s)),
   });
   assert(
-    padded.problems.some((p) => p.includes('AGENTS.md') && p.includes(`${REQUIRED_CONTEXTS.length + 1} name(s)`)),
+    padded.problems.some((p) => p.includes(LEDGER_SURFACE) && p.includes(`${REQUIRED_CONTEXTS.length + 1} name(s)`)),
     'a set-stating surface padded past the registry length ⇒ red on the count',
   );
   // The declaration cannot be dropped to buy the exemption: a full list with
   // no `statesTheSet` is still a statement of the set, and says so.
   const undeclared = judgeSurfaces({
-    surfaces: INSTRUCTION_SURFACES.map((s) => (s.file === 'AGENTS.md' ? { file: s.file, mustName: s.mustName } : s)),
+    surfaces: INSTRUCTION_SURFACES.map((s) => (s.file === LEDGER_SURFACE ? { file: s.file, mustName: s.mustName } : s)),
   });
   assert(
-    undeclared.problems.some((p) => p.includes('AGENTS.md') && p.includes('without declaring')),
+    undeclared.problems.some((p) => p.includes(LEDGER_SURFACE) && p.includes('without declaring')),
     'a full list with the declaration dropped ⇒ red (the exemption cannot be taken silently)',
   );
   // And the floor under the rule itself: with every declaration ablated the
@@ -2828,8 +2803,7 @@ async function selfTest() {
   // Enforcement cannot hold any of these: the declaration is read by another
   // tool entirely, so a wrong or missing entry runs perfectly green here and
   // shows up only as a dev dispatched on an AGENTS.md card with this gate
-  // absent from the brief — on the surface that carries `mustName` for every
-  // required context.
+  // absent from the brief — on a surface that names required contexts.
   battery('the dispatch-gates declaration (#9979)');
   assert(
     INSTRUCTION_SURFACES.map((s) => s.file)
