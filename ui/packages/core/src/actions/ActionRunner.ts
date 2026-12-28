@@ -1702,12 +1702,14 @@ const NAVIGATING_ACTION_TYPES: ReadonlySet<string> = new Set(['url', 'navigation
  * runner held in Design mode still does (objectstack#46438). A list of what is
  * known to navigate, never of what writes: a dialog, a form or a type a host
  * registered under a name of its own is held until it is known to do no more.
+ * `runsByName` says whether a handler or a built-in executor answers to
+ * `actionType`, which a def with no type is dispatched to before its `navigate`.
  */
-function onlyNavigates(action: ActionDef, actionType: string): boolean {
+function onlyNavigates(action: ActionDef, actionType: string, runsByName: (name: string) => boolean): boolean {
   if (isUpdateOperationAction(action)) return false;
   return NAVIGATING_ACTION_TYPES.has(actionType)
     // The runner's own fallback for a def with no type (`dispatchByType`).
-    || (!action.type && !action.actionType && !!action.navigate);
+    || (!action.type && !action.actionType && !!action.navigate && !runsByName(actionType));
 }
 
 export class ActionRunner {
@@ -2372,7 +2374,9 @@ export class ActionRunner {
 
   /** Whether Design mode holds this action ({@link ActionRunner.holdForDesignMode}). */
   private heldInDesignMode(action: ActionDef): boolean {
-    return this.designModeHeld && !onlyNavigates(action, resolveDispatchType(action, (name) => this.handlers.has(name)));
+    if (!this.designModeHeld) return false;
+    const actionType = resolveDispatchType(action, (name) => this.handlers.has(name));
+    return !onlyNavigates(action, actionType, (name) => this.handlers.has(name) || !!this.builtinExecutors[name as RunnableActionType]);
   }
 
   /**

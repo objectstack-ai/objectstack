@@ -39,6 +39,8 @@ const HELD: Array<[string, ActionDef]> = [
   ['modal', { name: 'm', type: 'modal', target: 'edit' }],
   ['form', { name: 'o', type: 'form', target: 'edit' }],
   ['a type the host registered', { name: 'h', type: 'host_type', target: 'x' }],
+  ['a def with no type whose name the host registered, its address aside', { name: 'host_type', navigate: { to: '/x' } } as ActionDef],
+  ['a def with no type named as a built-in type, its address aside', { name: 'api', navigate: { to: '/x' } } as ActionDef],
 ];
 const NAVIGATING: Array<[string, ActionDef]> = [
   ['url', { name: 'u', type: 'url', target: '/x' }],
