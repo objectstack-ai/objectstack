@@ -15,7 +15,7 @@ A pending request locks its record, and only its submitter or an administrator c
 - `submitter` (the default): as before.
 - `record_editors`: also every person in the organization who may edit the record, by the platform's own permission check at that moment. An agent, a service account, a guest and an external member are never included. A request that was sent back stays with its submitter.
 
-The colleague sees a Recall button on the record page. Before they recall, the API serves them the request's row alone, by its id and in the list of that one record: the row says `payload_withheld: true` and carries none of the record's values, and the history, comments and files are not served to them. `viewer.can_recall_as_editor` on a served request says that the caller may recall it this way.
+The colleague sees a Recall button on the record page. The Approvals tab tells them whom the record waits on and leaves out its Activity part, since they are not served the history. Before they recall, the API serves them the request's row alone, by its id and in the list of that one record: the row says `payload_withheld: true` and carries none of the record's values, and the history, comments and files are not served to them. `viewer.can_recall_as_editor` on a served request says that the caller may recall it this way.
 
 After such a recall the submitter is told by `approval.recalled` who recalled it, in their language. As with every recall, the record goes back to its values before the save that started the approval, unless the node turns that off. A request keeps the setting it was opened with. Studio's approval step shows the setting, in English and Chinese.
 
