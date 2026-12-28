@@ -17,7 +17,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { namesUndeclaredField } from './declared-rule-reconcile.js';
 import {
   addRows, idOf, inTransaction, ROW_FIELDS, SHARE_TABLE, SYSTEM_CTX, unitRow, unitRowChange, unitRowVerdict, unitRuleDriver,
-  type OwedRow, type Row, type UnitRuleRead,
+  type OwedRow, type Row, type UnitRuleEngine, type UnitRuleRead,
 } from './unit-rule-pass.js';
 import type { UnitRuleHost } from './unit-rule-rows.js';
 
@@ -74,7 +74,7 @@ async function settleSome(
   served: readonly ServedRule[],
   { withdraw, skipHeld }: SettleOptions, unsettled: Set<string>,
 ): Promise<void> {
-  const { engine } = host;
+  const engine: UnitRuleEngine = host.engine;
   const stored = new Map<string, Row[]>();
   const keyOf = (rule: unknown, record: unknown): string => `${String(rule)} ${String(record)}`;
   for (const row of await engine.find(SHARE_TABLE, {
