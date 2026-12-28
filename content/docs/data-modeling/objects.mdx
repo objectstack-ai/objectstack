@@ -374,7 +374,8 @@ company a new record belongs to into `owning_company_id`, whoever creates it: a
 person, an API caller, an import, a flow, a hook or a seed. The first of these that
 gives an answer wins:
 
-1. the company the create itself names in `owning_company_id`;
+1. the company the create itself names in `owning_company_id`
+   ([which one a person may name](#which-company-a-person-may-name));
 2. the object's source documents, where it declares `owningCompany`: the first
    listed lookup that is filled and whose record has a company;
 3. for a `master_detail` detail that declares no list, the company of its master;
@@ -442,8 +443,9 @@ The company is read once, at create. A record created while the organization had
 company, sample data loaded before the business units among them, stays empty until
 a system write names one. Changing the owner, the master or a source
 document later leaves it, and an ordinary edit cannot set it. Of the permissions
-only the record scope `company` reads it
-([the rule](/docs/permissions/permission-sets#one-company-of-a-group)). On these objects the name `owning_company_id`
+the record scope `company` reads it
+([the rule](/docs/permissions/permission-sets#one-company-of-a-group)), and so does
+the rule of [who may name which](#which-company-a-person-may-name). On these objects the name `owning_company_id`
 is the platform's, so declaring a field of your own under it is refused, and an
 object extension may never add one.
 
@@ -459,6 +461,28 @@ lookup to `sys_business_unit` of your own. Its name may be
 objects with a user or business-unit owner and never wrote. An upgraded database keeps that column and
 any value in it, a field you declare under the name takes both over, and
 `os migrate plan` does not list the column while nothing declares it.
+
+### Which company a person may name
+
+In an organization with several companies, a person names one they reach on the
+object:
+
+- those of the business units they are a member of: the company at or above the unit,
+  and every company below it;
+- those that a position with `writeScope: 'company'` on the object covers;
+- every company, with `writeScope: 'org'` or `modifyAllRecords` on the object.
+
+A create that names another one is refused with `403 PERMISSION_DENIED`, before any
+uniqueness is judged and without saying which companies there are. That holds at
+every door a person creates through: the API and its batches, an upsert, a clone, a
+form, an MCP tool, each row of an import, and what an action's own code creates for
+the person who started it. A [move](/docs/api/data-api#post-dataobjectmove-company)
+asks the same of the company the record is in and of the one it goes to.
+
+This limits what is chosen, not what the list above works out: a line under a master
+of another company still gets that company. A seed, a flow or hook that runs as the
+system, and an integration that is set up with a company name any. With one company,
+or none, nothing is limited.
 
 ### Lifecycle bucket (`managedBy`)
 
