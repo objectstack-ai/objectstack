@@ -89,9 +89,11 @@ export function cardCallbacks({ github, owner, repo }) {
  * judged HERE as well as in the job's `if:` -- belt and braces -- from the
  * environment the job hands it: `SNAPSHOT_CARD_PREFLIGHT_RESULT`,
  * `SNAPSHOT_CARD_PREFLIGHT_REFUSAL`, `SNAPSHOT_CARD_SNAPSHOT_RESULT`,
- * `SNAPSHOT_CARD_REASON`, `SNAPSHOT_CARD_COMMIT`. A run that is neither case
- * (a success, a quiet skip, an expected refusal refused loudly on a dispatch,
- * a snapshot nobody approved) reads nothing and writes nothing.
+ * `SNAPSHOT_CARD_SNAPSHOT_REFUSAL`, `SNAPSHOT_CARD_REASON`,
+ * `SNAPSHOT_CARD_COMMIT`, `SNAPSHOT_CARD_PUBLISH_MODE`. A run that is neither
+ * case (a success, a quiet skip, an expected refusal refused loudly on a
+ * dispatch, a snapshot nobody approved, an automatic run the guard step
+ * withheld) reads nothing and writes nothing.
  */
 export async function snapshotCardStep({ github, context, core, env = process.env, now = () => new Date() }) {
   const { owner, repo } = context.repo;
@@ -99,11 +101,12 @@ export async function snapshotCardStep({ github, context, core, env = process.en
     preflightResult: env.SNAPSHOT_CARD_PREFLIGHT_RESULT,
     preflightRefusal: env.SNAPSHOT_CARD_PREFLIGHT_REFUSAL ?? '',
     snapshotResult: env.SNAPSHOT_CARD_SNAPSHOT_RESULT,
+    snapshotRefusal: env.SNAPSHOT_CARD_SNAPSHOT_REFUSAL ?? '',
   });
   if (kind === null) {
     core.info(
       `nothing to file: preflight ${env.SNAPSHOT_CARD_PREFLIGHT_RESULT ?? 'unset'} (refusal '${env.SNAPSHOT_CARD_PREFLIGHT_REFUSAL ?? ''}'), ` +
-        `snapshot ${env.SNAPSHOT_CARD_SNAPSHOT_RESULT ?? 'unset'} -- a success, a quiet skip or an expected refusal files no card`,
+        `snapshot ${env.SNAPSHOT_CARD_SNAPSHOT_RESULT ?? 'unset'} -- a success, a quiet skip, an expected refusal or a withheld automatic run files no card`,
     );
     core.setOutput('action', 'none');
     return;
@@ -119,6 +122,7 @@ export async function snapshotCardStep({ github, context, core, env = process.en
     event: context.eventName,
     sweptAt: now().toISOString(),
     version: env.SNAPSHOT_CARD_VERSION ?? '',
+    publishMode: env.SNAPSHOT_CARD_PUBLISH_MODE ?? '',
   });
   const outcome = await mod.fileOrRefreshCard({
     identity,
@@ -736,7 +740,7 @@ const snapshotFiled = (number, kind) => [
   { output: ['case', kind] },
 ];
 const nothingToFile = (preflight, refusal, snapshot) => [
-  { info: `nothing to file: preflight ${preflight} (refusal '${refusal}'), snapshot ${snapshot} -- a success, a quiet skip or an expected refusal files no card` },
+  { info: `nothing to file: preflight ${preflight} (refusal '${refusal}'), snapshot ${snapshot} -- a success, a quiet skip, an expected refusal or a withheld automatic run files no card` },
   { output: ['action', 'none'] },
 ];
 
@@ -784,6 +788,15 @@ const SNAPSHOT_CASES = [
     reports: nothingToFile('success', '', 'success'),
   },
   {
+    label: 'snapshot card: an automatic run the guard step withheld (a re-run, or the switch turned off) touches no card',
+    env: snapshotEnv({ SNAPSHOT_CARD_SNAPSHOT_RESULT: 'failure', SNAPSHOT_CARD_SNAPSHOT_REFUSAL: 'automatic-withheld', SNAPSHOT_CARD_PUBLISH_MODE: 'automatic' }),
+    context: SNAPSHOT_CONTEXT,
+    api: {},
+    calls: [],
+    body: null,
+    reports: nothingToFile('success', '', 'failure'),
+  },
+  {
     label: 'snapshot card: a quiet skip on the schedule (preflight green with an expected refusal recorded) files nothing',
     env: snapshotEnv({ SNAPSHOT_CARD_PREFLIGHT_REFUSAL: 'debut', SNAPSHOT_CARD_REASON: '@objectstack/service-push has no version on npm' }),
     context: SNAPSHOT_CONTEXT,
@@ -819,6 +832,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'snapshot card: an UNEXPECTED preflight refusal on the schedule, no open card, files one card with the reason and the candidate commit': 1,
   'snapshot card: a publish failure after the approval, on a dispatch, refreshes the open card in place (one update, no create, no label write)': 1,
   'snapshot card: a success (preflight green, snapshot published) reads nothing and files nothing': 1,
+  'snapshot card: an automatic run the guard step withheld (a re-run, or the switch turned off) touches no card': 1,
   'snapshot card: a quiet skip on the schedule (preflight green with an expected refusal recorded) files nothing': 1,
   'snapshot card: an EXPECTED refusal refused loudly on a dispatch (preflight red, refusal recorded) files nothing': 1,
   'a red run with a green predecessor and no open card files one card over the compare range': 1,
