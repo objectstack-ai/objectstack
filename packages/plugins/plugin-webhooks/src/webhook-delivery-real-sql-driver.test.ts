@@ -701,7 +701,12 @@ describe('a webhook sends no column the platform restricts, and one without an o
                 body: { type: 'textarea', label: 'Body', requiredPermissions: ['manage_platform_settings'] },
             },
         };
-        for (const object of [HttpDelivery, SysWebhook, log]) engine.registry.registerObject(object as any, 'test');
+        // The platform restricts this one as a whole, so it is sent with no record part.
+        const vault = {
+            name: 'sys_probe_vault', label: 'Probe Vault', isSystem: true, requiredPermissions: ['manage_platform_settings'],
+            fields: { subject: { type: 'text', label: 'Subject' } },
+        };
+        for (const object of [HttpDelivery, SysWebhook, log, vault]) engine.registry.registerObject(object as any, 'test');
         await engine.syncSchemas();
         await installDefaultOrganization(engine);
         const realtime = new FakeRealtime();
@@ -709,7 +714,11 @@ describe('a webhook sends no column the platform restricts, and one without an o
         const messaging = new MessagingService({ logger: { info() {}, warn() {}, error() {}, debug() {} } as any });
         messaging.setHttpOutbox(new SqlHttpOutbox(engine as any, { partitionCount: 1 }));
         const { object: _object, ...anyObject } = { ...DECLARED, name: 'declared_any' };
-        const declared = [anyObject, { ...DECLARED, name: 'declared_log', object: 'sys_probe_log' }];
+        const declared = [
+            anyObject,
+            { ...DECLARED, name: 'declared_log', object: 'sys_probe_log' },
+            { ...DECLARED, name: 'declared_vault', object: 'sys_probe_vault' },
+        ];
         const enqueuer = new AutoEnqueuer(engine as any, realtime, (input: EnqueueHttpInput) => messaging.enqueueHttp(input), {
             refreshIntervalMs: 0,
             declaredWebhooks: new DeclaredWebhookSource(engine, { list: (type: string) => (type === 'webhook' ? declared : []) }),
@@ -718,8 +727,9 @@ describe('a webhook sends no column the platform restricts, and one without an o
             const ids: Record<string, string> = {
                 [declaredWebhookRefId('declared_any')]: 'declared, no object',
                 [declaredWebhookRefId('declared_log')]: 'declared, names it',
+                [declaredWebhookRefId('declared_vault')]: 'declared, names it',
             };
-            for (const [name, object_name] of [['stored_any', null], ['stored_log', 'sys_probe_log']] as const) {
+            for (const [name, object_name] of [['stored_any', null], ['stored_log', 'sys_probe_log'], ['stored_vault', 'sys_probe_vault']] as const) {
                 const row: any = await engine.insert('sys_webhook', {
                     name, object_name, triggers: ['create', 'update'],
                     url: 'https://receiver.invalid/stored', method: 'post', active: true,
@@ -730,25 +740,29 @@ describe('a webhook sends no column the platform restricts, and one without an o
 
             const entry: any = await engine.insert('sys_probe_log', { subject: 'Subject line', body: 'synthetic-7a1c' }, SYSTEM);
             await engine.update('sys_probe_log', { body: 'synthetic-9d2e' }, { where: { id: entry.id }, ...SYSTEM } as any);
+            await engine.insert('sys_probe_vault', { subject: 'synthetic-3b5f' }, SYSTEM);
             await engine.insert('probe_task', { title: 'seed' }, SYSTEM);
 
             const deliveries = async () => (await engine.find('sys_http_delivery', {}, SYSTEM)) as any[];
-            await waitFor(async () => (await deliveries()).length >= 6);
+            await waitFor(async () => (await deliveries()).length >= 8);
             await new Promise((r) => setTimeout(r, 100));
 
             const rows = await deliveries();
             expect(rows.map((r) => `${ids[r.ref_id]}: ${JSON.parse(r.payload_json).object} ${r.label}`).sort()).toEqual([
                 'declared, names it: sys_probe_log data.record.created',
                 'declared, names it: sys_probe_log data.record.updated',
+                'declared, names it: sys_probe_vault data.record.created',
                 'declared, no object: probe_task data.record.created',
                 'stored, names it: sys_probe_log data.record.created',
                 'stored, names it: sys_probe_log data.record.updated',
+                'stored, names it: sys_probe_vault data.record.created',
                 'stored, no object: probe_task data.record.created',
             ]);
             for (const row of rows) {
                 expect(row.payload_json).not.toMatch(/synthetic-|"body"/);
                 const body = JSON.parse(row.payload_json);
                 if (body.object === 'sys_probe_log') expect(body.after).toMatchObject({ id: entry.id, subject: 'Subject line' });
+                if (body.object === 'sys_probe_vault') expect(body).not.toHaveProperty('after');
             }
         } finally {
             await enqueuer.stop();

@@ -2,18 +2,21 @@
 
 /**
  * What a webhook sends of a PLATFORM object: one that names it sends its
- * records without the columns the platform restricts, and one without an object
- * sends app records only.
+ * records without what the platform restricts, and one without an object sends
+ * app records only.
  *
  * "Platform object" is the declaration the registry already carries, read
  * through the one spelling of that test (`isPlatformObjectSchema`,
- * `@objectstack/spec/data`), never a list of names kept here. "Restricted" is
- * the column's own `requiredPermissions` (ADR-0066 D3). Both are read from the
- * live schema when the event is matched, so an object or a column a later
- * release adds is covered the day it is declared.
+ * `@objectstack/spec/data`), or a name in a namespace the spec reserves
+ * (`hasPlatformObjectPrefix`, `@objectstack/spec/system`), never a list of
+ * names kept here. "Restricted" is the declaration's own `requiredPermissions`
+ * (ADR-0066 D3), on the column or on the object as a whole. All of it is read
+ * when the event is matched, so an object or a column a later release adds is
+ * covered the day it is declared.
  */
 
 import { isPlatformObjectSchema } from '@objectstack/spec/data';
+import { hasPlatformObjectPrefix } from '@objectstack/spec/system';
 
 /** The engine's schema reader, optional as on `IDataEngine`'s lean hosts. */
 interface SchemaReader {
@@ -29,16 +32,42 @@ export function liveObjectSchema(engine: unknown, objectName: string): unknown {
   }
 }
 
-/** Whether `objectName` is a platform object. With no schema to read, the reserved name decides. */
+/** Whether `objectName` is a platform object: by its schema, or by a reserved name, which needs none. */
 export function isPlatformObject(engine: unknown, objectName: string): boolean {
-  return isPlatformObjectSchema(liveObjectSchema(engine, objectName) ?? { name: objectName });
+  return hasPlatformObjectPrefix(objectName) || isPlatformObjectSchema(liveObjectSchema(engine, objectName));
 }
 
-/** The columns of a platform object that declare `requiredPermissions`; none for an app object. */
-export function restrictedPlatformColumns(schema: unknown): string[] {
-  if (!isPlatformObjectSchema(schema)) return [];
-  const fields = (schema as { fields?: Record<string, { requiredPermissions?: unknown } | undefined> }).fields;
-  return Object.entries(fields ?? {})
-    .filter(([, field]) => Array.isArray(field?.requiredPermissions) && field.requiredPermissions.length > 0)
-    .map(([name]) => name);
+function asksAPermission(required: unknown): boolean {
+  return Array.isArray(required) && required.length > 0;
+}
+
+/**
+ * What the platform restricts of one object's records: nothing of an app
+ * object, the columns that declare `requiredPermissions`, or everything.
+ *
+ * Everything, when the object itself asks a permission to be read (the list
+ * form, or `read` of the per-operation form), and when a platform object has no
+ * schema to read, so its restrictions cannot be known.
+ */
+export type PlatformRestriction =
+  | { readonly whole: false; readonly columns: readonly string[] }
+  | { readonly whole: true; readonly because: 'object-permission' | 'no-schema' };
+
+export function platformRestriction(engine: unknown, objectName: string): PlatformRestriction {
+  if (!isPlatformObject(engine, objectName)) return { whole: false, columns: [] };
+  const schema = liveObjectSchema(engine, objectName);
+  if (typeof schema !== 'object' || schema === null) return { whole: true, because: 'no-schema' };
+  const { requiredPermissions, fields } = schema as {
+    requiredPermissions?: unknown;
+    fields?: Record<string, { requiredPermissions?: unknown } | undefined>;
+  };
+  if (asksAPermission(requiredPermissions) || asksAPermission((requiredPermissions as { read?: unknown } | undefined)?.read)) {
+    return { whole: true, because: 'object-permission' };
+  }
+  return {
+    whole: false,
+    columns: Object.entries(fields ?? {})
+      .filter(([, field]) => asksAPermission(field?.requiredPermissions))
+      .map(([name]) => name),
+  };
 }

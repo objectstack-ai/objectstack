@@ -313,8 +313,8 @@ filter the delivery list by `status` (§3.2) instead of subscribing to it.
 ### Platform objects
 
 A platform object is one the platform keeps for itself: its name begins with
-`sys_`, or its definition says `isSystem: true`. Users, positions and the audit
-log are such objects. Two rules hold for them, for a
+`sys_`, `cloud_` or `ai_`, or its definition says `isSystem: true`. Users,
+positions and the audit log are such objects. Three rules hold for them, for a
 `sys_webhook` row and for a webhook declared in code alike:
 
 - **A webhook without an object sends app records only.** It receives no change
@@ -326,6 +326,13 @@ log are such objects. Two rules hold for them, for a
   and in `changes`, also when the webhook names the object. The rest of the
   record is sent. A receiver that needs such a value has to read it over the
   data API as a user who holds the permission.
+- **An object the platform restricts as a whole is sent without the record.**
+  When a platform object asks for a permission to be read at all
+  (`requiredPermissions` on the object, or its `read`), the body says which
+  record changed and how, and has no `after` and no `changes`, as a delete has
+  none. The same holds when the server cannot read the definition of an object
+  whose name begins with one of the three prefixes; one `warn` line in the server log says
+  so.
 
 ### A webhook for one company
 

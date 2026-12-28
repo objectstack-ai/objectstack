@@ -25,7 +25,7 @@ import {
     type LegacyDefinitionCredentialKey,
 } from './webhook-legacy-cleartext.js';
 import { undeliveredObjectReason } from './webhook-target-gate.js';
-import { isPlatformObject, liveObjectSchema, restrictedPlatformColumns } from './webhook-platform-objects.js';
+import { isPlatformObject, liveObjectSchema, platformRestriction } from './webhook-platform-objects.js';
 import {
     declaredWebhookActivationPath,
     declaredWebhookAddressOfRefId,
@@ -340,11 +340,11 @@ export interface AutoEnqueuerOptions {
  * (`webhook-target-gate.ts`, whose write gate refuses such a webhook at save).
  *
  * An event on a platform object reaches only the subscriptions that name that
- * object, without the columns the platform restricts; a subscription with no
+ * object, without what the platform restricts of it; a subscription with no
  * object receives the events of app objects (`webhook-platform-objects.ts`).
  *
- * Net cost on the write path: one synchronous Map lookup (~microseconds)
- * plus one string comparison per candidate subscription.
+ * Cost on the write path: one synchronous Map lookup (~microseconds), one
+ * schema lookup in memory, and one string comparison per candidate subscription.
  *
  * ## Cache freshness
  * The cache is rebuilt:
@@ -432,6 +432,8 @@ export class AutoEnqueuer {
      * per event or per refresh. Pruned on refresh with the ledgers above.
      */
     private readonly undeliveredReported = new Set<string>();
+    /** Platform objects already reported for a schema that cannot be read ({@link reportUnreadSchema}). */
+    private readonly unreadSchemaReported = new Set<string>();
     /** [ADR-0131 D2/D6] The declared-webhook reader, when the host binds one. */
     private readonly declared?: DeclaredWebhookReader;
     /** Self-heal subscription on the activation ledger — bound only with {@link declared}. */
@@ -1313,7 +1315,8 @@ export class AutoEnqueuer {
      * is in force and is never sent a record change, so it is a `warn` with the
      * fix: the object field for a stored row, the declaration in code or its
      * activation switch for a declared webhook. One without an object sends app
-     * records only, as documented, so it is an `info`.
+     * records only, as documented, so it is an `info`; it is never told of an
+     * object no webhook can name.
      */
     private reportUndelivered(sub: CachedSubscription, objectName: string): void {
         if (this.undeliveredReported.has(sub.id)) return;
@@ -1340,6 +1343,19 @@ export class AutoEnqueuer {
                 + `only: a change on the platform object '${objectName}' is not sent. A platform object's changes are `
                 + 'sent only by a webhook that names it. Said once per webhook.',
             meta,
+        );
+    }
+
+    /** Say once per object that its schema cannot be read, so its webhooks send no record. */
+    private reportUnreadSchema(objectName: string): void {
+        if (this.unreadSchemaReported.has(objectName)) return;
+        this.unreadSchemaReported.add(objectName);
+        this.logger?.warn?.(
+            `[webhook-auto-enqueuer] the definition of the platform object '${objectName}' could not be read, so what `
+                + 'the platform restricts of it is not known: a webhook on it sends that a record changed, and not the '
+                + 'record. Load the package that defines the object, or take the object off the webhook. Said once per '
+                + 'object.',
+            { object: objectName },
         );
     }
 
@@ -1479,9 +1495,6 @@ export class AutoEnqueuer {
         // subscriptions is the self-heal handler's: whatever is subscribed, an
         // event on either object is matched against nothing, bulk events included.
         if (this.undeliveredReason(event.object)) {
-            // Only a subscription to any object can be waiting for one; a
-            // subscription naming the object never enters the cache.
-            for (const sub of this.subscriptions.get('*') ?? []) this.reportUndelivered(sub, event.object);
             return;
         }
 
@@ -1672,27 +1685,34 @@ export class AutoEnqueuer {
      * fields MASKED, `internal: true` fields OMITTED — by the one helper every
      * external write response goes through
      * (`omitInternalFieldsFromWriteResponse`, `@objectstack/core`), and without
-     * the columns the platform restricts on its own objects
-     * ({@link restrictedPlatformColumns}).
+     * what the platform restricts on its own objects ({@link platformRestriction}).
+     * A platform object restricted as a whole is sent with no record body at
+     * all, as a delete is.
      *
-     * The engine already projects both bodies where it publishes the event;
-     * this is defence in depth at the one place the body leaves the box and is
+     * The engine already applies the non-exposure rules where it publishes the
+     * event, and they are applied again here. The platform's restriction is
+     * applied here only: this is the one place the body leaves the box and is
      * stored (`sys_http_delivery.payload_json`, readable by administrators who
      * may sit below the write boundary). Idempotent over an already-projected
      * body. Pure: fresh copies, never the event the realtime bus shares with
-     * every other subscriber. No schema (an engine without `getSchema`, an
-     * unregistered object) projects nothing.
+     * every other subscriber. An app object with no schema (an engine without
+     * `getSchema`, an unregistered object) is projected by nothing.
      */
     private projectRecordBodies(object: string, payload: Record<string, unknown>): Record<string, unknown> {
         const schema = liveObjectSchema(this.engine, object);
-        const restricted = restrictedPlatformColumns(schema);
+        const restriction = platformRestriction(this.engine, object);
+        if (restriction.whole && restriction.because === 'no-schema') this.reportUnreadSchema(object);
         const out: Record<string, unknown> = { ...payload };
         for (const key of ['before', 'previous', 'after', 'changes'] as const) {
+            if (restriction.whole) {
+                delete out[key];
+                continue;
+            }
             const body = out[key];
             if (!body || typeof body !== 'object' || Array.isArray(body)) continue;
             const copy = { ...(body as Record<string, unknown>) };
             omitInternalFieldsFromWriteResponse(schema, copy);
-            for (const column of restricted) delete copy[column];
+            for (const column of restriction.columns) delete copy[column];
             out[key] = copy;
         }
         return out;

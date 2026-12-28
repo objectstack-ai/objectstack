@@ -1311,6 +1311,7 @@ describe('declared webhooks — one on the delivery or webhook object is never s
         const { enqueuer, realtime, calls } = await startEnqueuer(engine, log);
         await realtime.publish(recordEvent('sys_http_delivery'));
         await realtime.publish(recordEvent('sys_webhook'));
+        await realtime.publish(recordEvent('sys_user'));
         await realtime.publish(taskCreated());
         await flush();
         expect(calls.map((c) => (c.payload as any).object)).toEqual(['showcase_task']);
