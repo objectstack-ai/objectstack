@@ -491,6 +491,10 @@ function removedChoicesNotCopied(line: Row, columns: readonly GridColumn[]): Row
   return left;
 }
 
+/** Has the column a rule {@link cellRulesOf} judges against the header? */
+const hasCellRule = (c: GridColumn): boolean =>
+  !!(c.readonlyWhen || c.requiredWhen || (c as { uiReadonlyWhen?: FieldRulePredicate }).uiReadonlyWhen);
+
 /**
  * Per-cell CEL rule state (B2 in grids). A column with no readonlyWhen/
  * requiredWhen resolves to its static flags (cheap fast-path — no engine
@@ -1311,6 +1315,11 @@ function GridFieldBody({
     // Into a cell's own panel (portaled out of the table) is still the visit.
     if (to && (gridRef.current?.contains(to) || to.closest('[data-radix-popper-content-wrapper]'))) return;
     cellVisit.current = null;
+    // The person is still in the cell when the window loses the focus, and in a
+    // dialog the cell opened, as a lookup's on a phone. A dialog the grid itself
+    // stands in is not that.
+    const dialog = to?.closest('[role="dialog"]');
+    if (e.target === document.activeElement || (dialog && !dialog.contains(gridRef.current))) return;
     setVisitedColumn(null);
   };
   // Tab has landed on `target`. A browser counts a control under the pinned
@@ -1705,8 +1714,11 @@ function GridFieldBody({
    * (`hostFailedEmpty` itself is computed above, beside `hasGhost`.)
    */
 
+  // A line reads the header for its cells' rules alone, so without a rule an
+  // edit of the header draws no line again (objectstack#46538).
+  const lineHeader = columns.some(hasCellRule) ? contextRecord : undefined;
   const face: LineFace = {
-    columns, booleanColumns, contextRecord, fieldAccess, columnCurrencies, columnFields, tenantCurrency, displayLocale, timeZone, t,
+    columns, booleanColumns, contextRecord: lineHeader, fieldAccess, columnCurrencies, columnFields, tenantCurrency, displayLocale, timeZone, t,
     cellSource, cellIdBase, disabled, isList, allowReorder, allowDelete, allowDuplicate, showExpand,
     canDuplicate: maxRows == null || rows.length < maxRows,
     canRemove: rows.length > minRows,
@@ -1855,6 +1867,7 @@ interface LineActions {
 interface LineFace {
   columns: GridColumn[];
   booleanColumns: readonly string[];
+  /** The header, when a drawn column has a rule that may read it ({@link hasCellRule}). */
   contextRecord: Record<string, unknown> | undefined;
   fieldAccess: LineFieldAccess | undefined;
   columnCurrencies: ColumnCurrencies | undefined;

@@ -103,14 +103,19 @@ describe('the create and edit form', () => {
   });
 
   it.each([
-    ['grid', false, []],
-    ['full form', false, []],
-    ['grid', true, ['A-01']],
-    ['full form', true, ['A-01']],
-  ] as const)('a pick in the %s of a line, the header at %s, fills the shelves %j', async (place, hasShelves, filled) => {
-    const { ds, view } = mountForm({ id: 'r1', title: 'R-1', has_shelves: hasShelves }, [stored({ item: null })]);
+    ['grid', false, null, []],
+    ['full form', false, null, []],
+    ['grid', false, 'B-02', ['A-01', 'B-02']],
+    ['full form', false, 'B-02', ['A-01', 'B-02']],
+    ['grid', true, null, ['A-01', '']],
+    ['full form', true, null, ['A-01', '']],
+  ] as const)('a pick in the %s of a line, the header at %s, the next line on shelf %j, leaves the shelves %j', async (place, hasShelves, next, filled) => {
+    const { ds, view } = mountForm(
+      { id: 'r1', title: 'R-1', has_shelves: hasShelves },
+      [stored({ item: null }), stored({ id: 'l2', item: null, qty: 4, shelf: next })],
+    );
     await screen.findByDisplayValue('3');
-    await waitFor(() => expect(headers().includes('Shelf')).toBe(hasShelves));
+    await waitFor(() => expect(headers().includes('Shelf')).toBe(hasShelves || next != null));
     if (place === 'full form') await act(async () => { fireEvent.click(screen.getByTestId('line-items-expand-0')); });
     const trigger = () => within(screen.queryByTestId('md-row-form') ?? view.container).getAllByTestId(/^lookup-trigger/)[0]!;
     await waitFor(() => expect(trigger()).toBeTruthy());

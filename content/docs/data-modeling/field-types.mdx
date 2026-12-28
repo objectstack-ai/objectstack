@@ -661,10 +661,13 @@ which is the grid) the parent's form edits the children as rows of a table:
   only while it is TRUE, and it follows the header as it is edited. It is asked once for the whole table, so
   `os validate` refuses a read of `record`; a rule about one line is the column's `readonlyWhen` or
   `requiredWhen`. A line that holds a value keeps the column in view, and nothing is cleared; a
-  value the grid works out itself (`expr`) does not keep its column. While the column is away its cells are not
-  flagged as required, and the server still applies the child field's own rules. The column shows while the header loads, or when the predicate cannot be evaluated. The header holds
+  value the grid works out itself (`computed`) does not keep its column. While the column is away its cells are not
+  flagged as required, and the server still applies the child field's own rules: a child field that is always
+  `required` refuses every new line without a value, for a column nobody sees. Give that field `requiredWhen` with the
+  same predicate instead of `required`. The column shows while the header loads, or when the predicate cannot be evaluated. The header holds
   only the id of a record it looks up, so `parent.warehouse.has_shelves` is refused: keep the value in a
-  header field, filled by the lookup's `lookupAutofill`. `defaultHidden` is a different key: it starts a
+  header field, filled by the lookup's `lookupAutofill` with `overwrite: true`; without that, picking a
+  second warehouse leaves the first one's value. `defaultHidden` is a different key: it starts a
   column that is there in the column chooser. The child field's own `visibleWhen` is not read by the grid.
 - **File cells.** A `file` column is an upload control in the cell, with removable chips and
   thumbnails for images; `accept` and `multiple` restrict it. Derived columns map `file`,

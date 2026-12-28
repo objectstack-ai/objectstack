@@ -31,10 +31,12 @@ interface Setup {
   rows?: Row[];
   parent?: Row;
   field?: Row;
+  /** The grid and the button beside it stand in one dialog, as in a create form. */
+  inDialog?: boolean;
   [prop: string]: unknown;
 }
 
-function mount({ columns = [ITEM, SHELF], rows = [{ id: 'l1', item: 'Bolt' }], parent = WITHOUT, field, ...props }: Setup = {}) {
+function mount({ columns = [ITEM, SHELF], rows = [{ id: 'l1', item: 'Bolt' }], parent = WITHOUT, field, inDialog, ...props }: Setup = {}) {
   let api: { setParent: (next: Row | undefined) => void; rows: () => Row[] };
   function Host() {
     const [value, setValue] = React.useState(rows);
@@ -42,14 +44,17 @@ function mount({ columns = [ITEM, SHELF], rows = [{ id: 'l1', item: 'Bolt' }], p
     api = { setParent: setHeader, rows: () => value };
     return (
       <>
-        <GridFieldWidget
-          value={value}
-          onChange={setValue}
-          contextRecord={header}
-          field={{ name: 'lines', type: 'grid', columns, ...field } as never}
-          {...props}
-        />
-        <button type="button">outside</button>
+        <div role={inDialog ? 'dialog' : undefined}>
+          <GridFieldWidget
+            value={value}
+            onChange={setValue}
+            contextRecord={header}
+            field={{ name: 'lines', type: 'grid', columns, ...field } as never}
+            {...props}
+          />
+          <button type="button">outside</button>
+        </div>
+        <div role="dialog"><button type="button">in a dialog</button></div>
       </>
     );
   }
@@ -101,6 +106,13 @@ describe('unknown is not hidden', () => {
     expect(headers()).toEqual(['Item', 'Shelf']);
   });
 
+  it('does not ask a header that has not been read, though the predicate would answer FALSE', () => {
+    const grid = mount({ columns: [ITEM, { ...SHELF, visibleWhen: cel('has(parent.has_shelves)') }], parent: {} });
+    expect(headers()).toEqual(['Item', 'Shelf']);
+    grid.header({ status: 'draft' });
+    expect(headers()).toEqual(['Item']);
+  });
+
   it('shows the column when the predicate reads a root the grid does not bind', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     mount({ columns: [ITEM, { ...SHELF, visibleWhen: cel('current_user.id == "u1"') }] });
@@ -141,6 +153,39 @@ describe('a line that holds a value', () => {
     expect(document.activeElement).toBe(cell);
     React.act(() => cells('Item')[0]!.focus());
     expect(headers()).toEqual(['Item']);
+  });
+
+  it.each([
+    ['the window loses the focus', (cell: HTMLElement) => fireEvent.blur(cell), true],
+    ['a dialog the cell opened takes it', () => screen.getByText('in a dialog').focus(), true],
+    ['a field outside the grid takes it', () => screen.getByText('outside').focus(), false],
+  ])('emptied, then %s', (_name, leave, stays) => {
+    mount({ rows: [{ id: 'l1', item: 'Bolt', shelf: 'A-1' }] });
+    const cell = cells('Shelf')[0]!;
+    React.act(() => cell.focus());
+    fireEvent.change(cell, { target: { value: '' } });
+    React.act(() => { leave(cell); });
+    expect(cells('Shelf')).toHaveLength(stays ? 1 : 0);
+  });
+
+  it('leaves with the person when the grid itself stands in a dialog', () => {
+    mount({ rows: [{ id: 'l1', item: 'Bolt', shelf: 'A-1' }], inDialog: true });
+    const cell = cells('Shelf')[0]!;
+    React.act(() => cell.focus());
+    fireEvent.change(cell, { target: { value: '' } });
+    React.act(() => screen.getByText('outside').focus());
+    expect(headers()).toEqual(['Item']);
+  });
+
+  it('keeps the column when the value was typed into an `expr` the grid does not work out', () => {
+    const grid = mount({
+      columns: [ITEM, { name: 'fee', label: 'Fee', type: 'number', expr: 'qty * 2', visibleWhen: SHELF.visibleWhen }],
+      parent: WITH,
+    });
+    fireEvent.change(cells('Fee')[0]!, { target: { value: '7' } });
+    grid.header(WITHOUT);
+    expect(headers()).toEqual(['Item', 'Fee']);
+    expect(cells('Fee')[0]!.value).toBe('7');
   });
 
   it('is not held by a value the grid works out itself, and the value is still worked out', () => {
@@ -195,5 +240,28 @@ describe('while the column is away', () => {
     });
     expect(headers()).toEqual(['Item']);
     expect(screen.getByTestId('line-items-total').textContent).toBe('6');
+  });
+});
+
+describe('a header change', () => {
+  /** Lines whose `item` counts its reads: a line that is drawn again reads it. */
+  function countedLines() {
+    const reads = new Set<string>();
+    const rows = ['l1', 'l2', 'l3'].map((id) => Object.defineProperty({ id } as Row, 'item', {
+      get: () => { reads.add(id); return 'Bolt'; },
+    }));
+    return { rows, reads };
+  }
+
+  it.each([
+    ['no line when no column has a cell rule', {}, 0],
+    ['every line when a column has one', { readonlyWhen: cel('parent.has_shelves == true') }, 3],
+  ])('draws again %s', (_name, rule, drawn) => {
+    const { rows, reads } = countedLines();
+    const grid = mount({ columns: [{ ...ITEM, ...rule }], rows });
+    expect(reads.size).toBe(3);
+    reads.clear();
+    grid.header(WITH);
+    expect(reads.size).toBe(drawn);
   });
 });

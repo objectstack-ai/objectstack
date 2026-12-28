@@ -23,12 +23,13 @@ const holdsValue = (c: GridColumn, row: Row): boolean =>
  * nothing, and neither does a predicate that cannot be evaluated: the column
  * then shows, as a field of the record form does.
  *
- * A computed column goes by its predicate alone. Its value is worked out from
- * the other cells, so it would hold itself in view on every filled line.
+ * A `computed` column goes by its predicate alone. Its value is worked out from
+ * the other cells, so it would hold itself in view on every filled line. An
+ * `expr` without `computed` is typed into like any cell, so its values count.
  */
 export function columnIsAway(c: GridColumn, rows: readonly Row[], parent: Readonly<Record<string, unknown>> | undefined): boolean {
   if (c.visibleWhen == null || !parent || Object.keys(parent).length === 0) return false;
   const visible = evalFieldPredicate(c.visibleWhen, {}, true, undefined, { parent }, { context: `visibleWhen of column '${c.name}'` });
   if (visible) return false;
-  return !!c.computed || !!c.expr || !rows.some((row) => holdsValue(c, row));
+  return !!c.computed || !rows.some((row) => holdsValue(c, row));
 }
