@@ -113,6 +113,7 @@ const PIN_APP: any = {
     // An owner of its own and no company: adjustable, and "own company" has nothing to go by.
     { name: 'pin_no_company', label: 'No company', sharingModel: 'private', ownership: 'none',
       fields: { name: { type: 'text', label: 'Name' }, owner_id: { type: 'lookup', label: 'Owner', reference: 'sys_user' } } },
+    { name: 'pin_upgraded', label: 'Upgraded', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } },
     { name: 'pin_contact', label: 'Contact', sharingModel: 'private', fields: { stage: { type: 'text', label: 'Stage' } } },
     {
       name: 'pin_project', label: 'Project', sharingModel: 'private',
@@ -135,7 +136,7 @@ const PIN_APP: any = {
   permissions: [
     { name: 'pin_sales_user', label: 'Sales user', objects: { pin_account: SALES, pin_opportunity: SALES, pin_lead: SALES } },
     // The member baseline (the app's default set): read of accounts.
-    { name: 'pin_company_reader', label: 'Company reader', objects: Object.fromEntries(['pin_account', ...COMPANY_MODELS.map((m) => `pin_${m}`)]
+    { name: 'pin_company_reader', label: 'Company reader', objects: Object.fromEntries(['pin_account', 'pin_upgraded', ...COMPANY_MODELS.map((m) => `pin_${m}`)]
       .map((object) => [object, { allowRead: true, allowEdit: true }])) },
     { name: 'pin_read_only', label: 'Read only', isDefault: true, objects: { pin_account: { allowRead: true } } },
     {
@@ -409,6 +410,28 @@ describe('[ADR-0168] the access-impact door over HTTP', () => {
     }
     // The object itself is adjustable: every other value is previewed.
     expect((await impact({ sharingModel: { object: 'pin_no_company', sharingModel: 'public_read' } })).status).toBe(200);
+  });
+
+  it('a value still in force after an upgrade took the company off the records is compared as it is enforced', async () => {
+    const save = await as(adminToken, 'PUT', '/security/object-default-visibility/pin_upgraded', { sharingModel: 'company_read', confirmWidening: true, changeNote: 'pin' });
+    expect(save.status, JSON.stringify(save.body)).toBe(200);
+    const readerAfter = async (sharingModel: string | null) => {
+      const res = await impact({ sharingModel: { object: 'pin_upgraded', sharingModel } });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return personOf(res.body.data, 'usr_company_reader');
+    };
+    // CONTROL: with a company on the records, and none in the organization, "own company" is everyone.
+    expect((await readerAfter(null)).lost.records).toEqual([{ object: 'pin_upgraded', from: 'read', to: 'private' }]);
+
+    const owner = engine.registry.getObjectOwner('pin_upgraded');
+    engine.registry.registerObject({
+      name: 'pin_upgraded', label: 'Upgraded', sharingModel: 'private', ownership: 'none',
+      fields: { name: { type: 'text', label: 'Name' }, owner_id: { type: 'lookup', label: 'Owner', reference: 'sys_user' } },
+    }, owner.packageId, owner.namespace, 'own');
+    const entry = await as(adminToken, 'GET', '/security/object-default-visibility/pin_upgraded');
+    expect(entry.body.data, JSON.stringify(entry.body)).toMatchObject({ effective: 'company_read', appDefault: 'private', adjustable: true });
+    expect((await readerAfter(null)).changed).toBe(false);
+    expect((await readerAfter('public_read')).gained.records).toEqual([{ object: 'pin_upgraded', from: 'private', to: 'read' }]);
   });
 
   it('pages: the first page names the total and says it is truncated', async () => {

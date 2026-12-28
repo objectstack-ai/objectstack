@@ -293,7 +293,7 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
     { id: 'u_view_all', direct: ['sm_view_all'] },
   ];
 
-  async function judge(from: string, to: string, people: Array<{ id: string; direct: string[]; role?: string }> = baseline, units: object = {}, nowMs?: number) {
+  async function judge(from: string, to: string, people: Array<{ id: string; direct: string[]; role?: string }> = baseline, units: object = {}, nowMs?: number, object: object = {}) {
     const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
     const ql = bindStaticSecurityCatalog(makeRecordingQl({
       sys_user: people.map((p) => ({ id: p.id, name: p.id, email: `${p.id}@example.com` })),
@@ -305,11 +305,13 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
       sys_permission_set: [],
       sys_metadata_activation: [],
       ...units,
-    }), definitions);
+    }), definitions) as any;
+    const schema = { name: 'sm_project', fields: {}, ...object };
+    const registry = { ...(ql.registry ?? {}), getObject: (name: string) => (name === schema.name ? schema : undefined) };
     const resolveSets = async (ctx: Record<string, any>) =>
       (ctx.permissions as string[]).map((n) => byName.get(n)).filter((d) => d !== undefined);
     return computeAccessImpact({
-      ql, tenantId: ORG, resolveSets, limit: 50, offset: 0,
+      ql: Object.assign(ql, { registry }), tenantId: ORG, resolveSets, limit: 50, offset: 0,
       plan: { kind: 'sharing_model', object: 'sm_project', from, to },
       ...(nowMs === undefined ? {} : { nowMs }),
     });
@@ -447,8 +449,8 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
   ];
   const members = ['u_east', 'u_read_only', 'u_view_all', 'u_modify_all'].map((user) => joins(user, 'east'));
   /** Per person: `from>to`, marked `-` where it stands under lost and `+` under gained. */
-  async function moves(from: string, to: string, units: object[] = TWO) {
-    const answer = await judge(from, to, people, { sys_business_unit: units, sys_business_unit_member: members });
+  async function moves(from: string, to: string, units: object[] = TWO, object: object = {}) {
+    const answer = await judge(from, to, people, { sys_business_unit: units, sys_business_unit_member: members }, undefined, object);
     return {
       answer,
       moved: Object.fromEntries(answer.people.filter((p) => p.changed).map((p) => {
@@ -491,6 +493,20 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
     expect((await moves('company_read', 'public_read', EAST_ONLY)).moved).toEqual({});
     expect((await moves('company_read_write', 'public_read_write', [])).moved).toEqual({});
     expect((await moves('private', 'company_read_write', EAST_ONLY)).moved).toMatchObject({ u_east: '+ private>public', u_no_unit: '+ private>public' });
+  });
+
+  it('where the records name no company, an own-company value in force counts as what is left of it, with two companies and with one', async () => {
+    const none = { ownership: 'none', fields: { owner_id: { type: 'lookup', reference: 'sys_user' } } };
+    for (const units of [TWO, EAST_ONLY]) {
+      for (const value of ['company_read', 'company_read_write']) {
+        // Clearing it takes nothing from anybody, and opening it gives what `private` to `public_read` gives.
+        expect((await moves(value, 'private', units, none)).moved, value).toEqual({});
+        expect((await moves(value, 'public_read', units, none)).moved, value).toEqual((await moves('private', 'public_read', units, none)).moved);
+      }
+      expect((await moves('public_read_company_write', 'public_read', units, none)).moved).toEqual({});
+      expect((await moves('public_read_company_write', 'private', units, none)).moved).toEqual((await moves('public_read', 'private', units, none)).moved);
+    }
+    expect((await moves('private', 'public_read', TWO, none)).moved).toMatchObject({ u_east: '+ private>read' });
   });
 
   it('a membership counts within its dates, by the clock the change is judged at', async () => {

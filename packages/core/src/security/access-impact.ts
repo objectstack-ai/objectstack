@@ -74,6 +74,7 @@ import {
 } from '@objectstack/spec/data';
 import { installedManifestsOf, pairsOf } from '@objectstack/metadata-core';
 import { resolveCompanyCoverages, resolvePostCompanies } from '../post-companies.js';
+import { recordsNameACompany } from './company-reach.js';
 import {
   positionGrantedSets,
   type PositionAdjustmentRead,
@@ -156,8 +157,10 @@ export async function proposedPositionGrantedSets(
  *  - `permission_set` — one set's definition now (the catalog's) and as
  *    edited (the adjustment door's derivation);
  *  - `sharing_model` — one object's default visibility now and as proposed.
- *    An "own company" value is compared as the records' companies would have it,
- *    so the caller refuses one on an object whose records name none.
+ *    An "own company" value counts as sharing serves it: where the records of
+ *    the object name no company it adds nothing, and what is left of it is the
+ *    owner's or everyone's. Such a value can be in force after an upgrade of the
+ *    app; proposing one there is the caller's to refuse, as the save does.
  */
 export type AccessImpactPlan =
   | {
@@ -644,7 +647,7 @@ interface Shared {
   readonly taken: Touched;
   /** One judgement per distinct resolution ({@link grantsSignature}). */
   readonly memo: Map<string, Promise<PersonOutcome>>;
-  /** sharing_model, where the value before or after names "own company". */
+  /** sharing_model, where the value before or after names "own company" and the records name one. Absent: it adds nothing. */
   readonly ownCompany?: OwnCompanyReach;
 }
 
@@ -901,6 +904,7 @@ export async function computeAccessImpact(input: AccessImpactInput): Promise<Acc
   const baselineNames = new Set(input.baselinePermissionSets ?? []);
   const candidates = await readCandidates(ql, catalog, tenantId, plan, (name) => baselineNames.has(name), ceiling);
   const ownCompany = plan.kind === 'sharing_model' && [plan.from, plan.to].some(isCompanySharingModel)
+    && recordsNameACompany(source.schemaOf?.(plan.object))
     ? await ownCompanyReachOf(ql, tenantId, candidates.userIds, input.nowMs)
     : undefined;
   const shared: Shared = {

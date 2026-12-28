@@ -32,8 +32,10 @@ import { CUSTOM_SHARING_MODELS } from './field-customization';
 //
 // `'private'` is seen beside the model on either side of a comparison, beside a
 // variable the same file fills from the model, and in a list that is asked about
-// the model (`['private'].includes(...)`). ⛔ Not seen: a value passed to another
-// function or file under a name that says nothing of the model.
+// the model (`['private'].includes(...)`). ⛔ Not seen: `'private'` as the
+// only value of a `switch` or a `Set` asked about the model, a renamed
+// destructuring, and a value passed to another function or file under a name
+// that says nothing of the model.
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', '.git', '.turbo', '.cache', '.objectstack', 'coverage', '__tests__', '__mocks__', 'test', 'tests']);
