@@ -1132,7 +1132,7 @@ export class SharingServicePlugin implements Plugin {
       bootPassesDone: () => this.ruleGrantsBootReconciled && this.declaredRuleBackfillDone,
     });
     this.recordUnits = new RecordUnitBinding({
-      engine: engine as any, rules: ruleService, look: () => this.unitRowUpkeep!.run(), logger: ctx.logger as any,
+      engine: engine as any, rules: ruleService, look: () => this.unitRowUpkeep!.runAnew(), logger: ctx.logger as any,
     });
     this.recordUnits.bind();
     let protocol: unknown;

@@ -10,6 +10,7 @@
 
 import { ObjectKernel, type PluginContext } from '@objectstack/core';
 import { SysSharingRuleBackfill } from '../objects/index.js';
+import { RULE_REBIND_TRIGGER_PACKAGE } from '../rule-hooks.js';
 import { SharingServicePlugin } from '../sharing-plugin.js';
 import type { Server } from './rule-pass.testkit.js';
 
@@ -28,6 +29,8 @@ export async function keepRuleVersions(server: Pick<Server, 'ql'>): Promise<void
 
 export async function startPlugin(server: Pick<Server, 'ql'>, { seeds = async () => {}, services = {} }: PluginStartOptions = {}) {
   await keepRuleVersions(server);
+  // The server's own, which would bind the hooks of its own rule service again after a write of a rule.
+  server.ql.unregisterHooksByPackage(RULE_REBIND_TRIGGER_PACKAGE);
   const kernel = new ObjectKernel({ skipSystemValidation: true, gracefulShutdown: false } as never);
   const hooks: Record<string, Array<(payload?: unknown) => Promise<void> | void>> = {};
   const said: Array<{ level: 'warn' | 'error'; message: string }> = [];

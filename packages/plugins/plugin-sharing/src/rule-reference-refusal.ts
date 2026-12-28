@@ -147,7 +147,7 @@ export async function ruleReferenceRefusal(
       : stored !== undefined && next.organizationId !== null && next.organizationId !== stored.organizationId;
     if (!kept || moved) {
       const message = type === 'field'
-        ? fieldRecipientRefusal(object, fields, recipient)
+        ? fieldRecipientRefusal(sources, object, fields, recipient)
         : await principalRecipientRefusal(sources, type, recipient, next.organizationId);
       if (message) return { field: 'recipient_id', message };
     }
@@ -230,13 +230,18 @@ function recordUnitRecipientRefusal(
 }
 
 function fieldRecipientRefusal(
+  { recordUnitRefusal }: RuleReferenceSources,
   object: string | null,
   fields: ReadonlyMap<string, unknown> | null | undefined,
   field: string,
 ): string | null {
   if (object === null || !fields || fieldHoldsUsers(fields.get(field))) return null;
+  const holdsUnit = UNIT_WORDS.some((word) => recordUnitRefusal(
+    { object_name: object, recipient_type: 'field', recipient_id: field, recipient_expand_as: word },
+  ) === null);
   return `recipientId ${JSON.stringify(field)} does not name a field of object ${JSON.stringify(object)} that holds users, `
-    + 'so the rule would grant no one access. Name a user field, or a lookup to the user object.';
+    + 'so the rule would grant no one access. Name a user field, or a lookup to the user object'
+    + `${holdsUnit ? `, or share with the business unit this field holds: add expandAs, ${UNIT_WORDS.map((word) => JSON.stringify(word)).join(' or ')}` : ''}.`;
 }
 
 /** A recipient kind that names a row or a definition, and how it is worded. */

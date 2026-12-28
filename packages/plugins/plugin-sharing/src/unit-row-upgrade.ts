@@ -187,6 +187,12 @@ export class UnitRowUpkeep {
     return this.running;
   }
 
+  /** {@link run} for a caller that has just owed a pass, which a run that is on may have gone past: one that begins now. */
+  async runAnew(): Promise<UnitRowUpkeepReport> {
+    await this.idle();
+    return this.run();
+  }
+
   /** The run that is on, if any, has ended. */
   async idle(): Promise<void> {
     await this.running?.catch(() => undefined);

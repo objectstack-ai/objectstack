@@ -35,7 +35,7 @@ import type { SharingRuleService } from './sharing-rule-service.js';
 export interface RecordUnitBindingDeps {
   readonly engine: Parameters<typeof bindRecordUnitHooks>[0];
   readonly rules: Pick<SharingRuleService, 'recordUnitWrites' | 'accessReadsOf' | 'oweRecordUnitRules'>;
-  /** One look of the upkeep (`unit-row-upgrade.ts`). */
+  /** One look of the upkeep that begins after the call (`unit-row-upgrade.ts`). */
   readonly look: () => Promise<unknown>;
   readonly logger?: OptionalSharingLogger;
 }

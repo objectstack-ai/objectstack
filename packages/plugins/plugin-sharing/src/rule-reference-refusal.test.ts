@@ -379,7 +379,8 @@ describe('[ADR-0172 D1, D4, D5] a rule that takes its business unit from the rec
   it('the rule service replaces the whole recipient, so a definition without the width takes it away', async () => {
     const h = await boot('isolated', 'unit rows');
     expect(await h.define(unit(), ADMIN_A, 'r')).toBeNull();
-    expect((await h.define({ recipientType: 'field', recipientId: 'owning_unit' }, ADMIN_A, 'r'))?.message).toContain('holds users');
+    expect((await h.define({ recipientType: 'field', recipientId: 'owning_unit' }, ADMIN_A, 'r'))?.message)
+      .toMatch(/holds users, .+ or share with the business unit this field holds: add expandAs, "business_unit" or "unit_and_subordinates"\.$/);
     expect(await h.define({ recipientType: 'field', recipientId: 'reviewer' }, ADMIN_A, 'r')).toBeNull();
     expect(await h.stored()).toEqual([expect.objectContaining({ recipient_id: 'reviewer', recipient_expand_as: null })]);
   });
