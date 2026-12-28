@@ -42,8 +42,8 @@
  *
  * ## Everything else
  *
- * No promise, `undefined`: what needs the order is not served there. MySQL has no
- * shared lock by name that ends with the transaction (#45965).
+ * MySQL locks a row in a table of the driver's own (`sql-driver-object-lock-mysql.ts`).
+ * Anywhere else no promise, `undefined`: what needs the order is not served there.
  *
  * The module imports `sql-driver.ts` for types only, so the two form no
  * evaluation cycle. `index.ts` re-exports nothing from this module.
@@ -54,7 +54,9 @@ import { runWithLockWaitLimit } from '@objectstack/core';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import type { DriverObjectLockAnswer, DriverObjectLockMode, DriverObjectLockRequest } from '@objectstack/spec/contracts';
 import type { Knex } from 'knex';
+import type { ClassHeadHost } from './sql-driver-class-head.js';
 import type { CrudHost } from './sql-driver-crud.js';
+import { OBJECT_LOCK_TABLE, mysqlGivesObjectLocks, takeMysqlObjectLock, type MysqlObjectLockFailure } from './sql-driver-object-lock-mysql.js';
 import type { SequenceSemanticsHost } from './sql-driver-sequence-semantics.js';
 import type { SqlDriver } from './sql-driver.js';
 
@@ -81,20 +83,42 @@ function refusal(code: 'LOCK_CONFLICT' | 'PRECONDITION_REQUIRED', status: number
 /** `lock_not_available`, and `query_canceled`: a limit on the time of a statement ended the wait. */
 const WAIT_ENDED: ReadonlySet<unknown> = new Set(['55P03', '57014']);
 
+function waitEnded(object: string, cause: unknown): Error {
+  return refusal('LOCK_CONFLICT', 409,
+    `This operation timed out waiting for the lock of "${object}", which a change of a sharing rule on it, or a save of ` +
+      'its records, had taken. It was not carried out and can be sent again.', cause);
+}
+
+const outsideATransaction = (object: string, which: string): Error =>
+  refusal('PRECONDITION_REQUIRED', 428, `Cannot take the lock of "${object}" outside ${which}: it is held until the transaction ends. Pass the open transaction.`);
+
+/** What a request on MySQL ends in when it got no answer. */
+function mysqlRefusal(object: string, why: Exclude<MysqlObjectLockFailure, 'fault'>, cause: unknown): Error {
+  if (why === 'wait-ended') return waitEnded(object, cause);
+  if (why === 'not-our-transaction') return outsideATransaction(object, 'a transaction that beginTransaction() opened and that is still open');
+  return refusal('LOCK_CONFLICT', 409,
+    `The lock of "${object}" could not be taken, because its row in ${OBJECT_LOCK_TABLE} was gone. The row is made again ` +
+      'for the next request. This operation was not carried out and can be sent again.', cause);
+}
+
 export function objectLockFor(
   this: Pick<SequenceSemanticsHost, 'isPostgres' | 'isSqlite'>,
   crud: Pick<CrudHost, 'backendStatementFault'>,
+  head: Pick<ClassHeadHost, 'isMysql' | 'knex' | 'schemaMode'>,
   driver: Pick<SqlDriver, 'supports'>,
   object: string,
 ): ((request: DriverObjectLockRequest) => Promise<DriverObjectLockAnswer>) | undefined {
-  // One switch for both: it is off for CockroachDB, node-sqlite3 and a remote SQLite.
-  if (driver.supports.skipLockedRows !== true || !(this.isPostgres || this.isSqlite)) return undefined;
-  return async ({ mode, transaction, waitMs }) => {
-    if (!transaction) {
-      throw refusal('PRECONDITION_REQUIRED', 428,
-        `Cannot take the lock of "${object}" outside a transaction: it is held until the transaction ends. Pass the open transaction.`);
-    }
+  const onMysql = head.isMysql && head.schemaMode === 'managed' && mysqlGivesObjectLocks(head.knex);
+  // One switch for all: it is off for CockroachDB, node-sqlite3 and a remote SQLite.
+  if (driver.supports.skipLockedRows !== true || !(this.isPostgres || this.isSqlite || onMysql)) return undefined;
+  return async (request) => {
+    const { mode, transaction, waitMs } = request;
+    if (!transaction) throw outsideATransaction(object, 'a transaction');
     if (this.isSqlite) return { lock: 'not-needed' };
+    if (onMysql) {
+      return takeMysqlObjectLock(head.knex, objectLockNumber(object), request, (why, cause) =>
+        why === 'fault' ? crud.backendStatementFault(object, cause) : mysqlRefusal(object, why, cause));
+    }
     const ask = async (call: string): Promise<DriverObjectLockAnswer> => {
       const { rows } = await (transaction as Knex.Transaction).raw<{ rows: Array<{ had: unknown; level: string }> }>(
         `select ${call}${SUFFIX[mode]}(?::int, ?::int) as had, current_setting('transaction_isolation') as level`,
@@ -111,9 +135,7 @@ export function objectLockFor(
       return await runWithLockWaitLimit(Date.now() + waitMs, () => ask('pg_advisory_xact_lock'));
     } catch (error) {
       if (waiting && WAIT_ENDED.has((error as { code?: unknown } | null | undefined)?.code)) {
-        throw refusal('LOCK_CONFLICT', 409,
-          `This operation timed out waiting for the lock of "${object}", which a change of a sharing rule on it, or a save of ` +
-            'its records, had taken. It was not carried out and can be sent again.', error);
+        throw waitEnded(object, error);
       }
       throw crud.backendStatementFault(object, error);
     }

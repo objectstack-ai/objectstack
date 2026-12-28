@@ -778,8 +778,9 @@ const answer = await lock({ mode: 'shared', transaction: trx, waitMs: 10_000 });
 | Database | What it does |
 |:---|:---|
 | PostgreSQL | Takes an advisory lock that ends with the transaction. Any number of transactions hold it `shared`, one holds it `exclusive`. |
+| MySQL 8.0.1 or later | The same, by locking a row of the table `_objectstack_object_lock`. |
 | SQLite, Turso in local mode | Needs no lock and sends nothing. The answer is `not-needed`. |
-| MySQL, SQL Server, Oracle, CockroachDB, Turso in remote or replica mode, MongoDB, in-memory | `undefined` |
+| MySQL before 8.0.1, MariaDB, TiDB, SQL Server, Oracle, CockroachDB, Turso in remote or replica mode, MongoDB, in-memory | `undefined` |
 
 - The lock stops only those who ask for it. It locks no record and no table.
 - Read what the lock protects in a statement after the answer, and only when
@@ -789,6 +790,22 @@ const answer = await lock({ mode: 'shared', transaction: trx, waitMs: 10_000 });
   waits for it. Any other wait that ends without the lock throws `LOCK_CONFLICT` (409).
   PostgreSQL then takes no further statement until the transaction, or the savepoint
   you asked in, is rolled back. Send the whole operation again.
+
+On MySQL:
+
+- The driver answers once it is connected, and not for a schema it does not manage
+  (`schemaMode: 'external'`).
+- The table is made with its rows when the platform sets up its schema. For an account
+  that may not create tables, make it beforehand, and the driver adds the rows:
+  `CREATE TABLE _objectstack_object_lock (number INT NOT NULL PRIMARY KEY)`.
+- Never change or empty the table. A request that finds no row fails with
+  `LOCK_CONFLICT`, and the next one makes the rows again.
+- Two objects can share a row. They then wait for each other, and nothing else changes.
+- The transaction must be one that `driver.beginTransaction()` opened, because the
+  server does not say at which isolation level another one runs. Any other fails with
+  `PRECONDITION_REQUIRED` (428).
+- A wait is counted in whole seconds, and the shortest is one. After a wait that ended
+  without the lock, the transaction can go on.
 
 ## Transaction isolation
 

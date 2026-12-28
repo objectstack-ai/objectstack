@@ -208,7 +208,7 @@ export async function beginTransaction(
   await refuseStatementBinlog(trx, isolationLevel);
   this.openTransactions.add(trx as unknown as object);
   this.activeTransactions++;
-  await watchTransaction(trx);
+  await watchTransaction(trx, options?.isolationLevel ?? undefined);
   keepSavepointsApart(trx);
   return trx;
 }
@@ -221,6 +221,8 @@ interface TransactionWatch {
   endedByDdl?: true;
   /** The last error PostgreSQL gave that was not just "this transaction is aborted". */
   failedBy?: unknown;
+  /** The level it was opened at, or `undefined` for the session's own. */
+  readonly level?: IsolationLevel;
 }
 
 const watches = new WeakMap<object, TransactionWatch>();
@@ -239,8 +241,8 @@ const watches = new WeakMap<object, TransactionWatch>();
  * savepoint that recovered needs no care here, because then neither `25P02` nor
  * a `ROLLBACK` answer follows from that error.
  */
-async function watchTransaction(trx: Knex.Transaction): Promise<void> {
-  const watch: TransactionWatch = {};
+async function watchTransaction(trx: Knex.Transaction, level: IsolationLevel | undefined): Promise<void> {
+  const watch: TransactionWatch = { level };
   watches.set(trx, watch);
   if (trx.client?.dialect === 'mysql') {
     guardMysqlConnection(await trx.client.acquireConnection(), watch);
@@ -252,6 +254,17 @@ async function watchTransaction(trx: Knex.Transaction): Promise<void> {
       else if (lockConflictRefusal(watch.failedBy)) throw refusedStatement(watch.failedBy);
     });
   }
+}
+
+/**
+ * [#45965] The transaction this driver opened that a MySQL handle belongs to, a
+ * savepoint's handle too, with the level it was opened at: MySQL does not answer
+ * that. `undefined` for a handle opened elsewhere, and after DDL has ended the
+ * transaction.
+ */
+export async function openMysqlTransaction(trx: Knex.Transaction): Promise<{ readonly level?: IsolationLevel } | undefined> {
+  const watch = guards.get(await trx.client.acquireConnection())?.watch;
+  return watch?.endedByDdl ? undefined : watch;
 }
 
 /** The error a statement ends in when its transaction is already gone. */
