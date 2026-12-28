@@ -438,6 +438,7 @@ const zh = {
       passwordProtected: '此文件受密码保护，无法预览，请下载。',
       previewFailed: '无法生成此文件的预览，请下载。',
       converterBusy: '预览服务繁忙，请稍后重试，或下载文件。',
+      limitReached: '本月的在线预览次数已用完，请下载查看。',
       viewOnlyCannotShow: '这个文件不能在线查看，你也没有下载权限。如有需要，请联系能修改这条记录的人。',
       viewOnlyBusy: '预览服务繁忙，请稍后重试。',
       viewOnlySheets: '仅显示每个工作表的前 {{limit}} 行。',

@@ -635,6 +635,7 @@ const en = {
       passwordProtected: 'This file is password-protected and cannot be previewed. Please download it.',
       previewFailed: 'A preview of this file could not be generated. Please download it.',
       converterBusy: 'The preview service is busy. Try again in a moment, or download the file.',
+      limitReached: "This month's online previews are used up. Please download the file.",
       viewOnlyCannotShow: 'This file cannot be shown here, and you do not have permission to download it. Ask someone who can edit this record.',
       viewOnlyBusy: 'The preview service is busy. Try again in a moment.',
       viewOnlySheets: 'Showing the first {{limit}} rows of each sheet.',

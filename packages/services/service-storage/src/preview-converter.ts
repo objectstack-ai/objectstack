@@ -335,12 +335,16 @@ export function previewableTypeOf(file: { mime_type?: string | null; name?: stri
  *                           from sending, so it includes any time the request
  *                           waited in the converter's queue (the door decides
  *                           whether it is the file's own);
+ *  - `limit_reached`      — a 402: whoever runs the converter counts
+ *                           conversions, and this deployment has used up its
+ *                           allowance for the month. A Gotenberg itself never
+ *                           answers it;
  *  - `unreachable`        — no answer about the document at all: the request
  *                           never arrived, or the converter or a proxy in front
  *                           of it answered a status that is not the document's
  *                           (401, 403, 404, 502, 504, …).
  */
-export type ConversionFailure = 'password_protected' | 'conversion_failed' | 'busy' | 'timeout' | 'unreachable';
+export type ConversionFailure = 'password_protected' | 'conversion_failed' | 'busy' | 'timeout' | 'limit_reached' | 'unreachable';
 
 /** The outcome of one conversion. */
 export type ConversionOutcome = { ok: true; pdf: Buffer } | { ok: false; failure: ConversionFailure; detail: string };
@@ -396,6 +400,9 @@ export async function convertToPdf(
   try {
     if (response.status === 503 || response.status === 429) {
       return { ok: false, failure: 'busy', detail: `the converter answered ${response.status}` };
+    }
+    if (response.status === 402) {
+      return { ok: false, failure: 'limit_reached', detail: 'the converter answered 402: the preview allowance is used up' };
     }
     if (response.status === 400) {
       const text = await response.text().catch(() => '');
