@@ -93,7 +93,8 @@ export function ensureObjectLockTable(knex: Knex): Promise<void> {
   return made;
 }
 
-const WRONG_ENGINE = 'OBJECT_LOCK_TABLE_ENGINE';
+/** The table is there, and it is not an InnoDB table. */
+class WrongEngine extends Error {}
 
 async function lookAtTable(knex: Knex): Promise<{ n: unknown; engine: string | null }> {
   return (await knex.raw(
@@ -110,7 +111,7 @@ async function makeTable(knex: Knex): Promise<void> {
     return lookAtTable(knex);
   });
   if (found.engine?.toLowerCase() !== 'innodb') {
-    throw Object.assign(new Error(`The table ${OBJECT_LOCK_TABLE} uses the storage engine ${found.engine} and has to use InnoDB.`), { code: WRONG_ENGINE });
+    throw new WrongEngine(`The table ${OBJECT_LOCK_TABLE} uses the storage engine ${found.engine} and has to use InnoDB.`);
   }
   if (Number(found.n) >= OBJECT_LOCK_ROWS) return;
   // One statement, so the rows are there all or not at all. Another server may be making them too.
@@ -123,7 +124,6 @@ export type MysqlObjectLockFailure = 'not-our-transaction' | 'no-row' | 'wrong-e
 
 const FAILURES: ReadonlyMap<unknown, MysqlObjectLockFailure> = new Map([
   ['ER_NO_SUCH_TABLE', 'no-row'],
-  [WRONG_ENGINE, 'wrong-engine'],
   ['ER_LOCK_WAIT_TIMEOUT', 'wait-ended'],
   // A limit on the time of a SELECT.
   ['ER_QUERY_TIMEOUT', 'wait-ended'],
@@ -141,7 +141,7 @@ export async function takeMysqlObjectLock(
   if (!opened) throw refused('not-our-transaction');
 
   const failed = (error?: unknown): Error => {
-    const why = error === undefined ? 'no-row' : (FAILURES.get(codeOf(error)) ?? 'fault');
+    const why = error === undefined ? 'no-row' : error instanceof WrongEngine ? 'wrong-engine' : (FAILURES.get(codeOf(error)) ?? 'fault');
     // The row, or the whole table, was taken away under this process: the next request makes it again.
     if (why === 'no-row') tables.delete(knex);
     return refused(why, error);
