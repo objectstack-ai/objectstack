@@ -1,0 +1,190 @@
+#!/usr/bin/env node
+// npm-trust-next -- registers release.yml's automatic `next` publish as a
+// TRUSTED PUBLISHER of every package of the fixed group (ADR-0125, amendment
+// of 2026-12-28, #46481), so that publish needs no npm token.
+//
+//   node scripts/ci/npm-trust-next.mjs                    # print the commands, change nothing
+//   node scripts/ci/npm-trust-next.mjs --run              # run them, one package after another
+//   node scripts/ci/npm-trust-next.mjs --run PKG [PKG…]   # only these members of the group
+//   node scripts/ci/npm-trust-next.mjs --run --renew [PKG…]   # replace registrations that lapsed
+//
+// ⛔ `--run` is for the person who holds the npm account that publishes the
+// packages, on their own machine, signed in with `npm login`. Never in CI, and
+// never by an AI seat (AGENTS.md Prime Directive 15). It asks for no token and
+// handles none: npm keeps the sign-in and asks for the second factor itself.
+//
+// ## What is registered
+//
+// One registration per package, through npm's own command:
+//
+//   npm trust github PKG --file release.yml --repository objectstack-ai/objectstack \
+//     --environment npm-next --allow-publish --yes
+//
+// ⛔ The environment is never left out. A registration without it accepts ANY
+// job of release.yml that asks GitHub for an identity; with it, npm accepts the
+// job that runs in `npm-next`, which admits the branch `main` alone.
+// `trustArgs` is the one place the command is built, and it takes no
+// environment from outside.
+//
+// ## When, and how to go on after a stop
+//
+// npm drops a registration whose first publish does not follow within two days,
+// so this runs on the day the switch is turned on. npm opens a window of five
+// minutes after a second factor when the person ticks that choice, and asks
+// again when it closes; with the pause between two packages that is about
+// eighty packages, so the whole group takes a second factor two or three times.
+//
+// A run that stopped is started again with the same command. npm refuses a
+// second registration, so after a refused one this asks npm what the package
+// has: the registration above is counted as done, another one is named and left
+// alone (npm's `npm trust revoke` removes it), and no answer stops the run,
+// since the next package would fail the same way.
+//
+// A registration that LAPSED must be deleted before it can be made again
+// (docs.npmjs.com/trusted-publishers), and `npm trust list` does not tell it from
+// one that holds. Only release.yml finds out, when npm refuses it a credential.
+// `--renew` is the answer to that refusal: where the registration above stands
+// already, it is revoked by its id and made again. Never another registration.
+
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+import { isEntrypoint } from '../invoked-as.mjs';
+
+/** What npm compares, letter for letter, with the identity GitHub gives the job. */
+export const TRUST = Object.freeze({ repository: 'objectstack-ai/objectstack', file: 'release.yml', environment: 'npm-next' });
+/** The first npm whose `npm trust` takes `--allow-publish`. */
+export const TRUST_NPM_MIN = '11.15.0';
+export const TRUST_SCRIPT = 'scripts/ci/npm-trust-next.mjs';
+const PAUSE_MS = 2_000;
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+/** Whether X.Y.Z is at least MIN; anything that is not a version is not. No import, so the script runs in a checkout with nothing installed. */
+export function atLeast(version, min) {
+  const parts = (v) => /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(v).trim())?.slice(1).map(Number);
+  const [have, need] = [parts(version), parts(min)];
+  if (!have || !need) return false;
+  const at = have.findIndex((n, i) => n !== need[i]);
+  return at === -1 || have[at] > need[at];
+}
+
+export function trustArgs(name) {
+  return ['trust', 'github', name, '--file', TRUST.file, '--repository', TRUST.repository, '--environment', TRUST.environment, '--allow-publish', '--yes'];
+}
+
+/** The objects `npm trust list --json` prints one after another, or `null` when that is not what TEXT is. */
+export function parseTrustList(text) {
+  const chunks = String(text).split(/(?<=^\})\s*$/m).map((s) => s.trim()).filter(Boolean);
+  try {
+    const items = chunks.map((chunk) => JSON.parse(chunk)).flat();
+    return items.every((item) => item && typeof item === 'object' && !item.error) ? items : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isOurTrust(item) {
+  return item.type === 'github' && ['repository', 'file', 'environment'].every((key) => item[key] === TRUST[key]) && Array.isArray(item.permissions) && item.permissions.includes('createPackage');
+}
+
+/**
+ * Register NAMES in order. `npm(args, { capture })` runs one npm command and
+ * answers `{ status, stdout }`. Returns what became of each package; `stopped`
+ * is the first one npm gave no answer about.
+ */
+export async function register(names, { npm, renew = false, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log } = {}) {
+  const result = { created: [], renewed: [], already: [], different: [], stopped: null };
+  for (const [i, name] of names.entries()) {
+    if (i > 0) await sleep(PAUSE_MS);
+    log(`[${i + 1}/${names.length}] ${name}`);
+    if (npm(trustArgs(name), { capture: false }).status === 0) {
+      result.created.push(name);
+      continue;
+    }
+    await sleep(PAUSE_MS);
+    const listed = npm(['trust', 'list', name, '--json'], { capture: true });
+    const items = listed.status === 0 ? parseTrustList(listed.stdout) : null;
+    const ours = items?.filter(isOurTrust) ?? [];
+    if (renew && ours.length) {
+      const steps = [...ours.map(({ id }) => ['trust', 'revoke', name, '--id', String(id)]), trustArgs(name)];
+      let ok = true;
+      for (const args of steps) {
+        await sleep(PAUSE_MS);
+        ok = ok && npm(args, { capture: false }).status === 0;
+      }
+      if (!ok) {
+        result.stopped = name;
+        break;
+      }
+      result.renewed.push(name);
+    } else if (ours.length) {
+      log(`  already registered: npm's refusal above is expected.`);
+      result.already.push(name);
+    } else if (items?.length) {
+      log(`  has another registration (${items.map((t) => `id ${t.id}: ${t.type} ${t.repository ?? '?'} ${t.file ?? '?'}, environment ${t.environment ?? 'none'}, ${(t.permissions ?? []).join('+') || 'no permission'}`).join('; ')}). Left as it is.`);
+      result.different.push(name);
+    } else {
+      result.stopped = name;
+      break;
+    }
+  }
+  return result;
+}
+
+/** The members of the fixed group, or those of them NAMED; throws on a name outside it. */
+export function membersToRegister(config, named = []) {
+  const fixed = config?.fixed;
+  if (!Array.isArray(fixed) || fixed.length !== 1 || !fixed[0]?.length) throw new Error('.changeset/config.json must carry exactly one non-empty `fixed` group');
+  const unknown = named.filter((name) => !fixed[0].includes(name));
+  if (unknown.length) throw new Error(`not in the fixed group: ${unknown.join(', ')}`);
+  return named.length ? named : [...fixed[0]].sort();
+}
+
+function runNpm(args, { capture }) {
+  // npm asks for the second factor only when stdin AND stdout are a terminal,
+  // so stdout is taken for the read alone.
+  const res = spawnSync('npm', args, { stdio: ['inherit', capture ? 'pipe' : 'inherit', 'inherit'], encoding: 'utf8', shell: process.platform === 'win32' });
+  if (res.error) throw new Error(`npm could not be started: ${res.error.message}`);
+  if (res.signal) throw new Error(`npm was stopped by ${res.signal}`);
+  return { status: res.status, stdout: res.stdout ?? '' };
+}
+
+export async function main(argv = process.argv.slice(2), { env = process.env, npm = runNpm, sleep, log = console.log, error = console.error, config = null, tty = process.stdin.isTTY && process.stdout.isTTY } = {}) {
+  const flags = argv.filter((a) => a.startsWith('-'));
+  const run = flags.includes('--run');
+  const renew = flags.includes('--renew');
+  if (flags.some((f) => !['--run', '--renew'].includes(f)) || (renew && !run)) {
+    error(`usage: ${TRUST_SCRIPT} [--run [--renew]] [PACKAGE…]   (without --run it prints the commands and changes nothing)`);
+    return 1;
+  }
+  try {
+    const names = membersToRegister(config ?? JSON.parse(readFileSync(resolve(ROOT, '.changeset/config.json'), 'utf8')), argv.filter((a) => !a.startsWith('-')));
+    if (!run) {
+      for (const name of names) log(`npm ${trustArgs(name).join(' ')}`);
+      error(`${names.length} package(s). Printed only, nothing was sent to npm. To register them, run the same command with --run.`);
+      return 0;
+    }
+    if (env.CI || env.GITHUB_ACTIONS) throw new Error('a registration needs a person with a second factor: run this on your own machine, never in CI');
+    if (!tty) throw new Error('npm asks for the second factor only in a terminal: run this in one, with no pipe');
+    const version = npm(['--version'], { capture: true }).stdout.trim();
+    if (!atLeast(version, TRUST_NPM_MIN)) throw new Error(`npm ${version || '(no version)'} is too old: \`npm trust\` needs ${TRUST_NPM_MIN} or later (npm install -g npm@latest)`);
+    log(`Registering ${names.length} package(s) for ${TRUST.repository}, ${TRUST.file}, environment ${TRUST.environment}. When npm asks for the second factor, tick the choice to skip it for five minutes; it asks again when they are over.`);
+    const r = await register(names, { npm, renew, sleep, log });
+    log(`\n${r.created.length} registered now, ${r.renewed.length} renewed, ${r.already.length} already registered, ${r.different.length} with another registration, of ${names.length}.`);
+    if (r.different.length) error(`Another registration stands on: ${r.different.join(', ')}. Look at it with \`npm trust list PKG\`, remove it with \`npm trust revoke PKG --id ID\` if nobody needs it, then run this again.`);
+    if (r.stopped) error(`Stopped at ${r.stopped}: npm refused the registration and did not say what the package has (its message is above). Check \`npm whoami\` and that the account may publish the package, then run the same command again; what is done is skipped.`);
+    if (r.already.length) log('npm does not say whether a registration that stood already has lapsed. If release.yml reports that npm refuses such a package, run this again with --run --renew and its name.');
+    if (r.stopped || r.different.length) return 1;
+    log('Done. npm drops these registrations when no publish follows within two days: turn the switch on today.');
+    return 0;
+  } catch (err) {
+    error(`${TRUST_SCRIPT}: ${err.message}. ${run ? 'What was registered before this stays; start again with the same command.' : 'Nothing was sent to npm.'}`);
+    return 1;
+  }
+}
+
+if (isEntrypoint(import.meta.url)) {
+  process.exit(await main());
+}

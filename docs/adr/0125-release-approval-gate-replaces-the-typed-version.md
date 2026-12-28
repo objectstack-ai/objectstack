@@ -361,6 +361,9 @@ Three details are this record's own proposals, not the requester's words, and ar
 
 3. **A switch.** The repository variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` turns the automatic publish on, and only the exact value `true` does. Unset, the lane is the lane of 2026-11-06. So the merge changes nothing until the settings exist, and turning it off brings the approval back.
 4. **A token of its own.** `NPM_NEXT_TOKEN` is a secret of `npm-next`. An automatic run never falls back to the stable token.
+
+   > **⚠️ Amended 2026-12-28 ([#46481](https://github.com/objectstack-ai/objectstack/issues/46481)).** No token at all: the automatic run publishes with GitHub's identity of the job. The second sentence stands. See the third 2026-12-28 amendment at the end.
+
 5. **The first attempt of the scheduled run alone.** A dispatched snapshot still waits at `release`. So does a scheduled run somebody runs again in full; one whose first attempt was automatic, and of which only the failed jobs are run again, is refused. A re-run is a person's act, and an old run could put older code on `next`. Dispatching stays reserved from every seat, and the approval is what holds one that happens anyway. It also keeps the automatic publish to one a day.
 
 ### What must hold
@@ -380,6 +383,9 @@ Three details are this record's own proposals, not the requester's words, and ar
 
 - **No person looks at a snapshot before it is on npm.** Code that is merged and passes the battery is public within about a day, and npm all but forbids taking a version back. What guards `next` is now the review of what lands on `main`.
 - **The token is wider than its use.** npm cannot hold a token to one dist-tag, so `NPM_NEXT_TOKEN` could write `latest`. The guard, the branch rule and the review of workflow changes hold it, not npm. npm's trusted publishing needs no stored token; it is set package by package, and stays open as a later step.
+
+  > **⚠️ Amended 2026-12-28 ([#46481](https://github.com/objectstack-ai/objectstack/issues/46481)).** The later step is taken; there is no `NPM_NEXT_TOKEN`. That npm holds a publisher to no dist-tag is as true without a token. See the third 2026-12-28 amendment at the end.
+
 - **The switch is a repository variable**, not a protected setting: turning it on takes less than the administrator right the environments take. With the settings unmade, turning it on publishes nothing.
 - **A dispatched snapshot left waiting holds the automatic one back**: they share a concurrency group, so that two snapshots never publish at once and leave `next` on the older.
 
@@ -411,3 +417,29 @@ Three details are this record's own proposals, not the requester's words, and ar
 - **A release-candidate cycle's versions sort below the snapshots of the same version**: `20.0.0-next.0` is below `20.0.0-next.20261228.1`. The cycle's publish still takes the `next` tag, but a caret range on a candidate can resolve to an older snapshot. An app need not write that caret itself: 27 of our published packages, `@objectstack/cli`, `@objectstack/runtime`, `@objectstack/service-datasource` and 24 `@object-ui` packages, name other members as `workspace:^`, which is packed as a caret, and the scaffolds of `@object-ui/cli` write one. It takes a daily snapshot of the version the cycle is for. A major has none before its cycle, because a `major` changeset is admitted only in pre mode, where this lane refuses; a cycle for a minor can have one, and so can the days between `pre exit` and the stable publish.
 - **A snapshot does not hold all of its own dependencies still.** Through the same carets, a package of `19.1.0-next.20261228.1` admits later snapshots of 19.1.0, and then every stable 19 release from 19.1.0 on. The old format's carets admitted later snapshots only. An app that needs one exact build keeps its lockfile, or pins those members too.
 - **`next` can wait behind when the pending changes get smaller.** If a major change is snapshotted and then withdrawn, the stable version that ships is below that snapshot, so `next` stays on it until the next snapshot is published.
+
+## Amendment (2026-12-28, #46481): the automatic `next` publishes with no npm token
+
+**Status of this amendment**: chosen by Yibo Wang in the project thread on 2026-12-28: 「直接改用可信发布」. Drafted on [#46481](https://github.com/objectstack-ai/objectstack/issues/46481) with its implementation; accepted by the merge that lands it (Prime Directive #14). **Change**: how the automatic mode proves itself to npm. **Not changed**: when a snapshot publishes by itself, the environment `npm-next`, the switch, every check before the publish, an approved snapshot, and the stable release with its token.
+
+### Why
+
+An unattended publish with a stored token needs one that bypasses two-factor authentication, and [npm ends direct publishing with such tokens in January 2027](https://docs.npmjs.com/about-access-tokens) (read 2026-12-28). The lane had not been switched on, so nothing is taken back.
+
+### What is decided
+
+1. **The job's identity in place of a token.** npm's [trusted publishing](https://docs.npmjs.com/trusted-publishers) accepts GitHub's identity of a job for a package that names this repository, this workflow file and the environment `npm-next` as its publisher. No secret exists for the automatic mode, so none can leak or expire.
+2. **One registration per package, always with the environment.** npm keeps them on its side, package by package. `scripts/ci/npm-trust-next.mjs` registers the fixed group and builds the command in one place. A registration without the environment would accept any job of `release.yml` that may ask for an identity.
+3. **An approved snapshot keeps the stable token.** It runs at `release`, which is another identity to npm and would need a registration of its own. Its publish step gives the identity up, so it publishes as it did.
+
+### What must hold
+
+- **npm is asked before anything is published.** When npm refuses an identity, its command says nothing and tries a token instead. So the job asks for the credential of every package before it names a version, and refuses with the names of all that npm refused. A group is never left half on npm over a registration that is missing or has lapsed. An npm token anywhere in the job, an npm or a Node too old for this, a runner that is not GitHub's own, and a manifest that names another repository are refused there too.
+- **One job may ask for an identity.** `scripts/ci/snapshot-next.mjs --self-test` fails when any other job, or a whole workflow, holds `id-token: write` (or `write-all`), when the snapshot job loses it or holds more, and when that job reads any secret but the stable token of an approved run.
+- **Registering is a person's act.** ⛔ No seat runs the registration (D6, Prime Directive #15): it takes the npm account and its second factor.
+
+### Accepted costs, stated
+
+- **Every step of the snapshot job can ask for the identity**, the build and its dependencies included; GitHub gives the permission to a job, not to a step. The token it replaces was held by the publish step alone. What limits it: npm accepts the identity only from this file in `npm-next`, which admits `main` alone, and the credential npm gives for it is short-lived and good for one package.
+- **A registration lapses when no publish follows within two days**, so registering and turning the switch on belong to one day. One that lapsed must be deleted and made again; the registration script does both with `--renew`. A package that joins the group later is refused by name until it is registered, and the whole group waits for it.
+- **`npm-next` can still write `latest`.** Trusted publishing is held to no dist-tag, as the token was not. The guard, the branch rule and the review of workflow changes hold it.

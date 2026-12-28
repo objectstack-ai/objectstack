@@ -224,14 +224,25 @@ Set up once, by a repository administrator, in this order:
 1. **Settings → Environments → New environment**, name `npm-next`. Add no required
    reviewer. Under *Deployment branches and tags* choose *Selected branches and tags*, add
    the branch rule `main`, and no other rule.
-2. On npmjs.com, create a granular access token for the account that publishes the
-   packages: *Read and write* on the scopes `@objectstack` and `@object-ui` and on the
-   package `create-objectstack`, with *Bypass two-factor authentication* checked.
-3. In the `npm-next` environment, add it as the environment secret `NPM_NEXT_TOKEN`. ⛔ Not
-   as a repository secret, and ⛔ never paste it into a chat, an issue or a pull request.
-4. **Settings → Environments → release**: check that *Required reviewers* still lists
+   Add no secret: this publish uses no npm token.
+2. **Settings → Environments → release**: check that *Required reviewers* still lists
    someone.
-5. Last, **Settings → Secrets and variables → Actions → Variables**: create the repository
+3. On the day of step 4, the person who holds the npm account that publishes the packages
+   registers this workflow as their *trusted publisher*, on their own machine, in a checkout
+   of `main`. It needs npm 11.15 or later and two-factor authentication on the account:
+
+   ```bash
+   npm install -g npm@latest
+   npm login
+   node scripts/ci/npm-trust-next.mjs          # prints the commands, changes nothing
+   node scripts/ci/npm-trust-next.mjs --run    # registers every package of the group
+   ```
+
+   When npm asks for the second factor, tick the choice to skip it for five minutes; it
+   asks again when they are over. After a stop, run the same command again: a package
+   that is registered already is counted as done. ⛔ Paste no token into a chat, an issue or a
+   pull request; nothing here needs one.
+4. Last, on the same day, **Settings → Secrets and variables → Actions → Variables**: create the repository
    variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` with the value `true`. ⛔ Create no
    variable of that name in the `npm-next` environment: there it wins over this one.
 
@@ -240,17 +251,21 @@ snapshot waits for an approval at `release` again. A run that is already queued 
 read the old value: cancel it by hand. Do not cancel one that is already publishing: that
 leaves the group half on npm.
 
-While the switch is on, the preflight reads steps 1 and 4 on every day that has something
-to publish, and refuses, with the card, when either does not hold; a missing token fails
-the job before it builds. A snapshot started by hand always waits for an approval, and
+While the switch is on, the preflight reads steps 1 and 2 on every day that has something
+to publish, and refuses, with the card, when either does not hold. The job then asks npm
+for every package whether it may publish it, before it names a version, and refuses,
+naming each package npm refused and the command that registers those, when one may not: npm
+drops a registration that no publish follows within two days, and a package that is new to
+the group has none until somebody registers it, after its first stable release.
+That command ends in `--renew`: a registration that lapsed must be deleted before it can be
+made again, and it does both. A snapshot started by hand always waits for an approval, and
 while one waits, the automatic one queues behind it. A *Re-run* is never automatic: *Re-run
 all jobs* waits for an approval, and *Re-run failed jobs* on an automatic run is refused.
-When the token expires the publish fails and the card says so: make a new one and replace
-the secret. To publish again the same day, start a snapshot by hand.
+To publish again the same day, start a snapshot by hand.
 
 The lane keeps one card, *next snapshot lane: unexpected refusal or publish failure*. A run
 files or refreshes it when the preflight refuses for a reason it does not expect, when the
-snapshot job fails (a missing token, or a switch that reads anything but `true` in
+snapshot job fails (a package npm refuses, or a switch that reads anything but `true` in
 `npm-next`, included), and when that job is cancelled, by a person or by its own time
 limit, after its version step: the card then names the version that may be half on npm. A
 success, a day with nothing to publish, a snapshot nobody approved and a refused *Re-run*
