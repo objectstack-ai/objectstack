@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 50 — spawns the real producer over one staged fixture: three spawns of the source CLI (os build, os migrate apply to provision the declared datasource, os migrate apply --allow-destructive at another database); 39.5 s, one local run on a shared container, x 1.25, no CI reading yet
+// test-budget: 50 — spawns the real producer once per single-cause fixture: three spawns of the source CLI (os build, os migrate apply to provision the declared datasource, os migrate apply --allow-destructive at another database); 39.5 s, one local run on a shared container, x 1.25, no CI reading yet
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
