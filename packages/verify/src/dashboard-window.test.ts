@@ -31,6 +31,9 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 
 import { defineStack } from '@objectstack/spec';
 import { DATE_RANGE_PRESETS } from '@objectstack/spec/data';
+// The boot reaches it through a dynamic import: loaded here, not inside a clocked case
+// (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/service-automation';
 
 import { bootStack, type VerifyStack } from './harness.js';
 import { warmUpBoot } from './boot-warm-up.testkit.js';
