@@ -1018,7 +1018,11 @@ What one run does:
   held under the old password do not outlive it. An application another account registered
   and a credential another administrator minted are not touched; the account's single
   sign-on providers and two-factor enrolment are kept. It prints how many of each it ended,
-  and asks for no password change at the next sign-in.
+  and asks for no password change at the next sign-in. **A server that is running may go on
+  accepting an ended session**, because it holds the sessions it has read: about a minute
+  for a session in use, and up to an hour by default for one that is not
+  ([`OS_AUTH_SESSION_READ_CACHE_TTL_MS`](/docs/deployment/environment-variables)). Restart
+  the server to end them at once.
 - **It writes the project database only**, which is where the platform's auth service
   keeps every session and reset link: it accepts no host-supplied session store.
   A host-supplied `authInstance` is outside the platform's session contract, and its
@@ -3239,6 +3243,23 @@ way takes the entry off the list. Under `--json` it is the `viewAllFieldsReview`
 array (entries carry `id`, `name`, `organizationId`, `packageId`, `state`,
 `object`, `bits` and, when any, `ownFieldRows`), and an empty array when the
 database has no `sys_metadata` table.
+
+**A third list, which does fail the run: rows that name a field the platform no
+longer adds.** Versions 17.0.0 to 19.0.0 added `owning_business_unit_id` to
+objects with a user or business-unit owner; later versions do not. A stored row
+rule on that field now matches no record, so the people it was for see none of
+theirs. The report lists each place in a row rule, a view or a flow that names
+the field on an object that does not have it, with the row's type, name,
+organization and path. A place whose object this deployment does not serve is
+listed as not judged. An object that declares a field of that name itself is
+never listed. No run rewrites these rows: use the unit field your app declares,
+or declare the field on the object. The run exits `1` until each is corrected.
+Under `--json` the list is `retiredFieldReferences` (entries carry `id`, `type`,
+`name`, `organizationId`, `packageId`, `state`, `field`, `path`, `object` and
+`status`, which is `missing` or `unread`). A server also logs one warning at each
+start with the number of such places in active rows. A flow expression on a
+record whose object the flow does not name is listed as not judged, and does not
+fail the run.
 
 **Flows are covered, and cost one extra plugin.** A flow canonicalizes at the
 automation engine, whose registration checks judge a plugin node against the

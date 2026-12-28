@@ -1777,7 +1777,8 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
   // grants allowRead with neither readScope nor viewAllRecords: every reader
   // sees ONLY their own records. Legitimate (personal to-dos) often enough
   // that this stays `info` — but it is the #1 "why can't 李四 see the data"
-  // support class, so say it out loud at author time. An object without a
+  // support class, so say it out loud at author time. "Own company" is not
+  // that: its holder reads the records of their company. An object without a
   // readable owner is `security-private-no-readable-owner`'s, not this one's.
   const privateObjects = new Set(
     objects

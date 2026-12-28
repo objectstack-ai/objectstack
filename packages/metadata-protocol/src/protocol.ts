@@ -11262,7 +11262,7 @@ export class ObjectStackProtocolImplementation implements
      * It is the boot-side spelling of the same fact `MetadataManager`'s
      * `loadDiagnosed` reports as `degraded` for the loader plane.
      */
-    async loadMetaFromDb(): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean }> {
+    async loadMetaFromDb(): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; retiredFieldNotice?: () => string | undefined }> {
         // [#29985 codemod] The body moved to `protocol-diff-delete-load.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolDiffDeleteLoadFacet.loadMetaFromDb(protocolHost(this));
     }

@@ -314,6 +314,22 @@ describe('migrateStoredMetadata — apply (#4327)', () => {
         };
     }
 
+    it('a legacy organization row that names a field the platform no longer adds is listed with its organization', async () => {
+        const { engine } = makeStubEngine([{
+            type: 'view', name: 'crm_quote.by_unit',
+            metadata: { name: 'crm_quote.by_unit', object: 'crm_quote', viewKind: 'list', config: { type: 'grid', columns: ['owning_business_unit_id'] } },
+        }]);
+        engine.registry.getObject = () => ({ name: 'crm_quote', fields: { status: {} } });
+        engine.registry.getAllObjects = () => [];
+        withPhysicalOrganizationColumn(engine, { r_1: 'org_a' });
+
+        const report = await new ObjectStackProtocolImplementation(engine).migrateStoredMetadata();
+
+        expect(report.retiredFieldReferences).toMatchObject([
+            { organizationId: 'org_a', path: 'config.columns[0]', object: 'crm_quote', status: 'missing' },
+        ]);
+    });
+
     it('a legacy organization row — told apart by the PHYSICAL column, not the engine row — is reported, never re-saved', async () => {
         const { engine, tables } = makeStubEngine([legacyObjectRow, legacyActionRow]);
         const actionRow = metaRows(tables).find((r) => r.type === 'action')!;
@@ -1427,5 +1443,75 @@ describe('migrateStoredMetadata — the v18 stored shapes refused with no lossle
 
         expect(report.canonical).toBe(1);
         expect(report.rows).toEqual([]);
+    });
+});
+
+describe('migrateStoredMetadata — a row that names a field the platform no longer adds', () => {
+    const FIELD = 'owning_business_unit_id';
+    const ruleRow = {
+        type: 'permission',
+        name: 'unit_reader',
+        metadata: {
+            name: 'unit_reader',
+            label: 'Unit reader',
+            objects: { crm_quote: { allowRead: true } },
+            rowLevelSecurity: [
+                { name: 'unit', object: 'crm_quote', operation: 'select', using: `${FIELD} in current_user.org_user_ids` },
+            ],
+        },
+    };
+    /** `ruleRow` over a registry that serves `crm_quote` with `fields`; without `fields` it serves no such object. */
+    function stored(fields?: Record<string, unknown>) {
+        const made = makeStubEngine([ruleRow]);
+        const quote = fields && { name: 'crm_quote', fields };
+        made.engine.registry.getObject = (name: string) => (name === 'crm_quote' ? quote : undefined);
+        made.engine.registry.getAllObjects = () => (quote ? [quote] : []);
+        return { ...made, protocol: new ObjectStackProtocolImplementation(made.engine) };
+    }
+
+    it('lists the row with its place, is not clean, and no run rewrites it', async () => {
+        const { protocol, tables } = stored({ status: { type: 'text' } });
+        const before = JSON.stringify(metaRows(tables));
+
+        const preview = await protocol.migrateStoredMetadata();
+        expect(preview.retiredFieldReferences).toEqual([{
+            id: 'r_1', type: 'permission', name: 'unit_reader', organizationId: null, packageId: null, state: 'active',
+            field: FIELD, path: 'rowLevelSecurity[0].using', object: 'crm_quote', status: 'missing',
+        }]);
+        expect(storedMigrationClean(preview)).toBe(false);
+        const text = formatStoredMigrationReport(preview).join('\n');
+        expect(text).toContain(`permission/unit_reader [env-wide] id=r_1 — rowLevelSecurity[0].using: \`${FIELD}\` on \`crm_quote\``);
+        expect(text).toContain('Use the unit field your app declares');
+
+        const applied = await protocol.migrateStoredMetadata({ apply: true });
+        expect(applied.retiredFieldReferences).toHaveLength(1);
+        expect(JSON.stringify(metaRows(tables))).toBe(before);
+    });
+
+    it('is clean and silent when the object declares the field itself', async () => {
+        const { protocol } = stored({ [FIELD]: { type: 'lookup', reference: 'sys_business_unit' } });
+        const report = await protocol.migrateStoredMetadata();
+        expect(report.retiredFieldReferences).toEqual([]);
+        expect(storedMigrationClean(report)).toBe(true);
+        expect(formatStoredMigrationReport(report).join('\n')).not.toContain(FIELD);
+    });
+
+    it('says an object it cannot read was not judged, and is not clean', async () => {
+        const { protocol } = stored();
+        const report = await protocol.migrateStoredMetadata();
+        expect(report.retiredFieldReferences?.[0]).toMatchObject({ object: 'crm_quote', status: 'unread' });
+        expect(storedMigrationClean(report)).toBe(false);
+        expect(formatStoredMigrationReport(report).join('\n')).toContain('were NOT judged');
+    });
+
+    it('stays clean for the one place that may be right: a flow record of an unnamed object', () => {
+        const row = { id: 'r', type: 'flow', name: 'f', organizationId: null, packageId: null, state: 'active' as const };
+        const report = {
+            apply: false, protocol: '19.0.0', scanned: 1, canonical: 1, pending: 0, rewritten: 0, skipped: 0, failed: 0,
+            servedInvalid: 0, rows: [], decisionModeReview: [], viewAllFieldsReview: [],
+            retiredFieldReferences: [{ ...row, field: FIELD, path: 'edges[0].condition', object: null, status: 'unread' as const }],
+        };
+        expect(storedMigrationClean(report)).toBe(true);
+        expect(formatStoredMigrationReport(report).join('\n')).toContain('edges[0].condition');
     });
 });

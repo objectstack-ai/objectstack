@@ -17,9 +17,14 @@ import { createContext } from 'react';
 
 /** The company a new record would be given, and the ones to choose from. */
 export interface FormCompanyAnswer {
-  /** `null` where none can be told: the person has to choose. */
+  /** `null` where none can be told: the person has to choose, unless there is nothing to choose or `noOwnCompany` says so. */
   companyId: string | null;
+  /** The ones this person may choose. */
   companies: ReadonlyArray<{ id: string; name: string }>;
+  /** The name of `companyId` where it is not among `companies`: the record gets it, and the person could not choose it. */
+  companyName?: string;
+  /** The person belongs to no company, so none is asked for: the record is created without one. */
+  noOwnCompany?: boolean;
 }
 
 export interface FormCompanyHost {
