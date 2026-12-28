@@ -68,13 +68,14 @@ const NOT_ALIKE_IN_JSON = /[\0\p{Cs}]/u;
 
 /**
  * A number whose decimal text every SQLite build reads back as the same double:
- * a safe integer, or at most 15 digits with no exponent. Some builds round the
- * text of others onto a neighbour (3.45 at 16 digits, 3.49 with an exponent).
+ * a safe integer, or a fraction of at most four decimals and 15 digits. Some
+ * builds round the text of others onto a neighbour (libsql's 3.45 from five
+ * decimals on, 3.49 with an exponent); up to four decimals, none of 800,000 was.
  */
 function isPlainNumber(member: number): boolean {
   if (Number.isInteger(member)) return Number.isSafeInteger(member) && !Object.is(member, -0);
   const text = String(member);
-  return Number.isFinite(member) && !text.includes('e') && text.replace(/[-.]/g, '').length <= 15;
+  return /^-?\d+\.\d{1,4}$/.test(text) && text.replace(/[-.]/g, '').length <= 15;
 }
 
 /** sql.js binds an integer past 32 bits as REAL, as the other clients bind every number, so it is spelled as one. */

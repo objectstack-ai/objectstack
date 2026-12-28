@@ -46,10 +46,10 @@ describe('[ADR-0172 D3] a long list as one bound value', () => {
   });
 
   it('SQLite reads numbers as the client binds one: a bound 1 multiplies each, past 32 bits spelled as REAL', () => {
-    const { sql, bound } = written('sqlite', [...numbers(LONG), null, 2 ** 31, -(2 ** 31), 12.25])!;
+    const { sql, bound } = written('sqlite', [...numbers(LONG), null, 2 ** 31, -(2 ** 31), 12.0625])!;
     expect(sql).toBe('"c" IN (SELECT value * $1 FROM json_each($2))');
     expect(bound[0]).toBe(1);
-    expect(String(bound[1])).toMatch(/,1000,null,2147483648\.0,-2147483648,12\.25\]$/);
+    expect(String(bound[1])).toMatch(/,1000,null,2147483648\.0,-2147483648,12\.0625\]$/);
     expect(written('sqlite', numbers(LONG), true)?.sql).toBe('"c" NOT IN (SELECT value * $1 FROM json_each($2))');
   });
 
@@ -57,7 +57,7 @@ describe('[ADR-0172 D3] a long list as one bound value', () => {
     for (const member of ['a\0b', '\ud800', 5, true, 1n, new Date(0), new Uint8Array([1])]) {
       expect(written('sqlite', [...texts(LONG), member]), String(member)).toBeUndefined();
     }
-    for (const member of ['5', 1e-300, 1e21, 2 ** 53, 0.1 + 0.2, -0, Number.NaN, Infinity, true, 1n]) {
+    for (const member of ['5', 1e-300, 1e21, 2 ** 53, 0.1 + 0.2, 3.85524, 123456789012.0625, -0, Number.NaN, Infinity, true, 1n]) {
       expect(written('sqlite', [...numbers(LONG), member]), String(member)).toBeUndefined();
     }
   });

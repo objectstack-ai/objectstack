@@ -80,10 +80,10 @@ for (const cell of CELLS) {
         { name: GRANTS, fields: Object.fromEntries(['object_name', 'record_id', 'recipient_type', 'recipient_id', 'access_level', 'source', 'organization_id'].map((f) => [f, text])) },
       ]);
       await driver.bulkCreate(TABLE, [...Array.from({ length: ROWS }, (_, i) => ({ id: `r${i}`, label: `t${i}`, amount: i - 10 })), { id: 'empty' }]);
-      // Declared a number, stored as text.
+      // Declared a number, stored as text, each spelling a client may bind a number as.
       await driver.execute(`alter table "${TABLE}" add column loose varchar(40)`);
       for (let i = 0; i < ROWS; i++) {
-        await driver.execute(`update "${TABLE}" set loose = '${i % 2 ? i : `${i}.0`}' where id = 'r${i}'`);
+        await driver.execute(`update "${TABLE}" set loose = '${i % 4 ? i : `${i}.0`}' where id = 'r${i}'`);
       }
       await driver.bulkCreate(GRANTS, Array.from({ length: ROWS / 2 }, (_, i) => ({
         id: `g${i}`, object_name: TABLE, record_id: `r${i}`, recipient_type: 'business_unit', recipient_id: `bu_${i * 50}`,
