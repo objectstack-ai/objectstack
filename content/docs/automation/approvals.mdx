@@ -618,6 +618,14 @@ group. When none of the three has a holder, nobody holds the position for this
 record, and the node's `onEmptyApprovers` decides, as in
 [When a slate names no one](#when-a-slate-names-no-one).
 
+- An assignment counts as a holder here while it is inside its `valid_from` and
+  `valid_until`. A company whose only holders have an assignment that has ended,
+  or has not begun, does not stop the search. Beside a current holder of the same
+  company they are asked too, and where nobody in any of the three is current,
+  the first one with such a holder takes the step.
+- With `excludeSubmitter: true` the submitter is taken off after the holders are
+  found: where they are the only holder in the company, the step goes to the
+  node's `onEmptyApprovers`, not to the next company above.
 - The top unit of a group is not counted as a company; a company that is switched
   off is. With one company, or none, every holder in the organization is asked,
   wherever the record belongs.
@@ -639,15 +647,25 @@ record, and the node's `onEmptyApprovers` decides, as in
 **Steps that are waiting when the second company is added** are looked up again as
 the company is saved, or at the first start of this version for an organization
 that has several already. Whoever the record's company does not lead to leaves the
-request and stops reading its record. A recorded approval, a slot handed to someone
-by hand, a slot another entry names and a slot an entry for another organization
-left stay. If nobody is left, the step goes to
-its `fallbackApprovers` where it declares `onEmptyApprovers: 'fallback'`, and
-otherwise to the organization's administrators, `auto_approve` and `fail` included:
-a waiting request is never approved or ended by a change to the companies. The
-request's timeline says that its approvers were looked up again. A company added,
-closed or moved later, and a record that moves to another company, change only
-`position:<name>` slots of requests that are already open.
+request and stops reading its record, also where they have lost the position since.
+The request's timeline says that its approvers were looked up again.
+
+- A recorded approval, a slot handed to someone by hand, a slot another entry names
+  and a slot an entry for another organization left stay.
+- Whoever handed their slot on is not asked again: the person who got it decides it
+  for both.
+- Where nobody else is left to decide, a person who has approved already can be asked
+  once more.
+- If nobody is left at all, the step goes to its `fallbackApprovers` where it declares
+  `onEmptyApprovers: 'fallback'`, and otherwise to the organization's administrators,
+  `auto_approve` and `fail` included: a waiting request is never approved or ended by
+  a change to the companies.
+- A person keeps their slot when the request does not say which entry asked them and no
+  entry names them today. The server logs a warning with the request's id and looks it
+  up again at the next start. An administrator can reassign the slot before that.
+
+A company added, closed or moved later, and a record that moves to another company,
+change only `position:<name>` slots of requests that are already open.
 
 #### Routing to the platform administrators [#platform-admin-approvers]
 
