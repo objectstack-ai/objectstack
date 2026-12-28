@@ -3864,6 +3864,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "時長",
         helpText: "度量每筆記錄兩個日期時間欄位之間的時長。"
       },
+      "measures.balance": {
+        label: "餘額",
+        helpText: "統計所選期間開始之前，或截至期間最後一天的全部記錄，而不只是期間內的記錄。用於加總和計數，例如月初和月末的庫存。"
+      },
       "measures.synonyms": {
         label: "同義詞",
         helpText: "人們提問時對這個度量的叫法（如 收入、銷售額、revenue），以逗號分隔，可中英混寫。由資料集 AI 工具比對，從不顯示。最多 20 個，每個最多 60 個字元；同一資料集裡一個詞只能對應一個成員"

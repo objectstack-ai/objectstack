@@ -358,6 +358,9 @@ const MODULES = {
   // of the shared own-row delete door below and answers nothing itself, so it builds
   // no body.
   'packages/services/service-storage/src/attachment-removal-routes.ts': { responses: 0, ok: 0, err: 0 },
+  // The attachment's version doors (list, restore), mounted by that registrar.
+  // Every body through `sendOk` / `sendError` / `sendServerFault`; none of its own.
+  'packages/services/service-storage/src/attachment-version-routes.ts': { responses: 0, ok: 0, err: 0 },
 
   // The shared own-row delete door every door above is served by
   // (`registerOwnRowDeleteRoute`). Every body it answers is written by the shared

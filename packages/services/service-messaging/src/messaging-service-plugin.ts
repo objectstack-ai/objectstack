@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Plugin, PluginContext, RequestAuthService, TenancyPostureSource } from '@objectstack/core';
-import { CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, publicOriginService, resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
+import { admittingSessionAsk, CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, publicOriginService, resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
 import { TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR } from '@objectstack/platform-objects';
 import { installEgressGuard, type EgressGuard, type EgressPolicy } from '@objectstack/core/egress';
 import type { IDataEngine, IHttpServer } from '@objectstack/spec/contracts';
@@ -10,7 +10,7 @@ import { PREFERENCE_OPTIONS_ROUTE, registerPreferenceOptionsRoutes } from './pre
 import { IN_APP_MESSAGE_ROUTE, IN_APP_MESSAGE_TOPIC_DESCRIPTOR, registerInAppMessageRoutes } from './in-app-message-routes.js';
 import { MY_PREFERENCES_ROUTE, registerMyPreferencesRoutes } from './my-preferences-routes.js';
 import { NOTIFICATION_TEMPLATE_PREVIEW_ROUTE, registerNotificationTemplatePreviewRoutes } from './notification-template-preview-routes.js';
-import { resolveMessagingCaller, type MessagingCallerSources } from './messaging-request-caller.js';
+import { resolveMessagingCaller, webHeadersOf, type MessagingCallerSources } from './messaging-request-caller.js';
 import { flowTopicNameSources, readFlowTopicNames } from './flow-topic-names.js';
 import type { NotifyStep, PreferenceOptionsEngine } from './preference-options.js';
 import type { NotificationTopicI18n } from './notification-topic-registry.js';
@@ -1001,7 +1001,9 @@ export class MessagingServicePlugin implements Plugin {
         });
         ctx.logger.info(`[messaging] in-app message door mounted at POST ${IN_APP_MESSAGE_ROUTE}`);
         registerSlackLinkRoutes(http, {
-            resolveCaller: (req) => resolveMessagingCaller(req, callerSources),
+            resolveCaller: (req, onAdmission) => resolveMessagingCaller(req, callerSources, 'withhold', onAdmission),
+            sessionHolds: (req, userId) =>
+                admittingSessionAsk({ authService: callerSources.getAuth(), headers: webHeadersOf(req), userId }),
             getStore: () => slackLinks,
         });
         ctx.logger.info(`[messaging] Slack link doors mounted at ${SLACK_LINK_ROUTE} and ${SLACK_ACCOUNT_ROUTE}`);

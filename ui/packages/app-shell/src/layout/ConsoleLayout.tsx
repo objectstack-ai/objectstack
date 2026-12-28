@@ -44,6 +44,7 @@ import { useHomePath } from '../hooks/useHomePath.js';
 import { AppHeader } from './AppHeader.js';
 import { DesignModeProvider, useDesignModeController } from './designMode.js';
 import { DesignModeBar } from './DesignModeBar.js';
+import { DesignModePageNote, DesignModeUploads } from './DesignModePageHold.js';
 import { DesignModeStagedPinsBridge } from './DesignModeHeaderPins.js';
 import { useDesignModeArrival } from './useDesignModeArrival.js';
 import { useResponsiveSidebar } from '../hooks/useResponsiveSidebar.js';
@@ -459,6 +460,8 @@ export function ConsoleLayout({
             route content and below the two preview bars — a banner states a
             standing condition, same as its neighbours here. */}
         <ConsoleNotificationBanners />
+        {/* objectstack#46474 — why a page that is code can't be used in the mode. */}
+        <DesignModePageNote />
         </div>
         {/* objectui#12463 — the route slot: the ONE flex item allowed below its
             content height (`min-h-0`). An `h-full` box whose overflow is
@@ -491,7 +494,8 @@ export function ConsoleLayout({
         {/* objectstack#37858 — a route whose page draws no button group gets
             the assistant's entry at its top-right corner. */}
         <ShellAssistantFallback />
-        {children}
+        {/* objectstack#46474 — no file is uploaded from a page under the mode. */}
+        <DesignModeUploads>{children}</DesignModeUploads>
         </div>
         </ShellPageActionsScope>
       </ConsoleLayoutInner>

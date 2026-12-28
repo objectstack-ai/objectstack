@@ -196,7 +196,7 @@ import type {
   ImportRowResult,
 } from '@objectstack/rest';
 import { prepareImportRequest, runImport } from '@objectstack/rest';
-import { isGrantActive, isGrantExpired } from '@objectstack/core';
+import { isGrantActive, isGrantExpired, type AdmittingSessionAsk } from '@objectstack/core';
 import { isUniqueViolationError, resolveThrownHttpError, validationFailureDetails } from '@objectstack/types';
 import { generatePlaceholderEmail, isPlaceholderEmail } from './placeholder-email.js';
 import {
@@ -370,6 +370,8 @@ export interface IdentityImportDeps {
    * join.
    */
   getCallerActiveOrganizationId?(): Promise<string | null>;
+  /** Does the administrator's session still hold in the store? Asked before the first write and before each account. */
+  sessionHolds?: AdmittingSessionAsk;
   /** `error` receives, once, a failure answered with the generic message (`mapAuthApiError`). */
   logger?: { warn(msg: string): void; error?(message: string, error?: Error): void };
 }
@@ -1071,6 +1073,7 @@ export async function runAdminImportUsers(
   // the administrator's current organization, settled before any row is
   // written, by create-user's own settlement: no current organization ⇒ the
   // whole import is refused, as one creation is.
+  if (!prepared.dryRun) await deps.sessionHolds?.();
   const settled = await settleCurrentOrganizationJoin({ ...deps, getAuthApi: async () => authApi });
   if (settled && 'status' in settled) return settled;
   const join: CurrentOrganizationJoin | undefined = settled;
@@ -1235,6 +1238,7 @@ export async function runAdminImportUsers(
       // one unit of work, so a refused join or a number that cannot be stored
       // leaves no account behind (see "Current organization").
       const id = await inRowUnit('created', async () => {
+        await deps.sessionHolds?.();
         const created = await authApi.createUser({
           body: {
             email,

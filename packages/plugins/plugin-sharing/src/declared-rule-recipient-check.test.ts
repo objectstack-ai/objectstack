@@ -24,7 +24,7 @@ import { OwnershipQueueService } from './ownership-queue-service.js';
 import { SharingService } from './sharing-service.js';
 import { SharingRuleService } from './sharing-rule-service.js';
 import { declaredRuleVersion, prepareDeclaredRuleBackfill } from './declared-rule-backfill.js';
-import { REACH_PAGE, withdrawRetiredRecipientsOfDeclaredRule, type DeclaredRuleRecipientCheckPort } from './declared-rule-recipient-check.js';
+import { REACH_PAGE, readRulesHoldingGrants, withdrawRetiredRecipientsOfDeclaredRule, type DeclaredRuleRecipientCheckPort } from './declared-rule-recipient-check.js';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as never;
 const RULE = 'qa_reach_rule';
@@ -242,6 +242,26 @@ describe('a page of holders that cannot be judged', () => {
 });
 
 // [#45945] A boot checks every declared rule. What it reads of each is read once for all of them.
+describe('which rules hold any grant', () => {
+  const answering = (...names: string[]) => async (query: Record<string, unknown>) => {
+    const { $in } = (query.where as { source_id: { $in: string[] } }).source_id;
+    return names.filter((name) => $in.some((asked) => asked.toLowerCase() === name.toLowerCase())).map((source_id) => ({ source_id, grants: 1 }));
+  };
+
+  it('answers the asked rules that hold one, a page of names per read', async () => {
+    const names = Array.from({ length: 450 }, (_, i) => `rule_${i}`);
+    let reads = 0;
+    const holding = await readRulesHoldingGrants((query) => { reads += 1; return answering('rule_3', 'rule_449')(query); }, names);
+    expect([...holding!].sort()).toEqual(['rule_3', 'rule_449']);
+    expect(reads).toBe(3);
+  });
+
+  it('does not know on a database whose groups do not tell the rules apart', async () => {
+    expect(await readRulesHoldingGrants(answering('Rule_A'), ['rule_a'])).toBeNull();
+    expect(await readRulesHoldingGrants(answering('rule_a'), ['rule_a', 'Rule_A'])).toBeNull();
+  });
+});
+
 describe('the recipient checks of one boot', () => {
   /** A service over the rig's rows that declares `rules`, and the reads it sends. */
   function serving(t: Awaited<ReturnType<typeof rig>>, rules: Array<{ name: string; recipientType: SharingRuleRecipientType; recipientId: string }>) {

@@ -91,6 +91,7 @@ import { deleteInParts } from './delete-in-parts.js';
 import { findOrphanedRuleGrants } from './orphaned-rule-grants.js';
 import {
   readHoldersOfDeclaredRules,
+  readRulesHoldingGrants,
   withdrawRetiredRecipientsOfDeclaredRule,
   type DeclaredRuleHolder,
   type RecipientReach,
@@ -2907,6 +2908,18 @@ export class SharingRuleService implements ISharingRuleService {
   ): Promise<number> {
     if (this.declaredScopes === null) return 0;
     return this.withdrawFromRetiredRecipients(await this.declaredRules(SYSTEM_CTX, { name }), options);
+  }
+
+  /**
+   * Which of the declared rules `names` hold any grant, in any organization and
+   * whatever kind of recipient it names. `null` where that is not known: no
+   * grouped read, or one that a text column folding case answers for two rules
+   * at once.
+   */
+  async declaredRulesHoldingGrants(names: readonly string[]): Promise<ReadonlySet<string> | null> {
+    const { engine } = this;
+    if (typeof engine.aggregate !== 'function') return null;
+    return readRulesHoldingGrants((query) => engine.aggregate!('sys_record_share', query, { context: SYSTEM_CTX }), names);
   }
 
   /**

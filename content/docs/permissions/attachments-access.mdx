@@ -169,6 +169,97 @@ grants no read of `sys_file` or of anything else.
 | `ATTACHMENT_PARENT_ACCESS` | 403 | The parent record does not exist, or a by-id update of it by the caller would not be admitted (on a re-point, the new parent) |
 | `OBJECT_NOT_FOUND` | 404 | The `parent_object` names an object the registry does not hold — the answer a by-id update of it gets |
 
+### Uploading a new version
+
+The same call puts a new file behind an attachment that exists. It carries
+`newVersionOf: { attachmentId, note?, expectedFileId? }` in place of `attachTo`
+(a request with both is refused `400`), and the upload must be the same: the
+caller's own, still `pending`, in the `attachments` scope and held by nothing.
+
+The attachment keeps its id, uploader, time and place in the list, and names the
+new file, so every link to the attachment opens the new version. The file it
+named stays as an earlier version, held by a `sys_attachment_version` row that
+only the storage service writes. The answer carries the `attachmentId` and the
+`versionNumber`. The first new version of an attachment is number 2. Numbers only
+go up and are never reused; one can be skipped after an interrupted upload.
+
+Whoever may attach a file to the record may upload a new version of any
+attachment on it: the create checks above are asked of the caller, the
+`enable.files` opt-in included. No edit grant on `sys_attachment` is needed.
+
+`note` (at most 1024 characters) says what changed. `expectedFileId` names the
+file the client last saw as the current one, so that nobody replaces a version
+they have not seen. Of two uploads made at once, one becomes the next version
+and the other is refused; its upload stays `pending` and can be completed again.
+
+| Code | Status | When |
+| --- | --- | --- |
+| `RECORD_NOT_FOUND` | 404 | The caller cannot read the attachment, or the id names none: the two answer alike |
+| `ATTACHMENT_VERSION_CHANGED` | 409 | The attachment is not at `expectedFileId`, or another change to it got ahead of this call. This upload replaces nothing |
+| `INVALID_REQUEST` | 400 | `newVersionOf` is malformed, or `attachTo` was sent too |
+| the upload's and the create codes above | | As for `attachTo` |
+
+An attachment keeps 100 versions, the current one included. The next one removes
+the oldest, and its file is reclaimed unless something else names it.
+
+Once the `version_number` of an attachment is set, which its first new version
+does, its file changes only this way: an update of its `file_id` through the data
+API is refused `409 ATTACHMENT_HAS_VERSIONS`, and nothing is written. While it is
+empty the attachment takes that update as before, and the file it named is
+released unless a version names it.
+
+### Version history
+
+`GET /api/v1/attachments/:id/versions` lists the versions of one attachment,
+newest first:
+
+```json
+{
+  "success": true,
+  "data": {
+    "attachmentId": "att_1",
+    "versions": [
+      {
+        "versionNumber": 2,
+        "current": true,
+        "fileId": "file_b",
+        "fileName": "contract.docx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "size": 48213,
+        "uploadedBy": "user_7",
+        "uploadedByName": "Dana Reed",
+        "uploadedAt": "2027-01-04T09:12:00.000Z",
+        "note": "signed copy"
+      }
+    ]
+  }
+}
+```
+
+Whoever reads the attachment reads its versions, and downloads or previews an old
+one by its `fileId` through the ordinary file routes. An attachment that never got
+a new version lists one, number 1. `uploadedByName` is there only for a caller who
+may read that user. An old version whose file is gone is left out.
+
+### Restoring a version
+
+`POST /api/v1/attachments/:id/versions/:number/restore` makes an old version the
+current one again. It adds a new version that names the same file: no file is
+copied, and the versions in between stay. Whoever may upload a new version may
+restore one.
+
+The body is optional and takes `note` and `expectedFileId`, as an upload does;
+without a `note` the new version says which one it was restored from. The answer
+carries `attachmentId`, `fileId` and the new `versionNumber`.
+
+| Code | Status | When |
+| --- | --- | --- |
+| `RECORD_NOT_FOUND` | 404 | The caller cannot read the attachment, the id names none, or the list shows no version of that number |
+| `RESOURCE_CONFLICT` | 409 | The number is the current version's |
+| `ATTACHMENT_VERSION_CHANGED` | 409 | The attachment is not at `expectedFileId`, or another change to it got ahead of this call. Nothing is restored |
+| `VALIDATION_ERROR` | 400 | The number is not a whole number above 0, the body carries another key, or the request carries a query parameter |
+| the create codes above | | As for a new version |
+
 ## Read / list — inherited parent visibility
 
 Listing or reading `sys_attachment` only returns rows whose **parent record the
@@ -467,10 +558,14 @@ without one.
 | --- | --- | --- |
 | Attach (create) | parent object opts in (`enable.files`) | `FILES_DISABLED` (403) |
 | Attach on upload completion (`attachTo`) | the caller's own pending, unattached `attachments`-scope upload, then every create check | `PERMISSION_DENIED` (403) / `RESOURCE_CONFLICT` (409), then the create codes |
+| Upload a new version (`newVersionOf`) | the caller's own pending, unattached `attachments`-scope upload, then the caller reads the attachment, then the create checks on the record it is on | `PERMISSION_DENIED` (403) / `RESOURCE_CONFLICT` (409), then `RECORD_NOT_FOUND` (404), then the create codes, then `ATTACHMENT_VERSION_CHANGED` (409) |
+| Update `file_id` | the update rule, then the attachment's `version_number` is empty | the update codes, then `ATTACHMENT_HAS_VERSIONS` (409) |
 | Attach (create), re-point | a by-id update of the parent record by the caller would be admitted | `ATTACHMENT_PARENT_ACCESS` (403); `OBJECT_NOT_FOUND` (404) when the parent object is not registered |
 | List / read | inherits parent read visibility | *(filtered out)* |
 | Delete | uploader or parent editor (+ an explicit delete grant) | `ATTACHMENT_DELETE_DENIED` (403); `PERMISSION_DENIED` (403) when the parent is not readable or no delete grant is held |
 | Withdraw one's own upload (`DELETE /api/v1/attachments/:id`) | the row's `uploaded_by` is the caller, and the caller reads it; no delete grant | `UNAUTHENTICATED` (401) / `RECORD_NOT_FOUND` (404) / `PERMISSION_DENIED` (403) |
+| List the versions (`GET /api/v1/attachments/:id/versions`) | the caller reads the attachment | `UNAUTHENTICATED` (401) / `VALIDATION_ERROR` (400) / `RECORD_NOT_FOUND` (404) |
+| Restore a version (`POST /api/v1/attachments/:id/versions/:number/restore`) | the caller reads the attachment, then the create checks on the record it is on | `UNAUTHENTICATED` (401) / `VALIDATION_ERROR` (400) / `RECORD_NOT_FOUND` (404), then the create codes, then `RESOURCE_CONFLICT` (409) / `ATTACHMENT_VERSION_CHANGED` (409) |
 | Rename (`PATCH /api/v1/attachments/:id`) | the caller reads the attachment, then is its uploader (no edit grant), or holds the edit grant and may edit the parent record | `UNAUTHENTICATED` (401) / `VALIDATION_ERROR` (400) / `RECORD_NOT_FOUND` (404) / `RECORD_NOT_ACCESSIBLE` (403) / `PERMISSION_DENIED` (403) |
 | Download | session + owner-or-parent-read (attachments scope); session only for a file with no parent; none for `acl: 'public_read'` | `AUTH_REQUIRED` (401) / `ATTACHMENT_DOWNLOAD_DENIED` (403) |
 | Download where the organization restricts it ([view on screen only](#view-on-screen-only)) | the same, and edit of the record, being the uploader or the platform administrator; not asked for a file no business record holds | `FILE_DOWNLOAD_NOT_PERMITTED` (403) |
