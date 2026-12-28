@@ -208,13 +208,13 @@ function extensionFieldTarget(field: AnyRec): { name: string; key: string; subje
     const name = ops && typeof ops === 'object' ? strName((ops as AnyRec).object) : undefined;
     return name === undefined
       ? undefined
-      : { name, key: 'summaryOperations.object', subject: 'roll-up child object', effect: 'the roll-up never has a record to read' };
+      : { name, key: 'summaryOperations.object', subject: 'roll-up child object', effect: 'the roll-up would have no record to read' };
   }
   if (field.type !== 'lookup' && field.type !== 'master_detail') return undefined;
   const name = strName(referenceTargetOf(field));
   return name === undefined
     ? undefined
-    : { name, key: 'reference', subject: `${field.type} target`, effect: 'the field can never hold a record' };
+    : { name, key: 'reference', subject: `${field.type} target`, effect: 'the field would have no record to hold' };
 }
 
 function strName(v: unknown): string | undefined {
@@ -525,8 +525,9 @@ export function validateObjectReferences(
 
   // ── The written extension's fields → does the target exist? (#46695) ──
   // At the publish door only. No ladder: the door holds every object of the
-  // deployment, a platform one included, so a name it does not hold exists
-  // nowhere, whatever its prefix. An empty collection means the host supplied
+  // deployment, a platform one included, so a name it does not hold is no
+  // published object, whatever its prefix. It may still be a saved draft, which
+  // the sentence must not deny. An empty collection means the host supplied
   // none, and nothing is judged.
   const extensionWrite = options.extensionWrite;
   const deployment = extensionWrite?.deploymentObjectNames ?? ownObjects;
@@ -544,8 +545,8 @@ export function validateObjectReferences(
           where: `object "${strName(ext.extend) ?? '?'}" · objectExtensions[${ei}] · field "${strName(field.name) ?? '?'}"`,
           path: `objectExtensions[${ei}].fields.${strName(field.name) ?? '?'}.${target.key}`,
           message:
-            `${target.subject} "${target.name}" exists nowhere in this deployment (no installed package, platform ` +
-            `object or saved object has that name), so ${target.effect}.` +
+            `${target.subject} "${target.name}" is not a published object of this deployment (no installed package, ` +
+            `platform object or published object has that name; a draft does not count), so ${target.effect}.` +
             suggestName(target.name, deployment),
           hint: `Point it at an object that exists, or publish the object "${target.name}" before this field or together with it`,
         });

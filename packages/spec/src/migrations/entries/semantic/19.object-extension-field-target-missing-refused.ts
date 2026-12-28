@@ -19,13 +19,13 @@ export const entry: SemanticMigration = {
   reason:
     'Such a field published and never worked: a lookup or master-detail had no record to offer, and a roll-up had none '
     + 'to read, and nothing said so. The metadata doors now refuse it with an `object-reference-unknown` finding at the '
-    + 'field: `422 INVALID_METADATA` on a save, the publish of one item and a rollback, and the extension in `failed[]` with '
-    + 'nothing published on a package publish. A draft still saves, because the object may be a draft of the same '
+    + 'field: `422 INVALID_METADATA` on a save, the publish of one item, a rollback and the install of a customization '
+    + 'package, and the extension in `failed[]` with nothing published on a package publish. A draft still saves, because the object may be a draft of the same '
     + 'package. A published extension is not rewritten or refused at boot, and saving over it is not refused for a field '
     + 'that already points at the same missing object, so its other fields can still be changed after an app is '
     + 'uninstalled. An object that exists in a package the extension\'s package does not declare in `dependencies` is '
     + 'accepted, as before. `os validate`, `os lint` and `os build` do not judge these fields, because a build does not '
     + 'carry every package an extension reaches.',
   acceptanceCriteria:
-    'Publishing every pending `object_extension` draft succeeds.',
+    'Every package publish that holds an `object_extension` draft names none of them in `failed[]`.',
 };

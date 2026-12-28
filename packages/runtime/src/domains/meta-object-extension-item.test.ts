@@ -1561,7 +1561,7 @@ describe('[#46695] a field an extension adds must point at an object that exists
         const issue = (caught.issues ?? []).find((i: any) => String(i.message).includes('object-reference-unknown') || i.rule === 'object-reference-unknown');
         expect(issue, JSON.stringify(caught.issues)).toBeDefined();
         expect(issue.path).toMatch(new RegExp(`fields\\.ref__c\\.${key.replace('.', '\\.')}$`));
-        expect(issue.message).toContain(`"${NOWHERE}" exists nowhere in this deployment`);
+        expect(issue.message).toContain(`"${NOWHERE}" is not a published object of this deployment`);
     };
 
     it.each([
@@ -1591,9 +1591,26 @@ describe('[#46695] a field an extension adds must point at an object that exists
         const name = 'crm_custom_thing';
         await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: regionBody({ fields: lookup(name) }), mode: 'draft', packageId: PAIR });
         await rig.protocol.saveMetaItem({ type: 'object', name, item: { name, ...plain('Thing') }, mode: 'draft', packageId: PAIR });
+        // The field alone: its target is still a draft, and the sentence says so instead of denying the draft.
+        const alone = await refusalOf(() => rig.protocol.publishMetaItem({ type: TYPE, name: TARGET, packageId: PAIR }));
+        expect(alone?.issues?.[0]?.message).toContain('a draft does not count');
+        expect(alone?.issues?.[0]?.message).not.toMatch(/exists nowhere|saved object/);
         const result = await rig.protocol.publishPackageDrafts({ packageId: PAIR });
         expect(result.failed, JSON.stringify(result)).toEqual([]);
         expect((rig.engine.registry.getObject(TARGET) as any).fields.ref__c.reference).toBe(name);
+    }, 60_000);
+
+    it('a package-wide publish names the extension in failed[] and publishes nothing', async () => {
+        const rig = await boot();
+        const name = 'crm_custom_thing';
+        await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: regionBody({ fields: lookup(NOWHERE) }), mode: 'draft', packageId: PAIR });
+        await rig.protocol.saveMetaItem({ type: 'object', name, item: { name, ...plain('Thing') }, mode: 'draft', packageId: PAIR });
+        const result = await rig.protocol.publishPackageDrafts({ packageId: PAIR });
+        const named = result.failed.find((f: any) => f.type === TYPE && f.name === TARGET);
+        expect(named, JSON.stringify(result.failed)).toMatchObject({ code: 'INVALID_METADATA' });
+        expect(result.publishedCount).toBe(0);
+        expect((await rig.fieldsOn()).registry).not.toContain('ref__c');
+        expect(rig.engine.registry.getObject(name)).toBeUndefined();
     }, 60_000);
 
     it('once the object is gone, the package\'s other fields can still be saved, and no new field may point there', async () => {

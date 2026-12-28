@@ -852,7 +852,7 @@ describe('the target of a field an object extension adds must exist (#46695)', (
       const errors = judge({ added__c: { label: 'Added', ...field(target) } }).errors;
       expect(errors.map((e) => e.rule)).toEqual(['object-reference-unknown']);
       expect(errors[0]!.path).toMatch(new RegExp(`fields\\.added__c\\.${key.replace('.', '\\.')}$`));
-      expect(errors[0]!.message).toContain(`"${target}" exists nowhere in this deployment`);
+      expect(errors[0]!.message).toContain(`"${target}" is not a published object of this deployment`);
     }
   });
 
