@@ -44,7 +44,7 @@ const ORG = 'org_default';
 const PKG = 'com.example.app';
 type Declared = Awaited<ReturnType<NonNullable<ApplyOptions['declaredSharingRules']>['rules']>>[number];
 const declaredRule = (name: string, over: Partial<Declared> = {}): Declared => ({ name, refused: null, packageId: PKG, object: 'crm_deal', ...over });
-let declaredWebhooks: Array<{ name: string; packageId: string | null; active?: boolean }>;
+let declaredWebhooks: Array<{ name: string; packageId: string | null; active?: boolean; object?: string; definition?: Record<string, unknown> }>;
 let declaredRules: Declared[];
 
 let db: Database.Database;
@@ -119,7 +119,7 @@ function insert(table: string, row: Record<string, unknown>): void {
 }
 
 function webhook(id: string, name: string, over: Record<string, unknown> = {}): void {
-  const envelope = { name, label: name, object: 'crm_deal', triggers: ['create'], url: `https://hooks.example/${name}`, method: 'POST', _packageId: PKG };
+  const envelope = { ...envelopeOf(name), _packageId: PKG };
   insert('sys_webhook', {
     id, organization_id: ORG, name, label: name, object_name: 'crm_deal', triggers: '["create"]', url: envelope.url,
     method: 'post', description: null, active: 1, definition_json: JSON.stringify(envelope), managed_by: 'package', customized: 0, ...over,
@@ -133,11 +133,19 @@ function rule(id: string, name: string, over: Record<string, unknown> = {}): voi
 const grant = (id: string, sourceId: string, recipient: string): void =>
   insert('sys_record_share', { id, organization_id: ORG, object_name: 'crm_deal', record_id: 'deal_1', source: 'rule', source_id: sourceId, recipient_id: recipient });
 
+const envelopeOf = (name: string) => ({ name, label: name, object: 'crm_deal', triggers: ['create'], url: `https://hooks.example/${name}`, method: 'POST' });
+const declaredWebhook = (name: string, over: Partial<(typeof declaredWebhooks)[number]> = {}): (typeof declaredWebhooks)[number] =>
+  ({ name, packageId: PKG, object: 'crm_deal', definition: { ...envelopeOf(name), timeoutMs: 30_000, isActive: true }, ...over });
+
+/** What the audit log holds of a row the seeder wrote under `name`. */
+const auditedAs = (id: string, name: string, object = 'sys_sharing_rule'): void =>
+  insert('sys_audit_log', { id: `aud_${id}`, object_name: object, record_id: id, old_value: null, new_value: JSON.stringify({ name, managed_by: 'package', customized: false }) });
+
 function createDatabase(): void {
   db?.close();
   db = new Database(':memory:');
   writes = [];
-  declaredWebhooks = [{ name: 'deal_won', packageId: PKG }];
+  declaredWebhooks = [declaredWebhook('deal_won')];
   declaredRules = [declaredRule('share_a')];
   db.exec(`
     CREATE TABLE sys_organization (id TEXT PRIMARY KEY, slug TEXT);
@@ -148,11 +156,11 @@ function createDatabase(): void {
       name TEXT, package_id TEXT, active INTEGER DEFAULT 1);
     CREATE TABLE sys_webhook (id TEXT PRIMARY KEY, organization_id TEXT, name TEXT, label TEXT, object_name TEXT,
       triggers TEXT, url TEXT, method TEXT, description TEXT, active INTEGER, definition_json TEXT, headers_secret TEXT,
-      signing_secret TEXT, managed_by TEXT, customized INTEGER);
+      signing_secret TEXT, managed_by TEXT, customized INTEGER, created_by TEXT, record_company_id TEXT);
     CREATE TABLE sys_http_delivery (id TEXT PRIMARY KEY, organization_id TEXT, source TEXT, ref_id TEXT);
     CREATE TABLE sys_secret (id TEXT PRIMARY KEY, organization_id TEXT, namespace TEXT, ciphertext TEXT);
     CREATE TABLE sys_sharing_rule (id TEXT PRIMARY KEY, organization_id TEXT, name TEXT, object_name TEXT, managed_by TEXT,
-      customized INTEGER, package_id TEXT);
+      customized INTEGER, package_id TEXT, created_by TEXT);
     CREATE TABLE sys_record_share (id TEXT PRIMARY KEY, organization_id TEXT, object_name TEXT, record_id TEXT, source TEXT, source_id TEXT, recipient_id TEXT);
     CREATE TABLE sys_audit_log (id TEXT PRIMARY KEY, object_name TEXT, record_id TEXT, old_value TEXT, new_value TEXT);
   `);
@@ -166,9 +174,10 @@ async function finished(): Promise<Ledger> {
   return l;
 }
 
-/** A ledger an earlier run left when it stopped at `at`. */
+/** A ledger an earlier release's run left when it stopped at `at`. */
 async function stoppedAt(at: 'declared-webhooks' | 'declared-rule-copies'): Promise<Ledger> {
   const l = await finished();
+  delete l.stored!.renamesLast;
   for (const s of CEREMONY_STEPS.slice(CEREMONY_STEPS.indexOf(at))) delete l.stored!.completed[s];
   return l;
 }
@@ -197,9 +206,11 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     declaredRules.push(declaredRule('share_b'));
     const l = await finished();
     clonedWebhook('whk_1', 'deal_won_custom');
-    clonedRule('srule_a', 'share_a_custom', { package_id: PKG });
+    clonedRule('srule_a', 'share_a_custom');
     clonedRule('srule_b', 'share_b_custom_2');
-    insert('sys_audit_log', { id: 'aud_1', object_name: 'sys_sharing_rule', record_id: 'srule_b', old_value: '{"customized":false}', new_value: '{"customized":true}' });
+    auditedAs('whk_1', 'deal_won', 'sys_webhook');
+    auditedAs('srule_a', 'share_a');
+    auditedAs('srule_b', 'share_b');
     grant('g1', 'share_a', 'declared_recipient');
     grant('g2', 'srule_a', 'own_recipient');
 
@@ -256,7 +267,7 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     expect(switches()).toEqual([off('sharing_rule', 'share_a')]);
   });
 
-  it('a rule and its hand-made neighbour, both standing: nothing is switched', async () => {
+  it('a rule and its hand-made neighbour, both standing: nothing is switched, and the neighbour is reported', async () => {
     const l = await stoppedAt('declared-rule-copies');
     seededRule('srule_a', 'share_a');
     clonedRule('srule_own', 'share_a_custom');
@@ -264,7 +275,7 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     const report = await apply(l);
     expect(switches()).toEqual([]);
     expect(grants()).toEqual([{ source_id: 'share_a', recipient_id: 'declared_recipient' }]);
-    expect(undecided(report, 'declared-rule-copies')).toEqual([]);
+    expect(undecided(report, 'declared-rule-copies')).toEqual([expect.stringContaining('srule_own')]);
   });
 
   it.each<[string, () => void]>([
@@ -300,9 +311,12 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
 
   it('a webhook whose own definition carries the clone\'s name is finished where a run stopped at the settlement', async () => {
     const l = await stoppedAt('declared-webhooks');
-    clonedWebhook('own_1', 'deal_won_custom');
-    await apply(l);
+    clonedWebhook('whk_1', 'deal_won_custom');
+    const report = await apply(l);
     expect(switches()).toEqual([off('webhook', 'deal_won')]);
+    // The line says what it was concluded from, and how both are kept.
+    expect(report.warnings).toEqual([expect.stringMatching(/whk_1.*concluded from an earlier run having stopped at declared-webhooks.*If both are meant, write its switch as on first \(POST /)]);
+    expect(step(report, 'declared-webhooks').notes[0]).toMatch(/as concluded from an earlier run having stopped at declared-webhooks\. To run both, switch it on/);
   });
 
   it('names the length cut alike, two holders and no package, and another package\'s switch row are reported, never guessed', async () => {
@@ -319,19 +333,150 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     expect(undecided(report, 'declared-webhooks').map((l) => l.split(':')[0])).toEqual(['sys_webhook whk_1', 'sys_webhook whk_2', 'sys_webhook whk_3']);
   });
 
-  it('a rule that names its package is finished for that package among several holders', async () => {
+  it('a rule never chooses among several holders by the package it names', async () => {
     declaredRules = [declaredRule('share_a', { packageId: 'com.example.other' }), declaredRule('share_a')];
     clonedRule('srule_a', 'share_a_custom', { package_id: PKG });
-    await apply(ledger());
-    expect(switches()).toEqual([off('sharing_rule', 'share_a')]);
+    auditedAs('srule_a', 'share_a');
+    const report = await apply(ledger());
+    expect(switches()).toEqual([]);
+    expect(report.warnings).toEqual([expect.stringMatching(/srule_a.* which 2 holders declare/)]);
   });
 
-  it('a wall leaves every clone alone, and a declaration its plugin refuses to serve is not reported', async () => {
-    clonedRule('srule_a', 'share_a_custom', { package_id: PKG });
-    expect((await apply(ledger(), 'isolated')).warnings).toEqual([]);
+  it.each<[string, () => void]>([
+    ['the package it names', () => clonedRule('srule_a', 'share_a_custom', { package_id: PKG })],
+    ['a user made it', () => { clonedRule('srule_a', 'share_a_custom', { created_by: 'usr_1' }); auditedAs('srule_a', 'share_a'); }],
+    ['another object', () => { clonedRule('srule_a', 'share_a_custom', { object_name: 'crm_lead' }); auditedAs('srule_a', 'share_a'); }],
+    ['the log names another declaration', () => { clonedRule('srule_a', 'share_a_custom'); auditedAs('srule_a', 'share_z'); }],
+    ['the log holds no provenance beside the name', () => {
+      clonedRule('srule_a', 'share_a_custom');
+      insert('sys_audit_log', { id: 'aud_1', object_name: 'sys_sharing_rule', record_id: 'srule_a', old_value: '{"customized":false,"managed_by":"package"}', new_value: '{"customized":true,"name":"share_a"}' });
+    }],
+  ])('what an administrator can write, or what does not name this very declaration, is no proof: %s', async (_why, seed) => {
+    const l = await finished();
+    seed();
+    grant('g1', 'share_a', 'declared_recipient');
+    const report = await apply(l);
+    expect(switches()).toEqual([]);
+    expect(grants()).toHaveLength(1);
+    expect(undecided(report, 'declared-rule-copies')).toEqual([expect.stringContaining('srule_a')]);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['its id', { id: 'own_1' }],
+    ['its definition', { definition_json: '{"name":"something_else"}' }],
+    ['a user made it', { created_by: 'usr_1' }],
+    ['another object', { object_name: 'crm_lead' }],
+  ])('a webhook where an earlier release stopped at the settlement is reported when one fact is missing: %s', async (_why, over) => {
+    const l = await stoppedAt('declared-webhooks');
+    clonedWebhook('whk_1', 'deal_won_custom', over);
+    const report = await apply(l);
+    expect(switches()).toEqual([]);
+    expect(undecided(report, 'declared-webhooks')).toHaveLength(1);
+  });
+
+  it('a run of this release that stopped leaves no clone behind, so its stop concludes nothing', async () => {
+    const l = await stoppedAt('declared-webhooks');
+    l.stored!.renamesLast = true;
+    clonedWebhook('whk_1', 'deal_won_custom');
+    seededRule('srule_b', 'share_retired');
+    clonedRule('srule_a', 'share_a_custom');
+    const report = await apply(l);
+    expect(switches()).toEqual([]);
+    expect(report.warnings.filter((w) => w.includes('Nothing in the database says')).map((w) => w.split(':')[0])).toEqual(['sys_webhook whk_1', 'sys_sharing_rule srule_a']);
+    expect(l.stored!.renamesLast).toBe(true);
+  });
+
+  it('a run a blocker ended wrote nothing in its step, so its stop concludes nothing', async () => {
+    const l = await stoppedAt('declared-webhooks');
+    l.stored = checkpointFromDetails({ checkpoint: l.stored }, true);
+    clonedWebhook('whk_1', 'deal_won_custom');
+    const report = await apply(l);
+    expect(switches()).toEqual([]);
+    expect(undecided(report, 'declared-webhooks')).toHaveLength(1);
+    expect(l.stored).not.toHaveProperty('blocked');
+  });
+
+  it('an unedited package row back under the declared name does not silence the line; an edited or an own one answers for the name', async () => {
+    for (const [over, reported] of [[{ customized: 0 }, 1], [{ customized: 1 }, 0], [{ managed_by: 'admin', customized: 0 }, 0]] as const) {
+      createDatabase();
+      const l = await finished();
+      clonedRule('srule_a', 'share_a_custom');
+      rule('srule_back', 'share_a', over);
+      expect([over, undecided(await apply(l), 'declared-rule-copies').length]).toEqual([over, reported]);
+    }
+  });
+
+  it('⭐ the grants of an unedited row back under the name go with it once the declaration is switched off', async () => {
+    const l = await finished();
+    clonedRule('srule_a', 'share_a_custom');
+    auditedAs('srule_a', 'share_a');
+    seededRule('srule_back', 'share_a');
+    grant('g1', 'srule_back', 'declared_recipient');
+    grant('g2', 'srule_a', 'own_recipient');
+    expect(await apply(l)).toMatchObject({ complete: true, blocking: 0 });
+    expect(switches()).toEqual([off('sharing_rule', 'share_a')]);
+    expect(grants()).toEqual([{ source_id: 'srule_a', recipient_id: 'own_recipient' }]);
+    expect(rows('SELECT id FROM sys_sharing_rule')).toEqual([{ id: 'srule_a' }]);
+  });
+
+  it('a clone whose own name a package declares now is reported, not passed over', async () => {
+    declaredRules.push(declaredRule('share_a_custom'));
+    const l = await finished();
+    clonedRule('srule_a', 'share_a_custom');
+    auditedAs('srule_a', 'share_a');
+    const report = await apply(l);
+    expect(switches()).toEqual([]);
+    expect(undecided(report, 'declared-rule-copies')).toEqual([expect.stringContaining('srule_a')]);
+  });
+
+  it.each<[string, Record<string, unknown>, Partial<(typeof declaredWebhooks)[number]>]>([
+    ['its definition alone', { definition_json: JSON.stringify({ ...envelopeOf('deal_won'), timeoutMs: 5_000, _packageId: PKG }) }, {}],
+    ['its definition and its columns alike', { url: 'https://hooks.example/moved', definition_json: JSON.stringify({ ...envelopeOf('deal_won'), url: 'https://hooks.example/moved', _packageId: PKG }) }, {}],
+    ['the company it is limited to', { record_company_id: 'cmp_1' }, {}],
+    ['a declaration that has moved on', {}, { definition: { ...envelopeOf('deal_won'), url: 'https://hooks.example/next', timeoutMs: 30_000 } }],
+    ['a declaration this run cannot compare', {}, { definition: undefined }],
+  ])('an edited webhook is only a switch while it reads as the served declaration does; else it is kept as its own: %s', async (_why, over, declared) => {
+    declaredWebhooks = [declaredWebhook('deal_won', declared)];
+    webhook('whk_1', 'deal_won', { customized: 1, ...over });
+    await apply(ledger());
+    expect(rows('SELECT id, name FROM sys_webhook')).toEqual([{ id: 'whk_1', name: 'deal_won_custom' }]);
+    expect(switches()).toEqual([off('webhook', 'deal_won')]);
+  });
+
+  it('the package in an edited webhook\'s definition counts only while it holds the name', async () => {
+    declaredWebhooks = [declaredWebhook('deal_won', { packageId: 'com.example.next' })];
+    webhook('whk_1', 'deal_won', { customized: 1, active: 0 });
+    await apply(ledger());
+    expect(switches()).toEqual([{ ...off('webhook', 'deal_won'), package_id: 'com.example.next' }]);
+  });
+
+  it('the environment\'s switch is not written for a package that holds the name beside it', async () => {
+    declaredWebhooks = [declaredWebhook('deal_won'), declaredWebhook('deal_won', { packageId: null })];
+    insert('sys_metadata_activation', { id: 'a1', metadata_type: 'webhook', name: 'deal_won', package_id: null, active: 1 });
+    webhook('whk_1', 'deal_won', { customized: 1, active: 0 });
+    await apply(ledger());
+    expect(rows('SELECT package_id, active FROM sys_metadata_activation ORDER BY package_id')).toEqual([{ package_id: null, active: 1 }, { package_id: PKG, active: 0 }]);
+  });
+
+  it('a copy edited after it was read is not deleted, and the next run keeps the edit', async () => {
+    webhook('whk_1', 'deal_won');
+    insert('sys_http_delivery', { id: 'd1', source: 'webhook', ref_id: 'whk_1' });
+    db.exec(`CREATE TRIGGER beside AFTER UPDATE OF ref_id ON sys_http_delivery BEGIN
+      UPDATE sys_webhook SET customized = 1, url = 'https://hooks.example/moved'; END`);
+    const l = ledger();
+    await expect(apply(l)).rejects.toThrow('may have been edited since it was read');
+    db.exec('DROP TRIGGER beside');
+    expect(await apply(l)).toMatchObject({ complete: true, blocking: 0 });
+    expect(rows('SELECT name, url FROM sys_webhook')).toEqual([{ name: 'deal_won_custom', url: 'https://hooks.example/moved' }]);
+  });
+
+  it('a wall leaves every clone alone and reports it, and a declaration its plugin refuses to serve is not reported', async () => {
+    clonedRule('srule_a', 'share_a_custom');
+    auditedAs('srule_a', 'share_a');
+    expect(undecided(await apply(ledger(), 'isolated'), 'declared-rule-copies')).toEqual([expect.stringContaining('srule_a')]);
     expect(switches()).toEqual([]);
     declaredRules = [declaredRule('share_a', { refused: 'the declaration names no object' })];
-    db.exec(`UPDATE sys_sharing_rule SET package_id = NULL`);
+    db.exec(`DELETE FROM sys_audit_log`);
     expect((await apply(ledger())).warnings).toEqual([]);
   });
 
@@ -340,7 +485,8 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     const l = await stoppedAt('declared-rule-copies');
     seededRule('srule_seeded', 'share_retired');
     clonedRule('srule_a', 'share_a_custom');
-    clonedRule('srule_b', 'share_b_custom', { package_id: PKG });
+    clonedRule('srule_b', 'share_b_custom');
+    auditedAs('srule_b', 'share_b');
     const unread = await apply(l, 'single', { declarationsIncomplete: 'the configuration did not load' });
     expect(unread).toMatchObject({ complete: true, blocking: 0 });
     expect(unread.warnings).toEqual([expect.stringMatching(/^NOT CHECKED: .*the configuration did not load/)]);
@@ -406,7 +552,8 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
 
   it('a switch set while the run is at work stays as it was set', async () => {
     const l = await finished();
-    clonedRule('srule_a', 'share_a_custom', { package_id: PKG });
+    clonedRule('srule_a', 'share_a_custom');
+    auditedAs('srule_a', 'share_a');
     grant('g1', 'share_a', 'declared_recipient');
     db.exec(`CREATE TRIGGER beside AFTER DELETE ON sys_record_share BEGIN
       INSERT INTO sys_metadata_activation (id, metadata_type, name, package_id, active) VALUES ('a1', 'sharing_rule', 'share_a', '${PKG}', 1); END`);
@@ -427,7 +574,7 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     const item = (packageId: string) => ({ name: 'deal_won', object: 'crm_deal', triggers: ['create'], url: 'https://hooks.example/x', _packageId: packageId });
     const registry = { listItems: (type: string) => (type === 'webhook' ? [item(PKG), item('com.example.other'), item(PKG)] : []) };
     const ports = declaredPortsOf({ getService: (name) => (name === 'objectql' ? { registry } : undefined) });
-    expect(await ports.declaredWebhooks.list()).toEqual([PKG, 'com.example.other'].map((packageId) => ({ name: 'deal_won', packageId, active: true })));
+    expect(await ports.declaredWebhooks.list()).toMatchObject([PKG, 'com.example.other'].map((packageId) => ({ name: 'deal_won', packageId, active: true, object: 'crm_deal', definition: { url: 'https://hooks.example/x' } })));
     clonedWebhook('whk_1', 'deal_won_custom');
     const report = await apply(ledger(), 'single', ports);
     expect(switches()).toEqual([]);
@@ -455,7 +602,8 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
   it('a grant made while the switch is written goes too, and the finished settlement keeps its own summary', async () => {
     const l = await finished();
     const first = l.stored!.completed['declared-rule-copies']!;
-    clonedRule('srule_a', 'share_a_custom', { package_id: PKG });
+    clonedRule('srule_a', 'share_a_custom');
+    auditedAs('srule_a', 'share_a');
     db.exec(`CREATE TRIGGER beside AFTER INSERT ON sys_metadata_activation BEGIN
       INSERT INTO sys_record_share (id, organization_id, source, source_id) VALUES ('g_beside', '${ORG}', 'rule', 'share_a'); END`);
     await apply(l);

@@ -489,9 +489,14 @@ export interface CeremonyCheckpoint {
   /**
    * The steps an earlier run stopped at and none has finished since, kept
    * across a new digest, which starts `completed` over
-   * ({@link stepsAnEarlierRunStoppedAt}).
+   * ({@link stepsAnEarlierRunStoppedAt}). Only runs of a release before
+   * {@link renamesLast}: a later one's stop leaves no clone behind.
    */
   stoppedAt?: CeremonyStep[];
+  /** Written by a release whose settlements rename a copy last, after its switch. */
+  renamesLast?: true;
+  /** The run that wrote this ended on a blocker, which writes nothing in its step; read from the ledger row, never stored. */
+  blocked?: true;
   /**
    * The `--metadata-choice` rows whose conflict this ceremony resolved, recorded
    * before the conflict's organization rows are deleted: a rerun after a crash
@@ -2921,6 +2926,15 @@ async function countRuleGrants(run: Run, tables: readonly string[], sourceId: st
   return n;
 }
 
+/** The names among `names` whose declared sharing rule has a switch row that says off. */
+async function switchedOffRules(run: Run, names: readonly string[]): Promise<string[]> {
+  const [table] = presentTables(run, ACTIVATIONS);
+  if (!table) return [];
+  const { sql } = databaseFor(run, table);
+  const rows = await readAll(run, table, ['name', 'active'], { text: `${sql.q('metadata_type', table)} = ?`, params: ['sharing_rule'] });
+  return names.filter((name) => rows.some((r) => String(r.name) === name && !truthy(r.active)));
+}
+
 /**
  * [ADR-0131 C3 stage 9; ruling β on the C3 epic] Delete the declared-rule
  * mirrors — once enforcement reads declared rules from the registry, they are
@@ -3051,6 +3065,8 @@ async function runDeclaredRuleMirrorDeletion(run: Run): Promise<StepReport> {
       deleted += chunk.length;
     }
   }
+  // A mirror's grants took its rule's name above: none stays under a rule that is switched off.
+  for (const name of await switchedOffRules(run, [...new Set(mirrors.map((m) => m.name))])) await removeDeclaredRuleGrants(run, name);
   run.deleted.set(SHARING_RULES, (run.deleted.get(SHARING_RULES) ?? 0) + deleted);
   run.opts.onProgress?.(`declared-rule mirrors: ${deleted} row(s) of ${SHARING_RULES} deleted`);
   return {
@@ -3224,7 +3240,7 @@ const blockedStep = (step: CeremonyStep, summary: Record<string, number>, blocke
  * row (ADR-0131 D14) keyed `(metadata_type, name)` — to `active`, read back.
  * `false` when the row already said so (nothing written).
  */
-async function setActivation(run: Run, type: string, name: string, packageId: string | null, active: boolean, { onlyNew = false } = {}): Promise<boolean> {
+async function setActivation(run: Run, type: string, name: string, packageId: string | null, active: boolean, { onlyNew = false, soleHolder = true } = {}): Promise<boolean> {
   const [table] = presentTables(run, ACTIVATIONS);
   if (!table) {
     throw new Error(
@@ -3235,7 +3251,7 @@ async function setActivation(run: Run, type: string, name: string, packageId: st
   const cols = (await columnsOf(run, table))!;
   const { sql } = databaseFor(run, table);
   const q = (c: string): string => sql.q(c, table);
-  // [ADR-0150 D4] A webhook's switch is its package's own, else the one that names no package.
+  // [ADR-0150 D4, D8] A webhook's switch is its package's own; the row that names no package is it only while the name has one holder.
   const keyed = type === 'webhook' && cols.has('package_id');
   const read = async (): Promise<Record<string, unknown>[]> => {
     const rows = await sql.read(
@@ -3245,7 +3261,7 @@ async function setActivation(run: Run, type: string, name: string, packageId: st
     );
     if (!keyed) return rows;
     const of = (holder: string | null) => rows.filter((r) => text(r.package_id) === holder);
-    return [...of(packageId), ...(packageId === null ? [] : of(null))];
+    return [...of(packageId), ...(packageId === null || !soleHolder ? [] : of(null))];
   };
   const [row] = await read();
   if (row && (onlyNew || truthy(row.active) === active)) return false;
@@ -3310,7 +3326,7 @@ async function freeName(run: Run, table: string, base: string, taken: Set<string
  * service).
  */
 export interface DeclaredWebhooksPort {
-  list(): Promise<ReadonlyArray<{ name: string; packageId: string | null; /** `false`: declared inactive. */ active?: boolean }>>;
+  list(): Promise<ReadonlyArray<{ name: string; packageId: string | null; /** `false`: declared inactive. */ active?: boolean; object?: string | null; /** The declaration as it is served, parsed: what an edited copy is compared with. */ definition?: Readonly<Record<string, unknown>> }>>;
   /** The declared webhooks of a disabled package, which {@link list} leaves out. */
   disabled?(): Promise<ReadonlyArray<{ name: string; packageId: string | null }>>;
 }
@@ -3346,17 +3362,17 @@ const triggerList = (value: unknown): string => {
 };
 
 /**
- * Whether a customized seeded webhook differs from the copy the 18.0 seeder
- * last wrote ONLY in its switch. `definition_json` is that copy: the seeder
- * rewrote it on every boot while the row was pristine, and the first edit
- * stopped it. Every column the seeder mapped from the envelope must still
- * read as the envelope says. A row holding a credential is never read as
+ * Whether a customized seeded webhook differs from the declaration that is
+ * served (`def`) ONLY in its switch: every column the seeder mapped from it and
+ * the row's own definition (`stored`, parsed) read as it says. The definition
+ * alone proves nothing, since an administrator can edit it with the columns. In
+ * doubt the row is a clone, which loses nothing. A row holding a credential is never read as
  * switch-only: a stored secret cannot be compared without decrypting it, so it
  * is settled as a clone, which keeps it — the conservative reading.
  */
-function isSwitchOnlyEdit(row: Record<string, unknown>): boolean {
-  const def = webhookDefinition(row);
-  if (!def) return false;
+function isSwitchOnlyEdit(row: Record<string, unknown>, stored: Record<string, unknown> | null, def: Readonly<Record<string, unknown>> | undefined): boolean {
+  if (!def || !stored || text(row.record_company_id) !== null) return false;
+  if (comparable(stored) !== comparable(def)) return false;
   if (text(row.headers_secret) !== null || text(row.signing_secret) !== null) return false;
   const same = (a: unknown, b: unknown): boolean => text(a) === text(b);
   return (
@@ -3367,6 +3383,20 @@ function isSwitchOnlyEdit(row: Record<string, unknown>): boolean {
     same(String(row.method ?? 'post').toLowerCase(), String(def.method ?? 'POST').toLowerCase()) &&
     same(row.description, def.description ?? null)
   );
+}
+
+/** A webhook definition without the platform's own keys. */
+const authored = (def: Readonly<Record<string, unknown>>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(def).filter(([key]) => !key.startsWith('_')));
+
+/** What two parsed definitions are compared by: every authored key but the switch and the credentials, which have columns of their own. */
+function comparable(def: Readonly<Record<string, unknown>>): string {
+  const { isActive: _switch, secret: _secret, headers: _headers, triggers, ...rest } = authored(def);
+  const sorted = (value: unknown): unknown =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, sorted(v)]))
+      : value;
+  return JSON.stringify([sorted(rest), triggerList(triggers)]);
 }
 
 const secretIdsOf = (row: Record<string, unknown>): string[] =>
@@ -3416,7 +3446,7 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
   const { sql } = databaseFor(run, table);
   const q = (c: string): string => sql.q(c, table);
   const seeded = predicateSql(sql, table, cols, [{ column: 'managed_by', in: SEEDED_PROVENANCE }]);
-  const select = ['name', 'managed_by', 'customized', 'active', 'label', 'object_name', 'triggers', 'url', 'method', 'description', 'definition_json', 'headers_secret', 'signing_secret'];
+  const select = ['name', 'managed_by', 'customized', 'active', 'label', 'object_name', 'triggers', 'url', 'method', 'description', 'definition_json', 'headers_secret', 'signing_secret', 'record_company_id'];
   const rows = await readAll(run, table, select.filter((c) => cols.has(c)), seeded);
   if (rows.length === 0) return { step, status: 'done', summary, blockers: [], notes };
 
@@ -3429,7 +3459,9 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
   }
   // [ADR-0150 D4/D8] Every holder of each declared name, never the one listed last.
   const declared = new Map<string, Array<string | null>>();
-  for (const d of await run.opts.declaredWebhooks.list()) {
+  const { WebhookSchema } = await import('@objectstack/spec/automation');
+  const served = await run.opts.declaredWebhooks.list();
+  for (const d of served) {
     const holders = declared.get(d.name) ?? [];
     if (!holders.includes(d.packageId)) holders.push(d.packageId);
     declared.set(d.name, holders);
@@ -3500,10 +3532,12 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     }
   };
   const deleteCopy = async (row: Record<string, unknown>): Promise<void> => {
-    const where = `${q('id')} = ? AND (${seeded.text})`;
-    await execute(run, table, `DELETE FROM ${q(table)} WHERE ${where}`, [row.id, ...seeded.params]);
+    // A row read as unedited goes only while it still is.
+    const unedited = !truthy(row.customized) && cols.has('customized') ? ` AND (${q('customized')} IS NULL OR ${q('customized')} <> ?)` : '';
+    const where = `${q('id')} = ? AND (${seeded.text})${unedited}`;
+    await execute(run, table, `DELETE FROM ${q(table)} WHERE ${where}`, [row.id, ...seeded.params, ...(unedited ? [sql.bind(true)] : [])]);
     if ((await sql.count(table, `SELECT COUNT(*) AS n FROM ${q(table)} WHERE ${q('id')} = ?`, [row.id])) !== 0) {
-      throw new Error(`The declared-webhook copy ${String(row.id)} on ${table} was not deleted; nothing past it was.`);
+      throw new Error(`The declared-webhook copy ${String(row.id)} on ${table} was not deleted (it may have been edited since it was read); nothing past it was. Run --apply again.`);
     }
   };
 
@@ -3523,7 +3557,9 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     // the run reports the copy's switch, naming each holder. Never the first or
     // last one listed.
     const holders = declared.get(name) ?? [];
-    const ownPackage = ownPackageOf(row);
+    // The definition's package counts only while it holds the name: a departed one's row switches nothing.
+    const named = ownPackageOf(row);
+    const ownPackage = named !== null && holders.includes(named) ? named : null;
     const packageId = ownPackage ?? (holders.length === 1 ? holders[0] : null);
     const unnamed = truthy(row.customized) && ownPackage === null && holders.length > 1;
     const ambiguous = unnamed && holders.includes(null);
@@ -3545,8 +3581,11 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
           `(POST /api/v1/security/_activation/webhook/${name}?package=PACKAGE).`,
       );
     }
-    if (!truthy(row.customized) || isSwitchOnlyEdit(row)) {
-      if (truthy(row.customized) && !ambiguous && (await setActivation(run, 'webhook', name, packageId, truthy(row.active)))) summary.activationRows++;
+    const soleHolder = holders.length === 1;
+    const candidates = served.filter((d) => d.name === name && (packageId === null || d.packageId === packageId));
+    const stored = def === null ? null : WebhookSchema.safeParse(authored(def));
+    if (!truthy(row.customized) || candidates.every((d) => isSwitchOnlyEdit(row, stored?.success ? stored.data : null, d.definition))) {
+      if (truthy(row.customized) && !ambiguous && (await setActivation(run, 'webhook', name, packageId, truthy(row.active), { soleHolder }))) summary.activationRows++;
       summary.deliveriesResourced += await resource(id, `${DECLARED_WEBHOOK_REF_PREFIX}${name}`);
       await deleteSecretsOf(row);
       await deleteCopy(row);
@@ -3555,7 +3594,7 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     }
     // The switch first, the rename last: the row under the declared name is
     // what a re-run finds this copy by, so it leaves only once nothing is owed.
-    if (!ambiguous && (await setActivation(run, 'webhook', name, packageId, false))) summary.activationRows++;
+    if (!ambiguous && (await setActivation(run, 'webhook', name, packageId, false, { soleHolder }))) summary.activationRows++;
     const clone = await freeName(run, table, name, taken);
     const { _provenance: _p, _packageId: _k, _packageVersion: _v, ...own } = def ?? {};
     const sets: Array<[string, unknown]> = [
@@ -4063,7 +4102,7 @@ async function finishSettledClones(run: Run, step: CeremonyStep, kind: SettledKi
   const { due, undecided, notChecked } = await settledClonesOf(run, kind);
   const summary: Record<string, number> = {};
   const notes: string[] = [];
-  for (const { table, id, clone, declared, packageId } of due) {
+  for (const { table, id, clone, declared, packageId, concluded } of due) {
     // The grants first, the switch last: a clone is found by the missing switch row.
     // Then the grants once more: a server beside this run may have made some before it saw the switch.
     let grants = kind === 'sharing_rule' ? await removeDeclaredRuleGrants(run, declared) : 0;
@@ -4077,8 +4116,8 @@ async function finishSettledClones(run: Run, step: CeremonyStep, kind: SettledKi
     summary.activationRows = (summary.activationRows ?? 0) + 1;
     summary.clonesFinished = (summary.clonesFinished ?? 0) + 1;
     notes.push(
-      `${table} ${id}: ${clone} was made of the stored copy of the declared ${declared}, which is now switched off. ` +
-        `To run both, switch it on (${activationDoor(kind, declared, packageId)} with { "enabled": true }).`,
+      `${table} ${id}: ${clone} was made of the stored copy of the declared ${declared}, which is now switched off` +
+        `${concluded ? `, as concluded from an earlier run having stopped at ${step}` : ''}. To run both, switch it on (${activationDoor(kind, declared, packageId)} with { "enabled": true }).`,
     );
   }
   if (notChecked !== null) notes.push(notCheckedLine(notChecked));
@@ -4337,6 +4376,7 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
     ...(stored?.metadataChoicesApplied?.length ? { metadataChoicesApplied: [...stored.metadataChoicesApplied] } : {}),
     ...(stored?.notLookedAt ? { notLookedAt: [...stored.notLookedAt] } : {}),
     ...(stoppedAt.length ? { stoppedAt } : {}),
+    renamesLast: true as const,
   };
   const checkpoint: CeremonyCheckpoint =
     stored && stored.ceremony === 'ADR-0131 D10' && stored.inventoryDigest === before.inventoryDigest
@@ -4588,18 +4628,18 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
 }
 
 /**
- * The steps an earlier run stopped at and none has finished: the first one the
- * stored checkpoint does not record, since the steps run in order, and those it
- * carried from a checkpoint a new digest superseded.
+ * The steps a run of an earlier release stopped at and none has finished: the
+ * first one its checkpoint does not record, since the steps run in order, and
+ * those carried since.
  */
 export function stepsAnEarlierRunStoppedAt(stored: CeremonyCheckpoint | null): CeremonyStep[] {
   if (!stored) return [];
-  const first = CEREMONY_STEPS.find((s) => !stored.completed[s]);
+  const first = stored.renamesLast || stored.blocked ? undefined : CEREMONY_STEPS.find((s) => !stored.completed[s]);
   return CEREMONY_STEPS.filter((s) => !stored.completed[s] && (s === first || stored.stoppedAt?.includes(s)));
 }
 
 /** Parse a checkpoint from the ledger row's `details`, or `null` when it holds none. */
-export function checkpointFromDetails(details: unknown): CeremonyCheckpoint | null {
+export function checkpointFromDetails(details: unknown, blocked = false): CeremonyCheckpoint | null {
   let parsed: unknown = details;
   if (typeof details === 'string') {
     try {
@@ -4622,5 +4662,7 @@ export function checkpointFromDetails(details: unknown): CeremonyCheckpoint | nu
     ...(applied.length ? { metadataChoicesApplied: applied } : {}),
     ...(notLookedAt.length ? { notLookedAt } : {}),
     ...(stoppedAt.length ? { stoppedAt } : {}),
+    ...(cp.renamesLast === true ? { renamesLast: true as const } : {}),
+    ...(blocked ? { blocked: true as const } : {}),
   };
 }

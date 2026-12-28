@@ -837,7 +837,10 @@ export default class OrganizationOwnershipCeremony extends Command {
         instant: storedInstantOf(stack.driver),
       };
       const ledger: CeremonyLedgerPort = {
-        read: async () => checkpointFromDetails((await readDataMigrationFlag(engine, ORGANIZATION_OWNERSHIP_MIGRATION_ID))?.details),
+        read: async () => {
+          const flag = await readDataMigrationFlag(engine, ORGANIZATION_OWNERSHIP_MIGRATION_ID);
+          return checkpointFromDetails(flag?.details, Number(flag?.blocking) > 0);
+        },
         write: async (checkpoint, verdict) => {
           await recordDataMigrationRun(engine, {
             migrationId: ORGANIZATION_OWNERSHIP_MIGRATION_ID,

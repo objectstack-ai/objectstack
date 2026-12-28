@@ -345,13 +345,9 @@ describe('os migrate organization-ownership on a database whose packages declare
           `access_level, 1, 'admin', 0, ? FROM sys_sharing_rule WHERE id = 'rule_organization'`,
         id, name, name, packageId,
       );
-    clone('rule_clone_1', `${DECLARED[0]}_custom`, 'com.test.declared_rule_mirrors');
-    clone('rule_clone_2', `${DECLARED[1]}_custom`, null);
-    sql(
-      'INSERT INTO sys_webhook (id, organization_id, name, label, object_name, triggers, url, method, active, managed_by, customized) ' +
-        `SELECT 'hook_clone', id, 'deal_changed_custom', 'Deal', 'crm_deal', '["create"]', 'https://hooks.example/own', 'post', 1, 'admin', 0 ` +
-        `FROM sys_organization WHERE slug = 'default'`,
-    );
+    clone('rule_clone_1', `${DECLARED[0]}_custom`, null);
+    // The package a row names is an administrator's to write, and proves nothing.
+    clone('rule_clone_2', `${DECLARED[1]}_custom`, 'com.test.declared_rule_mirrors');
     // A row the retired seeder wrote for a declared webhook, which nobody edited.
     sql(
       'INSERT INTO sys_webhook (id, organization_id, name, label, object_name, triggers, url, method, active, managed_by, customized) ' +
@@ -365,6 +361,8 @@ describe('os migrate organization-ownership on a database whose packages declare
     const telemetry = new Database(join(dir, 'telemetry.db'));
     telemetry.exec(`CREATE TABLE sys_audit_log (id TEXT PRIMARY KEY, object_name TEXT, record_id TEXT, old_value TEXT, new_value TEXT);
       INSERT INTO sys_audit_log (id, object_name, record_id) VALUES ('aud_1', 'crm_deal', 'deal_1')`);
+    telemetry.prepare(`INSERT INTO sys_audit_log (id, object_name, record_id, new_value) VALUES ('aud_2', 'sys_sharing_rule', 'rule_clone_1', ?)`)
+      .run(JSON.stringify({ name: DECLARED[0], managed_by: 'package', customized: false }));
     telemetry.close();
     process.env.OS_TELEMETRY_DB = join(dir, 'telemetry.db');
     const planFile = join(dir, 'plan-2.json');
@@ -396,7 +394,13 @@ describe('os migrate organization-ownership on a database whose packages declare
       for (const step of ['declared-webhooks', 'declared-rule-copies']) delete checkpoint.completed[step];
       sql('UPDATE sys_migration SET details = ? WHERE id = ?', JSON.stringify({ checkpoint }), ORGANIZATION_OWNERSHIP_MIGRATION_ID);
       applied.push(await applyOf('plan-4.json', 'apply-4.json'));
+      // No row but the seeder's own stands for the webhooks here, so it alone keeps their settlement open.
       expect([seededHook(), notLookedAt()]).toEqual([[{ id: 'whk_seeded' }], ['declared-webhooks', 'declared-rule-copies']]);
+      sql(
+        'INSERT INTO sys_webhook (id, organization_id, name, label, object_name, triggers, url, method, active, managed_by, customized) ' +
+          `SELECT 'hook_clone', id, 'deal_changed_custom', 'Deal', 'crm_deal', '["create"]', 'https://hooks.example/own', 'post', 1, 'admin', 0 ` +
+          `FROM sys_organization WHERE slug = 'default'`,
+      );
       renameSync(join(dir, 'kept.mjs'), config);
 
       // An installed package this release does not load.
@@ -443,10 +447,11 @@ describe('os migrate organization-ownership on a database whose packages declare
       expect.stringMatching(/^sys_sharing_rule rule_clone_2: .*neither is changed/),
     ]);
 
+    process.env.OS_TELEMETRY_DB = join(dir, 'telemetry.db');
     const apply = await run([
       '--dev', '--apply', '--backup-taken', '--plan-file', planFile, '--database-url', `file:${file}`, '--json',
       '--out', join(dir, 'apply-2.json'),
-    ]);
+    ]).finally(() => { delete process.env.OS_TELEMETRY_DB; });
     expect(apply.payload.error, JSON.stringify(apply.payload).slice(0, 800)).toBeUndefined();
     const { report } = apply.payload;
     expect([apply.exitCode, report.complete, report.blocking]).toEqual([0, true, 0]);

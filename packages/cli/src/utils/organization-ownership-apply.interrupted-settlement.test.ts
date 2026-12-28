@@ -36,7 +36,10 @@ import '@objectstack/spec/migrations';
 
 const ORG = 'org_default';
 const PKG = 'com.example.app';
-const WEBHOOKS = ['task_changed', 'deal_won', 'lead_scored', 'lead_lost'].map((name) => ({ name, packageId: PKG }));
+const WEBHOOKS = ['task_changed', 'deal_won', 'lead_scored', 'lead_lost'].map((name) => ({
+  name, packageId: PKG, object: 'crm_deal',
+  definition: { name, label: name, object: 'crm_deal', triggers: ['create'], url: `https://hooks.example/${name}`, method: 'POST', timeoutMs: 30_000, isActive: true },
+}));
 const RULES = ['share_a', 'share_b'];
 
 let db: Database.Database;

@@ -74,7 +74,7 @@ async function declaredItemsOf(
   kind: SettledKind,
   ports: DeclarationPorts,
 ): Promise<readonly DeclaredItem[] | null> {
-  if (kind === 'webhook') return (await ports.declaredWebhooks?.list())?.map((d) => ({ ...d, served: true })) ?? null;
+  if (kind === 'webhook') return (await ports.declaredWebhooks?.list())?.map(({ definition: _definition, ...d }) => ({ ...d, served: true })) ?? null;
   return (
     (await ports.declaredSharingRules?.rules())?.map((r) => ({
       name: r.name, packageId: r.packageId ?? null, served: r.refused === null, object: r.object ?? null, active: r.active ?? true,
@@ -100,10 +100,11 @@ export interface SettledClonesInput {
    */
   declared(): Promise<{ items: readonly DeclaredItem[]; disabled: readonly DeclaredItem[]; incomplete: string | null }>;
   /**
-   * The steps an earlier run stopped at (`stepsAnEarlierRunStoppedAt`). Only a
-   * run that reached a settlement can have left a clone of it unfinished; until
-   * the rules' one is done, the retired seeder's row under a declared name
-   * still stands, so its absence says something.
+   * The steps a run of an earlier release stopped at
+   * (`stepsAnEarlierRunStoppedAt`). That release renamed first, so its stop can
+   * have left a clone unfinished; until the rules' settlement is done, the
+   * retired seeder's row under a declared name still stands, so its absence
+   * says something.
    */
   stoppedAt: ReadonlySet<CeremonyStep>;
 }
@@ -115,6 +116,8 @@ export interface UnfinishedClone {
   clone: string;
   declared: string;
   packageId: string | null;
+  /** Not proven by the database: concluded from an earlier release's run having stopped at the settlement. */
+  concluded: boolean;
 }
 
 export interface SettledClones {
@@ -187,15 +190,17 @@ interface Candidate {
   table: string;
   name: string;
   object: string | null;
-  packageId: string | null;
+  /** No user made the row: every write a user makes stamps `created_by`, and the retired seeders wrote as the system. */
+  createdBySystem: boolean;
   /** The name in a webhook's own definition: the settlement writes the clone's into it. */
   definitionName: string | null;
 }
 
-/** The `name` in a stored webhook definition, or `null`. */
-function definitionNameOf(stored: unknown): string | null {
+/** A stored JSON object, or `null`. */
+function parsed(raw: unknown): Record<string, unknown> | null {
   try {
-    return text((typeof stored === 'string' ? JSON.parse(stored) : stored)?.name);
+    const value = (typeof raw === 'string' ? JSON.parse(raw) : raw) as unknown;
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
   } catch {
     return null;
   }
@@ -208,7 +213,7 @@ async function candidatesOf(tables: Tables, kind: SettledKind): Promise<Candidat
     const cols = await tables.columns(table, sql);
     if (!cols.has('name') || !cols.has('managed_by')) continue;
     const q = (c: string): string => sql.q(c, table);
-    const select = ['id', 'name', 'object_name', 'package_id', 'definition_json'].filter((c) => cols.has(c));
+    const select = ['id', 'name', 'object_name', 'created_by', 'definition_json'].filter((c) => cols.has(c));
     const rows = await sql.read(
       table,
       `SELECT ${select.map((c) => `${q(c)} AS ${q(c)}`).join(', ')} FROM ${q(table)} WHERE ${q('managed_by')} = ? AND ${q('name')} LIKE ? ORDER BY ${q('id')}`,
@@ -216,7 +221,7 @@ async function candidatesOf(tables: Tables, kind: SettledKind): Promise<Candidat
     );
     for (const row of rows) {
       if (!CLONE_SUFFIX.test(String(row.name))) continue;
-      out.push({ id: String(row.id), table, name: String(row.name), object: text(row.object_name), packageId: text(row.package_id), definitionName: definitionNameOf(row.definition_json) });
+      out.push({ id: String(row.id), table, name: String(row.name), object: text(row.object_name), definitionName: text(parsed(row.definition_json)?.name), createdBySystem: cols.has('created_by') && text(row.created_by) === null });
     }
   }
   return out;
@@ -245,22 +250,26 @@ async function switchesReadable(tables: Tables): Promise<boolean> {
   return ledgers.length > 0;
 }
 
-/** The ids among `ids` whose audit history says the row was once a package's own copy. */
-async function auditedCopies(tables: Tables, kind: SettledKind, ids: readonly string[]): Promise<Set<string>> {
-  const out = new Set<string>();
+/** The names among `names` a row somebody edited holds. */
+async function editedNames(tables: Tables, kind: SettledKind, names: readonly string[]): Promise<Set<string>> {
+  const rows = await tables.where(KINDS[kind].table, 'name', names, ['customized']);
+  return new Set(rows.filter((r) => isTrue(r.customized)).map((r) => String(r.name)));
+}
+
+/**
+ * The declared names each row of `ids` was once a package's own copy under, by
+ * the audit history: one value that holds both the seeder's provenance and the
+ * name. The platform writes that log and nobody edits it.
+ */
+async function auditedNames(tables: Tables, kind: SettledKind, ids: readonly string[]): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
   for (const row of await tables.where('sys_audit_log', 'record_id', ids, ['old_value', 'new_value'], [['object_name', KINDS[kind].table]])) {
     for (const raw of [row.old_value, row.new_value]) {
-      let value: unknown = raw;
-      if (typeof raw === 'string') {
-        try {
-          value = JSON.parse(raw);
-        } catch {
-          continue;
-        }
-      }
-      if (!value || typeof value !== 'object') continue;
-      const { managed_by: managedBy, customized } = value as Record<string, unknown>;
-      if (SEEDED.includes(String(managedBy)) || isTrue(customized)) out.add(String(row.record_id));
+      const value = parsed(raw);
+      const name = text(value?.name);
+      if (name === null || !SEEDED.includes(String(value?.managed_by))) continue;
+      const id = String(row.record_id);
+      out.set(id, (out.get(id) ?? new Set()).add(name));
     }
   }
   return out;
@@ -283,21 +292,8 @@ async function ruleSeederRan(tables: Tables, plan: OrganizationOwnershipPlan): P
   return false;
 }
 
-/**
- * What proves that a clone-named row left the declared name itself, or `false`:
- *
- *  - a webhook whose id is `whk_…`: only the retired seeder minted those, and
- *    only the settlement hands a seeded row to the administrator;
- *  - a sharing rule that names a package: an administrator's rule names none;
- *  - an audit entry that knew the row as a package's copy.
- */
-function evidenceOf(kind: SettledKind, row: Candidate, audited: ReadonlySet<string>): boolean {
-  return (kind === 'webhook' ? row.id.startsWith('whk_') : row.packageId !== null) || audited.has(row.id);
-}
-
 /** Every clone of `kind` whose declaration has no switch row: due where proven, else undecided. */
 export async function findSettledClones(kind: SettledKind, input: SettledClonesInput): Promise<SettledClones> {
-  if (input.plan.posture !== 'single') return NONE;
   const tables = new Tables(input);
   const candidates = await candidatesOf(tables, kind);
   if (candidates.length === 0 && !(await seededCopies(tables, kind))) return NONE;
@@ -309,14 +305,11 @@ export async function findSettledClones(kind: SettledKind, input: SettledClonesI
   const { noun } = KINDS[kind];
   const names = new Set(declared.map((d) => d.name));
   const clones = candidates
-    // A row under a declared name of its own is the settlement's, not a clone.
-    .filter((row) => !names.has(row.name))
-    .map((row) => ({ row, bases: clonedNamesOf(row.name, names) }))
+    .map((row) => ({ row, bases: clonedNamesOf(row.name, names).filter((name) => name !== row.name) }))
     .filter(({ bases }) => bases.length > 0);
   const offNames = new Set(disabled.map((d) => d.name).filter((name) => !names.has(name)));
   const besideDisabled = candidates
-    .filter((row) => !names.has(row.name) && !offNames.has(row.name))
-    .map((row) => ({ row, bases: clonedNamesOf(row.name, offNames) }))
+    .map((row) => ({ row, bases: clonedNamesOf(row.name, offNames).filter((name) => name !== row.name) }))
     .filter(({ bases }) => bases.length > 0);
   if (clones.length === 0 && besideDisabled.length === 0) return NONE;
   if (!(await switchesReadable(tables))) {
@@ -334,8 +327,14 @@ export async function findSettledClones(kind: SettledKind, input: SettledClonesI
     const name = String(row.name);
     switches.set(name, (switches.get(name) ?? new Set()).add(text(row.package_id)));
   }
-  const standing = new Set((await tables.where(KINDS[kind].table, 'name', bases, [])).map((r) => String(r.name)));
-  const audited = await auditedCopies(tables, kind, clones.map((c) => c.row.id));
+  const edited = await editedNames(tables, kind, bases);
+  const standing = new Map<string, boolean>();
+  for (const r of await tables.where(KINDS[kind].table, 'name', bases, ['managed_by'])) {
+    // An unedited row of a package leaves with the declaration still on; any other row under the name answers for it.
+    const answers = !SEEDED.includes(String(r.managed_by)) || edited.has(String(r.name));
+    standing.set(String(r.name), answers || standing.get(String(r.name)) === true);
+  }
+  const audited = await auditedNames(tables, kind, clones.map((c) => c.row.id));
   const stoppedHere = input.stoppedAt.has(KINDS[kind].step);
   const seeded = kind === 'sharing_rule' && stoppedHere && (await ruleSeederRan(tables, input.plan));
 
@@ -345,26 +344,28 @@ export async function findSettledClones(kind: SettledKind, input: SettledClonesI
     // declaration, on or off: the operator's own word is never overwritten.
     const open = declared.filter((d) => from.includes(d.name) && !switches.get(d.name)?.has(null) && !switches.get(d.name)?.has(d.packageId));
     if (open.length === 0) continue;
-    const own = row.packageId === null ? open : open.filter((d) => d.packageId === row.packageId);
-    const packages = [...new Set(own.map((d) => d.packageId))];
-    const holder = own[0];
-    if (from.length === 1 && packages.length === 1 && holder && !switches.has(holder.name)) {
-      const renamedOut = seeded && own.some((d) => d.served) && !standing.has(holder.name) && row.object !== null && own.some((d) => d.object === row.object);
-      if (evidenceOf(kind, row, audited) || (stoppedHere && row.definitionName === row.name) || renamedOut) {
-        const due = { id: row.id, table: row.table, clone: row.name, declared: holder.name, packageId: holder.packageId };
-        out.due.push(due);
-        // Its switch row is written once: a second package's clone of the name finds one that is not its own.
-        switches.set(holder.name, new Set([holder.packageId]));
-        out.warnings.push(
-          `${row.table} ${row.id}: ${row.name} is the administrator's own ${noun}, made of the stored copy of the declared ` +
-            `${holder.name}, whose switch was not written yet. --apply switches ${holder.name} off` +
-            `${kind === 'sharing_rule' ? ' and removes the grants made under it' : ''}.`,
-        );
-        continue;
-      }
+    const packages = [...new Set(open.map((d) => d.packageId))];
+    const holder = open[0]!;
+    // Nothing an administrator can write decides: not the name, the id, the package or the definition alone.
+    const possible = input.plan.posture === 'single' && !names.has(row.name) && from.length === 1 && packages.length === 1 && !switches.has(holder.name) &&
+      row.createdBySystem && row.object !== null && open.some((d) => d.object === row.object);
+    const proven = possible && audited.get(row.id)?.has(holder.name) === true;
+    const concluded = possible && !proven && stoppedHere && !standing.has(holder.name) && open.some((d) => d.served) &&
+      (kind === 'webhook' ? row.id.startsWith('whk_') && row.definitionName === row.name : seeded);
+    if (proven || concluded) {
+      out.due.push({ id: row.id, table: row.table, clone: row.name, declared: holder.name, packageId: holder.packageId, concluded });
+      // Its switch row is written once.
+      switches.set(holder.name, new Set([holder.packageId]));
+      out.warnings.push(
+        `${row.table} ${row.id}: ${row.name} is the administrator's own ${noun}, made of the stored copy of the declared ` +
+          `${holder.name}, whose switch was not written yet${concluded ? ` (concluded from an earlier run having stopped at ${KINDS[kind].step}; the row itself does not prove it)` : ''}. ` +
+          `--apply switches ${holder.name} off${kind === 'sharing_rule' ? ' and removes the grants made under it' : ''}. ` +
+          `If both are meant, write its switch as on first (${activationDoor(kind, holder.name, holder.packageId)} with { "enabled": true }).`,
+      );
+      continue;
     }
     // Not on, or the settlement still has the row under that name to settle.
-    const on = open.filter((d) => d.served && !standing.has(d.name));
+    const on = open.filter((d) => d.served && standing.get(d.name) !== true);
     if (on.length === 0) continue;
     const what =
       `${row.table} ${row.id}: the administrator's own ${noun} ${row.name} has the name the upgrade gives the stored copy ` +

@@ -71,14 +71,14 @@ export function declaredPortsOf(kernel: ServiceLookup): {
       list: async () => {
         const { WebhookSchema } = await import('@objectstack/spec/automation');
         // [ADR-0150 D4] One per package and name: every holder of a name, never the first one listed.
-        const out = new Map<string, { name: string; packageId: string | null; active: boolean }>();
+        const out = new Map<string, Awaited<ReturnType<DeclaredWebhooksPort['list']>>[number]>();
         for (const item of await declaredItems(kernel, 'webhook')) {
           const parsed = WebhookSchema.safeParse(item);
           if (!parsed.success) continue;
           const stamped = (item as { _packageId?: unknown })._packageId;
           const packageId = typeof stamped === 'string' && stamped ? stamped : null;
           const key = JSON.stringify([packageId, parsed.data.name]);
-          if (!out.has(key)) out.set(key, { name: parsed.data.name, packageId, active: parsed.data.isActive !== false });
+          if (!out.has(key)) out.set(key, { name: parsed.data.name, packageId, active: parsed.data.isActive !== false, object: parsed.data.object ?? null, definition: parsed.data });
         }
         return [...out.values()];
       },
@@ -93,8 +93,8 @@ async function recordedCheckpoint(plan: OrganizationOwnershipPlan, reader: PlanR
   if (!table) return null;
   const sql = new Sql(reader, reader.dialect);
   const q = (name: string): string => sql.q(name, table);
-  const [row] = await sql.read(table, `SELECT ${q('details')} AS ${q('details')} FROM ${q(table)} WHERE ${q('id')} = ?`, [ORGANIZATION_OWNERSHIP_MIGRATION_ID]);
-  return checkpointFromDetails(row?.details);
+  const [row] = await sql.read(table, `SELECT ${q('details')} AS ${q('details')}, ${q('blocking')} AS ${q('blocking')} FROM ${q(table)} WHERE ${q('id')} = ?`, [ORGANIZATION_OWNERSHIP_MIGRATION_ID]);
+  return checkpointFromDetails(row?.details, Number(row?.blocking) > 0);
 }
 
 /**
