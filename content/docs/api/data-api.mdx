@@ -812,7 +812,8 @@ an object whose records have no company are refused `400 VALIDATION_ERROR`
 before anything is written.
 
 **Response** `200`, with a report. A record that did not move is listed with the
-code and sentence its own update was refused with; the others move.
+code its own update was refused with and the sentence for the person, or the
+developer's where there is none; the others move.
 
 ```json
 {
@@ -881,6 +882,54 @@ form holds so far.
 `companyId` is `null` where no company follows from the values and the caller's
 department, and where the caller may not read the company or the column that
 names it. A create sends the choice as `owning_company_id`.
+
+### `POST /data/sys_business_unit/company-change/preview`
+
+What saving another `kind` or another `parent_business_unit_id` of business units
+would do to the company of people and of records. Writes nothing. Every read is
+the caller's own, so each count is of what the caller can read, and the save is
+judged when it is sent: a preview does not promise it. **Body**:
+
+```json
+{ "changes": [{ "unitId": "bu_east", "kind": "department" }, { "unitId": "bu_sales", "parentId": "bu_south" }] }
+```
+
+- `changes`: up to **500** existing units that are saved together, each by its
+  `unitId`.
+- `kind`, `parentId`: the new value. Leave out what does not change; a `parentId`
+  of `null` means no unit above.
+
+An empty list, a longer one, and a unit the caller cannot see are refused
+`400 VALIDATION_ERROR`.
+
+```json
+{
+  "success": true,
+  "data": {
+    "companies": [{ "id": "bu_north", "name": "North" }, { "id": "bu_south", "name": "South" }],
+    "groups": [
+      { "reason": "unit", "from": { "id": "bu_east", "name": "East" }, "to": null, "people": 12,
+        "objects": [{ "object": "account", "label": "Account", "count": 40, "along": [] }] },
+      { "reason": "people", "from": { "id": "bu_north", "name": "North" }, "to": { "id": "bu_south", "name": "South" }, "people": 1,
+        "unitIds": ["bu_sales"],
+        "objects": [{ "object": "account", "label": "Account", "count": 3, "along": [{ "object": "quote", "label": "Quote" }] }] }
+    ]
+  }
+}
+```
+
+`companies` are the ones after the save. A group with `reason` `unit` is a unit
+that is no company any more: its `objects` count every record that names it. A
+group with `reason` `people` is people whose company changes, the ones whose
+primary department is among `unitIds`: its `objects` count the records they own in
+`from`, and `along` names the details to send with them in
+the `details` of a move. They are empty where a `unit` group counts the same
+records. `from` is `null` for people who had no company. `to` is `null` where
+there is none after the save. An organization that has fewer than two companies
+gets two empty lists, also where these changes give it the second one.
+
+The save itself moves no record. To move the ones a group counts, save the units
+and send their ids to [`move-company`](#post-dataobjectmove-company).
 
 ## Export
 

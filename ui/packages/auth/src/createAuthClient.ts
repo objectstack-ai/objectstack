@@ -466,7 +466,7 @@ const inconclusiveSessionReads = new WeakSet<AuthClient>();
 
 /**
  * Of those, the ones the server did not judge at all: a transport error, no
- * answer in time, or a status {@link isServerFault} names. Asking again can
+ * answer in time, a page in place of JSON, or a status {@link isServerFault} names. Asking again can
  * still find the session (see `bootSession.ts`).
  */
 const unjudgedSessionReads = new WeakSet<AuthClient>();
@@ -791,12 +791,16 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       // objectstack#29105 — two-factor sign-in on: the caller asks for the code.
       const twoFactor = readTwoFactorChallenge(data);
       if (twoFactor) return { twoFactor };
-      const payload = data as unknown as { user: AuthUser; session: AuthClientSession };
+      const payload = data as unknown as { user: AuthUser; token?: string | null; session?: AuthClientSession };
       // Persist token for cross-origin session persistence
       if (payload.session?.token) {
         TokenStorage.set(payload.session.token);
       }
-      return { user: payload.user, session: payload.session };
+      // `/sign-in/email` answers a flat `token` and no `session`. The caller
+      // needs it to know which session it holds (objectstack#46346);
+      // `set-auth-token` already stored its signed spelling.
+      const session = payload.session ?? ({ token: payload.token } as AuthClientSession);
+      return { user: payload.user, session };
     },
 
     async verifySignInTwoFactor(code: string, kind: SignInTwoFactorCodeKind) {
@@ -951,9 +955,9 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       // better-fetch RETHROWS transport errors (it does not wrap them in
       // `{ error }`); a network hiccup must read as "signed out for now",
       // not an exception in every AuthProvider boot.
-      // Whether every request made below was ANSWERED by the server: a body,
-      // or a 401. A transport error or any other error status leaves it
-      // false, and a `null` answer then is not a statement that there is no
+      // Whether every request made below was ANSWERED by the server: a JSON
+      // body, or a 401. A transport error, a page in place of JSON or any other
+      // error status leaves it false, and a `null` answer then is not a statement that there is no
       // session (see `sessionReadWasInconclusive`).
       let answered = true;
       // Whether one of them met a server that could not answer now.
@@ -963,8 +967,18 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       let data: unknown = null;
       try {
         const res = await betterAuth.getSession(signal ? { fetchOptions: { signal } } : undefined);
-        if (!res.error) data = res.data;
-        else if (res.error.status !== 401) {
+        if (!res.error) {
+          const body = res.data as { user?: unknown; session?: unknown } | null;
+          if (body && Object.getPrototypeOf(body) !== Object.prototype) {
+            // A 200 that is not JSON (text, or a Blob, by its content type)
+            // came from something in between (a proxy, a network's own sign-in
+            // page), so this server has not answered.
+            answered = false;
+            faulted = true;
+          } else if (body?.user && body.session) {
+            data = body;
+          }
+        } else if (res.error.status !== 401) {
           answered = false;
           faulted = isServerFault(res.error.status);
         }

@@ -261,6 +261,14 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
             : tFormat('engine.studio.data.appMenu.failedNoApp', metadataLocale, { object, reason }),
         );
       }
+      if (join.kind === 'skipped' && join.why === 'several-areas') {
+        toast.info(
+          tFormat('engine.studio.data.appMenu.severalAreas', metadataLocale, {
+            object: pickLocalized(label, language) || name,
+            app: navItemLabelText(join.app.label, metadataLocale) || join.app.name,
+          }),
+        );
+      }
       await refresh().catch(() => {});
       const reportPath = appName ? `/apps/${appName}/report/${encodeURIComponent(name)}` : `../report/${encodeURIComponent(name)}`;
       navigate(studioReturn ? withStudioReturn(reportPath, studioReturn) : reportPath, {

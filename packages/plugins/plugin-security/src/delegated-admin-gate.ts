@@ -101,6 +101,11 @@ const MAX_TREE_DEPTH = 32;
  *  grant that can be rolled forever is a permanent grant with extra steps. */
 const DEFAULT_DELEGATION_CEILING_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** The filter value for these ids: the id itself when there is one, as a read about one person has always named it. */
+function oneOrIn(ids: readonly string[]): string | { $in: string[] } {
+  return ids.length === 1 ? ids[0]! : { $in: [...ids] };
+}
+
 /**
  * The organization a delegated-admin resolution runs in — the caller's own
  * active organization, never a scan across all of them.
@@ -759,7 +764,7 @@ function grantHolderOf(row: any): string | null {
 
 /**
  * [ADR-0090 D12; ruling on #26059, Q3] Does the gate judge a target user
- * through the caller's own read ({@link DelegatedAdminGate.callerReadsUser})?
+ * through the caller's own read ({@link DelegatedAdminGate.callerReadsUsers})?
  * Wherever that read can be asked at all: `sys_user` is registered on the
  * engine, and the engine offers a `find` to ask it with. Then a delegated
  * answer about a user the caller cannot read does not depend on that user's
@@ -1109,10 +1114,22 @@ export class DelegatedAdminGate {
     targetUserId: string,
     callerContext?: any,
   ): Promise<boolean> {
+    return (await this.scopesCoverUsers(sets, [targetUserId], callerContext)).has(targetUserId);
+  }
+
+  /**
+   * {@link scopesCoverUser} for several people: those of `targetUserIds` a held
+   * scope covers. The scopes are resolved once, and each read names every person.
+   */
+  async scopesCoverUsers(
+    sets: PermissionSet[],
+    targetUserIds: readonly string[],
+    callerContext?: any,
+  ): Promise<Set<string>> {
     const held = await this.resolveHeldScopes(sets, callerOrganizationId(callerContext));
-    if (held.length === 0) return false;
-    const userBUs = await this.targetUserUnits(callerContext, targetUserId, 'current');
-    return held.some((s) => scopeCovers(s, 'current', userBUs));
+    if (held.length === 0) return new Set();
+    const units = await this.targetUsersUnits(callerContext, targetUserIds, 'current');
+    return new Set([...units].filter(([, userBUs]) => held.some((s) => scopeCovers(s, 'current', userBUs))).map(([id]) => id));
   }
 
   /**
@@ -1317,19 +1334,30 @@ export class DelegatedAdminGate {
     targetUserId: string,
     callerContext?: any,
   ): Promise<boolean> {
-    if (!holdsOrganizationAdmin(this.deps.ql, sets)) return false;
+    return (await this.organizationAdminCoversUsers(sets, [targetUserId], callerContext)).has(targetUserId);
+  }
+
+  /** {@link organizationAdminCoversUser} for several people, in one read: those of `targetUserIds` it covers. */
+  async organizationAdminCoversUsers(
+    sets: PermissionSet[],
+    targetUserIds: readonly string[],
+    callerContext?: any,
+  ): Promise<Set<string>> {
     const organizationId = callerOrganizationId(callerContext);
     const ql = this.deps.ql;
-    if (!organizationId || !targetUserId || !ql?.find) return false;
+    const ids = [...new Set(targetUserIds.filter(Boolean))];
+    if (ids.length === 0 || !holdsOrganizationAdmin(ql, sets) || !organizationId || !ql?.find) return new Set();
     try {
       const rows = await ql.find('sys_member', {
-        where: { user_id: targetUserId, organization_id: organizationId },
-        limit: 1,
+        where: { user_id: oneOrIn(ids), organization_id: organizationId },
         context: SYSTEM_CTX,
       });
-      return (Array.isArray(rows) ? rows : []).some((r: any) => rowOrganizationId(r) === organizationId);
+      return new Set((Array.isArray(rows) ? rows : [])
+        .filter((r: any) => rowOrganizationId(r) === organizationId)
+        .map((r: any) => String(r.user_id ?? r.userId))
+        .filter((id: string) => ids.includes(id)));
     } catch {
-      return false;
+      return new Set();
     }
   }
 
@@ -1505,7 +1533,7 @@ export class DelegatedAdminGate {
   }
 
   /**
-   * Does the caller's own read door return user `userId`? The question the
+   * Which of `userIds` does the caller's own read door return? The question the
    * engine's reference check asks of a `user_id` a write names
    * (`masterDetailHeadersCallerReads`, `@objectstack/objectql`) and the
    * grant-holder membership hook asks before it
@@ -1522,18 +1550,19 @@ export class DelegatedAdminGate {
    * raised, as for the gate's other reads: an outage is neither an answer nor
    * a refusal.
    */
-  private async callerReadsUser(context: any, userId: string): Promise<boolean> {
+  private async callerReadsUsers(context: any, userIds: readonly string[]): Promise<Set<string>> {
     const ql = this.deps.ql;
-    if (!ql?.find) return false;
+    if (!ql?.find || userIds.length === 0) return new Set();
     let rows: unknown;
     try {
-      rows = await ql.find(TARGET_USER_OBJECT, { where: { id: userId }, fields: ['id'], context });
+      rows = await ql.find(TARGET_USER_OBJECT, { where: { id: oneOrIn(userIds) }, fields: ['id'], context });
     } catch (e) {
       const status = declaredHttpStatus(e);
-      if (status !== undefined && status < 500) return false;
+      if (status !== undefined && status < 500) return new Set();
       throw e;
     }
-    return (Array.isArray(rows) ? rows : []).some((r: any) => r?.id != null && String(r.id) === userId);
+    const read = new Set((Array.isArray(rows) ? rows : []).filter((r: any) => r?.id != null).map((r: any) => String(r.id)));
+    return new Set(userIds.filter((id) => read.has(id)));
   }
 
   /**
@@ -1541,7 +1570,7 @@ export class DelegatedAdminGate {
    * delegated subtree may cover target user `userId`, as answered to the
    * caller whose own context is `context`: the user's memberships
    * ({@link businessUnitsOfUser}, read by the system) when the caller's own
-   * read returns the user ({@link callerReadsUser}), and none when it does
+   * read returns the user ({@link callerReadsUsers}), and none when it does
    * not. A user the caller cannot read thus holds no unit any subtree covers,
    * exactly as an id naming no user holds none, so every delegated answer
    * about it — the write gate's refusal, the explain doors' coverage — is the
@@ -1559,10 +1588,17 @@ export class DelegatedAdminGate {
     userId: string,
     counted: Counted,
   ): Promise<Set<string>> {
-    if (judgesTargetUserThroughCallerRead(this.deps.ql) && !(await this.callerReadsUser(context, userId))) {
-      return new Set<string>();
-    }
-    return this.businessUnitsOfUser(userId, counted);
+    return (await this.targetUsersUnits(context, [userId], counted)).get(userId) ?? new Set<string>();
+  }
+
+  /** {@link targetUserUnits} for several people, by person. One the caller cannot read has no entry. */
+  private async targetUsersUnits(
+    context: any,
+    userIds: readonly string[],
+    counted: Counted,
+  ): Promise<Map<string, Set<string>>> {
+    const judged = judgesTargetUserThroughCallerRead(this.deps.ql) ? [...await this.callerReadsUsers(context, userIds)] : userIds;
+    return this.businessUnitsOfUsers(judged, counted);
   }
 
   /**
@@ -2715,31 +2751,37 @@ export class DelegatedAdminGate {
    * primary unit.
    */
   private async businessUnitsOfUser(userId: string, counted: Counted): Promise<Set<string>> {
-    const out = new Set<string>();
+    return (await this.businessUnitsOfUsers([userId], counted)).get(userId)!;
+  }
+
+  /** {@link businessUnitsOfUser} for several people, by person: every one of `userIds` has an entry. */
+  private async businessUnitsOfUsers(userIds: readonly string[], counted: Counted): Promise<Map<string, Set<string>>> {
+    const none = () => new Map(userIds.map((id) => [id, new Set<string>()] as const));
+    const out = none();
     const ql = this.deps.ql;
-    if (!ql?.find) return out;
+    if (!ql?.find || out.size === 0) return out;
     const now = this.now();
-    let hasMembership = false;
+    const withMembership = new Set<string>();
     try {
-      const rows = await ql.find('sys_business_unit_member', {
-        where: { user_id: userId },
-        limit: 1000,
-        context: SYSTEM_CTX,
-      });
-      for (const m of Array.isArray(rows) ? rows : []) {
-        hasMembership = true;
+      const rows = await ql.find('sys_business_unit_member', { where: { user_id: oneOrIn([...out.keys()]) }, context: SYSTEM_CTX });
+      for (const m of (Array.isArray(rows) ? rows : []) as any[]) {
+        const userId = out.size === 1 ? userIds[0]! : String(m?.user_id);
+        withMembership.add(userId);
         if (counted === 'current' && !isUnitMembershipActive(m, now)) continue;
-        const bu = (m as any)?.business_unit_id;
-        if (bu != null && bu !== '') out.add(String(bu));
+        const bu = m?.business_unit_id;
+        if (bu != null && bu !== '') out.get(userId)?.add(String(bu));
       }
     } catch {
-      if (counted === 'current') return new Set<string>();
+      if (counted === 'current') return none();
     }
-    if (!hasMembership) {
+    const without = [...out.keys()].filter((id) => !withMembership.has(id));
+    if (without.length > 0) {
       try {
-        const users = await ql.find('sys_user', { where: { id: userId }, limit: 1, context: SYSTEM_CTX });
-        const primary = Array.isArray(users) && users[0] ? (users[0] as any).primary_business_unit_id : null;
-        if (primary != null && primary !== '') out.add(String(primary));
+        const users = await ql.find('sys_user', { where: { id: oneOrIn(without) }, context: SYSTEM_CTX });
+        for (const user of (Array.isArray(users) ? users : []) as any[]) {
+          const primary = user?.primary_business_unit_id;
+          if (primary != null && primary !== '') out.get(without.length === 1 ? without[0]! : String(user.id))?.add(String(primary));
+        }
       } catch { /* ignore */ }
     }
     return out;

@@ -313,9 +313,11 @@ import type * as M210 from './api/ai-agent-background.zod.js';
 import type * as M211 from './api/ai-agent-batch.zod.js';
 // The start of the conversation window a chat turn cut to -- new module, next free index.
 import type * as M212 from './ai/conversation-window.zod.js';
+// [ADR-0117 D6] The company-coverage door's request -- new module, next free index.
+import type * as M213 from './security/company-coverage.zod.js';
 
 // ---------------------------------------------------------------------------
-// 937 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 938 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
@@ -1297,6 +1299,9 @@ export type Iso_qa_testing__TestScenarioSchema = Assert<Eq< z.input< typeof M105
 export type Iso_qa_testing__TestStepSchema = Assert<Eq< z.input< typeof M105.TestStepSchema >, z.infer< typeof M105.TestStepSchema > >>;
 export type Iso_qa_testing__TestSuiteSchema = Assert<Eq< z.input< typeof M105.TestSuiteSchema >, z.infer< typeof M105.TestSuiteSchema > >>;
 
+// security/company-coverage.zod.ts
+export type Iso_security_company_coverage__CompanyCoverageRequestSchema = Assert<Eq< z.input< typeof M213.CompanyCoverageRequestSchema >, z.infer< typeof M213.CompanyCoverageRequestSchema > >>;
+
 // security/explain.zod.ts
 export type Iso_security_explain__AccessMatrixEntrySchema = Assert<Eq< z.input< typeof M106.AccessMatrixEntrySchema >, z.infer< typeof M106.AccessMatrixEntrySchema > >>;
 export type Iso_security_explain__AuthzPostureSchema = Assert<Eq< z.input< typeof M106.AuthzPostureSchema >, z.infer< typeof M106.AuthzPostureSchema > >>;
@@ -1926,7 +1931,7 @@ describe('ADR-0122 type-alias convention', () => {
   // this title and the section header above the pin list — are now asserted
   // against the recomputed count below, so neither can go stale without a red
   // test naming it.
-  it('still declares all 937 isomorphic pins', () => {
+  it('still declares all 938 isomorphic pins', () => {
     // The truth of each pin is proved by tsc, not here — an `Assert<Eq<...>>`
     // that stops holding is a compile error with the alias named. What tsc
     // cannot notice is a pin that was DELETED: removing the assertion removes
@@ -3155,7 +3160,9 @@ describe('ADR-0122 type-alias convention', () => {
     // (`CrossObjectBatchWarningSchema`), the engine's event plus a number.
     // 938 -> 937 is the retirement of `AuthConfig.providers`: its entry schema
     // `AuthProviderConfigSchema` left with the key. -1 removed.
-    expect(pins).toHaveLength(937);
+    // 937 -> 938 is #44093: the company-coverage read's request
+    // (`CompanyCoverageRequestSchema`), two lists of ids with no default. +1 added.
+    expect(pins).toHaveLength(938);
 
     // The count is stated in PROSE twice as well — this case's title and the
     // section header above the pin list — and until commit c6b05c76a nothing read either

@@ -22,13 +22,17 @@
  * describe effective access) each leave one quiet line, and any other failure
  * names itself.
  *
+ * From the organization's second company on (objectstack#44093) the card also
+ * lists which companies each of the person's positions covers
+ * (`UserPostCompanies`), loaded only then.
+ *
  * A direct grant is a stored row: the page lists those rows beside this widget,
  * where each keeps its remove action. Every other origin says where the set
  * comes from (the default binding, a position by name, or the standing the
  * server derived it from).
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Badge, Card, CardContent, CardHeader, CardTitle, Skeleton, cn } from '@object-ui/components';
 import { ComponentRegistry } from '@object-ui/core';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -36,6 +40,7 @@ import { useAdapter, useDataInvalidation, useMetadata, useRecordContext } from '
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { AlertCircle, ShieldCheck } from 'lucide-react';
 import { catalogEntries } from '../../views/setup/peopleAssignments.js';
+import { useSeveralCompanies } from '../../views/setup/companies/companyCoverage.js';
 import {
   EFFECTIVE_ACCESS_OBJECT,
   describeOrigin,
@@ -44,6 +49,8 @@ import {
   originKey,
   type EffectiveAccessAnswer,
 } from './effectiveAccess.js';
+
+const UserPostCompanies = lazy(() => import('./UserPostCompanies.js'));
 
 /** The registry type the set labels are read from. */
 const PERMISSION_SET_TYPE = 'permission';
@@ -71,6 +78,7 @@ function EffectiveAccessCard({ userId, className }: { userId: string; className?
   const { t } = useObjectTranslation();
   const adapter = useAdapter() as ObjectStackAdapter | null;
   const metadata = useMetadata();
+  const severalCompanies = useSeveralCompanies();
   const [read, setRead] = useState<Read>({ state: 'loading' });
   const [labels, setLabels] = useState<ReadonlyMap<string, string>>(() => new Map());
   // A grant or a position written on this page changes the answer: read again.
@@ -192,7 +200,14 @@ function EffectiveAccessCard({ userId, className }: { userId: string; className?
         </CardTitle>
         <p className="text-sm text-muted-foreground">{t('effectiveAccess.body')}</p>
       </CardHeader>
-      <CardContent>{body}</CardContent>
+      <CardContent>
+        {body}
+        {severalCompanies && read.state === 'ready' && (
+          <Suspense fallback={null}>
+            <UserPostCompanies key={userId} userId={userId} access={read.value} />
+          </Suspense>
+        )}
+      </CardContent>
     </Card>
   );
 }

@@ -51,6 +51,7 @@ import { DeveloperNamespaceGate } from './DeveloperNamespaceGate.js';
 import { useConnectedAccess } from './connectedAccess.js';
 import { AssistantPicker, ConnectSteps } from './ConnectSteps.js';
 import { NEW_API_KEY_NAME_ID, NewApiKey } from './NewApiKey.js';
+import { HeldInPreview } from '../blocks/HeldInPreview.js';
 import { useAiServiceState } from '../../hooks/useAiService.js';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
@@ -266,7 +267,13 @@ function ConnectAgentBody() {
           <UpgradeLine />
         </div>
         <aside className="min-w-0 @4xl:sticky @4xl:top-4">
-          <AuthorizedAccessList footer={<NewApiKey open={newKeyOpen} onOpenChange={setNewKeyOpen} />} />
+          <AuthorizedAccessList
+            footer={
+              <HeldInPreview>
+                <NewApiKey open={newKeyOpen} onOpenChange={setNewKeyOpen} />
+              </HeldInPreview>
+            }
+          />
         </aside>
       </div>
     </div>

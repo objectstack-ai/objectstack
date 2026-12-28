@@ -57,6 +57,7 @@
  * Nothing re-exports this module, so the published surface does not move.
  */
 import { securityCatalogReaderOf, type PluginContext } from '@objectstack/core';
+import type { CompanyCoverageRequest } from '@objectstack/spec/security';
 import type {
   AuthoredRowWriteOperation,
   DelegationNarrowing,
@@ -122,6 +123,7 @@ export interface SecurityServiceHost {
   describePositionObjectAccess: SecurityPlugin['describePositionObjectAccess'];
   describePermissionSetUsage: SecurityPlugin['describePermissionSetUsage'];
   describeEffectiveAccess: SecurityPlugin['describeEffectiveAccess'];
+  describeCompanyCoverage: SecurityPlugin['describeCompanyCoverage'];
   explainAccessForCaller: SecurityPlugin['explainAccessForCaller'];
   explainOperationsForCaller: SecurityPlugin['explainOperationsForCaller'];
   getAuthoredRowWriteFilter: SecurityPlugin['getAuthoredRowWriteFilter'];
@@ -139,7 +141,7 @@ export interface SecurityServiceHost {
 
 /** The `security` service registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerSecurityService(
-  this: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
+  this: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -445,6 +447,10 @@ export function registerSecurityService(
       // (`security-plugin-effective-access.ts`).
       describeEffectiveAccess: (userId: string, callerContext?: any) =>
         this.describeEffectiveAccess(userId, callerContext),
+      // [ADR-0117 D6] Which companies the posts of the caller's organization
+      // cover, for the screens that assign them (`security-plugin-company-coverage.ts`).
+      describeCompanyCoverage: (request: CompanyCoverageRequest, callerContext?: any) =>
+        this.describeCompanyCoverage(request, callerContext),
       // [ADR-0090 D5/D9] Install-time suggestion surface: packages suggest a
       // set for `everyone`; a `manage_metadata` holder accepts it once for
       // the deployment (the `everyone` definition is re-derived) or dismisses,

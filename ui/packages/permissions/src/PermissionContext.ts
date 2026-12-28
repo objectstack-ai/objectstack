@@ -142,6 +142,17 @@ export interface PermissionContextValue {
    */
   hasSeveralCompanies?: boolean;
   /**
+   * [objectstack#46121] Whether the caller's organization keeps people who only
+   * view a record from downloading its files. The server resolves it and
+   * `/auth/me/permissions` serves it as `fileDownloadsRestricted`, handed on
+   * here verbatim.
+   *
+   * `undefined` means it does not, or no answer. `true` refuses nothing by
+   * itself: the answer is each file's own, so a consumer then asks the file's
+   * download door before it offers a download.
+   */
+  fileDownloadsRestricted?: boolean;
+  /**
    * The caller's merged app tab values, keyed by app name — the
    * `tabPermissions` map of the `/auth/me/permissions` response, handed on
    * VERBATIM. The server merges every held set by rank, highest wins

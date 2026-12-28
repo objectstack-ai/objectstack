@@ -26,13 +26,17 @@
  * one-entry tab strip. The label is the spec's `I18nLabel`, resolved in the
  * designer `locale` through `resolveI18nLabel`; an unauthored label draws no
  * heading, and nothing stands in for it.
+ *
+ * The rows are real records, so the view is drawn in `ReadOnlyPreview`, as a
+ * page is: nothing on it is saved (objectstack#46388).
  */
 
 import * as React from 'react';
-import { SchemaRenderer, PreviewModeProvider } from '@object-ui/react';
+import { SchemaRenderer } from '@object-ui/react';
 import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { PreviewShell, PreviewErrorBoundary, PreviewMessage } from './PreviewShell.js';
+import { ReadOnlyPreview } from './ReadOnlyPreview.js';
 import { primaryVariantBinding } from '../view-variant-model.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { withNodes } from './row-nodes.js';
@@ -234,7 +238,7 @@ export function ViewPreview({ name, draft, editing, locale, diagnostics }: Metad
       <PreviewShell hint={`view · ${(schema as any).type}${designMode ? ' · design' : ''}`}>
         <PreviewErrorBoundary fallbackHint={tr('engine.viewPreview.schemaFailed', locale)}>
           <div className="min-h-[300px] max-h-[75vh] overflow-auto">
-            <PreviewModeProvider><SchemaRenderer schema={schema as any} /></PreviewModeProvider>
+            <ReadOnlyPreview locale={locale}><SchemaRenderer schema={schema as any} /></ReadOnlyPreview>
           </div>
         </PreviewErrorBoundary>
       </PreviewShell>
@@ -273,7 +277,7 @@ export function ViewPreview({ name, draft, editing, locale, diagnostics }: Metad
       {!held && (
         <PreviewErrorBoundary fallbackHint={tr('engine.viewPreview.listFailed', locale)}>
           <div className="min-h-[300px] max-h-[75vh] overflow-auto">
-            <PreviewModeProvider><SchemaRenderer schema={schema as any} /></PreviewModeProvider>
+            <ReadOnlyPreview locale={locale}><SchemaRenderer schema={schema as any} /></ReadOnlyPreview>
           </div>
         </PreviewErrorBoundary>
       )}

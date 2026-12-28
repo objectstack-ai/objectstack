@@ -501,6 +501,19 @@ const pt = {
       },
     },
 
+    companies: {
+      title: "Empresas abrangidas",
+      hint: "As empresas que uma atribuição abrange dependem do departamento dela. Aqui elas são apenas exibidas; os registros que a pessoa pode ver dependem das permissões dela.",
+      covers: "Abrange {{companies}}",
+      none: "Não abrange nenhuma empresa",
+      unnamed: "empresas cujo nome você não pode ver",
+      showAll: "Mostrar todas as empresas",
+      followEach: "As empresas abrangidas dependem dos departamentos de cada pessoa.",
+      failed: "Não foi possível ler quais empresas são abrangidas.",
+      withoutPosition: "Permissões concedidas sem um cargo",
+      sep: ", ",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "Para abrir esta página é necessária a permissão {{capability}}, a mesma que o App Studio exige.",

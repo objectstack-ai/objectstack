@@ -19,6 +19,7 @@
     "CLOCK_TIME_TYPES": "src/data/field-value-types.ts#CLOCK_TIME_TYPES (const)",
     "CLOCK_TIME_VALUE_PATTERN": "src/data/field-value-shapes.ts#CLOCK_TIME_VALUE_PATTERN (const)",
     "COLUMN_SUMMARY_AGGREGATION": "src/ui/view-grouping-query.ts#COLUMN_SUMMARY_AGGREGATION (const)",
+    "COMPANY_COVERAGE_MAX_IDS": "src/security/company-coverage-limit.ts#COMPANY_COVERAGE_MAX_IDS (const)",
     "COMPUTED_VALUE_TYPES": "src/data/field-value-types.ts#COMPUTED_VALUE_TYPES (const)",
     "CONTEXT_TOKENS": "src/data/context-tokens.ts#CONTEXT_TOKENS (const)",
     "CONTEXT_TOKEN_SUGGESTIONS": "src/data/context-tokens.ts#CONTEXT_TOKEN_SUGGESTIONS (const)",

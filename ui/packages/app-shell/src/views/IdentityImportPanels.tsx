@@ -197,7 +197,11 @@ function IdentityImportNotSaved({ serverResult, objectFields }: { serverResult?:
     membershipEnded: t('console.identityImport.notSaved.membershipEnded', 'the user was in it before and that membership has ended; change its Effective To date to place them again'),
     unitNotAssigned: t('console.identityImport.notSaved.unitNotAssigned', 'the business unit was not assigned'),
     heldElsewhere: t('console.identityImport.notSaved.heldElsewhere', 'not added: until the database is updated with “os migrate apply”, a user can hold a position in one business unit only; already held in another business unit'),
+    endedWithoutUnit: t('console.identityImport.notSaved.endedWithoutUnit', 'not added: until the database is updated with “os migrate apply”, a user can have one assignment of a position only, and theirs, with no business unit, has ended'),
     heldWithoutUnit: t('console.identityImport.notSaved.heldWithoutUnit', 'already held, with no business unit'),
+    assignmentEnded: t('console.identityImport.notSaved.assignmentEnded', 'the user held it before and that assignment has ended; change its Valid Until date to give it again'),
+    assignmentNotStarted: t('console.identityImport.notSaved.assignmentNotStarted', 'already assigned, but it only starts on its Valid From date'),
+    laterStepFailed: t('console.identityImport.notSaved.laterStepFailed', 'the user holds it, but a later step failed after it was saved'),
   };
   const partText = (part: IdentityNotSavedPart): string => {
     if (part.unreadable) return `${kinds[part.kind]}: ${t('console.identityImport.notSaved.unreadable', 'the cell could not be read')}`;

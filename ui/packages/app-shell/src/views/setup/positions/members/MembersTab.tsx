@@ -55,6 +55,11 @@
  * (`delegated_from`) is labelled a delegate and offers only End early, which
  * deletes it. A removed row is gone (its history is the audit log's).
  *
+ * From the organization's second company on (objectstack#44093) each assignment
+ * in force or still to come also says which companies it covers, under its
+ * department; the server answers it for the whole list at once
+ * (`../../companies/companyCoverage.ts`).
+ *
  * After every write (add, edit, move, re-add, remove, end early) the tab re-reads its own rows
  * and the page's positions together (objectstack#41587): the page header's
  * people count and this tab's label are the served holder count in the
@@ -101,6 +106,8 @@ import { setCarriesAdministratorCapability } from '../../permission-sets/permiss
 import { isAssignedPosition, listedSetsOf } from '../positionsModel.js';
 import { usePositionsCopy } from '../positionsCopy.js';
 import { usePositionsContext } from '../positionsUi.js';
+import { CompanyCoverageLine, CoverageFailed, CoverageHint } from '../../companies/CompanyCoverageLine.js';
+import { useCompanyCoverage } from '../../companies/companyCoverage.js';
 import { AddMembersDialog, type AddMembersChoice } from './AddMembersDialog.js';
 import { addMembers, heldToOneRow, reasonOf, said, type AddMembersTarget } from './addMembersWrite.js';
 import { KeptAssignments, MemberSettingsDialog, MoveMemberDialog, type KeptAssignment } from './MemberSettingsDialogs.js';
@@ -321,6 +328,23 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
 
   const rows = React.useMemo(() => members?.rows ?? [], [members]);
   const counts = filterCounts(rows, nowMs, zone);
+  // Which companies each assignment covers: by its department, or by the person where it names none.
+  const held = rows.filter((r) => statusOf(r, nowMs) !== 'ended');
+  const coverage = useCompanyCoverage(
+    {
+      unitIds: held.flatMap((r) => (r.businessUnitId ? [r.businessUnitId] : [])),
+      userIds: held.flatMap((r) => (r.businessUnitId ? [] : [r.userId])),
+    },
+    members,
+  );
+  const coverageLine = (row: MemberRow): React.ReactNode =>
+    coverage.state === 'ready' && statusOf(row, nowMs) !== 'ended' ? (
+      <CompanyCoverageLine
+        coverage={row.businessUnitId ? coverage.units.get(row.businessUnitId) : coverage.users.get(row.userId)}
+        companies={coverage.companies}
+        className="mt-0.5"
+      />
+    ) : null;
   const views = members
     ? rows
         .filter((r) => inFilter(r, filter, nowMs, zone))
@@ -636,7 +660,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                 <TableRow>
                   <TableHead>{c('col.member')}</TableHead>
                   <TableHead className="whitespace-nowrap">{c('col.department')}</TableHead>
-                  <TableHead>{c('col.validity')}</TableHead>
+                  <TableHead className="whitespace-nowrap">{c('col.validity')}</TableHead>
                   <TableHead>{c('col.note')}</TableHead>
                   <TableHead>{c('col.addedBy')}</TableHead>
                   <TableHead className="w-0" />
@@ -658,8 +682,9 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                       data-testid="position-members-department"
                     >
                       {v.department}
+                      {coverageLine(v.row)}
                     </TableCell>
-                    <TableCell className="align-top text-sm" data-testid="position-members-validity">
+                    <TableCell className="min-w-28 align-top text-sm" data-testid="position-members-validity">
                       {v.validity}
                     </TableCell>
                     <TableCell className="min-w-[17rem] align-top text-sm" data-testid="position-members-note">
@@ -691,6 +716,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                 <div className="text-sm">{v.validity}</div>
                 <div className={cn('text-xs', !v.row.businessUnitId && 'text-muted-foreground')}>
                   {c('col.department')}{colon}{v.department}
+                  {coverageLine(v.row)}
                 </div>
                 <div className="text-sm">
                   <MemberNote view={v} c={c} />
@@ -716,6 +742,9 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
           {position.delegatable ? c('footer.delegatable') : c('footer.notDelegatable')}
         </p>
       )}
+
+      {coverage.state === 'failed' && <CoverageFailed />}
+      {coverage.state === 'ready' && <CoverageHint />}
 
       {adding && adapter && (
         <AddMembersDialog
