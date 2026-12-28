@@ -146,6 +146,11 @@ interface ProtocolWithDbRestore {
      * verdict it could express before.
      */
     storeUnavailable?: boolean;
+    /**
+     * Answers the one line about stored row rules, views and flows that name a
+     * field the platform no longer adds. Absent when no row names one.
+     */
+    retiredFieldNotice?: () => string | undefined;
   }>;
 }
 
@@ -708,6 +713,9 @@ export class ObjectQLPlugin implements Plugin {
    * {@link followObjectExtensionCopy}.
    */
   private readonly bridgedObjectCopies = new WeakSet<object>();
+
+  /** What the hydration kept for {@link logRetiredFieldNotice}. */
+  private retiredFieldNotice?: () => string | undefined;
 
   /**
    * [#24400] Set at `kernel:ready` beside the registry's picklist seal
@@ -1590,6 +1598,9 @@ export class ObjectQLPlugin implements Plugin {
         // hooks: there the doors never refuse.
         const registry = this.ql?.registry;
         if (registry) sealBareNameHoldersAtColdBoot(registry, BARE_NAME_COLD_BOOT_MODE, ctx.logger);
+        // Asked here and not at the hydration: only now is every object of this
+        // boot registered, so an object that lacks the field really lacks it.
+        this.logRetiredFieldNotice(ctx);
         // The authored actions were bound at `kernel:ready`, before the
         // install-local rehydrate brought its packages back: bind them again
         // against every package of this boot, their declarations with them, so
@@ -3436,7 +3447,8 @@ export class ObjectQLPlugin implements Plugin {
 
     // Phase 2: DB hydration (loads into SchemaRegistry)
     try {
-      const { loaded, errors, invalid = 0, storeUnavailable = false } = await protocol.loadMetaFromDb();
+      const { loaded, errors, invalid = 0, storeUnavailable = false, retiredFieldNotice } = await protocol.loadMetaFromDb();
+      this.retiredFieldNotice = retiredFieldNotice;
 
       if (storeUnavailable) {
         // #5897 — FIRST branch on purpose: "we could not read the store" out-
@@ -3485,6 +3497,25 @@ export class ObjectQLPlugin implements Plugin {
     } catch (e: unknown) {
       // Non-fatal: first-run or in-memory driver may not have sys_metadata yet
       ctx.logger.debug('DB metadata restore failed (non-fatal)', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
+  /**
+   * One line, once a boot, when stored row rules, views or flows name a field
+   * the platform no longer adds and their object does not declare. The rows are
+   * the ones {@link restoreMetadataFromDb} read, so this costs no statement; a
+   * failure here never stops the boot.
+   */
+  private logRetiredFieldNotice(ctx: PluginContext): void {
+    const notice = this.retiredFieldNotice;
+    this.retiredFieldNotice = undefined;
+    try {
+      const line = notice?.();
+      if (line !== undefined) ctx.logger.warn(line);
+    } catch (e: unknown) {
+      ctx.logger.warn('The stored row rules, views and flows were not checked for fields the platform no longer adds', {
         error: e instanceof Error ? e.message : String(e),
       });
     }

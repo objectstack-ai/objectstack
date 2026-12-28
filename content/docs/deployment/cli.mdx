@@ -3244,6 +3244,23 @@ array (entries carry `id`, `name`, `organizationId`, `packageId`, `state`,
 `object`, `bits` and, when any, `ownFieldRows`), and an empty array when the
 database has no `sys_metadata` table.
 
+**A third list, which does fail the run: rows that name a field the platform no
+longer adds.** Versions 17.0.0 to 19.0.0 added `owning_business_unit_id` to
+objects with a user or business-unit owner; later versions do not. A stored row
+rule on that field now matches no record, so the people it was for see none of
+theirs. The report lists each place in a row rule, a view or a flow that names
+the field on an object that does not have it, with the row's type, name,
+organization and path. A place whose object this deployment does not serve is
+listed as not judged. An object that declares a field of that name itself is
+never listed. No run rewrites these rows: use the unit field your app declares,
+or declare the field on the object. The run exits `1` until each is corrected.
+Under `--json` the list is `retiredFieldReferences` (entries carry `id`, `type`,
+`name`, `organizationId`, `packageId`, `state`, `field`, `path`, `object` and
+`status`, which is `missing` or `unread`). A server also logs one warning at each
+start with the number of such places in active rows. A flow expression on a
+record whose object the flow does not name is listed as not judged, and does not
+fail the run.
+
 **Flows are covered, and cost one extra plugin.** A flow canonicalizes at the
 automation engine, whose registration checks judge a plugin node against the
 *live* node registry, so this run boots the automation engine — in an
