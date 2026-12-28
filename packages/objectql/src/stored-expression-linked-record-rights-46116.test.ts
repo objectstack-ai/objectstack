@@ -22,9 +22,13 @@
  *    still never read, and a linked record that is not there still computes
  *    blank with its reason;
  *  - the acting user inside a stored expression is the write's;
- *  - which rows the hop may read follows the reference: a type the write's
- *    reference check holds to the writer's own read is read as it stands, any
- *    other type through the writer's own read of the row, asked by `id` alone.
+ *  - which rows the hop may read follows the link: one that stands is read as
+ *    it stands, a `tree` parent through the writer's own read of the row,
+ *    asked by `id` alone;
+ *  - a link the save itself sets counts only when the writer may read the
+ *    linked record: the reference check names the values, the writer's read
+ *    is asked once for a record, and a record it does not return is read as
+ *    one that does not exist.
  *
  * The rule measured against the real security plugin, and what a reader is
  * then served, is `plugin-security`'s test of the same name.
@@ -427,11 +431,18 @@ describe('#46116: a stored computed field reads its one hop with the platform\'s
       expect(new Set(faults.map((w) => w.message)).size).toBe(1);
       expect(valueReads()).toEqual([]);
 
-      // A create and an update that set such a parent store blank too.
-      await engine.insert(NODE, { id: 'n_new', name: 'new', shared: true, parent: 'n_closed' }, { context: { ...WRITER } });
-      expect(node('n_new').parent_budget ?? null).toBeNull();
-      await engine.update(NODE, { parent: 'n_closed' }, { where: { id: 'n_under_open' }, context: { ...WRITER } });
-      expect(node('n_under_open').parent_budget).toBeNull();
+      // A save that sets such a parent is refused, as one that names a parent that is not there.
+      for (const parent of ['n_closed', 'n_gone']) {
+        for (const save of [
+          () => engine.insert(NODE, { id: 'n_new', name: 'new', shared: true, parent }, { context: { ...WRITER } }),
+          () => engine.update(NODE, { parent }, { where: { id: 'n_under_open' }, context: { ...WRITER } }),
+        ]) {
+          const refused: any = await save().then(() => undefined, (err) => err);
+          expect(refused?.fields?.map((f: Rec) => `${f.field}:${f.code}`)).toEqual(['parent:reference_not_found']);
+        }
+      }
+      expect(d.storeFor(NODE).has('n_new')).toBe(false);
+      expect(node('n_under_open').parent).toBe('n_open');
       expect(valueReads()).toEqual([]);
     });
 
@@ -454,10 +465,10 @@ describe('#46116: a stored computed field reads its one hop with the platform\'s
       expect(hopReads().every((r) => r.context?.isSystem === true)).toBe(true);
     });
 
-    // The loader bounds a hop by the writer's own read for every reference type the write's
-    // reference check does not hold to that read. The check keeps its set, the loader its own:
-    // this holds the two together, for every reference type there is.
-    it.each([...REFERENCE_VALUE_TYPES])('a `%s` reference: the hop asks the writer\'s own read exactly when the write\'s reference check does not', async (type) => {
+    // Every reference type there is: a save sets no link to a record its writer's read does not
+    // return, and a link that stands is read as it stands, but for a `tree` parent, which is read
+    // through the writer's own read whether it stands or is set.
+    it.each([...REFERENCE_VALUE_TYPES])('a `%s` reference: no save sets it to a record the writer\'s read does not return, and one that stands is read as the type says', async (type) => {
       const HOLDER = 'shop_holder';
       const target = type === 'user' ? 'sys_user' : type === 'tree' ? HOLDER : 'shop_target';
       const own = { name: { type: 'text' }, shared: { type: 'boolean' }, cost: { type: 'number' } };
@@ -487,17 +498,140 @@ describe('#46116: a stored computed field reads its one hop with the platform\'s
       await engine.update(HOLDER, { name: 'renamed' }, { where: { id: 'h_old' }, context: { ...WRITER } });
       expect(d.storeFor(HOLDER).get('h_old')).toMatchObject({ name: 'renamed' });
 
-      if (refused) {
-        // The reference check holds this type to the writer's own read: no writer sets such a
-        // link, so a link that stands is read as it stands.
-        expect(refused.fields?.[0]).toMatchObject({ field: 'link', code: 'reference_not_found' });
-        expect(d.storeFor(HOLDER).has('h_new')).toBe(false);
-        expect(d.storeFor(HOLDER).get('h_old')!.copy, `the loader bounds a \`${type}\` hop the reference check already holds`).toBe(41);
+      expect(refused?.fields?.[0]).toMatchObject({ field: 'link', code: 'reference_not_found' });
+      expect(d.storeFor(HOLDER).has('h_new')).toBe(false);
+      if (type === 'tree') {
+        // A parent stored before the check held it may be one its writer's read does not return.
+        expect(d.storeFor(HOLDER).get('h_old')!.copy ?? null, 'a `tree` parent that stands is read through the writer\'s own read').toBeNull();
       } else {
-        // The reference check lets the writer name the row: the hop reads the writer's rows only.
-        expect(d.storeFor(HOLDER).get('h_new')!.copy ?? null, `the loader reads a \`${type}\` hop the reference check does not hold`).toBeNull();
-        expect(d.storeFor(HOLDER).get('h_old')!.copy ?? null).toBeNull();
+        expect(d.storeFor(HOLDER).get('h_old')!.copy, `a \`${type}\` link that stands is read as it stands`).toBe(41);
       }
+    });
+  });
+
+  describe('a link the save itself sets counts only when the writer may read the linked record', () => {
+    /** Every read of the product object a caller that is not the system made: its fields and its filter. */
+    let ownProductReads: Array<{ fields: string[] | undefined; where: string }>;
+    /** The reads of the product that asked for a value: every read but the ones for `id` alone. */
+    const valueReadsOf = (id: string) => d.calls.filter((c) => c.object === PRODUCT
+      && JSON.stringify(c.ast?.where ?? null).includes(`"${id}"`) && !(c.ast?.fields?.length === 1 && c.ast.fields[0] === 'id'));
+    const answerOf = async (named: string, save: () => Promise<unknown>): Promise<unknown> => {
+      const answer = await save().then((landed) => ({ landed }), (err: any) => ({ message: err?.message, fields: err?.fields }));
+      return JSON.parse(JSON.stringify(answer).split(named).join('NAMED'));
+    };
+
+    beforeEach(() => {
+      hideRows();
+      // The stored copies have limits of their own: the product that is not shared breaks the first.
+      registerLine({
+        amount: { type: 'number', max: 20, expression: AMOUNT },
+        product_name: { type: 'text', required: true, expression: 'record.product.name' },
+      });
+      d.storeFor(PRODUCT).set('p_open', { id: 'p_open', name: 'Open', cost: 2, shared: true });
+      d.storeFor(LINE).set('l_open', { id: 'l_open', name: 'open', quantity: 3, product: 'p_open', amount: 6, product_name: 'Open' });
+      ownProductReads = [];
+      engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+        if (ctx.object === PRODUCT && ['find', 'findOne'].includes(ctx.operation) && !ctx.context?.isSystem) {
+          ownProductReads.push({ fields: ctx.ast?.fields, where: JSON.stringify(ctx.ast?.where ?? null) });
+        }
+        await next();
+      });
+      d.calls.length = 0;
+    });
+
+    it('a linked record the writer\'s read does not return answers as a missing one, and its value is not read: a create, a create of many, an update by id and the preview', async () => {
+      const saves: Array<(product: string) => Promise<unknown>> = [
+        (product) => engine.insert(LINE, { id: 'l_new', name: 'new', quantity: 3, product }, { context: { ...WRITER } }),
+        (product) => engine.insert(LINE, [{ id: 'l_new1', name: 'new', quantity: 3, product }, { id: 'l_new2', name: 'new', quantity: 1, product: 'p_open' }], { context: { ...WRITER } }),
+        (product) => engine.update(LINE, { product }, { where: { id: 'l_open' }, context: { ...WRITER } }),
+        (product) => (engine as any).validate(LINE, { id: 'l_new', name: 'new', quantity: 3, product }, { mode: 'insert', context: { ...WRITER } }),
+        (product) => (engine as any).validate(LINE, { id: 'l_open', product }, { mode: 'update', context: { ...WRITER } }),
+      ];
+      for (const save of saves) {
+        const unread = await answerOf('p1', () => save('p1'));
+        expect(unread).toEqual(await answerOf('p_gone', () => save('p_gone')));
+        expect(JSON.stringify(unread)).not.toContain('max_value');
+      }
+      expect(valueReadsOf('p1')).toEqual([]);
+      expect(stored('l_open')).toMatchObject({ product: 'p_open', amount: 6 });
+      expect([...d.storeFor(LINE).keys()].filter((id) => id.startsWith('l_new'))).toEqual([]);
+      // A system write of the same row is judged by the limit of the copy: the value is read for it.
+      const bySystem: any = await engine.update(LINE, { product: 'p1' }, { where: { id: 'l_open' }, context: { ...SYSTEM } }).then(() => undefined, (err) => err);
+      expect(bySystem?.fields?.map((f: Rec) => `${f.field}:${f.code}`)).toEqual(['amount:max_value']);
+    });
+
+    it('the writer\'s own read is asked once for a record the save names, by `id` alone, however many times the save computes', async () => {
+      await engine.insert(LINE, { id: 'l_new', name: 'new', quantity: 4, product: 'p_open' }, { context: { ...WRITER } });
+      expect(stored('l_new')).toMatchObject({ amount: 8, product_name: 'Open' });
+      // The writer's own reads of the product: one for the computed fields, over the two passes of
+      // a create, and the reference check's own, each for `id` alone. The one other read is the
+      // formula's, computed for the answer of the save.
+      const asked = ownProductReads.filter((r) => r.where.includes('p_open'));
+      expect(asked.map((r) => r.fields)).toEqual([['id'], ['id'], ['id', 'cost']]);
+      // A save that names no record asks nothing by `id` alone: only the formula's read is left.
+      ownProductReads.length = 0;
+      await engine.update(LINE, { name: 'renamed' }, { where: { id: 'l1' }, context: { ...WRITER } });
+      expect(stored('l1')).toMatchObject({ name: 'renamed', amount: 21 });
+      expect(ownProductReads.map((r) => r.fields)).toEqual([['id', 'cost']]);
+    });
+
+    it('a link that already stands is read as it stands, also when the save sends it again', async () => {
+      // `l1` stores a product that is not shared with the writer, and its amount is over the limit a new value has.
+      await engine.update(LINE, { name: 'renamed', quantity: 2, product: 'p1' }, { where: { id: 'l1' }, context: { ...WRITER } });
+      expect(stored('l1')).toMatchObject({ name: 'renamed', product: 'p1', amount: 14, product_name: 'Widget' });
+    });
+
+    it('a link sent again stands only when the writer may read the field that holds it', async () => {
+      // A layer that hides the line's `product` from every caller that is not the system.
+      engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+        await next();
+        if (ctx.object === LINE && Array.isArray(ctx.result) && !ctx.context?.isSystem) {
+          ctx.result = ctx.result.map((r: Rec) => { const { product: _hidden, ...rest } = r; return rest; });
+        }
+      });
+      const save = (product: string) => engine.update(LINE, { quantity: 2, product }, { where: { id: 'l1' }, context: { ...WRITER } });
+      const sentAgain = await answerOf('p1', () => save('p1'));
+      expect(sentAgain).toEqual(await answerOf('p_gone', () => save('p_gone')));
+      expect(stored('l1')).toMatchObject({ quantity: 3, amount: 21 });
+      expect(valueReadsOf('p1')).toEqual([]);
+    });
+
+    it('a default is read as it stands, row by row: a row that sets its link and one that takes the default', async () => {
+      registerLine({
+        product: { type: 'lookup', reference: PRODUCT, defaultValue: 'p1' },
+        product_name: { type: 'text', expression: 'record.product.name' },
+      });
+      await engine.insert(LINE, [
+        { id: 'l_set', name: 'set', quantity: 5, product: 'p_open' },
+        { id: 'l_default', name: 'default', quantity: 2 },
+      ], { context: { ...WRITER } });
+      expect(stored('l_set')).toMatchObject({ product: 'p_open', amount: 10, product_name: 'Open' });
+      // The default names a product that is not shared with the writer: the reference check does not judge it.
+      expect(stored('l_default')).toMatchObject({ product: 'p1', amount: 14, product_name: 'Widget' });
+    });
+
+    it('a hook\'s value for a field the caller left empty is read as it stands; for a field the caller sent it is the caller\'s', async () => {
+      registerLine({ product_name: { type: 'text', expression: 'record.product.name' } });
+      engine.registerHook('beforeInsert', async (ctx: any) => {
+        if (ctx.input?.data?.name === 'hooked') ctx.input.data.product = 'p1';
+      }, { object: LINE } as any);
+      await engine.insert(LINE, { id: 'l_hook', name: 'hooked', quantity: 2 }, { context: { ...WRITER } });
+      expect(stored('l_hook')).toMatchObject({ product: 'p1', amount: 14, product_name: 'Widget' });
+
+      d.calls.length = 0;
+      const refused: any = await engine.insert(LINE, { id: 'l_hook2', name: 'hooked', quantity: 2, product: 'p_open' }, { context: { ...WRITER } })
+        .then(() => undefined, (err) => err);
+      expect(refused?.fields?.map((f: Rec) => `${f.field}:${f.code}`)).toEqual(['product:reference_not_found']);
+      expect(d.storeFor(LINE).has('l_hook2')).toBe(false);
+      // The value of the record the hook named was read for the pass before the hook only: of the shared product.
+      expect(valueReadsOf('p1')).toEqual([]);
+    });
+
+    it('a system write asks no door and reads any record it names', async () => {
+      registerLine({ product_name: { type: 'text', expression: 'record.product.name' } });
+      await engine.insert(LINE, { id: 'l_sys', name: 'sys', quantity: 2, product: 'p1' }, { context: { ...SYSTEM } });
+      expect(stored('l_sys')).toMatchObject({ amount: 14, product_name: 'Widget' });
+      expect(ownProductReads).toEqual([]);
     });
   });
 });

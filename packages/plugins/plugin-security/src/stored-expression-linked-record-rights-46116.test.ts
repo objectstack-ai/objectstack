@@ -21,12 +21,15 @@
  *     the reader's own permissions.
  *  5. The organization wall, the reference check on a write (#29029) and the
  *     one-hop limit are unchanged.
- *  6. Which rows the hop may read follows the reference. The reference check
- *     holds a `master_detail`, `lookup` or `user` value to the writer's own
- *     read, so such a row is read as it stands. A `tree` parent is not held
- *     that way: its row is read when the writer's own read returns it, asked by
- *     `id` alone, and computes blank otherwise. A system write asks no door.
+ *  6. Which rows the hop may read follows the link. A link that already stands
+ *     is read as it stands. A `tree` parent is read when the writer's own read
+ *     returns it, asked by `id` alone, and computes blank otherwise, whether it
+ *     stands or is set: a parent stored before the reference check held it to
+ *     the writer's own read stays. A system write asks no door.
  *  7. A formula of the linked record is computed for the acting user, as before.
+ *  8. A link the save itself sets counts only when the writer may read the
+ *     linked record: a linked record the writer's read does not return
+ *     answers as a missing one, in every door and whatever the record holds.
  *
  * ## The stacks
  *
@@ -70,6 +73,7 @@ const PRODUCT = 'qa_ser_product';
 const ORDER = 'qa_ser_order';
 const LINE = 'qa_ser_line';
 const FOLDER = 'qa_ser_folder';
+const ENTRY = 'qa_ser_entry';
 const CLERK_SET = 'qa_ser_clerk';
 const GATE = 'qa_ser_cost_gate';
 const ORG_A = 'org_ser_a';
@@ -160,6 +164,7 @@ const objectsOf = (opts: Partial<BootOptions> = {}, withIds = true) => {
         name: { name: 'name', type: 'text', label: 'Name' },
         shared: { name: 'shared', type: 'boolean', label: 'Shared' },
         budget: { name: 'budget', type: 'number', label: 'Budget' },
+        grade: { name: 'grade', type: 'text', label: 'Grade' },
         parent: { name: 'parent', type: 'tree', label: 'Parent', reference: FOLDER },
         product: { name: 'product', type: 'lookup', label: 'Product', reference: PRODUCT },
         // Formulas of the folder itself: what the acting user may do, and who they are.
@@ -171,6 +176,20 @@ const objectsOf = (opts: Partial<BootOptions> = {}, withIds = true) => {
         parent_and_product: { name: 'parent_and_product', type: 'number', label: 'Parent and product', expression: cel('record.parent.budget + record.product.cost') },
         parent_for_deleters: { name: 'parent_for_deleters', type: 'number', label: 'Parent for deleters', expression: cel('record.parent.budget_for_deleters') },
         parent_read_by: { name: 'parent_read_by', type: 'text', label: 'Parent read by', expression: cel('record.parent.read_by') },
+      },
+    },
+    {
+      // An entry in a folder: `folder` is a lookup, and every stored copy has a limit of its own.
+      name: ENTRY, label: 'Entry', sharingModel: 'public_read_write',
+      fields: {
+        ...id,
+        name: { name: 'name', type: 'text', label: 'Name' },
+        quantity: { name: 'quantity', type: 'number', label: 'Quantity' },
+        folder: { name: 'folder', type: 'lookup', label: 'Folder', reference: FOLDER },
+        share: { name: 'share', type: 'number', label: 'Share', max: 1000, expression: cel('record.quantity * record.folder.budget') },
+        folder_name: { name: 'folder_name', type: 'text', label: 'Folder name', maxLength: 4, expression: cel('record.folder.name') },
+        folder_grade: { name: 'folder_grade', type: 'select', label: 'Folder grade', options: [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }], expression: cel('record.folder.grade') },
+        folder_label: { name: 'folder_label', type: 'text', label: 'Folder label', required: true, expression: cel('record.folder.name') },
       },
     },
   ];
@@ -185,7 +204,7 @@ const SHARED_ROWS_ONLY = [
 const folderClerkSet = (opts: { hidden?: string[]; mayDelete?: boolean } = {}) => PermissionSetSchema.parse({
   name: CLERK_SET,
   label: 'Clerk',
-  objects: { [PRODUCT]: CRUD, [FOLDER]: { ...CRUD, allowDelete: opts.mayDelete === true } },
+  objects: { [PRODUCT]: CRUD, [ENTRY]: CRUD, [FOLDER]: { ...CRUD, allowDelete: opts.mayDelete === true } },
   fields: Object.fromEntries((opts.hidden ?? []).map((field) => [field, HIDDEN])),
   rowLevelSecurity: SHARED_ROWS_ONLY,
 });
@@ -568,62 +587,67 @@ describe('which rows the hop may read follows the reference: a tree parent', () 
   const preview = (engine: ObjectQL, data: Row, mode: 'insert' | 'update', context: object) =>
     (engine as any).validate(FOLDER, data, { mode, context: { ...context } });
 
-  it('the stack is armed: the clerk reads the shared folders only, and a parent is a reference the check lets them name', async () => {
+  it('the stack is armed: the clerk reads the shared folders only, and a save names no parent and no product outside them', async () => {
     const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet() });
     await seedFolders(engine);
     const read = (await engine.find(FOLDER, { context: clerkOf() } as never)) as Row[];
     expect(read.map((r) => r.id).sort()).toEqual(['f_mine', 'f_open']);
     expect(await storedFolder(engine, 'f_mine')).toMatchObject({ parent_budget: OPEN_BUDGET, product_cost: COST, parent_and_product: OPEN_BUDGET + COST });
-    // The lookup beside it is held to the clerk's own read, as before (#29029).
+    // The lookup and the tree parent are both held to the clerk's own read (#29029).
     expect(await outcome(engine.insert(FOLDER, { id: 'f_x', name: 'x', shared: true, product: 'p1' }, { context: clerkOf() } as never))).toEqual({ code: 'VALIDATION_FAILED', status: 400 });
+    expect(await outcome(engine.insert(FOLDER, { id: 'f_y', name: 'y', shared: true, parent: 'f_closed' }, { context: clerkOf() } as never))).toEqual({ code: 'VALIDATION_FAILED', status: 400 });
   });
 
-  it('a parent the writer\'s own read does not return computes blank: a create, an update by id and an update by condition', async () => {
+  it('a parent that is stored and not shared with the writer computes blank on their save by id; one by condition leaves the value it does not move', async () => {
     const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet() });
     await seedFolders(engine);
     const clerk = clerkOf();
+    // The system puts the folder under a parent that is not shared with the clerk: the link stands.
+    await engine.update(FOLDER, { parent: 'f_closed' }, { where: { id: 'f_mine' }, context: sys() } as never);
+    expect(await storedFolder(engine, 'f_mine')).toMatchObject({ parent: 'f_closed', parent_budget: BUDGET });
+
+    // An update by condition stores a computed value only when its patch moves it.
+    expect(await outcome(engine.update(FOLDER, { name: 'mine too' }, { where: { name: 'mine' }, multi: true, context: clerk } as never))).toEqual({ landed: 1 });
+    expect(await storedFolder(engine, 'f_mine')).toMatchObject({ name: 'mine too', parent: 'f_closed', parent_budget: BUDGET });
+
     const served: unknown[] = [];
-
-    const made = await outcome(engine.insert(FOLDER, { id: 'f_new', name: 'new', shared: true, parent: 'f_closed' }, { context: clerk } as never));
-    served.push(made);
-    expect(made.landed).toMatchObject({ id: 'f_new', parent: 'f_closed' });
-    expect(await storedFolder(engine, 'f_new')).toMatchObject({ parent: 'f_closed', parent_budget: null, parent_and_product: null });
-
-    const moved = await outcome(engine.update(FOLDER, { parent: 'f_closed' }, { where: { id: 'f_mine' }, context: clerk } as never));
-    served.push(moved);
-    expect(moved.landed).toMatchObject({ id: 'f_mine', parent: 'f_closed' });
+    const renamed = await outcome(engine.update(FOLDER, { name: 'renamed' }, { where: { id: 'f_mine' }, context: clerk } as never));
+    served.push(renamed);
+    expect(renamed.landed).toMatchObject({ id: 'f_mine', name: 'renamed', parent: 'f_closed' });
     expect(await storedFolder(engine, 'f_mine')).toMatchObject({ parent: 'f_closed', parent_budget: null, parent_and_product: null });
-
-    await engine.update(FOLDER, { parent: 'f_open' }, { where: { id: 'f_mine' }, context: sys() } as never);
-    expect((await storedFolder(engine, 'f_mine'))!.parent_budget).toBe(OPEN_BUDGET);
-    const many = await outcome(engine.update(FOLDER, { parent: 'f_closed' }, { where: { name: 'mine' }, multi: true, context: clerk } as never));
-    served.push(many);
-    expect(many).toEqual({ landed: 1 });
-    expect(await storedFolder(engine, 'f_mine')).toMatchObject({ parent: 'f_closed', parent_budget: null, parent_and_product: null });
+    // Sent again, the parent still stands, and still computes blank for this writer.
+    const again = await outcome(engine.update(FOLDER, { name: 'again', parent: 'f_closed' }, { where: { id: 'f_mine' }, context: clerk } as never));
+    served.push(again);
+    expect(again.landed).toMatchObject({ id: 'f_mine', name: 'again' });
+    expect(await storedFolder(engine, 'f_mine')).toMatchObject({ parent: 'f_closed', parent_budget: null });
 
     served.push(await engine.find(FOLDER, { context: clerk } as never));
     expect(JSON.stringify(served)).not.toContain(String(BUDGET));
+    // The next save by someone the parent is shared with computes it.
+    await engine.update(FOLDER, { name: 'by the system' }, { where: { id: 'f_mine' }, context: sys() } as never);
+    expect((await storedFolder(engine, 'f_mine'))!.parent_budget).toBe(BUDGET);
   });
 
-  it('the preview computes what the save computes, whatever the writer supplies for the stored field', async () => {
+  it('the preview computes what the save computes for a parent that stands, whatever the writer supplies for the stored field', async () => {
     const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet() });
     await seedFolders(engine);
+    await engine.update(FOLDER, { parent: 'f_closed' }, { where: { id: 'f_mine' }, context: sys() } as never);
     const clerk = clerkOf();
     const answers: Row[] = [];
     for (const supplied of [BUDGET, 1]) {
-      answers.push(await preview(engine, { id: 'f_new', name: 'new', shared: true, parent: 'f_closed', parent_budget: supplied }, 'insert', clerk));
-      answers.push(await preview(engine, { id: 'f_mine', parent: 'f_closed', parent_budget: supplied }, 'update', clerk));
+      answers.push(await preview(engine, { id: 'f_mine', name: 'renamed', parent_budget: supplied }, 'update', clerk));
     }
     for (const answer of answers) expect(answer).toMatchObject({ object: FOLDER, valid: true });
-    // The same answer for either supplied value, on a create and on an update.
-    expect(answers[0]).toEqual(answers[2]);
-    expect(answers[1]).toEqual(answers[3]);
+    // The same answer for either supplied value: neither is the value the save computes.
+    expect(answers[0]).toEqual(answers[1]);
+    expect(JSON.stringify(answers)).toContain('stored_expression');
     // A parent that is shared: the preview computes from it.
     const open = await preview(engine, { id: 'f_new', name: 'new', shared: true, parent: 'f_open', parent_budget: OPEN_BUDGET }, 'insert', clerk);
     expect(open).toMatchObject({ valid: true });
     expect(JSON.stringify(open)).not.toContain('stored_expression');
     // A preview stores nothing.
     expect(await storedFolder(engine, 'f_new')).toBeNull();
+    expect((await storedFolder(engine, 'f_mine'))!.parent_budget).toBe(BUDGET);
   });
 
   it('a parent that is shared is read whole: a field the writer may not read does not blank the value, and they are not served it', async () => {
@@ -690,6 +714,127 @@ describe('which rows the hop may read follows the reference: a tree parent', () 
   });
 });
 
+describe('a link the save itself sets counts only when the writer may read the linked record', () => {
+  const GONE = 'f_that_names_nothing';
+  /** Two folders the system wrote, and entries under the shared one: one alone, and a pair of different quantity. */
+  async function seedEntries(engine: ObjectQL) {
+    const at = { context: sys() } as never;
+    await engine.insert(FOLDER, [
+      // Every stored copy of an entry under this folder breaks its own limit.
+      { id: 'f_closed', name: 'closed', shared: false, budget: BUDGET, grade: 'zeta' },
+      // One that breaks none, and is not shared either.
+      { id: 'f_quiet', name: 'calm', shared: false, budget: 5, grade: 'b' },
+      { id: 'f_open', name: 'open', shared: true, budget: OPEN_BUDGET, grade: 'a' },
+    ], at);
+    await engine.insert(ENTRY, [{ id: 'e1', name: 'first', quantity: 1, folder: 'f_open' }], at);
+    await engine.insert(ENTRY, [{ id: 'e2', name: 'pair', quantity: 2, folder: 'f_open' }, { id: 'e3', name: 'pair', quantity: 3, folder: 'f_open' }], at);
+  }
+  const storedEntries = async (engine: ObjectQL) =>
+    ((await engine.find(ENTRY, { context: sys() } as never)) as Row[]).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  /** The whole answer of a save or a preview: what landed, or the refusal with every field error, the named id taken out. */
+  async function answerOf(named: string, call: Promise<unknown>): Promise<unknown> {
+    let answer: unknown;
+    try {
+      answer = { landed: await call };
+    } catch (e: any) {
+      answer = { ...resolveThrownHttpError(e), message: e?.message, fields: e?.fields ?? e?.details?.fields };
+    }
+    return JSON.parse(JSON.stringify(answer).split(named).join('NAMED'));
+  }
+  /** Every door a save or its preview comes through, naming `folder` on a row of `quantity`. */
+  const DOORS: Array<[string, (engine: ObjectQL, folder: string, quantity: number, context: object) => Promise<unknown>]> = [
+    ['a create', (engine, folder, quantity, context) => engine.insert(ENTRY, { id: 'e_new', name: 'new', quantity, folder }, { context } as never)],
+    ['a create of many', (engine, folder, quantity, context) => engine.insert(ENTRY, [
+      { id: 'e_new1', name: 'new', quantity, folder },
+      { id: 'e_new2', name: 'new', quantity: 1, folder: 'f_open' },
+    ], { context } as never)],
+    ['an update by id', (engine, folder, quantity, context) => engine.update(ENTRY, { quantity, folder }, { where: { id: 'e1' }, context } as never)],
+    ['an update by condition over two rows of different quantity', (engine, folder, _quantity, context) =>
+      engine.update(ENTRY, { folder }, { where: { name: 'pair' }, multi: true, context } as never)],
+    ['a preview of a create', (engine, folder, quantity, context) => (engine as any).validate(ENTRY, { id: 'e_new', name: 'new', quantity, folder }, { mode: 'insert', context })],
+    ['a preview of an update', (engine, folder, quantity, context) => (engine as any).validate(ENTRY, { id: 'e1', quantity, folder }, { mode: 'update', context })],
+  ];
+
+  it('the stack is armed: the clerk reads the shared folder only, and the limits of the stored copies are live', async () => {
+    const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet() });
+    await seedEntries(engine);
+    expect(((await engine.find(FOLDER, { context: clerkOf() } as never)) as Row[]).map((r) => r.id)).toEqual(['f_open']);
+    expect((await storedEntries(engine)).map((r) => [r.id, r.share, r.folder_name, r.folder_grade, r.folder_label])).toEqual([
+      ['e1', OPEN_BUDGET, 'open', 'a', 'open'], ['e2', 2 * OPEN_BUDGET, 'open', 'a', 'open'], ['e3', 3 * OPEN_BUDGET, 'open', 'a', 'open'],
+    ]);
+    // A system write under the closed folder is judged by every limit: the maximum, the length, the options.
+    const refused: any = await answerOf('f_closed', engine.insert(ENTRY, { id: 'e_sys', name: 'sys', quantity: 1, folder: 'f_closed' }, { context: sys() } as never));
+    expect(refused).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect(refused.fields.map((f: Row) => `${f.field}:${f.code}`).sort()).toEqual(['folder_grade:invalid_option', 'folder_name:max_length', 'share:max_value']);
+  });
+
+  it.each(DOORS)('a linked record the writer\'s read does not return answers as a missing one: %s', async (_label, call) => {
+    const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet() });
+    await seedEntries(engine);
+    const before = await storedEntries(engine);
+    const clerk = clerkOf();
+    const answers: unknown[] = [];
+    // A quantity under the limit of `share` and one over it, for the folder that breaks every limit and the one that breaks none.
+    for (const quantity of [0, 1, 500]) {
+      const missing = await answerOf(GONE, call(engine, GONE, quantity, { ...clerk }));
+      for (const folder of ['f_closed', 'f_quiet']) {
+        const unread = await answerOf(folder, call(engine, folder, quantity, { ...clerk }));
+        expect(unread, `${folder}, quantity ${quantity}`).toEqual(missing);
+        answers.push(unread);
+      }
+      // The save is refused, or the preview is not valid: the same code, field and text for both.
+      expect(JSON.stringify(missing)).toMatch(/"code":"(reference_not_found|required)"/);
+    }
+    expect(JSON.stringify(answers)).not.toContain(String(BUDGET));
+    expect(JSON.stringify(answers)).not.toMatch(/max_value|max_length|invalid_option|invalid_value/);
+    // Nothing was written.
+    expect(await storedEntries(engine)).toEqual(before);
+  });
+
+  it.each(DOORS)('a linked record the writer may read is theirs to name: %s', async (label, call) => {
+    const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet() });
+    await seedEntries(engine);
+    await engine.insert(FOLDER, [{ id: 'f_open2', name: 'two', shared: true, budget: 2, grade: 'b' }], { context: sys() } as never);
+    const answer: any = await answerOf('f_open2', call(engine, 'f_open2', 4, { ...clerkOf() }));
+    if (label.startsWith('a preview')) {
+      expect(answer.landed).toMatchObject({ object: ENTRY, valid: true });
+      return;
+    }
+    if (label.startsWith('an update by condition')) {
+      // The copies are computed from the folder for both rows, and differ: one update cannot store them.
+      expect(answer.fields.map((f: Row) => `${f.field}:${f.code}`)).toEqual(['share:invalid_value']);
+      return;
+    }
+    expect(answer).toHaveProperty('landed');
+    const stored = (await storedEntries(engine)).filter((r) => r.folder === 'f_open2');
+    expect(stored.length).toBeGreaterThanOrEqual(1);
+    for (const row of stored) expect(row).toMatchObject({ share: row.quantity * 2, folder_name: 'two', folder_grade: 'b', folder_label: 'two' });
+  });
+
+  it('a link that already stands is read as it stands, also when the save sends it again', async () => {
+    const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet() });
+    await seedEntries(engine);
+    await engine.update(ENTRY, { folder: 'f_quiet' }, { where: { id: 'e1' }, context: sys() } as never);
+    const clerk = clerkOf();
+    for (const patch of [{ quantity: 3 }, { quantity: 4, folder: 'f_quiet' }]) {
+      const answer = await outcome(engine.update(ENTRY, patch, { where: { id: 'e1' }, context: { ...clerk } } as never));
+      expect(answer.landed).toMatchObject({ id: 'e1', quantity: patch.quantity });
+      expect((await storedEntries(engine))[0]).toMatchObject({ folder: 'f_quiet', share: patch.quantity * 5, folder_name: 'calm', folder_grade: 'b' });
+    }
+    // An update by condition that sends the link every matched row stores.
+    for (const id of ['e2', 'e3']) await engine.update(ENTRY, { folder: 'f_quiet' }, { where: { id }, context: sys() } as never);
+    expect(await outcome(engine.update(ENTRY, { folder: 'f_quiet', name: 'two' }, { where: { name: 'pair' }, multi: true, context: { ...clerk } } as never))).toEqual({ landed: 2 });
+    expect((await storedEntries(engine)).slice(1).map((r) => [r.name, r.folder, r.share])).toEqual([['two', 'f_quiet', 10], ['two', 'f_quiet', 15]]);
+  });
+
+  it('a system write names any record, and its copies are judged by their limits as before', async () => {
+    const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet() });
+    await seedEntries(engine);
+    await engine.insert(ENTRY, [{ id: 'e_sys', name: 'sys', quantity: 2, folder: 'f_quiet' }], { context: sys() } as never);
+    expect((await storedEntries(engine)).find((r) => r.id === 'e_sys')).toMatchObject({ share: 10, folder_name: 'calm', folder_grade: 'b', folder_label: 'calm' });
+  });
+});
+
 describe('at the data door, with the real audit plugin: a save teaches the writer nothing', () => {
   const ORG = 'org_ser_door';
   const CLERK = 'usr_ser_door_clerk';
@@ -698,7 +843,7 @@ describe('at the data door, with the real audit plugin: a save teaches the write
   const DOOR_SET = PermissionSetSchema.parse({
     ...clerkSetOf('field-entry', { [`${ORDER}.total`]: HIDDEN }),
     objects: {
-      [SUPPLIER]: CRUD, [PRODUCT]: CRUD, [ORDER]: CRUD, [LINE]: CRUD, [FOLDER]: CRUD,
+      [SUPPLIER]: CRUD, [PRODUCT]: CRUD, [ORDER]: CRUD, [LINE]: CRUD, [FOLDER]: CRUD, [ENTRY]: CRUD,
       sys_audit_log: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
     },
     // The clerk reads the shared folders only.
@@ -859,40 +1004,79 @@ describe('at the data door, with the real audit plugin: a save teaches the write
     expect(await storedAmount(lineId)).toBe(amountOf(6));
   });
 
-  it('a tree parent the clerk\'s own read does not return computes blank at the door: a create, an update, a batch and the preview', async () => {
+  it('a tree parent that is stored and not shared with the clerk computes blank at the door: an update, a batch and the preview', async () => {
     const closedId = String((await ql.insert(FOLDER, { name: 'closed', shared: false, budget: BUDGET }, { context: SYS } as never)).id);
     const openId = String((await ql.insert(FOLDER, { name: 'open', shared: true, budget: OPEN_BUDGET }, { context: SYS } as never)).id);
     const storedFolder = async (id: string) => (await ql.findOne(FOLDER, { where: { id }, context: SYS } as never)) as Row;
     const listed: any = await door(protocol.findData({ object: FOLDER, query: {}, context: clerk } as never));
     expect(listed.records.map((r: Row) => r.id)).toEqual([openId]);
 
-    const made: any = await door(protocol.createData({ object: FOLDER, data: { name: 'mine', shared: true, parent: closedId }, context: clerk } as never));
+    // Under a parent that is shared with the clerk the value is computed.
+    const made: any = await door(protocol.createData({ object: FOLDER, data: { name: 'mine', shared: true, parent: openId }, context: clerk } as never));
     const mineId = String(made.record.id);
-    expect(made.record).toMatchObject({ name: 'mine', parent: closedId });
-    expect(await storedFolder(mineId)).toMatchObject({ parent: closedId, parent_budget: null });
+    expect(made.record).toMatchObject({ name: 'mine', parent: openId, parent_budget: OPEN_BUDGET });
 
-    // Under a parent that is shared with the clerk the value is computed, and a move stores blank again.
-    const moved: any = await door(protocol.updateData({ object: FOLDER, id: mineId, data: { parent: openId }, context: clerk } as never));
-    expect(moved.record).toMatchObject({ id: mineId, parent_budget: OPEN_BUDGET });
-    await door(protocol.updateData({ object: FOLDER, id: mineId, data: { parent: closedId }, context: clerk } as never));
-    expect((await storedFolder(mineId)).parent_budget).toBeNull();
-    await door(protocol.updateData({ object: FOLDER, id: mineId, data: { parent: openId }, context: clerk } as never));
-    const batch: any = await door(protocol.updateManyData({ object: FOLDER, records: [{ id: mineId, data: { parent: closedId } }], context: clerk } as never));
+    // The system moves it under a parent that is not shared with the clerk: the link stands.
+    const underClosed = async () => {
+      await protocol.updateData({ object: FOLDER, id: mineId, data: { parent: closedId, name: 'by the system' }, context: SYS } as never);
+      expect((await storedFolder(mineId)).parent_budget).toBe(BUDGET);
+    };
+    await underClosed();
+    await door(protocol.updateData({ object: FOLDER, id: mineId, data: { name: 'by the clerk' }, context: clerk } as never));
+    expect(await storedFolder(mineId)).toMatchObject({ parent: closedId, parent_budget: null });
+    await underClosed();
+    const batch: any = await door(protocol.updateManyData({ object: FOLDER, records: [{ id: mineId, data: { name: 'in a batch' } }], context: clerk } as never));
     expect(batch).toMatchObject({ succeeded: 1, failed: 0 });
     expect((await storedFolder(mineId)).parent_budget).toBeNull();
 
+    await underClosed();
     const previews: unknown[] = [];
     for (const supplied of [BUDGET, 1]) {
-      previews.push(await protocol.validateData({ object: FOLDER, mode: 'insert', data: { name: 'next', shared: true, parent: closedId, parent_budget: supplied }, context: clerk } as never));
+      previews.push(await protocol.validateData({ object: FOLDER, mode: 'update', data: { id: mineId, name: 'next', parent_budget: supplied }, context: clerk } as never));
     }
     expect(previews[0]).toMatchObject({ object: FOLDER, valid: true });
     expect(previews[0]).toEqual(previews[1]);
-
-    // The system's save of the same folder reads the parent.
-    await protocol.updateData({ object: FOLDER, id: mineId, data: { name: 'by the system' }, context: SYS } as never);
-    expect((await storedFolder(mineId)).parent_budget).toBe(BUDGET);
     await door(protocol.updateData({ object: FOLDER, id: mineId, data: { name: 'by the clerk' }, context: clerk } as never));
     expect((await storedFolder(mineId)).parent_budget).toBeNull();
+  });
+
+  it('a linked record the writer\'s read does not return answers as a missing one at the door: a create, an update, a batch and the preview', async () => {
+    const closedId = String((await ql.insert(FOLDER, { name: 'closed', shared: false, budget: BUDGET, grade: 'zeta' }, { context: SYS } as never)).id);
+    const openId = String((await ql.insert(FOLDER, { name: 'open', shared: true, budget: OPEN_BUDGET, grade: 'a' }, { context: SYS } as never)).id);
+    const entryId = String((await ql.insert(ENTRY, { name: 'first', quantity: 1, folder: openId }, { context: SYS } as never)).id);
+    const GONE = 'fld_that_names_nothing';
+    /** What the door answers, with the id the save named taken out. */
+    const answerOf = async (named: string, call: () => Promise<unknown>) => {
+      let answer: unknown;
+      try {
+        answer = await call();
+      } catch (e: any) {
+        answer = { ...resolveThrownHttpError(e), message: e?.message, fields: e?.fields ?? e?.details?.fields };
+      }
+      servedToClerk.push(answer);
+      return JSON.parse(JSON.stringify(answer ?? null).split(named).join('NAMED'));
+    };
+    const doors: Array<[string, (folder: string, quantity: number) => Promise<unknown>]> = [
+      ['a create', (folder, quantity) => protocol.createData({ object: ENTRY, data: { name: 'made', quantity, folder }, context: clerk } as never)],
+      ['an update', (folder, quantity) => protocol.updateData({ object: ENTRY, id: entryId, data: { quantity, folder }, context: clerk } as never)],
+      ['a batch', (folder, quantity) => protocol.updateManyData({ object: ENTRY, records: [{ id: entryId, data: { quantity, folder } }], context: clerk } as never)],
+      ['a preview of a create', (folder, quantity) => protocol.validateData({ object: ENTRY, mode: 'insert', data: { name: 'made', quantity, folder }, context: clerk } as never)],
+      ['a preview of an update', (folder, quantity) => protocol.validateData({ object: ENTRY, mode: 'update', data: { id: entryId, quantity, folder }, context: clerk } as never)],
+    ];
+    for (const [label, call] of doors) {
+      // Whatever the quantity: with the closed folder's budget, the first is under the limit of `share` and the second over.
+      for (const quantity of [0, 1]) {
+        const unread = await answerOf(closedId, () => call(closedId, quantity));
+        const missing = await answerOf(GONE, () => call(GONE, quantity));
+        expect(unread, `${label}, quantity ${quantity}`).toEqual(missing);
+        expect(JSON.stringify(unread), label).toMatch(/reference_not_found|required/);
+      }
+    }
+    // Nothing was written, and a folder that is shared with the clerk is still theirs to name.
+    expect(await ql.findOne(ENTRY, { where: { id: entryId }, context: SYS } as never)).toMatchObject({ folder: openId, quantity: 1, share: OPEN_BUDGET });
+    expect(await ql.find(ENTRY, { where: { name: 'made' }, context: SYS } as never)).toEqual([]);
+    const made: any = await door(protocol.createData({ object: ENTRY, data: { name: 'made', quantity: 2, folder: openId }, context: clerk } as never));
+    expect(made.record).toMatchObject({ folder: openId, share: 2 * OPEN_BUDGET, folder_name: 'open', folder_grade: 'a', folder_label: 'open' });
   });
 
   it('the audit copies of the saves serve the clerk no amount; the system reads them whole', async () => {
