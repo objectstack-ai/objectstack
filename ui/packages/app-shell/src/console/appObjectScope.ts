@@ -1029,9 +1029,7 @@ function readObjectRouteNames(
   // does not take a page already drawn away: a refresh asks every name again
   // and keeps the last answer while it does, and the open palette puts its
   // entries' names among the route's own (`names`), where one this runtime does
-  // not register is asked by name. It speaks for this wait alone: a refresh
-  // that empties the app bundle too (a publish) still sends the route to its
-  // skeleton, in `readObjectsReferencing`.
+  // not register is asked by name. It speaks for this wait alone.
   const waited = waitedCandidates.filter((name) => name !== objectName && !relatedNames.includes(name));
   const { presence, held } = readObjectPresence(readObjectScope, undefined, waited);
   const holds = (objects: readonly unknown[], name: string) => objects.some((o: any) => o?.name === name);
