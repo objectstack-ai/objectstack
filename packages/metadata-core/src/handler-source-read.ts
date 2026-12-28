@@ -82,14 +82,30 @@ export function handlerSourceWithheldFrom(caller: unknown): boolean {
     return !HANDLER_SOURCE_READ_CAPABILITIES.some((capability) => holds.includes(capability));
 }
 
-/** Does this value carry a script body with its text? */
-function carriesSource(holder: unknown): holder is AnyRec & { body: AnyRec } {
-    return isRec(holder) && isRec(holder.body) && Object.prototype.hasOwnProperty.call(holder.body, HANDLER_SOURCE_KEY);
+/**
+ * Does this value hold something the rule withholds at its `body`: a script
+ * body with its text, or a `body` that is no script body at all (a text, a
+ * list, a number), which cannot be read for one and is withheld whole?
+ */
+function carriesSource(holder: unknown): holder is AnyRec {
+    if (!isRec(holder)) return false;
+    const body = holder.body;
+    if (body === null || body === undefined) return false;
+    if (!isRec(body)) return true;
+    return Object.prototype.hasOwnProperty.call(body, HANDLER_SOURCE_KEY);
 }
 
-/** `holder` without the text of its own `body`; the same object when it carries none. */
+/**
+ * `holder` without the text of its own `body`; the same object when it
+ * carries none. A `body` that is not a record is left out whole: it cannot be
+ * shown to hold no source, and it is never served unjudged.
+ */
 function withoutOwnSource<T>(holder: T): T {
     if (!carriesSource(holder)) return holder;
+    if (!isRec(holder.body)) {
+        const { body: _unjudged, ...rest } = holder;
+        return rest as T;
+    }
     const { [HANDLER_SOURCE_KEY]: _withheld, ...body } = holder.body;
     return { ...holder, body } as T;
 }

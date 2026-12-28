@@ -67,7 +67,7 @@ import { isStoredMetadataBodyObject, redactStoredMetadataBody, STORED_METADATA_B
 import {
   STORED_METADATA_COPY_OBJECT,
   storedBodyWithoutHandlerSources,
-  storedMetadataCopyRowWithoutHandlerSources,
+  storedMetadataCopyRowWithoutBody,
 } from './stored-metadata-type-read-gate.js';
 import {
   // The one write-response non-exposure helper (credential mask + `internal`
@@ -160,9 +160,11 @@ function eventRecordBody(value: unknown): Record<string, unknown> | undefined {
  *
  * Handler source is served to authors, and no subscriber is known to be one:
  * the body that passed the redactor is published without the source of its
- * handlers (`storedBodyWithoutHandlerSources`), and an activity row's copy of
- * such a row the same way (`storedMetadataCopyRowWithoutHandlerSources`). A
- * subscriber that needs a handler's code reads the stored row.
+ * handlers (`storedBodyWithoutHandlerSources`), and an activity row written
+ * for such a row as every caller who is no author is served it, without the
+ * entries of that body and without its sentence
+ * (`storedMetadataCopyRowWithoutBody`). A subscriber that needs a handler's
+ * code reads the stored row.
  */
 function redactEventMetadataBody(
   object: string,
@@ -170,7 +172,8 @@ function redactEventMetadataBody(
   fullRow: unknown,
 ): Record<string, unknown> | undefined {
   if (body === undefined) return body;
-  if (object === STORED_METADATA_COPY_OBJECT) return storedMetadataCopyRowWithoutHandlerSources(body);
+  // A part of the row (an update's changed keys) is judged by the whole row.
+  if (object === STORED_METADATA_COPY_OBJECT) return storedMetadataCopyRowWithoutBody(body, fullRow);
   if (!isStoredMetadataBodyObject(object)) return body;
   if (!(STORED_METADATA_BODY_COLUMN in body)) return body;
   const type =

@@ -38,7 +38,7 @@ describe('[#46075] an action without the source of its handler', () => {
     });
 
     it('returns the same object when there is no source to drop', () => {
-        for (const action of [HELP, NAMED, { name: 'odd', body: 'text' }, { name: 'empty', body: {} }, null, undefined, 'x', [SETTLE]]) {
+        for (const action of [HELP, NAMED, { name: 'empty', body: {} }, { name: 'none', body: null }, null, undefined, 'x', [SETTLE]]) {
             expect(withoutActionHandlerSource(action)).toBe(action);
         }
     });
@@ -127,6 +127,24 @@ describe('a hook and a job without the source of their handler', () => {
         expect(withoutHandlerSources('hook', NAMED_HOOK)).toBe(NAMED_HOOK);
         const named = { name: 'sweep', handler: 'sweepProjectHealth' };
         expect(withoutHandlerSources('job', named)).toBe(named);
+    });
+
+    it('a `body` that is no script body (a text, a list, a number) is left out whole, at every place of the table', () => {
+        for (const unjudged of ['return { swept: 0 };', ['return 1;'], 7, true]) {
+            const { body: _hook, ...guard } = GUARD;
+            expect(withoutHandlerSources('hook', { ...GUARD, body: unjudged })).toEqual(guard);
+            const { body: _job, ...nightly } = NIGHTLY;
+            expect(withoutHandlerSources('job', { ...NIGHTLY, body: unjudged })).toEqual(nightly);
+            expect(withoutHandlerSources('action', { name: 'calc', type: 'script', body: unjudged })).toEqual({ name: 'calc', type: 'script' });
+            expect(withoutHandlerSources('object', { name: 'invoice', actions: [{ name: 'calc', body: unjudged }, { name: 'help' }] })).toEqual({ name: 'invoice', actions: [{ name: 'calc' }, { name: 'help' }] });
+            // And it counts as withheld for the validator of a cached read.
+            expect(withheldHandlerSources('hook', { ...GUARD, body: unjudged }, guard)).toEqual(['handler-source:guard_total']);
+        }
+        // No body, and an empty one, are nothing to leave out.
+        for (const none of [null, undefined]) {
+            const bare = { ...NAMED_HOOK, body: none };
+            expect(withoutHandlerSources('hook', bare)).toBe(bare);
+        }
     });
 
     it('names what was withheld, for the validator of a cached read', () => {

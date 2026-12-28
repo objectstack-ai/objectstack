@@ -16,7 +16,7 @@ import { ObjectQL } from './engine.js';
 import { bindHooksToEngine } from './hook-binder.js';
 import {
   storedBodyWithoutHandlerSources,
-  storedMetadataCopyRowWithoutHandlerSources,
+  storedMetadataCopyRowWithoutBody,
   storedMetadataRowWithoutHandlerSources,
   storedMetadataTypeReadFilter,
 } from './stored-metadata-type-read-gate.js';
@@ -272,21 +272,116 @@ const activityTable = {
     metadata: { name: 'metadata', type: 'textarea' as const },
   },
 };
-const TASK_COPY = JSON.stringify({ old: null, new: { title: 'Ship', metadata: { body: { language: 'js', source: 'a task field of that name' } } } });
+// ── The activity stream's rows, in the shape its writer stores them ────────────
+// (`@objectstack/plugin-audit` reads rows its writer made by the same rule, in
+// its own integration test; this fixture is that shape, built by hand because
+// this package cannot load the plugin.)
+
+/** A stored row as the writer snapshots it. */
+const snapshotOf = (id: string, type: string, name: string, document: unknown, state = 'active') => ({
+  id, name, type, namespace: 'default', scope: 'platform', state, version: 1, metadata: JSON.stringify(document),
+});
+const PROVENANCE = { summary: ['name'], record_label: ['name'] };
+/** A row written for an insert: the whole row on the new side, and the message of a creation. */
+const createdCopy = (row: { name: string }, object = 'sys_metadata') =>
+  JSON.stringify({ old: null, new: row, text_sources: PROVENANCE, summary_message: { key: 'activityCreated', object, label: row.name } });
+/** How the writer bounds one value of a change, and the sentence it composes from the changes. */
+const valueOf = (value: string) => ({ text: value.length > 120 ? `${value.slice(0, 120)}…` : value });
+const LABELS: Record<string, string> = { metadata: 'Metadata', state: 'State' };
+const sentenceOf = (changes: Record<string, [string, string]>) =>
+  Object.entries(changes).map(([field, [from, to]]) => `${LABELS[field]}: ${from} → ${to}`).join('; ').slice(0, 500);
+/** A row written for an update: the changed keys on each side, and the message of the changes. */
+const updatedCopy = (changes: Record<string, [string, string]>, object = 'sys_metadata') =>
+  JSON.stringify({
+    old: Object.fromEntries(Object.entries(changes).map(([field, [from]]) => [field, from])),
+    new: Object.fromEntries(Object.entries(changes).map(([field, [, to]]) => [field, to])),
+    text_sources: { summary: Object.keys(changes), record_label: ['name'] },
+    summary_message: { key: 'fieldChanges', object, changes: Object.entries(changes).map(([field, [from, to]]) => ({ field, from: valueOf(from), to: valueOf(to) })) },
+  });
+const activityRow = (id: string, type: string, record: string, summary: string, metadata: unknown, object = 'sys_metadata') =>
+  ({ id, type, object_name: object, record_id: record, summary, metadata });
+
+const HOOK_ROW = snapshotOf('r_hook', 'hook', 'guard_total', HOOK);
+const VIEW_ROW = snapshotOf('r_view', 'view', 'v_pin', JSON.parse(viewBody));
+const VIEW_CHANGE: Record<string, [string, string]> = { metadata: [viewBody, JSON.stringify({ ...JSON.parse(viewBody), label: 'Pinned' })] };
+const BODY_CHANGE: Record<string, [string, string]> = { metadata: [JSON.stringify(ACTION), JSON.stringify(ACTION_DRAFT)] };
+const TWO_CHANGES: Record<string, [string, string]> = { state: ['draft', 'active'], ...BODY_CHANGE };
+const STATE_CHANGE: Record<string, [string, string]> = { state: ['draft', 'active'] };
+const TASK_CHANGE: Record<string, [string, string]> = { metadata: ['{"body":{"source":"a task field of that name"}}', '{"body":{"source":"and its next value"}}'] };
+const TASK_COPY = updatedCopy(TASK_CHANGE, 'task');
+const TASK_SENTENCE = sentenceOf(TASK_CHANGE);
+const STATE_COPY = updatedCopy(STATE_CHANGE);
+
 const ACTIVITY_ROWS = [
   // Created: the whole row, its type beside its body.
-  { id: 'a_created', type: 'created', object_name: 'sys_metadata', record_id: 'r_hook', summary: 'Created guard_total', metadata: JSON.stringify({ old: null, new: { id: 'r_hook', type: 'hook', name: 'guard_total', metadata: JSON.stringify(HOOK) }, text_sources: {} }) },
-  // Updated: only the keys that changed, so no type on either side.
-  { id: 'a_updated', type: 'updated', object_name: 'sys_metadata', record_id: 'r_action', summary: 'Updated settle', metadata: JSON.stringify({ old: { metadata: JSON.stringify(ACTION) }, new: { metadata: JSON.stringify(ACTION_DRAFT) } }) },
+  activityRow('a_created', 'created', 'r_hook', 'Created System Metadata "guard_total"', createdCopy(HOOK_ROW)),
+  // Updated: only the keys that changed, so no type on either side; the change is told twice more.
+  activityRow('a_updated', 'updated', 'r_action', sentenceOf(BODY_CHANGE), updatedCopy(BODY_CHANGE)),
   // A history row's copy, its body kept as a document and not as text.
-  { id: 'a_history', type: 'created', object_name: 'sys_metadata_history', record_id: 'h_1', summary: 'Created version', metadata: JSON.stringify({ old: null, new: { type: 'job', metadata: JOB } }) },
+  activityRow('a_history', 'created', 'h_1', 'Created System Metadata History "nightly_sweep"', JSON.stringify({ old: null, new: { type: 'job', name: 'nightly_sweep', metadata: JOB }, summary_message: { key: 'activityCreated', object: 'sys_metadata_history', label: 'nightly_sweep' } }), 'sys_metadata_history'),
   // Written for another object: not this rule's row, whatever its keys are called.
-  { id: 'a_task', type: 'created', object_name: 'task', record_id: 't_1', summary: 'Created Ship', metadata: TASK_COPY },
+  activityRow('a_task', 'updated', 't_1', TASK_SENTENCE, TASK_COPY, 'task'),
+  // The body changed with another field.
+  activityRow('a_two', 'updated', 'r_action', sentenceOf(TWO_CHANGES), updatedCopy(TWO_CHANGES)),
+  // The body did not change; a diff names no type, so the row does not say what its document can carry.
+  activityRow('a_state', 'updated', 'r_action', sentenceOf(STATE_CHANGE), STATE_COPY),
+  // A type that carries no handler, said by the copy: created whole, then changed (a diff, which says no type).
+  activityRow('a_view', 'created', 'r_view', 'Created System Metadata "v_pin"', createdCopy(VIEW_ROW)),
+  activityRow('a_view_diff', 'updated', 'r_view', sentenceOf(VIEW_CHANGE), updatedCopy(VIEW_CHANGE)),
+  // The body under keys no writer uses today, and the type on one side alone.
+  activityRow('a_elsewhere', 'updated', 'r_hook', 'Updated System Metadata "guard_total"', JSON.stringify({
+    old: { ...HOOK_ROW, type: 'view' },
+    new: HOOK_ROW,
+    kept: { deep: [{ metadata: JSON.stringify(HOOK) }, { field: 'metadata', was: GUARD_SOURCE }, { field: 'state', was: 'draft' }], text: JSON.stringify({ metadata: HOOK, name: 'guard_total' }) },
+    last: { field: 'metadata', now: GUARD_SOURCE },
+  })),
+  // Written before the row carried a message: the sentence alone says what changed.
+  activityRow('a_no_message', 'updated', 'r_action', sentenceOf(BODY_CHANGE), JSON.stringify({ old: { metadata: BODY_CHANGE.metadata[0] }, new: { metadata: BODY_CHANGE.metadata[1] } })),
+  // Deleted: the whole row on the old side.
+  activityRow('a_deleted', 'deleted', 'r_hook', 'Deleted System Metadata "guard_total"', JSON.stringify({ old: HOOK_ROW, new: null, summary_message: { key: 'activityDeleted', object: 'sys_metadata', label: 'guard_total' } })),
   // A copy that cannot be read.
-  { id: 'a_torn', type: 'created', object_name: 'sys_metadata', record_id: 'r_torn', summary: 'Created torn', metadata: '{"new":{"metadata":"{\\"body\\":{\\"source\\":\\"xxxxxxxx' },
+  activityRow('a_torn', 'created', 'r_torn', 'Created System Metadata "torn"', '{"new":{"metadata":"{\\"body\\":{\\"source\\":\\"xxxxxxxx'),
   // A side whose body cannot be judged: that body is withheld, the rest of the copy kept.
-  { id: 'a_torn_side', type: 'created', object_name: 'sys_metadata', record_id: 'r_torn', summary: 'Created torn', metadata: JSON.stringify({ old: null, new: { type: 'hook', name: 'torn', metadata: '{"body":{"source":"xxxxxxxx' } }) },
+  activityRow('a_torn_side', 'created', 'r_torn', 'Created System Metadata "torn"', JSON.stringify({ old: null, new: { type: 'hook', name: 'torn', metadata: '{"body":{"source":"xxxxxxxx' } })),
+  // Not in the stored shape, each one a way to hold a body where a record is expected:
+  // the copy as a text inside the text,
+  activityRow('a_text_copy', 'created', 'r_hook', 'Created System Metadata "guard_total"', JSON.stringify(createdCopy(HOOK_ROW))),
+  // a side as a text,
+  activityRow('a_text_side', 'created', 'r_hook', 'Created System Metadata "guard_total"', JSON.stringify({ old: null, new: JSON.stringify(HOOK_ROW) })),
+  // a body as a text inside the text, and as a list,
+  activityRow('a_text_body', 'created', 'r_hook', 'Created System Metadata "guard_total"', JSON.stringify({ old: null, new: { ...HOOK_ROW, metadata: JSON.stringify(JSON.stringify(HOOK)) } })),
+  activityRow('a_list_body', 'created', 'r_hook', 'Created System Metadata "guard_total"', JSON.stringify({ old: null, new: { ...HOOK_ROW, metadata: [HOOK] } })),
+  // and a message that is no record.
+  activityRow('a_text_message', 'updated', 'r_action', sentenceOf(BODY_CHANGE), JSON.stringify({ ...JSON.parse(updatedCopy(BODY_CHANGE)), summary_message: JSON.stringify(JSON.parse(updatedCopy(BODY_CHANGE)).summary_message) })),
 ] as const;
+/** The rows of the fixture this rule narrows nothing of: served as stored, to everyone. */
+// (another object's row, and a row whose copy names a type that carries no handler)
+const UNTOUCHED_ACTIVITY = ['a_task', 'a_view'];
+
+/**
+ * Where a value holds the text of a script, whatever key it sits in: every
+ * text at every depth is looked at as it is and, when it holds a JSON value,
+ * read and walked in turn; a text cut off inside one is looked at in its
+ * escaped spellings. The paths found, none when the value holds no script text.
+ */
+function scriptTextIn(value: unknown, path = '$'): string[] {
+  if (typeof value === 'string') {
+    const spellings = SOURCES.flatMap((source) => {
+      const once = JSON.stringify(source).slice(1, -1);
+      return [source, once, JSON.stringify(once).slice(1, -1)];
+    });
+    if (spellings.some((spelling) => value.includes(spelling))) return [path];
+    try {
+      const read: unknown = JSON.parse(value);
+      return (typeof read === 'object' && read !== null) || typeof read === 'string' ? scriptTextIn(read, `${path}<text>`) : [];
+    } catch {
+      return [];
+    }
+  }
+  if (Array.isArray(value)) return value.flatMap((member, i) => scriptTextIn(member, `${path}[${i}]`));
+  if (value && typeof value === 'object') return Object.entries(value).flatMap(([key, member]) => scriptTextIn(member, `${path}.${key}`));
+  return [];
+}
 
 /** Callers served handler source: each authoring capability alone, and both. */
 const AUTHORS = [
@@ -321,13 +416,7 @@ describe('handler source is served to authors: the stored rows', () => {
   const byId = (rows: any[]) => Object.fromEntries(rows.map((r) => [r.id, r]));
   /** The rows as stored (the engine stamps its own columns on insert): the platform's own read. */
   const storedById = async (table: string) => byId(await engine.find(table, { context: { isSystem: true } }));
-  const expectNoSource = (value: unknown) => {
-    const text = JSON.stringify(value);
-    for (const source of SOURCES) {
-      expect(text).not.toContain(source);
-      expect(text).not.toContain(JSON.stringify(source).slice(1, -1));
-    }
-  };
+  const expectNoSource = (value: unknown) => expect(scriptTextIn(value)).toEqual([]);
 
   for (const table of ['sys_metadata', 'sys_metadata_history'] as const) {
     for (const [label, caller] of NON_AUTHORS) {
@@ -410,35 +499,75 @@ describe('handler source is served to authors: the stored rows', () => {
 
   describe('the activity stream\'s copies of those rows', () => {
     for (const [label, caller] of NON_AUTHORS) {
-      it(`${label} is served each copy without the source of its handlers`, async () => {
+      it(`${label} is served a row about a stored item that can carry a handler without any entry of its body, and without its sentence`, async () => {
         const listed = await engine.find('sys_activity', { context: caller as any });
         expect(listed).toHaveLength(ACTIVITY_ROWS.length);
         const rows = byId(listed);
+        const whole = await storedById('sys_activity');
+        const copyOf = (id: string) => JSON.parse(rows[id].metadata);
+        const { metadata: _body, ...hookRow } = HOOK_ROW;
 
-        const created = JSON.parse(rows.a_created.metadata);
-        expect(JSON.parse(created.new.metadata)).toEqual(SERVED_BODIES.r_hook);
-        expect(created.new).toMatchObject({ id: 'r_hook', type: 'hook', name: 'guard_total' });
-        expect(created.text_sources).toEqual({});
-        expect(rows.a_created.summary).toBe('Created guard_total');
+        // Created and deleted: the copy says the type. The row keeps which item and which action.
+        expect(copyOf('a_created')).toEqual({ old: null, new: hookRow, text_sources: PROVENANCE, summary_message: { key: 'activityCreated', object: 'sys_metadata', label: 'guard_total' } });
+        expect(copyOf('a_deleted')).toEqual({ old: hookRow, new: null, summary_message: { key: 'activityDeleted', object: 'sys_metadata', label: 'guard_total' } });
+        expect(copyOf('a_history').new).toEqual({ type: 'job', name: 'nightly_sweep' });
+        // A diff names no type: its body entries are left out on both sides, and the message of
+        // a change that was the body's alone is left out with them.
+        expect(copyOf('a_updated')).toEqual({ old: {}, new: {}, text_sources: { summary: ['metadata'], record_label: ['name'] } });
+        expect(copyOf('a_no_message')).toEqual({ old: {}, new: {} });
+        expect(copyOf('a_view_diff')).toEqual({ old: {}, new: {}, text_sources: { summary: ['metadata'], record_label: ['name'] } });
+        // With another field: that field's change stays, on each side and in the message.
+        expect(copyOf('a_two')).toEqual({
+          old: { state: 'draft' },
+          new: { state: 'active' },
+          text_sources: { summary: ['state', 'metadata'], record_label: ['name'] },
+          summary_message: { key: 'fieldChanges', object: 'sys_metadata', changes: [{ field: 'state', from: { text: 'draft' }, to: { text: 'active' } }] },
+        });
+        // A change that was not the body's keeps its copy as stored.
+        expect(rows.a_state.metadata).toBe(STATE_COPY);
+        // No sentence on any of them.
+        for (const row of ACTIVITY_ROWS) {
+          if (!UNTOUCHED_ACTIVITY.includes(row.id)) expect(rows[row.id], row.id).not.toHaveProperty('summary');
+        }
+        // Every other column is as stored.
+        for (const row of ACTIVITY_ROWS) {
+          const { summary: _sentence, metadata: _copy, ...rest } = whole[row.id];
+          expect(rows[row.id], row.id).toMatchObject(rest);
+        }
 
-        // A diff names no type: every place of every type is judged, on both sides.
-        const updated = JSON.parse(rows.a_updated.metadata);
-        expect(JSON.parse(updated.old.metadata)).toEqual(SERVED_BODIES.r_action);
-        expect(JSON.parse(updated.new.metadata)).toEqual(SERVED_BODIES.r_action_draft);
-
-        // A body kept as a document is served as a document.
-        expect(JSON.parse(rows.a_history.metadata).new.metadata).toEqual(SERVED_BODIES.r_job);
-
-        // Another object's row is served as stored, byte for byte.
+        // Another object's row, and a row whose copy names a type that carries no handler, are
+        // served as stored, byte for byte, sentence included.
+        for (const id of UNTOUCHED_ACTIVITY) expect(rows[id], id).toEqual(whole[id]);
         expect(rows.a_task.metadata).toBe(TASK_COPY);
+        expect(rows.a_task.summary).toBe(TASK_SENTENCE);
+        expect(rows.a_view.summary).toBe('Created System Metadata "v_pin"');
 
-        // A copy that cannot be read is withheld; a side that cannot be judged loses its body alone.
-        expect(rows.a_torn).not.toHaveProperty('metadata');
-        expect(rows.a_torn.summary).toBe('Created torn');
-        expect(JSON.parse(rows.a_torn_side.metadata)).toEqual({ old: null, new: { type: 'hook', name: 'torn' } });
+        // A copy that cannot be read is withheld whole.
+        for (const id of ['a_torn', 'a_text_copy']) expect(rows[id], id).not.toHaveProperty('metadata');
+        // The body at any depth, in a side kept as a text, as a text inside the text, as a list, in a
+        // message kept as a text, and under keys no writer uses today.
+        expect(copyOf('a_torn_side')).toEqual({ old: null, new: { type: 'hook', name: 'torn' } });
+        expect(JSON.parse(copyOf('a_text_side').new)).toEqual(hookRow);
+        for (const id of ['a_text_body', 'a_list_body']) expect(copyOf(id).new, id).toEqual(hookRow);
+        expect(JSON.parse(copyOf('a_text_message').summary_message)).toEqual({ key: 'fieldChanges', object: 'sys_metadata', changes: [] });
+        expect(copyOf('a_elsewhere')).toEqual({
+          old: { ...hookRow, type: 'view' },
+          new: hookRow,
+          kept: { deep: [{}, { field: 'state', was: 'draft' }], text: JSON.stringify({ name: 'guard_total' }) },
+        });
 
-        for (const id of ['a_created', 'a_updated', 'a_history', 'a_torn', 'a_torn_side']) expectNoSource(rows[id]);
-        expectNoSource(await engine.findOne('sys_activity', { where: { id: 'a_created' }, context: caller as any }));
+        // The walk: no script text in any served row, whatever key it sat in.
+        for (const row of ACTIVITY_ROWS) {
+          if (UNTOUCHED_ACTIVITY.includes(row.id)) continue;
+          expect(scriptTextIn(rows[row.id]), row.id).toEqual([]);
+          expect(scriptTextIn(await engine.findOne('sys_activity', { where: { id: row.id }, context: caller as any })), row.id).toEqual([]);
+        }
+        // (The walk finds it where it is: every one of those rows holds some as stored, but the
+        // change of another field and the diff of a view.)
+        const clean = ['a_state', 'a_view_diff', 'a_torn', 'a_torn_side'];
+        for (const row of ACTIVITY_ROWS) {
+          if (!UNTOUCHED_ACTIVITY.includes(row.id) && !clean.includes(row.id)) expect(scriptTextIn(whole[row.id]), row.id).not.toEqual([]);
+        }
       });
     }
 
@@ -453,7 +582,7 @@ describe('handler source is served to authors: the stored rows', () => {
       });
     }
 
-    it('a reference field into the activity stream, expanded by a caller who is no author, serves each copy without the source', async () => {
+    it('a reference field into the activity stream, expanded by a caller who is no author, serves each row the same way', async () => {
       engine.registry.registerObject({
         name: 'review_note',
         label: 'Review note',
@@ -471,14 +600,25 @@ describe('handler source is served to authors: the stored rows', () => {
         expectNoSource(rows);
         // Expanded, not left as the stored id: the copy is there, without the source.
         const entry = rows[0].entry as Record<string, any>;
-        expect(JSON.parse(JSON.parse(entry.metadata).new.metadata)).toEqual(SERVED_BODIES.r_hook);
+        expect(JSON.parse(entry.metadata).new).toMatchObject({ id: 'r_hook', type: 'hook', name: 'guard_total' });
+        expect(JSON.parse(entry.metadata).new).not.toHaveProperty('metadata');
         const entries = byId(rows[0].entries as any[]);
-        expect(JSON.parse(JSON.parse(entries.a_updated.metadata).new.metadata)).toEqual(SERVED_BODIES.r_action_draft);
+        expect(JSON.parse(entries.a_updated.metadata)).toMatchObject({ old: {}, new: {} });
+        expect(entries.a_updated).not.toHaveProperty('summary');
         expect(entries.a_task.metadata).toBe(TASK_COPY);
+        expect(entries.a_task.summary).toBe(TASK_SENTENCE);
         // A projection of the expansion that names the copy alone is judged the same.
         const one = await engine.findOne('review_note', { where: { id: 'n_1' }, expand: { entry: { fields: ['id', 'metadata'] } } as any, context: caller as any });
         expectNoSource(one);
-        expect(JSON.parse(JSON.parse((one!.entry as any).metadata).new.metadata)).toEqual(SERVED_BODIES.r_hook);
+        // And one that names the sentence alone.
+        const sentences = await engine.findOne('review_note', { where: { id: 'n_1' }, expand: { entries: { fields: ['id', 'summary'] } } as any, context: caller as any });
+        expectNoSource(sentences);
+        const told = byId(sentences!.entries as any[]);
+        // (This file's driver serves every column of a row, so the added ones are what is looked for.)
+        for (const column of ['summary', 'metadata', 'object_name']) expect(told.a_updated).not.toHaveProperty(column);
+        expect(told.a_task.summary).toBe(TASK_SENTENCE);
+        expect(told.a_task).not.toHaveProperty('metadata');
+        expect(JSON.parse((one!.entry as any).metadata).new.name).toBe('guard_total');
       }
 
       // An author's expansion carries the copy whole.
@@ -492,6 +632,21 @@ describe('handler source is served to authors: the stored rows', () => {
       expectNoSource(rows.a_created);
       expect(rows.a_task.metadata).toBe(TASK_COPY);
       for (const row of listed) expect(row).not.toHaveProperty('object_name');
+    });
+
+    it('a read that selects the sentence alone is judged by the object and the copy, and is served the columns it asked for', async () => {
+      const listed = await engine.find('sys_activity', { fields: ['id', 'summary'], context: ORG_ADMIN as any });
+      expect(listed).toHaveLength(ACTIVITY_ROWS.length);
+      const rows = byId(listed);
+      // The columns the gate added to judge the rows by are not served.
+      for (const row of listed) for (const column of ['metadata', 'object_name']) expect(row).not.toHaveProperty(column);
+      for (const row of ACTIVITY_ROWS) if (!UNTOUCHED_ACTIVITY.includes(row.id)) expect(rows[row.id], row.id).not.toHaveProperty('summary');
+      expect(rows.a_task.summary).toBe(TASK_SENTENCE);
+      expect(rows.a_view.summary).toBe('Created System Metadata "v_pin"');
+      for (const row of ACTIVITY_ROWS) if (!UNTOUCHED_ACTIVITY.includes(row.id)) expectNoSource(rows[row.id]);
+      // An author's projection is served as asked.
+      const author = byId(await engine.find('sys_activity', { fields: ['id', 'summary'], context: ADMIN as any }));
+      for (const row of ACTIVITY_ROWS) expect(author[row.id].summary, row.id).toBe(row.summary);
     });
   });
 });
@@ -508,6 +663,11 @@ describe('handler source is served to authors: the document functions of the sto
     expect(storedBodyWithoutHandlerSources('hook', text)).toEqual({ ok: true, body: JSON.stringify(SERVED_BODIES.r_hook) });
     expect(storedBodyWithoutHandlerSources('hook', HOOK)).toEqual({ ok: true, body: SERVED_BODIES.r_hook });
     expect(storedBodyWithoutHandlerSources('hook', '{torn')).toEqual({ ok: false });
+    // A text that parses to anything but a record, a list and a number are no document either.
+    for (const odd of [JSON.stringify(text), JSON.stringify([HOOK]), '7', 'null', [HOOK], 7, true]) {
+      expect(storedBodyWithoutHandlerSources('hook', odd), JSON.stringify(odd)).toEqual({ ok: false });
+      expect(storedBodyWithoutHandlerSources(undefined, odd), JSON.stringify(odd)).toEqual({ ok: false });
+    }
     for (const empty of [null, undefined]) expect(storedBodyWithoutHandlerSources('hook', empty)).toEqual({ ok: true, body: empty });
     // Nothing to withhold: the same value, not a copy.
     const named = JSON.stringify({ name: 'named', handler: 'registered' });
@@ -522,18 +682,71 @@ describe('handler source is served to authors: the document functions of the sto
     }
   });
 
+  it('a handler body that is no script body is withheld whole, in a document of every type that carries one', () => {
+    for (const body of [GUARD_SOURCE, [GUARD_SOURCE], 7]) {
+      for (const [type, document] of [['hook', HOOK], ['action', ACTION], ['job', JOB]] as const) {
+        const { body: _body, ...rest } = document;
+        expect(storedBodyWithoutHandlerSources(type, JSON.stringify({ ...document, body })), type).toEqual({ ok: true, body: JSON.stringify(rest) });
+        expect(storedBodyWithoutHandlerSources(undefined, { ...document, body }), type).toEqual({ ok: true, body: rest });
+      }
+      const { body: _body, ...action } = ACTION;
+      expect(storedBodyWithoutHandlerSources('object', { ...OBJECT, actions: [{ ...ACTION, body }, OBJECT.actions[1]] })).toEqual({ ok: true, body: { ...OBJECT, actions: [action, OBJECT.actions[1]] } });
+    }
+  });
+
+  it('a part of a copy row is judged by the whole row', () => {
+    const whole = { ...ACTIVITY_ROWS[1] };
+    // The sentence alone, and the copy alone, of a row about a stored item.
+    expect(storedMetadataCopyRowWithoutBody({ summary: whole.summary }, whole)).toEqual({});
+    expect(storedMetadataCopyRowWithoutBody({ metadata: whole.metadata }, whole)).toEqual({ metadata: JSON.stringify({ old: {}, new: {}, text_sources: { summary: ['metadata'], record_label: ['name'] } }) });
+    // With nothing to judge it by, the sentence is not served.
+    expect(storedMetadataCopyRowWithoutBody({ summary: whole.summary })).toEqual({});
+    expect(storedMetadataCopyRowWithoutBody({ summary: whole.summary }, { id: 'a_updated' })).toEqual({});
+    // A part of another object's row, and of a row whose copy names a type that carries no handler, is returned as it came.
+    const task = ACTIVITY_ROWS.find((row) => row.id === 'a_task')!;
+    const view = ACTIVITY_ROWS.find((row) => row.id === 'a_view')!;
+    for (const [part, row] of [[{ summary: TASK_SENTENCE }, task], [{ summary: view.summary }, view]] as const) {
+      expect(storedMetadataCopyRowWithoutBody(part, { ...row })).toBe(part);
+    }
+    // A part that carries neither column is returned as it came.
+    const other = { record_id: 'r_action' };
+    expect(storedMetadataCopyRowWithoutBody(other, whole)).toBe(other);
+  });
+
+  it('a copy says its type for certain only when every side that holds a row names one that carries no handler', () => {
+    const row = (copy: unknown) => ({ object_name: 'sys_metadata', summary: 'told', metadata: JSON.stringify(copy) });
+    const served = (copy: unknown) => 'summary' in (storedMetadataCopyRowWithoutBody(row(copy)) as object);
+    const view = { type: 'view', name: 'v' };
+    expect(served({ old: null, new: view })).toBe(true);
+    expect(served({ old: view, new: view })).toBe(true);
+    expect(served({ old: view, new: JSON.stringify(view) })).toBe(true);
+    for (const type of ['hook', 'action', 'job', 'object']) {
+      expect(served({ old: null, new: { type, name: 'n' } }), type).toBe(false);
+      expect(served({ old: view, new: { type, name: 'n' } }), type).toBe(false);
+    }
+    // No side, a side that names no type, a type that is no text, a copy that is no record.
+    for (const copy of [{}, { old: null, new: null }, { old: view, new: { name: 'v' } }, { old: null, new: { type: 7 } }, { old: null, new: { type: '' } }, [view], 'view']) {
+      expect(served(copy), JSON.stringify(copy)).toBe(false);
+    }
+    // A row that does not say which object it was written for is judged as one about a stored row.
+    expect(storedMetadataCopyRowWithoutBody({ summary: 'told', metadata: JSON.stringify({ old: null, new: { type: 'hook' } }) })).not.toHaveProperty('summary');
+  });
+
   it('a row and a copy with nothing to withhold are the same object', () => {
     const view = { id: 'v', type: 'view', metadata: viewBody };
     expect(storedMetadataRowWithoutHandlerSources(view)).toBe(view);
-    const bare = { id: 'b', type: 'hook' };
-    expect(storedMetadataRowWithoutHandlerSources(bare)).toBe(bare);
-    const copy = { id: 'c', object_name: 'sys_metadata', metadata: JSON.stringify({ old: null, new: { type: 'view', metadata: viewBody } }) };
-    expect(storedMetadataCopyRowWithoutHandlerSources(copy)).toBe(copy);
+    const typed = { id: 'b', type: 'hook' };
+    expect(storedMetadataRowWithoutHandlerSources(typed)).toBe(typed);
+    const copy = { id: 'c', object_name: 'sys_metadata', summary: 'Created System Metadata "v_pin"', metadata: JSON.stringify({ old: null, new: { type: 'view', metadata: viewBody } }) };
+    expect(storedMetadataCopyRowWithoutBody(copy)).toBe(copy);
+    // Nothing to leave out of the copy and no sentence: the same object, for a row about a hook too.
+    const bare = { id: 'h', object_name: 'sys_metadata', metadata: STATE_COPY };
+    expect(storedMetadataCopyRowWithoutBody(bare)).toBe(bare);
     const other = { id: 'o', object_name: 'task', metadata: '{torn' };
-    expect(storedMetadataCopyRowWithoutHandlerSources(other)).toBe(other);
+    expect(storedMetadataCopyRowWithoutBody(other)).toBe(other);
     for (const value of [null, undefined, 'row', 3]) {
       expect(storedMetadataRowWithoutHandlerSources(value)).toBe(value);
-      expect(storedMetadataCopyRowWithoutHandlerSources(value)).toBe(value);
+      expect(storedMetadataCopyRowWithoutBody(value)).toBe(value);
     }
   });
 });
@@ -563,21 +776,25 @@ describe('handler source is served to authors: a record event carries none to an
     await engine.insert('sys_activity', { ...ACTIVITY_ROWS[1] }, system);
     await engine.insert('sys_metadata', { id: 'e_view', type: 'view', name: 'v_pin', metadata: viewBody }, system);
     await engine.insert('sys_activity', { ...ACTIVITY_ROWS[3] }, system);
+    // A later write of the sentence alone: the event's changed keys are judged by the row.
+    await engine.update('sys_activity', { id: 'a_updated', summary: `${ACTIVITY_ROWS[1].summary} ` }, system);
+    await engine.update('sys_activity', { id: 'a_task', summary: `${TASK_SENTENCE} ` }, system);
 
-    expect(published).toHaveLength(7);
-    for (const event of published.slice(0, 5)) {
-      const text = JSON.stringify(event.payload);
-      for (const source of SOURCES) {
-        expect(text).not.toContain(source);
-        expect(text).not.toContain(JSON.stringify(source).slice(1, -1));
-      }
-    }
+    expect(published).toHaveLength(9);
+    // The walk: no script text in any of those events, whatever key it sat in.
+    for (const event of [...published.slice(0, 5), published[7]]) expect(scriptTextIn(event.payload)).toEqual([]);
     const payloads = published.map((event) => event.payload as Record<string, any>);
     // Served, not dropped: the rest of each document is in the event.
     expect(JSON.parse(payloads[0].after.metadata)).toEqual(SERVED_BODIES.r_hook);
     expect(JSON.parse(payloads[1].after.metadata)).toEqual({ ...HOOK, body: withoutText(DRAFT_SOURCE) });
     expect(JSON.parse(payloads[2].after.metadata)).toEqual(SERVED_BODIES.r_object);
-    expect(JSON.parse(JSON.parse(payloads[3].after.metadata).new.metadata)).toEqual(SERVED_BODIES.r_hook);
+    // An activity row about a stored item: which item and which action, no body entry, no sentence.
+    expect(JSON.parse(payloads[3].after.metadata).new).toMatchObject({ id: 'r_hook', type: 'hook', name: 'guard_total' });
+    expect(JSON.parse(payloads[3].after.metadata).new).not.toHaveProperty('metadata');
+    expect(JSON.parse(payloads[4].after.metadata)).toEqual({ old: {}, new: {}, text_sources: { summary: ['metadata'], record_label: ['name'] } });
+    for (const part of [payloads[3].after, payloads[4].after, payloads[7].changes, payloads[7].after]) expect(part).not.toHaveProperty('summary');
+    expect(payloads[6].after.summary).toBe(TASK_SENTENCE);
+    expect(payloads[8].changes.summary).toBe(`${TASK_SENTENCE} `);
     expect(payloads[5].after.metadata).toBe(viewBody);
     expect(payloads[6].after.metadata).toBe(TASK_COPY);
     // The store keeps the whole row.
@@ -592,11 +809,12 @@ describe('handler source is served to authors: the handler runs for everyone', (
     engine.registerDriver(makeDriver(), true);
     await engine.init();
     engine.registry.registerObject(tableOf('sys_metadata'));
-    engine.registry.registerObject({
+    const invoiceTable = {
       name: 'invoice',
       label: 'Invoice',
       fields: { id: { name: 'id', type: 'text' as const, primaryKey: true }, total: { name: 'total', type: 'number' as const } },
-    });
+    };
+    engine.registry.registerObject(invoiceTable);
     vi.spyOn((engine as any).logger, 'debug').mockImplementation(() => undefined);
     await engine.insert('sys_metadata', { id: 'r_hook', type: 'hook', name: 'guard_total', metadata: JSON.stringify({ ...HOOK, events: ['beforeInsert'] }) }, { context: { isSystem: true } });
 
