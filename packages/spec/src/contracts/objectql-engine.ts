@@ -534,7 +534,8 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              * It covers every insert, update and delete of an object the hook
              * is registered for: one record, a list of records, and a write by
              * condition. A write inside a transaction that is already open
-             * joins it, and rolls back with it. A write to an object the hook
+             * joins it, and rolls back with it (`'savepoint'`, below, asks for
+             * more). A write to an object the hook
              * is not registered for opens none. A hook without `object` is
              * registered for every object, and so refuses every write no
              * transaction can cover.
@@ -551,11 +552,66 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              *
              * An `async` hook runs after the commit, as it does everywhere.
              *
+             * **`'savepoint'`** (ADR-0172 D2) asks for the same transaction,
+             * and says what happens inside one that is already open: the write
+             * and all its hooks run in ONE savepoint of it. If the write fails,
+             * by a hook that throws or in any other way, it is undone alone,
+             * also when the caller catches the error and commits. What it left
+             * for the commit is dropped with it: an `async` hook, a flow, a
+             * signal to a dispatcher. A list of updates in one call
+             * (`updateEach`) runs in one savepoint as a whole.
+             * The savepoint is around the write and its hooks, not around the
+             * middlewares: one that throws after `next()` fails the call, and
+             * the write stays in the open transaction.
+             *
+             * A transaction whose handle takes no savepoint (the in-memory
+             * driver's, MongoDB's) refuses such a write with
+             * `ERR_TRANSACTION_UNSUPPORTED`, before anything is written.
+             * {@link canRequireTransaction} does not tell: it answers for a
+             * write that opens its own transaction.
+             *
+             * One hook that asks with `'savepoint'` decides for every write of
+             * its verb to the object. Every other hook of that write is then
+             * undone with it as well.
+             *
              * NOT mirrored onto the authorable `HookSchema`: the consumer is
              * plugin code, and a metadata hook that can stop the write already
              * runs in its transaction.
              */
-            requireTransaction?: boolean;
+            requireTransaction?: boolean | 'savepoint';
+            /**
+             * For which updates {@link requireTransaction} asks (ADR-0172 D2):
+             * those whose data carries one of these fields, whatever its
+             * value, one entry of an `updateEach` list included. Any other
+             * update opens nothing for this hook, and the hook runs on it all
+             * the same. Inside a transaction that only the update's context
+             * names, and that is not the one the engine has open, every update
+             * asks: a hook has nowhere to leave work for after its commit.
+             * Without this member every update asks. Valid on `beforeUpdate`
+             * and `afterUpdate`, beside `requireTransaction: 'savepoint'`;
+             * refused elsewhere, beside `true` too.
+             *
+             * The engine decides before any hook runs. For a field that is
+             * added after that:
+             *
+             * - Where the object has a `beforeUpdate` hook from metadata, the
+             *   update is covered: such a hook has it in a transaction
+             *   already, and inside an open one the update asks as if it
+             *   carried the field.
+             * - Otherwise an update without a transaction of its own whose
+             *   data carries the field when the driver is about to get it is
+             *   refused with `ERR_TRANSACTION_UNSUPPORTED`, and the record is
+             *   unchanged. A `beforeUpdate` hook registered in code, or a
+             *   middleware, added it: a hook on the object that asks with
+             *   `requireTransaction: 'savepoint'` for every update prevents it.
+             *   (Where a middleware opened a transaction around an update that
+             *   the engine would have given its own, the engine decides again
+             *   as the write starts: a field added before that is covered.)
+             * - A field with a stored `expression` is computed after the hooks,
+             *   so it is refused in the same way. Do not name such a field:
+             *   leave this member out.
+             */
+            transactionFields?: readonly string[];
         },
     ): void;
     /**

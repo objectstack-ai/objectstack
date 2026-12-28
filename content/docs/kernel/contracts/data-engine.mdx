@@ -905,7 +905,9 @@ not change it, it does not meet the entry's conditions, or every field of `data`
 dropped as read-only. A refused entry fails the whole call. With no transaction open, the
 call opens one, where the object is on the default datasource and its driver has
 transactions, and undoes it on a refusal; elsewhere the entries before the refused one stay
-written. In a transaction you opened, rolling back is yours.
+written. In a transaction you opened, rolling back is yours. Where a hook on the object's updates
+asks with [`requireTransaction: 'savepoint'`](/docs/kernel/events#undoing-one-write-inside-an-open-transaction),
+the refused call is already undone as a whole when you catch its error.
 The member is optional: an engine that is not the platform's may not have it.
 
 ### execute (Raw Command)
