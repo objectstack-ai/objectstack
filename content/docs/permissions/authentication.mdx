@@ -1311,16 +1311,23 @@ authorized at issuance against the issuer's `adminScope`, so a delegated admin
 can use it inside their own subtree — where the tier route was open to org
 admins only. The unit must be one of the invitation's organization and switched
 on. Leave `positions` out to place the person in the unit alone; the Console's
-invite dialogs take a unit without a position too. Positions need a unit: the
-dialogs ask for one.
+invite dialogs take a unit without a position too.
 
-On acceptance the person becomes a member of the unit (a
+Leave `businessUnitId` out to give the positions without a unit, as an assignment
+made in Setup without a business unit does: each applies in the units the person
+belongs to. The issuer must be allowed to make such an assignment by hand, so an
+organization administrator may and a delegated admin, who assigns inside a
+subtree only, is refused with `INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE`. The invite
+dialogs ask for a unit whenever a position is chosen.
+
+On acceptance the person becomes a member of the unit, where one is named (a
 `sys_business_unit_member` row), and the positions become real
 `sys_user_position` rows. The unit is their primary one when they have no
 primary unit in that organization, or only one whose membership has ended;
 otherwise their primary unit stays as it is.
-An invitation that names a unit and no position is authorized again at this
-point, on what its issuer may do now; one with positions is not.
+An invitation that names a unit and no position, or positions and no unit, is
+authorized again at this point, on what its issuer may do now; one with both is
+not. An invitation sent before the upgrade is judged here for the first time.
 
 The rows are written right after the organization membership, not in one
 transaction with it. If one of them cannot be written, the person is still a
