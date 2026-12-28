@@ -39,6 +39,7 @@ import { ValidationError } from './validation/record-validator.js';
 const TARGET = 'urt_duty';
 const USER = 'sys_user';
 const ITEM = 'urt_task';
+const NODE = 'urt_folder';
 
 const ownedTarget = (name: string, label: string) => ({
   name,
@@ -85,6 +86,21 @@ const RULED_OBJECT = {
   })).concat([
     { name: 'urt_title_rule', type: 'script', severity: 'error', message: TITLE_RULE_MESSAGE, condition: "record.title == 'flagged'" } as any,
   ]),
+};
+
+/** An object with a `tree` parent, and a stored field computed from that parent. */
+const NODE_OBJECT = {
+  name: NODE,
+  label: 'Folder',
+  fields: {
+    name: { name: 'name', label: 'Name', type: 'text' },
+    owner_name: { name: 'owner_name', label: 'Owner', type: 'text' },
+    budget: { name: 'budget', label: 'Budget', type: 'number' },
+    parent: { name: 'parent', label: 'Parent', type: 'tree', reference: NODE },
+    other_parent: { name: 'other_parent', label: 'Other parent', type: 'tree', reference: NODE },
+    assignee: { name: 'assignee', label: 'Assignee', type: 'user' },
+    parent_budget: { name: 'parent_budget', label: 'Parent budget', type: 'number', expression: 'record.parent.budget' },
+  },
 };
 
 /** A store-backed driver: what is stored is what a later read answers. */
@@ -163,11 +179,11 @@ function makeEngine() {
   engine.registerApp({
     id: 'urt',
     name: 'Unreadable reference target',
-    objects: [ownedTarget(TARGET, 'Duty'), ownedTarget(USER, 'User'), ITEM_OBJECT, RULED_OBJECT],
+    objects: [ownedTarget(TARGET, 'Duty'), ownedTarget(USER, 'User'), ITEM_OBJECT, RULED_OBJECT, NODE_OBJECT],
   } as any);
   const targetReads: TargetRead[] = [];
   engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
-    if ([TARGET, USER].includes(ctx.object) && ['find', 'findOne'].includes(ctx.operation)) {
+    if ([TARGET, USER, NODE].includes(ctx.object) && ['find', 'findOne'].includes(ctx.operation)) {
       const elevated = ctx.context?.isSystem === true;
       targetReads.push({ object: ctx.object, operation: ctx.operation, elevated });
       const userId = ctx.context?.userId;
@@ -329,6 +345,132 @@ describe('[#29029] a non-system lookup or user write may name only a record the 
     const flowRun = markFlowWriteReferenceCheck({ ...SYSTEM });
     expect(envelopeOf(await refusalOf(() => write(door, { duty: NOWHERE }, flowRun)))).toEqual(notFound('duty'));
     expect(storedItems()).toEqual([{ id: 'k1', title: 'stored' }]);
+  });
+});
+
+/**
+ * A `tree` parent is held to the writer's own read, as every other reference
+ * is. Its target is the declaring object, so here the caller's read scope is on
+ * the written object itself: Alice reads the folders she owns.
+ */
+describe('a non-system write may name as a tree parent only a record the caller can read', () => {
+  let engine: ObjectQL;
+  let targetReads: TargetRead[];
+  let storeFor: (o: string) => Map<string, Record<string, any>>;
+
+  /** Alice's: `mine`, `below_mine` under it, and `n1`. Bob's: `closed`, and `closed_below_n1` under `n1`. */
+  const STORED = [
+    { id: 'mine', name: 'mine', owner_name: 'alice', budget: 11 },
+    { id: 'below_mine', name: 'below mine', owner_name: 'alice', parent: 'mine' },
+    { id: 'n1', name: 'stored', owner_name: 'alice' },
+    { id: 'below_n1', name: 'below', owner_name: 'alice', parent: 'n1' },
+    { id: 'closed', name: 'closed', owner_name: 'bob', budget: 13 },
+    { id: 'closed_below_n1', name: 'closed below', owner_name: 'bob', parent: 'n1' },
+  ];
+
+  beforeEach(() => {
+    ({ engine, targetReads, storeFor } = makeEngine());
+    for (const row of STORED) storeFor(NODE).set(row.id, { ...row });
+  });
+
+  const stored = () => [...storeFor(NODE).values()];
+  const write = (door: Door, payload: Record<string, unknown>, context: Record<string, unknown> = ALICE) => {
+    const row = { name: 'new', owner_name: 'alice', ...payload };
+    if (door === 'insert') return engine.insert(NODE, row, { context } as any);
+    if (door === 'batch insert') return engine.insert(NODE, [{ name: 'first', owner_name: 'alice' }, row], { context } as any);
+    if (door === 'update by id') return engine.update(NODE, payload, { where: { id: 'n1' }, context } as any);
+    return engine.update(NODE, payload, { where: { id: { $in: ['n1'] } }, multi: true, context } as any);
+  };
+  const answer = (err: unknown, id: string) => JSON.stringify({
+    ...envelopeOf(err),
+    sentence: sentence(err, id),
+    fields: ((err as any).fields ?? []).map((f: any) => ({ ...f, message: String(f.message).split(id).join('ID'), value: String(f.value).split(id).join('ID') })),
+  });
+
+  it.each(DOORS)('%s — a parent the caller cannot read answers as one that exists nowhere, and nothing is written', async (door) => {
+    const nowhere = await refusalOf(() => write(door, { parent: NOWHERE }));
+    expect(envelopeOf(nowhere)).toEqual(notFound('parent'));
+    const unreadable = await refusalOf(() => write(door, { parent: 'closed' }));
+    expect(answer(unreadable, 'closed')).toBe(answer(nowhere, NOWHERE));
+    expect(stored()).toEqual(STORED);
+  });
+
+  it.each(DOORS)('%s — a refused read of the object answers as a parent that exists nowhere', async (door) => {
+    const nowhere = await refusalOf(() => write(door, { parent: NOWHERE }, CAROL));
+    expect(answer(await refusalOf(() => write(door, { parent: 'mine' }, CAROL)), 'mine')).toBe(answer(nowhere, NOWHERE));
+  });
+
+  it.each(['update by id', 'bulk update'] as const)('%s — a parent the caller cannot read answers as one that exists nowhere, whatever else the write holds', async (door) => {
+    const nowhere = await refusalOf(() => write(door, { parent: NOWHERE }));
+    expect(answer(await refusalOf(() => write(door, { parent: 'closed_below_n1' })), 'closed_below_n1')).toBe(answer(nowhere, NOWHERE));
+    const beside = await refusalOf(() => write(door, { parent: 'closed_below_n1', other_parent: 'n1' }));
+    expect(envelopeOf(beside)).toEqual(notFound('parent'));
+    expect(stored()).toEqual(STORED);
+  });
+
+  it.each(['insert', 'update'] as const)('the %s preview answers as the write does', async (mode) => {
+    const preview = async (parent: string) => {
+      const data = mode === 'insert' ? { name: 'new', owner_name: 'alice', parent } : { id: 'n1', parent };
+      const [row] = (await engine.validate(NODE, data, { mode, context: ALICE } as any)).results!;
+      return row!.errors.map((e: any) => ({ field: e.field, code: e.code, message: String(e.message).split(parent).join('ID') }));
+    };
+    const nowhere = await preview(NOWHERE);
+    expect(nowhere.map(({ field, code }) => [field, code])).toEqual([['parent', 'reference_not_found']]);
+    for (const parent of ['closed', 'closed_below_n1']) expect(await preview(parent), parent).toEqual(nowhere);
+    expect(await preview('mine')).toEqual([]);
+  });
+
+  it.each(['update by id', 'bulk update'] as const)('%s — a read of the parent that the database fails answers that fault, wherever in the tree it sits', async (door) => {
+    engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+      if (ctx.object === NODE && ctx.operation === 'find' && !ctx.context?.isSystem) {
+        throw Object.assign(new Error('The database refused to run this query'), { code: 'DATABASE_ERROR', status: 500 });
+      }
+      await next();
+    });
+    for (const parent of ['mine', 'below_n1', 'closed_below_n1', NOWHERE]) {
+      expect(envelopeOf(await refusalOf(() => write(door, { parent }))), parent).toEqual({ status: 500, code: 'DATABASE_ERROR', fields: [] });
+    }
+    expect(stored()).toEqual(STORED);
+  });
+
+  it('a stored field computed from the parent follows the parent the write was given', async () => {
+    await refusalOf(() => write('update by id', { parent: 'closed' }));
+    await engine.update(NODE, { name: 'saved by the system' }, { where: { id: 'n1' }, context: SYSTEM } as any);
+    expect(storeFor(NODE).get('n1')).toMatchObject({ name: 'saved by the system' });
+    expect(storeFor(NODE).get('n1')!.parent ?? null).toBeNull();
+    expect(storeFor(NODE).get('n1')!.parent_budget ?? null).toBeNull();
+    // Control: a readable parent is computed through.
+    await write('update by id', { parent: 'mine' });
+    expect(storeFor(NODE).get('n1')).toMatchObject({ parent: 'mine', parent_budget: 11 });
+  });
+
+  it.each(DOORS)('%s — control: a parent the caller can read lands', async (door) => {
+    await write(door, { parent: 'mine' });
+    expect(stored().filter((r) => r.parent === 'mine').length).toBe(2);
+  });
+
+  it.each(DOORS)('%s — control: a system write, and a flow run\'s, may name any parent that exists', async (door) => {
+    for (const context of [SYSTEM, markFlowWriteReferenceCheck({ ...SYSTEM })]) {
+      await write(door, { parent: null }, context);
+      targetReads.length = 0;
+      await write(door, { parent: 'closed' }, context);
+      expect(stored().some((r) => r.parent === 'closed')).toBe(true);
+      expect(targetReads.filter((r) => !r.elevated)).toEqual([]);
+    }
+    expect(envelopeOf(await refusalOf(() => write(door, { parent: NOWHERE }, markFlowWriteReferenceCheck({ ...SYSTEM }))))).toEqual(notFound('parent'));
+  });
+
+  it.each(['update by id', 'bulk update'] as const)('%s — control: a stored parent carried back is not judged again', async (door) => {
+    storeFor(NODE).set('n1', { ...STORED[2], parent: 'closed' });
+    await write(door, { name: 'renamed', parent: 'closed' });
+    expect(storeFor(NODE).get('n1')).toMatchObject({ name: 'renamed', parent: 'closed' });
+  });
+
+  it.each(['update by id', 'bulk update'] as const)('%s — control: a readable parent that would close a loop answers the loop, before a missing user', async (door) => {
+    const loop = [{ field: 'parent', code: 'invalid_value' }];
+    expect(envelopeOf(await refusalOf(() => write(door, { parent: 'below_n1' }))).fields).toEqual(loop);
+    expect(envelopeOf(await refusalOf(() => write(door, { parent: 'below_n1', assignee: NOWHERE }))).fields).toEqual(loop);
+    expect(stored()).toEqual(STORED);
   });
 });
 

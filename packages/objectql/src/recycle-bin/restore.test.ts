@@ -590,6 +590,74 @@ describe('re-linking the references the delete cleared (ADR-0148 D2)', () => {
   });
 });
 
+/** A link a restore puts back on another record follows the rule every write of a reference follows. */
+describe('re-linking a reference to a record the restorer can, or cannot, read', () => {
+  /** One object that points at itself both ways, so the two answers differ in nothing but the field. */
+  const zone = {
+    name: 'zone',
+    label: 'Zone',
+    fields: {
+      id: text('id'),
+      name: text('name'),
+      parent: { name: 'parent', type: 'tree' as const, deleteBehavior: 'set_null' },
+      related: { name: 'related', type: 'lookup' as const, reference: 'zone', deleteBehavior: 'set_null' },
+      organization_id: text('organization_id'),
+    },
+  };
+
+  /** `z1` sits under `top` and is deleted while `child` points at it by `field`; the restorer reads all but `hidden`. */
+  async function deleteReferenced(field: 'parent' | 'related', hidden: string[]) {
+    const made = await makeEngine();
+    const { engine, driver } = made;
+    engine.registry.registerObject(zone as any, '__test__');
+    driver.seed('zone', { id: 'top', name: 'Top', parent: null, related: null, organization_id: 'org_1' });
+    driver.seed('zone', { id: 'z1', name: 'One', parent: 'top', related: null, organization_id: 'org_1' });
+    driver.seed('zone', { id: 'child', name: 'Child', parent: null, related: null, [field]: 'z1', organization_id: 'org_1' });
+    await engine.delete('zone', { where: { id: 'z1' }, ...ORG1_USER });
+    expect(driver.rowOf('zone', 'child')[field]).toBeNull();
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      await next();
+      if (opCtx.object === 'zone' && opCtx.operation === 'find' && opCtx.context?.isSystem !== true) {
+        opCtx.result = opCtx.result.filter((r: Row) => !hidden.includes(String(r.id)));
+      }
+    });
+    return { ...made, entryId: entryOf(driver, 'z1').id as string };
+  }
+
+  it('a restorer who cannot read it: a `tree` and a `lookup` answer alike, the entry stays whole and nothing is written', async () => {
+    const answers: unknown[] = [];
+    for (const field of ['parent', 'related'] as const) {
+      const { engine, driver, published, entryId } = await deleteReferenced(field, ['z1']);
+      const before = structuredClone([driver.rowsOf('zone'), entriesOf(driver)]);
+      published.length = 0;
+
+      const error: any = await engine.restore(entryId, ORG1_USER).then(() => undefined, (e: unknown) => e);
+
+      expect(error).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field, code: 'reference_not_found' }] });
+      expect([driver.rowsOf('zone'), entriesOf(driver)]).toEqual(before);
+      expect(published.filter((e) => e.type === RECORD_RESTORED_EVENT)).toEqual([]);
+      answers.push(JSON.parse(JSON.stringify({ name: error.name, status: error.status, code: error.code, message: error.message, fields: error.fields })
+        .replaceAll(`"${field}"`, '"<field>"').replaceAll(`${field}:`, '<field>:')));
+    }
+    expect(answers[0]).toEqual(answers[1]);
+  });
+
+  it.each(['parent', 'related'] as const)('a restorer who can read it: `%s` is re-linked', async (field) => {
+    const { engine, driver, entryId } = await deleteReferenced(field, []);
+    await expect(engine.restore(entryId, ORG1_USER)).resolves.toMatchObject({ relinked: 1 });
+    expect(driver.rowOf('zone', 'child')).toMatchObject({ [field]: 'z1' });
+    expect(entriesOf(driver)).toEqual([]);
+  });
+
+  it('a restored record keeps the parent it had, whether the restorer can read that parent or not', async () => {
+    for (const hidden of [[], ['top']]) {
+      const { engine, driver, entryId } = await deleteReferenced('parent', hidden);
+      await engine.restore(entryId, ORG1_USER);
+      expect(driver.rowOf('zone', 'z1')).toMatchObject({ parent: 'top' });
+    }
+  });
+});
+
 describe('re-linking a READ-ONLY reference the delete cleared (ADR-0148 D2)', () => {
   /**
    * A stamp a system writes: a `readonly` `set_null` lookup. The delete's
