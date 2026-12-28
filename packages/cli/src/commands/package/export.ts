@@ -159,7 +159,7 @@ const LEFT_OUT_WHY: Record<LeftOut['reason'], string> = {
  */
 function leftOutNoun(entry: LeftOut): string {
   const type = String(entry.type);
-  if (entry.reason === 'code' || entry.reason === 'deployment_settings' || /[A-Z]/.test(type)) return `\`${type}\``;
+  if (entry.reason === 'code' || entry.reason === 'deployment_settings' || type === 'syncable' || /[A-Z]/.test(type)) return `\`${type}\``;
   return `${type.replace(/_/g, ' ')}${entry.count === 1 ? '' : 's'}`;
 }
 

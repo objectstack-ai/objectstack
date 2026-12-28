@@ -5398,6 +5398,41 @@ export default defineStack({
 });
 ```
 
+### Syncable packages
+
+A syncable package is a small package of plain data that declares
+`syncable: true` in its manifest: objects with their fields, list views, an app
+and translations, one definition per file in `packages/<package id>/`. It is
+stored on the server, where people edit it in Studio, and its files are kept in
+step with it. It is never built as code.
+
+#### `os pull`
+
+Brings the changes made in the interface of a running server into the files of a
+syncable package. A change made on both sides is left in the file with git
+conflict marks.
+
+```bash
+os pull                          # the project's one syncable package
+os pull com.acme.leave
+os pull com.acme.leave --url https://acme.example.com --token osk_…
+```
+
+It writes files only, with one exception: a package made in Studio that has no
+folder yet is marked `syncable: true` on the server.
+
+| Flag | Env equivalent | Purpose |
+|---|---|---|
+| `id` (positional) | — | The package's id, which is the name of its folder in `packages/`. Not needed when the project has one syncable package |
+| `-u, --url <url>` | `OS_RUNTIME_URL` | Base URL of the server. Default: the runtime [`os environments use-runtime`](#deploy-to-a-self-hosted-runtime) remembered, else `http://localhost:3000` |
+| `-t, --token <key>` | `OS_RUNTIME_TOKEN` | An API key that server issued. Default: the remembered runtime's key, when the URL is that runtime |
+| `-y, --yes` | — | Do not ask before writing to a server that is not on this machine |
+| `--replace` | — | Make the files equal to the server, discarding what only the files hold. It lists the changes and asks on a terminal; `--yes` does not answer that question |
+
+Exits `0` when the files hold everything the server has published, and `1` when
+something is not in the files yet: a conflict to resolve, an item that could not
+be written, or a stop. Each is named.
+
 ### What the config file may export
 
 The config file is loaded as a **module**, and the whole module is the stack:

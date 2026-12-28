@@ -1,0 +1,291 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0171 D2, D3] A syncable package's folder, `packages/ID/`: its files,
+ * the documents they define, and the one check both sync commands run.
+ *
+ * A DOCUMENT is what one file defines: an object with its fields, the list
+ * views of one object, an app, or the translations of one language. An
+ * environment stores the same content as items; `documents.ts` maps the two.
+ */
+
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import type { ObjectStackDefinitionInput } from '@objectstack/spec';
+import {
+  PACKAGE_INDEX_FILE, SYNCED_FOLDERS, SYNCED_TYPES_IN_WORDS, SourceFileReader, type Finding, type ReadValue, type SourceReader, type SyncedType,
+} from './source-file.js';
+
+export type { Finding } from './source-file.js';
+
+/** The text of each file of the folder, by its path relative to the folder, `/`-separated. */
+export type FolderFiles = Map<string, string>;
+
+/** The value of a document, and which one it is. */
+export interface Document {
+  type: SyncedType;
+  /** The object or app name, the object of a view file, or the locale of a translation file. */
+  name: string;
+  value: Record<string, unknown>;
+}
+
+export interface SourceDocument extends Document, Pick<ReadValue, 'lineOf'> {
+  file: string;
+  exportName: string;
+}
+
+export const documentKey = (doc: Pick<Document, 'type' | 'name'>): string => `${doc.type}/${doc.name}`;
+
+export interface PackageSource {
+  manifest: ReadValue;
+  /** By {@link documentKey}. */
+  docs: Map<string, SourceDocument>;
+  findings: Finding[];
+}
+
+/** What an operating system or an editor leaves behind, never part of a package. */
+const LITTER = /(^|\/)(\.DS_Store|Thumbs\.db|\.[^/]*\.sw[a-p]|[^/]*~)$/;
+
+/** The folder as it is on disk, or null when there is none. */
+export function readFolder(dir: string): FolderFiles | null {
+  if (!existsSync(dir)) return null;
+  const files: FolderFiles = new Map();
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() && !entry.isSymbolicLink()) continue;
+    const rel = join(entry.parentPath, entry.name).slice(dir.length + 1).split('\\').join('/');
+    if (!LITTER.test(rel)) files.set(rel, readFileSync(join(entry.parentPath, entry.name), 'utf8'));
+  }
+  return files.size > 0 ? files : null;
+}
+
+/**
+ * The folder read by the rules of the synced form. The findings are complete
+ * enough to repair the folder from, and a source with a finding is not synced.
+ */
+export function readPackageSource(reader: SourceReader, id: string, files: FolderFiles): PackageSource {
+  const findings: Finding[] = [];
+  const docs = new Map<string, SourceDocument>();
+  const empty: ReadValue = { value: {}, lineOf: () => 1 };
+  const found = (r: SourceFileReader): void => void findings.push(...r.findings);
+
+  const isKnown = (rel: string): boolean => rel === PACKAGE_INDEX_FILE || SYNCED_FOLDERS.some(({ folder, ending }) => {
+    const [dir, name, more] = rel.split('/');
+    return dir === folder && more === undefined && name !== undefined && (name === PACKAGE_INDEX_FILE || (name.endsWith(ending) && name !== ending));
+  });
+  for (const rel of files.keys()) {
+    if (!isKnown(rel)) {
+      findings.push({ file: rel, message: `This file cannot be synced: a syncable package holds ${SYNCED_TYPES_IN_WORDS} only, in ${SYNCED_FOLDERS.map((f) => `\`${f.folder}/NAME${f.ending}\``).join(', ')}.` });
+    }
+  }
+
+  const indexText = files.get(PACKAGE_INDEX_FILE);
+  if (indexText === undefined) findings.push({ file: PACKAGE_INDEX_FILE, message: 'The package has no `index.ts`.' });
+  const indexReader = indexText === undefined ? undefined : new SourceFileReader(reader, PACKAGE_INDEX_FILE, indexText);
+  const index = indexReader?.index();
+  if (indexReader) found(indexReader);
+
+  for (const { folder, type, ending } of SYNCED_FOLDERS) {
+    const names = [...files.keys()].filter((rel) => rel.startsWith(`${folder}/`) && isKnown(rel));
+    if (names.length === 0) {
+      if (index?.folders.has(folder)) findings.push({ file: PACKAGE_INDEX_FILE, message: `It reads \`${folder}/index.js\`, and there is no such file.` });
+      continue;
+    }
+    const barrelFile = `${folder}/${PACKAGE_INDEX_FILE}`;
+    const barrelText = files.get(barrelFile);
+    if (barrelText === undefined) {
+      findings.push({ file: barrelFile, message: `The folder has no \`index.ts\` that exports its definitions.` });
+      continue;
+    }
+    if (index && !index.folders.has(folder)) findings.push({ file: PACKAGE_INDEX_FILE, message: `It does not hand \`${folder}\` to \`defineStack\`: add \`${folder}: exportsOf(${folder})\` and its import.` });
+    const barrelReader = new SourceFileReader(reader, barrelFile, barrelText);
+    const barrel = barrelReader.barrel(ending);
+    found(barrelReader);
+    const readable = barrelReader.findings.length === 0;
+
+    for (const [exportName, name] of barrel) {
+      if (!files.has(`${folder}/${name}`)) findings.push({ file: barrelFile, message: `It exports \`${exportName}\` from \`${name}\`, and there is no such file.` });
+    }
+    for (const rel of names) {
+      if (rel === barrelFile) continue;
+      const file = new SourceFileReader(reader, rel, files.get(rel)!);
+      const read = file.definition(type);
+      found(file);
+      if (!read) continue;
+      const fileName = rel.slice(folder.length + 1);
+      if (readable && barrel.get(read.exportName) !== fileName) {
+        findings.push({ file: rel, line: read.lineOf([]), message: `\`${barrelFile}\` does not export it: add \`export { ${read.exportName} } from './${fileName.replace(/\.ts$/, '')}.js';\`.` });
+      }
+      const doc = asDocument(type, fileName.slice(0, -ending.length), read, rel, findings);
+      if (!doc) continue;
+      const same = docs.get(documentKey(doc));
+      if (same) findings.push({ file: rel, line: read.lineOf([]), message: `\`${same.file}\` defines ${describeDocument(doc)} too: keep one file.` });
+      else docs.set(documentKey(doc), doc);
+    }
+  }
+
+  const manifest = index?.manifest ?? empty;
+  if (index) findings.push(...manifestFindings(id, index.manifest));
+  return { manifest, docs, findings };
+}
+
+/** `the list views of 'ticket'`: a document in a sentence. */
+export function describeDocument(doc: Pick<Document, 'type' | 'name'>): string {
+  return { object: `object '${doc.name}'`, view: `the list views of '${doc.name}'`, app: `app '${doc.name}'`, translation: `the '${doc.name}' translations` }[doc.type];
+}
+
+function asDocument(type: SyncedType, stem: string, read: ReadValue & { exportName: string }, file: string, findings: Finding[]): SourceDocument | undefined {
+  const refuse = (message: string, path: string[] = []): undefined => void findings.push({ file, line: read.lineOf(path), message });
+  if (type === 'translation') {
+    const [locale, second] = Object.keys(read.value);
+    if (locale !== stem || second !== undefined) return refuse(`The file holds one language, the one it is named after: \`'${stem}': { … }\`.`);
+    const value = read.value[locale];
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return refuse(`\`'${locale}'\` must hold an object.`);
+    return { type, name: locale, value: value as Record<string, unknown>, file, exportName: read.exportName, lineOf: (path) => read.lineOf([locale, ...path]) };
+  }
+  const key = type === 'view' ? 'object' : 'name';
+  const name = read.value[key];
+  if (typeof name !== 'string' || !ITEM_NAME.test(name)) return refuse(`It must name its ${type === 'view' ? 'object' : type}: \`${key}: '${stem}'\`.`);
+  if (type !== 'view' && name !== stem) return refuse(`Its name is '${name}', so the file must be named \`${name}\` too.`, [key]);
+  return { type, name, value: read.value, file, exportName: read.exportName, lineOf: read.lineOf };
+}
+
+/** The names a served item may have to become a file name. */
+export const ITEM_NAME = /^[a-z][a-z0-9_]*$/;
+export const LOCALE_NAME = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+
+function manifestFindings(id: string, manifest: ReadValue): Finding[] {
+  const out: Finding[] = [];
+  const at = (key: string, message: string): void => void out.push({ file: PACKAGE_INDEX_FILE, line: manifest.lineOf([key]), message });
+  if (manifest.value.id !== id) at('id', `The manifest's \`id\` is '${String(manifest.value.id)}' and the folder is '${id}': they must be the same.`);
+  if (manifest.value.syncable !== true) at('syncable', 'Only a package that declares `syncable: true` is synced: add it to the manifest.');
+  if (manifest.value.installModes !== undefined) at('installModes', 'A syncable package is synced, never installed: remove `installModes`.');
+  return out;
+}
+
+/** The stack a set of documents makes, as `defineStack` takes it, without the key it refuses. */
+export function stackOf(manifest: Record<string, unknown>, docs: Iterable<Document>): Record<string, unknown> {
+  const { syncable: _syncable, ...rest } = manifest;
+  const stack: Record<string, unknown> & Record<string, unknown[]> = { manifest: rest } as never;
+  for (const { folder } of SYNCED_FOLDERS) stack[folder] = [];
+  for (const doc of docs) {
+    const { folder } = SYNCED_FOLDERS.find((f) => f.type === doc.type)!;
+    stack[folder]!.push(doc.type === 'translation' ? { [doc.name]: doc.value } : doc.value);
+  }
+  return stack;
+}
+
+/**
+ * Everything a set of documents is held to beyond the shape of its files: the
+ * rules of ADR-0171 D2 on what a package may refer to, then the whole of
+ * strict `defineStack`. Each refusal names the document it is about, when it
+ * is about one.
+ */
+export async function checkDocuments(manifest: Record<string, unknown>, docs: readonly Document[]): Promise<Array<{ doc?: Document; path: Array<string | number>; message: string }>> {
+  const out: Array<{ doc?: Document; path: Array<string | number>; message: string }> = [];
+  const own = new Set(docs.filter((d) => d.type === 'object').map((d) => d.name));
+  for (const doc of docs) {
+    const refuse = (path: Array<string | number>, message: string): void => void out.push({ doc, path, message });
+    if (doc.type === 'object' && (doc.value.extend !== undefined || doc.value.extends !== undefined)) {
+      refuse([doc.value.extend !== undefined ? 'extend' : 'extends'], "It extends another package's object, which cannot be synced.");
+    } else if (doc.type === 'view') viewRefusals(doc, own, refuse);
+    else if (doc.type === 'app') menuRefusals(doc.value, [], own, refuse);
+  }
+  if (out.length > 0) return out;
+
+  const { defineStack } = await import('@objectstack/spec');
+  const ordered = SYNCED_FOLDERS.flatMap(({ type, folder }) => docs.filter((d) => d.type === type).map((doc, index) => ({ doc, folder, index })));
+  try {
+    defineStack(stackOf(manifest, ordered.map((o) => o.doc)) as unknown as ObjectStackDefinitionInput);
+  } catch (error) {
+    const issues = (error as { issues?: unknown }).issues;
+    for (const issue of Array.isArray(issues) && issues.length > 0 ? issues as unknown[] : [(error as Error).message]) {
+      if (typeof issue === 'string') {
+        const about = ordered.find(({ doc }) => issue.includes(`'${doc.name}'`) || issue.includes(`"${doc.name}"`));
+        out.push({ ...(about ? { doc: about.doc } : {}), path: [], message: issue });
+        continue;
+      }
+      const { path, message } = issue as { path: Array<string | number>; message: string };
+      const about = ordered.find((o) => o.folder === path[0] && o.index === path[1]);
+      const inside = path.slice(about?.doc.type === 'translation' ? 3 : 2);
+      out.push(about ? { doc: about.doc, path: inside, message: `${inside.length > 0 ? `\`${inside.join('.')}\`: ` : ''}${message}` } : { path, message: `\`${path.join('.')}\`: ${message}` });
+    }
+  }
+  return out;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function viewRefusals(doc: Document, own: ReadonlySet<string>, refuse: (path: Array<string | number>, message: string) => void): void {
+  if (!own.has(doc.name)) refuse(['object'], `'${doc.name}' is not an object of this package, so its list views cannot be synced with it.`);
+  for (const key of Object.keys(doc.value)) {
+    if (!['object', 'list', 'listViews'].includes(key)) refuse([key], `\`${key}\` cannot be synced: a view file holds \`object\`, \`list\` and \`listViews\` only.`);
+  }
+  for (const [path, view] of viewSlots(doc.value)) {
+    const data = isRecord(view.data) ? view.data.object : undefined;
+    if (typeof data === 'string' && !own.has(data)) refuse([...path, 'data', 'object'], `The list shows '${data}', which is not an object of this package.`);
+  }
+  const names = viewSlots(doc.value).map(([, , name]) => name);
+  const twice = names.find((name, i) => names.indexOf(name) !== i);
+  if (twice) refuse(['listViews', twice], `Two list views are named '${twice}': rename one.`);
+}
+
+/** The list views a view file holds: where each is in the file, its body, and the name it is served by. */
+export function viewSlots(value: Record<string, unknown>): Array<[path: string[], body: Record<string, unknown>, name: string]> {
+  const out: Array<[string[], Record<string, unknown>, string]> = [];
+  for (const [key, body] of Object.entries(isRecord(value.listViews) ? value.listViews : {})) {
+    if (isRecord(body)) out.push([['listViews', key], body, key]);
+  }
+  if (isRecord(value.list)) out.push([['list'], value.list, typeof value.list.name === 'string' && value.list.name ? value.list.name : 'default']);
+  return out;
+}
+
+function menuRefusals(node: unknown, path: Array<string | number>, own: ReadonlySet<string>, refuse: (path: Array<string | number>, message: string) => void): void {
+  if (Array.isArray(node)) node.forEach((el, i) => menuRefusals(el, [...path, i], own, refuse));
+  if (!isRecord(node)) return;
+  if (node.type === 'object' && typeof node.objectName === 'string' && !own.has(node.objectName) && node.requiresObject === undefined) {
+    refuse(path, `The menu entry opens '${node.objectName}' of another package: add \`requiresObject: '${node.objectName}'\`, so it is left out where that object is absent.`);
+  }
+  for (const [key, value] of Object.entries(node)) if (typeof value === 'object') menuRefusals(value, [...path, key], own, refuse);
+}
+
+/**
+ * The check of ADR-0171 D3 over a folder that has already been read: what
+ * {@link checkDocuments} refuses, at the file and line that wrote it.
+ */
+export async function checkPackageSource(source: PackageSource): Promise<Finding[]> {
+  if (source.findings.length > 0) return source.findings;
+  const refusals = await checkDocuments(source.manifest.value, [...source.docs.values()]);
+  return refusals.map(({ doc, path, message }) => {
+    const written = doc && source.docs.get(documentKey(doc));
+    return written
+      ? { file: written.file, line: written.lineOf(path), message }
+      : { file: PACKAGE_INDEX_FILE, line: source.manifest.lineOf(path[0] === 'manifest' ? path.slice(1) : []), message };
+  });
+}
+
+/**
+ * [ADR-0171 D3] A file of the project's own config that imports the package's
+ * folder, which would load it as code beside the stored copy; undefined when
+ * none does.
+ */
+export function configImportOfPackage(reader: SourceReader, projectRoot: string, packageDir: string): Finding | undefined {
+  const config = join(projectRoot, 'objectstack.config.ts');
+  const seen = new Set<string>();
+  const queue = [config];
+  while (queue.length > 0) {
+    const file = queue.pop()!;
+    if (seen.has(file) || !existsSync(file)) continue;
+    seen.add(file);
+    const text = readFileSync(file, 'utf8');
+    for (const { fileName, pos } of reader.ts.preProcessFile(text, true, true).importedFiles) {
+      if (!fileName.startsWith('.')) continue;
+      const target = resolve(dirname(file), fileName);
+      if (`${target}/`.startsWith(`${packageDir}/`)) {
+        return { file, line: text.slice(0, pos).split('\n').length, message: `It imports \`${fileName}\`: a syncable package is stored in the environment, never loaded as code. Remove this import.` };
+      }
+      const stem = target.replace(/\.(m|c)?js$/, '');
+      queue.push(`${stem}.ts`, `${stem}.mts`, join(target, PACKAGE_INDEX_FILE));
+    }
+  }
+  return undefined;
+}
