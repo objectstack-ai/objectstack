@@ -40,3 +40,13 @@ export function isAppDocsPath(pathname: string): boolean {
 export function isAppAskPagePath(pathname: string): boolean {
   return /^\/apps\/[^/]+\/component\/ai\/chat\/?$/.test(pathname);
 }
+
+/**
+ * Is `pathname` a page of the app that is code and no designable item: a
+ * component page (`/apps/APP/component/NS/NAME`) or one of the approvals pages
+ * the inbox opens (`/apps/APP/system/approvals`, `.../ai-approvals`)? In
+ * Design mode such a page is held whole (objectstack#46474).
+ */
+export function isCodePagePath(pathname: string): boolean {
+  return /^\/apps\/[^/]+\/(?:component\/|system\/(?:ai-)?approvals\/?$)/.test(pathname);
+}

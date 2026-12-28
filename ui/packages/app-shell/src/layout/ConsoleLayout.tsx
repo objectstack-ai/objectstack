@@ -44,6 +44,7 @@ import { useHomePath } from '../hooks/useHomePath.js';
 import { AppHeader } from './AppHeader.js';
 import { DesignModeProvider, useDesignModeController } from './designMode.js';
 import { DesignModeBar } from './DesignModeBar.js';
+import { DesignModePageHold } from './DesignModePageHold.js';
 import { DesignModeStagedPinsBridge } from './DesignModeHeaderPins.js';
 import { useDesignModeArrival } from './useDesignModeArrival.js';
 import { useResponsiveSidebar } from '../hooks/useResponsiveSidebar.js';
@@ -491,7 +492,9 @@ export function ConsoleLayout({
         {/* objectstack#37858 — a route whose page draws no button group gets
             the assistant's entry at its top-right corner. */}
         <ShellAssistantFallback />
-        {children}
+        {/* objectstack#46474 — no file is uploaded from a page under the mode,
+            and a page that is code is held whole. */}
+        <DesignModePageHold>{children}</DesignModePageHold>
         </div>
         </ShellPageActionsScope>
       </ConsoleLayoutInner>

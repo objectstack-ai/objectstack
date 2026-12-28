@@ -4159,6 +4159,7 @@ const es = {
     },
     saveFailed: 'Algunos cambios no se guardaron: {{reason}}',
     editorOpen: 'Guarda o descarta los cambios del panel de control o del informe antes de entrar en el modo de diseño.',
+    nothingChangedHere: 'Aquí no se puede cambiar nada en el modo de diseño.',
     menu: {
       title: 'Menú',
       addItem: 'Añadir elemento de menú',
