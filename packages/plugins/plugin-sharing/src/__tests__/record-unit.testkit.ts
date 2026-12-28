@@ -1,0 +1,77 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0172 D2] What the tests of a rule that takes its business unit from the record
+ * share: the waits, short enough for a test, two units, and transactions held open at a
+ * point the test chooses.
+ *
+ * `.testkit.ts`, not `.test.ts`: it holds no assertions and is not collected as a suite.
+ * Only tests import it, so it is never bundled into `dist`.
+ */
+
+import { DEAL, deferred, SYSTEM } from './rule-pass.testkit.js';
+import {
+  bootUnitDatabase, pause, RULE, type Database, type UnitDatabase, type UnitDatabaseOptions, type UnitServer,
+} from './unit-rule-pass.testkit.js';
+
+export const EAST = 'bu_east';
+export const SOUTH = 'bu_south';
+/** A person, and the unit they are in, are of no interest here: the row names the unit. */
+export const WAITS = { ruleWriteMs: 30_000, updateMs: 30_000, followMs: 2_000 } as const;
+/** Long enough for a statement to reach the database and wait there. */
+export const REACHES_THE_LOCK_MS = 200;
+
+/** A promise, and whether it has ended. */
+export function watched<T>(promise: Promise<T>) {
+  const state = { ended: false };
+  const done = promise.finally(() => { state.ended = true; });
+  done.catch(() => {});
+  return { state, done };
+}
+
+/** Run `body` in a transaction of `server` that stays open until `commit` or `rollback`. */
+export async function openWith(server: UnitServer, body: () => Promise<unknown>) {
+  const over = deferred();
+  const reached = deferred();
+  let undo = false;
+  const done = server.ql.transaction(async () => {
+    await body();
+    reached.resolve();
+    await over.promise;
+    if (undo) throw new Error('rolled back by the test');
+  }, SYSTEM as never);
+  done.catch(() => {});
+  await Promise.race([reached.promise, done]);
+  return {
+    commit: async () => { over.resolve(); await done; },
+    rollback: async () => { undo = true; over.resolve(); await done.catch(() => {}); },
+  };
+}
+
+export async function bootRecordUnits(database: Database, options: UnitDatabaseOptions = {}) {
+  const t: UnitDatabase = await bootUnitDatabase(database, { recordUnits: WAITS, patienceMs: 30_000, ...options });
+  await t.unit(1, EAST);
+  await t.unit(1, SOUTH);
+  const other = await t.boot();
+  const write = (server: UnitServer) => ({
+    insert: (data: Record<string, unknown>) => server.ql.insert(DEAL, { stage: 'open', owner_id: 'u_owner', ...data } as never, { context: IN(data) } as never),
+    update: (id: string, data: Record<string, unknown>) => server.ql.update(DEAL, { id, ...data }, { context: SYSTEM } as never),
+    updateWhere: (where: Record<string, unknown>, data: Record<string, unknown>) =>
+      server.ql.update(DEAL, data, { where, multi: true, context: SYSTEM } as never),
+    rule: (data: Record<string, unknown>, id = RULE) => server.ql.update('sys_sharing_rule', { id, ...data }, { context: SYSTEM } as never),
+  });
+  return {
+    ...t, other, by: write(t.one), byOther: write(other),
+    /** `record unit` for each row of the rule. */
+    shared: async (rule = RULE) => (await t.rowsOf(rule)).map((row) => `${row.record_id} ${row.recipient_id}`),
+    record: async (id: string) => (await t.read(DEAL, { id }))[0],
+    owed: async (rule = RULE) => Boolean((await t.read('sys_sharing_rule_pass', { rule }))[0]?.owed),
+  };
+}
+
+export type RecordUnitDatabase = Awaited<ReturnType<typeof bootRecordUnits>>;
+
+/** The system, writing inside the organization of `data`. */
+const IN = (data: Record<string, unknown>) => ({ isSystem: true, tenantId: data.organization_id ?? 'org_a', positions: [], permissions: [] }) as never;
+
+export { pause };
