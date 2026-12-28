@@ -220,9 +220,8 @@ describe('a step on a record opens its read, and no write of the record or of it
     const saves = async (set: { name: string }, row: Record<string, unknown>, sent: string | null) => {
       const h = await boot([]);
       vi.spyOn(h.plugin as any, 'getCallerPreImage').mockResolvedValue(row);
-      const { code } = await outcome(() => h.engine.update(ORDER, { id: 'd_shared', name: 'x', owner_id: sent }, { context: context(set) } as any));
-      const after: any = await h.engine.findOne(ORDER, { where: { id: 'd_shared' }, context: SYS } as any);
-      expect([after.owner_id, after.name], String(code)).toEqual(['u_submitter', code === undefined ? 'x' : 'd_shared']);
+      const { code } = await outcome(() => h.engine.update(ORDER, { id: 'd_shared', name: 'x', owner_id: sent }, { context: context(set) }));
+      expect((await stored(h, ORDER)).records, String(code)).toContain(`d_shared=${code === undefined ? 'x' : 'd_shared'}/u_submitter`);
       return code === undefined;
     };
     expect(await saves(OWN, { ...without, owner_id }, owner_id), 'CONTROL: read, and carried').toBe(true);
