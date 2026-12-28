@@ -1795,6 +1795,21 @@ describe('DatasetReportRenderer — a relationship path in the report filter (ob
     expect(onDrill.mock.calls[0][0]).not.toHaveProperty('notice');
   });
 
+  it('a measure scope that names a related record reaches the list as the server wrote it (objectstack#46448)', async () => {
+    const onDrill = vi.fn();
+    const scope = { $and: [{ order: { status: 'open' } }, { amount: { $null: false } }] };
+    render(
+      <DatasetReportRenderer
+        report={{ name: 'r', type: 'summary', dataset: 'order_metrics', rows: ['status'], values: ['amount'] }}
+        dataSource={makeSource({ order_metrics: { ...orderAnswer.order_metrics, drillScopes: { amount: scope } } })}
+        onDrill={onDrill}
+      />,
+    );
+    await clickRow();
+    expect(onDrill.mock.calls[0][0].objectFilter).toEqual({ $and: [scope, { status: 'open' }] });
+    expect(onDrill.mock.calls[0][0]).not.toHaveProperty('notice');
+  });
+
   it('beside a relationship-path dimension, both reach the list nested and nothing names a dotted key', async () => {
     const src = {
       ...makeSource({
