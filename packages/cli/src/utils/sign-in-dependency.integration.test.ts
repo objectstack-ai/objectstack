@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import '@objectstack/cloud-connection';
 import '@objectstack/driver-sql';
 import '@objectstack/driver-turso';
+import '@objectstack/metadata-protocol';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-auth';
 import '@objectstack/plugin-security';
