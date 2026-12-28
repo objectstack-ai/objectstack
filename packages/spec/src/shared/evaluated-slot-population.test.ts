@@ -241,6 +241,7 @@ const POSITIONS: ReadonlyArray<readonly [string, () => z.ZodType]> = [
   ['data/field.zod.ts:FieldSchema.readonlyWhen', () => slot(FieldSchema, 'readonlyWhen')],
   ['data/field.zod.ts:FieldSchema.requiredWhen', () => slot(FieldSchema, 'requiredWhen')],
   ['data/field.zod.ts:SelectOptionSchema.visibleWhen', () => slot(SelectOptionSchema, 'visibleWhen')],
+  ['data/field.zod.ts:InlineGridColumnSchema.visibleWhen', () => slot(InlineGridColumnSchema, 'visibleWhen')],
   ['data/field.zod.ts:InlineGridColumnSchema.readonlyWhen', () => slot(InlineGridColumnSchema, 'readonlyWhen')],
   ['data/field.zod.ts:InlineGridColumnSchema.requiredWhen', () => slot(InlineGridColumnSchema, 'requiredWhen')],
   ['data/hook.zod.ts:HookSchema.condition', () => slot(HookSchema, 'condition')],

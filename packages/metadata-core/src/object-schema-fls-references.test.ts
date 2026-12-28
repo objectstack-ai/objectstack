@@ -623,6 +623,15 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
             expect((thisWhole.document as any).fieldGroups[0]).not.toHaveProperty('amountField');
         });
 
+        it('[#46538] deletes a column\'s `visibleWhen` that reads a header field the caller is denied, and keeps the column and any other', () => {
+            const shown = { ...group, tableColumns: undefined, amountField: undefined, formColumns: [
+                { name: 'note', visibleWhen: { dialect: 'cel', source: 'parent.secret_score > 0' } },
+                { name: 'rate', visibleWhen: { dialect: 'cel', source: "parent.title == 'x'" } },
+            ] };
+            const result = maskWithChild({ name: 'thing', fields: fieldsWith({}), fieldGroups: [shown] }, ['note', 'rate', 'secret_score']);
+            expect((result.document as any).fieldGroups[0].formColumns).toEqual([{ name: 'note' }, shown.formColumns[1]]);
+        });
+
         it('deletes a key the child read empties, so the readers fall back to the relationship field\'s own', () => {
             const only = { key: 'lines', label: 'Lines', relatedList: 'task', tableColumns: ['secret_score'], formColumns: [{ name: 'secret_score' }], amountField: 'secret_score', inlineEdit: 'form' };
             const result = maskWithChild({ name: 'thing', fields: fieldsWith({}), fieldGroups: [only] }, ['subject']);

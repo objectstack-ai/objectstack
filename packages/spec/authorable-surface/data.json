@@ -548,6 +548,7 @@
     "data/InlineGridColumn:scale",
     "data/InlineGridColumn:step",
     "data/InlineGridColumn:type",
+    "data/InlineGridColumn:visibleWhen",
     "data/InlineGridColumn:width",
     "data/JSONValidation:_lock",
     "data/JSONValidation:_lockDocsUrl",

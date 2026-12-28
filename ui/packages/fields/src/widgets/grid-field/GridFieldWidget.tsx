@@ -68,6 +68,7 @@ import { optionRecordOf, optionsOffered } from './lineOptions.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { isRefusedCell, RefusedColumnsNote } from './refusedColumns.js';
 import { useAdornmentInset } from '../adornmentInset.js';
+import { columnIsAway } from '../columnsInView.js';
 // The grid's pure half: the column type, the computed-cell evaluator, the
 // lookup-pick patch and the row marks. They live beside the public face in
 // `../GridField.ts`, in the eager chunk, because `@object-ui/fields` exports
@@ -972,10 +973,17 @@ function GridFieldBody({
   // via the column chooser (mainstream "personalize columns" pattern). Required
   // columns are always visible; nothing is ever silently dropped.
   const [extraShown, setExtraShown] = React.useState<Set<string>>(() => new Set());
-  const optionalColumns = allColumns.filter((c) => c.defaultHidden && !c.required);
-  const columns: GridColumn[] = allColumns.filter(
+  // A column whose `visibleWhen` is FALSE is not in the grid at all, so the
+  // chooser does not offer it either. The one the person is in stays until they
+  // leave the cell: emptying its last value must not take the cell from under
+  // them (objectstack#46538).
+  const [visitedColumn, setVisitedColumn] = React.useState<string | null>(null);
+  const columnsHere = allColumns.filter((c) => c.name === visitedColumn || !columnIsAway(c, rows, contextRecord));
+  const optionalColumns = columnsHere.filter((c) => c.defaultHidden && !c.required);
+  const columns: GridColumn[] = columnsHere.filter(
     (c) => isShownByDefault(c) || extraShown.has(c.name),
   );
+  const optionalShown = optionalColumns.filter((c) => extraShown.has(c.name)).length;
   // Every column an edit works out, drawn or not (objectstack#45096).
   const workedOutColumns: GridColumn[] = [
     ...columns,
@@ -1286,8 +1294,14 @@ function GridFieldBody({
     if (!cell || !key || !gridRef.current?.contains(cell)) return null;
     return { key, rowIdx: Number(key.slice(0, key.indexOf(':'))) };
   };
+  /** The column of the cell `key`, when a `visibleWhen` may take it out of the grid. */
+  const conditionalColumnAt = (key: string | undefined): string | null => {
+    const name = key?.slice(key.indexOf(':') + 1);
+    return allColumns.some((c) => c.name === name && c.visibleWhen != null) ? name! : null;
+  };
   const onGridFocus = (e: React.FocusEvent) => {
     const at = cellKeyOf(e.target);
+    if (gridRef.current?.contains(e.target)) setVisitedColumn(conditionalColumnAt(at?.key));
     if (!at || cellVisit.current?.key === at.key) return;
     const row = rowsRef.current[at.rowIdx];
     cellVisit.current = row ? { key: at.key, rowIdx: at.rowIdx, row, count: rowsRef.current.length } : null;
@@ -1297,6 +1311,7 @@ function GridFieldBody({
     // Into a cell's own panel (portaled out of the table) is still the visit.
     if (to && (gridRef.current?.contains(to) || to.closest('[data-radix-popper-content-wrapper]'))) return;
     cellVisit.current = null;
+    setVisitedColumn(null);
   };
   // Tab has landed on `target`. A browser counts a control under the pinned
   // buttons as in view, so it is brought clear of them here ({@link LINE_ACTIONS_ROOM}).
@@ -1502,9 +1517,9 @@ function GridFieldBody({
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
           {t('table.columns', { defaultValue: 'Columns' })}
-          {extraShown.size > 0 && (
+          {optionalShown > 0 && (
             <span className="rounded-full bg-primary/10 px-1.5 text-xs font-medium text-primary">
-              +{extraShown.size}
+              +{optionalShown}
             </span>
           )}
         </Button>

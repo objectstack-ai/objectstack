@@ -678,7 +678,8 @@ const option = block({ label: keep, value: keep, description: keep, color: keep,
  * [ADR-0106 D1] Every `InlineGridColumnSchema` key, classified. A column's
  * `name` is a field of THIS object (the child the grid edits); its lookup
  * `reference` / `displayField` / `idField` name the referenced object and its
- * fields; its `readonlyWhen` / `requiredWhen` read the row as `record`.
+ * fields; its `readonlyWhen` / `requiredWhen` read the row as `record`, and its
+ * `visibleWhen` (#46538) reads the header alone.
  * Pinned against the live schema shape by `object-schema-fls-references.test.ts`.
  */
 export const INLINE_COLUMN_POSITIONS: Readonly<Record<string, Scrub>> = {
@@ -689,6 +690,7 @@ export const INLINE_COLUMN_POSITIONS: Readonly<Record<string, Scrub>> = {
     max: keep,
     // Judged by `inlineColumn` before the table runs: a denied one drops the column.
     expr: keep,
+    visibleWhen: expression,
     readonlyWhen: expression,
     requiredWhen: expression,
 };
@@ -744,15 +746,19 @@ function predicateHeaderFields(value: unknown): string[] {
     return predicateSources(value).flatMap((text) => [...text.matchAll(HEADER_REFERENCE)].map((m) => m[1]!));
 }
 
+/** The predicates a `formColumns` entry carries, over the row (`record`) and the header (`parent`). */
+const COLUMN_PREDICATES = ['visibleWhen', 'readonlyWhen', 'requiredWhen'] as const;
+
 /**
  * A `formColumns` entry's facets other than its child reads, against THIS
- * object: {@link INLINE_COLUMN_POSITIONS}, except that the two predicates are
+ * object: {@link INLINE_COLUMN_POSITIONS}, except that the predicates are
  * read by scope in {@link placedFormColumn} — `record.*` on the child,
  * `parent.*` here — so a row read sharing a denied name of this object is not
  * taken for one.
  */
 const PLACED_FORM_COLUMN_POSITIONS: Readonly<Record<string, Scrub>> = {
     ...INLINE_COLUMN_POSITIONS,
+    visibleWhen: keep,
     readonlyWhen: keep,
     requiredWhen: keep,
 };
@@ -769,7 +775,7 @@ const fieldRoot = (name: string): string => name.split('.', 1)[0]!;
 /**
  * [#41414] Every child field a placing group's table keys read: the
  * `tableColumns` names, each `formColumns` entry's `name`, the fields its
- * `expr` computes from and its `readonlyWhen` / `requiredWhen` read on the row,
+ * `expr` computes from and its `visibleWhen` / `readonlyWhen` / `requiredWhen` read on the row,
  * and `amountField`. Root segments; duplicates kept.
  */
 export function placedTableFields(group: Record<string, unknown>): string[] {
@@ -782,7 +788,7 @@ export function placedTableFields(group: Record<string, unknown>): string[] {
             if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
             const rec = entry as Record<string, unknown>;
             if (typeof rec.name === 'string') out.push(fieldRoot(rec.name));
-            out.push(...exprFields(rec.expr), ...predicateRowFields(rec.readonlyWhen), ...predicateRowFields(rec.requiredWhen));
+            out.push(...exprFields(rec.expr), ...COLUMN_PREDICATES.flatMap((key) => predicateRowFields(rec[key])));
         }
     }
     if (typeof group.amountField === 'string') out.push(fieldRoot(group.amountField));
@@ -792,9 +798,10 @@ export function placedTableFields(group: Record<string, unknown>): string[] {
 /**
  * [#41414] One `formColumns` entry, judged on the child: dropped when its
  * `name` is not readable there or its `expr` computes from a field that is not
- * (serving it would show a different number); a `readonlyWhen` /
- * `requiredWhen` reading an unreadable row field (`record.*`), or a denied
- * field of THIS object on the header (`parent.*`), is deleted. Its other
+ * (serving it would show a different number); a `visibleWhen` /
+ * `readonlyWhen` / `requiredWhen` reading an unreadable row field
+ * (`record.*`), or a denied field of THIS object on the header (`parent.*`),
+ * is deleted, and a column without its `visibleWhen` stays in the grid. Its other
  * facets are scrubbed against THIS object ({@link PLACED_FORM_COLUMN_POSITIONS}).
  */
 function placedFormColumn(readable: (field: string) => boolean): Scrub {
@@ -804,7 +811,7 @@ function placedFormColumn(readable: (field: string) => boolean): Scrub {
         if (typeof rec.name !== 'string' || !readable(fieldRoot(rec.name))) return REMOVE;
         if (!exprFields(rec.expr).every(readable)) return REMOVE;
         let entry = rec;
-        for (const key of ['readonlyWhen', 'requiredWhen'] as const) {
+        for (const key of COLUMN_PREDICATES) {
             if (entry[key] === undefined) continue;
             if (!predicateRowFields(entry[key]).every(readable) || predicateHeaderFields(entry[key]).some((field) => denied.has(field))) {
                 const { [key]: _dropped, ...rest } = entry;
