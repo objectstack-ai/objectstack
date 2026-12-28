@@ -3501,6 +3501,14 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Desglose",
         helpText: "Haz clic en una fila o celda resumida para abrir los registros que hay detrás."
       },
+      userFilters: {
+        label: "Filtros para el lector",
+        helpText: "Por qué se puede filtrar este informe al leerlo. Lo que cada persona elige no se guarda."
+      },
+      "userFilters.dimensions": {
+        label: "Filtrar por",
+        helpText: "Agrupaciones de la fuente de datos que apuntan a registros, como un almacén o un grupo de artículos. Un grupo incluye también los grupos que tiene por debajo."
+      },
       blocks: {
         label: "Bloques",
         helpText: "Subinformes, cada uno con su propia fuente de datos (solo informes joined)."

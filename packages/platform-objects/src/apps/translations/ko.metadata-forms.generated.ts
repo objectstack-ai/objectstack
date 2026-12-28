@@ -3501,6 +3501,14 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "드릴다운",
         helpText: "집계된 행/셀을 클릭해 기본 레코드 열기"
       },
+      userFilters: {
+        label: "독자용 필터",
+        helpText: "이 보고서를 읽는 사람이 필터링할 수 있는 기준입니다. 선택한 내용은 저장되지 않습니다."
+      },
+      "userFilters.dimensions": {
+        label: "필터 기준",
+        helpText: "창고나 품목 그룹처럼 레코드를 가리키는 데이터 소스의 그룹입니다. 그룹을 선택하면 그 아래 그룹도 포함됩니다."
+      },
       blocks: {
         label: "블록",
         helpText: "데이터 세트에 바인딩된 하위 보고서(결합 보고서 전용)"

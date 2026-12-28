@@ -139,6 +139,7 @@ const report = defineReport({
 | `columns`       | `string[]`                                     | Dimension **names** across — the matrix pivot axis.               |
 | `values`        | `string[]`                                     | Measure **names** to display.                                     |
 | `runtimeFilter` | filter condition                               | Scope filter, merged with the filter the host passes at render.    |
+| `userFilters`   | `{ dimensions: string[] }`                     | One record picker per named dimension, above the report; not on a `joined` one. |
 | `order`         | `{ by, direction }[]`                          | Result ordering, most significant key first.                      |
 | `drilldown`     | `boolean`                                      | Defaults to `true`.                                               |
 | `chart`         | object                                         | Embedded visualization over the same selection.                   |
