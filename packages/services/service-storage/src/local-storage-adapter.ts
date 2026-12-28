@@ -2,6 +2,7 @@
 
 import { promises as fs, createReadStream, createWriteStream } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   NoopMetricsRegistry,
@@ -59,6 +60,16 @@ export interface LocalStorageAdapterOptions {
  * parts through `ListObjectsV2` either.
  */
 const PARTS_DIR_NAME = '.parts';
+
+/**
+ * The temporary name a file is written under until it is whole (see
+ * `LocalStorageAdapter.writeWhole`). It stands beside its target, so the
+ * rename stays on one filesystem, and carries nothing of the target's name,
+ * so a name at the length limit still has one. Skipped by `list()`: a process
+ * that stops mid-write leaves it behind, and it is no stored object.
+ */
+const TEMPORARY_NAME = /^\.os-writing-[0-9a-f-]{36}$/;
+const temporaryName = (): string => `.os-writing-${randomUUID()}`;
 
 /**
  * Insert `value` into the ascending array `out`, keeping it sorted and no
@@ -205,6 +216,25 @@ export class LocalStorageAdapter implements IStorageService {
     return join(this.partsDir, uploadId, String(partNumber).padStart(8, '0'));
   }
 
+  /**
+   * Put a file together under a temporary name and give it its own only once
+   * `write` has written and closed all of it: a name holds a whole file or
+   * what it held before. After a failure the temporary file is gone and the
+   * error is the caller's. Every write of file bytes goes through here.
+   */
+  private async writeWhole(target: string, write: (path: string) => Promise<void>): Promise<void> {
+    await fs.mkdir(dirname(target), { recursive: true });
+    const temporary = join(dirname(target), temporaryName());
+    try {
+      await write(temporary);
+      await fs.rename(temporary, target);
+    } catch (err) {
+      // Best effort: the write's own error is the one the caller needs.
+      await fs.rm(temporary, { force: true }).catch(() => {});
+      throw err;
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Basic file operations
   // ---------------------------------------------------------------------------
@@ -216,10 +246,9 @@ export class LocalStorageAdapter implements IStorageService {
   ): Promise<void> {
     return this.track('put', async () => {
       const filePath = this.resolvePath(key);
-      await fs.mkdir(dirname(filePath), { recursive: true });
 
       if (data instanceof Buffer) {
-        await fs.writeFile(filePath, data);
+        await this.writeWhole(filePath, (path) => fs.writeFile(path, data));
         return;
       }
 
@@ -232,7 +261,7 @@ export class LocalStorageAdapter implements IStorageService {
         done = result.done;
         if (result.value) chunks.push(result.value);
       }
-      await fs.writeFile(filePath, Buffer.concat(chunks));
+      await this.writeWhole(filePath, (path) => fs.writeFile(path, Buffer.concat(chunks)));
     });
   }
 
@@ -388,6 +417,8 @@ export class LocalStorageAdapter implements IStorageService {
 
       // Symlinks, sockets and FIFOs are not stored objects either.
       if (!entry.isFile()) continue;
+      // Nor is a file still being written.
+      if (TEMPORARY_NAME.test(entry.name)) continue;
       if (!key.startsWith(prefix)) continue;
       if (after !== undefined && key <= after) continue;
 
@@ -524,8 +555,7 @@ export class LocalStorageAdapter implements IStorageService {
       throw new Error(`uploadChunk: partNumber must be a positive integer (got ${partNumber})`);
     }
     const partPath = this.resolvePartPath(uploadId, partNumber);
-    await fs.mkdir(dirname(partPath), { recursive: true });
-    await fs.writeFile(partPath, data);
+    await this.writeWhole(partPath, (path) => fs.writeFile(path, data));
     // ETag for local mode = hex md5 of part bytes (matches S3 single-part ETag format)
     const { createHash } = await import('node:crypto');
     return createHash('md5').update(data).digest('hex');
@@ -548,27 +578,19 @@ export class LocalStorageAdapter implements IStorageService {
     }
 
     const sortedParts = [...parts].sort((a, b) => a.partNumber - b.partNumber);
-    const finalPath = this.resolvePath(targetKey);
-    await fs.mkdir(dirname(finalPath), { recursive: true });
+    const partPaths = sortedParts.map((p) => this.resolvePartPath(uploadId, p.partNumber));
 
-    // Stream-concat parts into the final file
-    const out = createWriteStream(finalPath);
-    try {
-      for (const p of sortedParts) {
-        const partPath = this.resolvePartPath(uploadId, p.partNumber);
-        await new Promise<void>((resolve, reject) => {
-          const inp = createReadStream(partPath);
-          inp.on('error', reject);
-          inp.on('end', () => resolve());
-          inp.pipe(out, { end: false });
-        });
-      }
-    } finally {
-      await new Promise<void>((resolve) => out.end(() => resolve()));
-    }
+    // Streamed part by part, never a part read whole. `pipeline` listens to
+    // both sides, and settles only once the file is closed.
+    await this.writeWhole(this.resolvePath(targetKey), (path) =>
+      pipeline(async function* () {
+        for (const partPath of partPaths) yield* createReadStream(partPath);
+      }, createWriteStream(path)),
+    );
 
-    // Cleanup part directory
-    await fs.rm(dir, { recursive: true, force: true });
+    // The parts go last: a completion that failed can be sent again. The file
+    // stands by now, so parts that cannot be removed do not undo it.
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
     return targetKey;
   }
 
