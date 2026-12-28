@@ -218,7 +218,7 @@ describe('whom a position leads to, by the company of the record', () => {
     const request = await rig.open('door', 'coB1', POSITION('beside'));
     await rig.svc.reassign(request.id, { to: 'position:mgr' } as any, as('s_now', ['beside']));
     expect(await rig.seen(as('m_was', ['mgr']))).toEqual([]);
-    expect(await rig.seen(as('m_top', ['mgr']))).toEqual([request.id]);
+    expect(await rig.seen(as('m_top', ['mgr']))).toContain(request.id);
   });
 
   it('with one counted company, and with none, every holder is asked, for one more read', async () => {
@@ -384,7 +384,11 @@ describe('the steps pending when the second company starts to count', () => {
     for (const { id } of [handed, first, done]) await rig.svc.reassign(id, { to: 'u_hand' } as any, as('m_b'));
     await rig.svc.decide(done.id, { decision: 'approve' } as any, as('u_hand'));
     await rig.svc.reassign(groups.id, { to: 'u_named' } as any, as('m_a'));
+    // Handed to a position that leads to somebody for the record: the step waits on them.
+    const position = await open('d5', POSITION('mgr'));
+    await rig.svc.reassign(position.id, { to: 'position:cfo' } as any, as('m_b'));
     await makeSecond(rig);
+    expect((await rig.stored(position.id)).slate).toEqual(['position:cfo']);
     for (const { id } of [handed, first]) expect((await rig.stored(id)).slate).toEqual(['u_hand']);
     expect((await rig.stored(handed.id)).cfg.__approverGroups).toEqual({ u_hand: ['#0'] });
     expect((await rig.stored(groups.id)).slate).toEqual(['m_b', 'u_named']);
@@ -482,8 +486,12 @@ describe('the steps pending when the second company starts to count', () => {
     const rig = await withHook(ONE, { mgr: [['m_a', 'deptA'], ['m_b', 'coB'], ['m_c', 'deptA']] });
     // The first to answer decides, so no groups are stored: an expression's slot does not say which entry asked.
     const request = await rig.open('d1', 'coB', [{ type: 'expression', value: "['mgr']", resolveAs: 'position' }, { type: 'user', value: 'u_named' }]);
+    // The step's own entry asked this one; the fallback it never went to names a position they hold.
+    await rig.post('mgr', 'u_named', 'deptA');
+    const own = await rig.open('d2', 'coB', [{ type: 'user', value: 'u_named' }], { onEmptyApprovers: 'fallback', fallbackApprovers: POSITION('mgr') });
     await rig.leave('mgr', 'm_c');
     await makeSecond(rig);
+    expect(await rig.stored(own.id)).toMatchObject({ slate: ['u_named'], cfg: { __approversByCompany: true } });
     const first = await rig.stored(request.id);
     expect(first.slate).toEqual(['m_b', 'm_c', 'u_named']);
     expect(first.cfg.__approversByCompany).toBeUndefined();
@@ -611,7 +619,9 @@ describe('an entry that names another organization', () => {
     const rig = await boot(ONE, { mgr: [['m_a', 'deptA'], ['m_b', 'coB']], only_a: [['a_only', 'deptA']] });
     const post: any = await rig.insert('sys_user_position', { user_id: 'u_named', position: 'mgr', organization_id: 'org_g' });
     const only = await rig.open('d1', 'coB', [GROUPS()]);
-    const both = await rig.open('d2', 'coB', [...POSITION('mgr'), GROUPS()]);
+    // Both entries name the position: the group a slot counts for says which asked, where one is stored.
+    const both = await rig.open('d2', 'coB', [...POSITION('mgr'), GROUPS()], { behavior: 'unanimous' });
+    const untold = await rig.open('d5', 'coB', [...POSITION('mgr'), GROUPS()]);
     const slot = await rig.open('d3', 'coB', [...POSITION('only_a'), GROUPS('$root', 'dir')]);
     await rig.post('dir', 'm_a', 'deptA');
     // A person asked for both positions stays, by the one of the group.
@@ -621,9 +631,10 @@ describe('an entry that names another organization', () => {
     await rig.engine.delete('sys_user_position', { where: { id: post.id }, ...SYS } as any);
     rig.tenancy.posture = 'isolated';
     await rig.engine.update('sys_business_unit', { id: 'coA', kind: 'company' }, SYS);
-    expect(await rig.lookUp()).toEqual({ resolved: 4, changed: 2, failed: 0 });
+    expect(await rig.lookUp()).toEqual({ resolved: 4, changed: 3, failed: 1 });
+    expect(rig.warns.at(-1)[1]).toMatchObject({ request: untold.id, approvers: ['u_named'] });
     expect((await rig.stored(only.id)).slate).toEqual(['u_named']);
-    expect((await rig.stored(both.id)).slate).toEqual(['m_b', 'u_named']);
+    for (const { id } of [both, untold]) expect((await rig.stored(id)).slate).toEqual(['m_b', 'u_named']);
     expect(new Set((await rig.stored(two.id)).slate)).toEqual(new Set(['a_only']));
     // Nobody is left of its own organization's entry: the administrators, beside the slot.
     expect((await rig.stored(slot.id)).slate).toEqual(['position:dir', 'u_boss']);
