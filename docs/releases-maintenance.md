@@ -241,8 +241,9 @@ Set up once, by a repository administrator, in this order:
 
    When npm asks for the second factor, tick the choice to skip it for five minutes; it
    asks again when they are over. After a stop, run the same command again: a package
-   that is registered already is counted as done. ⛔ Paste no token into a chat, an issue or a
-   pull request; nothing here needs one.
+   that is registered already is counted as done. If the script says that GitHub did not
+   answer about `npm-next`, look at step 1 again and add `--environment-checked`.
+   ⛔ Paste no token into a chat, an issue or a pull request; nothing here needs one.
 4. Last, on the same day, **Settings → Secrets and variables → Actions → Variables**: create
    the repository variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` with the value `true`. ⛔ Create no
    variable of that name in the `npm-next` environment: there it wins over this one.

@@ -31,8 +31,9 @@
 // that does not exist creates it with no protection, so a release.yml changed on
 // any branch could then publish the package. `--run` reads the two settings from
 // GitHub, with no sign-in, and registers nothing when they do not hold. When
-// GitHub does not answer, it says what must hold and goes on, since the person
-// can look at the settings and this script cannot.
+// GitHub does not answer, it registers nothing either: somebody looks at the
+// settings, and `--environment-checked` says so. That flag answers for a missing
+// answer alone, never for settings that do not hold.
 //
 // ## When, and how to go on after a stop
 //
@@ -199,8 +200,9 @@ export async function main(argv = process.argv.slice(2), { env = process.env, np
   const flags = argv.filter((a) => a.startsWith('-'));
   const run = flags.includes('--run');
   const renew = flags.includes('--renew');
-  if (flags.some((f) => !['--run', '--renew'].includes(f)) || (renew && !run)) {
-    error(`usage: ${TRUST_SCRIPT} [--run [--renew]] [PACKAGE…]   (without --run it prints the commands and changes nothing)`);
+  const checked = flags.includes('--environment-checked');
+  if (flags.some((f) => !['--run', '--renew', '--environment-checked'].includes(f)) || ((renew || checked) && !run)) {
+    error(`usage: ${TRUST_SCRIPT} [--run [--renew] [--environment-checked]] [PACKAGE…]   (without --run it prints the commands and changes nothing)`);
     return 1;
   }
   try {
@@ -218,8 +220,9 @@ export async function main(argv = process.argv.slice(2), { env = process.env, np
     try {
       wrong = await readEnvironmentProblems(fetchImpl);
     } catch (err) {
-      error(`GitHub did not say how the environment ${TRUST.environment} is set up (${err.message}). ⛔ Go on only if it exists and admits the branch main alone (Settings, Environments): otherwise stop this with Ctrl+C now.`);
-      await sleep(10_000);
+      const unread = `GitHub did not say how the environment ${TRUST.environment} is set up (${err.message})`;
+      if (!checked) throw new Error(`${unread}. It must exist and admit the branch main alone. Try again later, or have a repository administrator look at it (Settings, Environments) and then add --environment-checked`);
+      log(`${unread}; going on, as --environment-checked says that somebody looked.`);
     }
     if (wrong.length) throw new Error(`${wrong.join('; ')}. A repository administrator sets it up first: with the packages registered and the environment missing or wider, any branch could publish them`);
     log(`Registering ${names.length} package(s) for ${TRUST.repository}, ${TRUST.file}, environment ${TRUST.environment}. When npm asks for the second factor, tick the choice to skip it for five minutes; it asks again when they are over.`);
@@ -229,7 +232,7 @@ export async function main(argv = process.argv.slice(2), { env = process.env, np
     if (r.stopped) error(`Stopped at ${r.stopped}: npm refused the registration and did not say what the package has (its message is above). Check \`npm whoami\`, that the account may publish the package, and that the choice to skip the second factor for five minutes was ticked, then run the same command again; what is done is skipped.`);
     if (r.already.length) log('npm does not say whether a registration that stood already has lapsed. If release.yml reports that npm refuses such a package, run this again with --run --renew and its name.');
     if (r.stopped || r.different.length) return 1;
-    log('Done. npm drops these registrations when no publish follows within two days: turn the switch on today.');
+    log('Done. npm drops these registrations when the first publish after them does not follow within two days: turn the switch on today.');
     return 0;
   } catch (err) {
     error(`${TRUST_SCRIPT}: ${err.message}. ${run ? 'What was registered before this stays; start again with the same command.' : 'Nothing was sent to npm.'}`);

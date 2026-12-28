@@ -1688,7 +1688,7 @@ export async function trustedPublishing({ root = REPO_ROOT, env = process.env, s
   const refused = group.names.filter((name) => states[name]);
   if (refused.length) {
     const all = refused.length === group.names.length;
-    problems.push(`npm gives this job no credential for ${refused.length} of ${group.names.length} package(s): ${refused.map((name) => `${name} (${states[name]})`).join('; ')}. Each needs this workflow and \`${NEXT_ENVIRONMENT}\` registered as its trusted publisher, and a registration lapses when no publish follows within two days. The person who holds the npm account registers them, or replaces what has lapsed, with \`node ${TRUST_SCRIPT} --run --renew${all ? '' : ` ${refused.join(' ')}`}\``);
+    problems.push(`npm gives this job no credential for ${refused.length} of ${group.names.length} package(s): ${refused.map((name) => `${name} (${states[name]})`).join('; ')}. Each needs this workflow and \`${NEXT_ENVIRONMENT}\` registered as its trusted publisher, and a registration lapses when the first publish after it does not follow within two days. The person who holds the npm account registers them, or replaces what has lapsed, with \`node ${TRUST_SCRIPT} --run --renew${all ? '' : ` ${refused.join(' ')}`}\``);
   }
   return { members: group.names.length, problems, unread };
 }
@@ -2892,9 +2892,12 @@ export async function selfTest() {
     return all.exit === 0 && all.creates.length === 3 && one.exit === 0 && one.creates.length === 1 && one.creates[0].includes(' @o/b ');
   });
   await t('⭐ npm-next missing, or open to more than main: nothing is registered', async () => (await Promise.all([{}, { ...GOOD, '/environments/npm-next': { status: 200, body: { deployment_branch_policy: null } } }, { ...GOOD, '/deployment-branch-policies?per_page=100': { status: 200, body: { branch_policies: [{ name: 'main' }, { name: '*' }] } } }].map((github) => driveTrust(['--run'], { github })))).every((r) => r.exit === 1 && r.creates.length === 0 && r.text.includes('npm-next') && r.text.includes('administrator')));
-  await t('GitHub gives no answer about it: the rule is said before the first registration', async () => {
-    const r = await driveTrust(['--run'], { github: { ...GOOD, '/environments/npm-next': { status: 403, body: null } } });
-    return r.exit === 0 && r.creates.length === 3 && r.text.indexOf('admits the branch main alone') !== -1 && r.text.indexOf('admits the branch main alone') < r.text.indexOf('[1/3]');
+  await t('⭐ GitHub gives no answer about it: nothing is registered until somebody says they looked, and that never covers settings that do not hold', async () => {
+    const unread = ['/environments/npm-next', '/deployment-branch-policies?per_page=100'].map((key) => ({ ...GOOD, [key]: { status: 403, body: null } }));
+    const stops = await Promise.all(unread.map((github) => driveTrust(['--run'], { github })));
+    const looked = await Promise.all(unread.map((github) => driveTrust(['--run', '--environment-checked'], { github })));
+    const missing = await driveTrust(['--run', '--environment-checked'], { github: {} });
+    return stops.every((r) => r.exit === 1 && r.creates.length === 0 && r.text.includes('must exist and admit the branch main alone')) && looked.every((r) => r.exit === 0 && r.creates.length === 3) && missing.exit === 1 && missing.creates.length === 0;
   });
   await t('⭐ started again after a stop, it counts what is registered and goes on with the rest', async () => {
     const has = {};
