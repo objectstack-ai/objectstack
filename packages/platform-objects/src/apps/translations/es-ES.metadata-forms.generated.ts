@@ -160,6 +160,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Oculta por defecto",
         helpText: "La columna empieza en el selector de columnas de la cuadrícula en lugar de en pantalla; el usuario puede mostrarla. La columna de un campo obligatorio siempre se muestra."
       },
+      "fieldGroups.formColumns.visibleWhen": {
+        label: "Condición de visibilidad",
+        helpText: "Predicado CEL sobre el registro principal (p. ej., parent.has_shelves == true). La cuadrícula tiene la columna solo mientras sea TRUE o mientras una línea tenga un valor en ella. Sin definir: siempre presente."
+      },
       "fieldGroups.inlineEdit": {
         label: "Edición en línea",
         helpText: "Cómo editan al hijo los formularios del padre: una cuadrícula editable, o una lista cuyas filas abren el formulario completo del hijo. Sin definir: la cuadrícula. Solo se permite con Lista relacionada.",

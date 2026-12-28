@@ -371,6 +371,10 @@
               "status": "live",
               "note": "objectui GridField.tsx lookup pick — copies same-named fields from the picked record into sibling columns unless col.autofill === false."
             },
+            "visibleWhen": {
+              "status": "live",
+              "note": "objectui grid-field/GridFieldWidget.tsx via columnsInView.ts#columnIsAway: one CEL predicate for the whole grid (parent scope only); the column leaves the grid and its chooser when FALSE and no line holds a value (#46538)."
+            },
             "readonlyWhen": {
               "status": "live",
               "note": "objectui GridField.tsx — per-row CEL predicate via resolveFieldRuleState (record + parent scope); cell renders read-only when TRUE."

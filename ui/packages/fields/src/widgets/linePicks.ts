@@ -14,6 +14,7 @@
  */
 import { fieldStaticallyReadOnlyByHand } from '@object-ui/core';
 import { booleanColumnsOf, isShownByDefault, lineIdOf, lineLockAtPick, sameNamedCopyTargets, type ColumnCurrencies, type GridColumn } from './GridField.js';
+import { columnIsAway } from './columnsInView.js';
 import type { AmountCurrency, LookupAutofillPair, PickTargetLock } from './lookupAutofill.js';
 import { sameValue } from './pickOverwriteRule.js';
 
@@ -62,6 +63,8 @@ export interface LinePickHost {
   readonly columnFields?: Readonly<Record<string, unknown>>;
   /** The lines as the server holds them. */
   readonly storedRows?: readonly Row[];
+  /** The lines as they are now: a value on any of them keeps its column in the grid. */
+  readonly lines?: readonly Row[];
   /** The document as it is now: a line's rule may read it as `parent`. */
   readonly parent?: () => Record<string, unknown> | undefined;
 }
@@ -106,7 +109,8 @@ export function openLinePicks(row: Row): OpenLinePicks {
   const replaced = new Map<string, unknown>();
 
   const stampFace = (face: Row, name: string, host: LinePickHost): Row => {
-    const columns = host.columns.filter(isShownByDefault);
+    const parent = host.parent?.();
+    const columns = host.columns.filter((c) => isShownByDefault(c) && !columnIsAway(c, host.lines ?? [row], parent));
     const col = columns.find((c) => c.name === name);
     if (!col || col.type !== 'lookup' || col.multiple) return face;
     // The save leaves such a field out, so a pick fills none (objectstack#46429).
