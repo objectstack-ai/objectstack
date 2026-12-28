@@ -10,8 +10,10 @@
  *    never left shared with the unit it has left.
  *  - **Every other save** ({@link RecordUnitWrite.follow}): an insert, a restore, an update
  *    that leaves those fields alone. The rows follow before it returns, in its transaction or
- *    after its commit, and it is never failed. What could not be settled is reported and the
- *    rules are owed a whole pass.
+ *    after its commit, and no failure to settle them is thrown. What could not be settled is
+ *    reported and the rules are owed a whole pass. The statements on the rows run in a savepoint.
+ *    The read of the rules and the request for the lock do not: where the database itself
+ *    refuses one of those, an open transaction ends with it, as on any refused statement.
  *
  * ## The order against a write of a rule
  *
@@ -117,7 +119,8 @@ export class RecordUnitWrite {
   /**
    * Settle `records` after a write that asks for no transaction. `write` is its hook
    * context, or anything that stands for one call. `added`: they are new, so no rule has a
-   * row on them yet. Never throws.
+   * row on them yet. Never throws; what a refused statement does to an open transaction is
+   * said at the head of this file.
    */
   async follow(object: string, records: readonly string[], write: unknown, added = false): Promise<void> {
     if (records.length === 0) return;

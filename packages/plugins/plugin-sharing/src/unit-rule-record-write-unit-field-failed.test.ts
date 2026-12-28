@@ -175,6 +175,24 @@ for (const database of DATABASES) {
         expect(await t.shared()).toEqual([`d1 ${SOUTH}`]);
       });
 
+      // PostgreSQL alone: InnoDB's locked read of the condition waits for every record it passes.
+      it.runIf(database.id === 'postgres')('by a condition leaves a record it found and did not write to the update that holds it', async () => {
+        await boot();
+        await t.unitFieldRule();
+        // As after two inserts whose rows are still to be written.
+        await t.deals(2, 'open', { unit: EAST });
+        let open: Awaited<ReturnType<typeof openWith>> | undefined;
+        t.one.ql.registerHook('beforeUpdate', async () => {
+          if (open) return;
+          // Both are found. The second stops matching, and another update moves it and stays open.
+          await t.other.driver.update(DEAL, 'd00001', { owner_id: 'u_next' } as never);
+          open = await openWith(t.other, () => t.byOther.update('d00001', { unit_id: SOUTH }));
+        }, { object: DEAL });
+        await t.by.updateWhere({ owner_id: 'u_owner' }, { unit_id: SOUTH });
+        await open!.commit();
+        expect(await t.shared()).toEqual([`d00000 ${SOUTH}`, `d00001 ${SOUTH}`]);
+      });
+
       it('two in one list inside a caller’s transaction, the second refused: neither is stored, nor is any row', async () => {
         await boot();
         await t.unitFieldRule();
@@ -302,6 +320,36 @@ for (const database of DATABASES) {
           expect(await t.owed()).toBe(false);
         },
       );
+
+      it.each([
+        ['an insert', () => insertIn('d2'), 3],
+        ['an update that leaves the field alone', () => t.by.update('d1', { owner_id: 'u_next' }), 2],
+      ] as const)('%s in a caller’s transaction, where the database refuses a statement about its rows, is stored with it, and the rule is owed a pass', async (_what, save, records) => {
+        await boot();
+        await t.unitFieldRule();
+        await t.by.insert({ id: 'd1', unit_id: EAST });
+        await t.evaluate();
+        const engine = t.one.ql as any;
+        const { find } = engine;
+        let refused = 0;
+        engine.find = async (object: string, ...rest: unknown[]) => {
+          // PostgreSQL ends the transaction there, or the savepoint the statement is in.
+          if (object === 'sys_record_share' && (refused += 1) === 1) {
+            await engine.transaction((context: any) => (t.one.driver as any).execute('select * from no_such_table', [], { transaction: context.transaction }), SYSTEM, { require: true });
+          }
+          return find.call(engine, object, ...rest);
+        };
+        await committed(async () => {
+          await save();
+          await insertIn('d3', { stage: 'closed' });
+        });
+        engine.find = find;
+        await t.marked();
+        expect(refused).toBeGreaterThan(0);
+        expect(await t.read(DEAL)).toHaveLength(records);
+        expect(await t.owed()).toBe(true);
+        expect(reported()).toHaveLength(1);
+      });
 
       it.runIf(onRows).each(['repeatable_read', 'serializable'])('an insert at %s is stored without a row, and the rule is owed a pass', async (level) => {
         await boot();
