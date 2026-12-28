@@ -14211,7 +14211,7 @@ function generatedOutputGlobs() {
  * Does a path list name both text that owns a card of its own and other files?
  *
  *   text    a path the mandate table covers. That table and the dispatch rule name the same four surfaces, so the
- *           rule's list is READ from it and never typed again; an ancestor of one (`docs/`) counts, as in the verdict;
+ *           rule's list is READ from it and never typed again. A wider directory (`docs/`) reads as in the verdict: `other`;
  *   other   everything else, less what makes no surface mixed: a test file, a changeset, a generated output (on the
  *           text side too: a generated reference page is nobody's drafting), a text budget ledger, and governed prose
  *           outside the list (`AGENTS.md`, a skill's `references/*.md`), which is text and not implementation.
