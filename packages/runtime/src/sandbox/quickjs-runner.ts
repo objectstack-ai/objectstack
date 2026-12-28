@@ -1927,9 +1927,10 @@ interface TxState {
   askedInside: boolean;
   /**
    * The body asked for a write that no rollback of this runner takes back: one
-   * outside a transaction it opened, or one whose commit went out. Set as the
-   * call is sent, before its answer, for a run stopped at its time limit does
-   * not wait for the answer. `false` is what lets a timeout say that nothing was
+   * outside a transaction it opened, one whose commit went out, or a mail or a
+   * timeline entry (`ctx.email.send`, `ctx.activity.append`), which act outside
+   * any transaction. Set as the call is sent, before its answer, for a run
+   * stopped at its time limit does not wait for the answer. `false` is what lets a timeout say that nothing was
    * saved ({@link actionTimeoutAnswer}); `stored` is about answered calls only.
    */
   mayBeStored: boolean;
@@ -3167,18 +3168,18 @@ function unknownCommitSentence(actionName: string, limitMs: number): string {
 /** [#46424] The code of an action stopped at its time limit when nothing it wrote is stored. */
 export const ACTION_TIMED_OUT = 'ACTION_TIMED_OUT' satisfies ErrorCode;
 /** [#46424] The code of an action that reached its time limit when what it wrote may be stored. */
-export const ACTION_RESULT_UNKNOWN = 'ACTION_RESULT_UNKNOWN' satisfies ErrorCode;
-export type ActionTimeoutCode = typeof ACTION_TIMED_OUT | typeof ACTION_RESULT_UNKNOWN;
+export const ACTION_OUTCOME_UNKNOWN = 'ACTION_OUTCOME_UNKNOWN' satisfies ErrorCode;
+export type ActionTimeoutCode = typeof ACTION_TIMED_OUT | typeof ACTION_OUTCOME_UNKNOWN;
 
 /**
  * [#46424] What an action's timeout declares. `ACTION_TIMED_OUT` promises that
  * nothing the body wrote is stored, so it may be pressed again. It is answered
  * only where the runner knows that: every write the body asked for was in a
  * transaction this run opened and never committed, which the teardown rolls back
- * ({@link TxState.mayBeStored}). Every other timeout is `ACTION_RESULT_UNKNOWN`.
+ * ({@link TxState.mayBeStored}). Every other timeout is `ACTION_OUTCOME_UNKNOWN`.
  */
 function actionTimeoutAnswer(mayBeStored: boolean): SandboxErrorInfo {
-  return { code: mayBeStored ? ACTION_RESULT_UNKNOWN : ACTION_TIMED_OUT, status: 500 };
+  return { code: mayBeStored ? ACTION_OUTCOME_UNKNOWN : ACTION_TIMED_OUT, status: 500 };
 }
 
 /**
@@ -3369,7 +3370,7 @@ function markRunnerOwnFault(err: SandboxError): SandboxError {
 export function actionTimeoutCodeOf(err: unknown): ActionTimeoutCode | undefined {
   if (!isRunnerOwnFault(err)) return undefined;
   const { code } = err as SandboxError;
-  return code === ACTION_TIMED_OUT || code === ACTION_RESULT_UNKNOWN ? code : undefined;
+  return code === ACTION_TIMED_OUT || code === ACTION_OUTCOME_UNKNOWN ? code : undefined;
 }
 
 /**

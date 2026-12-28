@@ -58,7 +58,7 @@ describe('an action that ran out of time, through the engine, on a database', ()
   it('stopped after a write of its own that is stored: the result is not known', async () => {
     expect(await press(OUTSIDE, { locale: 'de' })).toEqual({
       status: 500,
-      code: 'ACTION_RESULT_UNKNOWN',
+      code: 'ACTION_OUTCOME_UNKNOWN',
       userMessage: 'Die Aktion „Post receipt“ hat zu lange gedauert, und das Ergebnis ist nicht bekannt. Prüfen Sie den Datensatz, bevor Sie es erneut versuchen.',
       rows: 1,
     });
@@ -80,7 +80,7 @@ describe('the sentence', () => {
   const say = (caller: object | undefined, action: object = POST) => actionTimeoutMessage('ACTION_TIMED_OUT', action as never, caller);
 
   it.each(PLATFORM_LOCALE_TAGS)('is written in %s, both of them, with the label and without', (locale) => {
-    for (const code of ['ACTION_TIMED_OUT', 'ACTION_RESULT_UNKNOWN'] as const) {
+    for (const code of ['ACTION_TIMED_OUT', 'ACTION_OUTCOME_UNKNOWN'] as const) {
       const named = actionTimeoutMessage(code, POST, { locale });
       const unnamed = actionTimeoutMessage(code, { name: 'post', object: 'stock' }, { locale });
       expect(named).toContain('Post receipt');
