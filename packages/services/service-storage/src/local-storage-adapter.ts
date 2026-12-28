@@ -164,6 +164,14 @@ export class LocalStorageAdapter implements IStorageService {
   private readonly signingSecret: string;
   private readonly metrics: MetricsRegistry;
 
+  /**
+   * Says that an upload's chunks lie in this adapter's own staging until it
+   * removes them, so a completion can leave some behind. Read by the
+   * upload-session reap guard, which asks no adapter that does not say it.
+   * @internal
+   */
+  readonly keepsUploadChunks = true;
+
   constructor(options: LocalStorageAdapterOptions) {
     this.rootDir = options.rootDir;
     this.partsDir = join(this.rootDir, PARTS_DIR_NAME);
@@ -209,11 +217,16 @@ export class LocalStorageAdapter implements IStorageService {
     return join(this.rootDir, key);
   }
 
-  private resolvePartPath(uploadId: string, partNumber: number): string {
+  /** The directory holding one upload's chunks; every path into `.parts` is built here. */
+  private resolveUploadDir(uploadId: string): string {
     if (!/^[A-Za-z0-9_-]+$/.test(uploadId)) {
       throw new Error(`LocalStorageAdapter: invalid uploadId "${uploadId}"`);
     }
-    return join(this.partsDir, uploadId, String(partNumber).padStart(8, '0'));
+    return join(this.partsDir, uploadId);
+  }
+
+  private resolvePartPath(uploadId: string, partNumber: number): string {
+    return join(this.resolveUploadDir(uploadId), String(partNumber).padStart(8, '0'));
   }
 
   /**
@@ -541,7 +554,7 @@ export class LocalStorageAdapter implements IStorageService {
 
   async initiateChunkedUpload(key: string, options?: StorageUploadOptions): Promise<string> {
     const uploadId = randomUUID().replace(/-/g, '');
-    const dir = join(this.partsDir, uploadId);
+    const dir = this.resolveUploadDir(uploadId);
     await fs.mkdir(dir, { recursive: true });
     const meta = {
       key,
@@ -570,7 +583,7 @@ export class LocalStorageAdapter implements IStorageService {
     uploadId: string,
     parts: Array<{ partNumber: number; eTag: string }>,
   ): Promise<string> {
-    const dir = join(this.partsDir, uploadId);
+    const dir = this.resolveUploadDir(uploadId);
     let meta: { key?: string } = {};
     try {
       meta = JSON.parse(await fs.readFile(join(dir, '_meta.json'), 'utf8'));
@@ -610,6 +623,6 @@ export class LocalStorageAdapter implements IStorageService {
   }
 
   async abortChunkedUpload(uploadId: string): Promise<void> {
-    await fs.rm(join(this.partsDir, uploadId), { recursive: true, force: true });
+    await fs.rm(this.resolveUploadDir(uploadId), { recursive: true, force: true });
   }
 }

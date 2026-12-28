@@ -269,6 +269,13 @@ describe('LocalStorageAdapter', () => {
       await expect(fs.access(partsDir)).rejects.toThrow();
     });
 
+    it('refuses to abort an upload id that is not one', async () => {
+      await createTempDir();
+      await adapter.upload('kept/a.txt', Buffer.from('a'));
+      await expect(adapter.abortChunkedUpload!('../kept')).rejects.toThrow('invalid uploadId');
+      expect(await adapter.exists('kept/a.txt')).toBe(true);
+    });
+
     it('should reject invalid part numbers', async () => {
       await createTempDir();
       const uploadId = await adapter.initiateChunkedUpload!('invalid.bin');

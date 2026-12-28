@@ -249,7 +249,7 @@ describe('LocalStorageAdapter: a file appears under its key only when it is whol
     expect(await holds(key, WHOLE)).toBe(true);
   });
 
-  it('a finished upload takes no more chunks and leaves none behind: a chunk whose body ends after the completion', async () => {
+  it('a finished upload takes no more chunks', async () => {
     const { uploadId, resumeToken, key, parts } = await readyUpload();
 
     const late = await call(`PUT ${BASE}/upload/chunked/:uploadId/chunk/:chunkIndex`, {
@@ -268,7 +268,7 @@ describe('LocalStorageAdapter: a file appears under its key only when it is whol
     expect((await store.getSession(uploadId))!.status).toBe('completed');
   });
 
-  it('a finished upload leaves no chunks behind: the reap guard removes those the completion could not', async () => {
+  it('a finished upload leaves no chunks behind: the reap guard tries once more', async () => {
     const { uploadId, parts } = await readyUpload();
     const rm = vi.spyOn(fs, 'rm').mockRejectedValue(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
     expect((await complete(uploadId, parts))._status).toBe(200);

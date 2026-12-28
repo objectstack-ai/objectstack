@@ -9,4 +9,4 @@ Metadata-protocol: none
 
 The same rule holds for a single upload and for a stored chunk. When a write fails, the error reaches the caller, the temporary file is removed, and what stood under the name before still stands. A chunked upload keeps its chunks until its file stands, so a completion that failed can be sent again.
 
-A finished upload takes no more chunks and leaves none behind: a chunk whose body ends after the completion is refused as one sent later is, and the upload-session clean-up removes chunks a completion could not. A completion that fails after another one finished the same upload leaves it completed.
+A finished upload takes no more chunks and leaves none behind: the upload-session clean-up tries once more to remove chunks the completion could not.

@@ -953,10 +953,10 @@ export function createSysFileReapGuard(
  * them, with `backend_upload_id` (the sole pointer) gone.
  *
  *  - `completed`: the multipart was already finalized into a real object.
- *    Confirm the row, always. A backend that is handed the upload's key
- *    (`setUploadKey`, S3) ended its multipart with the completion, so it is not
- *    called. One that keeps the chunks itself (local) may still hold some it
- *    could not remove: it is asked to, and a refusal is no veto.
+ *    Confirm the row, always. An adapter that says it keeps the chunks itself
+ *    (`keepsUploadChunks`, local) may still hold some it could not remove: it
+ *    is asked once more, and a refusal is no veto. No other adapter is asked;
+ *    S3 ended its multipart with the completion.
  *  - no `backend_upload_id`, or an adapter without `abortChunkedUpload`:
  *    nothing to abort. Confirm.
  *  - otherwise (in_progress / failed / expired with a backend upload): abort
@@ -986,7 +986,7 @@ export function createUploadSessionReapGuard(
       const inner: any = typeof (storage as any).getInner === 'function' ? (storage as any).getInner() : storage;
       if (row.status === 'completed') {
         confirmed.push(id);
-        if (typeof inner?.setUploadKey === 'function') continue;
+        if (inner?.keepsUploadChunks !== true) continue;
         try {
           await storage.abortChunkedUpload(backendId);
         } catch (err) {
