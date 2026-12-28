@@ -418,9 +418,9 @@ describe('the `version` a read gives is the one of the row the save writes', () 
         ['report', [ENV_ROW], [OFF_ROW], [ON, THIRD], ENV_ROW],
     ];
     const DOORS = { 'by name': ['', 'version'], '/layers': ['/layers', 'overlayVersion'] } as const;
-    const titled = CASES.flatMap((c) => (Object.keys(DOORS) as (keyof typeof DOORS)[]).map((door) => [c[0], spelled([...c[1], ...c[2]]), c[3].length, door, c] as const));
+    const titled = CASES.flatMap(([type, counts, off, shippers, written]) => (['by name', '/layers'] as const).map((door) => [type, spelled([...counts, ...off]), shippers.length, door, { counts, off, shippers, written }] as const));
 
-    it.each(titled)('%s, stored: %s; enabled shippers: %i; %s', async (type, _stored, _shippers, door, [, counts, off, shippers, written]) => {
+    it.each(titled)('%s, stored: %s; enabled shippers: %i; %s', async (type, _stored, _shippers, door, { counts, off, shippers, written }) => {
         const [path, member] = DOORS[door];
         const at = { shippers, enableCache: false };
         const versionOf = async (d: Awaited<ReturnType<typeof boot>>) => {
