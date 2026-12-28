@@ -160,6 +160,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Masqué par défaut",
         helpText: "La colonne commence dans le sélecteur de colonnes de la grille plutôt qu'à l'écran ; l'utilisateur peut l'afficher. La colonne d'un champ obligatoire est toujours affichée."
       },
+      "fieldGroups.formColumns.visibleWhen": {
+        label: "Visible si",
+        helpText: "Prédicat CEL sur l'enregistrement parent (par ex. parent.has_shelves == true). La grille contient la colonne uniquement tant qu'il est TRUE, ou tant qu'une ligne y contient une valeur. Non défini : toujours présente."
+      },
       "fieldGroups.inlineEdit": {
         label: "Modification en ligne",
         helpText: "Comment les formulaires du parent modifient l'enfant : une grille modifiable, ou une liste dont les lignes ouvrent le formulaire complet de l'enfant. Non défini : la grille. Autorisé uniquement avec Liste associée.",
@@ -3867,6 +3871,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "measures.balance": {
         label: "Solde",
         helpText: "Lit tout ce qui précède la période choisie, ou jusqu’à son dernier jour, au lieu de ce qui s’y trouve. Pour les sommes et les nombres, comme un stock en début et en fin de mois."
+      },
+      "measures.reverseSign": {
+        label: "Signe opposé",
+        helpText: "Affiche la somme avec le signe opposé, par exemple les marchandises vendues enregistrées en négatif. Pour les sommes uniquement."
       },
       "measures.synonyms": {
         label: "Synonymes",

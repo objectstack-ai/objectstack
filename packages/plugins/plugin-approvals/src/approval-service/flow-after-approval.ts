@@ -103,7 +103,7 @@ export async function judgeResumingFlow(host: StopHost, resuming: ResumingRun, p
     if (!row) continue;
 
     let failure: unknown;
-    const answer = await settleStoppedApproval(host, row, [row]).catch((err) => { failure = err; return 'undetermined' as const; });
+    const answer = await settleStoppedApproval(host, row, [row], undefined, resuming.context).catch((err) => { failure = err; return 'undetermined' as const; });
     if (answer === 'judged') continue;
     if (answer !== 'ended') {
       if ((await host.automation?.suspensionOf?.(runId))?.nodeId === nodeId) {

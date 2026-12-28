@@ -66,7 +66,9 @@ interface Registration {
    * The in-app addresses a link may open without dropping these edits: a
    * holder that outlives the page (the shell's design mode, which keeps its
    * changes from page to page of one app) names the pages it keeps them on.
-   * Absent, every other page drops them.
+   * So does a page whose open item is in the query (Studio's permission set and
+   * position pages): the path alone does not say which item an address opens.
+   * Absent, every other path drops them, and this one keeps them.
    */
   readonly keeps?: (url: URL) => boolean;
 }
@@ -108,11 +110,15 @@ function appAddress(address: string): string | null {
   }
 }
 
-/** The question of the most recent registration that `url` would drop, every one when no `url`. */
-function latestMessage(url?: URL): string | undefined {
+/**
+ * The question of the most recent registration that `url` would drop, every one
+ * when no `url`. `samePath`: a link on the path already shown, which only a
+ * registration that says so ({@link Registration.keeps}) would lose edits to.
+ */
+function latestMessage(url?: URL, samePath = false): string | undefined {
   let message: string | undefined;
   for (const registration of registrations) {
-    if (url && registration.keeps?.(url)) continue;
+    if (url && (registration.keeps?.(url) ?? samePath)) continue;
     message = registration.message;
   }
   return message;
@@ -129,7 +135,8 @@ function linkOf(e: MouseEvent): HTMLAnchorElement | null {
  * `null` when it stays. Mirrors what the router itself skips: a modified or non-primary click
  * (new tab / window), a link that opens elsewhere or downloads, a link to
  * another origin (the `beforeunload` prompt covers that one), and a link to the
- * page already shown — the view stays mounted and keeps its edits.
+ * address already shown. A link that changes only the query is returned: the
+ * open item can be in it (objectstack#46596).
  */
 function leavesThisPage(e: MouseEvent): URL | null {
   if (e.defaultPrevented) return null;
@@ -141,7 +148,7 @@ function leavesThisPage(e: MouseEvent): URL | null {
   try {
     const url = new URL(anchor.href, window.location.href);
     if (url.origin !== window.location.origin) return null;
-    if (url.pathname === window.location.pathname) return null;
+    if (url.pathname === window.location.pathname && url.search === window.location.search) return null;
     return url;
   } catch {
     return null;
@@ -160,7 +167,7 @@ function onDocumentClick(e: MouseEvent): void {
   if (registrations.size === 0) return;
   const url = leavesThisPage(e);
   if (!url) return;
-  const message = latestMessage(url);
+  const message = latestMessage(url, url.pathname === window.location.pathname);
   if (message === undefined) return;
   if (window.confirm(message)) {
     // As the link is written, not as the browser resolves it: see `appAddress`.

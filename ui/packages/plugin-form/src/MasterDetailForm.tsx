@@ -2474,7 +2474,8 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   // / Total stack.
   const taxRateField = schema.taxRateField || 'tax_rate';
 
-  const openLines = (expanded && rowState[expanded.entryId]?.rows) || [];
+  const openEntryRows = expanded ? rowState[expanded.entryId]?.rows : undefined;
+  const openLines = openEntryRows || [];
   const expandedRow = expanded ? openLines[expanded.rowIdx] : undefined;
   const expandedEntry = expanded ? entries.find((e) => e.id === expanded.entryId) : undefined;
   const expandedDetail = expandedEntry?.config;
@@ -2501,9 +2502,10 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       columnCurrencies: () => followedColumnCurrencies(followed, header(), homeCurrency),
       columnFields: childSchema?.fields,
       storedRows: openStoredRows,
+      lines: openEntryRows,
       parent: () => header() ?? undefined,
     };
-  }, [expandedEntry, expandedDetail, childSchemas, perms, newRowValuesByChild, homeCurrency, openStoredRows]);
+  }, [expandedEntry, expandedDetail, childSchemas, perms, newRowValuesByChild, homeCurrency, openStoredRows, openEntryRows]);
 
   const defaultsFacts = useCreateDefaultsFacts();
   // The open row editor's answer to "did somebody empty this field".

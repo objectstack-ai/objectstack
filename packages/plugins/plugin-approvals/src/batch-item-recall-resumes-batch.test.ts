@@ -43,10 +43,12 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { admittedSessionOf } from '@objectstack/core';
 import { AutomationEngine, InMemorySuspendedRunStore, ObjectStoreSuspendedRunStore, installBuiltinNodes } from '@objectstack/service-automation';
 import { APPROVAL_REVISE_NODE_TYPE, defineActionDescriptor } from '@objectstack/spec/automation';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/objectql';
+import { bindRecordDeleteCancelHook } from './lifecycle-hooks.js';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 
@@ -646,6 +648,24 @@ describe('a record delete cancels the run its voided request gated (#37763)', ()
     expect(peeks).toEqual([{ results: [{ $status: 'cancelled', $itemRunId: first.flow_run_id }, { decision: 'approved' }], count: 1 }]);
     expect((await automation.getRun(batch.runId!))?.status).toBe('completed');
     expect(runLogs()).toEqual([]);
+  });
+
+  it('the batch goes on with the session that admitted the deleter, as the delete hook hands it over', async () => {
+    const hooks = new Map<string, (ctx: any) => unknown>();
+    bindRecordDeleteCancelHook({ registerHook: (event: string, handler: any) => { hooks.set(event, handler); } } as any, service);
+    await automation.execute('release_signoff', {
+      userId: 'submitter', params: { items: ['t1', 't2', 't3'].map((id) => ({ id })) },
+    } as never);
+    const resume = vi.spyOn(automation, 'resume');
+    const mark = { [Symbol.for('objectstack.core.admittedSession')]: { sessionId: 'deleter', userId: 'u1' } };
+
+    for (const [id, context] of [['t1', { ...asUser('u1'), ...mark }], ['t2', asUser('u1')]] as const) {
+      await hooks.get('afterDelete')!({ object: 'rel_task', input: { id, options: { context } }, previous: { id } });
+    }
+
+    expect(resume.mock.calls.map(([, signal]) => [signal?.correlation?.split(':')[0], admittedSessionOf(signal)?.sessionId]))
+      .toEqual([['map', 'deleter'], ['map', undefined]]);
+    expect(await requestFor('t3', 'pending')).toBeDefined();
   });
 
   it('inside subflows: every run up the chain is cancelled, deepest first, and no parent is resumed', async () => {

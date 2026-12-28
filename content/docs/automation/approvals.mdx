@@ -59,7 +59,8 @@ defineFlow({
 
 <Callout type="warn">
 **`position` vs `org_membership_level`.** `{ type: 'position', value: 'finance_manager' }` routes
-to the holders of a position (`sys_user_position`). `org_membership_level` is a
+to the holders of a position (`sys_user_position`), in an organization with several
+companies to [those nearest to the record's company](#position-approvers-by-company). `org_membership_level` is a
 different thing — the better-auth **org-membership tier**, whose only values are
 `owner`/`admin`/`member`. A position name authored there matches nobody, so that approver adds no one
 to the request, and a slate left naming no one goes to the node's `onEmptyApprovers`; `os lint` flags it
@@ -379,7 +380,8 @@ reject alike, before anything is written:
 - A picker output's values are also resolved, the way the matching
   `expression` approver's `resolveAs` expands them, in the request's
   organization: `user`, `department` and `team` by record id, `position` by
-  the machine name of a position someone holds. A position name nobody holds is
+  the machine name of a position someone holds, [by the record's
+  company](#position-approvers-by-company). A position name nobody holds is
   refused, and so is a `sys_position` record id: either would route to nobody.
 - A mismatch is refused with `400 VALIDATION_FAILED` naming every
   `outputs.<key>` that does not match. No decision is recorded and the request
@@ -604,6 +606,102 @@ A `position` or `queue` name is not checked when the flow is saved: positions an
 queues are runtime data an administrator adds and removes, so a name nobody holds
 yet saves, and it is resolved when the run reaches the node.
 
+#### A position in an organization with several companies [#position-approvers-by-company]
+
+An organization can hold several companies: business units of kind **Company** in
+one tree. From the second company on, a `position` entry goes to the holders
+nearest to [the company of the record](/docs/data-modeling/objects#the-company-a-record-belongs-to).
+The first of these with a holder takes the step:
+
+1. the posts inside the record's company: at the company itself, or at a
+   department whose nearest company it is;
+2. the posts inside the next company above it, one company at a time;
+3. the posts at the top of the group and in its head-office departments, which
+   have no company above them.
+
+A record with no company goes to the third at once. So does a record of an object
+that has no `owning_company_id` column, and a record marked with the top of the
+group. When none of the three has a holder, nobody holds the position for this
+record, and the node's `onEmptyApprovers` decides, as in
+[When a slate names no one](#when-a-slate-names-no-one).
+
+- An assignment counts as a holder here while it is inside its `valid_from` and
+  `valid_until`. A company whose only holders have an assignment that has ended,
+  or has not begun, does not stop the search. Beside a current holder of the same
+  company they are asked too, and where nobody in any of the three is current,
+  the first one with such a holder takes the step.
+- Companies with no unit above them have no third place to look. In an organization
+  with two top companies and no group over them, a record with no company, or of a
+  company without a holder, has nobody by position, and the node's `onEmptyApprovers`
+  decides.
+- With `excludeSubmitter: true` the submitter is taken off after the holders are
+  found: where they are the only holder in the company, the step goes to the
+  node's `onEmptyApprovers`, not to the next company above.
+- The top unit of a group is not counted as a company; a company that is switched
+  off is. With one company, or none, every holder in the organization is asked,
+  wherever the record belongs.
+- An assignment that names no business unit counts at each unit the person is a
+  member of now. **Someone who holds the position without a unit and belongs to no
+  unit is asked by none of the three**: give the assignment a unit, or the
+  person a membership.
+- The same holders answer wherever a request asks who holds a position: an
+  `expression` value resolved as `position`, `fallbackApprovers`, `escalateTo`, a
+  `position` decision output, a hand-off to a `position:<name>`, and a
+  `position:<name>` slot. Such a slot is not open to a holder of another company,
+  who cannot decide it.
+- An entry that names another [`organization`](#cross-org-approvers), on a request
+  that is still open, is not looked up by company. A `position:<name>` slot it left
+  stays open to every holder in the request's organization, also where the step
+  names the same position for this organization. A slot handed to that position by
+  hand goes by the record's company.
+
+**Steps that are waiting when the second company is added** are looked up again as
+the company is saved, or at the first start of this version for an organization
+that has several already. Whoever the record's company does not lead to leaves the
+request and stops reading its record, also where they have lost the position since.
+The request's timeline says that its approvers were looked up again.
+
+- A recorded approval, a slot handed to someone by hand, a slot another entry names
+  and a slot an entry for another organization left stay.
+- Whoever handed their slot on is not asked again: the person who got it decides it
+  for both.
+- A position that nobody holds for the record keeps a `position:<name>` slot beside the
+  other approvers, as on a step that opens with several companies. Who has to sign does
+  not depend on who approved first: once everybody else has approved, the step waits on
+  it where the `behavior` needs that slot, and asks nobody again, until someone the
+  record's company leads to gets the position, or an administrator decides or reassigns it.
+  A slot handed by hand to such a position stays in the same way, and the server logs a
+  warning with the request's id.
+- Only where everybody the step asks has approved and it waits on nothing else are they
+  asked once more. A position whose only holder is a submitter who may not approve has
+  nobody to ask again: where no holder of another position has approved, the
+  administrators are asked instead, or the `fallbackApprovers` as in the next point.
+- If the entries of the step lead to nobody at all for the record, it goes to its
+  `fallbackApprovers` where it declares `onEmptyApprovers: 'fallback'`, and otherwise to
+  the organization's administrators, `auto_approve` and `fail` included: a waiting
+  request is never approved or ended by a change to the companies. An `expression` in
+  `fallbackApprovers` is answered then, from the record and the submitted copy. One that
+  reads `vars` finds nobody, because a request does not store the flow's variables.
+- The `fallbackApprovers` are answered one by one. An entry that cannot be answered as it
+  is written, such as an `expression` that cannot be evaluated, names nobody: the others
+  are asked, and the server logs a warning with the request's id. The same entry fails a
+  step that opens on its `fallbackApprovers`. Where the holders of a position cannot be
+  read, nobody is asked in their place: the request keeps the approvers it has, and is
+  looked up again as in the next point.
+- A person keeps their slot when the request does not say which entry asked them and no
+  entry names them today. The server logs a warning with the request's id and looks the
+  request up again at the next start and at the next change of the companies: a company
+  is added, a unit becomes a company or stops being one, or a unit moves. An
+  administrator can reassign the slot before that.
+- A request opened while the second company is being saved can miss this look-up. It then
+  waits on every holder in the organization, until the next start or the next change of
+  the companies.
+
+Once a request has been looked up in full, or was opened with several companies, a
+company added, closed or moved later and a record that moves to another company change
+only its `position:<name>` slots. A request that could not be looked up, or not in full,
+follows the companies as they are at the next look-up.
+
 #### Routing to the platform administrators [#platform-admin-approvers]
 
 `{ type: 'platform_admin' }` routes the step to the deployment's **platform
@@ -676,7 +774,8 @@ What an entry that resolves to nobody leaves on the slate depends on its kind:
   keeps its `<type>:<value>` literal as a slot, and so does an
   `expression` value that `resolveAs` re-expands into a group with nobody in it.
   A `position:<name>` slot is decided by whoever is staffed into that position
-  later. No person ever holds any other literal, so only an administrator can
+  later, [by the record's company](#position-approvers-by-company) where the
+  organization has several. No person ever holds any other literal, so only an administrator can
   decide it (the admin-override callout under
   [Acting on requests in the console](#acting-on-requests-in-the-console)).
   Beside entries that do resolve, a literal is a slot like any other, so a
@@ -691,7 +790,8 @@ What an entry that resolves to nobody leaves on the slate depends on its kind:
   literal and logs the same line, with the `expression` source.
 - **A failed read behind a `team`, `position` or `queue` entry** is not an
   empty slate, and the node does not open. That is a failed
-  `sys_team_member` or `sys_user_position` read, the `sys_member` read behind a
+  `sys_team_member` or `sys_user_position` read, the `sys_member`,
+  `sys_business_unit` or `sys_business_unit_member` read behind a
   position, or, for a queue, a failed read of its `sys_queue` row, its
   `sys_queue_member` rows or a member table one of its members reads. An
   `expression` value resolved as `team` or `position`, and a cross-organization
@@ -817,7 +917,9 @@ the `position:<name>` address of a position they hold), and anyone who has alrea
 it (a past approver whose slot has moved on, a commenter). An action is recorded
 under the slot it took, so "already acted" is counted by those same identities:
 a decision taken on a `position:<name>` slot keeps the request visible to
-whoever holds that position. So omitting `approverId` returns *your*
+whoever holds that position. In an organization with several companies a
+`position:<name>` slot counts only for the holders [the record's company leads
+to](#position-approvers-by-company). So omitting `approverId` returns *your*
 requests, not every request in the tenant. Admins with override authority
 (`admin_full_access`, or `organization_admin` within their org) see all of them
 — that is what the "all requests" view is for.
@@ -1674,7 +1776,8 @@ With `reassign`, `escalateTo` takes the place of everyone still pending on the
 step. One person's approval stands for every slot it replaced and finishes the
 step; approvals recorded before the deadline still count. Where `escalateTo` is a
 position several people hold, each holder gets a slot, as with a `position`
-entry in `approvers`: `unanimous` waits for all of them, and `quorum` and
+entry in `approvers`, and [by the record's company](#position-approvers-by-company):
+`unanimous` waits for all of them, and `quorum` and
 `per_group` count them by `minApprovals`. Someone who approved before the
 deadline and takes over a slot is asked to approve once more.
 

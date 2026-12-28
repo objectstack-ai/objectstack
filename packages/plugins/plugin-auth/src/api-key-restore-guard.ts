@@ -117,6 +117,20 @@
  *  2b. A user-context un-revoke of a row whose stored `revoked_reason` is
  *     `sso_provider_deleted` is refused `403 PERMISSION_DENIED` unless the
  *     caller is the row's `user_id` or has platform-admin standing.
+ *  2c. An un-revoke of a row that is revoked, made for a request a session
+ *     admitted, is asked once more, after the refusals above and once for the
+ *     write, whether that session still holds in the store: a restored key works
+ *     again after the request, as a new one does. `401` when the session has
+ *     ended, `503` when it cannot be read, and the row stays as it was. The
+ *     session is the one the context is marked with (`admitted-session.ts`,
+ *     `@objectstack/core`), so the question follows the request into what it
+ *     starts: an action body, a hook body, a flow run, elevated or not, and a
+ *     paused run from the request that resumes it on. A context that
+ *     carries a session's token and no mark lost it on the way, and is refused
+ *     `503`. A write that no person's request is carrying out now, such as a
+ *     run a timer resumes, is not asked. A host's own auth instance can keep
+ *     its sessions outside `sys_session`: with no row there, that instance is
+ *     asked ({@link sessionHeldByAuthInstance}).
  *  3. Every un-revoke this hook admits clears `revoked_reason`, the platform
  *     administrator's included, so a restored key carries no stale reason.
  *  4. A user-context revoke of a row that carries no reason, by a caller with
@@ -128,9 +142,9 @@
  *     and then restore, and an administrator's revoke never overwrites
  *     `organization_membership_ended` or `scim_deactivated` with a reason they
  *     could lift.
- *  5. A system-context write is never refused and never stamped: the mint,
- *     the `last_used_at` stamp, the forced reset itself and a host's own
- *     revocation pass untouched, with the reason the host wrote.
+ *  5. A system-context write is never stamped, and never refused by rules 1 to
+ *     2b: the mint, the `last_used_at` stamp, the forced reset itself and a
+ *     host's own revocation pass untouched, with the reason the host wrote.
  *
  * In this repository a reason is stamped in six places: the forced reset's
  * own write, the directory deactivation's (`scim_deactivated`), a deleted SSO
@@ -160,7 +174,7 @@
  * anything: revoke those keys separately.
  */
 
-import { hasPlatformAdminStanding } from '@objectstack/core';
+import { admittedSessionOf, assertAdmittedSessionHolds, AuthzStoreUnavailableError, hasPlatformAdminStanding } from '@objectstack/core';
 import { SystemObjectName } from '@objectstack/spec/system';
 import {
   DEV_SEED_RETIRED_REVOKE_REASON,
@@ -184,6 +198,23 @@ export const ADMINISTRATOR_SUSPENDED_REVOKE_REASON = 'administrator_suspended';
 export interface ApiKeyRestoreGuardOptions {
   packageId: string;
   logger?: { info(msg: string): void };
+  /** better-auth's `$context` (`AuthManager.getAuthContext`), for a session with no `sys_session` row (rule 2c). */
+  authContext?: () => Promise<unknown>;
+}
+
+/**
+ * Rule 2c, for a session with no row in `sys_session`: does the auth instance
+ * hold it, live and of that user, in the store it keeps its sessions in? Asked
+ * by row id, because the mark carries no token. An instance that cannot list a
+ * user's sessions throws: it gives no evidence either way.
+ */
+async function sessionHeldByAuthInstance(authContext: unknown, session: { sessionId: string; userId: string }): Promise<boolean> {
+  const internal = (authContext as { internalAdapter?: { listSessions?(userId: string): Promise<unknown> } } | null | undefined)?.internalAdapter;
+  if (typeof internal?.listSessions !== 'function') throw new TypeError('the auth instance offers no way to list a user\'s sessions');
+  const held = await internal.listSessions(session.userId);
+  if (!Array.isArray(held)) throw new TypeError('the auth instance answered no list of sessions');
+  return held.some((one) =>
+    one?.id === session.sessionId && one.userId === session.userId && new Date(one.expiresAt).getTime() > Date.now());
 }
 
 /**
@@ -299,6 +330,9 @@ export function registerApiKeyRestoreGuard(engine: any, opts: ApiKeyRestoreGuard
    */
   const suspensionsByPayload = new WeakMap<object, { stamped: boolean; reasonKept: boolean }>();
 
+  /** Rule 2c: the payloads the question was asked for, so a multi-row update asks it once. */
+  const askedPayloads = new WeakSet<object>();
+
   /** Rule 4, for one row of a user-context revoke. */
   const stampSuspension = async (ctx: any, data: Record<string, unknown>): Promise<void> => {
     const previous = ctx.previous as Record<string, unknown> | null | undefined;
@@ -362,6 +396,18 @@ export function registerApiKeyRestoreGuard(engine: any, opts: ApiKeyRestoreGuard
       ) {
         throw ownerOrAdministratorRefused();
       }
+    }
+
+    // Rule 2c: a revoked key works again only while the session that admitted the
+    // caller holds in the store.
+    const previous = ctx.previous as Record<string, unknown> | null | undefined;
+    if ((!previous || isRevokedValue(previous.revoked)) && !askedPayloads.has(data)) {
+      const admitted = admittedSessionOf(ctx.session);
+      const { authContext } = opts;
+      if (admitted) {
+        await assertAdmittedSessionHolds(engine, admitted, authContext && (async (session) => sessionHeldByAuthInstance(await authContext(), session)));
+      } else if (ctx.session?.accessToken) throw new AuthzStoreUnavailableError('sys_session');
+      askedPayloads.add(data);
     }
 
     data.revoked_reason = null;
