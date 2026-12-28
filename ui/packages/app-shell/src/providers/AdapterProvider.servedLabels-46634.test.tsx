@@ -12,6 +12,9 @@
  * lookups. The wire itself, from a real adapter read to a rendered label.
  */
 
+// The source loads these lazily; pay that load at collection, not inside a case's clocked window.
+import '@objectstack/spec/kernel';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
@@ -101,7 +104,7 @@ describe('AdapterProvider hands served definitions to the label lookups (objects
     const pairFor = async () => 'crm.custom';
     const studio: { current: ReturnType<typeof useFieldDisplayTranslationBuffer> | null } = { current: null };
     const Studio = () => {
-      const buffer = useFieldDisplayTranslationBuffer({ active: true, label: 'Contact', order: 2, pairFor, client, locale: 'en', readLocales });
+      const buffer = useFieldDisplayTranslationBuffer({ active: true, label: 'Contact', order: 2, pairFor, client, locale: 'en-US', readLocales });
       React.useImperativeHandle(studio, () => buffer);
       return null;
     };

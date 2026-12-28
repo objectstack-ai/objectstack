@@ -289,7 +289,7 @@ describe('useRoutedOptionLabels (objectstack#39470)', () => {
     const { result } = renderHook(
       () => useFieldDisplayTranslationBuffer({
         active: true, label: 'Opportunity', order: 2, pairFor: async () => 'com.hotcrm.custom',
-        client: { layered: vi.fn(), save: vi.fn(), publish: vi.fn(), reset: vi.fn() }, locale: 'en', readLocales, savedFields: OBJECT.fields,
+        client: { layered: vi.fn(), save: vi.fn(), publish: vi.fn(), reset: vi.fn() }, locale: 'en-US', readLocales, savedFields: OBJECT.fields,
       }),
       { wrapper: wrapperFor(null) },
     );
