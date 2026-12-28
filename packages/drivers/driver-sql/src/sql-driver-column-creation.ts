@@ -44,6 +44,7 @@
 import { FILE_REFERENCE_TYPES, numericColumnFor } from '@objectstack/spec/data';
 import { COMPANY_KEY_COLUMN, canonicalIndexKey, hashShadowColumnFor, hashShadowDigestSql, nullSafeKeyPartSql, parseHashShadowKeyParts } from './schema-drift.js';
 import type { HashShadowKeyPart } from './schema-drift.js';
+import { declaresMysqlLongText } from './mysql-long-text.js';
 import { keyTooLongMessage, mysqlKeyByteLimit, type KeyColumnWidth } from './mysql-key-length.js';
 import type { Knex } from 'knex';
 import {
@@ -882,11 +883,12 @@ export class ColumnCreationFacet {
     // MySQL. Before, the column got no DEFAULT at all.
     let mysqlTextDefault = false;
     const textColumn = () => {
+      const longText = this.isMysql && declaresMysqlLongText(field);
       if (this.isMysql && emitsDeclaredColumnDefault(field)) {
         mysqlTextDefault = !isNowDefaultValue(field.defaultValue);
-        return table.specificType(name, 'text');
+        return table.specificType(name, longText ? 'longtext' : 'text');
       }
-      return table.text(name);
+      return longText ? table.text(name, 'longtext') : table.text(name);
     };
     // [#37333] Set by the two arms whose column is textual (`varchar(n)` or
     // TEXT): the string family and the text family.

@@ -651,6 +651,8 @@ export async function applyDriftOpInPlace(this: Pick<SchemaSyncHost, 'applyIndex
           return convertMysqlTextColumnToVarchar(this, table, column, op.to, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS);
         }
         return modify({ columnType: `varchar(${op.to})` });
+      case 'widen_text_to_longtext':
+        return modify({ columnType: 'longtext' });
       case 'drop_column':
         await dropMysqlColumn(this, op);
         return true;
@@ -717,6 +719,8 @@ async function applyMariaDbDriftOpUnrestated(
         return convertMysqlTextColumnToVarchar(this, table, column, op.to, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS);
       }
       return modify(`varchar(${op.to})`);
+    case 'widen_text_to_longtext':
+      return modify(`longtext ${cat.nullable ? 'NULL' : 'NOT NULL'}`);
     case 'drop_column':
       await dropMysqlColumn(this, op);
       return true;
