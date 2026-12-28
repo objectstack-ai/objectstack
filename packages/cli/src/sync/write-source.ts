@@ -18,8 +18,9 @@ import {
 } from '../utils/authored-source-codemod.js';
 import { isOrderedMap, sameDocument, sameValue } from './documents.js';
 import { describeDocument, documentKey, readPackageSource, stackOf, type Document, type FolderFiles, type PackageSource } from './package-source.js';
-import { EXPORTS_OF_LINE, PACKAGE_INDEX_FILE, SYNCED_FOLDERS, type SourceReader, type SyncedFolder } from './source-file.js';
+import { EXPORTS_OF_LINE, PACKAGE_INDEX_FILE, type SourceReader } from './source-file.js';
 import { syncedManifest } from './state.js';
+import { importOf, rowOf, statementOf, type SyncedFolder } from './synced-types.js';
 
 export interface SourceTargets {
   /** The documents to make the files say, by document key. */
@@ -201,7 +202,7 @@ function stackInModuleOrder(source: PackageSource): { value: Record<string, unkn
     pathOf(key) {
       const doc = source.docs.get(key)!;
       const index = docs.filter((d) => d.type === doc.type).indexOf(doc);
-      return [SYNCED_FOLDERS.find((f) => f.type === doc.type)!.folder, index, ...(doc.type === 'translation' ? [doc.name] : [])];
+      return [rowOf(doc.type).folder, index, ...(doc.type === 'translation' ? [doc.name] : [])];
     },
   };
 }
@@ -246,7 +247,7 @@ function withoutDocument(files: FolderFiles, file: string): FolderFiles {
 
 /** The folder with a document no file defines yet: its file, its line in the barrel, and the folder in `index.ts`. */
 function withDocument(reader: SourceReader, files: FolderFiles, doc: Document): { files: FolderFiles } | { taken: string } {
-  const { folder, ending } = SYNCED_FOLDERS.find((f) => f.type === doc.type)!;
+  const { folder, ending } = rowOf(doc.type);
   const file = `${folder}/${doc.name}${ending}`;
   if (files.has(file)) return { taken: file };
   const barrel = (files.get(`${folder}/${PACKAGE_INDEX_FILE}`) ?? '').split('\n').filter((line) => !line.includes(`./${doc.name}${ending.replace(/\.ts$/, '')}.js`)).join('\n');
@@ -287,22 +288,12 @@ function withFolder({ ts }: SourceReader, text: string, folder: SyncedFolder): s
 
 const words = (name: string): string => name.split(/[_-]/).filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join('');
 
-function exportNameOf(doc: Document): string {
-  const name = words(doc.name);
-  if (doc.type === 'view') return `${name}Views`;
-  if (doc.type === 'app') return name.endsWith('App') ? name : `${name}App`;
-  return doc.type === 'object' ? name : `${name[0]!.toLowerCase()}${name.slice(1)}Translations`;
-}
+const exportNameOf = (doc: Document): string => rowOf(doc.type).exportName(words(doc.name));
 
 /** The file of a document nobody has written yet, in the form `os generate` writes. */
 function documentText(doc: Document, exportName: string): string {
   const body = laidOut(doc.type === 'translation' ? { [doc.name]: doc.value } : doc.value);
-  switch (doc.type) {
-    case 'object': return `import { ObjectSchema } from '@objectstack/spec/data';\n\nexport const ${exportName} = ObjectSchema.create(${body});\n`;
-    case 'view': return `import * as UI from '@objectstack/spec/ui';\n\nexport const ${exportName}: UI.View = ${body};\n`;
-    case 'app': return `import * as UI from '@objectstack/spec/ui';\n\nexport const ${exportName}: UI.App = ${body};\n`;
-    case 'translation': return `import { defineTranslationBundle } from '@objectstack/spec/system';\n\nexport const ${exportName} = defineTranslationBundle(${body});\n`;
-  }
+  return `${importOf(doc.type)}\n\n${statementOf(doc.type, exportName, body)}\n`;
 }
 
 /**

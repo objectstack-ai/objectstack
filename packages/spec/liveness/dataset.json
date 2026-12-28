@@ -192,6 +192,12 @@
             }
           }
         },
+        "reverseSign": {
+          "status": "live",
+          "verifiedAt": "2026-12-28",
+          "evidence": "packages/services/service-analytics/src/dataset-compiler.ts#compileDataset (the authored `reverseSign`, into the compiled dataset's `reversedSigns`); packages/services/service-analytics/src/reverse-sign-measure.ts#withSignsReversed (the sign of the sum turned on the rows of every query of the measure, called by the `runMeasurePass` of the dataset executor)",
+          "note": "[#46445] a `sum` answered with the opposite sign, its drill scope unchanged. Refused `400 INVALID_FIELD` on a query of the cube, which does not turn it. Exercised in reverse-sign-measure.test.ts."
+        },
         "synonyms": {
           "status": "live",
           "verifiedAt": "2026-11-09",

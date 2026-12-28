@@ -3,7 +3,7 @@
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { HookContext } from '@objectstack/spec/data';
 import { recordChangeTriggerHookEvents } from '@objectstack/spec/automation';
-import { isRunCallerGuest, omitInternalFieldsFromWriteResponse, runCallerOf, storedHookRow } from '@objectstack/core';
+import { carryAdmittedSession, isRunCallerGuest, omitInternalFieldsFromWriteResponse, runCallerOf, storedHookRow } from '@objectstack/core';
 
 import { decoupleFromEngineState } from './decouple-flow-record.js';
 
@@ -797,7 +797,7 @@ export class RecordChangeTrigger implements FlowTrigger {
         omitInternalFieldsFromWriteResponse(definition, isolatedRecord);
         omitInternalFieldsFromWriteResponse(definition, isolatedPrevious);
 
-        return {
+        return carryAdmittedSession(ctx.session, {
             record: isolatedRecord,
             previous: isolatedPrevious,
             object,
@@ -865,7 +865,9 @@ export class RecordChangeTrigger implements FlowTrigger {
             // second snapshot, and making it one here would be an observable
             // change on top of the aliasing fix).
             params: isolatedRecord,
-        };
+            // The session that admitted the writer is carried beside these, for the
+            // hooks of the run's own writes (`admitted-session.ts`, `@objectstack/core`).
+        });
     }
 
     /**

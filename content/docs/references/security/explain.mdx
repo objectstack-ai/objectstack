@@ -151,7 +151,7 @@ Where an answer comes from this organization's adjustment of an installed app's 
 | **detail** | `string` | ✅ |  |
 | **contributors** | `{ kind: Enum<'permission_set' \| 'position' \| 'system'>; name: string; via?: string; state?: Enum<'active' \| 'expired' \| 'deactivated' \| 'removed'>; … }[]` | optional (default: `[]`) |  |
 | **scope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'company' \| 'org'>` | optional | depth layer only: the effective record depth (own, own_and_reports, unit, unit_and_below, company, org) the detail names; present when the depth axis applies, meaningful only when the operation is allowed. |
-| **owd** | `{ model: Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'> \| null; effect: Enum<'private' \| 'read' \| 'public'>; adjusted?: true; appDefault?: Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'> }` | optional | owd_baseline layer only: the declared org-wide default (null when none of the canonical four is declared) and the baseline effect this principal meets for this operation — private, read or public. |
+| **owd** | `{ model: Enum<'private' \| 'company_read' \| 'company_read_write' \| 'public_read' \| …> \| null; effect: Enum<'private' \| 'read' \| 'public'>; adjusted?: true; appDefault?: Enum<'private' \| 'company_read' \| 'company_read_write' \| 'public_read' \| …> }` | optional | owd_baseline layer only: the declared org-wide default (null when no known one is declared) and the baseline effect this principal meets for this operation — private, read or public. |
 | **fieldChannels** | `{ field: string; read?: object; edit?: object; adjustment?: object }[]` | optional | fls layer only: per field, the channel that cast the winning read and edit vote — own_row, other_set_row (re-opens a field another held set hides), view_all_fields (read axis only) or default (no held set names the field) — with the voting set names. |
 | **record** | `{ outcome: Enum<'admitted' \| 'excluded' \| 'not_evaluated'>; rowFilter?: any; matchesRecord?: boolean; rules?: object[]; … }` | optional | Row-level determination for the specific record under explanation; set only for record-grained requests. |
 
@@ -186,7 +186,7 @@ Where an answer comes from this organization's adjustment of an installed app's 
 | **detail** | `string` | ✅ |  |
 | **contributors** | `{ kind: Enum<'permission_set' \| 'position' \| 'system'>; name: string; via?: string; state?: Enum<'active' \| 'expired' \| 'deactivated' \| 'removed'>; … }[]` | optional (default: `[]`) |  |
 | **scope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'company' \| 'org'>` | optional | depth layer only: the effective record depth (own, own_and_reports, unit, unit_and_below, company, org) the detail names; present when the depth axis applies, meaningful only when the operation is allowed. |
-| **owd** | `{ model: Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'> \| null; effect: Enum<'private' \| 'read' \| 'public'>; adjusted?: true; appDefault?: Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'> }` | optional | owd_baseline layer only: the declared org-wide default (null when none of the canonical four is declared) and the baseline effect this principal meets for this operation — private, read or public. |
+| **owd** | `{ model: Enum<'private' \| 'company_read' \| 'company_read_write' \| 'public_read' \| …> \| null; effect: Enum<'private' \| 'read' \| 'public'>; adjusted?: true; appDefault?: Enum<'private' \| 'company_read' \| 'company_read_write' \| 'public_read' \| …> }` | optional | owd_baseline layer only: the declared org-wide default (null when no known one is declared) and the baseline effect this principal meets for this operation — private, read or public. |
 | **fieldChannels** | `{ field: string; read?: object; edit?: object; adjustment?: object }[]` | optional | fls layer only: per field, the channel that cast the winning read and edit vote — own_row, other_set_row (re-opens a field another held set hides), view_all_fields (read axis only) or default (no held set names the field) — with the voting set names. |
 | **record** | `{ outcome: Enum<'admitted' \| 'excluded' \| 'not_evaluated'>; rowFilter?: any; matchesRecord?: boolean; rules?: object[]; … }` | optional | Row-level determination for the specific record under explanation; set only for record-grained requests. |
 
@@ -205,10 +205,10 @@ Where an answer comes from this organization's adjustment of an installed app's 
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **model** | `Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'> \| null` | ✅ |  |
+| **model** | `Enum<'private' \| 'company_read' \| 'company_read_write' \| 'public_read' \| …> \| null` | ✅ |  |
 | **effect** | `Enum<'private' \| 'read' \| 'public'>` | ✅ |  |
 | **adjusted** | `true` | optional | Present when the declared default visibility is this organization's adjustment of the installed app's object. |
-| **appDefault** | `Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'>` | optional | With adjusted: the default visibility the app ships. |
+| **appDefault** | `Enum<'private' \| 'company_read' \| 'company_read_write' \| 'public_read' \| …>` | optional | With adjusted: the default visibility the app ships. |
 
 ### Nested Shape: `ExplainLayer.fieldChannels[number]`
 

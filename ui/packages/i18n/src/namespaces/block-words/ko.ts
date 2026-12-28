@@ -85,6 +85,8 @@ const ko = {
     changedAt: "업로드하는 동안 버전 {{version}}이(가) 추가되었습니다({{time}}). 내 파일은 업로드되었지만 아직 적용되지 않았습니다.",
     view: "버전 {{version}} 보기",
     uploadAs: "버전 {{version}}(으)로 업로드",
+    notLatest: "지금 보고 있는 버전 {{version}}은(는) 최신 버전이 아닙니다.",
+    viewLatest: "최신 버전 보기",
     keepBoth: "둘 다 유지",
     keepBothHint: "별도의 첨부파일로 저장",
     asVersion: "새 버전으로 업로드",

@@ -3905,7 +3905,7 @@
       "title": "Concurrent edits collide loudly (OCC 409 + conflict dialog), never silent last-write-wins; inline two-surface edit is ONE atomic OCC-guarded save",
       "since": "v16",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -3914,7 +3914,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "TWO writable objects whose rows carry an updated_at OCC token, one whose edit form carries child rows (showcase_invoice: it saves through POST /api/v1/batch) and one whose form carries none (showcase_task: it saves through PATCH); drive every clause on both, because the two save paths guard the version separately and one passing says nothing of the other (QA record #42727) — the form reads updated_at and sends it as If-Match (objectui plugin-form/src/occSave.tsx; framework packages/metadata-protocol/src/protocol.ts updateData If-Match handling)",
+          "TWO writable objects whose rows carry an updated_at OCC token, one whose edit form carries child rows (showcase_invoice: it saves through POST /api/v1/batch) and one whose form carries none (showcase_task: it saves through PATCH); drive every clause on both, because the two save paths guard the version separately and one passing says nothing of the other (QA record #42727); drive showcase_task also on the third save path, the named form page /_console/forms/showcase_task.form?recordId=ID (a task row's Quick Edit and Edit in Tabs open the same page), which sends its own PATCH (ui/apps/console/src/components/FormPage.tsx) — the form reads updated_at and sends it as If-Match (objectui plugin-form/src/occSave.tsx; framework packages/metadata-protocol/src/protocol.ts updateData If-Match handling)",
           "a record with both a details-body field and a header-highlight field for the two-surface inline-edit fold-in (RecordDetailView highlight fields)"
         ],
         "knownGaps": [
@@ -3925,7 +3925,7 @@
         "open the SAME record's detail in session A and session B (both hold the same updated_at)",
         "in A: edit one field, Save; capture the PATCH carrying If-Match: <updated_at> → 200; the record's updated_at advances",
         "in B (still holding the STALE updated_at): edit the same field, Save; capture the response",
-        "assert B receives 409 CONCURRENT_UPDATE and the conflict dialog appears — on the modal edit form it is occSave's 'Save conflict' dialog offering Keep editing / Overwrite; on an inline edit it is the ConcurrentUpdateDialog offering 'Reload latest' / 'Overwrite anyway' / Cancel (detail.concurrentUpdateReload / concurrentUpdateOverwrite, ui/packages/i18n/src/locales/en.ts) — NOT a silent overwrite, NOT a bare error",
+        "assert B receives 409 CONCURRENT_UPDATE and the conflict dialog appears — on the modal edit form and on the named form page it is occSave's 'Save conflict' dialog offering Keep editing / Overwrite; on an inline edit it is the ConcurrentUpdateDialog offering 'Reload latest' / 'Overwrite anyway' / Cancel (detail.concurrentUpdateReload / concurrentUpdateOverwrite, ui/packages/i18n/src/locales/en.ts) — NOT a silent overwrite, NOT a bare error",
         "Reload lives on the INLINE-edit ConcurrentUpdateDialog (objectui plugin-detail), not on the modal form's dialog: drive this leg as an inline stale save — in B double-click the field on the record page, let A's write land, Save → 409 → choose 'Reload latest'; the page refetches and shows A's value, and B sends no further write",
         "in B re-edit and choose 'Overwrite anyway' on the inline dialog (Overwrite on the modal form's) → the retry re-keys ifMatch to the version the 409 reported → 200; re-read shows exactly one winner (B's value)",
         "INLINE two-surface (§E1): on the detail, enter the shared inline-edit session; edit one details-BODY field AND one header-HIGHLIGHT field; confirm ONE Save bar; Save; capture the single PATCH and its keys + headers",
@@ -3939,7 +3939,7 @@
           "evidence": "B's 409 response + the intact re-read"
         },
         {
-          "clause": "the conflict surfaces a conflict DIALOG offering a structured choice — Keep editing / Overwrite on the modal edit form (occSave), 'Reload latest' / 'Overwrite anyway' on an inline edit (ConcurrentUpdateDialog) — not a silent overwrite and not a raw stack trace",
+          "clause": "the conflict surfaces a conflict DIALOG offering a structured choice — Keep editing / Overwrite on the modal edit form and on the named form page (occSave), 'Reload latest' / 'Overwrite anyway' on an inline edit (ConcurrentUpdateDialog) — not a silent overwrite and not a raw stack trace",
           "oracle": "dom",
           "verify": "after screenshot, the ConcurrentUpdateDialog (plugin-detail) / occSave conflict dialog (plugin-form) renders with the racer's version and the two actions",
           "evidence": "the conflict-dialog screenshot"
@@ -3972,7 +3972,7 @@
       "negative": [
         "silent last-write-wins — B's save overwriting A with no 409 and no dialog — is THE FAIL this item exists to catch",
         "an inline two-surface edit that issues TWO PATCHes (one per surface) or a single PATCH carrying untouched/computed/readonly keys is a FAIL — one atomic save, changed keys only",
-        "an inline or form save that omits the If-Match header (an unguarded write) is a FAIL — the OCC token must ride or a concurrent overwrite goes undetected"
+        "an inline, form or form-page save that omits the If-Match header (an unguarded write) is a FAIL — the OCC token must ride or a concurrent overwrite goes undetected"
       ],
       "traps": [
         "hydration-race",
@@ -4032,6 +4032,12 @@
           "date": "2026-12-22",
           "change": "fixtures.requires[0]: the form has two save paths, so the item names an object of each. An edit form that carries child rows saves through POST /api/v1/batch, one without them through PATCH. QA record #42727 found the first path unguarded (#42729); the clauses are unchanged and judge both. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 8,
+          "date": "2026-12-28",
+          "change": "fixtures.requires[0] names a third save path, the named form page (/_console/forms/NAME?recordId=ID), which sends its own PATCH, and steps[3], acceptance[1].clause and negative[2] name it beside the modal form whose dialog it shares. The QA pre-run of 19.1.0 found it writing every field with no If-Match; no clause is loosened. Not re-run",
+          "ref": "#46618"
         }
       ]
     },

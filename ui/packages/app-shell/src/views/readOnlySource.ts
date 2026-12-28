@@ -115,6 +115,7 @@ export const CLIENT_READS: ReadonlySet<string> = new Set([
   'meta.getItems',
   'oauth.authorizedClients.list',
   'oauth.authorizedClients.listForUser',
+  'security.describeCompanyCoverage',
   'security.describeEffectiveAccess',
 ]);
 

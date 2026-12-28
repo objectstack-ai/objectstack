@@ -47,7 +47,8 @@
  * | `objects[].fields[].options`           | `FieldSchema`                     |
  * | `options[].value` / `.visibleWhen`     | `SelectOptionSchema`              |
  * | `objects[].fieldGroups`               | `ObjectSchema`                    |
- * | `fieldGroups[].key` / `.visibleWhen`   | `ObjectFieldGroupSchema`          |
+ * | `fieldGroups[].key` / `.visibleWhen` / `.formColumns` | `ObjectFieldGroupSchema` |
+ * | `formColumns[].name` / `.visibleWhen`  | `InlineGridColumnSchema`          |
  * | `actions[].objectName`                 | the action schema                 |
  * | `sharingRules[].condition` / `.object` | `SharingRuleSchema`               |
  *
@@ -131,6 +132,7 @@ import {
   ruleMessageTranslationIssues,
   VALIDATION_MESSAGE_SLOT,
 } from './validate-rule-message-templates.js';
+import { gridColumnVisibleWhenIssue } from './grid-column-condition-reads.js';
 import { workingDayElsewhereMessage, workingDayValueSiteIssues } from './validate-working-day-sites.js';
 // [#15137] The `value`-role half. Same two published primitives the engine
 // composes at `registerFlow` (`FlowEvaluation.valueEnvelopeRefusals`), in the
@@ -3346,6 +3348,34 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   };
 
   /**
+   * [#46538] The `visibleWhen` of each line grid column a field group declares
+   * (`formColumns`). The group sits on the header, so `headerName` is the
+   * object the predicate reads as `parent`; what it may read is
+   * {@link gridColumnVisibleWhenIssue}'s. Syntax and functions stay with
+   * {@link check}, which gets no object: it would judge `record.FIELD` reads,
+   * and this slot binds no `record`.
+   *
+   * `gridColumn.visibleWhen` is read LITERALLY so #5017's source scan checks it
+   * against `InlineGridColumnSchema`.
+   */
+  const judgeGridColumns = (fieldGroup: AnyRec, headerName: string | undefined, locus: string): void => {
+    const groupKey = typeof fieldGroup.key === 'string' ? fieldGroup.key : '?';
+    for (const gridColumn of recordsOf(fieldGroup.formColumns)) {
+      const raw: unknown = gridColumn.visibleWhen;
+      const columnName = typeof gridColumn.name === 'string' ? gridColumn.name : '?';
+      const where = `${locus} · field group '${groupKey}' · column '${columnName}' visibleWhen`;
+      const source = celSourceOf(raw);
+      const message = source && gridColumnVisibleWhenIssue(source, {
+        name: headerName,
+        fields: headerName ? fieldIndex.get(headerName) : undefined,
+        types: headerName ? fieldTypeIndex.get(headerName) : undefined,
+      });
+      if (message) issues.push({ where, message, source, severity: 'error' });
+      else check(where, raw, undefined, 'record');
+    }
+  };
+
+  /**
    * [#20078] Refuse a field-level predicate that reads THROUGH a reference
    * field, once per reference field per root it binds — see
    * {@link fieldTraversalMessage} for why, and for the prescription per root.
@@ -4948,6 +4978,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       if (verdict) {
         issues.push({ where, message: verdict.message, source: celSourceOf(raw) ?? verdict.source, severity: 'error' });
       }
+      judgeGridColumns(fieldGroup, objectName, `object '${objectName}'`);
     }
   }
 
@@ -5091,6 +5122,12 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
           rulePath: `${entryPath}.validations[${ruleIndex}]`,
         });
       }
+    }
+    // [#46538] The line grid columns of each field group an entry declares: the
+    // target is the header their `visibleWhen` reads, as for its own groups.
+    for (const { path: entryPath, fieldGroups, stored } of entries) {
+      if (stored) continue;
+      for (const fieldGroup of fieldGroups) judgeGridColumns(fieldGroup, target, `object '${target}' · ${entryPath}`);
     }
     // [#33153] The formula-cycle pass, over the target as served
     // (`fieldDefs`: on a declared target its served body, every kept entry's

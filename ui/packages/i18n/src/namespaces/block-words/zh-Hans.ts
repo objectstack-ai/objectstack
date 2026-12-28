@@ -85,6 +85,8 @@ const zh = {
     changedAt: '你上传的时候，附件有了新的版本 {{version}}（{{time}}）。你的文件已经传好，但还没有生效。',
     view: '先看版本 {{version}}',
     uploadAs: '作为版本 {{version}} 上传',
+    notLatest: '你在看版本 {{version}}，不是最新版本。',
+    viewLatest: '查看最新版本',
     keepBoth: '两个都保留',
     keepBothHint: '另存为一个新附件',
     asVersion: '作为新版本',

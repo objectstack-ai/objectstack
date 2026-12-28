@@ -88,9 +88,10 @@
  * field's `settledWhen` (`isDeadlineSettled`, over `record`), a field group's
  * `visibleWhen` on an object and on an `objectExtensions` entry (the form
  * section and the record page, over `record`), and a placing field group's
- * `formColumns[].readonlyWhen` / `.requiredWhen` (the line grid, over the
- * line as `record`, read against the child's options, and the header as
- * `parent`, read against the options of the object the group sits on).
+ * `formColumns[].visibleWhen` / `.readonlyWhen` / `.requiredWhen` (the line
+ * grid, over the line as `record`, read against the child's options, and the
+ * header as `parent`, read against the options of the object the group sits
+ * on; `visibleWhen` is asked once for the grid and binds `parent` alone).
  * Each evaluates against the stored option value, so a label comparand never
  * matches: with `==` or `in` the lock never locks, the deadline never
  * settles, the group never shows, the cell is never read-only or required;
@@ -200,7 +201,7 @@ export const FIELD_RULE_OPTION_LABEL = 'field-rule-option-label';
 /**
  * [#39792] The same comparand in a rule the console evaluates to draw a record:
  * `uiReadonlyWhen` (object and field), `settledWhen`, `fieldGroups[].visibleWhen`,
- * `formColumns[].readonlyWhen` / `.requiredWhen`; [#40293] a row CRUD
+ * `formColumns[].visibleWhen` / `.readonlyWhen` / `.requiredWhen`; [#40293] a row CRUD
  * override's `visibleWhen` / `disabledWhen`, a `form`'s section and field
  * `visibleWhen`, a page component's `visibleWhen` and an `object-form`'s
  * `customFields[]` predicates.
@@ -535,6 +536,7 @@ const DISPLAY_RULE_CONSEQUENCE = {
   'line uiReadonlyWhen': ['the cell is never locked by hand in the line grid', 'it is locked by hand on every line of the grid'],
   settledWhen: ['the deadline never settles, so its overdue colour never clears', 'it is settled on every record, so none ever shows overdue'],
   'group visibleWhen': ['the group is never shown, header included', 'it is shown on every record'],
+  'column visibleWhen': ['the column is never in the grid, unless a line holds a value', 'it is there on every record'],
   'column readonlyWhen': ['the cell is never read-only', 'it is read-only on every row'],
   'column requiredWhen': ['the cell is never flagged required', 'it is flagged required on every row'],
   'action visibleWhen': ['the button is never shown', 'it is shown on every record'],
@@ -542,7 +544,7 @@ const DISPLAY_RULE_CONSEQUENCE = {
 } as const;
 
 /** The two predicates a line-grid column carries. */
-const COLUMN_SLOTS = ['readonlyWhen', 'requiredWhen'] as const;
+const COLUMN_SLOTS = ['visibleWhen', 'readonlyWhen', 'requiredWhen'] as const;
 
 /**
  * [#40293] The `userActions` affordances whose override predicates evaluate per

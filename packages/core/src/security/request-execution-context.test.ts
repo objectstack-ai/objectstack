@@ -15,6 +15,7 @@ import { describe, it, expect } from 'vitest';
 
 import { ObjectKernel } from '../kernel.js';
 
+import { admittedSessionOf } from './admitted-session.js';
 import { hashApiKey } from './api-key.js';
 import type { OAuthTokenProvenance } from './assemble-execution-context.js';
 import { isAuthzStoreUnavailableError } from './authz-store-unavailable.js';
@@ -202,6 +203,21 @@ describe('the session read', () => {
     expect(stranger?.tenantId).toBeUndefined();
     // The cookie beside it never answered.
     expect(auth.sessionReads).toHaveLength(0);
+  });
+
+  it('marks the context with the session the request itself carries, and with no other', async () => {
+    const auth = fakeAuth({ id: 'u_ses' });
+    const { engine } = fakeEngine();
+    const markOf = async (over: Parameters<typeof input>[0]) =>
+      admittedSessionOf(await resolveRequestExecutionContext(input({ ql: engine, authService: auth.service, ...over })));
+
+    const admitted = await markOf({ headers: sessionHeaders() });
+    expect([admitted?.sessionId, admitted?.userId]).toEqual(['sess_1', 'u_ses']);
+    // An OAuth access token's principal and a forwarded agent's are established by the door.
+    const established = { established: { user: { id: 'u_ses' }, session: { userId: 'u_ses', activeOrganizationId: ORG } } };
+    expect(await markOf({ headers: sessionHeaders(), session: established })).toBeUndefined();
+    expect(await markOf({ headers: new Headers({ ...Object.fromEntries(keyHeaders()), cookie: COOKIE }) })).toBeUndefined();
+    expect(await markOf({ headers: new Headers(), session: 'none', anonymous: 'guest' })).toBeUndefined();
   });
 });
 

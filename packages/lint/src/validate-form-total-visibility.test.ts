@@ -108,7 +108,19 @@ describe('validateFormTotalVisibility · what it reports', () => {
       pages: [page({ type: 'record:line_items', properties: kept })],
     });
     expect(rules(fixed)).toEqual([]);
-    expect(validateRollupSourceVisibility(fixed)).toEqual([]);
+    // [#46116] The set hides the price the amount is computed from and still reads
+    // the roll-up: the roll-up's own rule says so, as the explanation tells.
+    expect(validateRollupSourceVisibility(fixed).map((f) => [f.severity, f.rule, f.where])).toEqual([
+      ['warning', 'security-rollup-source-unreadable', 'permission set "clerk" · summary field "invoice.total"'],
+    ]);
+    // Hiding the total from that set leaves nothing to report.
+    const hidden = stack({
+      objects: [invoice(summary), line(), product()],
+      permissions: [set('clerk', { fields: { 'invoice_line.price': { readable: false }, 'invoice.total': { readable: false } } })],
+      pages: [page({ type: 'record:line_items', properties: kept })],
+    });
+    expect(rules(hidden)).toEqual([]);
+    expect(validateRollupSourceVisibility(hidden)).toEqual([]);
   });
 
   it.each<[string, AnyRec[], AnyRec]>([
@@ -165,7 +177,7 @@ describe('validateFormTotalVisibility · what it reports', () => {
     expect(validateFormTotalVisibility(stack())[0].hint).not.toContain('A formula cannot be summed');
   });
 
-  it('an amount that reads a linked record, itself or through another field, is told to copy the value first', () => {
+  it('[#46116] an amount that reads a linked record, itself or through another field, gets the plain remedy', () => {
     const first = 'reads a linked record';
     const hidesCost = [set('clerk', { fields: { 'product.cost': { readable: false } } })];
     const direct = line({ amount: { type: 'currency', expression: cel('record.quantity * record.product.cost') } });
@@ -175,10 +187,10 @@ describe('validateFormTotalVisibility · what it reports', () => {
     });
     for (const lines of [direct, through]) {
       const [finding] = validateFormTotalVisibility(stack({ objects: [invoice(), lines, product()], permissions: hidesCost }));
-      expect(finding.hint).toContain(first);
+      // A stored amount is computed with the platform's rights, whoever saves: no step before the roll-up.
+      expect(finding.hint).not.toContain(first);
       expect(finding.hint).toContain("type: 'summary'");
     }
-    expect(validateFormTotalVisibility(stack())[0].hint).not.toContain(first);
   });
 
   it('sees a field an object extension adds', () => {

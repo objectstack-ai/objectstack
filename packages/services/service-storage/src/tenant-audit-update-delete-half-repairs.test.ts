@@ -458,7 +458,10 @@ describe('[#13178] the routes: the upload doors pass the session organization on
     const engine = await withRoutes(
       { userId: 'u1', organizationId: 'org_A' },
       [{ object: 'sys_upload_session', data: sessionRec('s1') }],
-      async (server) => {
+      async (server, adapter) => {
+        // A seeded row has no upload started in the backend, which would
+        // refuse the chunk. The write to the row is what is read here.
+        vi.spyOn(adapter, 'uploadChunk').mockResolvedValue('e1');
         const res = createMockRes();
         await server._getHandler('PUT', `${BASE}/upload/chunked/:uploadId/chunk/:chunkIndex`)!(
           createMockReq({

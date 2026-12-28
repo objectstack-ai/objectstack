@@ -329,6 +329,7 @@ export {
   askRecordCounts,
   MAX_COUNT_ROUNDS,
   CommentItem,
+  CommentMarkContext,
   CommentThread,
   CommentComposer,
   CommentHoverActions,

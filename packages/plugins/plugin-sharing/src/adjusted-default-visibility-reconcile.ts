@@ -22,14 +22,15 @@
  *    (`evaluateAllRulesForObject`), so the people a rule shares with read
  *    what it shares with them, instead of nothing.
  *
- * Narrower is judged on the sharing service's own reading
- * ({@link effectiveSharingModel}): `public` > `read` > `private`. An object
+ * Narrower is judged on the split the sharing service reads
+ * (`defaultVisibilityOf`, `@objectstack/spec/data`), for who reads and who
+ * changes apart. An object
  * served as declared, or wider, is not touched (its rule grants are inert or
  * already reconciled by the boot's authored-rule backfill). Best-effort per
  * object: one failure is named and the others still run.
  */
 
-import { effectiveSharingModel } from './sharing-service.js';
+import { defaultVisibilityOf, narrowsDefaultVisibility } from '@objectstack/spec/data';
 
 /** The registry members the pass reads. */
 export interface AdjustedVisibilityRegistry {
@@ -42,8 +43,6 @@ export interface AdjustedVisibilityRules {
   evaluateAllRulesForObject(object: string): Promise<number>;
 }
 
-const WIDTH: Readonly<Record<'private' | 'read' | 'public', number>> = Object.freeze({ private: 0, read: 1, public: 2 });
-
 /**
  * The objects served narrower than their owner declares them, by name. An
  * object no package owns (its declaration is the served body) is never one.
@@ -55,7 +54,7 @@ export function objectsServedNarrowerThanDeclared(registry: AdjustedVisibilityRe
     if (typeof name !== 'string' || name === '') continue;
     const owner = registry?.getObjectOwner?.(name);
     if (!owner || typeof owner.definition !== 'object' || owner.definition === null) continue;
-    if (WIDTH[effectiveSharingModel(served)] < WIDTH[effectiveSharingModel(owner.definition)]) out.push(name);
+    if (narrowsDefaultVisibility(defaultVisibilityOf(owner.definition), defaultVisibilityOf(served))) out.push(name);
   }
   return out;
 }
