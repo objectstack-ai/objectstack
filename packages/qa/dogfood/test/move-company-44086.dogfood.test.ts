@@ -227,8 +227,8 @@ describe('[#44086] a person chooses the company of a record', () => {
   });
 
   it('[#44085] a record whose number the other company has is refused, it alone, and the preview named it', async () => {
-    await create('zhang', ACCOUNT, { erp_number: 'E-1', [COLUMN]: 'mvc_south' });
-    const other = await create('zhang', ACCOUNT, { [COLUMN]: 'mvc_south' });
+    await create('wang', ACCOUNT, { erp_number: 'E-1', [COLUMN]: 'mvc_south' });
+    const other = await create('wang', ACCOUNT, { [COLUMN]: 'mvc_south' });
     await create('zhang', QUOTE, { account: other, number: 'Q-1' });
     // Both companies may have it.
     const same = await create('zhang', ACCOUNT, { erp_number: 'E-1' });
@@ -239,8 +239,8 @@ describe('[#44086] a person chooses the company of a record', () => {
     const preview = await call('li', `${ACCOUNT}/move-company/preview`, ask);
     expect(preview.duplicates).toEqual([same]);
     expect(preview.details).toEqual([expect.objectContaining({ object: QUOTE, duplicates: [{ object: QUOTE, id: taken }], notCompared: 0 })]);
-    // Zhang may not move records, so is not told which numbers South uses.
-    expect(await call('zhang', `${ACCOUNT}/move-company/preview`, ask)).not.toHaveProperty('duplicates');
+    // Wang may not move records, so is not told which numbers South uses.
+    expect(await call('wang', `${ACCOUNT}/move-company/preview`, ask)).not.toHaveProperty('duplicates');
 
     const report = await call('li', `${ACCOUNT}/move-company`, { ...ask, details: [QUOTE] });
     expect(report).toMatchObject({ updated: 1, failed: 1, moved: [{ id: free }], failures: [{ id: same, code: 'UNIQUE_VIOLATION' }] });
