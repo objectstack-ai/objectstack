@@ -597,6 +597,16 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
         flow_on_reject: '驳回时由此流程,通过时由平台',
       },
     },
+    recallBy: {
+      label: '谁可以撤回审批请求',
+      help:
+        '管理员随时可以撤回等待中的请求。如果提交人不在时需要由同事放开这条记录,请选择能编辑该记录的人。' +
+        '撤回后,记录会恢复到发起审批的那次保存之前的值,并会通知提交人。已退回修改的请求只能由提交人撤回。',
+      opts: {
+        submitter: '仅提交人(默认)',
+        record_editors: '提交人和所有能编辑该记录的人',
+      },
+    },
     approvalStatusField: {
       label: '状态字段',
       help: '将请求状态(待审 / 通过 / 驳回)镜像到的业务对象字段。应为只读。',

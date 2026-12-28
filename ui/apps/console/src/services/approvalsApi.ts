@@ -177,6 +177,13 @@ export interface ApprovalRequestRow {
      * response from an older backend (no `can_override`) reads as `false`.
      */
     can_override?: boolean;
+    /**
+     * objectstack#46496 — the caller may take this pending request back because
+     * they may edit its record, where the step says `recallBy: 'record_editors'`.
+     * Served on a request read by id and on a list of one record; the inbox
+     * serves `false`. Absent from an older backend.
+     */
+    can_recall_as_editor?: boolean;
   };
   /** ADR-0044 revision round on this (run, node): absent/1 = first round. */
   round?: number;
