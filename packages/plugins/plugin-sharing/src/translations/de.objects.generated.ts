@@ -157,7 +157,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_expand_as: {
         label: "Reichweite des Geschäftsbereichs",
-        help: "Für eine Regel, die jeden Datensatz mit dem Geschäftsbereich teilt, der in einem seiner Felder steht: ob die untergeordneten Bereiche einbezogen sind. Noch nicht verfügbar."
+        help: "Für eine Regel, die jeden Datensatz mit dem Geschäftsbereich teilt, der in einem seiner Felder steht: ob die untergeordneten Bereiche einbezogen sind."
       },
       access_level: {
         label: "Zugriffsebene",

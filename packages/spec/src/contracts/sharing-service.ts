@@ -134,6 +134,7 @@ import type { TenancyPosture } from '../security/tenancy-posture';
 // no per-site subset contracts). See item 3 of the module doc above for the
 // boundary that draws and why.
 import type { ExecutionContext } from '../kernel/execution-context.zod.js';
+import type { SharingRuleExpandAs } from '../security/sharing.zod.js';
 
 /**
  * Recipient categories a `sys_record_share` ROW may carry — mirrors the

@@ -467,8 +467,10 @@ export const SHARING_RULE_RUNTIME_VARIABLE_CONDITION_EXPLANATION: RuleExplanatio
       'criteria sharing rule writes — this rule. So keep the rule for the part of the predicate that is a ' +
       'property of the RECORD (e.g. `record.stage == \'closed_won\'`) and name the audience through ' +
       '`sharedWith`, which is what the `fix:` line says.',
-    'If the audience is genuinely record-relative ("the owner\'s manager", "this record\'s approver"), no ' +
-      'mechanism expresses it today: `sharedWith` recipients resolve tenant-wide, so reaching for `position` ' +
+    'If a field of the record names the audience, name that field: `sharedWith: { type: \'field\' }` takes the ' +
+      'user a field holds ("this record\'s approver"), and with `expandAs` the business unit it holds.',
+    'If the record names its audience only through another record ("the owner\'s manager"), no ' +
+      'mechanism expresses it today: the other recipients resolve tenant-wide, so reaching for `position` ' +
       'shares every matched row with EVERY holder of that position (the skip-level, the manager two teams over) ' +
       '— an over-broad grant, not the narrower one you meant. That is a known gap in the platform, not ' +
       'something a different spelling of this rule can close: leave the grant unauthored rather than widening ' +
@@ -504,6 +506,27 @@ export const SHARING_RULE_OBJECT_NOT_SHAREABLE_EXPLANATION: RuleExplanation = {
       '`sharingModel: \'private\'` (the owner plus explicit shares) or `\'public_read\'`, and the rule enforces ' +
       'for everyone. Do not re-home the rule onto another public object; that moves the inertness instead of ' +
       'removing it.',
+  ],
+};
+
+export const SHARING_RULE_UNIT_FIELD_INVALID_EXPLANATION: RuleExplanation = {
+  rule: 'sharing-rule-unit-field-invalid',
+  covers: 'which field a rule may take a business unit from',
+  paragraphs: [
+    'A sharing rule with `sharedWith: { type: \'field\', value: \'FIELD\', expandAs: \'business_unit\' }` shares each ' +
+      'record with the business unit that FIELD holds on that record (`unit_and_subordinates`: and with every unit ' +
+      'below it). Whoever may write FIELD therefore chooses who sees the record (ADR-0172 D4).',
+    'So the field has to be the application\'s own, and hold exactly one unit. It is a `lookup` or `master_detail` ' +
+      'whose `reference` is `sys_business_unit` and that is not `multiple`; it is declared on an object of the ' +
+      'application, not on a platform object (`isSystem: true` or a `sys_` name); and it is no column the platform ' +
+      'provides, such as `owning_company_id`: the application cannot fill such a column, so a rule that names one ' +
+      'would share by a value nobody chose. A field of the application\'s under a name the platform keeps is accepted ' +
+      'as long as it is not marked `system: true`.',
+    'The sharing service asks the same verdict when a rule is stored and before it writes a grant: a rule this ' +
+      'check refuses is refused there, and a declared one shares nothing.',
+    'What this check cannot know is the database. Such a rule needs one grant row per business unit, which a ' +
+      'deployment stores on PostgreSQL, on MySQL 8.0.1 or later, and on SQLite in a local file. Elsewhere the rule ' +
+      'is refused, or, when an app declares it, shares with nobody, and the server says so when it starts.',
   ],
 };
 

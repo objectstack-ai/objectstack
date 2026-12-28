@@ -157,7 +157,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_expand_as: {
         label: "Alcance de la unidad de negocio",
-        help: "Para una regla que comparte cada registro con la unidad de negocio indicada en uno de sus campos: si se incluyen las unidades subordinadas. Todavía no está disponible."
+        help: "Para una regla que comparte cada registro con la unidad de negocio indicada en uno de sus campos: si se incluyen las unidades subordinadas."
       },
       access_level: {
         label: "Nivel de acceso",

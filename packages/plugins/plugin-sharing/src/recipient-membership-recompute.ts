@@ -29,7 +29,9 @@
  * `bu-tree-recompute.ts` covers the two recipient kinds that read the
  * business-unit graph; this module covers the kinds whose expansion reads a
  * membership table instead. `user` (a literal id) and `field` (per record,
- * re-derived by the record's own write) have no membership table to watch.
+ * re-derived by the record's own write) have no membership table to watch. A
+ * `field` with `expandAs` gives one row that names a business unit (ADR-0172):
+ * who is in it is read with each request, so a membership write moves nothing here.
  *
  * [ADR-0142 D2/D7] A `queue` recipient expands through its member
  * specifications, so a position or team write moves it too: the rule

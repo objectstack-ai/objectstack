@@ -305,14 +305,14 @@ same way, `VALIDATION_FAILED` (400), because it would share nothing:
 | A team | A team of the rule's organization, or one with a member who belongs to it |
 | A business unit, with or without its subordinates | One of the rule's organization |
 | A queue | A queue a package declares, or one of the rule's organization |
-| A recipient field | A field of the object that holds users |
+| A recipient field | A field of the object that holds users, or, with [`expandAs`](#share-each-record-with-its-own-business-unit), a lookup the application declares that holds one business unit |
 | The criteria | Fields of the object, at any depth under `$and`, `$or` and `$not`; a dotted path by its first name |
 
 Being switched off or having no members is not a reason to refuse. A recipient
 of another organization gets the same answer as one that does not exist.
 Setup's form and the `/data` door put the `fields` entry under `object_name`,
-`recipient_id` or `criteria_json`; `POST /api/v1/sharing/rules` answers the
-same code and sentence, without `fields`.
+`recipient_id`, `recipient_expand_as` or `criteria_json`;
+`POST /api/v1/sharing/rules` answers the same code and sentence, without `fields`.
 
 An edit is judged on what it changes, so a rule whose team or field has since
 gone can still be renamed or switched off. An edit that moves the rule to
@@ -352,7 +352,8 @@ export const AccountTeamSharingRule = defineSharingRule({
 
 ### Recipient types
 
-`sharedWith` accepts a `{ type, value }` recipient. A rule stores its grants as
+`sharedWith` accepts a `{ type, value }` recipient, and `expandAs` beside a `field`
+one. A rule stores its grants as
 `sys_record_share` rows. A recipient other than a business unit is expanded to
 its people, once per **rule**, or once per **matched record** for `field`, and
 each of them gets a row on each matched record. A business unit gets one row
@@ -366,7 +367,7 @@ that names the unit ([below](#a-business-unit-gets-one-grant)):
 | `unit_and_subordinates` | Everyone in that **business unit and every unit beneath it** (the BU tree is the one hierarchy) |
 | `business_unit` | Everyone in exactly that business unit (no subtree). For both, a membership counts [within its dates](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates) |
 | `queue` | The members of an ownership queue, named by its machine name — one an installed app declares, or one of the organization's own `sys_queue` records — re-materialised when the queue's membership moves. It shares the rule's matching records with the queue's people; it does **not** park records in the queue, which only the record's `queue` column does ([Queues and assignment rules](/docs/automation/queues-and-assignment-rules)) |
-| `field` | The user or users named by a **user-typed field on each matched record** — `value` is that field's name (`assignees`). A `multiple: true` field shares with every user it holds; an empty column shares with nobody. There is deliberately no `manager` recipient: "the owner's manager" is a user field the application stores on the record, named here. Expanded once per matched record by the sharing-rule executor, and re-materialised when the record's own write changes that field |
+| `field` | The user or users named by a **user-typed field on each matched record** — `value` is that field's name (`assignees`). A `multiple: true` field shares with every user it holds; an empty column shares with nobody. There is deliberately no `manager` recipient: "the owner's manager" is a user field the application stores on the record, named here. Expanded once per matched record by the sharing-rule executor, and re-materialised when the record's own write changes that field. With `expandAs`, the field names a **business unit** instead ([below](#share-each-record-with-its-own-business-unit)) |
 
 A share or a sharing rule widens which records its recipient reaches; it never
 grants the object. The recipient also needs read on the object, which only a
@@ -402,6 +403,137 @@ it with a `fields` entry under `criteria_json` (code `invalid_option`);
 `fields`. A criteria is judged on insert, and on an update only when the
 criteria changes, so a rule saved earlier with a label can still be switched
 off.
+
+### Share each record with its own business unit
+
+> Every order belongs to a business unit. The people of that unit, and of the
+> units below it, should see it, whoever created it.
+
+One rule does this for every unit. The record says which unit it belongs to, in
+a lookup the application declares, and the rule names that **field**. Units that
+are added later are covered without another rule. It takes three pieces of
+metadata:
+
+{/* os:check */}
+```typescript
+import { definePermissionSet } from '@objectstack/spec';
+import { Field, ObjectSchema } from '@objectstack/spec/data';
+import { defineSharingRule } from '@objectstack/spec/security';
+
+// 1. The field: which business unit the order belongs to.
+export const Order = ObjectSchema.create({
+  name: 'crm_order',
+  label: 'Order',
+  sharingModel: 'private',
+  fields: {
+    name: Field.text({ label: 'Order', required: true }),
+    status: Field.select({
+      label: 'Status',
+      options: [
+        { label: 'Open', value: 'open' },
+        { label: 'Cancelled', value: 'cancelled' },
+      ],
+    }),
+    owning_unit: Field.lookup('sys_business_unit', { label: 'Business unit' }),
+  },
+});
+
+// 2. The rule: share each order with the unit in that field, and the units below it.
+export const OrdersWithTheirUnit = defineSharingRule({
+  type: 'criteria',
+  name: 'orders_with_their_unit',
+  label: 'Orders with their business unit',
+  object: 'crm_order',
+  condition: 'record.status != "cancelled"',
+  sharedWith: { type: 'field', value: 'owning_unit', expandAs: 'unit_and_subordinates' },
+  accessLevel: 'read',
+});
+
+// 3. The permission: the rule widens which orders a person sees, never whether
+//    they may read orders at all.
+export const OrderReader = definePermissionSet({
+  name: 'order_reader',
+  label: 'Order reader',
+  objects: { crm_order: { allowRead: true } },
+});
+```
+
+`expandAs` says that the field holds a business unit, and how far the rule
+reaches. `business_unit` reaches the members of that unit alone.
+`unit_and_subordinates` reaches them and the members of every unit below it.
+Without the key, a `field` recipient names users.
+
+Take a company with the unit **East**, and **Shanghai** and **Hangzhou** below
+it. Everybody holds `order_reader`, and nobody owns the orders in the table:
+
+| The order's unit | A member of East | A member of Shanghai | A member of Hangzhou |
+|:--|:--|:--|:--|
+| East, with `unit_and_subordinates` | sees it | sees it | sees it |
+| East, with `business_unit` | sees it | no | no |
+| Shanghai, with either | no | sees it | no |
+| empty | no | no | no |
+
+- **Sharing reaches the unit the record names and, where the rule says so, the
+  units below it. It never reaches the units above.** A member of East does not
+  see an order of Shanghai through this rule. For managers who should see what
+  the units below them own, use an
+  [access depth](/docs/permissions/permission-sets#access-depth--readscope--writescope-adr-0057-d1).
+- **A record whose field is empty is shared with nobody.** Its owner still sees it.
+- **A person who leaves the unit loses the access at once**, and somebody who
+  joins has it at once. The same holds when a unit moves in the tree or is
+  switched off. A record whose unit changes moves with the save that changes it.
+- **No unit id is written into the rule.** Ids differ between environments, and a
+  rule for each unit would have to be added with every new unit.
+
+**Who decides the audience.** The application declares the field and fills it, by
+a form, a default or a hook. The platform writes nothing into it. Whoever may
+write the field chooses who sees the record, so what protects the audience is
+the write permission of the field: restrict it with
+[field-level security](/docs/permissions/field-level-security) where only some
+people should move a record to another unit.
+
+**Which field.** A single-valued `lookup` or `master_detail` to
+`sys_business_unit` that the application declares on its own object. A field
+that holds several units, a column the platform adds, such as
+`owning_business_unit_id`, and a field of a platform object are refused.
+
+**Where it runs.** On PostgreSQL, MySQL 8.0.1 or later, and SQLite in a local
+file, for an object on the default datasource: the databases that store
+[one grant for a unit](#a-business-unit-gets-one-grant). On any other the rule
+is refused when it is saved, and one that an app declares shares nothing and is
+named in the log at the start. It is never served by a row for each person.
+
+**Through the API.** `POST {basePath}/sharing/rules` takes the key beside the
+recipient:
+
+```json
+{
+  "name": "orders_with_their_unit",
+  "label": "Orders with their business unit",
+  "object": "crm_order",
+  "criteria": { "status": { "$ne": "cancelled" } },
+  "recipientType": "field",
+  "recipientId": "owning_unit",
+  "expandAs": "unit_and_subordinates",
+  "accessLevel": "read"
+}
+```
+
+The record of the rule, `sys_sharing_rule`, holds it as `recipient_expand_as`. A
+refusal names that column when the key itself is wrong, and `recipient_id` when
+the field, the object or the database is.
+
+**A hook that fills the field.** A hook an app declares in its metadata may set
+the field on a create and on an update. A `beforeUpdate` hook that a plugin
+registers in code and that sets it on an update which did not carry it must be
+registered with `requireTransaction: 'savepoint'`. Otherwise that update is
+refused, because its grant could not be saved with it.
+
+**What a save costs.** On an object that declares such a field, a create, and an
+update that carries the field, save the record and its grant in one transaction.
+Such a save waits while a rule on the object is being changed. Every other
+update is as before, and what it changes for the rule is settled right after the
+save.
 
 ### Rule administration requires `manage_sharing` [#rule-administration-requires-manage_sharing-adr-0111-d6]
 
@@ -479,7 +611,8 @@ rule withdraws it.
 ### A business unit gets one grant
 
 On PostgreSQL, MySQL 8.0.1 or later, and SQLite, a rule for a `business_unit` or
-for `unit_and_subordinates` stores **one** row for each record it matches. Its
+for `unit_and_subordinates` stores **one** row for each record it matches, and so does
+a rule that [reads the unit from the record](#share-each-record-with-its-own-business-unit). Its
 `recipient_type` is that word and its `recipient_id` is the unit, however many
 people are in the unit. Who is in it is read with each request, so somebody who
 joins or leaves, a membership date that passes, and a change of the unit tree

@@ -783,6 +783,8 @@ export function registerSharingRuleEndpoints(this: SharingRuleRouteHost, basePat
                     criteria: body.criteria ?? body.criteria_json,
                     recipientType: body.recipientType ?? body.recipient_type,
                     recipientId: body.recipientId ?? body.recipient_id,
+                    // [ADR-0172 D1] Absent, the definition names users: a stored width goes with it.
+                    expandAs: body.expandAs ?? body.recipient_expand_as,
                     accessLevel: body.accessLevel ?? body.access_level,
                     active: body.active,
                 };

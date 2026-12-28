@@ -43,8 +43,14 @@
  * `controlled_by_parent` detail — and {@link anchorFindings} reports exactly
  * those two, mirroring the runtime's own function rather than modelling it.
  *
- * The two halves of this file are therefore the two halves of one question,
- * "will this declared grant ever exist?", answered over the two fields that
+ * ## The third: the field a rule takes its business unit from (ADR-0172)
+ *
+ * With `sharedWith.expandAs` the rule names a field of the record, and what a rule
+ * may name is decided by the object's document alone: {@link unitFieldFindings} asks
+ * `judgeRecordUnitField`, the verdict the sharing service refuses by.
+ *
+ * The arms of this file are therefore the parts of one question,
+ * "will this declared grant ever exist?", answered over the fields that
  * can decide it. They are reported independently: an inert anchor and an
  * unlowerable condition are different defects on different fields with
  * different fixes, and fixing one does not reveal the other any earlier.
@@ -83,7 +89,7 @@
  * — `examples/app-showcase`'s, both on `private` objects — stay silent, which
  * is the direction that had to be proven and not merely hoped for.
  *
- * ## The two ids, and why not one
+ * ## The two ids of `condition`, and why not one
  *
  * `compileCelToFilter` fails for three reasons; two of them are authoring
  * mistakes with DIFFERENT fixes, so they get different ids rather than one id
@@ -191,7 +197,8 @@
  */
 
 import { compileCelToFilter } from '@objectstack/formula';
-import { referenceCarrierOf } from '@objectstack/spec/data';
+import { isPlatformObjectSchema, referenceCarrierOf } from '@objectstack/spec/data';
+import { judgeRecordUnitField, type RecordUnitFieldRefusal } from '@objectstack/spec/security';
 import { indexObjectGraph, objectsAsServed, objectsWithoutTiedFields, recordsOf, type ObjectGraph } from './object-graph.js';
 import {
   crossClassComparisons,
@@ -214,6 +221,8 @@ export const SHARING_RULE_RUNTIME_VARIABLE_CONDITION = 'sharing-rule-runtime-var
 export const SHARING_RULE_OBJECT_NOT_SHAREABLE = 'sharing-rule-object-not-shareable';
 /** The anchor object is a master-detail DETAIL — its shares belong to its master. */
 export const SHARING_RULE_OBJECT_CONTROLLED_BY_PARENT = 'sharing-rule-object-controlled-by-parent';
+/** The field of a rule with `sharedWith.expandAs` is not one a rule may take a business unit from. */
+export const SHARING_RULE_UNIT_FIELD_INVALID = 'sharing-rule-unit-field-invalid';
 
 export type SharingRuleEnforceabilitySeverity = 'error' | 'warning';
 
@@ -283,8 +292,13 @@ const RUNTIME_VARIABLE_REMEDY =
   "Keep only the record's own properties in `condition` (e.g. `record.stage == 'closed_won'`) and name the " +
   "audience in `sharedWith`; what replaces `current_user` depends on the object's sharingModel";
 
+/** Name a field that holds one unit, and what no metadata says (the recipient arm). */
+const UNIT_FIELD_REMEDY =
+  'Name a single `lookup` or `master_detail` field to `sys_business_unit` that the application declares; the ' +
+  'database must also store one grant per business unit, which this check cannot know';
+
 /*
- * [#22161] The verdict clauses. Every finding of the four ids prints one
+ * [#22161] The verdict clauses. Every finding of the five ids prints one
  * verdict sentence; what the seeder, the criteria query and the grant
  * pre-flight do with the rule — and the measurements behind it — is each id's
  * `os explain` entry (`rule-explanations.ts`, the "Row-level security and
@@ -558,10 +572,64 @@ function anchorFindings(
   }];
 }
 
+const declaresField = (object: AnyRec, field: string): boolean => recordsOf(object.fields).some((each) => str(each.name) === field);
+
+/** Why a field gives a rule no business unit, in the words of a verdict of one line. */
+const NO_UNIT_FROM: Record<RecordUnitFieldRefusal, string> = {
+  'platform-object': 'is on a platform object, where a sharing rule may take a business unit from no field',
+  'platform-column': 'is, or is marked as, a column the platform provides, which the application does not fill',
+  'no-such-field': 'does not exist on the object',
+  unreadable: 'has no definition that can be read',
+  'not-one-unit': 'does not hold one business unit',
+};
+
 /**
- * Gate stack-declared sharing rules on the two things their runtime consumers
- * do with them: lower the `condition` to a `criteria_json` filter, and write a
- * `sys_record_share` row on the `object` the rule is anchored to.
+ * [ADR-0172 D4, D5] The recipient arm: may the rule take a business unit from the field it
+ * names (`sharedWith.type: 'field'` with `expandAs`)?
+ *
+ * The verdict is `judgeRecordUnitField`'s, the one the sharing service asks at both doors
+ * that store a rule and at its pass, on the same document: a rule it refuses shares nothing.
+ *
+ * ⛔ It is half of the runtime's answer. Whether the deployment stores one grant row for a
+ * business unit is a fact of its database, which no metadata says; where it does not, the
+ * same rule is refused there. So the finding says what this check cannot know.
+ *
+ * An object this stack does not declare is no evidence, as for the anchor arm, unless its
+ * name says that it is the platform's. A field two packages tie on is not judged either:
+ * which definition wins is registration order.
+ */
+function unitFieldFindings(
+  rule: AnyRec,
+  index: number,
+  objectsByName: Map<string, AnyRec>,
+  judgedByName: Map<string, AnyRec>,
+): SharingRuleEnforceabilityFinding[] {
+  const sharedWith = rule.sharedWith as AnyRec | undefined;
+  if (sharedWith?.type !== 'field' || !sharedWith.expandAs) return [];
+  const object = str(rule.object);
+  const field = str(sharedWith.value);
+  if (!object || !field) return [];
+  const target = objectsByName.get(object) ?? (isPlatformObjectSchema({ name: object }) ? { name: object } : undefined);
+  if (!target) return [];
+  const verdict = judgeRecordUnitField(target, field);
+  if (verdict.accepted) return [];
+  const tied = declaresField(target, field) && !declaresField(judgedByName.get(object) ?? target, field);
+  if (tied) return [];
+  return [{
+    severity: 'error',
+    rule: SHARING_RULE_UNIT_FIELD_INVALID,
+    where: `sharing rule "${str(rule.name) || String(index)}" on object "${object}"`,
+    path: `sharingRules[${index}].sharedWith.value`,
+    message: `field "${field}" ${NO_UNIT_FROM[verdict.reason]}, so the rule shares nothing`,
+    hint: UNIT_FIELD_REMEDY,
+  }];
+}
+
+/**
+ * Gate stack-declared sharing rules on the three things their runtime consumers
+ * do with them: lower the `condition` to a `criteria_json` filter, write a
+ * `sys_record_share` row on the `object` the rule is anchored to, and take the
+ * business unit from the field a `sharedWith` with `expandAs` names.
  *
  * Pure `(stack) => Finding[]`; tolerates the normalized and the parsed tier.
  */
@@ -609,6 +677,7 @@ export function validateSharingRuleEnforceability(stack: unknown): SharingRuleEn
 
   recordsOf(cfg.sharingRules).forEach((rule, index) => {
     anchorFindings(rule, index, objectsByName).forEach((f) => findings.push(f));
+    unitFieldFindings(rule, index, objectsByName, judgedByName).forEach((f) => findings.push(f));
 
     const input = toCompilerInput(rule.condition);
     if (input === null) return;

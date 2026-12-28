@@ -241,7 +241,7 @@ import type { InstalledPackage } from '@objectstack/spec/kernel';
 // `/api` for the route-ledger resolver; the type lives on the system entry).
 import type { ResolvedBook } from '@objectstack/spec/system';
 import type { ConnectorDescriptor } from '@objectstack/spec/integration';
-import type { CompanyCoverageRequest, ExplainDecision, ExplainOperation } from '@objectstack/spec/security';
+import type { CompanyCoverageRequest, ExplainDecision, ExplainOperation, SharingRuleExpandAs } from '@objectstack/spec/security';
 // [#18728] The identity wires are RELAYED from the spec, not re-declared here
 // (maintainer ruling C, batch #158 item 4). `Invitation` / `Member` /
 // `Organization` are `z.input` of the three published schemas; the schemas
@@ -8160,6 +8160,8 @@ export class ObjectStackClient {
             criteria?: any;
             recipientType?: string;
             recipientId?: string;
+            /** With `recipientType: 'field'`: the field holds a business unit, and the rule reaches this far below it. */
+            expandAs?: SharingRuleExpandAs;
             accessLevel?: string;
             label?: string;
             description?: string;

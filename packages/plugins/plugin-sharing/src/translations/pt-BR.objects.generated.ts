@@ -157,7 +157,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_expand_as: {
         label: "Alcance da unidade de negócios",
-        help: "Para uma regra que compartilha cada registro com a unidade de negócios indicada em um de seus campos: se as unidades subordinadas são incluídas. Ainda não disponível."
+        help: "Para uma regra que compartilha cada registro com a unidade de negócios indicada em um de seus campos: se as unidades subordinadas são incluídas."
       },
       access_level: {
         label: "Nível de acesso",
