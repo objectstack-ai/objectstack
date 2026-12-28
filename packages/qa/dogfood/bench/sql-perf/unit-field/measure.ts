@@ -74,7 +74,7 @@ export class UnitFieldBench {
     this.service.storeUnitRows(variant === 'on' ? { recordUnits: {} } : {});
     bindRecordUnitHooks(this.engine, this.service, this.logger);
   }
-  logger = { info: () => {}, debug: () => {}, warn: (message: string) => { console.log('WARN', message); }, error: (message: string, meta: unknown) => { this.reports++; console.log('ERROR', message, JSON.stringify(meta)); } };
+  logger = { info: () => {}, debug: () => {}, warn: (message: string) => { console.log('WARN', message); }, error: (message: string, meta: unknown) => { this.reports++; console.log('BENCH reported', message, JSON.stringify(meta).slice(0, 600)); } };
   reports = 0;
 
   kind: Kind = 'moved';
@@ -152,6 +152,8 @@ export class UnitFieldBench {
   async run(ctx: Any) {
     this.engine = ctx.getService('objectql');
     this.service = ctx.getService('sharingRules');
+    // What a save reports is reported here, and counted.
+    this.service.logger = this.logger;
     this.driver = this.engine.getDriverForObject(CASE);
     this.pg = this.driver.knex.client.config.client === 'pg';
     this.out.database = this.pg ? (await this.driver.knex.raw('show server_version')).rows[0].server_version : `SQLite ${(await this.driver.knex.raw('select sqlite_version() as v'))[0].v} ${this.driver.knex.client.config.client}`;
