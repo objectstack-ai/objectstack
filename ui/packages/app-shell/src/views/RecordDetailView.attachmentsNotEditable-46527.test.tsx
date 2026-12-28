@@ -11,6 +11,8 @@ import * as React from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+// First load of the source's dynamic import, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 
 const { state } = vi.hoisted(() => ({ state: { verdict: true as boolean | 'checking' } }));
 vi.mock('@object-ui/auth', async (importOriginal) => {

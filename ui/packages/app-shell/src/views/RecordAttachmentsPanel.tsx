@@ -981,8 +981,9 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   };
 
   // The in-page preview (objectstack#36442): the row whose name was clicked,
-  // and the rows as the dialog's set, so previous / next walk the list.
-  const [previewIndex, setPreviewIndex] = React.useState<number | null>(null);
+  // and the rows as the dialog's set, so previous / next walk the list. Held by
+  // its id: a read while it is open can put rows before it.
+  const [previewId, setPreviewId] = React.useState<string | null>(null);
   // The comments beside the previewed file, kept open while walking the list.
   const [commentsOpen, setCommentsOpen] = React.useState(false);
   // The file the page's address names (a comment notice's link): opened with its
@@ -992,10 +993,10 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   const link = React.useContext(AttachmentLinkContext);
   const linkKey = link ? JSON.stringify([link.attachmentId, link.threadId, link.commentId]) : null;
   const [openedLink, setOpenedLink] = React.useState<string | null>(null);
-  const linkedIndex = link ? rows.findIndex((row) => row.id === link.attachmentId) : -1;
-  if (linkKey !== openedLink && (linkKey === null || linkedIndex >= 0)) {
+  const linkListed = !!link && rows.some((row) => row.id === link.attachmentId);
+  if (linkKey !== openedLink && (linkKey === null || linkListed)) {
     setOpenedLink(linkKey);
-    setPreviewIndex(linkKey === null ? null : linkedIndex);
+    setPreviewId(link?.attachmentId ?? null);
     setCommentsOpen(linkKey !== null);
   }
   // Read by name: reading `objects` would load the whole registry onto a record's open.
@@ -1076,7 +1077,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   const dayOf = (at: string | null | undefined): string =>
     !at || Number.isNaN(new Date(at).getTime()) ? '' : formatDate(at, undefined, { locale: displayLocale });
   const whenOf = (row: AttachmentRow): string => dayOf(row.created_at);
-  const previewRow = previewIndex === null ? undefined : rows[previewIndex];
+  const previewIndex = previewId === null ? -1 : rows.findIndex((row) => row.id === previewId);
+  const previewRow = rows[previewIndex];
   const previewFiles: FilePreviewItem[] = rows.map((row) => ({
     id: row.file_id,
     name: row.file_name || row.file_id,
@@ -1121,12 +1123,27 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   const shownVersion =
     (looking ? previewVersions?.find((version) => version.versionNumber === look?.versionNumber) : undefined) ?? currentVersion;
   const oldVersion = shownVersion?.current ? undefined : shownVersion;
+  const closePreview = () => {
+    setPreviewId(null);
+    setLook(null);
+    setCommentsOpen(false);
+    link?.onClosed();
+  };
+  // Deleted while it was open: the preview closes, and shows no neighbour.
+  const previewGone = previewId !== null && !previewRow && status === 'loaded';
+  const close = React.useRef(closePreview);
+  React.useLayoutEffect(() => {
+    close.current = closePreview;
+  });
+  React.useEffect(() => {
+    if (previewGone) close.current();
+  }, [previewGone]);
   // Somebody added a version since the list was read: read the list again.
   const listBehind = !!currentVersion && !!versionedNumber && currentVersion.versionNumber > versionedNumber;
   React.useEffect(() => {
     if (listBehind) void refresh(true);
   }, [listBehind, refresh]);
-  if (previewIndex !== null && previewRow && shownVersion) {
+  if (previewRow && shownVersion) {
     const file = previewFiles[previewIndex]!;
     previewFiles[previewIndex] = {
       ...file,
@@ -1380,7 +1397,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         </div>
       ) : (
         <ul className="divide-y border-t">
-          {rows.map((row, index) => {
+          {rows.map((row) => {
             const name = row.file_name || row.file_id;
             const mayDownload = mayDownloadOthers || isOwnFile(row);
             const version = versionOfRow(row);
@@ -1405,7 +1422,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                       version < 2 && 'flex-1',
                     )}
                     title={name}
-                    onClick={() => setPreviewIndex(index)}
+                    onClick={() => setPreviewId(row.id)}
                     data-attachment-preview=""
                   >
                     {name}
@@ -1453,7 +1470,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                     title={t('detail.comments', { defaultValue: 'Comments' })}
                     onClick={() => {
                       setCommentsOpen(true);
-                      setPreviewIndex(index);
+                      setPreviewId(row.id);
                     }}
                     data-attachment-comments=""
                   >
@@ -1532,21 +1549,17 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
           if (!open) setConfirmState((s) => ({ ...s, open: false }));
         }}
       />
-      {previewIndex !== null && previewRow && (
+      {previewRow && (
         <FilePreviewDialog
           files={previewFiles}
           index={previewIndex}
           open
           onOpenChange={(open) => {
-            if (open) return;
-            setPreviewIndex(null);
-            setLook(null);
-            setCommentsOpen(false);
-            link?.onClosed();
+            if (!open) closePreview();
           }}
           onIndexChange={(index) => {
             setLook(null);
-            setPreviewIndex(index);
+            setPreviewId(rows[index]?.id ?? null);
           }}
           fileControl={
             previewVersions && shownVersion && previewVersions.length > 1 ? (
@@ -1691,8 +1704,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
             }}
             onView={() => {
               setVersionStep(null);
-              const index = rows.findIndex((row) => row.id === changedUpload.versionOf?.attachmentId);
-              if (index >= 0) setPreviewIndex(index);
+              const row = rows.find(({ id }) => id === changedUpload.versionOf?.attachmentId);
+              if (row) setPreviewId(row.id);
             }}
             onUploadNext={(current) => {
               setVersionStep(null);

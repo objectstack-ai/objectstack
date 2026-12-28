@@ -49,6 +49,8 @@ let restoreRefusal: string | null;
 let readGate: Promise<void> | undefined;
 /** What the first reads of the rows still answer, when they are older than the versions. */
 let rowsBehind: AttachmentVersion[];
+/** What a later read of the rows finds: an attachment added on top, or the open one deleted. */
+let laterRows: 'added' | 'deleted' | undefined;
 const sent = (call: string) => calls.filter((c) => c.call === call);
 const VERSIONS = 'GET /attachments/a1/versions';
 const RESTORE = 'POST /attachments/a1/versions/1/restore';
@@ -79,12 +81,15 @@ const comment = (id: string, at: number) => ({
 const dataSource = {
   find: async (object: string, query?: any) => {
     if (object === 'sys_attachment') {
-      const now = rowsBehind.shift() ?? versions.find((v) => v.current)!;
+      const behind = rowsBehind.shift();
+      const now = behind ?? versions.find((v) => v.current)!;
+      const later = behind ? undefined : laterRows;
       return {
         data: [
+          ...(later === 'added' ? [{ id: 'c1', file_id: 'f8', file_name: 'new.zip', mime_type: 'application/zip', size: 10 }] : []),
           { id: 'a1', file_id: now.fileId, file_name: 'contract.zip', mime_type: 'application/zip', size: 10, version_number: versions.length > 1 ? now.versionNumber : null },
           { id: 'b1', file_id: 'f9', file_name: 'plan.zip', mime_type: 'application/zip', size: 10 },
-        ],
+        ].filter((row) => later !== 'deleted' || row.id !== 'a1'),
       };
     }
     if (object === 'sys_comment' && query?.$filter?.thread_id === 'sys_attachment:a1' && !query?.$skip) {
@@ -141,6 +146,7 @@ beforeEach(() => {
   restoreRefusal = null;
   readGate = undefined;
   rowsBehind = [];
+  laterRows = undefined;
   vi.stubGlobal('fetch', fetchImpl);
   vi.stubGlobal('open', vi.fn());
 });
@@ -223,6 +229,29 @@ describe('the file preview switches versions (objectstack#46527)', () => {
     await user.click(within(dialog).getAllByRole('button', { name: 'Download' })[0]!);
     await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://bucket.test/f3', '_blank', 'noopener,noreferrer'));
     expect(await screen.findByText('Version 3', { selector: '[data-attachment-version-mark]' })).toBeInTheDocument();
+  });
+
+  it('stays on its file when a read puts another attachment before it', async () => {
+    rowsBehind = [version(2, 10, true)];
+    laterRows = 'added';
+    versions = [version(3, 20, true), version(2, 10), version(1, 1)];
+    const { dialog } = await open();
+    expect(await screen.findByText('new.zip')).toBeInTheDocument();
+    await menuButton(dialog, 3);
+    expect(within(dialog).getByText('contract.zip')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('2 / 3');
+  });
+
+  it('closes when a read no longer finds its attachment, and shows no neighbour', async () => {
+    rowsBehind = [version(2, 10, true)];
+    laterRows = 'deleted';
+    versions = [version(3, 20, true), version(2, 10), version(1, 1)];
+    let release = () => {};
+    readGate = new Promise((resolve) => { release = resolve; });
+    await open();
+    release();
+    await waitFor(() => expect(screen.queryByTestId('file-preview-dialog')).toBeNull());
+    expect(screen.getByRole('button', { name: 'plan.zip' })).toBeInTheDocument();
   });
 
   it('a refused restore is said over the version still shown', async () => {
