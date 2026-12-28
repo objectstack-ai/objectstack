@@ -832,7 +832,9 @@ export const ReportSchema = lazySchema(() => strictObject({
    * When the records it points to form a tree (their object has a `tree`
    * field), a choice covers the chosen record and every record below it. For a
    * reader who may not read that `tree` field it covers the chosen record only.
-   * Every control says which of the two it counts.
+   * Every control says which of the two it counts. An object with more than one
+   * `tree` field is followed by the first of them the reader may read, so two
+   * readers may get different records below one choice.
    *
    * The choice is the reader's: it is never saved into the report, it only
    * narrows, and it grants nothing. A picker offers the records the reader may

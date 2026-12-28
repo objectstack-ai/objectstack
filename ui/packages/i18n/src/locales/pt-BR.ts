@@ -4912,7 +4912,7 @@ const pt = {
     userFilters: {
       label: "Filtros do relatório",
       covers: "Inclui tudo o que está abaixo. Só são contados os registros que você pode abrir.",
-      coversChosen: "Só são contados os registros escolhidos, nada do que está abaixo.",
+      coversChosen: "Ao escolher, só são contados os registros escolhidos, nada do que está abaixo.",
       tooLarge: "Sua escolha em “{{label}}” abrange mais de {{limit}} registros com tudo o que está abaixo. Escolha algo mais abaixo para ver os números.",
       belowUnreadable: "Não foi possível ler o que está abaixo da sua escolha em “{{label}}”, por isso os números não são exibidos ({{reason}}).",
     },

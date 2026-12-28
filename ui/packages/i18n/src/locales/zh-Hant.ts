@@ -2016,7 +2016,7 @@ const zhHant = {
     userFilters: {
       label: '報表篩選',
       covers: '選中一項就包含它下面的所有層級，並且只統計你能開啟的記錄。',
-      coversChosen: '只統計你選中的記錄，不包含它們下面的層級。',
+      coversChosen: '選中後只統計選中的記錄，不包含它們下面的層級。',
       tooLarge: '“{{label}}”中的選擇連同下級超過 {{limit}} 條記錄。請選擇更下面的一級再檢視數字。',
       belowUnreadable: '讀取不到“{{label}}”中所選項的下級，因此不顯示數字（{{reason}}）。',
     },

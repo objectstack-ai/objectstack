@@ -2016,7 +2016,7 @@ const zh = {
     userFilters: {
       label: '报表筛选',
       covers: '选中一项就包含它下面的所有层级，并且只统计你能打开的记录。',
-      coversChosen: '只统计你选中的记录，不包含它们下面的层级。',
+      coversChosen: '选中后只统计选中的记录，不包含它们下面的层级。',
       tooLarge: '“{{label}}”中的选择连同下级超过 {{limit}} 条记录。请选择更下面的一级再查看数字。',
       belowUnreadable: '读取不到“{{label}}”中所选项的下级，因此不显示数字（{{reason}}）。',
     },

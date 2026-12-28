@@ -4804,7 +4804,7 @@ const de = {
     userFilters: {
       label: "Berichtsfilter",
       covers: "Schließt alles darunter ein. Gezählt werden nur Datensätze, die Sie öffnen können.",
-      coversChosen: "Gezählt werden nur die gewählten Datensätze, nichts darunter.",
+      coversChosen: "Eine Auswahl zählt nur die gewählten Datensätze, nichts darunter.",
       tooLarge: "Ihre Auswahl in „{{label}}“ umfasst mit allem darunter mehr als {{limit}} Datensätze. Wählen Sie etwas weiter unten, um die Zahlen zu sehen.",
       belowUnreadable: "Was unter Ihrer Auswahl in „{{label}}“ liegt, konnte nicht gelesen werden, daher werden die Zahlen nicht angezeigt ({{reason}}).",
     },

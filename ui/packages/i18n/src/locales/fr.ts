@@ -4913,7 +4913,7 @@ const fr = {
     userFilters: {
       label: "Filtres du rapport",
       covers: "Comprend tout ce qui se trouve en dessous. Seuls les enregistrements que vous pouvez ouvrir sont comptés.",
-      coversChosen: "Seuls les enregistrements choisis sont comptés, rien de ce qui se trouve en dessous.",
+      coversChosen: "Un choix ne compte que les enregistrements choisis, rien de ce qui se trouve en dessous.",
       tooLarge: "Votre choix dans « {{label}} » couvre plus de {{limit}} enregistrements avec tout ce qui se trouve en dessous. Choisissez un niveau plus bas pour voir les chiffres.",
       belowUnreadable: "Ce qui se trouve sous votre choix dans « {{label}} » n’a pas pu être lu, les chiffres ne sont donc pas affichés ({{reason}}).",
     },

@@ -100,6 +100,11 @@ describe('validateReportUserFilters', () => {
     expect(found[0]!.message).toContain("the record's own `id`");
   });
 
+  it('leaves an `id` behind a path that does not resolve to the dataset\'s own rule', () => {
+    const dimensions = [...LEDGER.dimensions, ...['nope.id', 'item.nope.id', 'kind.id'].map((field, i) => ({ name: `lost_${i}`, field }))];
+    expect(validateReportUserFilters(stack(filters('lost_0', 'lost_1', 'lost_2'), { datasets: [{ ...LEDGER, dimensions }] }))).toEqual([]);
+  });
+
   it('errors on an empty name, which is no dimension either', () => {
     expect(validateReportUserFilters(stack(filters(''))).map((f) => f.rule)).toEqual([REPORT_USER_FILTER_DIMENSION_UNKNOWN]);
   });

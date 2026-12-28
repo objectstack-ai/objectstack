@@ -159,7 +159,7 @@ async function pick(dimension: string, ...names: string[]) {
 const lastFilter = () => selections[selections.length - 1].runtimeFilter;
 
 const COVERS_BELOW = 'A choice includes everything below it and counts only records you can open.';
-const COVERS_CHOSEN = 'Only the records you choose are counted, nothing below them.';
+const COVERS_CHOSEN = 'A choice counts only the records you pick, nothing below them.';
 
 describe('DatasetReportRenderer reads userFilters (objectstack#46446)', () => {
   it('draws one labelled picker per dimension, in order, one outside `rows` included', async () => {
@@ -242,6 +242,12 @@ describe('DatasetReportRenderer reads userFilters (objectstack#46446)', () => {
     expect(await screen.findByTestId('dataset-report-forbidden')).toBeInTheDocument();
     expect(screen.queryByText(/stock_user/)).not.toBeInTheDocument();
     expect(selections.every((s) => s.runtimeFilter === undefined)).toBe(true);
+    cleanup();
+    // Unless the server marked a sentence for the person.
+    findFails = Object.assign(findFails, { userMessage: 'Ask the stock office for access to the groups.' });
+    renderReport({ userFilters: { dimensions: ['item_group'] } });
+    await pick('item_group', 'Raw material');
+    await waitFor(() => expect(screen.getByTestId('dataset-report-forbidden')).toHaveTextContent('Ask the stock office'));
   });
 
   it('a reader who may not read the parent field gets the chosen record only, and is told so', async () => {
@@ -314,6 +320,10 @@ describe('DatasetReportRenderer reads userFilters (objectstack#46446)', () => {
     view.rerender(reportElement({ name: 'stock_by_item', label: 'By item', userFilters }));
     await waitFor(() => expect(lastFilter()).toBeUndefined());
     expect(await control('store')).not.toHaveTextContent('North store');
+    // Nor does the first one get its choice back.
+    view.rerender(reportElement({ userFilters }));
+    await waitFor(() => expect(screen.getByTestId('report-user-filter-store')).toHaveTextContent('Search'));
+    expect(lastFilter()).toBeUndefined();
   });
 
   it('a long choice over a field holding several records is grouped by the hundred', async () => {

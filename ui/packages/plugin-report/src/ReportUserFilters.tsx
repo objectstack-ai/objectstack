@@ -240,6 +240,8 @@ export function useReportUserFilters({ name, dataset, declared, callerPackage }:
   }, [key, dataset, callerPackage, apiFetch, dataSource]);
 
   const [chosen, setChosen] = React.useState<{ key: string; choices: Choices } | null>(null);
+  // Left behind with its report, so that coming back to it starts afresh too.
+  if (chosen && chosen.key !== key) setChosen(null);
   const choices = chosen?.key === key ? chosen.choices : NO_CHOICES;
   const choose = (dimension: string, ids: readonly RecordId[]) =>
     setChosen((prev) => ({ key, choices: { ...(prev?.key === key ? prev.choices : NO_CHOICES), [dimension]: ids } }));
@@ -376,7 +378,7 @@ export function ReportUserFilterControls({ controls, choose }: Pick<ReportUserFi
             <p id={scopeId} className="text-xs text-muted-foreground">
               {target.treeParent
                 ? tt('report.userFilters.covers', 'A choice includes everything below it and counts only records you can open.')
-                : tt('report.userFilters.coversChosen', 'Only the records you choose are counted, nothing below them.')}
+                : tt('report.userFilters.coversChosen', 'A choice counts only the records you pick, nothing below them.')}
             </p>
           </div>
         );

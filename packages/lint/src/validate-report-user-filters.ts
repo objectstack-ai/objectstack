@@ -78,11 +78,13 @@ function isRec(v: unknown): v is AnyRec {
  * The type of the field a dimension reads, or `undefined` when this stack
  * cannot say. A dimension with no `field` reads the field of its own name. The
  * primary key is on every object and no definition describes it, so `id` is
- * answered here: it is the record's own key and points to no other record.
+ * answered here: it is the record's own key and points to no other record. Not
+ * behind a hop that does not resolve: that path is the dataset rule's to report.
  */
 function dimensionFieldType(graph: ObjectGraph, dataset: AnyRec, dimension: AnyRec): string | undefined {
   const path = strName(dimension.field) ?? strName(dimension.name);
   const verdict = path ? resolveFieldPath(graph, strName(dataset.object), path) : undefined;
+  if (verdict?.kind.startsWith('hop-')) return undefined;
   const type = verdict?.kind === 'ok' ? verdict.meta?.type : undefined;
   return type ?? (path?.split('.').pop() === 'id' ? 'id' : undefined);
 }
