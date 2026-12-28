@@ -1423,6 +1423,12 @@ and the names of those it built as `builtIndexes`. When nothing is left to apply
 but one of them is refused, could not be read or cannot be built by this server,
 its `message` is `in_sync_partial`.
 
+On a database from 17.x that has not been through
+`os migrate organization-ownership`, `organization_id` may still be empty. There
+the plan does not list `sys_setting` and `sys_notification_preference`, and
+`apply` leaves their indexes as they are. The first start after the ownership
+migration builds them.
+
 MariaDB cannot replace the declared index on `sys_setting` and
 `sys_notification_preference`, because it has no functional key parts. MariaDB
 10.3 and later build a second one beside it instead, over the rows with no
