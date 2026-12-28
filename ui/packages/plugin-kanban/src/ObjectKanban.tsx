@@ -14,6 +14,7 @@ import {
   useSafeFieldLabel,
   useSafeTranslate,
   extractWriteErrorMessage,
+  serverFaultMessage,
   isPermissionError,
   isExternalWriteRefusal,
   declaredUserMessage,
@@ -2584,7 +2585,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
             ? tt('form.readOnlyExternalSource', 'This table is read-only. Its records come from an external data source that does not accept changes.')
             : isPermissionError(err)
             ? tt('errors.unauthorized', 'You are not authorized to perform this action.')
-            : extractWriteErrorMessage(err) ?? tt('table.saveFailed', 'Save failed'));
+            : serverFaultMessage(err, (key, { defaultValue }) => tt(key, defaultValue)) ?? extractWriteErrorMessage(err) ?? tt('table.saveFailed', 'Save failed'));
         toast.error(refusal);
         // Roll the optimistic move back, on BOTH data ownerships (#4138).
         //

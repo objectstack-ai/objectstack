@@ -87,3 +87,17 @@ describe('InlineEditSaveBar — a save the object API refuses (objectstack#40446
     expect(banner.textContent).toContain('Something else went wrong');
   });
 });
+
+describe('InlineEditSaveBar — a save the server crashed on (objectstack#46557)', () => {
+  it('zh-CN: shows the shared sentence, not the fixed English phrase, and marks no input', async () => {
+    renderAndSave(Object.assign(new Error('Internal server error'), {
+      httpStatus: 500,
+      code: 'INTERNAL_ERROR',
+      details: { error: 'Internal server error', code: 'INTERNAL_ERROR' },
+    }), 'zh-CN', '保存');
+    const banner = await screen.findByRole('alert');
+    expect(banner.textContent).toContain('服务器出错，操作没有完成。请重试；如果仍然失败，请联系管理员。');
+    expect(banner.textContent).not.toContain('Internal server error');
+    expect(JSON.parse(screen.getByTestId('published-hints').textContent || 'null')).toBeNull();
+  });
+});

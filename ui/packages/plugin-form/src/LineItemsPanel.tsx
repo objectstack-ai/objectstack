@@ -29,7 +29,7 @@ import {
 import { computeRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import type { GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { createSafeTranslation, pickLocalized, useLocalization } from '@object-ui/i18n';
-import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useInlineEdit, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
+import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, serverFaultMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useInlineEdit, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { buildMasterDetailEditBatch, editBatchParentIndex, sumRows } from './masterDetailTx';
 import { masterDetailBaseRecords } from './masterDetailVersions';
@@ -105,8 +105,9 @@ const useLineItemsTranslation = createSafeTranslation(
  * in its words (`message`). One it did not describe is shown as the panel's own
  * fallback for the operation that failed (`op`), resolved when the banner
  * renders, so it reads the session locale (objectui#11145). `failedSave` is the
- * error of a save, for the one refusal that has a sentence in place of the
- * server's: more changes than one save takes (objectstack#45358). The operation
+ * error of a save, for the two that have a sentence in place of the server's:
+ * more changes than one save takes (objectstack#45358), and a crash the server
+ * withheld (objectstack#46557). The operation
  * `total` is the parent's total alone: its lines are saved (objectstack#45942).
  */
 type PanelError =
@@ -1264,7 +1265,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               : 'outcome' in error
               ? saveOutcomeMessage(error.outcome, t, { inForm: true })
               : 'message' in error
-                ? saveTooLargeMessage(error.failedSave, t) ?? error.message
+                ? saveTooLargeMessage(error.failedSave, t) ?? serverFaultMessage(error.failedSave, t) ?? error.message
                 : t(PANEL_ERROR_KEY[error.op])}
           </p>
         )}

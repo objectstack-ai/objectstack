@@ -21,6 +21,7 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { ComponentRegistry } from '@object-ui/core';
+import { I18nProvider } from '@object-ui/i18n';
 // Registers the renderers at module scope, NOT inside a `beforeAll` — there the
 // cold transform is billed to `hookTimeout`, which is why this carried a raised
 // timeout. See object-ui/no-dynamic-import-in-test-hook (objectui#3010/#3021).
@@ -208,5 +209,37 @@ describe('a delegated-admin scope refusal shows the server reason', () => {
 
     expect(await screen.findByText(/permission to save/i)).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/sys_user_position/);
+  });
+});
+
+/** objectstack#46557 — a crash the server withheld used to show its fixed English phrase. */
+describe('a crash the server withheld reads in the user\'s language', () => {
+  const crash = () => Object.assign(new Error('Internal server error'), {
+    httpStatus: 500,
+    code: 'INTERNAL_ERROR',
+    details: { error: 'Internal server error', code: 'INTERNAL_ERROR' },
+  });
+
+  it.each([
+    ['zh-CN', '服务器出错，操作没有完成。请重试；如果仍然失败，请联系管理员。'],
+    ['en', 'The action did not finish because of an error on the server. Try again. If it keeps happening, contact your administrator.'],
+  ])('%s', async (language, sentence) => {
+    const Form = ComponentRegistry.get('form')!;
+    const { container } = render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+        <Form schema={SCHEMA} onAction={async () => { throw crash(); }} />
+      </I18nProvider>,
+    );
+    fireEvent.submit(container.querySelector('form')!);
+
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(container.textContent).not.toContain('Internal server error');
+  });
+
+  it('CONTROL: a sentence the server wrote on a 500 is kept', async () => {
+    renderForm(async () => { throw Object.assign(crash(), { message: 'Saving is paused until 06:00.', details: undefined }); });
+    fireEvent.click(screen.getByRole('button', { name: /submit/i }));
+
+    expect(await screen.findByText('Saving is paused until 06:00.')).toBeInTheDocument();
   });
 });

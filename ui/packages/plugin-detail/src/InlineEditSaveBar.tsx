@@ -86,6 +86,7 @@ import {
   notExecutedSaveMessage,
   isExternalWriteRefusal,
   apiMethodRefusalMessage,
+  serverFaultMessage,
   type WriteFieldError,
 } from '@object-ui/react';
 import { useObjectLabel } from '@object-ui/i18n';
@@ -550,6 +551,15 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
         setRecordRefusal(null);
         inline.setFieldErrors(null);
         inline.setError(methodRefusal);
+        return;
+      }
+      // A crash the server withheld is about no field either, and its fixed
+      // English phrase says nothing (objectstack#46557).
+      const fault = serverFaultMessage(err, t);
+      if (fault) {
+        setRecordRefusal(null);
+        inline.setFieldErrors(null);
+        inline.setError(fault);
         return;
       }
       const attributed = attributeInlineRefusal(err, inFlightField);

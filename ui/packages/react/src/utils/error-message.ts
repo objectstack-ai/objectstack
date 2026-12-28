@@ -21,7 +21,7 @@
  * real reason (e.g. a row-level-security denial) instead of swallowing it.
  */
 
-import { declaredUserMessage, isApiAccessDeniedError, isExternalWriteRefusal } from '@object-ui/core';
+import { declaredUserMessage, isApiAccessDeniedError, isExternalWriteRefusal, serverFaultMessage } from '@object-ui/core';
 import { errorCodeIs } from '@object-ui/types';
 import type { TranslateFn } from '@object-ui/i18n';
 import { isNotExecutedAnswer } from './notExecutedAnswer.js';
@@ -129,6 +129,13 @@ export function delegationScopeMessage(err: unknown): string | null {
  * (`EXTERNAL_WRITE_FORBIDDEN`). Ask it before {@link isPermissionError}.
  */
 export { isExternalWriteRefusal };
+
+/**
+ * `@object-ui/core`'s `serverFaultMessage`: the sentence for a write the server
+ * crashed on. Ask it before {@link extractWriteErrorMessage}, which would show
+ * the server's fixed English phrase.
+ */
+export { serverFaultMessage };
 
 /**
  * The ADR-0112 code the data door answers (405) for an operation the object's

@@ -43,6 +43,7 @@ import {
   useObjectTranslation,
   useSafeFieldLabel,
   extractWriteErrorMessage,
+  serverFaultMessage,
   isPermissionError,
   isExternalWriteRefusal,
   declaredUserMessage,
@@ -1511,7 +1512,7 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
             // by its label (objectstack#31494).
             : isRecordNotFound(err)
             ? rescheduleNotFoundMessage()
-            : extractWriteErrorMessage(err) ?? tt('table.saveFailed', 'Save failed')),
+            : serverFaultMessage(err, t) ?? extractWriteErrorMessage(err) ?? tt('table.saveFailed', 'Save failed')),
       );
     }
 

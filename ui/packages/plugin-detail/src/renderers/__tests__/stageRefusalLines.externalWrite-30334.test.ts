@@ -28,6 +28,11 @@ describe('stageRefusalLines — external write refusal', () => {
     expect(stageRefusalLines(err, 'status', labelOf, t)).toEqual(['t:form.readOnlyExternalSource']);
   });
 
+  it('a crash the server withheld reads the shared sentence (objectstack#46557)', () => {
+    const err = Object.assign(new Error('Internal server error'), { code: 'INTERNAL_ERROR', httpStatus: 500 });
+    expect(stageRefusalLines(err, 'status', labelOf, t)).toEqual(['t:actions.serverFault']);
+  });
+
   it('CONTROL: any other 403 keeps the stage permission line', () => {
     const err = Object.assign(new Error('Denied'), { code: 'PERMISSION_DENIED', httpStatus: 403 });
     expect(stageRefusalLines(err, 'status', labelOf, t)).toEqual(['t:detail.pathStageChangeDenied']);

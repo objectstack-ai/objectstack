@@ -84,6 +84,9 @@ export * from './utils/related-read-fields.js';
 // re-exported by `@object-ui/data-objectstack` (objectstack#25917).
 export * from './utils/api-access-denied.js';
 export * from './utils/external-write-refusal.js';
+// Named, not `export *`: the phrases and the pack key stay in the module for
+// its in-package readers.
+export { serverFaultMessage } from './utils/server-fault.js';
 // The refusal text the producer marked for the end user (`userMessage`),
 // re-exported by `@object-ui/react`.
 export * from './utils/declared-user-message.js';

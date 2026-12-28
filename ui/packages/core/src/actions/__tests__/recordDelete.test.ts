@@ -315,6 +315,14 @@ describe('recordDelete.run — a batch with refusals names the reasons (objectst
     });
   });
 
+  it('a delete the server crashed on asks for the shared sentence, not the fixed phrase (objectstack#46557)', async () => {
+    const c = refusing({ e1: Object.assign(new Error('Internal server error'), { httpStatus: 500, code: 'INTERNAL_ERROR' }) });
+    await recordDelete.run(c.deps, { params: { record: ev('e1', 'Kickoff') }, recordId: 'e1' });
+    const [, data] = c.toast.error.mock.calls[0];
+    expect(data?.description).toContain('actions.serverFault');
+    expect(data?.description).not.toContain('Internal server error');
+  });
+
   it('CONTROL — the one-record refusal toast is unchanged', async () => {
     const c = refusing({ e1: new Error(RESTRICT) });
     await recordDelete.run(c.deps, { params: { record: ev('e1', 'Kickoff') }, recordId: 'e1' });

@@ -34,7 +34,7 @@ import {
   RecordHeaderBarContext,
   toast,
 } from '@object-ui/components';
-import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, saveOutcomeMessage, apiMethodRefusalMessage, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
+import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, saveOutcomeMessage, apiMethodRefusalMessage, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, serverFaultMessage, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
 import {
   Plus,
   ExternalLink,
@@ -2887,7 +2887,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           declaredUserMessage(err)
           ?? (isExternalWriteRefusal(err)
             ? t('form.readOnlyExternalSource', { defaultValue: 'This table is read-only. Its records come from an external data source that does not accept changes.' })
-            : extractWriteErrorMessage(err));
+            : serverFaultMessage(err, t) ?? extractWriteErrorMessage(err));
         refusal.raise(
           t('objectActions.deleteFailed', { label, defaultValue: `Failed to delete ${label}` }),
           description ? { description } : undefined,
@@ -3083,7 +3083,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         change: 'link',
         object: add.linkField ? api : add.picker.object,
         label: (name) => objectLabel({ name, label: name === api ? (objectSchema?.label ?? name) : name }),
-      }) ?? serverReason;
+      }) ?? serverFaultMessage(err, t) ?? serverReason;
       // objectstack#35726 — the batch refusal names the op it is for
       // (`failedOperation.index`, which the client SDK carries on
       // `err.details`, the flat refusal body). Name the picked record at that

@@ -44,7 +44,7 @@ import { CREDENTIAL_FIELD_TYPES } from '../../custom/credentialFieldTypes';
 import { textareaEndRoom } from './textareaEndRoom';
 import { cn } from '../../lib/utils';
 import React from 'react';
-import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, unmarkedRefusalLines } from '@object-ui/react';
+import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, serverFaultMessage, unmarkedRefusalLines } from '@object-ui/react';
 import { createSafeTranslation } from '@object-ui/i18n';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
 import { currencyCodeFieldNames, useUsedCurrencyCodes, withForeignCurrencyOnly, withUsedCurrencyCodes } from './usedCurrencyCodes';
@@ -3875,6 +3875,8 @@ ComponentRegistry.register('form',
         // A refusal listing one entry per failed rule is said one line per
         // entry left unmarked above, not as the envelope's `; `-joined
         // summary, which would also repeat the reasons already under inputs.
+        // A crash the server withheld reads as one sentence in the user's
+        // language, not as its fixed English phrase (objectstack#46557).
         const unmarked = unmarkedRefusalLines(error, (field) => shownInline.has(field));
         const errorMessage: string | string[] =
           declaredUserMessage(error) ??
@@ -3885,7 +3887,7 @@ ComponentRegistry.register('form',
             ? t('form.noPermissionToSave')
             : unmarked && unmarked.length > 1
               ? unmarked
-              : unmarked?.[0] ?? extractWriteErrorMessage(error) ?? t('form.submitFailed'));
+              : unmarked?.[0] ?? serverFaultMessage(error, t) ?? extractWriteErrorMessage(error) ?? t('form.submitFailed'));
         if (isPermissionError(error) && typeof console !== 'undefined') {
           console.warn('[form] write denied:', error);
         }

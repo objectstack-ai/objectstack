@@ -4290,6 +4290,20 @@ describe('RecordDetailView.recordEditState-35599', () => {
       expect(keys[1]).not.toBe(keys[0]);
     });
 
+    it('a save the server crashed on says what to do, not the fixed phrase (objectstack#46557)', async () => {
+      const view = renderPage(objectsWith());
+      answers(view, async () => {
+        throw Object.assign(new Error('Internal server error'), { httpStatus: 500, code: 'INTERNAL_ERROR' });
+      });
+      await enterEditState(view);
+      addLine(view, 'Crate');
+      await press('Save');
+      await until(() => expect(line()?.textContent).toBe(
+        'The action did not finish because of an error on the server. Try again. If it keeps happening, contact your administrator.',
+      ));
+      expect(headerButton('Save')).not.toBeNull();
+    });
+
     it('CONTROL — a server that does not store one save per key: nothing is asked again, and Save stays Save', async () => {
       const view = renderPage(objectsWith());
       answers(view, async () => { throw new TypeError('Failed to fetch'); });

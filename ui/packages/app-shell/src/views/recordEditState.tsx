@@ -79,6 +79,7 @@ import {
   notExecutedSaveMessage,
   saveOutcomeMessage,
   saveTooLargeMessage,
+  serverFaultMessage,
   useDroppableRecordChanges,
   useInlineEdit,
   useOpenRowEdit,
@@ -560,7 +561,9 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       }
       const refusal = attributeRecordEditRefusal(err, ops, owners);
       inline.setFieldErrors(refusal.fieldErrors);
-      inline.setError(refusal.message);
+      // A crash the server withheld names no field and says nothing in its own
+      // words (objectstack#46557). Not said once the write landed.
+      inline.setError((landed ? null : serverFaultMessage(err, t)) ?? refusal.message);
       for (const h of handles) {
         h.setErrors(refusal.rowErrors[h.id] ?? null, refusal.tableErrors[h.id] ?? null);
       }
