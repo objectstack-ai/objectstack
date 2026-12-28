@@ -2363,9 +2363,14 @@ async function mayDownloadFilesOf(
   };
   /** One of the records a row is about, which the caller reads and may edit. */
   const mayEditOneNamed = async (records: ReadonlyArray<{ object: string; recordId: string }>): Promise<boolean> => {
+    const idsByObject = new Map<string, Set<string>>();
     for (const named of records) {
-      const read = await recordsReadOf(engine, named.object, [named.recordId], context);
-      if (await mayEditOneOf(named.object, read)) return true;
+      let ids = idsByObject.get(named.object);
+      if (!ids) idsByObject.set(named.object, (ids = new Set()));
+      ids.add(named.recordId);
+    }
+    for (const [parent, ids] of idsByObject) {
+      if (await mayEditOneOf(parent, await recordsReadOf(engine, parent, [...ids], context))) return true;
     }
     return false;
   };

@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': minor
+'@objectstack/spec': patch
 '@objectstack/service-storage': patch
 '@objectstack/service-mailbox': patch
 '@objectstack/plugin-approvals': patch
