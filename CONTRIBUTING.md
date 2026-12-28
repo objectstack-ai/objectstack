@@ -211,8 +211,7 @@ new page needs before it shows up in the navigation.
 (`ui/apps/console`). It is a member of this
 workspace, so the root `pnpm install` above installs it too, and
 [ui/AGENTS.md](./ui/AGENTS.md) adds that tree's own rules to AGENTS.md: the spec-first and
-contract-first commandments, Shadcn-native styling, actions as data. Its code is MIT-licensed
-([License](#license)). What follows is only what differs from the rest of this guide.
+contract-first commandments, Shadcn-native styling, actions as data. What follows is only what differs from the rest of this guide.
 
 ### UI commands
 
@@ -447,7 +446,7 @@ start when you add a component.
 </details>
 
 <details>
-<summary><b>Everything in <code>ui/packages/</code></b> (ObjectUI, <code>@object-ui/*</code>, MIT), grouped by dependency weight — click to expand.</summary>
+<summary><b>Everything in <code>ui/packages/</code></b> (ObjectUI, <code>@object-ui/*</code>), grouped by dependency weight — click to expand.</summary>
 
 Atoms and fields stay light; heavy widgets live in lazy-loaded plugins.
 
@@ -561,8 +560,6 @@ that code lives.
 ## License
 
 By contributing, you agree that your contributions will be licensed under the
-Apache License, Version 2.0 (see [LICENSE](./LICENSE) and [LICENSING.md](./LICENSING.md)),
-except contributions under `ui/`, which are licensed under the MIT License
-([ui/LICENSE](./ui/LICENSE)).
+Apache License, Version 2.0 (see [LICENSE](./LICENSE) and [LICENSING.md](./LICENSING.md)).
 
 **Thank you for contributing to ObjectStack! 🚀**

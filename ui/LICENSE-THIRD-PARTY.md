@@ -2,7 +2,8 @@
 
 ObjectUI redistributes a small amount of code from other open-source
 projects. The following list tracks those components, their upstream
-sources, and the licenses they ship under. All entries are MIT-compatible.
+sources, and the licenses they ship under. All of them may be
+redistributed in an Apache-2.0 work; each keeps its own licence and notice.
 
 ---
 
@@ -27,6 +28,10 @@ sources, and the licenses they ship under. All entries are MIT-compatible.
 
 - **Upstream:** <https://ui.shadcn.com> · <https://github.com/shadcn-ui/ui>
 - **License:** MIT © shadcn.
+- **Notice:** Copyright (c) 2023 shadcn. The permission notice is the one in
+  [LICENSE-MIT](./LICENSE-MIT).
+- **Also the origin of** the primitives in `packages/components/src/ui/`, kept in
+  step by `scripts/shadcn-sync.js`.
 - **Vendored into:** `packages/plugin-chatbot/src/elements/ui/`
   - `button-group.tsx`
   - `input-group.tsx`
@@ -34,10 +39,19 @@ sources, and the licenses they ship under. All entries are MIT-compatible.
   `packages/components/src/ui/` but are required by the AI Elements layer.
 - **Local modifications:** import path rewrites only (see above).
 
+## react-runner
+
+- **Upstream:** <https://github.com/nihgwu/react-runner>
+- **License:** MIT, Copyright (c) 2019 Neo. The permission notice is the one in
+  [LICENSE-MIT](./LICENSE-MIT).
+- **Vendored into:** `packages/react-runtime/src/index.tsx`
+- **Local modifications:** inlined and reduced to the transpile-and-evaluate
+  core, with an injected scope.
+
 ## github-slugger
 
 - **Upstream:** <https://github.com/Flet/github-slugger>
-- **License:** ISC (c) Dan Flettre. MIT-compatible.
+- **License:** ISC (c) Dan Flettre.
 - **Vendored into:** `scripts/github-slug.mjs`
 - **What:** the generated character table `slug()` strips, plus the `slug()` and
   duplicate-suffix (`-1`/`-2`) logic built on it.

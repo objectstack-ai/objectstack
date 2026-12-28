@@ -2,7 +2,7 @@
   "name": "@object-ui/plugin-detail",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "DetailView plugin for ObjectUI - comprehensive detail page with sections, tabs, and related lists",
   "homepage": "https://objectstack.ai/docs/frontend/plugins/plugin-detail",
   "repository": {
@@ -100,6 +100,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

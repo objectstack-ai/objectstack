@@ -2061,4 +2061,4 @@ in its runtime config. The console then says so before the form is filled in:
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+Apache-2.0 — see [LICENSE](./LICENSE).

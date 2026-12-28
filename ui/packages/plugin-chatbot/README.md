@@ -887,7 +887,7 @@ lazy-loadable chunks.
 
 ## License
 
-MIT © ObjectStack Inc.
+Apache-2.0 © ObjectStack Inc.
 
 Third-party code shipped under `src/elements/`:
 - **Vercel AI Elements** — MIT © Vercel, Inc.
