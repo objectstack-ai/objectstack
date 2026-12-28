@@ -3868,7 +3868,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "잔액",
         helpText: "선택한 기간 안의 레코드만이 아니라, 기간이 시작되기 전 또는 마지막 날까지의 모든 레코드를 집계합니다. 월초와 월말의 재고처럼 합계와 개수에 사용합니다."
       },
-      "measures.negate": {
+      "measures.reverseSign": {
         label: "반대 부호",
         helpText: "합계를 반대 부호로 표시합니다. 예를 들어 음수로 저장된 판매 수량에 사용합니다. 합계에만 적용됩니다."
       },

@@ -320,12 +320,12 @@ describe('list_datasets — the catalogue asks the query\'s own gates', () => {
     const sales = {
       ...PIPELINE,
       measures: [
-        { name: 'moved', label: 'Moved', aggregate: 'sum', field: 'amount', negate: false },
-        { name: 'sold', label: 'Sold', aggregate: 'sum', field: 'amount', negate: true },
+        { name: 'moved', label: 'Moved', aggregate: 'sum', field: 'amount', reverseSign: false },
+        { name: 'sold', label: 'Sold', aggregate: 'sum', field: 'amount', reverseSign: true },
       ],
     };
     const out = await service.datasetTools({ loadDatasets: async () => [sales] as any }).listDatasets({}, ADMIN);
-    expect(out.datasets[0].measures.map((m) => [m.name, 'negate' in m, m.negate])).toEqual([['moved', false, undefined], ['sold', true, true]]);
+    expect(out.datasets[0].measures.map((m) => [m.name, 'reverseSign' in m, m.reverseSign])).toEqual([['moved', false, undefined], ['sold', true, true]]);
   });
 
   it('lists the readable members for a caller who reads them, with no withholding stated; the internal one stays out', async () => {

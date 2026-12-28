@@ -3868,7 +3868,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Saldo",
         helpText: "Lee todo lo anterior al período elegido, o hasta su último día, en lugar de solo lo que cae dentro. Para sumas y recuentos, como las existencias al inicio y al final de un mes."
       },
-      "measures.negate": {
+      "measures.reverseSign": {
         label: "Signo opuesto",
         helpText: "Muestra la suma con el signo opuesto, por ejemplo la mercancía vendida que se guarda con valores negativos. Solo para sumas."
       },

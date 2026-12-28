@@ -103,7 +103,7 @@ const source = {
         { name: 'avg_effort', label: 'Effort', aggregate: 'avg', field: 'effort' },
         { name: 'closed_rate', label: 'Closed rate', derived: { op: 'ratio', of: ['closed_count', 'ticket_count'] } },
         { name: 'effort_total', label: 'Effort total', aggregate: 'sum', field: 'effort' },
-        { name: 'effort_opposite', label: 'Effort, opposite sign', aggregate: 'sum', field: 'effort', negate: true },
+        { name: 'effort_opposite', label: 'Effort, opposite sign', aggregate: 'sum', field: 'effort', reverseSign: true },
         { name: 'open_count', label: 'Not closed', derived: { op: 'difference', of: ['ticket_count', 'closed_count'] } },
         { name: 'effort_per_ticket', label: 'Effort per ticket', derived: { op: 'ratio', of: ['effort_total', 'ticket_count'] } },
         { name: 'effort_index', label: 'Effort index', derived: { op: 'ratio', of: ['avg_effort', 'ticket_count'] } },

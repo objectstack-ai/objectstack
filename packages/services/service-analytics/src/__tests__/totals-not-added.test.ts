@@ -147,9 +147,9 @@ for (const { label, config, live } of CELLS) {
           ...DATASET,
           name: 'line_opposite',
           measures: [
-            { name: 'gone', aggregate: 'sum', field: 'qty', negate: true },
-            { name: 'used_up', aggregate: 'sum', field: 'qty', filter: { kind: 'use' }, negate: true },
-            { name: 'worth_gone', aggregate: 'sum', field: 'worth', negate: true },
+            { name: 'gone', aggregate: 'sum', field: 'qty', reverseSign: true },
+            { name: 'used_up', aggregate: 'sum', field: 'qty', filter: { kind: 'use' }, reverseSign: true },
+            { name: 'worth_gone', aggregate: 'sum', field: 'worth', reverseSign: true },
           ],
         });
         const ask = (measures: string[]) => services[path].queryDataset(

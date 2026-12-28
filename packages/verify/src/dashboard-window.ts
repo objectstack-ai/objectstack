@@ -330,7 +330,7 @@ interface AdditiveMeasure {
   /** The field a count of a named field counts, or the field a sum sums. */
   field?: string;
   /** A sum the door answers with the opposite sign: each fixture row counts below zero. */
-  negate?: true;
+  reverseSign?: true;
   /** The measure's own scoped filter, as parsed. */
   filter?: Record<string, unknown>;
 }
@@ -379,7 +379,7 @@ function additiveOf(name: string, m: any): { measure: AdditiveMeasure } | Exclud
     if (m.field.includes('.')) {
       return { excluded: { kind: 'count-field-unsynthesizable', reason: `"${name}" sums the relationship path ${m.field}, which a fixture row cannot be held to` } };
     }
-    return { measure: { name, aggregate: 'sum', field: m.field, ...(m.negate ? { negate: true as const } : {}), ...filter } };
+    return { measure: { name, aggregate: 'sum', field: m.field, ...(m.reverseSign ? { reverseSign: true as const } : {}), ...filter } };
   }
   return { excluded: { kind: 'not-a-count', reason: notAdditive(name, m) } };
 }
@@ -906,7 +906,7 @@ export async function runDashboardWindowProofs(
         };
       }
       held.set(field, value);
-      units.set(a.name, a.negate ? -value : value);
+      units.set(a.name, a.reverseSign ? -value : value);
     }
     return { held, units };
   }

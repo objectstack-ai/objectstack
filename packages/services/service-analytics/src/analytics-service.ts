@@ -149,7 +149,7 @@ import { assertDatasetDateBucketsTemporal, assertDatasetGroupTargetsStored } fro
 // [#25778] The one lookup of a dataset duration measure by name.
 import { durationMeasureIn } from './duration-measure-sql.js';
 import { assertBalanceApplied, type BalanceReadRequest } from './balance-measure.js';
-import { assertNegateApplied } from './negated-measure.js';
+import { assertReverseSignApplied } from './reverse-sign-measure.js';
 import { scopedMeasureFilter, scopedMeasureKey } from './scoped-measure-key.js';
 // [#5918] The measure mint refuses a dotted member through the SAME constructor
 // the strategies' member-level refusals use — `INVALID_FIELD` / 400, naming the
@@ -3445,7 +3445,7 @@ export class AnalyticsService implements IAnalyticsService {
     // After `ensureCube` so a non-existent cube/object still answers 404 first.
     this.assertCallerMembersResolvable(query, authorCube, context, scope);
     assertBalanceApplied(query, scope.getCompiledDataset(query.cube!)?.balances);
-    assertNegateApplied(query, scope.getCompiledDataset(query.cube!)?.negates);
+    assertReverseSignApplied(query, scope.getCompiledDataset(query.cube!)?.reversedSigns);
     const ctx = await this.callCtx(query, context, tokenCtx, scope, admitted);
     let skip: Set<AnalyticsStrategy> | undefined;
     for (;;) {
@@ -5020,7 +5020,7 @@ export class AnalyticsService implements IAnalyticsService {
     this.ensureCube(query, scope);
     this.assertCallerMembersResolvable(query, authorCube, context, scope);
     assertBalanceApplied(query, scope.getCompiledDataset(query.cube!)?.balances);
-    assertNegateApplied(query, scope.getCompiledDataset(query.cube!)?.negates);
+    assertReverseSignApplied(query, scope.getCompiledDataset(query.cube!)?.reversedSigns);
     const ctx = await this.callCtx(query, context, tokenCtx, scope, admitted);
     const strategy = this.resolveStrategy(query, ctx);
     this.assertDurationMeasuresServed(query, scope, strategy);

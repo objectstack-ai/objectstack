@@ -3868,7 +3868,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "残高",
         helpText: "選択した期間内のレコードだけでなく、期間の開始前、または最終日までのすべてを集計します。月初や月末の在庫など、合計と件数に使います。"
       },
-      "measures.negate": {
+      "measures.reverseSign": {
         label: "符号を反転",
         helpText: "合計を反対の符号で表示します。負の値で保存されている販売数量などに使います。合計のみ。"
       },

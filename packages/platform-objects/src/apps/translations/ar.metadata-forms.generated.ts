@@ -3868,7 +3868,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الرصيد",
         helpText: "يحسب كل ما قبل الفترة المختارة، أو حتى آخر يوم فيها، بدلاً مما يقع داخلها فقط. للمجاميع والأعداد، مثل المخزون في بداية الشهر ونهايته."
       },
-      "measures.negate": {
+      "measures.reverseSign": {
         label: "إشارة معاكسة",
         helpText: "يعرض المجموع بالإشارة المعاكسة، مثل البضائع المبيعة المخزنة بقيم سالبة. للمجاميع فقط."
       },

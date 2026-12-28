@@ -3868,7 +3868,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Solde",
         helpText: "Lit tout ce qui précède la période choisie, ou jusqu’à son dernier jour, au lieu de ce qui s’y trouve. Pour les sommes et les nombres, comme un stock en début et en fin de mois."
       },
-      "measures.negate": {
+      "measures.reverseSign": {
         label: "Signe opposé",
         helpText: "Affiche la somme avec le signe opposé, par exemple les marchandises vendues enregistrées en négatif. Pour les sommes uniquement."
       },

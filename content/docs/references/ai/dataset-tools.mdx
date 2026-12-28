@@ -224,7 +224,7 @@ const result = DatasetNextStepSchema.parse(data);
 | **description** | `string` | optional | The measure's business definition at the caller's locale: what the number includes and when to use it. Absent when the dataset declares none |
 | **aggregate** | `Enum<'count' \| 'sum' \| 'avg' \| 'min' \| 'max' \| 'count_distinct'>` | optional | The measure's aggregate; absent on a derived measure, which has no single aggregate |
 | **balance** | `Enum<'start' \| 'end'>` | optional | Set on a measure that is a balance: `start` takes in every record before the first day of the asked period, `end` every record through its last day. Absent on a measure that takes in the records of the period |
-| **negate** | `true` | optional | Set on a sum answered with the opposite sign of the stored values: records that add up to -9 are answered as 9 |
+| **reverseSign** | `true` | optional | Set on a sum answered with the opposite sign of the stored values: records that add up to -9 are answered as 9 |
 | **format** | `string` | optional | Display format hint, as the measure declares it (e.g. "$0,0", "0.0%") |
 | **polarity** | `Enum<'higher' \| 'lower' \| 'neutral'>` | optional | Which direction of change is good news, as the measure declares it; absent means a rise is good |
 | **synonyms** | `string[]` | optional | The words a person uses for this measure in a question, as the dataset declares them; matched, never rendered |
@@ -251,7 +251,7 @@ const result = DatasetNextStepSchema.parse(data);
 | **description** | `string` | optional | The measure's business definition at the caller's locale: what the number includes and when to use it. Absent when the dataset declares none |
 | **aggregate** | `Enum<'count' \| 'sum' \| 'avg' \| 'min' \| 'max' \| 'count_distinct'>` | optional | The measure's aggregate; absent on a derived measure, which has no single aggregate |
 | **balance** | `Enum<'start' \| 'end'>` | optional | Set on a measure that is a balance: `start` takes in every record before the first day of the asked period, `end` every record through its last day. Absent on a measure that takes in the records of the period |
-| **negate** | `true` | optional | Set on a sum answered with the opposite sign of the stored values: records that add up to -9 are answered as 9 |
+| **reverseSign** | `true` | optional | Set on a sum answered with the opposite sign of the stored values: records that add up to -9 are answered as 9 |
 | **format** | `string` | optional | Display format hint, as the measure declares it (e.g. "$0,0", "0.0%") |
 | **polarity** | `Enum<'higher' \| 'lower' \| 'neutral'>` | optional | Which direction of change is good news, as the measure declares it; absent means a rise is good |
 | **synonyms** | `string[]` | optional | The words a person uses for this measure in a question, as the dataset declares them; matched, never rendered |

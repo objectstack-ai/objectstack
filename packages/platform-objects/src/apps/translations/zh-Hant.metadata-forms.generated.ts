@@ -3868,7 +3868,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "餘額",
         helpText: "統計所選期間開始之前，或截至期間最後一天的全部記錄，而不只是期間內的記錄。用於加總和計數，例如月初和月末的庫存。"
       },
-      "measures.negate": {
+      "measures.reverseSign": {
         label: "反號顯示",
         helpText: "把合計以相反的正負號顯示，例如以負數儲存的售出數量。僅用於加總。"
       },

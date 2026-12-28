@@ -3868,7 +3868,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "余额",
         helpText: "统计所选期间开始之前，或截至期间最后一天的全部记录，而不只是期间内的记录。用于求和和计数，例如月初和月末的库存。"
       },
-      "measures.negate": {
+      "measures.reverseSign": {
         label: "反号显示",
         helpText: "把合计按相反的正负号显示，例如以负数保存的售出数量。仅用于求和。"
       },

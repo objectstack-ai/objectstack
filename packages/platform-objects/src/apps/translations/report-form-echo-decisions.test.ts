@@ -927,7 +927,7 @@ describe('#19403 round 9 — the population, DERIVED from `reportForm`', () => {
     // 55 since #41758: seven repeater row inputs carry help (dateGranularity,
     // nullLabel, filter, format, polarity, derived, duration).
     // 57 since #46444: the measures repeater offers `balance`, a label and a help text.
-    // 59 since #46445: `negate` beside it, a label and a help text.
+    // 59 since #46445: `reverseSign` beside it, a label and a help text.
     expect(DATASET_LEAVES.length).toBe(59);
     const datasetEchoes = DATASET_LEAVES.filter((l) =>
       TRANSLATED_LOCALES.some(([, forms]) => forms.dataset?.[l.kind === 'section' ? 'sections' : 'fields']?.[l.path]?.[l.prop] === l.en),

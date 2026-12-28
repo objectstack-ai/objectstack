@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#46445] A negated measure answers a sum with the opposite sign, and every
+ * [#46445] A reverse-sign measure answers a sum with the opposite sign, and every
  * number made from it goes by the number shown: totals, order (pushed down with
  * a limit too), a comparison, a derived measure, rows left out as zero. The
  * records it opens stay those of the sum.
@@ -16,7 +16,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { DatasetSchema } from '@objectstack/spec/ui';
 import { AnalyticsService } from '../analytics-service.js';
 import { AnalyticsServicePlugin } from '../plugin.js';
-import { negateRows, storedOrder } from '../negated-measure.js';
+import { storedOrder, withSignsReversed } from '../reverse-sign-measure.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
 const { OS_TEST_POSTGRES_URL: PG, OS_TEST_MYSQL_URL: MYSQL } = process.env;
@@ -53,10 +53,10 @@ const dataset = DatasetSchema.parse({
   ],
   measures: [
     { name: 'moved', aggregate: 'sum', field: 'qty' },
-    { name: 'out', aggregate: 'sum', field: 'qty', negate: true },
+    { name: 'out', aggregate: 'sum', field: 'qty', reverseSign: true },
     { name: 'stored_sold', ...SOLD },
-    { name: 'sold', ...SOLD, negate: true },
-    { name: 'sold_by_end', ...SOLD, negate: true, balance: { at: 'end' } },
+    { name: 'sold', ...SOLD, reverseSign: true },
+    { name: 'sold_by_end', ...SOLD, reverseSign: true, balance: { at: 'end' } },
     { name: 'net', derived: { op: 'sum', of: ['moved', 'sold'] } },
   ],
 });
@@ -66,7 +66,7 @@ const byItem = (rows: Record<string, unknown>[], ...names: string[]) =>
   Object.fromEntries(rows.map((r) => [r.item, names.map((n) => (r[n] == null ? null : Number(r[n])))]));
 
 for (const { label, config } of CELLS) {
-  describe.skipIf(!config)(`negated measures (${label})`, () => {
+  describe.skipIf(!config)(`reverse-sign measures (${label})`, () => {
     let driver: SqlDriver;
     let engine: ObjectQL;
     const services: Record<string, AnalyticsService> = {};
@@ -171,7 +171,7 @@ for (const { label, config } of CELLS) {
         services[path].registerDataset(dataset as any);
         const query = { cube: 'stock_set', measures: ['sold'], ...march } as any;
         for (const measures of [['sold'], ['stock_set.sold']]) {
-          await expect(services[path].query({ ...query, measures })).rejects.toMatchObject({ status: 400, message: expect.stringContaining('negate') });
+          await expect(services[path].query({ ...query, measures })).rejects.toMatchObject({ status: 400, message: expect.stringContaining('reverseSign') });
         }
         await expect(services[path].generateSql!(query)).rejects.toMatchObject({ status: 400 });
         await expect(services[path].query({ ...query, measures: ['moved'] })).resolves.toHaveProperty('rows');
@@ -180,7 +180,7 @@ for (const { label, config } of CELLS) {
   });
 }
 
-describe('negated measures in a draft preview', () => {
+describe('reverse-sign measures in a draft preview', () => {
   const rows = ENTRIES.map(([item, day, qty, kind], i) => ({ id: `e${i}`, item, day, qty, kind }));
 
   it('answers the same numbers', async () => {
@@ -193,15 +193,22 @@ describe('negated measures in a draft preview', () => {
   });
 });
 
-describe('negateRows', () => {
+describe('withSignsReversed', () => {
   it('keeps the digits of a decimal string, and what is not a number', () => {
     const rows = ['-12345678901234567.89', '12.50', '+3', '0.00', '-0', '', null, 'n/a', 7n, 0].map((sold) => ({ sold, moved: sold }));
-    negateRows(rows, ['sold', 'moved'], { sold: true });
-    expect(rows.map((r) => r.sold)).toEqual(['12345678901234567.89', '-12.50', '-3', '0.00', '0', '', null, 'n/a', -7n, 0]);
-    expect(rows[0].moved).toBe('-12345678901234567.89');
+    const shown = withSignsReversed(rows, ['sold', 'moved'], { sold: true });
+    expect(shown.map((r) => r.sold)).toEqual(['12345678901234567.89', '-12.50', '-3', '0.00', '0', '', null, 'n/a', -7n, 0]);
+    expect(shown[0].moved).toBe('-12345678901234567.89');
   });
 
-  it('turns the order of a negated measure only', () => {
+  it('leaves the rows it was handed as they are, so a kept answer can be read twice', () => {
+    const kept = [{ sold: -9 }];
+    expect(withSignsReversed(kept, ['sold'], { sold: true })).toEqual([{ sold: 9 }]);
+    expect(withSignsReversed(kept, ['sold'], { sold: true })).toEqual([{ sold: 9 }]);
+    expect(kept).toEqual([{ sold: -9 }]);
+  });
+
+  it('turns the order of a reverse-sign measure only', () => {
     expect(storedOrder({ sold: 'desc', item: 'asc' }, { sold: true })).toEqual({ sold: 'asc', item: 'asc' });
     expect(storedOrder({ item: 'asc' }, { sold: true })).toEqual({ item: 'asc' });
   });

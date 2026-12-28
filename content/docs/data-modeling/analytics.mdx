@@ -306,10 +306,10 @@ measures: [
 ### A sum with the opposite sign
 
 A stock ledger holds what goes out as a quantity below zero, and a report shows
-it above zero, under *Sold*. `negate: true` turns the sign of a `sum`:
+it above zero, under *Sold*. `reverseSign: true` turns the sign of a `sum`:
 
 ```ts
-{ name: 'sold_qty', aggregate: 'sum', field: 'quantity', filter: { reason: 'sale' }, negate: true },
+{ name: 'sold_qty', aggregate: 'sum', field: 'quantity', filter: { reason: 'sale' }, reverseSign: true },
 ```
 
 - Records that add up to -9 are answered as 9, and records that add up to 9 as

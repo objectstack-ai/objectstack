@@ -96,7 +96,7 @@ export const datasetForm = defineMetadataForm({
             { field: 'derived', label: 'Derived From', helpText: 'Combine other measures of this dataset, such as the ratio of two, instead of aggregating a field.' },
             { field: 'duration', label: 'Duration', helpText: 'Measure the time between two date-time fields of each record.' },
             { field: 'balance', label: 'Balance', helpText: 'Read everything before the chosen period, or through its last day, instead of what falls within it. For sums and counts, such as a stock at the start and end of a month.' },
-            { field: 'negate', label: 'Opposite Sign', helpText: 'Show the sum with the opposite sign, such as goods sold that are stored below zero. For sums only.' },
+            { field: 'reverseSign', label: 'Opposite Sign', helpText: 'Show the sum with the opposite sign, such as goods sold that are stored below zero. For sums only.' },
             { field: 'synonyms', label: 'Synonyms', helpText: 'Words people use for this measure in a question (e.g. revenue, sales, turnover), comma-separated; mixed languages are fine. Matched by the dataset AI tools, never shown. At most 20, each at most 60 characters; a word may answer to only one member of this dataset' },
             { field: 'description', label: 'Description', helpText: 'Business definition in plain language: one or two sentences on what this measure is and when to use it. Published with the analytics metadata and read by the dataset AI tools; a definition, never a prompt or an instruction to an AI. At most 500 characters' },
           ],

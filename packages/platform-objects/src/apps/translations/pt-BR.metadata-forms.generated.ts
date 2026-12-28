@@ -3868,7 +3868,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Saldo",
         helpText: "Lê tudo antes do período escolhido, ou até o último dia dele, em vez de apenas o que está dentro do período. Para somas e contagens, como o estoque no início e no fim de um mês."
       },
-      "measures.negate": {
+      "measures.reverseSign": {
         label: "Sinal oposto",
         helpText: "Mostra a soma com o sinal oposto, como mercadorias vendidas que são gravadas com valores negativos. Somente para somas."
       },
