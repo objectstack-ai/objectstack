@@ -2,10 +2,12 @@
 
 /**
  * The home-currency lock (ADR-0144 D4, multi-currency M1-3):
- * `localization.currency` saves freely until an exchange rate row or a
- * `homeAmount` declaration uses it, and is refused after either; the refusal
- * and the Localization page name what uses it, in every locale the settings
- * bundle ships.
+ * `localization.currency` saves freely until an exchange rate row or a stored
+ * row of an object declaring a `homeAmount` holds it, and is refused after
+ * either (ruling record 8142681234 on objectstack#46460: a declaration alone
+ * holds nothing); the refusal and the Localization page name what holds it, in
+ * every locale the settings bundle ships. A record of the currency refuses as
+ * it did before the lock followed the data.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -20,6 +22,8 @@ import { SETTINGS_LIVE_STATUS_BANNER_ID, SettingsValidationError } from './setti
 import {
   CURRENCY_LOCK_COPY,
   EXCHANGE_RATE_OBJECT,
+  RECYCLE_BIN_OBJECT,
+  readCurrencyHold,
   readCurrencyUsage,
   localizationCurrencyWritePredicate,
   registerLocalizationCurrencyLock,
@@ -54,31 +58,64 @@ const QUOTE = {
   fields: { total: { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'code' } } },
 };
 
-/** The engine the lock reads: `sys_exchange_rate` rows and the object registry. */
-function fakeEngine(opts: { rateObjectRegistered?: boolean } = {}) {
+type StoredRow = { object: string; organization_id: string | null; object_name?: string; record_count?: number };
+/** The registered objects; `keep` registers some and stores one row of {@link ORG} in each. */
+type Objects = unknown[] & { keep(...schemas: Array<{ name: string }>): void };
+
+/** One leaf of a `where`: equality, `$in` or `$gt`. */
+function matches(value: unknown, leaf: unknown): boolean {
+  if (leaf !== null && typeof leaf === 'object') {
+    const { $in, $gt } = leaf as { $in?: unknown[]; $gt?: number };
+    if ($in) return $in.includes(value);
+    if ($gt !== undefined) return typeof value === 'number' && value > $gt;
+  }
+  return (value ?? null) === leaf;
+}
+
+/**
+ * The engine the lock reads: `sys_exchange_rate` rows, the object registry, and
+ * the stored rows of every other object. `count` answers for the rate table
+ * alone, so a count of an object's table fails the test.
+ */
+function fakeEngine(opts: { rateObjectRegistered?: boolean; binRegistered?: boolean } = {}) {
   const rates: Array<{ organization_id: string | null; currency: string }> = [];
-  const objects: unknown[] = [QUOTE];
+  const stored: StoredRow[] = [];
+  const objects = Object.assign([QUOTE] as unknown[], {
+    keep(...schemas: Array<{ name: string }>) {
+      for (const schema of schemas) {
+        objects.push(schema);
+        stored.push({ object: schema.name, organization_id: ORG });
+      }
+    },
+  }) as Objects;
   const count = vi.fn(async (name: string, query?: { where?: Record<string, unknown> }) => {
     if (name !== EXCHANGE_RATE_OBJECT) throw new Error(`unexpected count of ${name}`);
     const org = query?.where?.organization_id;
     return rates.filter((r) => org === undefined || r.organization_id === org).length;
   });
+  const find = vi.fn(async (name: string, query?: { where?: Record<string, unknown>; limit?: number }) =>
+    stored
+      .filter((row) => row.object === name && Object.entries(query?.where ?? {}).every(([key, leaf]) => matches((row as Record<string, unknown>)[key], leaf)))
+      .slice(0, query?.limit));
   const engine: CurrencyUsageEngine = {
     count,
+    find,
     registry: {
       getAllObjects: () => objects,
       getObject: (name: string) =>
-        name === EXCHANGE_RATE_OBJECT && opts.rateObjectRegistered !== false ? { name } : undefined,
+        (name === EXCHANGE_RATE_OBJECT && opts.rateObjectRegistered !== false) || (name === RECYCLE_BIN_OBJECT && opts.binRegistered)
+          ? { name }
+          : undefined,
     },
   };
-  return { engine, rates, objects, count };
+  return { engine, rates, objects, stored, count, find };
 }
 
-function rig(opts: { rateObjectRegistered?: boolean; objectLabel?: CurrencyLockObjectLabel; env?: Record<string, string> } = {}) {
+function rig(opts: { rateObjectRegistered?: boolean; binRegistered?: boolean; objectLabel?: CurrencyLockObjectLabel; env?: Record<string, string>; recorded?: () => string | undefined } = {}) {
   const svc = new SettingsService({ env: opts.env ?? {} });
   svc.registerManifest(localizationSettingsManifest);
   const fake = fakeEngine(opts);
-  expect(registerLocalizationCurrencyLock(svc, fake.engine, opts.objectLabel)).toBe(true);
+  expect(registerLocalizationCurrencyLock(svc, fake.engine, opts.objectLabel, opts.recorded ? { recorded: async () => opts.recorded!() } : {})).toBe(true);
   return { svc, ...fake };
 }
 
@@ -89,7 +126,7 @@ async function refusalOf(p: Promise<unknown>): Promise<SettingsValidationError> 
 }
 
 describe('localization.currency — saves freely until used', () => {
-  it('saves and changes before the first rate row and before any homeAmount declaration', async () => {
+  it('saves and changes before the first rate row and before any stored row', async () => {
     const { svc } = rig();
     await svc.set('localization', 'currency', 'USD', ctx);
     await svc.set('localization', 'currency', 'EUR', ctx);
@@ -131,10 +168,10 @@ describe('localization.currency — locked once used', () => {
     expect((await svc.get('localization', 'currency', ctx)).value).toBe('USD');
   });
 
-  it('is refused after a homeAmount declaration, naming the object', async () => {
+  it('is refused after the first stored row of an object declaring a home amount, naming the object', async () => {
     const { svc, objects } = rig();
     await svc.set('localization', 'currency', 'USD', ctx);
-    objects.push(INVOICE);
+    objects.keep(INVOICE);
     const err = await refusalOf(svc.set('localization', 'currency', 'EUR', ctx));
     expect(err.fields[0].constraint).toEqual({ lockedBy: 'in_use', objects: ['invoice'], exchangeRates: 0 });
     expect(err.fields[0].message).toContain('in use by 1 object (Invoice).');
@@ -144,7 +181,7 @@ describe('localization.currency — locked once used', () => {
   it('names both users when both exist', async () => {
     const { svc, rates, objects } = rig();
     await svc.set('localization', 'currency', 'USD', ctx);
-    objects.push(INVOICE, { ...INVOICE, name: 'order', label: 'Order' });
+    objects.keep(INVOICE, { ...INVOICE, name: 'order', label: 'Order' });
     rates.push({ organization_id: ORG, currency: 'EUR' }, { organization_id: ORG, currency: 'JPY' });
     const err = await refusalOf(svc.set('localization', 'currency', 'EUR', ctx));
     expect(err.fields[0].message).toContain('in use by 2 objects (Invoice, Order) and 2 exchange rates.');
@@ -170,21 +207,21 @@ describe('localization.currency — locked once used', () => {
   it('lets the first value through while the currency is unset (ADR-0144 Open item 4: never blocks choosing one)', async () => {
     const { svc, rates, objects } = rig();
     rates.push({ organization_id: ORG, currency: 'EUR' });
-    objects.push(INVOICE);
+    objects.keep(INVOICE);
     await svc.set('localization', 'currency', 'USD', ctx);
     await refusalOf(svc.set('localization', 'currency', 'GBP', ctx));
     expect((await svc.get('localization', 'currency', ctx)).value).toBe('USD');
   });
 
-  it('lifts by itself once the last rate row and the last declaration are gone', async () => {
-    const { svc, rates, objects } = rig();
+  it('lifts by itself once the last rate row and the last stored row are gone', async () => {
+    const { svc, rates, objects, stored } = rig();
     await svc.set('localization', 'currency', 'USD', ctx);
     rates.push({ organization_id: ORG, currency: 'EUR' });
-    objects.push(INVOICE);
+    objects.keep(INVOICE);
     await refusalOf(svc.set('localization', 'currency', 'EUR', ctx));
     rates.length = 0;
     await refusalOf(svc.set('localization', 'currency', 'EUR', ctx));
-    objects.pop();
+    stored.length = 0;
     await svc.set('localization', 'currency', 'EUR', ctx);
     expect((await svc.get('localization', 'currency', ctx)).value).toBe('EUR');
   });
@@ -202,6 +239,129 @@ describe('localization.currency — locked once used', () => {
     count.mockRejectedValueOnce(new Error('driver down'));
     await expect(svc.set('localization', 'currency', 'EUR', ctx)).rejects.toThrow('driver down');
     expect((await svc.get('localization', 'currency', ctx)).value).toBe('USD');
+  });
+});
+
+/** An invoice whose rows belong to an organization. */
+const SCOPED_INVOICE = { ...INVOICE, fields: { ...INVOICE.fields, organization_id: { type: 'text' } } };
+/** A deal whose detail rows are invoices. */
+const DEAL = { name: 'deal', label: 'Deal', fields: { title: { type: 'text' } } };
+const DEAL_INVOICE = { ...SCOPED_INVOICE, fields: { ...SCOPED_INVOICE.fields, deal: { type: 'master_detail', reference: 'deal' } } };
+
+describe('localization.currency — the lock follows the stored data (#46460, ruling record 8142681234)', () => {
+  it('a declaration with no stored row holds nothing: the save is accepted and the page states nothing', async () => {
+    const { svc, objects, call } = pageRig();
+    await svc.set('localization', 'currency', 'USD', ctx);
+    objects.push(INVOICE);
+    await svc.set('localization', 'currency', 'CNY', ctx);
+    expect((await svc.get('localization', 'currency', ctx)).value).toBe('CNY');
+    const specifiers = (await call('GET', {})).body.data.manifest.specifiers;
+    expect(specifiers.some((s: { id?: string }) => s.id === SETTINGS_LIVE_STATUS_BANNER_ID)).toBe(false);
+  });
+
+  it('reads one row per table and never counts an object’s table', async () => {
+    const { svc, objects, stored, count, find } = rig();
+    await svc.set('localization', 'currency', 'USD', ctx);
+    objects.push(INVOICE);
+    for (let i = 0; i < 3; i += 1) stored.push({ object: 'invoice', organization_id: ORG });
+    await refusalOf(svc.set('localization', 'currency', 'EUR', ctx));
+    expect(count.mock.calls.every(([name]) => name === EXCHANGE_RATE_OBJECT)).toBe(true);
+    expect(find.mock.calls.length).toBeGreaterThan(0);
+    for (const [, query] of find.mock.calls) expect(query).toMatchObject({ limit: 1, fields: ['id'], context: { isSystem: true } });
+  });
+
+  it('another organization’s row does not hold this organization’s currency', async () => {
+    const { svc, objects, stored } = rig();
+    await svc.set('localization', 'currency', 'USD', ctx);
+    objects.push(SCOPED_INVOICE);
+    stored.push({ object: 'invoice', organization_id: OTHER_ORG });
+    await svc.set('localization', 'currency', 'EUR', ctx);
+    expect((await svc.get('localization', 'currency', ctx)).value).toBe('EUR');
+  });
+
+  it('a row of no organization holds every organization’s currency', async () => {
+    const { svc, objects, stored } = rig();
+    await svc.set('localization', 'currency', 'USD', ctx);
+    objects.push(SCOPED_INVOICE);
+    stored.push({ object: 'invoice', organization_id: null });
+    const err = await refusalOf(svc.set('localization', 'currency', 'EUR', ctx));
+    expect(err.fields[0].constraint).toMatchObject({ lockedBy: 'in_use', objects: ['invoice'] });
+  });
+
+  it('a row in the recycle bin still holds the currency', async () => {
+    const { svc, objects, stored } = rig({ binRegistered: true });
+    await svc.set('localization', 'currency', 'USD', ctx);
+    objects.push(SCOPED_INVOICE);
+    stored.push({ object: RECYCLE_BIN_OBJECT, organization_id: ORG, object_name: 'invoice', record_count: 1 });
+    const err = await refusalOf(svc.set('localization', 'currency', 'EUR', ctx));
+    expect(err.fields[0].constraint).toMatchObject({ lockedBy: 'in_use', objects: ['invoice'] });
+    stored.length = 0;
+    await svc.set('localization', 'currency', 'EUR', ctx);
+  });
+
+  it('a deleted parent whose bin entry carries more than itself holds the currency; a parent deleted alone does not', async () => {
+    const { svc, objects, stored } = rig({ binRegistered: true });
+    await svc.set('localization', 'currency', 'USD', ctx);
+    objects.push(DEAL, DEAL_INVOICE);
+    stored.push({ object: RECYCLE_BIN_OBJECT, organization_id: ORG, object_name: 'deal', record_count: 1 });
+    await svc.set('localization', 'currency', 'EUR', ctx);
+    stored.push({ object: RECYCLE_BIN_OBJECT, organization_id: ORG, object_name: 'deal', record_count: 3 });
+    await refusalOf(svc.set('localization', 'currency', 'USD', ctx));
+  });
+
+  it('a table that could not be read refuses the change and says which, with no object named as in use', async () => {
+    const { svc, objects, find, call } = pageRig();
+    await svc.set('localization', 'currency', 'USD', ctx);
+    objects.push(INVOICE);
+    find.mockImplementation(async (name: string) => {
+      if (name === 'invoice') throw new Error('connection reset');
+      return [];
+    });
+    const err = await refusalOf(svc.set('localization', 'currency', 'EUR', ctx));
+    expect(err.fields[0].constraint).toEqual({ lockedBy: 'unread', objects: ['invoice'] });
+    expect(err.fields[0].message).toBe(CURRENCY_LOCK_COPY.en.unread('USD', 'Invoice'));
+    expect(err.fields[0].message).not.toContain('connection reset');
+    const banner = (await call('GET', {})).body.data.manifest.specifiers[0];
+    expect(banner).toMatchObject({ id: SETTINGS_LIVE_STATUS_BANNER_ID, bannerSeverity: 'warning', bannerText: CURRENCY_LOCK_COPY.en.unread('USD', 'Invoice') });
+    expect((await svc.get('localization', 'currency', ctx)).value).toBe('USD');
+  });
+
+  it('a table that does not exist yet holds no row', async () => {
+    const { svc, objects, find } = rig();
+    await svc.set('localization', 'currency', 'USD', ctx);
+    objects.push(INVOICE);
+    find.mockImplementation(async () => {
+      throw Object.assign(new Error('no such table: invoice'), { code: 'SQLITE_ERROR' });
+    });
+    await svc.set('localization', 'currency', 'EUR', ctx);
+  });
+
+  it('an engine that cannot read rows refuses rather than admit the change', async () => {
+    const { engine, objects } = fakeEngine();
+    objects.push(INVOICE);
+    const hold = await readCurrencyHold({ count: engine.count, registry: engine.registry }, ORG);
+    expect(hold).toEqual({ objects: [], exchangeRates: 0, unread: [{ name: 'invoice', label: 'Invoice' }] });
+  });
+
+  it('a record stands over a declaration alone, exactly as before (condition of record 8142698182)', async () => {
+    const { svc, objects, find } = rig({ recorded: () => 'USD' });
+    await svc.set('localization', 'currency', 'USD', ctx);
+    objects.push(INVOICE);
+    const err = await refusalOf(svc.set('localization', 'currency', 'EUR', ctx));
+    expect(err.fields[0].constraint).toMatchObject({ lockedBy: 'in_use', objects: ['invoice'] });
+    expect(err.fields[0].message.endsWith(`${CURRENCY_LOCK_COPY.en.lifts} ${CURRENCY_LOCK_COPY.en.clearObjects}`)).toBe(true);
+    expect(find).not.toHaveBeenCalled();
+  });
+
+  it('every language says that a table could not be read, naming the currency and the object', () => {
+    const seen = new Set<string>();
+    for (const [locale, copy] of Object.entries(CURRENCY_LOCK_COPY)) {
+      const text = copy.unread('USD', 'Invoice');
+      expect(text, locale).toContain('USD');
+      expect(text, locale).toContain('Invoice');
+      seen.add(text);
+    }
+    expect(seen.size).toBe(Object.keys(CURRENCY_LOCK_COPY).length);
   });
 });
 
@@ -240,7 +400,7 @@ describe('the copy — every language on the platform locale table', () => {
   ])('writes the refusal in %s', async (locale, opening) => {
     const { svc, rates, objects } = rig();
     await svc.set('localization', 'currency', 'USD', ctx);
-    objects.push(INVOICE);
+    objects.keep(INVOICE);
     rates.push({ organization_id: ORG, currency: 'EUR' }, { organization_id: ORG, currency: 'JPY' });
     const err = await refusalOf(svc.setMany('localization', { currency: 'EUR' }, ctx, { locale }));
     expect(err.fields[0].message.startsWith(opening)).toBe(true);
@@ -282,7 +442,7 @@ class MockHttp implements IHttpServer {
   getInstance() { return null; }
 }
 
-function pageRig(opts: { objectLabel?: CurrencyLockObjectLabel; env?: Record<string, string> } = {}) {
+function pageRig(opts: { objectLabel?: CurrencyLockObjectLabel; env?: Record<string, string>; binRegistered?: boolean; recorded?: () => string | undefined } = {}) {
   const base = rig(opts);
   const http = new MockHttp();
   registerSettingsRoutes(http, base.svc, {
@@ -316,7 +476,7 @@ describe('the Localization page states what uses the currency', () => {
   it('heads the page with the lock and its users once used, in the request language', async () => {
     const { svc, rates, objects, call } = pageRig();
     await svc.set('localization', 'currency', 'USD', ctx);
-    objects.push(INVOICE);
+    objects.keep(INVOICE);
     rates.push({ organization_id: ORG, currency: 'EUR' });
     const en = (await call('GET', {})).body.data.manifest.specifiers[0];
     expect(en).toMatchObject({
@@ -328,12 +488,12 @@ describe('the Localization page states what uses the currency', () => {
     // The way out that follows is the next describe's (#39802).
     expect(en.bannerText.startsWith(
       'In use by 1 object (Invoice) and 1 exchange rate. Converted amounts are stored in this currency. ' +
-        'It can change again only once no exchange rate is recorded and no object declares a home-currency amount. ',
+        'It can change again only once no exchange rate is recorded and no record is stored in an object with a home-currency amount, the recycle bin included. ',
     )).toBe(true);
     const zh = (await call('GET', { 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' })).body.data.manifest.specifiers[0];
     expect(zh.label).toBe('默认币种已锁定：USD');
     expect(zh.bannerText.startsWith(
-      '已被 1 个对象（Invoice）和 1 条汇率使用。换算后的金额都以该币种存储。只有在不再有任何汇率记录、也没有任何对象声明本位币金额之后，才能修改。',
+      '已被 1 个对象（Invoice）和 1 条汇率使用。换算后的金额都以该币种存储。只有在不再有任何汇率记录，且带本位币金额的对象中不再存有任何记录（包括回收站）之后，才能修改。',
     )).toBe(true);
   });
 
@@ -364,12 +524,12 @@ describe('the Localization page states what uses the currency', () => {
  * environment is refused for the pin, so there the statement names the pin.
  */
 describe('the Localization page says what lifts the lock', () => {
-  /** A fresh showcase-shaped instance with its samples installed: two EUR and two JPY rate rows, and an Invoice declaring a home amount. */
-  function installSamples(rates: Array<{ organization_id: string | null; currency: string }>, objects: unknown[]) {
-    objects.push({ ...INVOICE, name: 'showcase_invoice' });
+  /** A fresh showcase-shaped instance with its samples installed: two EUR and two JPY rate rows, and an Invoice declaring a home amount with one row. */
+  function installSamples(rates: Array<{ organization_id: string | null; currency: string }>, objects: Objects) {
+    objects.keep({ ...INVOICE, name: 'showcase_invoice' });
     for (const currency of ['EUR', 'EUR', 'JPY', 'JPY']) rates.push({ organization_id: ORG, currency });
   }
-  const LIFTS_EN = 'It can change again only once no exchange rate is recorded and no object declares a home-currency amount.';
+  const LIFTS_EN = 'It can change again only once no exchange rate is recorded and no record is stored in an object with a home-currency amount, the recycle bin included.';
 
   it('on a fresh instance with samples installed, the banner says what lifts the lock, in the words of the refusal', async () => {
     const { svc, rates, objects, call } = pageRig();
@@ -377,15 +537,15 @@ describe('the Localization page says what lifts the lock', () => {
     installSamples(rates, objects);
     const banner = (await call('GET', {})).body.data.manifest.specifiers[0];
     expect(banner).toMatchObject({ id: SETTINGS_LIVE_STATUS_BANNER_ID, label: 'Default currency locked: USD', bannerSeverity: 'info' });
-    const { clearRates, clearObjects } = CURRENCY_LOCK_COPY.en;
+    const { clearRates } = CURRENCY_LOCK_COPY.en;
     expect(banner.bannerText).toBe(
       'In use by 1 object (Invoice) and 4 exchange rates. Converted amounts are stored in this currency. ' +
-        `${LIFTS_EN} ${clearRates} ${clearObjects}`,
+        `${LIFTS_EN} ${clearRates}`,
     );
     const refused = await call('PUT', {}, { currency: 'EUR' });
     expect(refused.status).toBe(400);
     expect(refused.body.error.code).toBe('SETTINGS_VALIDATION');
-    expect(refused.body.error.details.fields[0].message.endsWith(`${LIFTS_EN} ${clearRates} ${clearObjects}`)).toBe(true);
+    expect(refused.body.error.details.fields[0].message.endsWith(`${LIFTS_EN} ${clearRates}`)).toBe(true);
   });
 
   it('every language: the banner and the refusal carry the same lifting condition', () => {
@@ -393,6 +553,8 @@ describe('the Localization page says what lifts the lock', () => {
       expect(copy.lifts.trim(), locale).not.toBe('');
       expect(copy.lockedText('2 objects', copy.lifts), locale).toContain(copy.lifts);
       expect(copy.refusal('USD', '2 objects', copy.lifts), locale).toContain(copy.lifts);
+      expect(copy.liftsStored.trim(), locale).not.toBe('');
+      expect(copy.liftsStored, locale).not.toBe(copy.lifts);
     }
   });
 
@@ -412,14 +574,15 @@ describe('the Localization page says what lifts the lock', () => {
     expect(refused.body.error.code).toBe('SETTINGS_LOCKED');
   });
 
-  it('CONTROL: while the currency is unset, the page still asks for it, word for word as before', async () => {
+  it('while the currency is unset, the page asks for it and says until when it can still change', async () => {
     const { rates, objects, call } = pageRig();
     installSamples(rates, objects);
     const banner = (await call('GET', {})).body.data.manifest.specifiers[0];
     expect(banner).toMatchObject({ label: 'No default currency set', bannerSeverity: 'warning' });
     expect(banner.bannerText).toBe(
       'Exchange rates and home-currency amounts need a default currency, and none is set. ' +
-        'In use: 1 object (Invoice) and 4 exchange rates. Choose it below; once saved, it cannot be changed.',
+        'In use: 1 object (Invoice) and 4 exchange rates. Choose it below; it can be changed until the first exchange rate ' +
+        'or the first record with a home-currency amount is stored.',
     );
   });
 
@@ -442,10 +605,12 @@ describe('the Localization page says what lifts the lock', () => {
  * that defines it. Whether sample rows should count at all is not changed here.
  */
 describe('the lock says how to clear what holds it', () => {
-  async function lockedBy(use: { rates: number; invoice: boolean }) {
-    const page = pageRig();
+  async function lockedBy(use: { rates: number; invoice: boolean; recorded?: boolean }) {
+    const page = pageRig(use.recorded ? { recorded: () => 'USD' } : {});
     await page.svc.set('localization', 'currency', 'USD', ctx);
-    if (use.invoice) page.objects.push(INVOICE);
+    // A record stands over a declaration alone, as after an uninstall that kept nothing but the record.
+    if (use.invoice && use.recorded) page.objects.push(INVOICE);
+    else if (use.invoice) page.objects.keep(INVOICE);
     for (let i = 0; i < use.rates; i++) page.rates.push({ organization_id: ORG, currency: 'EUR' });
     const statement = async (headers: Record<string, string>) =>
       (await page.call('GET', headers)).body.data.manifest.specifiers[0].bannerText as string;
@@ -458,8 +623,8 @@ describe('the lock says how to clear what holds it', () => {
     return { statement, refusal };
   }
 
-  it('rate rows and a declaring object: the page and the refusal end with the same way out, in the caller’s language', async () => {
-    const { statement, refusal } = await lockedBy({ rates: 4, invoice: true });
+  it('a record, rate rows and a declaring object: the page and the refusal end with the same way out, in the caller’s language', async () => {
+    const { statement, refusal } = await lockedBy({ rates: 4, invoice: true, recorded: true });
     for (const [headers, copy] of [
       [{}, CURRENCY_LOCK_COPY.en],
       [{ 'accept-language': 'zh-CN' }, CURRENCY_LOCK_COPY['zh-CN']],
@@ -470,8 +635,8 @@ describe('the lock says how to clear what holds it', () => {
     }
   });
 
-  it('only rate rows: it says where they are deleted, and says nothing about objects', async () => {
-    const { statement, refusal } = await lockedBy({ rates: 2, invoice: false });
+  it('a record and only rate rows: it says where they are deleted, and says nothing about objects', async () => {
+    const { statement, refusal } = await lockedBy({ rates: 2, invoice: false, recorded: true });
     const { lifts, clearRates, clearObjects } = CURRENCY_LOCK_COPY.en;
     for (const text of [await statement({}), await refusal({})]) {
       expect(text.endsWith(`${lifts} ${clearRates}`)).toBe(true);
@@ -479,12 +644,31 @@ describe('the lock says how to clear what holds it', () => {
     }
   });
 
-  it('only a declaring object: it names the app as what removes it, and says nothing about deleting rates', async () => {
-    const { statement, refusal } = await lockedBy({ rates: 0, invoice: true });
+  it('a record and only a declaring object: it names the app as what removes it, and says nothing about deleting rates', async () => {
+    const { statement, refusal } = await lockedBy({ rates: 0, invoice: true, recorded: true });
     const { lifts, clearRates, clearObjects } = CURRENCY_LOCK_COPY.en;
     for (const text of [await statement({}), await refusal({})]) {
       expect(text.endsWith(`${lifts} ${clearObjects}`)).toBe(true);
       expect(text).not.toContain(clearRates);
+    }
+  });
+
+  it('no record, stored rows and rate rows: the way out is the data going, and where the rates are deleted', async () => {
+    const { statement, refusal } = await lockedBy({ rates: 2, invoice: true });
+    const { liftsStored, clearRates, clearObjects } = CURRENCY_LOCK_COPY.en;
+    for (const text of [await statement({}), await refusal({})]) {
+      expect(text.endsWith(`${liftsStored} ${clearRates}`)).toBe(true);
+      expect(text).not.toContain(clearObjects);
+    }
+  });
+
+  it('no record and only stored rows: it says nothing about rates or about uninstalling an app', async () => {
+    const { statement, refusal } = await lockedBy({ rates: 0, invoice: true });
+    const { liftsStored, clearRates, clearObjects } = CURRENCY_LOCK_COPY.en;
+    for (const text of [await statement({}), await refusal({})]) {
+      expect(text.endsWith(liftsStored)).toBe(true);
+      expect(text).not.toContain(clearRates);
+      expect(text).not.toContain(clearObjects);
     }
   });
 
@@ -498,7 +682,7 @@ describe('the lock says how to clear what holds it', () => {
 
   it('CONTROL: an environment pin still names the pin, with no way out an admin cannot take', async () => {
     const { rates, objects, call } = pageRig({ env: { OS_LOCALIZATION_CURRENCY: 'USD' } });
-    objects.push(INVOICE);
+    objects.keep(INVOICE);
     rates.push({ organization_id: ORG, currency: 'EUR' });
     const text = (await call('GET', {})).body.data.manifest.specifiers[0].bannerText as string;
     expect(text).not.toContain(CURRENCY_LOCK_COPY.en.clearRates);
@@ -535,7 +719,7 @@ describe('the lock names its objects in the caller’s language', () => {
   it('the page’s statement reads 「发票」 under zh-CN and 「Invoice」 under en', async () => {
     const { svc, rates, objects, call } = pageRig({ objectLabel: labels(i18n) });
     await svc.set('localization', 'currency', 'USD', ctx);
-    objects.push(INVOICE);
+    objects.keep(INVOICE);
     rates.push({ organization_id: ORG, currency: 'EUR' });
     const zh = (await call('GET', { 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' })).body.data.manifest.specifiers[0];
     expect(zh.bannerText.startsWith('已被 1 个对象（发票）和 1 条汇率使用。')).toBe(true);
@@ -546,7 +730,7 @@ describe('the lock names its objects in the caller’s language', () => {
   it('a bare `zh` request negotiates to the zh-CN pack', async () => {
     const { svc, objects, call } = pageRig({ objectLabel: labels(i18n) });
     await svc.set('localization', 'currency', 'USD', ctx);
-    objects.push(INVOICE);
+    objects.keep(INVOICE);
     const zh = (await call('GET', { 'accept-language': 'zh' })).body.data.manifest.specifiers[0];
     expect(zh.bannerText).toContain('1 个对象（发票）');
   });
@@ -554,7 +738,7 @@ describe('the lock names its objects in the caller’s language', () => {
   it('the refusal names the object in the caller’s language; the constraint keeps its machine name', async () => {
     const { svc, objects, call } = pageRig({ objectLabel: labels(i18n) });
     await svc.set('localization', 'currency', 'USD', ctx);
-    objects.push(INVOICE);
+    objects.keep(INVOICE);
     const { status, body } = await call('PUT', { 'accept-language': 'zh-CN' }, { currency: 'EUR' });
     expect(status).toBe(400);
     expect(body.error.code).toBe('SETTINGS_VALIDATION');
@@ -585,7 +769,7 @@ describe('the lock names its objects in the caller’s language', () => {
     expect(labels(throwing)({ name: 'invoice', label: 'Invoice' }, 'zh-CN')).toBe('Invoice');
     const { svc, objects, call } = pageRig({ objectLabel: labels(undefined) });
     await svc.set('localization', 'currency', 'USD', ctx);
-    objects.push(INVOICE);
+    objects.keep(INVOICE);
     const zh = (await call('GET', { 'accept-language': 'zh-CN' })).body.data.manifest.specifiers[0];
     expect(zh.bannerText).toContain('1 个对象（Invoice）');
   });
