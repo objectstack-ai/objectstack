@@ -43,6 +43,7 @@ import { castFixedReadLeafColumn, fixedReadLeafKeyReading, refuseFixedReadLeafKe
 import { oracleUuidRawProjection } from './sql-driver-oracle-dialect.js';
 import { binaryUuidProjection, refuseUnreadMysqlKey } from './mysql-binary-uuid.js';
 import { isBinaryUuidColumn, keyColumnsWereRead } from './sql-driver-federated-key-text.js';
+import { longListTest } from './sql-driver-in-list-ceiling.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { forObject } from './builder-object.js';
 
@@ -196,6 +197,10 @@ export class InternalHelpersFacet {
    * (`fixedInnerReadPredicates`), every value bound. On Oracle, which stores
    * `''` as NULL, the guard is `IS NOT NULL` alone.
    *
+   * - **A long set (ADR-0172 D3).** Each `IN (?, …)` longer than
+   *   `LONG_LIST_MEMBERS` is one bound value on PostgreSQL and SQLite, so a
+   *   person's units never meet the values a statement may bind
+   *   (`longListTest`, `sql-driver-in-list-ceiling.ts`).
    * - **PostgreSQL's spelling of `record_id <> ''` (#45995).** There the guard's
    *   second half is `NULLIF(record_id, ?) = record_id`: true for the same rows,
    *   with the same one bound value. It is spelled so for the planner. PostgreSQL
@@ -273,7 +278,12 @@ export class InternalHelpersFacet {
     }
     const inner = this.getBuilder(read.table).select(projection);
     for (const [column, value] of read.equals) inner.where(column, value);
-    for (const [column, values] of read.memberOf) inner.whereIn(column, [...values]);
+    for (const [column, values] of read.memberOf) {
+      // [ADR-0172 D3] A long set of units is one bound value on PostgreSQL and SQLite.
+      const long = longListTest(inner, { sql: '??', bindings: [column] }, values, false, false);
+      if (long) inner.whereRaw(long.sql, long.bindings);
+      else inner.whereIn(column, [...values]);
+    }
     inner.whereNotNull(read.column);
     if (read.notEmpty) {
       // [#45995] The same rows on PostgreSQL, spelled so that its planner keeps hashing the ids (docblock above).

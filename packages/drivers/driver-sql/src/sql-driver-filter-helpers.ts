@@ -177,6 +177,11 @@ function isExternalPostgresBoolean(
     && !host.managedObjectFields.has(object);
 }
 
+/** Whether `field` is declared to hold numbers, which decides how a long list of them is bound (`longListTest`). */
+function isDeclaredNumeric(host: Pick<FilterHelpersHost, 'numericFields'>, object: string | null, field: string): boolean {
+  return object !== null && host.numericFields[object]?.includes(field) === true;
+}
+
 /** The bodies of the "Filter helpers" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
 export class FilterHelpersFacet {
   /** The body of `SqlDriver#oracleUuidBinding`; the method's docblock there is its contract. */
@@ -812,7 +817,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#applyFilterCondition`; the method's docblock there is its contract. */
-  static applyFilterCondition(this: Pick<FilterHelpersHost, 'applyContainsLike' | 'applyCrossFieldComparison' | 'applyEmptyOperator' | 'applyFalseConstant' | 'applyFilterCondition' | 'applyJsonMembership' | 'applyLike' | 'applyLikePattern' | 'applyNormalizedComparison' | 'applyNowAnchorComparison' | 'applyNullSafeNegative' | 'applyTextOperatorOverNonTextColumn' | 'assertOperatorAppliesToColumn' | 'booleanFields' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'fixedReadLeafSubquery' | 'isJsonColumn' | 'isMssql' | 'isMysql' | 'isNonTextColumn' | 'isOracle' | 'knex' | 'managedObjectFields' | 'mapSortField' | 'mssqlGuidColumnsByObject' | 'oracleRawUuidFieldsByObject' | 'readableIdsDriverName' | 'readableIdsSubquery' | 'remoteColumn' | 'temporalFieldKind' | 'valueShapeFields' | 'withWithheldFilterLog'>,
+  static applyFilterCondition(this: Pick<FilterHelpersHost, 'applyContainsLike' | 'applyCrossFieldComparison' | 'applyEmptyOperator' | 'applyFalseConstant' | 'applyFilterCondition' | 'applyJsonMembership' | 'applyLike' | 'applyLikePattern' | 'applyNormalizedComparison' | 'applyNowAnchorComparison' | 'applyNullSafeNegative' | 'applyTextOperatorOverNonTextColumn' | 'assertOperatorAppliesToColumn' | 'booleanFields' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'fixedReadLeafSubquery' | 'isJsonColumn' | 'isMssql' | 'isMysql' | 'isNonTextColumn' | 'isOracle' | 'knex' | 'managedObjectFields' | 'mapSortField' | 'mssqlGuidColumnsByObject' | 'numericFields' | 'oracleRawUuidFieldsByObject' | 'readableIdsDriverName' | 'readableIdsSubquery' | 'remoteColumn' | 'temporalFieldKind' | 'valueShapeFields' | 'withWithheldFilterLog'>,
     builder: Knex.QueryBuilder,
     condition: any,
     logicalOp: 'and' | 'or' = 'and',
@@ -1129,7 +1134,7 @@ export class FilterHelpersFacet {
               // [#39312] Within the dialect's list ceilings: split on Oracle,
               // refused past SQL Server's request ceiling (sql-driver-in-list-ceiling.ts).
               assertInListWithinRequestCeiling(this, op, field, coerced, refusalSubtree(value, condition));
-              emitInList(builder, logicalOp, field, coerced, this);
+              emitInList(builder, logicalOp, field, coerced, this, isDeclaredNumeric(this, table, localField));
               break;
             }
             case '$nin': {
@@ -1137,7 +1142,7 @@ export class FilterHelpersFacet {
               // [#5298] NULL-safe: "not among this list" holds vacuously for a
               // value that is not there, which is what every JS backend answers.
               this.applyNullSafeNegative(builder, method, field, (qb) =>
-                emitNotInValueTest(qb, field, coerced, this),
+                emitNotInValueTest(qb, field, coerced, this, isDeclaredNumeric(this, table, localField)),
               );
               break;
             }

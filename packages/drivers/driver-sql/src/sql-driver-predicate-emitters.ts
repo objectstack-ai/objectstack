@@ -69,6 +69,7 @@
  * does not move.
  */
 
+import { longListTest } from './sql-driver-in-list-ceiling.js';
 import { coreSqlDialectOf } from './sql-driver-oracle-dialect.js';
 import {
   ASCII_LOWER_LETTERS,
@@ -637,9 +638,11 @@ export function applyNormalizedComparison(builder: any, join: 'and' | 'or', expr
   };
   const list = (sqlOp: 'in' | 'not in'): boolean => {
     if (!Array.isArray(value) || value.length === 0) return false;
-    const placeholders = value.map(() => '?').join(', ');
-    const sql = `${expr.sql} ${sqlOp} (${placeholders})`;
-    const bindings = [...expr.bindings, ...value];
+    // [ADR-0172 D3] A long list is one bound value on PostgreSQL and SQLite.
+    const { sql, bindings } = longListTest(builder, expr, value, sqlOp === 'not in', false) ?? {
+      sql: `${expr.sql} ${sqlOp} (${value.map(() => '?').join(', ')})`,
+      bindings: [...expr.bindings, ...value],
+    };
     // [#5298] Only `not in` is negative-polarity; `in` stays a bare test.
     if (sqlOp === 'not in') nullSafe(sql, bindings);
     else builder[raw](sql, bindings);

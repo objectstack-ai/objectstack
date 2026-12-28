@@ -26,7 +26,7 @@ import {
   type FixedReadLeafBrand,
   type FixedReadLeafName,
 } from '@objectstack/spec/data';
-import { MYSQL_FIXED_READ_LEAF_PLAN_HINT, describeFixedReadLeaf, refuseFixedReadLeafOnce, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { MYSQL_FIXED_READ_LEAF_PLAN_HINT, longListAsOneValue, describeFixedReadLeaf, refuseFixedReadLeafOnce, type ReadableIdsRefusalLog } from '@objectstack/core';
 // The comparison operators a JSON-stored column cannot answer as a scalar,
 // asked by {@link assertNoScalarComparisonOnJsonStoredField}.
 import { JSON_COLUMN_INCOMPATIBLE_OPERATORS, type JsonColumnFieldClass } from '@objectstack/core';
@@ -40,7 +40,7 @@ import { lowerFilterCondition, type FilterLoweringOptions } from '@objectstack/s
 import { isRefusedTextComparand, textComparandRefusalReason } from '@objectstack/spec/data';
 // [#20445] The `$empty` operator's one expansion, asked at {@link compileOperator}'s
 // `$empty` arm for the field's declared row of the ruled per-type table.
-import { expandEmptyOperator, type ValueShapeFieldDef } from '@objectstack/spec/data';
+import { expandEmptyOperator, numericColumnFor, type ValueShapeFieldDef } from '@objectstack/spec/data';
 // [#19995] The engine's own placeholder resolver (`ObjectQL.resolveWhereTokens`
 // is a call to it), run on a read scope, alone, at the ObjectQL merge sites by
 // {@link assertReadScopePlaceholdersResolvable}, and [#20075] before the
@@ -1953,12 +1953,37 @@ function bind(params: unknown[], v: unknown): string {
 }
 
 /**
- * [#21505] Bind a value comparison's comparand in the column's storage form,
- * through the caller's {@link ReadScopeCompileOptions.coerceTemporalFilterValue}
+ * [ADR-0172 D3] `column` tested against a long list as ONE bound value, or
+ * `undefined`, with nothing bound, where the list keeps its form. The rule and
+ * the size are `@objectstack/core`'s (`long-list-one-value.ts`), as in
+ * `driver-sql`. A host that names no dialect keeps the list.
+ */
+function longListSql(
+  column: string,
+  members: readonly unknown[],
+  negated: boolean,
+  numericColumn: boolean,
+  params: unknown[],
+  opts: ReadScopeCompileOptions,
+): string | undefined {
+  const dialect = normalizeSqlDialect(opts.dialect);
+  if (dialect !== 'postgres' && dialect !== 'sqlite') return undefined;
+  const long = longListAsOneValue(dialect, members, numericColumn);
+  return long && long.test(column, bind(params, long.value), negated);
+}
+
+/**
+ * [#21505] A value comparison's comparand in the column's storage form, through
+ * the caller's {@link ReadScopeCompileOptions.coerceTemporalFilterValue}
  * (identity when absent). See the module header's #21505 section.
  */
+function comparandInStorageForm(field: string, v: unknown, opts: ReadScopeCompileOptions): unknown {
+  return opts.coerceTemporalFilterValue ? opts.coerceTemporalFilterValue(field, v) : v;
+}
+
+/** {@link comparandInStorageForm}, bound. */
 function bindComparand(params: unknown[], field: string, v: unknown, opts: ReadScopeCompileOptions): string {
-  return bind(params, opts.coerceTemporalFilterValue ? opts.coerceTemporalFilterValue(field, v) : v);
+  return bind(params, comparandInStorageForm(field, v, opts));
 }
 
 /**
@@ -2623,7 +2648,8 @@ function assertNoFieldReferenceComparand(field: string, spec: unknown): void {
  * value bound into `params`, the identifiers through {@link quoteIdent}.
  *
  *  - each `equals` entry as `"column" = ?`, each `memberOf` entry as
- *    `"column" IN (?, …)`, ANDed, in the description's order;
+ *    `"column" IN (?, …)`, or as one bound value when it is long
+ *    ({@link longListSql}), ANDed, in the description's order;
  *  - the blank-id guard, `"column" IS NOT NULL AND "column" <> ''`, so a
  *    negation answers every row the set does not hold. (The one dialect that
  *    stores `''` as NULL, Oracle, is not one this compiler names:
@@ -2633,7 +2659,7 @@ function assertNoFieldReferenceComparand(field: string, spec: unknown): void {
  *
  * One statement, no `EXISTS`, no correlation, no join (ADR-0155 D1).
  */
-function fixedReadLeafSubquerySql(leaf: FixedReadLeaf, params: unknown[]): string {
+function fixedReadLeafSubquerySql(leaf: FixedReadLeaf, params: unknown[], opts: ReadScopeCompileOptions): string {
   const read = fixedInnerReadOf(leaf);
   // ADR-0155 ① ruled A: no tenant scope on the inner read. A widened type fails here.
   const tenantScope: 'none' = read.tenantScope;
@@ -2642,7 +2668,8 @@ function fixedReadLeafSubquerySql(leaf: FixedReadLeaf, params: unknown[]): strin
   const predicates: string[] = [];
   for (const [name, value] of Object.entries(read.equals)) predicates.push(`${quoteIdent(name, 'column')} = ${bind(params, value)}`);
   for (const [name, values] of Object.entries(read.memberOf)) {
-    predicates.push(`${quoteIdent(name, 'column')} IN (${values.map((value) => bind(params, value)).join(', ')})`);
+    const member = quoteIdent(name, 'column');
+    predicates.push(longListSql(member, values, false, false, params, opts) ?? `${member} IN (${values.map((value) => bind(params, value)).join(', ')})`);
   }
   predicates.push(`${column} IS NOT NULL`, `${column} <> ''`);
   return `SELECT ${column} FROM ${quoteIdent(read.table, 'table')} WHERE ${predicates.join(' AND ')}`;
@@ -2736,6 +2763,12 @@ function compileOperator(
   const side = scopeComparisonSide(field, Array.isArray(val) ? val : [val], opts);
   const vcol = (): string => side(comparisonColumn(col, field, opts));
   const vbind = (v: unknown): string => side(bindComparand(params, field, v, opts));
+  // [ADR-0172 D3] A long list as one bound value. A list whose sides are cast keeps its form.
+  const longList = (negated: boolean): string | undefined => {
+    if (!Array.isArray(val) || side(col) !== col) return undefined;
+    const members = val.map((v) => comparandInStorageForm(field, v, opts));
+    return longListSql(vcol(), members, negated, numericColumnFor(opts.declaredValueShape?.(field)?.type) !== undefined, params, opts);
+  };
   assertNoScalarComparisonOnJsonStoredField(op, val, field, opts);
   switch (op) {
     // [#19975] `val` is never a list here: {@link assertNoListInEqualitySlot}
@@ -2753,11 +2786,11 @@ function compileOperator(
     case '$in': {
       // [ADR-0155 D2] The fixed-read leaf: its subquery. The entry's walk
       // already refused every leaf this arm does not compile.
-      if (isFixedReadLeaf(val, READ_SCOPE_FIXED_READ_LEAF_BRANDS)) return `${col} IN (${fixedReadLeafSubquerySql(val, params)})`;
+      if (isFixedReadLeaf(val, READ_SCOPE_FIXED_READ_LEAF_BRANDS)) return `${col} IN (${fixedReadLeafSubquerySql(val, params, opts)})`;
       if (!Array.isArray(val)) throw readScopeCompileError(`[read-scope-sql] $in for "${field}" needs an array (fail-closed).`);
       if (val.length === 0) return FALSE_CLAUSE; // IN () matches nothing — safe
       assertCompilableMembers(op, field, val);
-      return `${vcol()} IN (${val.map(vbind).join(', ')})`;
+      return longList(false) ?? `${vcol()} IN (${val.map(vbind).join(', ')})`;
     }
     case '$nin': {
       if (!Array.isArray(val)) throw readScopeCompileError(`[read-scope-sql] $nin for "${field}" needs an array (fail-closed).`);
@@ -2772,7 +2805,7 @@ function compileOperator(
       assertCompilableMembers(op, field, val);
       // [#5298] "Not among this list" holds vacuously for a value that is not
       // there: the shared lowering's NULL escape around this leaf says so.
-      return `${vcol()} NOT IN (${val.map(vbind).join(', ')})`;
+      return longList(true) ?? `${vcol()} NOT IN (${val.map(vbind).join(', ')})`;
     }
     case '$between': {
       if (!Array.isArray(val) || val.length !== 2) throw readScopeCompileError(`[read-scope-sql] $between for "${field}" needs [min,max] (fail-closed).`);
