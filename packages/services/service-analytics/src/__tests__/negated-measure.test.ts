@@ -152,7 +152,7 @@ for (const { label, config } of CELLS) {
         const { drillScopes } = await ask({ measures: ['stored_sold', 'sold', 'net'], ...march });
         expect(drillScopes!.sold).toEqual(drillScopes!.stored_sold);
         expect(drillScopes).not.toHaveProperty('net');
-        const listed = await engine.find(ENTRY, { where: { $and: [drillScopes!.sold, { day: { $gte: '2026-03-01' } }] } } as any);
+        const listed = await engine.find(ENTRY, { where: { $and: [drillScopes!.sold, { day: { $gte: '2026-03-01' } }] } });
         expect(listed.reduce((sum, r) => sum - Number(r.qty), 0)).toBe(26);
       });
 
