@@ -17,7 +17,7 @@
 | Command | What it does |
 |:--|:--|
 | `os build` | Compile TS metadata, bundle, and produce `dist/` |
-| `os compile` | Compile to portable JSON artifact (for runtime hydration) |
+| `os compile` | Compile to portable JSON artifact |
 | `os serve` | Serve a compiled stack in production mode |
 | `os start` | Quick-start a server: auto-compiles `objectstack.config.ts` when no artifact is present, and falls back to an empty kernel with the Console + marketplace when there is no config at all. It does **not** validate env or apply migrations — run `os validate` / `os migrate apply` yourself |
 | `os generate <kind>` | Scaffold `object` `view` `action` `flow` `dashboard` `app` `skill` `picklist` `permission` `dataset` `form`; the agent kind is retired, write `defineAgent` by hand (ADR-0164) |
@@ -103,6 +103,17 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
 
 > `os package install`'s install-local endpoint is served by `MarketplaceInstallLocalPlugin`
 > (`@objectstack/cloud-connection`, ADR-0008/0009).
+
+## Syncable packages
+
+`os pull` / `os push` (ADR-0171) keep the files of a small NEW package of plain data in step with a running server where people go on adjusting it in Studio: objects with their fields, list views, one app menu, translations. Flows, pages, hooks and code stay in `src/`; existing packages, `os dev` and `os build` do not change. [Guide](https://objectstack.ai/docs/deployment/syncable-packages).
+
+- **Mark:** `syncable: true` in the manifest of `packages/<id>/index.ts`. `defineStack` refuses such a stack (`os validate`, `os build`), so `objectstack.config.ts` never imports it.
+- **The files are read, never run.** One definition per file, named for it (`objects/ticket.object.ts`, `views/ticket.view.ts`, `apps/desk.app.ts`, `translations/fr.translation.ts`), with its export line in the folder's `index.ts`. Literal values only: `ObjectSchema.create`, `Field.*` and `defineTranslationBundle` are the only calls; a constant, a spread, a template holding a value or an import outside `@objectstack/spec` is refused.
+- **Order:** `os pull` before editing and before pushing; edit; `os push`; commit after a pull. A local and a remote server alike: `--url` / `--token` or `OS_RUNTIME_URL` / `OS_RUNTIME_TOKEN`, else the `use-runtime` runtime.
+- **Conflict:** `os pull` leaves git conflict marks in the file and exits 1. Keep one side, delete the marker lines, push.
+- **Confirmations (ADR-0171 D4):** `--yes` answers only the question for a server not on this machine. `--replace` and `--allow-data-loss TYPE/NAME` need a person's yes on a terminal, on a local server too: tell the person what would be lost and let them run it. ⛔ Never `--replace` to get past a stop.
+- **Exit 1** always means something is not in step; each thing is named.
 
 ## Mobile push
 
