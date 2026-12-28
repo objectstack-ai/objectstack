@@ -4670,10 +4670,10 @@ export class SettingsService {
    * for a store that holds more rows than one read should carry, whose
    * namespaces are read one by one as they always were.
    */
-  private async rowsOfBoot(key: string, object: string, query: Record<string, unknown>): Promise<any[] | undefined> {
+  private async rowsOfBoot(key: string, object: string, query: Parameters<SettingsEngine['find']>[1]): Promise<any[] | undefined> {
     if (!this.bootRows?.on()) return undefined;
     const rows = await this.bootRows.read(key, async () => {
-      const found = await this.engine!.find(object, { ...query, limit: BOOT_ROWS_MAX + 1 } as any);
+      const found = await this.engine!.find(object, { ...query, limit: BOOT_ROWS_MAX + 1 });
       return found.length > BOOT_ROWS_MAX ? null : found;
     });
     return rows ?? undefined;

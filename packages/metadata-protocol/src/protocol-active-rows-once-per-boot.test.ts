@@ -6,6 +6,9 @@
 // own read would have returned.
 
 import { describe, expect, it } from 'vitest';
+// The source under test reaches a dynamic `@objectstack/lint` import; its first
+// load is paid here, at collection (`check:test-source-alias`).
+import '@objectstack/lint';
 import { armBootReadMemo, type PluginContext } from '@objectstack/core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { ACTIVE_ROWS_BOOT_MEMO } from './protocol-stored-overlay-reads.js';
@@ -27,9 +30,11 @@ function rig() {
         async find(table: string, opts?: { where?: Row; limit?: number }) {
             if (table !== 'sys_metadata') return [];
             const where = opts?.where ?? {};
-            for (const key of Object.keys(where)) if (key.startsWith('$')) throw new Error(`[test double] unsupported WHERE combinator '${key}'`);
             finds.push(where);
-            const matched = rows.filter((r) => Object.entries(where).every(([k, v]) => r[k] === v));
+            const matched = rows.filter((r) => Object.entries(where).every(([k, v]) => {
+                if (k.startsWith('$')) throw new Error(`[test double] unsupported WHERE combinator '${k}'`);
+                return r[k] === v;
+            }));
             return structuredClone(opts?.limit === undefined ? matched : matched.slice(0, opts.limit));
         },
         writeEpoch: { current: 0, bump: () => 0, subscribe: () => () => {} },
