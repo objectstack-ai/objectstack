@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type { DriverObjectLockMode } from '@objectstack/spec/contracts';
 import type { Knex } from 'knex';
 import { SqlDriver } from './sql-driver.js';
+import { SAVEPOINT_ON_FIRST_STATEMENT, type LateSavepoint } from './savepoint-on-first-statement.js';
 import { objectLockNumber } from './sql-driver-object-lock.js';
 import { OBJECT_LOCK_ROWS, OBJECT_LOCK_TABLE, objectLockRow } from './sql-driver-object-lock-mysql.js';
 import { MYSQL_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
@@ -318,12 +319,44 @@ declareDialectCell(MYSQL_CELL, 'the lock of an object on MySQL (#45965)', (cell)
     expect([one, two].find(({ status }) => status === 'rejected')).toMatchObject({ reason: { code: 'LOCK_CONFLICT', status: 409 } });
   });
 
+  // A save inside a caller's transaction runs in a savepoint and asks with that handle (`@objectstack/objectql`, `write-savepoint.ts`).
+  it('is had through the handle of a savepoint, of one inside it, and of one its first statement opens', async () => {
+    const [save, rule] = [await begin(0, 'repeatable_read'), await begin(1)];
+    const answers = await save.transaction(async (nested) => {
+      const first = await take(0, nested, 'shared', LONG_MS);
+      const inner = await nested.transaction((deeper) => take(0, deeper, 'shared', LONG_MS, `${T}_inner`));
+      const late = (nested as unknown as Record<symbol, () => LateSavepoint>)[SAVEPOINT_ON_FIRST_STATEMENT]!();
+      const last = await late.run(() => take(0, late.handle, 'shared', LONG_MS, `${T}_late`));
+      await late.end(undefined);
+      return [first, inner, last];
+    });
+    const held = { lock: 'held', isolationLevel: 'repeatable_read' };
+    expect(answers).toEqual([held, held, held]);
+    for (const object of [T, `${T}_inner`, `${T}_late`]) expect(await take(1, rule, 'exclusive', 0, object), object).toEqual(NOT_HAD);
+    await end(save);
+    for (const object of [T, `${T}_inner`, `${T}_late`]) expect(await take(1, rule, 'exclusive', 0, object), object).toEqual(HELD);
+  });
+
+  it('a request through a savepoint that waits ends at its bound, and what the transaction did before is kept', async () => {
+    await drivers[0]!.deleteMany(T, { where: {} });
+    const [rule, save] = [await begin(0), await begin(1)];
+    await take(0, rule, 'exclusive');
+    await drivers[1]!.create(T, { id: 'before', status: 'x' }, { transaction: save });
+    await expect(save.transaction(async (nested) => {
+      await drivers[1]!.create(T, { id: 'undone', status: 'x' }, { transaction: nested });
+      await take(1, nested, 'shared', 1_000);
+    })).rejects.toMatchObject({ code: 'LOCK_CONFLICT', status: 409 });
+    await end(save);
+    await end(rule);
+    expect((await drivers[0]!.find(T, { where: {} })).map(({ id }) => id)).toEqual(['before']);
+  });
+
   it.each([
     ['keeps a lock taken in it, to the end of the transaction', true, NOT_HAD],
     ['gives it up where the transaction had touched no table before', false, HELD],
   ])('a rollback to a savepoint %s', async (_what, readBefore, after) => {
     const [save, rule] = [await begin(0), await begin(1)];
-    if (readBefore) await drivers[0]!.count(T, { where: {} }, { transaction: save } as any);
+    if (readBefore) await drivers[0]!.count(T, { where: {} }, { transaction: save });
     await expect(save.transaction(async (nested) => {
       expect(await take(0, nested, 'shared'), 'a savepoint has the level of its transaction').toEqual(HELD);
       throw new Error('undone');
