@@ -383,7 +383,7 @@ export class SuspensionModule {
     ): Promise<AutomationResult> {
         // [#46524] What the door read of the run ends here: the pause this
         // resume takes is read as it is stored now, and judged again on that.
-        (this.parked.readStore() as Partial<StoredRunHints> | undefined)?.endDoorReads?.();
+        this.endDoorReads();
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof resumeInternal> = {
             refuseGatedResume: (...a) => this.admission.refuseGatedResume(...a),
@@ -494,6 +494,11 @@ export class SuspensionModule {
         return this.parked.suspendedRunDelegation(runId);
     }
 
+    /** {@link StoredRunHints.endDoorReads}, before anything that acts on a paused run. */
+    private endDoorReads(): void {
+        (this.parked.readStore() as Partial<StoredRunHints> | undefined)?.endDoorReads?.();
+    }
+
     /** `SuspendedRunsModule#suspendedRunOrganization`; the method's docblock there is its contract. */
     suspendedRunOrganization(runId: string): ReturnType<SuspendedRunsModule['suspendedRunOrganization']> {
         // [#46524] The first question a door asks about a paused run; the
@@ -567,6 +572,8 @@ export class SuspensionModule {
         runId: string,
         options?: { requestedBy?: string; reason?: string },
     ): Promise<SuspensionRestoreResult> {
+        // [#46524] What it puts back is decided on the rows as they are now.
+        this.endDoorReads();
         return this.consumed.restoreConsumedSuspension(runId, options);
     }
 

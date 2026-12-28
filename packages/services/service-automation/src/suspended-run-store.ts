@@ -14,6 +14,7 @@ import { keysetWalk } from '@objectstack/types';
 import { TERMINAL_RUN_STATUSES, isTerminalRunStatus } from './engine.js';
 import {
   currentInboundRequest,
+  openTransactionOf,
   servedOrganizationsWhere,
   servesOrganization,
   type InboundRequest,
@@ -345,7 +346,7 @@ export interface StoredRunHints {
    */
   noteMinted(runId: string): void;
   /**
-   * A door is about to ask several questions of `runId` before it resumes the
+   * A door is about to ask several questions of `runId` before it acts on the
    * run: whose organization it is in, who started it, which screen it shows.
    * Until {@link endDoorReads}, and never past the inbound request, they are
    * answered from ONE read of the run's pause and history rows. Outside a
@@ -353,16 +354,23 @@ export interface StoredRunHints {
    */
   beginDoorReads(runId: string): void;
   /**
-   * The resume begins: from here to the end of this request every read is a
-   * fresh one, also when a door asks again. The pause a resume takes is judged
-   * as it is stored at that moment.
+   * The run is acted on (resumed, cancelled, put back): from here to the end of
+   * this request every read is a fresh one, also when a door asks again. What a
+   * resume takes is judged as it is stored at that moment.
    */
   endDoorReads(): void;
 }
 
+/** The longest a door's read is served: the bound of the request's grant rows (`request-grant-rows.ts`). */
+const DOOR_READS_MAX_MS = 30_000;
+
+/** The most ids {@link ObjectStoreSuspendedRunStore} remembers as absent. Past it the oldest is looked for again. */
+const ABSENT_IDS_MAX = 10_000;
+
 /** The rows of one run as a door read them; `rows` is absent until it has. No `runId`: this request holds nothing any more. */
 interface DoorReads {
   readonly runId?: string;
+  readonly openedAt?: number;
   rows?: Promise<{ pause: any; ended: any }>;
 }
 
@@ -585,16 +593,21 @@ export class ObjectStoreSuspendedRunStore
     this.endDoorReads();
   }
 
+  private noteAbsent(id: string): void {
+    if (this.absent.size >= ABSENT_IDS_MAX) this.absent.delete(this.absent.values().next().value as string);
+    this.absent.add(id);
+  }
+
   /** {@link StoredRunHints.noteMinted}. */
   noteMinted(runId: string): void {
-    this.absent.add(runId);
-    this.absent.add(HISTORY_PREFIX + runId);
+    this.noteAbsent(runId);
+    this.noteAbsent(HISTORY_PREFIX + runId);
   }
 
   /** {@link StoredRunHints.beginDoorReads}. */
   beginDoorReads(runId: string): void {
     const request = currentInboundRequest();
-    if (request && !this.doorReads.has(request)) this.doorReads.set(request, { runId });
+    if (request && !this.doorReads.has(request)) this.doorReads.set(request, { runId, openedAt: performance.now() });
   }
 
   /** {@link StoredRunHints.endDoorReads}. Asked by every write of this store too. */
@@ -611,7 +624,7 @@ export class ObjectStoreSuspendedRunStore
   private doorRows(runId: string): DoorReads['rows'] {
     const request = currentInboundRequest();
     const door = request && this.doorReads.get(request);
-    if (door?.runId !== runId) return undefined;
+    if (door?.runId !== runId || performance.now() - (door.openedAt ?? 0) >= DOOR_READS_MAX_MS) return undefined;
     if (!door.rows) {
       const ended = HISTORY_PREFIX + runId;
       const rows = this.engine
@@ -818,7 +831,8 @@ export class ObjectStoreSuspendedRunStore
       );
     }
     if (affected <= 0) return 'lost';
-    this.absent.add(runId);
+    // A delete inside an open transaction may still be undone.
+    if (openTransactionOf(this.engine) == null) this.noteAbsent(runId);
     return 'claimed';
   }
 
@@ -1042,6 +1056,7 @@ export class ObjectStoreSuspendedRunStore
 
   /** The body of {@link recordTerminal}, run outside the open units; that method's docblock is its contract. */
   private async writeTerminal(record: RunRecord): Promise<void> {
+    const now = new Date().toISOString();
     const id = HISTORY_PREFIX + record.runId;
     const snapshot = serializeConsumedSuspension(record.consumedSuspension, this.logger);
     const row = {

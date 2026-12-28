@@ -1,0 +1,252 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#46524] How often a run's stored rows are read and written, and that no
+ * answer is an old one.
+ *
+ * A round trip is what a hosted database charges for, so the counts are exact:
+ * one more is a failure here. They are counted at the store's own engine calls
+ * on `sys_automation_run`, over a real `ObjectQL` on better-sqlite3.
+ *
+ * - A door that asks about a paused run several times before it resumes the run
+ *   reads its rows once, inside one inbound request.
+ * - What acts on the run (resume, cancel, put back) reads it again.
+ * - A row that cannot be there yet is inserted without a look.
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { withRequestGrantRows } from '@objectstack/core';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { ObjectQL } from '@objectstack/objectql';
+import { defineActionDescriptor } from '@objectstack/spec/automation';
+
+import { installDefaultOrganization } from './default-organization.testkit.js';
+import { AutomationEngine } from './engine.js';
+import type { SuspendedRun } from './engine-resume.js';
+import { ObjectStoreSuspendedRunStore } from './suspended-run-store.js';
+import { SysAutomationRun } from './sys-automation-run.object.js';
+
+const TABLE = 'sys_automation_run';
+const SYSTEM = { isSystem: true } as never;
+type Row = Record<string, any>;
+
+const logger = { info() {}, debug() {}, warn() {}, error() {}, child() { return logger; } } as never;
+const cleanups: Array<() => Promise<void>> = [];
+afterEach(async () => { for (const clean of cleanups.splice(0).reverse()) await clean(); });
+
+const node = (id: string, type: string) => ({ id, type, label: id });
+/** `start`, then `nodes` in a row, then `end`. */
+const flow = (name: string, ...nodes: Array<{ id: string }>) => {
+    const all = [node('start', 'start'), ...nodes, node('end', 'end')];
+    return {
+        name, label: name, type: 'autolaunched', variables: [], nodes: all,
+        edges: all.slice(1).map((n, i) => ({ id: `${all[i]!.id}_${n.id}`, source: all[i]!.id, target: n.id })),
+    };
+};
+
+async function boot() {
+    const ql = new ObjectQL();
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    ql.registerDriver(driver, true);
+    ql.registry.registerObject(SysAutomationRun as never, '@objectstack/service-automation', '@objectstack/service-automation');
+    await ql.init();
+    await installDefaultOrganization(ql);
+    await ql.syncSchemas();
+    cleanups.push(() => ql.destroy());
+
+    /** The store's calls on the run table, in order. */
+    const calls: string[] = [];
+    /** One-shot: runs in front of the store's next call of that name. */
+    const before: Partial<Record<string, () => Promise<void>>> = {};
+    const data = new Proxy(ql as any, {
+        get(target, key) {
+            const member = target[key];
+            if (typeof member !== 'function') return member;
+            if (!['find', 'insert', 'update', 'delete'].includes(String(key))) return member.bind(target);
+            return async (object: string, ...rest: unknown[]) => {
+                if (object === TABLE) {
+                    calls.push(String(key));
+                    const first = before[String(key)];
+                    delete before[String(key)];
+                    await first?.();
+                }
+                return member.call(target, object, ...rest);
+            };
+        },
+    });
+    const store = new ObjectStoreSuspendedRunStore(data, logger);
+    // Whether the data engine counts a conditional delete is asked once per store.
+    await store.claimSuspension('no_such_run', { nodeId: 'none' });
+    calls.length = 0;
+    const engine = new AutomationEngine(logger, store);
+    engine.registerNodeExecutor({
+        type: 'ask',
+        descriptor: defineActionDescriptor({ type: 'ask', version: '1.0.0', name: 'Ask', supportsPause: true, resumeAuthority: 'any' }),
+        async execute(asked) {
+            return { success: true, suspend: true, screen: { nodeId: asked.id, title: asked.id, fields: [] } };
+        },
+    });
+    engine.registerFlow('straight', flow('straight') as never);
+    engine.registerFlow('one', flow('one', node('first', 'ask')) as never);
+    engine.registerFlow('two', flow('two', node('first', 'ask'), node('second', 'ask')) as never);
+    engine.sealNodeTypeVocabulary();
+
+    const start = async (name: string): Promise<string> => {
+        const begun = await engine.execute(name, {} as never);
+        expect(begun, 'the run waits').toMatchObject({ success: true, status: 'paused' });
+        calls.length = 0;
+        return begun.runId!;
+    };
+    /** What `POST …/resume` asks before it resumes: the organization, the delegation, the screen. */
+    const door = async (runId: string) => {
+        const organization = await engine.suspendedRunOrganization(runId);
+        await engine.suspendedRunDelegation(runId);
+        const screen = await engine.getSuspendedScreen(runId);
+        return { organization, title: screen?.title };
+    };
+    return {
+        ql, store, engine, calls, before, start, door,
+        rows: async (): Promise<Row[]> => (await driver.find(TABLE, {} as never)) as Row[],
+        /** Another process, or a data write of this one: past the store. */
+        elsewhere: {
+            remove: (id: string) => driver.delete(TABLE, id),
+            put: (row: Row) => driver.create(TABLE, row as never),
+            patch: (id: string, patch: Row) => driver.update(TABLE, id, patch as never),
+        },
+    };
+}
+
+describe('the questions a door asks of a paused run', () => {
+    it('are answered from one read inside a request, and from one each outside', async () => {
+        const rig = await boot();
+        const runId = await rig.start('one');
+        const outside = await rig.door(runId);
+        expect(rig.calls).toEqual(['find', 'find', 'find']);
+
+        rig.calls.length = 0;
+        expect(await withRequestGrantRows(() => rig.door(runId))).toEqual(outside);
+        expect(rig.calls).toEqual(['find']);
+        expect(outside.title).toBe('first');
+    });
+
+    it('are read again by the next request', async () => {
+        const rig = await boot();
+        const runId = await rig.start('one');
+        await withRequestGrantRows(() => rig.door(runId));
+        await rig.elsewhere.remove(runId);
+        const next = await withRequestGrantRows(() => rig.door(runId));
+        expect(next).toEqual({ organization: null, title: undefined });
+    });
+
+    it('hold the run they are about, no other', async () => {
+        const rig = await boot();
+        const one = await rig.start('one');
+        const two = await rig.start('two');
+        await withRequestGrantRows(async () => {
+            await rig.door(one);
+            rig.calls.length = 0;
+            await rig.elsewhere.remove(two);
+            expect((await rig.door(two)).organization).toBeNull();
+            expect(rig.calls, 'every one a read of its own').toHaveLength(3);
+        });
+    });
+
+    it('keep no read that failed', async () => {
+        const rig = await boot();
+        const runId = await rig.start('one');
+        await withRequestGrantRows(async () => {
+            rig.before.find = async () => { throw new Error('the database is away'); };
+            await expect(rig.engine.suspendedRunOrganization(runId)).rejects.toThrow('the database is away');
+            expect((await rig.door(runId)).title).toBe('first');
+        });
+    });
+});
+
+describe('what acts on the run reads it as it is stored then', () => {
+    it('a resume finds the pause another process took since the door asked', async () => {
+        const rig = await boot();
+        const runId = await rig.start('one');
+        await withRequestGrantRows(async () => {
+            expect((await rig.door(runId)).title).toBe('first');
+            await rig.elsewhere.remove(runId);
+            expect(await rig.engine.resume(runId, {})).toMatchObject({ success: false });
+        });
+        expect((await rig.rows()).filter((row) => row.status === 'completed')).toEqual([]);
+    });
+
+    it('a cancel finds it too', async () => {
+        const rig = await boot();
+        const runId = await rig.start('one');
+        await withRequestGrantRows(async () => {
+            await rig.door(runId);
+            await rig.elsewhere.remove(runId);
+            expect(await rig.engine.cancelRun(runId, 'too late')).toBe(false);
+        });
+    });
+
+    it('after a resume the same request sees the next screen', async () => {
+        const rig = await boot();
+        const runId = await rig.start('two');
+        await withRequestGrantRows(async () => {
+            expect((await rig.door(runId)).title).toBe('first');
+            expect(await rig.engine.resume(runId, {})).toMatchObject({ success: true, status: 'paused' });
+            expect((await rig.door(runId)).title).toBe('second');
+            await rig.elsewhere.remove(runId);
+            expect((await rig.door(runId)).organization, 'and nothing is held any more').toBeNull();
+        });
+    });
+});
+
+describe('a row that cannot be there is not looked for', () => {
+    it('a run that ends at once, and the first pause of a run', async () => {
+        const rig = await boot();
+        await rig.engine.execute('straight', {} as never);
+        // The history row is written behind the answer. The read after it is the retention check.
+        await vi.waitFor(() => expect(rig.calls).toEqual(['insert', 'find']));
+        expect((await rig.rows()).map((row) => row.status)).toEqual(['completed']);
+
+        rig.calls.length = 0;
+        await rig.engine.execute('one', {} as never);
+        expect(rig.calls).toEqual(['insert']);
+    });
+
+    it('the next pause of a resumed run', async () => {
+        const rig = await boot();
+        const runId = await rig.start('two');
+        expect(await rig.engine.resume(runId, {})).toMatchObject({ status: 'paused' });
+        // The gate's read and the resume's own, the claim, the new pause.
+        expect(rig.calls).toEqual(['find', 'find', 'delete', 'insert']);
+        expect((await rig.rows()).map((row) => [row.id, row.node_id])).toEqual([[runId, 'second']]);
+    });
+
+    it('a row that is there after all is updated, never a second one', async () => {
+        const rig = await boot();
+        const runId = await rig.start('two');
+        const [parked] = await rig.rows();
+        // An operator puts the run back from another process, between the claim and the next pause.
+        rig.before.insert = async () => { await rig.elsewhere.put(parked!); };
+        expect(await rig.engine.resume(runId, {})).toMatchObject({ status: 'paused' });
+        expect(rig.calls).toEqual(['find', 'find', 'delete', 'insert', 'find', 'update']);
+        expect((await rig.rows()).map((row) => [row.id, row.node_id])).toEqual([[runId, 'second']]);
+    });
+
+    it('an insert that fails with no row there fails as before', async () => {
+        const rig = await boot();
+        const run = (await rig.store.load(await rig.start('one'))) as SuspendedRun;
+        rig.store.noteMinted('run_new');
+        rig.before.insert = async () => { throw new Error('disk full'); };
+        await expect(rig.store.save({ ...run, runId: 'run_new' })).rejects.toThrow('disk full');
+    });
+
+    it('a claim inside an open unit of work is still looked for: the unit may undo it', async () => {
+        const rig = await boot();
+        const runId = await rig.start('one');
+        const run = (await rig.store.load(runId))!;
+        rig.calls.length = 0;
+        await rig.ql.transaction(async () => {
+            expect(await rig.store.claimSuspension!(runId, { nodeId: run.nodeId })).toBe('claimed');
+            await rig.store.save(run);
+        }, SYSTEM);
+        expect(rig.calls).toEqual(['delete', 'find', 'insert']);
+    });
+});

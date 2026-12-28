@@ -1473,6 +1473,8 @@ export class RunModule {
 
     /** `AutomationEngine#cancelRun`; the method's docblock there is its contract. */
     cancelRun(runId: string, reason?: string): Promise<boolean> {
+        // [#46524] What a door of this request read of the run is not what decides here.
+        (this.store as Partial<StoredRunHints> | undefined)?.endDoorReads?.();
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof cancelRun> = {
             loadSuspendedRunStrict: this.loadSuspendedRunStrict,
