@@ -1135,6 +1135,7 @@ export type DatasetDimension = z.input<typeof DatasetDimensionSchema>;
 export type DatasetMeasure = z.input<typeof DatasetMeasureSchema>;
 export type DatasetMeasureDuration = z.input<typeof DatasetMeasureDurationSchema>;
 export type DatasetMeasureBalance = z.input<typeof DatasetMeasureBalanceSchema>;
+export type DatasetMeasureBalanceParsed = z.infer<typeof DatasetMeasureBalanceSchema>;
 export type DatasetDurationUnit = z.input<typeof DatasetDurationUnit>;
 export type DatasetMeasurePolarity = z.input<typeof DatasetMeasurePolarity>;
 /** [ADR-0149 D1] A dataset member's `synonyms`: the words a question is matched against. */

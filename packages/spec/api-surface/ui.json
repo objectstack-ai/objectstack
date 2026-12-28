@@ -182,6 +182,7 @@
     "DatasetDurationUnit (type)",
     "DatasetMeasure (type)",
     "DatasetMeasureBalance (type)",
+    "DatasetMeasureBalanceParsed (type)",
     "DatasetMeasureBalanceSchema (const)",
     "DatasetMeasureDuration (type)",
     "DatasetMeasureDurationSchema (const)",

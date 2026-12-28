@@ -177,6 +177,7 @@
     "DatasetDurationUnit": "src/ui/dataset.zod.ts#DatasetDurationUnit (type)",
     "DatasetMeasure": "src/ui/dataset.zod.ts#DatasetMeasure (type)",
     "DatasetMeasureBalance": "src/ui/dataset.zod.ts#DatasetMeasureBalance (type)",
+    "DatasetMeasureBalanceParsed": "src/ui/dataset.zod.ts#DatasetMeasureBalanceParsed (type)",
     "DatasetMeasureBalanceSchema": "src/ui/dataset.zod.ts#DatasetMeasureBalanceSchema (const)",
     "DatasetMeasureDuration": "src/ui/dataset.zod.ts#DatasetMeasureDuration (type)",
     "DatasetMeasureDurationSchema": "src/ui/dataset.zod.ts#DatasetMeasureDurationSchema (const)",
