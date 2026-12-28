@@ -1082,6 +1082,7 @@ const en = {
       noFieldPermission: 'You don\'t have permission to edit this field.',
       viewOff: 'Editing in the list is turned off for this view.',
       preview: 'Cells can’t be edited in this preview.',
+      designMode: 'Records can’t be changed in Design mode.',
       objectReadOnly: 'These records can\'t be edited here.',
       noPermission: 'You don\'t have permission to edit these records.',
       closedLocked: 'This record can\'t be changed or deleted in its current status.',

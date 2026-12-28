@@ -786,6 +786,7 @@ const pt = {
       noFieldPermission: "Você não tem permissão para editar este campo.",
       viewOff: "A edição na lista está desativada para esta visualização.",
       preview: "As células não podem ser editadas nesta pré-visualização.",
+      designMode: "Os registros não podem ser alterados no modo de design.",
       objectReadOnly: "Estes registros não podem ser editados aqui.",
       noPermission: "Você não tem permissão para editar estes registros.",
       closedLocked: "Este registro não pode ser alterado nem excluído no status atual.",

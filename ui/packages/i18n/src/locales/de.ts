@@ -778,6 +778,7 @@ const de = {
       noFieldPermission: "Sie haben keine Berechtigung, dieses Feld zu bearbeiten.",
       viewOff: "Das Bearbeiten in der Liste ist für diese Ansicht ausgeschaltet.",
       preview: "In dieser Vorschau können Zellen nicht bearbeitet werden.",
+      designMode: "Im Designmodus können Datensätze nicht geändert werden.",
       objectReadOnly: "Diese Datensätze können hier nicht bearbeitet werden.",
       noPermission: "Sie haben keine Berechtigung, diese Datensätze zu bearbeiten.",
       closedLocked: "Dieser Datensatz kann im aktuellen Status weder geändert noch gelöscht werden.",

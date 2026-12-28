@@ -89,7 +89,7 @@ import { pageKindNode } from '../../pageKindNode';
 import { PagePreview } from './PagePreview';
 import { ReadOnlyPreview } from './ReadOnlyPreview';
 import { ViewPreview } from './ViewPreview';
-import { CLIENT_READS, CONTRACT_MEMBERS } from './readOnlyCanvasDataSource';
+import { CLIENT_READS, CONTRACT_MEMBERS } from '../../readOnlySource';
 
 enableCapability(CAP_REACT_PAGES);
 

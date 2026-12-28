@@ -34,7 +34,8 @@ import {
 } from '@object-ui/react';
 import { UploadProvider } from '@object-ui/fields';
 import type { UploadAdapter } from '@object-ui/types';
-import { CanvasWriteRefusedError, canvasRefusalSentence, useReadOnlyCanvasDataSource } from './readOnlyCanvasDataSource.js';
+import { CanvasWriteRefusedError } from '../../readOnlySource.js';
+import { canvasRefusalSentence, useReadOnlyCanvasDataSource } from './readOnlyCanvasDataSource.js';
 
 /**
  * A refusal nobody caught: a react page's own code that saves and handles no
