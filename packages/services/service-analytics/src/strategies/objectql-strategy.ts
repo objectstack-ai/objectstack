@@ -45,6 +45,7 @@ import {
   CROSS_OBJECT_JOIN_ROUTE,
   CROSS_OBJECT_WHERE_MAX_HOPS,
   lowerCrossObjectWhere,
+  relationshipHoldingSeveral,
   type CrossObjectWhereLowering,
   type CrossObjectWhereReader,
   type ServedCrossObjectLeaf,
@@ -723,6 +724,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     // which is the exact outcome #3654's loud refusal exists to prevent.
     const plan = this.planCrossObject(
       cube, query, this.filterMemberView(cube, served.query, ctx, servedScope.filter), relationshipReferenceOf(ctx), served.lowering.unserved,
+      (ctx as DatasetScopedStrategyContext).declaredValueShape?.bind(ctx),
     );
     if (plan) {
       return this.executeCrossObject(cube, query, aggregations, filter, plan, ctx);
@@ -1011,6 +1013,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     const servedScope = this.servedScope(cube, query, ctx);
     const plan = this.planCrossObject(
       cube, query, this.filterMemberView(cube, served.query, ctx, servedScope.filter), relationshipReferenceOf(ctx), served.lowering.unserved,
+      (ctx as DatasetScopedStrategyContext).declaredValueShape?.bind(ctx),
     );
     // Read once, reused below for both the per-measure conditional aggregate
     // (#10413 phase 2) and the dataset-scope WHERE conjunct (#10413 phase 1) —
@@ -1709,8 +1712,30 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     // why: every other one reached `filter` already respelled beneath its
     // relation field, so it is no longer a cross-object member here.
     unserved: ReadonlyMap<string, UnservedCrossObjectLeaf> = new Map(),
+    shapeOf?: DatasetScopedStrategyContext['declaredValueShape'],
   ): CrossObjectPlan | null {
     const baseObject = this.extractObjectName(cube);
+
+    // [#46536] A field reached through a relationship that holds several records
+    // has no one value per row, on any driver. Asked before the refusals below,
+    // which send the author to a native-SQL driver: that driver sends this here.
+    const asked = [
+      ...(query.dimensions ?? []).map((m) => ({ param: 'dimensions' as const, member: m, field: this.resolveFieldName(cube, m, 'dimension') })),
+      ...(query.timeDimensions ?? []).map((td) => ({
+        param: 'timeDimensions' as const, member: td.dimension, field: this.resolveFieldName(cube, td.dimension, 'dimension'),
+      })),
+      ...(query.measures ?? []).map((m) => ({ param: 'measures' as const, member: m, field: this.resolveMeasureAggregation(cube, m).field })),
+    ];
+    for (const { param, member, field } of asked) {
+      const several = relationshipHoldingSeveral(cube, baseObject, field, referenceOf, shapeOf);
+      if (!several) continue;
+      throw invalidMemberError(
+        `[Analytics] Cannot ${param === 'measures' ? 'compute a measure over' : 'group by'} "${field}": the field ` +
+        `"${several.field}" of "${several.from}" holds several records (\`multiple: true\`), so one row has no single ` +
+        `value for it. A filter on "${field}" is served: it keeps a row when one of those records matches.`,
+        { member, param, cube: cube.name },
+      );
+    }
 
     // A date bucket over a related object's field is not supported. Checked
     // FIRST: since #3650 a `dateRange` also lands in `filter`, so a cross-object
