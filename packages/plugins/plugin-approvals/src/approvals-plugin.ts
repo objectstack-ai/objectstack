@@ -21,6 +21,7 @@ import {
   ApprovalService,
   actionRedemptionPage,
   confirmPageApproverNameOf,
+  positionStepSourceOf,
   requestVisibilitySourceOf,
   slotLabelSourceOf,
   ESCALATION_JOB_NAME,
@@ -37,6 +38,7 @@ import {
   bindRecordDeleteCancelHook,
   unbindAllHooks,
 } from './lifecycle-hooks.js';
+import { bindCompanyStructureHook } from './approval-service/approver-reresolution.js';
 import { bindRecordLockProducer, unbindRecordLockProducer } from './record-lock-producer.js';
 import { bindRestoreJudge, unbindRestoreJudge } from './restore-judge-producer.js';
 import { bindSnapshotRedactionMiddleware } from './payload-redaction-middleware.js';
@@ -564,6 +566,14 @@ export class ApprovalsServicePlugin implements Plugin {
       }
     }
 
+    // [ADR-0117 D6] The write that makes an organization's second company count
+    // has its pending position steps looked up again, before the write answers.
+    // Not behind `disableAutoHooks`, which is the record lock's switch: whom a
+    // step waits on is the service's own.
+    if (typeof engine.registerHook === 'function') {
+      bindCompanyStructureHook(engine, positionStepSourceOf(this.service), ctx.logger);
+    }
+
     // [#22559] The generic data door's read gate: a read of
     // `sys_approval_request` there returns only the requests this service's
     // own door would serve the caller — one visibility rule for both doors
@@ -822,12 +832,35 @@ export class ApprovalsServicePlugin implements Plugin {
       }
     };
 
+    // [ADR-0117 D6] The organizations that had several companies before this
+    // version have their pending position steps looked up by company now, once.
+    // After the index backfill, whose rows it rewrites, and awaited: until it
+    // is done, people the record's company does not lead to can still read it.
+    const lookUpPositionStepsByCompany = async () => {
+      if (!this.service) return;
+      try {
+        const out = await positionStepSourceOf(this.service)();
+        if (out.resolved > 0) {
+          ctx.logger.info('ApprovalsServicePlugin: pending position steps looked up by company', out);
+        }
+      } catch (err: any) {
+        ctx.logger.error(
+          '[approvals] the pending steps of the organizations with several companies could not be looked up by company. '
+          + 'Each keeps the approvers it opened with, from every company. The pass runs at every start: fix the cause '
+          + 'below and restart.',
+          err instanceof Error ? err : undefined,
+          { error: err?.message ?? String(err) },
+        );
+      }
+    };
+
     if (typeof (ctx as any).hook === 'function') {
       (ctx as any).hook('kernel:ready', wireEscalationClock);
       (ctx as any).hook('kernel:ready', mountActionPages);
       // [#46223] The index reads the requests and the slots pass the actions; neither
       // needs the other's answer, so the boot waits for both at once.
       (ctx as any).hook('kernel:ready', async () => { await Promise.all([backfillApproverIndex(), backfillSlots()]); });
+      (ctx as any).hook('kernel:ready', lookUpPositionStepsByCompany);
       (ctx as any).hook('kernel:ready', backfillDisplayLabels);
       // Flows are registered up to and during `kernel:ready`; one registered
       // later is told of when its approval step opens.
@@ -861,6 +894,7 @@ export class ApprovalsServicePlugin implements Plugin {
       await mountActionPages();
       await backfillApproverIndex();
       await backfillSlots();
+      await lookUpPositionStepsByCompany();
       await backfillDisplayLabels();
     }
 
