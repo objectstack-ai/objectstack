@@ -160,6 +160,7 @@ import {
 } from '@objectstack/spec/data';
 import {
   isStoredMetadataBodyObject,
+  OWN_READ_NAME_OBJECTS,
   STORED_METADATA_BODY_PRESCRIPTION,
   PUBLIC_AUTH_FEATURE_NAMES,
   featureGatePredicate,
@@ -2442,6 +2443,35 @@ function storedMetadataBodyReferencesOf(obj: AnyRec): Map<string, string> {
     if (ref !== undefined && isStoredMetadataBodyObject(ref.trim())) out.set(name, ref.trim());
   }
   return out;
+}
+
+/**
+ * An object's reference fields that declare `referenceNameVisible` and whose
+ * target is a table whose row name the table's own read alone serves
+ * (`OWN_READ_NAME_OBJECTS`, `@objectstack/spec/kernel`), field → target. The
+ * stored-metadata-body tables are left to {@link storedMetadataBodyReferencesOf}:
+ * a reference into one is refused outright, and one finding says so.
+ */
+function ownReadNameVisibleReferencesOf(obj: AnyRec): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [name, def] of fieldEntries(obj)) {
+    if (typeof def.type !== 'string' || !REFERENCE_VALUE_TYPES.has(def.type) || def.referenceNameVisible !== true) continue;
+    const ref = referenceCarrierOf({ reference: def.reference }, 'validate-expressions ownReadNameVisibleReferencesOf')?.trim();
+    if (ref !== undefined && OWN_READ_NAME_OBJECTS.has(ref) && !isStoredMetadataBodyObject(ref)) out.set(name, ref);
+  }
+  return out;
+}
+
+/**
+ * The advisory for {@link ownReadNameVisibleReferencesOf}: what the key serves
+ * for such a target, and why. A warning, never an error: the declaration
+ * loads and the id half of the key is served as declared.
+ */
+function ownReadNameVisibleReferenceMessage(field: string, target: string): string {
+  return `\`${field}\` declares \`referenceNameVisible\` and its \`reference\` names '${target}'. `
+    + `The name of a row of '${target}' is served by that table's own read alone, so a reader who is refused the `
+    + 'row is shown `Record #<id>` in place of its name; the id is served as the key declares. '
+    + 'Drop the key, or keep it for the id.';
 }
 
 /**
@@ -4849,6 +4879,17 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
           message: storedMetadataBodyReferenceMessage(fname, type, target),
           source: '',
           severity: 'error',
+        });
+      }
+      // A `referenceNameVisible` reference into a table whose name its own
+      // read alone serves: the run time names such a row by the floor, so the
+      // author is told where the key is declared. Advisory: it loads.
+      for (const [fname, target] of ownReadNameVisibleReferencesOf(obj)) {
+        issues.push({
+          where: `object '${objectName}' · field '${fname}' referenceNameVisible`,
+          message: ownReadNameVisibleReferenceMessage(fname, target),
+          source: '',
+          severity: 'warning',
         });
       }
     }
