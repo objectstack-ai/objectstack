@@ -3154,9 +3154,15 @@ export class AnalyticsService implements IAnalyticsService {
     datasetScope: DatasetScope | undefined,
   ): void {
     if (!cube) return;
-    const refusal = storedMetadataBodyAnalyticsRefusal(
-      namedQueryFields(query, cube, datasetScope, this.hopReference),
-    );
+    // The members, and the columns a nested-relation condition names on the
+    // object it reaches ({@link writtenFilterFields}): the engine evaluates
+    // those on the related object, so the family's columns are refused there
+    // as in a member of the table's own.
+    const provider = this.objectDeclarationProvider;
+    const refusal = storedMetadataBodyAnalyticsRefusal([
+      ...namedQueryFields(query, cube, datasetScope, this.hopReference),
+      ...(provider ? writtenFilterFields(query, cube, datasetScope, this.hopReference, declaredReferenceTarget(provider)) : []),
+    ]);
     if (refusal) throw refusal;
   }
 
