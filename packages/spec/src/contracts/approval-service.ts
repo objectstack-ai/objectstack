@@ -240,7 +240,9 @@ export interface ApprovalRequestRow {
    * ({@link ApprovalRequestRow.payload}), every member derived from it
    * (`payload_display`, `payload_labels`, a title picked from it) and the
    * prior values and readings are then absent, and a client says the values
-   * are unavailable rather than rendering an empty record. Absent whenever any
+   * are unavailable rather than rendering an empty record. Also `true` on the row
+   * alone, as a colleague who may recall the request but not read it is served
+   * it (`viewer.can_recall_as_editor`). Absent whenever any
    * of them is served, and on a system read.
    */
   payload_withheld?: true;
@@ -754,8 +756,9 @@ export interface ApprovalRequestRow {
    *
    * A caller who sees a request only through that rule is served its row
    * alone: `payload`, the record's title and every value read from the record
-   * are left out, and its history, comments and files answer as for a request
-   * the caller may not read.
+   * are left out ({@link ApprovalRequestRow.payload_withheld} is `true`), its
+   * history is served empty, and its files and every door but the recall
+   * answer as for a request the caller may not read.
    *
    * Absent when the row is surfaced outside a service read with a user context
    * (e.g. a raw data-API grid); a `record.viewer.*` predicate then fails closed.

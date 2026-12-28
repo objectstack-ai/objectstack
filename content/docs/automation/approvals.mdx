@@ -982,7 +982,10 @@ What to know before you set it:
   a `notify` node, or one that a condition skips, leaves the submitter with no
   notice.
 - **A recall takes the `reject` edge.** Without the condition above, a submitter
-  who withdraws their own request is told that it was rejected.
+  who withdraws their own request is told that it was rejected. Where
+  [a colleague may recall it](#recall-by), the submitter is told twice, and the
+  second notice is wrong: the platform says who recalled the request, and the
+  flow says that it was rejected.
 - **Name the submitter from the record.** After a decision the flow runs as the
   person who decided, so `current_user` is the approver there. The platform's
   notice goes to the person who submitted; if your record names someone else,
@@ -1005,6 +1008,62 @@ change:
   the message to your flow.
 - **A rejection because the request was sent back too often** (`maxRevisions`)
   still sends the platform's "Approval auto-rejected" notice beside your flow's.
+
+### Let a colleague recall the request [#recall-by]
+
+A pending request locks its record. By default the submitter recalls it, or an
+administrator does. Where a record must not wait for one person who is away,
+set `recallBy` on the approval node:
+
+```ts
+{ id: 'review', type: 'approval', label: 'Manager review',
+  config: {
+    approvers: [{ type: 'manager' }],
+    recallBy: 'record_editors',
+  } },
+```
+
+| Value | Who can recall a pending request |
+|:---|:---|
+| `submitter` (default) | The submitter, and an administrator. |
+| `record_editors` | They, and every person in the organization who may edit the record. |
+
+In Studio, select the approval step and set **Recall By**.
+
+**Who "may edit the record" is.** The platform asks its own permission check for
+an update of that record by that person, at the moment they recall. The lock
+that the approval holds is not part of that question. The check is about the
+record, not about each field. On an object that everyone may edit, this is
+everyone. An agent, a service account, a guest and an external member are never
+included. A personal API key counts as the person who owns it.
+
+**What the colleague sees.** On the record page they see that the record waits
+on an approval, at which step and on whom, with a **Recall** button. The API
+serves them that request by its id and in the list of that one record, never in
+the inbox. It serves the row alone: `payload_withheld` is `true`, and the
+record's values, the comments, the files and the history are left out. To let
+people who can read the record see all of it, use
+`enable.approvalsVisibleToReaders` on the object.
+
+What to know before you set it:
+
+- **The record goes back.** As with every recall, the record is put back to its
+  values before the save that started the approval, unless the node sets
+  `restorePriorValues: false`. That includes fields that the colleague may not
+  change themselves.
+- **The submitter is told.** They get `approval.recalled`, which names the person
+  who recalled the request. `outcomeNotice` does not change that: it is about a
+  decision.
+- **After the recall the colleague sees the whole request**, as everyone who
+  acted on a request does.
+- **An approver who may edit the record can recall it too**, in place of
+  rejecting it. A recall asks for no reason.
+- **Pending requests only.** A request that was sent back for revision stays with
+  its submitter. Its record is not locked.
+- **In a `subflow` or a `map`**, the parent run goes on as it does after any other
+  recall.
+- **A request keeps the setting it was opened with.** Changing the node affects
+  the requests that open after that.
 
 ### Mount the approvals inbox in your app
 
@@ -1100,7 +1159,8 @@ that flow is asked first (a send-back past its revision budget is asked as the
 `reject` it records); a refusal answers 403 (`FORBIDDEN`) with the check's
 `userMessage`, and the door that was asked records nothing and notifies no one —
 the request stays pending and the run stays parked. A recall is asked too, as
-`recall`, whoever recalls: the submitter, a system context or an admin override
+`recall`, whoever recalls: the submitter, a colleague who [may edit the
+record](#recall-by), a system context or an admin override
 on a pending request, and the submitter on a returned one. The flow's owner
 decides whether a request may be withdrawn, and by whom. A refused recall leaves
 the request as it was. A check written only for decisions admits a `recall` by
@@ -1195,7 +1255,7 @@ continuity levers on the same request. All are `POST
 | `revise` (send back) | `/revise` | pending approver | Ends this round as **`returned`**, unlocks the record for rework. Not through an OAuth-delegated agent: see below. |
 | `request-info` | `/request-info` | pending approver | Asks the submitter for more info; the request **stays pending**. `comment` required. |
 | `remind` | `/remind` | submitter | Nudges the pending approvers (publishes a notification topic). |
-| `recall` | `/recall` | submitter | Withdraws a `pending` (or abandons a `returned`) request → **`recalled`**. |
+| `recall` | `/recall` | submitter; on a `pending` request also whoever may edit the record, where the node sets [`recallBy: 'record_editors'`](#recall-by) | Withdraws a `pending` (or abandons a `returned`) request → **`recalled`**. |
 | `resubmit` | `/resubmit` | submitter | After a send-back, re-enters the approval node and opens the next round. |
 | `comment` | `/comment` | participant | Free-form reply on the request thread; accepts `attachments`. |
 
@@ -1379,12 +1439,18 @@ service attaches to every request it returns:
   computed by the same check the send-back route refuses with, so an ordinary
   approve / reject flow never offers Send back. A server that predates it does
   not send it.
+- `can_recall_as_editor`: the request is `pending`, its node sets
+  [`recallBy: 'record_editors'`](#recall-by), and the caller did not submit it
+  and may edit its record. It is computed by the check the recall route admits
+  them with, on a request read by its id and on the list of one record; the
+  inbox serves `false`. A server that predates it does not send it.
 
 Approver actions gate on `record.viewer.can_act` (Send back on
 `record.viewer.can_send_back` instead), submitter levers
 (remind/recall/resubmit) on `record.viewer.is_submitter` (remind also needs a
 person among `pending_approvers`, since it reaches no one otherwise), Reject/Reassign/Recall
-additionally OR in `record.viewer.can_override`, and Approve ORs in
+additionally OR in `record.viewer.can_override`, Recall also ORs in
+`record.viewer.can_recall_as_editor`, and Approve ORs in
 `record.viewer.can_override_approve`. So a submitter who holds no slot and is
 not an administrator never sees Approve, Reject or Reassign on their own pending
 request (buttons the server would 403 anyway); one who is an administrator sees
