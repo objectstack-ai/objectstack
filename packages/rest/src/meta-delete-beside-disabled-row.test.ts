@@ -68,8 +68,9 @@ async function boot(type: string, rows: readonly Row[]) {
     }));
     const engine: any = {
         registry,
-        async find(table: string, o?: { where?: Record<string, unknown> }) {
-            return table === 'sys_metadata' ? stored.filter((row) => matches(row, o?.where)) : [];
+        async find(table: string, o?: { where?: Record<string, unknown>; limit?: number }) {
+            const rows = table === 'sys_metadata' ? stored.filter((row) => matches(row, o?.where)) : [];
+            return typeof o?.limit === 'number' ? rows.slice(0, o.limit) : rows;
         },
         async findOne(table: string, o: { where: Record<string, unknown> }) {
             assertEngineFindOnePredicate(table, o);
