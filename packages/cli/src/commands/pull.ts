@@ -70,17 +70,23 @@ export default class Pull extends Command {
 
     if (flags.replace && folder && result.changes.length > 0) {
       this.report(result);
-      if (!await confirmed(`Make packages/${id} equal to ${server.url}?`, server, { yes: flags.yes, always: true })) throw new SyncStop('Stopped. No file was changed.');
+      if (!await confirmed(`Make packages/${id} equal to ${server.url}?`, server, { yes: flags.yes, always: true })) return this.declined();
     }
     if (held.manifest.syncable !== true) {
       printInfo(`'${id}' is not marked as synced yet: this sets \`syncable: true\` on it at ${server.url}.`);
-      if (!await confirmed('Go on?', server, { yes: flags.yes })) throw new SyncStop('Stopped. Nothing was changed.');
+      if (!await confirmed('Go on?', server, { yes: flags.yes })) return this.declined();
       await server.request('PATCH', `/packages/${encodeURIComponent(id)}`, { syncable: true });
     }
     writeFolder(session, result);
     writeSyncState(session.stateFile, result.state);
     if (!flags.replace || !folder) this.report(result);
     return this.close(session, result);
+  }
+
+  /** Somebody answered no on purpose: not a failure. */
+  private declined(): true {
+    printInfo('Stopped. Nothing was changed.');
+    return true;
   }
 
   private report({ changes }: PullResult): void {
