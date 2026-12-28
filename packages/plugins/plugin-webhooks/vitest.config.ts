@@ -59,10 +59,6 @@ export default defineConfig({
             // Anchored on the SUBPATH for the same reason the `core` entry
             // above is anchored on the root.
             { find: /^@objectstack\/platform-objects\/apps$/, replacement: path.resolve(__dirname, '../../platform-objects/src/apps/index.ts') },
-            // `webhook-delivery-real-sql-driver.test.ts` registers the shipped mail
-            // log, so its verdict is about the declaration in the checkout. Same
-            // reason and anchoring as the entry above.
-            { find: /^@objectstack\/platform-objects\/audit$/, replacement: path.resolve(__dirname, '../../platform-objects/src/audit/index.ts') },
             // [#22258] `webhook-outbox-plugin.ts` takes a VALUE import on
             // `@objectstack/types` (`inProcessSessionReadInput`, the in-process
             // session-read rule). Same reason and the same anchoring as the

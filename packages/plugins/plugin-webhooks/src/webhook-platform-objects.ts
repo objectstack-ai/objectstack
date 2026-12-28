@@ -11,8 +11,6 @@
  * the column's own `requiredPermissions` (ADR-0066 D3). Both are read from the
  * live schema when the event is matched, so an object or a column a later
  * release adds is covered the day it is declared.
- *
- * A column an APP restricts with `requiredPermissions` is not cut here.
  */
 
 import { isPlatformObjectSchema } from '@objectstack/spec/data';

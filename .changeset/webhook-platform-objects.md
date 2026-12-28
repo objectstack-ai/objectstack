@@ -15,6 +15,6 @@ Skills-docs: updated here
 - **A webhook without an object sends app records only.** It no longer sends the changes of platform objects, bulk events included. One `info` line in the server log says so for each such webhook.
 - **A column the platform restricts is never sent.** A field of a platform object that declares `requiredPermissions` is left out of `after` and `changes`, also when the webhook names the object. The rest of the record is sent as before.
 
-An app object's records are sent as before, a field with `requiredPermissions` included. No stored webhook is changed.
+The records of app objects are sent as before. No stored webhook is changed.
 
 What to do: to go on receiving the changes of a platform object, add a webhook that names it, one for each object. A receiver that needs a restricted column reads it over the data API as a user who holds the permission. The [webhook guide](https://docs.objectstack.ai/docs/automation/webhooks#platform-objects) says how.

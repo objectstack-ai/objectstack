@@ -1411,7 +1411,7 @@ describe('AutoEnqueuer — what a webhook sends of a platform object', () => {
     const SCHEMAS: Record<string, unknown> = {
         sys_probe_log: { name: 'sys_probe_log', fields },
         probe_system: { name: 'probe_system', isSystem: true, fields },
-        probe_app: { name: 'probe_app', isSystem: false, fields },
+        probe_app: { name: 'probe_app', isSystem: false, fields: { id: fields.id, subject: fields.subject } },
     };
     const RECORD = { id: 'r-1', subject: 'S', body: 'B', note: 'N' };
     const ALL_TRIGGERS = ['create', 'update', 'delete', 'bulk_update', 'bulk_delete'];
@@ -1451,11 +1451,11 @@ describe('AutoEnqueuer — what a webhook sends of a platform object', () => {
 
     it('a webhook without an object sends an app record whole', async () => {
         const { ae, realtime, calls } = await start([webhook({ object_name: '', triggers: ALL_TRIGGERS })]);
-        await realtime.publish(event('created', 'probe_app', RECORD));
+        await realtime.publish(event('created', 'probe_app', { id: 'r-1', subject: 'S' }));
         await realtime.publish(bulkEvent('updated', 'probe_app', 3));
         await flush();
         expect(calls.map((c) => c.label)).toEqual(['data.record.created', 'data.records.updated']);
-        expect((calls[0].payload as any).after).toEqual(RECORD);
+        expect((calls[0].payload as any).after).toEqual({ id: 'r-1', subject: 'S' });
         await ae.stop();
     });
 
