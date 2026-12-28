@@ -1134,12 +1134,6 @@ function actionAnswerScalarFormat(tableRefusal: string) {
   });
 }
 
-/** The keys an answer row (a field, a table column) names by another word. */
-const ACTION_ANSWER_ROW_ALIASES = {
-  key: 'path', field: 'path', name: 'path', title: 'label', display: 'format', render: 'format',
-  link: 'recordLink', href: 'recordLink', openRecord: 'recordLink', reference: 'recordLink',
-} as const;
-
 /** What a `recordLink` that leaves out one of its two members is told: the member, and what to write. */
 const RECORD_LINK_OBJECT_REQUIRED =
   '`recordLink` needs `object`, the name of the object whose record the value opens (e.g. '
@@ -1249,7 +1243,10 @@ function refuseDefaultFormatRecordLinks(
 const ActionAnswerTableColumnSchema = strictObject({
   surface: 'this table column',
   history: ACTION_HISTORY,
-  aliases: ACTION_ANSWER_ROW_ALIASES,
+  aliases: {
+    key: 'path', field: 'path', name: 'path', title: 'label', display: 'format', render: 'format',
+    link: 'recordLink', href: 'recordLink', openRecord: 'recordLink', reference: 'recordLink',
+  },
 }, {
   path: z.string().describe('Dot path into one element of the array (e.g. "email", "result.reason").'),
   label: I18nLabelSchema.optional().describe('Column header. Omitted, the header is the column `path`.'),
@@ -1319,7 +1316,10 @@ function actionAnswerFieldRow(surface: string, pathDescription: string, defaultF
   return strictObject({
     surface,
     history: ACTION_HISTORY,
-    aliases: ACTION_ANSWER_ROW_ALIASES,
+    aliases: {
+      key: 'path', field: 'path', name: 'path', title: 'label', display: 'format', render: 'format',
+      link: 'recordLink', href: 'recordLink', openRecord: 'recordLink', reference: 'recordLink',
+    },
   }, {
     path: z.string().describe(pathDescription),
     label: I18nLabelSchema.optional(),

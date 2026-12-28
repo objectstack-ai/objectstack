@@ -3,8 +3,8 @@
   "measured": {
     "zod": "4.4.3",
     "publishedSchemasWithDroppedRefinements": 298,
-    "droppedRefinementSites": 1319,
-    "refinementSitesThatDidProject": 880,
+    "droppedRefinementSites": 1345,
+    "refinementSitesThatDidProject": 890,
     "refinementSitesWithNoJsonFormToCompare": 0
   },
   "entries": {
