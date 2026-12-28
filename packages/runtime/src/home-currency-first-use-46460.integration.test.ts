@@ -56,6 +56,16 @@ const APP = {
   }],
 } as never;
 
+/** An app registered after the boot. A package registered at run time is held to the declared value domain of its currency field. */
+const LATE_APP = (() => {
+  const first = (APP as unknown as { objects: Array<{ fields: Record<string, unknown> }> }).objects[0];
+  return {
+    // The body `ObjectQL.registerApp` takes: the package's id at the top, as every install door hands it.
+    id: 'com.pin.late46460', name: 'Late', version: '1.0.0',
+    objects: [{ ...first, name: LATE, label: 'Late bill', fields: { ...first.fields, code: { type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency' } } }],
+  };
+})();
+
 const ORG = 'org_1';
 /** A system writer of the one organization. */
 const SYS = { context: { isSystem: true, tenantId: ORG } } as never;
@@ -152,7 +162,7 @@ for (const { label, concurrent, config, place } of CELLS) {
       for (const driver of opened.splice(0)) await driver.disconnect().catch(() => undefined);
     };
 
-    const boot = async () => {
+    const boot = async (early?: (statement: string) => void) => {
       kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
       const driver = new SqlDriver(made as never);
       opened.push(driver);
@@ -171,6 +181,16 @@ for (const { label, concurrent, config, place } of CELLS) {
         },
       });
       await kernel.use(new SettingsServicePlugin({ registerRoutes: false, env: {}, cryptoProvider: new InMemoryCryptoProvider() }));
+      if (early) {
+        // The statements of the boot itself, from the driver's connect on.
+        const connect = driver.connect.bind(driver);
+        driver.connect = async (...args: Parameters<typeof connect>) => {
+          const answer = await connect(...args);
+          (driver as unknown as { knex: { on(event: 'query', listener: (query: { sql: string; bindings: unknown }) => void): void } }).knex
+            .on('query', ({ sql, bindings }) => early(`${sql} ${JSON.stringify(bindings ?? null)}`));
+          return answer;
+        };
+      }
       await kernel.bootstrap();
       const engine = kernel.getService<ObjectQL>('objectql');
       const settings = kernel.getService<SettingsService>('settings');
@@ -351,6 +371,8 @@ for (const { label, concurrent, config, place } of CELLS) {
       await t.elsewhere('sys_organization', { id: 'org_4', name: 'Four', slug: 'four' });
       for (const id of ['org_3', 'org_4']) await t.settings.set('localization', 'currency', 'EUR', { tenantId: id });
       expect(await unitOf(() => t.engine.insert(BILL, { ...bill('three'), code: 'EUR' }, { context: { isSystem: true, tenantId: 'org_3' } } as never))).toBe(false);
+      // Its record is written after the row; once it stands, only the fourth organization keeps the hooks bound.
+      await expect.poll(async () => (await t.records()).sort(), { timeout: 10_000 }).toEqual(['CNY', 'EUR', 'EUR']);
       expect(await unitOf(() => t.engine.insert(BILL, { ...bill('four'), code: 'EUR' }, { context: { isSystem: true, tenantId: 'org_4' } } as never))).toBe(true);
       await expect.poll(async () => (await t.records()).sort(), { timeout: 10_000 }).toEqual(['CNY', 'EUR', 'EUR', 'EUR']);
     }, 180_000);
@@ -526,17 +548,34 @@ for (const { label, concurrent, config, place } of CELLS) {
       expect((await t.bills()).map((r) => Number(r.amount_home))).toEqual([100, 100]);
     }, 120_000);
 
+    it('an app that arrives after the boot: the first row of its object is written in a unit, with its record', async () => {
+      const t = await fresh();
+      await t.save('CNY');
+      (t.engine as unknown as { registerApp(body: unknown): void }).registerApp(LATE_APP);
+      await (t.engine as unknown as { syncSchemas(): Promise<void> }).syncSchemas();
+      // No transaction of the caller's: the unit is the one the object's own hook asks for.
+      const first = await t.statements(() => t.engine.insert(LATE, bill('late'), SYS));
+      expect(first.verbs).toContain('BEGIN');
+      expect(await t.records()).toEqual(['CNY']);
+    }, 120_000);
+
+    it('at boot the lock rows of every organization are read in one statement', async () => {
+      let t = await fresh();
+      for (const id of ['org_2', 'org_3', 'org_4']) {
+        await t.engine.insert('sys_organization', { id, name: id, slug: id }, { context: { isSystem: true } } as never);
+      }
+      await expect.poll(async () => (await t.holds()).length, { timeout: 10_000 }).toBe(5);
+      await down();
+      const sent: string[] = [];
+      t = await boot((sql) => sent.push(sql));
+      expect(sent.filter((q) => q.includes('internal:home-currency-hold') && /^select/i.test(q))).toHaveLength(1);
+      expect((await t.holds()).length).toBe(5);
+    }, 120_000);
+
     it.skipIf(!concurrent)('an app that arrives after the boot: the first row of its object holds the currency against a save', async () => {
       const t = await fresh();
       await t.save('CNY');
-      (t.engine as unknown as { registerApp(body: unknown): void }).registerApp({
-        manifest: { id: 'com.pin.late46460', name: 'Late', version: '1.0.0' },
-        objects: [(() => {
-          const first = (APP as unknown as { objects: Array<{ fields: Record<string, unknown> }> }).objects[0];
-          // A package registered at run time is held to the declared value domain of its currency field.
-          return { ...first, name: LATE, label: 'Late bill', fields: { ...first.fields, code: { type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency' } } };
-        })()],
-      });
+      (t.engine as unknown as { registerApp(body: unknown): void }).registerApp(LATE_APP);
       await (t.engine as unknown as { syncSchemas(): Promise<void> }).syncSchemas();
       let release!: () => void;
       const held = new Promise<void>((resolve) => { release = resolve; });

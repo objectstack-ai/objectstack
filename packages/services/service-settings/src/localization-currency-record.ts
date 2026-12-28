@@ -726,6 +726,12 @@ export class HomeCurrencyRecord {
           engine.find(SystemObjectName.ORGANIZATION, { fields: ['id'], context: SYSTEM_CONTEXT }));
         for (const row of rows) if (isRecord(row) && !isUnset(row.id)) ids.push(String(row.id));
       }
+      // One read for every key's lock row, whatever the number of organizations.
+      const made = await absentReadsAs([PLATFORM_SETTING_OBJECT], null, () => engine.find(PLATFORM_SETTING_OBJECT, {
+        where: { namespace: HOME_CURRENCY_HOLD_NAMESPACE }, fields: ['key'], context: SYSTEM_CONTEXT,
+      }));
+      if (made === null) return;
+      for (const row of made) if (isRecord(row) && typeof row.key === 'string') this.slots.add(row.key);
       for (const id of ids) if (!this.known.has(homeCurrencyRecordKey(id))) await this.ensureSlot(engine, id);
     } catch (err: any) {
       this.opts.logger?.warn(`SettingsServicePlugin: could not prepare the home-currency rows (${err?.message ?? err}); a first writer makes its own.`);
