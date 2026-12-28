@@ -160,6 +160,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "預設隱藏",
         helpText: "這一欄先放在表格的欄選擇器裡，不直接顯示；使用者可以把它顯示出來。欄位為必填的欄始終顯示。"
       },
+      "fieldGroups.formColumns.visibleWhen": {
+        label: "可見條件",
+        helpText: "基於父記錄的 CEL 謂詞（例如 parent.has_shelves == true）。僅當其為 TRUE，或有任一列資料在這一欄有值時，表格才有這一欄。未設定：始終有這一欄。"
+      },
       "fieldGroups.inlineEdit": {
         label: "行內編輯",
         helpText: "父記錄的表單如何編輯子物件：可編輯的表格，或每列開啟子物件完整表單的清單。未設定：用表格。只能與「相關清單」一起使用。",

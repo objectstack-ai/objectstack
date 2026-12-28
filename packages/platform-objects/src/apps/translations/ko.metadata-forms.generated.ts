@@ -160,6 +160,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "기본 숨김",
         helpText: "화면에 표시하지 않고 그리드의 열 선택기에 둔 상태로 시작합니다. 사용자가 표시할 수 있습니다. 필수 필드의 열은 항상 표시됩니다."
       },
+      "fieldGroups.formColumns.visibleWhen": {
+        label: "표시 조건",
+        helpText: "상위 레코드에 대한 CEL 조건식(예: parent.has_shelves == true)입니다. 이 값이 TRUE이거나 어느 행이든 이 열에 값이 있는 동안에만 그리드에 열이 있습니다. 설정하지 않으면 항상 있습니다."
+      },
       "fieldGroups.inlineEdit": {
         label: "인라인 편집",
         helpText: "상위 레코드의 양식이 하위 객체를 편집하는 방식: 편집 가능한 그리드, 또는 각 행이 하위 객체의 전체 양식을 여는 목록. 미설정: 그리드. 관련 목록과 함께만 사용할 수 있습니다.",
