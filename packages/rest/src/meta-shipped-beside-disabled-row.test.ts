@@ -173,6 +173,7 @@ async function boot(type: string, seeds: readonly Seed[], { when = 'restart', sh
         await ask('/published', () => get('/:type/:name/published', at));
         await ask('/layers', () => get('/:type/:name/layers', at));
         await ask('naming the enabled package', () => itemOf({ packageId: ON }));
+        await ask('?package= the third package', () => get('/:type/:name', at, { package: THIRD }));
         await ask('execution read', async () => (await protocol.getMetaItemForExecution(at))?.item);
         await ask('list', async () => named((await get('/:type', { type })).body));
         await ask('list ?preview=draft', async () => named((await get('/:type', { type }, { preview: 'draft' })).body));
@@ -250,12 +251,29 @@ describe('arrangements where the disabled package has more to do with the item t
     });
 
     // The slot's entry is then stamped with the disabled package, and the registry lists neither it nor the row it was loaded over.
-    it.each(['seed', 'theme', 'translation'])('%s: it ships the item too: the enabled package\'s row is listed, whichever was loaded first', async (type) => {
-        for (const seeds of [[ON_ROW], [THIRD_ROW]]) {
-            const shippers = [ON, THIRD, OFF];
-            const without = await (await boot(type, seeds, { shippers })).doors();
-            for (const order of withOff(seeds)) expect(await (await boot(type, order, { shippers })).doors(), spelled(order)).toEqual(without);
-        }
+    // Where that package registered first, the reads withhold its item, the answer without the row included.
+    describe('it ships the item too, beside two enabled packages that do', () => {
+        const ORDERS = { first: [OFF, ON, THIRD], 'in the middle': [THIRD, OFF, ON], last: [ON, THIRD, OFF] };
+        const TYPES = ['translation', 'seed', 'theme', 'validation', 'queue', 'sharing_rule', 'assignment_rule', 'form', 'view'];
+
+        it.each(TYPES.flatMap((type) => Object.keys(ORDERS).map((at) => [type, at as keyof typeof ORDERS] as const)))('%s, registered %s: every read door, whichever row was loaded first', async (type, at) => {
+            const shippers = ORDERS[at];
+            for (const environment of ['env_test', null]) for (const seeds of [[], [ON_ROW], [THIRD_ROW]]) {
+                const without = await (await boot(type, seeds, { shippers, environment })).doors();
+                for (const order of withOff(seeds)) expect(await (await boot(type, order, { shippers, environment })).doors(), `${environment}: ${spelled(order)}`).toEqual(without);
+            }
+        }, 30_000);
+
+        // `/layers` and `/published` answer `404` where the by-name read has no item, and would show the item registered first where it has one.
+        it.each(TYPES.filter((type) => type !== 'form' && type !== 'view'))('%s, registered first: no item, by name, at /published and at /layers', async (type) => {
+            const d = await boot(type, [OFF_ROW], { shippers: ORDERS.first });
+            for (const path of ['', '/published', '/layers']) expect(await d.get(`/:type/:name${path}`, d.at), path).toMatchObject({ status: 404 });
+        });
+
+        it.each(TYPES.filter((type) => type !== 'view'))('%s, registered in the middle: by name, the item of the enabled package registered first, not the first by id', async (type) => {
+            const d = await boot(type, [OFF_ROW], { shippers: ORDERS['in the middle'] });
+            expect(await d.get('/:type/:name', d.at)).toMatchObject({ status: 200, body: { item: { label: `shipped by ${THIRD}`, _packageId: THIRD } } });
+        });
     });
 
     it('doc: beside a row of no package, the list is answered, as with nothing disabled', async () => {
@@ -340,6 +358,38 @@ describe('two or more enabled packages ship the item: a disabled package\'s stor
                 expect(answer, spelled(order)).toEqual(without);
                 expect(JSON.stringify(answer.body)).not.toContain(OFF);
             }
+        }
+    });
+});
+
+describe('?package= naming an enabled package that does not hold the item', () => {
+    const naming = async (type: string, seeds: readonly Seed[], arrangement: Arrangement = {}) => {
+        const d = await boot(type, seeds, arrangement);
+        return withoutTimes(await d.get('/:type/:name', d.at, { package: THIRD })) as { status: number; body: any };
+    };
+
+    it.each(['position', 'capability'])('%s: the shipped item', async (type) => {
+        for (const environment of ['env_test', null]) for (const when of ['restart', 'disabled after'] as const) {
+            const answer = await naming(type, [OFF_ROW], { environment, when });
+            expect(answer).toMatchObject({ status: 200, body: { item: { label: `shipped by ${ON}`, _packageId: ON } } });
+            expect(answer).toEqual(await naming(type, [], { environment, when }));
+        }
+    });
+
+    it.each(['translation', 'seed', 'theme'])('%s: refused, naming the package that ships it', async (type) => {
+        for (const environment of ['env_test', null]) for (const when of ['restart', 'disabled after'] as const) {
+            const answer = await naming(type, [OFF_ROW], { environment, when });
+            expect(answer).toMatchObject({ status: 409, body: { code: 'RESOURCE_CONFLICT', details: { candidates: [{ kind: 'package', packageId: ON }] } } });
+            expect(answer).toEqual(await naming(type, [], { environment, when }));
+        }
+    });
+
+    // A `doc` row of no package leaves the slot when the disable leaves one enabled holder; loaded over, it is not served from the record of it.
+    it.each(['form', 'doc'])('%s the disabled package ships too: refused, naming the enabled one, beside a row of no package too', async (type) => {
+        for (const shippers of [[ON, OFF], [OFF, ON]]) for (const seeds of [[], [ENV_ROW]]) for (const when of ['restart', 'disabled after'] as const) {
+            const without = await naming(type, seeds, { shippers, when });
+            expect(without).toMatchObject({ status: 409, body: { code: 'RESOURCE_CONFLICT', details: { candidates: [{ kind: 'package', packageId: ON }] } } });
+            for (const order of withOff(seeds)) expect(await naming(type, order, { shippers, when }), `${shippers.join()}, ${when}: ${spelled(order)}`).toEqual(without);
         }
     });
 });
