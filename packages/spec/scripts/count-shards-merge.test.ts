@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 17 — spawns the real producer once per single-cause fixture: each case runs a real gate on a small git repository with one cause for its verdict; no CI reading exists yet, so the number is a local reading of 6.8 s x 1.96 (the CI to local ratio of check-liveness.test.ts, 425.6 s to 217.5 s) x 1.25, rounded up. Re-measure it on the first hourly run
+// test-budget: 20 — spawns the real producer once per single-cause fixture: each case runs a real gate on a small git repository with one cause for its verdict; slowest CI reading 10.97 s (push run 52219608894) x 1.25, rounded up
 //
 // Two changes that each move a count in ONE directory, or of ONE liveness type, asked
 // of git the way GitHub asks it: a plain three-way merge with no merge driver.

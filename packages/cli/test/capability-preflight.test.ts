@@ -1,8 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   CLOUD_TIER_PROVIDER_IDENTITIES,
-  ENTERPRISE_ABSENCE_CONSEQUENCE,
-  ENTERPRISE_ABSENCE_RUNTIME_NOTICE,
   enterpriseAbsenceConsequence,
   hostMountsCloudTierProvider,
   judgeDeclaredCapabilities,
@@ -20,6 +18,28 @@ import {
   PLATFORM_CAPABILITY_PROVIDERS,
   RETIRED_PLATFORM_CAPABILITY_GUIDANCE,
 } from '@objectstack/spec/kernel';
+
+/**
+ * The registry carries no `enterprise` row today, so the edition's behaviour is
+ * exercised through ONE fixture row, handed to the module under test beside the
+ * real ones. Every other token is classified by the real registry.
+ */
+const ENTERPRISE_FIXTURE = vi.hoisted(() => ({
+  token: 'fixture-enterprise',
+  provider: { package: '@example/enterprise-provider', edition: 'enterprise' as const, note: 'ships with the enterprise edition' },
+}));
+vi.mock('@objectstack/spec/kernel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@objectstack/spec/kernel')>();
+  const { token, provider } = ENTERPRISE_FIXTURE;
+  return {
+    ...actual,
+    PLATFORM_CAPABILITY_PROVIDERS: { ...actual.PLATFORM_CAPABILITY_PROVIDERS, [token]: provider },
+    classifyRequiredCapability: (t: string, isInstalled: (pkg: string) => boolean) =>
+      t === token
+        ? { token, status: isInstalled(provider.package) ? 'ok' : 'installable', provider }
+        : actual.classifyRequiredCapability(t, isInstalled),
+  };
+});
 
 // framework#3366 — the CLI-side resolution + message layer over the spec-owned
 // classifier. Resolution is injected so the classification is deterministic.
@@ -90,19 +110,17 @@ describe('renderCapabilityMessage (#3366)', () => {
   });
 
   it('enterprise provider hint names plugins[] wiring AND carries the edition boundary', () => {
-    const m = msgFor('hierarchy-security', () => false);
-    expect(m).toContain('Install @objectstack/security-enterprise');
+    const m = msgFor(ENTERPRISE_FIXTURE.token, () => false);
+    expect(m).toContain(`Install ${ENTERPRISE_FIXTURE.provider.package}`);
     expect(m).toContain('plugins[]');
-    // #10921 — this `pnpm add` names a package this repo does not build and that
-    // is not publicly resolvable; it is followable only by a licensee. What keeps
-    // it from reading as an ordinary open-edition install is the roster's edition
-    // note, so assert the message carries that note VERBATIM instead of a literal
-    // copied into this file — the note is spec-owned, and a copy here would let
-    // the two drift apart with both still green. Strip the note from the roster
-    // entry, or stop interpolating it, and this fails.
-    const note = PLATFORM_CAPABILITY_PROVIDERS['hierarchy-security'].note;
-    expect(note, 'the enterprise roster entry must carry an edition note').toBeTruthy();
-    expect(m).toContain(note!);
+    // The install line names a package that is not publicly resolvable; the
+    // roster's note is what says so (#10921), so the message carries it verbatim.
+    expect(m).toContain(ENTERPRISE_FIXTURE.provider.note);
+  });
+
+  it('`hierarchy-security` resolves with record sharing: no finding (ADR-0057)', () => {
+    const declared = { requires: ['hierarchy-security'], projectDir: '/tmp/nowhere' };
+    expect(preflightRequiredCapabilities(declared)).toEqual({ errors: [], warnings: [] });
   });
 
   it('unknown token reads as a typo hint', () => {
@@ -154,18 +172,18 @@ describe('preflightDeclaredCapabilities — every place a stack declares `requir
     ], { manifest: 'preserve' }) as unknown as Record<string, unknown>;
 
   it('the fixture is the shape at issue: no top-level `requires`, one per package body', () => {
-    const stack = twoPackages(['ai'], ['hierarchy-security']);
+    const stack = twoPackages(['ai'], ['automation']);
     expect(stack.requires).toBeUndefined();
     expect(artifactPackages(stack).map((p) => [p.id, p.body.requires])).toEqual([
       [svcManifest.id, ['ai']],
-      [appManifest.id, ['hierarchy-security']],
+      [appManifest.id, ['automation']],
     ]);
   });
 
   it('a two-package artifact: each finding names the package whose `requires` declared it', () => {
-    const r = preflight(twoPackages(['ai'], ['hierarchy-security']));
+    const r = preflight(twoPackages(['ai'], ['automation']));
     expect(r.errors.map((c) => [c.token, c.status, c.package])).toEqual([['ai', 'unavailable', svcManifest.id]]);
-    expect(r.warnings.map((c) => [c.token, c.status, c.package])).toEqual([['hierarchy-security', 'installable', appManifest.id]]);
+    expect(r.warnings.map((c) => [c.token, c.status, c.package])).toEqual([['automation', 'installable', appManifest.id]]);
     expect(renderCapabilityMessage(r.errors[0])).toBe(
       `package '${svcManifest.id}' — ${renderCapabilityMessage(classifyRequiredCapability('ai', nothingInstalled))}`,
     );
@@ -177,9 +195,9 @@ describe('preflightDeclaredCapabilities — every place a stack declares `requir
   });
 
   it('control: a top-level `requires` is read exactly as before, unattributed', () => {
-    const stack = defineStack({ manifest: appManifest, objects: [object('cap_ticket')], requires: ['ai', 'hierarchy-security'] } as never) as unknown as Record<string, unknown>;
+    const stack = defineStack({ manifest: appManifest, objects: [object('cap_ticket')], requires: ['ai', 'automation'] } as never) as unknown as Record<string, unknown>;
     const r = preflight(stack);
-    const before = preflightRequiredCapabilities({ requires: ['ai', 'hierarchy-security'], projectDir: '/tmp/nowhere', isInstalled: nothingInstalled });
+    const before = preflightRequiredCapabilities({ requires: ['ai', 'automation'], projectDir: '/tmp/nowhere', isInstalled: nothingInstalled });
     expect(r).toEqual(before);
     expect(r.errors.every((c) => c.package === undefined)).toBe(true);
     expect(renderCapabilityMessage(r.errors[0])).toBe(renderCapabilityMessage(before.errors[0]));
@@ -201,7 +219,7 @@ describe('preflightDeclaredCapabilities — every place a stack declares `requir
 
 describe('missingProviderMessage — serve reads identically to the preflight (#3366)', () => {
   it('matches what the build preflight renders for the same absent token', () => {
-    for (const token of ['ai', 'ai-studio', 'automation', 'hierarchy-security']) {
+    for (const token of ['ai', 'ai-studio', 'automation', ENTERPRISE_FIXTURE.token]) {
       // At the serve throw site the package is confirmed absent, so the preflight
       // classifies it against a `false` resolver — the two MUST produce the same
       // string, which is the whole point of the shared classifier.
@@ -256,7 +274,7 @@ const providerModule = { FixtureProviderPlugin, someHelper: () => 1 };
 
 describe('enterprise and cloud registry tokens — one case per token', () => {
   it('the battery is the registry, and it is not empty', () => {
-    // Today: one `enterprise` row and six `cloud` rows. A floor, not a total.
+    // One `enterprise` row (the fixture's) and six `cloud` rows. A floor, not a total.
     expect(NON_OPEN_TOKENS.filter((t) => t.edition === 'enterprise').length).toBeGreaterThanOrEqual(1);
     expect(NON_OPEN_TOKENS.filter((t) => t.edition === 'cloud').length).toBeGreaterThanOrEqual(6);
   });
@@ -382,36 +400,17 @@ describe('preflightProviderWiring — an enterprise package that resolves is not
 });
 
 describe('the enterprise consequence sentence', () => {
-  it('every consequence row keys an enterprise-edition registry token', () => {
-    for (const token of Object.keys(ENTERPRISE_ABSENCE_CONSEQUENCE)) {
-      expect(PLATFORM_CAPABILITY_PROVIDERS[token]?.edition, token).toBe('enterprise');
-    }
-  });
-
-  it('every runtime-notice row keys an enterprise-edition registry token', () => {
-    for (const token of Object.keys(ENTERPRISE_ABSENCE_RUNTIME_NOTICE)) {
-      expect(PLATFORM_CAPABILITY_PROVIDERS[token]?.edition, token).toBe('enterprise');
-    }
-  });
-
-  it('hierarchy-security no longer claims silence: it names the warning the runtime logs', () => {
-    const m = enterpriseAbsenceConsequence('hierarchy-security');
-    expect(m).not.toContain('no log line says so');
-    // The prefix plugin-sharing's HIERARCHY_RESOLVER_ABSENT_NOTICE opens with.
-    expect(m).toContain('[sharing] hierarchy scope NOT widened');
-  });
-
-  it('CONTROL: a token whose runtime logs nothing still says so', () => {
-    const m = enterpriseAbsenceConsequence('fixture-enterprise-token');
-    expect(Object.prototype.hasOwnProperty.call(ENTERPRISE_ABSENCE_RUNTIME_NOTICE, 'fixture-enterprise-token')).toBe(false);
+  it('names the edition, and what nothing enforces without a provider', () => {
+    const m = enterpriseAbsenceConsequence(ENTERPRISE_FIXTURE.token);
+    expect(m).toContain('enterprise edition');
+    expect(m).toContain(`nothing provides "${ENTERPRISE_FIXTURE.token}"`);
     expect(m).toContain('no log line says so');
-    expect(m).not.toContain('[sharing]');
   });
 
-  it('hierarchy-security names the owner-only fallback, absent and unwired alike', async () => {
-    const absent = renderCapabilityMessage(classifyRequiredCapability('hierarchy-security', () => false));
+  it('is carried by the absent and the unwired finding alike', async () => {
+    const absent = renderCapabilityMessage(classifyRequiredCapability(ENTERPRISE_FIXTURE.token, () => false));
     const [unwired] = await preflightProviderWiring({
-      requires: ['hierarchy-security'],
+      requires: [ENTERPRISE_FIXTURE.token],
       packages: [],
       plugins: [],
       projectDir: '/tmp/nowhere',
@@ -419,8 +418,7 @@ describe('the enterprise consequence sentence', () => {
       loadModule: async () => providerModule,
     });
     for (const m of [absent, renderCapabilityMessage(unwired)]) {
-      expect(m).toContain('owner-only');
-      expect(m).toContain('enterprise edition');
+      expect(m).toContain(enterpriseAbsenceConsequence(ENTERPRISE_FIXTURE.token));
       expect(m).toContain('plugins[]');
     }
   });

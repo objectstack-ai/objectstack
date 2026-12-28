@@ -5016,7 +5016,9 @@ export class ObjectQL implements IObjectQLEngine {
    *
    * The entry is the unit: a restore that would write what it should not is refused
    * before it writes, with one of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` (409) or, for a
-   * parent loop, `400 VALIDATION_FAILED`; each reason is named in `recycle-bin/restore.ts`.
+   * parent loop, `400 VALIDATION_FAILED`. A link to a restored row the caller cannot read
+   * is refused `400 VALIDATION_FAILED` at its own write, and the restore is undone. Each
+   * reason is named in `recycle-bin/restore.ts`.
    *
    * Authorized as the `restore` operation on the object of the entry's master row.
    * Who may restore which entry is told in `recycle-bin/restore.ts`, with the body.

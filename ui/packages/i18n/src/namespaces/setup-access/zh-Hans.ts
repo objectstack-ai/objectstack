@@ -98,7 +98,6 @@ const zh = {
         colFrom: "来自",
         scope: {
           default: "按对象默认",
-          levelHint: "「{{scopeUnit}} / {{scopeUnitAndBelow}}」需要企业版的层级解析，开源版退回「{{scopeOwn}}」。",
         },
         viaEveryone: "{{set}}（全体成员）",
         rulesNote: "记录范围再叠加各权限集的「记录范围规则」，规则之间取并集。",

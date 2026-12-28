@@ -1281,7 +1281,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_business_unit: {
     label: "Unité commerciale",
     pluralLabel: "Unités commerciales",
-    description: "La structure de votre entreprise — divisions, départements, régions et bureaux. Les règles de partage peuvent partager des enregistrements avec une unité, ou avec une unité et les unités qui en dépendent : les membres obtiennent cet accès et le perdent lorsqu’ils partent. Permettre à un ensemble d’autorisations de lire tous les enregistrements d’une unité (portée de lecture 'unit') nécessite l’édition Entreprise.",
+    description: "La structure de votre entreprise — divisions, départements, régions et bureaux. Les règles de partage peuvent partager des enregistrements avec une unité, ou avec une unité et les unités qui en dépendent : les membres obtiennent cet accès et le perdent lorsqu’ils partent. Un ensemble d’autorisations peut aussi permettre à chacun de lire tous les enregistrements de sa propre unité (portée de lecture 'unit').",
     fields: {
       name: {
         label: "Nom"

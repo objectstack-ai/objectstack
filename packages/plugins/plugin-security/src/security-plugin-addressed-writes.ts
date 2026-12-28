@@ -74,8 +74,9 @@ import {
   PREDICATE_WRITE_READABLE_ID_CAP,
   predicateWriteReadableCapError,
   readUnlessRefused,
+  unreadableUnderCallerRead,
 } from './security-plugin.js';
-import { withoutOperationPrivateKeys } from '@objectstack/core';
+import { askedByAWrite, recordNotFoundError, withoutOperationPrivateKeys } from '@objectstack/core';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import {
   resolveEngineDeleteDispatch,
@@ -152,7 +153,9 @@ export async function readableRowsScopeForPredicateWrite(
     );
   }
   const callerWhere = (opCtx.options as { where?: unknown } | undefined)?.where;
-  const answer = await readUnlessRefused(() =>
+  // [ruling 6429330267] The list decides which rows are written, so it is asked
+  // on the write's behalf: a row read by a right to read alone is not on it.
+  const answer = await readUnlessRefused(() => askedByAWrite(() =>
     this.ql.find(opCtx.object, {
       ...(callerWhere != null ? { where: copyOfCallerPredicate(callerWhere) } : {}),
       fields: ['id'],
@@ -162,7 +165,7 @@ export async function readableRowsScopeForPredicateWrite(
       // a copy keeps the read's stamps off the write's context.
       context: withoutOperationPrivateKeys((opCtx.context ?? {}) as Record<string, unknown>),
     }),
-  );
+  ));
   // [#21829, ruling B] A caller the read door refuses writes none of the
   // object's records: the read door's refusal is the predicate write's answer,
   // before the write runs. The by-id leg refuses the same caller too (step
@@ -196,6 +199,24 @@ export function extractSingleId(
     return (where as any).id;
   }
   return null;
+}
+
+/**
+ * [#21771 · ruling 6429330267] What a by-id write is answered once the read
+ * asked on its behalf (`SecurityPlugin#getCallerPreImage`) returned no row: not
+ * found, as for an id no row carries, or `refusal` to a caller whose plain read
+ * (`read`) does return the row, since nothing is disclosed to them. ⛔ It only
+ * words a refusal that already stands: no write is decided on the plain read.
+ */
+export async function refusalOfUnreadableRow(
+  read: () => Promise<unknown>,
+  opCtx: any,
+  id: unknown,
+  refusal: unknown,
+): Promise<unknown> {
+  return (await unreadableUnderCallerRead(read))
+    ? recordNotFoundError(opCtx.object, id as string | number, opCtx.context)
+    : refusal;
 }
 
 /** The body of `SecurityPlugin#readRowById`; the method's docblock there is its contract. */

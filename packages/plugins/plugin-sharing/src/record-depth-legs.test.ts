@@ -218,16 +218,16 @@ describe('the stamp accessor reads a depth, and anything else as own', () => {
 describe('a resolver that does not declare `appliesDepthLegs` is said once', () => {
   const notices = (warn: ReturnType<typeof vi.fn>) => warn.mock.calls.filter((c) => c[0] === HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE);
 
-  it('names the capability and what to install, once per service, and is asked all the same', async () => {
+  it('names what is missing and what to do, once per service, and is asked all the same', async () => {
     const calls: Call[] = [];
     const warn = vi.fn();
     const svc = service(unitResolver(calls, {}), { logger: { warn } });
     for (let i = 0; i < 3; i++) expect(ownersOf(await svc.buildReadFilter('account', as({ __readScope: DEPTH })))).toEqual(REACH);
     await svc.buildWriteFilter('account', as({ __writeScope: DEPTH }), 'delete');
     expect(calls).toHaveLength(4);
-    expect(notices(warn)).toEqual([[HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE, { capability: 'hierarchy-security', provider: '@objectstack/security-enterprise' }]]);
+    expect(notices(warn)).toEqual([[HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE, { capability: 'hierarchy-security', provider: '@objectstack/plugin-sharing' }]]);
     expect(HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE).toContain('`appliesDepthLegs`');
-    expect(HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE).toContain('Install a release of @objectstack/security-enterprise');
+    expect(HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE).toContain('Update the plugin that registers it');
   });
 
   it('CONTROL: nothing is said of a resolver that declares it, or of a depth with no legs', async () => {

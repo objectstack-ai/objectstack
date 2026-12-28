@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 120 — two sealing passes in one child, then the built CLI: nine row-rewriting commands, each dry and applied over a sealed object, their refusals, and one os audit verify
+// test-budget: 170 — spawns the real producer once per single-cause fixture: two sealing passes in one child, then the built CLI: nine row-rewriting commands, each dry and applied over a sealed object, their refusals, and one os audit verify; slowest CI reading 134.68 s (push run 52238869522) x 1.25, rounded up; the 120 before named no CI reading
 
 /**
  * The nine `os migrate` commands that rewrite rows through the engine, over

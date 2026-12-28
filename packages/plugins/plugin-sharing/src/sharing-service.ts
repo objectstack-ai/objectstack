@@ -42,7 +42,7 @@ import {
 } from '@objectstack/objectql';
 // [Ruling of record 6355206139] The EXTERNAL rung's OWD floor — the stamp
 // plugin-security makes and this service reads, named once in core.
-import { externalNeedsRowRule, owdForAudience } from '@objectstack/core';
+import { askedByAWrite, externalNeedsRowRule, isAskedByAWrite, owdForAudience } from '@objectstack/core';
 import { MEMBERSHIP_ROLE_EXTERNAL } from '@objectstack/spec/identity';
 import { isUniqueViolationError } from '@objectstack/types';
 import { WRITE_ACCESS_LEVELS, normalizeAccessLevel } from './access-level.js';
@@ -539,8 +539,8 @@ export const PHANTOM_ANCHOR_WRITE_DENY_NOTICE =
 
 /**
  * [ADR-0057] The provider of the `hierarchy-security` capability, read from the
- * capability registry so this line names the SAME package `os validate`,
- * `os verify` and `os serve` name for the token.
+ * capability registry so the notices name the package the platform names for
+ * the token.
  */
 const HIERARCHY_SECURITY_PROVIDER =
   PLATFORM_CAPABILITY_PROVIDERS['hierarchy-security'].package;
@@ -551,14 +551,15 @@ const HIERARCHY_SECURITY_PROVIDER =
  * while no `hierarchy-scope-resolver` service is registered — the moment
  * {@link SharingService.resolveOwnerScopeIds} falls back to owner-only. A
  * functional degradation (the scope is narrower, nothing is lost), hence WARN.
- * The CLI says the same at `os serve` start; this is the line a runtime booted
- * without the CLI prints.
+ * `SharingServicePlugin` hands the service its own resolver, or the one a
+ * distribution registers. So this is the line of a host that builds the service
+ * itself without one, and of a distribution's resolver that could not be built:
+ * the error `hierarchy-wiring.ts` logs before it names that cause.
  */
 export const HIERARCHY_RESOLVER_ABSENT_NOTICE =
-  '[sharing] hierarchy scope NOT widened: capability "hierarchy-security" has no provider — ' +
-  `no hierarchy-scope-resolver service is registered (${HIERARCHY_SECURITY_PROVIDER} provides it), ` +
+  '[sharing] hierarchy scope NOT widened: this service was given no hierarchy resolver, ' +
   'so the hierarchy scopes (`own_and_reports`, `unit`, `unit_and_below`) behave as owner-only. ' +
-  `Install ${HIERARCHY_SECURITY_PROVIDER} and add its plugin to \`plugins[]\` to widen them. ` +
+  `Mount SharingServicePlugin of ${HIERARCHY_SECURITY_PROVIDER}, which brings one, to widen them. ` +
   'Logged once per boot.';
 
 /**
@@ -1002,8 +1003,8 @@ export class SharingService implements ISharingService {
       })));
     }
     // [#26180] …and the records a pending approval step waits on the caller
-    // for: READ only (no write gate reads this), only while the step is
-    // pending, never across organizations — the approvals service's rules.
+    // for: READ only (it answers nothing on a write's behalf), only while the
+    // step is pending, never across organizations — the approvals service's rules.
     // [ADR-0155 D3] A disjunct of its own: the approvals service vouches for
     // these ids, and they are never share grants.
     const approvalIds = [...(await this.pendingApproverReadGrants(object, context)).keys()];
@@ -1040,12 +1041,15 @@ export class SharingService implements ISharingService {
    * record shares alone. The grant is the person's own, as they act themselves:
    * an agent acting on their behalf is not on the slate, and its read is never
    * widened by the delegator's grants (ADR-0090 D10).
+   *
+   * ⛔ Nothing inside `askedByAWrite` either (core; its doc names who
+   * asks there): that question is answered as if no step waited on the caller.
    */
   private async pendingApproverReadGrants(
     object: string,
     context: ExecutionContext,
   ): Promise<ReadonlyMap<string, readonly string[]>> {
-    if (!context?.userId || context.onBehalfOf?.userId) return NO_APPROVAL_GRANTS;
+    if (!context?.userId || context.onBehalfOf?.userId || isAskedByAWrite()) return NO_APPROVAL_GRANTS;
     let probe: SharingApprovalReadProbe | null | undefined;
     try {
       probe = this.approvals?.();
@@ -1960,7 +1964,7 @@ export class SharingService implements ISharingService {
    * yes. [ADR-0111 D1 DEPTH] A HIERARCHY MANAGER whose write DEPTH
    * (`unit` / `unit_and_below` / `own_and_reports`) covers the record's owner →
    * yes. Everything else — a missing record, a principal-less context, a probe
-   * failure, a deployment without plugin-security or the enterprise resolver —
+   * failure, a deployment without plugin-security or a hierarchy resolver —
    * fails CLOSED to `false`.
    */
   async canManageShares(
@@ -2188,17 +2192,26 @@ export class SharingService implements ISharingService {
    * [ADR-0111 D1/D5] The shared pre-flight for every management verb:
    * invisible/missing record → NOT_FOUND (404); visible but unmanageable →
    * PERMISSION_DENIED (403). System context skips both.
+   *
+   * [ruling 6429330267] A verb that changes the shares (`'change'`) asks the
+   * visibility on the write's behalf: a right to read alone does not open it.
+   * The plain read then only words the refusal, as PERMISSION_DENIED to a
+   * caller who does read the record. Listing the shares is a read and asks the
+   * plain read alone.
    */
   private async assertCanManageShares(
     object: string,
     recordId: string,
     context: ExecutionContext,
+    verb: 'list' | 'change',
   ): Promise<void> {
     if (context?.isSystem) return;
-    if (!(await this.isRecordVisible(object, recordId, context))) {
+    const visible = () => this.isRecordVisible(object, recordId, context);
+    const admitted = verb === 'change' ? await askedByAWrite(visible) : await visible();
+    if (!admitted && (verb === 'list' || !(await visible()))) {
       throw new Error(`NOT_FOUND: ${object}/${recordId} not found`);
     }
-    if (!(await this.canManageShares(object, recordId, context))) {
+    if (!admitted || !(await this.canManageShares(object, recordId, context))) {
       throw new Error(
         `PERMISSION_DENIED: managing shares on ${object}/${recordId} requires record ownership or Modify All Data (ADR-0111 D1)`,
       );
@@ -2748,7 +2761,7 @@ export class SharingService implements ISharingService {
       // of every read, so a refused caller pays nothing.
       assertDirectGrantIsManual(input);
       this.assertSharingEnforced(input.object);
-      await this.assertCanManageShares(input.object, input.recordId, context);
+      await this.assertCanManageShares(input.object, input.recordId, context, 'change');
       organizationId = await this.resolveDirectGrantOrganization(input, context);
       judgeRecipient = true;
     }
@@ -3078,7 +3091,7 @@ export class SharingService implements ISharingService {
     ) {
       throw new Error(`NOT_FOUND: share ${shareId} not found on ${scope.object}/${scope.recordId}`);
     }
-    await this.assertCanManageShares(String(row.object_name), String(row.record_id), context);
+    await this.assertCanManageShares(String(row.object_name), String(row.record_id), context, 'change');
     if (row.source != null && row.source !== 'manual') {
       throw new Error(
         `CONFLICT: share ${shareId} is materialised by source '${row.source}' and would be re-granted `
@@ -3120,7 +3133,7 @@ export class SharingService implements ISharingService {
     context: ExecutionContext,
   ): Promise<RecordShare[]> {
     if (!context?.isSystem) {
-      await this.assertCanManageShares(object, recordId, context);
+      await this.assertCanManageShares(object, recordId, context, 'list');
     }
     const rows = await this.engine.find('sys_record_share', {
       where: { object_name: object, record_id: recordId },

@@ -18,7 +18,6 @@
  * ({@link EDITOR_AUTHORED_KEYS}).
  */
 
-import type { HierarchyScope } from '@objectstack/spec/contracts';
 import { objectPermissionGrants, customizationBasePackageId } from '@objectstack/spec/browser-safe';
 import type { ObjectAccessScope } from '@objectstack/spec/security';
 import { readFieldRow } from './field-row-bits.js';
@@ -208,22 +207,6 @@ export const OBJECT_ACCESS_SCOPES: readonly ObjectAccessScope[] = [
   'company',
   'org',
 ];
-
-/**
- * The three scopes only a hierarchy resolver enforces (`HierarchyScope`):
- * `hierarchy-security`, an enterprise capability. The open runtime resolves
- * them to the owner alone (fails closed), so the pickers keep them selectable
- * and say so.
- */
-export const HIERARCHY_SCOPES: ReadonlySet<HierarchyScope> = new Set<HierarchyScope>([
-  'own_and_reports',
-  'unit',
-  'unit_and_below',
-]);
-
-export function isHierarchyScope(value: string | undefined): boolean {
-  return value !== undefined && (HIERARCHY_SCOPES as ReadonlySet<string>).has(value);
-}
 
 export interface FieldPerm {
   readable?: boolean;

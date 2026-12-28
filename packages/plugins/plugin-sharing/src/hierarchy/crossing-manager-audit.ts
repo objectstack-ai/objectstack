@@ -135,7 +135,8 @@ export interface CrossingManagerAuditOptions {
 
 /**
  * Enumerate the `sys_user` rows whose `manager_id` provably crosses an
- * organization boundary. Reads only; writes nothing, throws nothing.
+ * organization boundary. Reads only and writes nothing; throws when the
+ * memberships cannot be read.
  *
  * Reads under a system context for the same reason `orgMembershipsOf` does: this
  * is an integrity question ABOUT the data, not a read performed AS anybody, and

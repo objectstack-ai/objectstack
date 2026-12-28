@@ -272,6 +272,14 @@ describe('guard: a private object with a depth carries organization_id', () => {
     await expect(boot()).rejects.toThrow('could not be read');
   });
 
+  it('not strict: the same deployment starts, with a warning that the gate did not run', async () => {
+    const { ctx, logger, boot } = fakeContext({ metadata: { listObjects: async () => [], list: async () => { throw new Error('store down'); } } });
+    installHierarchy(ctx, fakeEngine().engine);
+    await boot();
+    expect(said(logger.warn)).toContain('tenant-scope gate did not run');
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
   it('CONTROL: an object the engine manages has the column, and nothing is said', async () => {
     vi.stubEnv('OS_SECURITY_STRICT_TENANT_GATE', '1');
     const { ctx, logger, boot } = fakeContext({ metadata: metadata({}) });
@@ -298,7 +306,7 @@ describe('guard: the links that cross already are named at boot', () => {
   });
 
   it('CONTROL: the same boot with the link inside one organization says nothing', async () => {
-    const { ctx, logger, boot } = fakeContext();
+    const { ctx, logger, boot } = fakeContext({ metadata: { listObjects: async () => [], list: async () => [] } });
     installHierarchy(ctx, fakeEngine(rows('org_main')).engine);
     await boot();
     expect(logger.warn).not.toHaveBeenCalled();

@@ -134,10 +134,9 @@ Two things the bits do **not** override, regardless of the OWD:
 - **The Layer 0 tenant wall** — always ANDs on top.
 
 None of this is an enterprise/open-core split: both bits are enforced by the
-open-source `plugin-security`. The only enterprise-resolved axis is the
-**hierarchy depth scopes** (`own_and_reports` / `unit` / `unit_and_below`),
-which fail closed to owner-only without the `@objectstack/security-enterprise`
-resolver.
+open-source `plugin-security`, and the **hierarchy depth scopes**
+(`own_and_reports` / `unit` / `unit_and_below`) by the open-source
+`plugin-sharing`.
 
 **Recipe — "owners edit their own records, supervisors edit all":** bind an
 OR-widening RLS policy to a supervisor position in a permission set, e.g.
@@ -257,6 +256,9 @@ export const PortalCatalogue = definePermissionSet({
   while the step waits on them. For that time every pending approver, external or
   not, also reads the `controlled_by_parent` detail rows directly under that
   record, read only, even where no permission set grants them the detail object.
+  The step does not open a write of the record, of those details or of the
+  record's shares, nor a share link to it: each is answered as if no step waited
+  on them. Whoever reads the record by another right keeps those.
 - The server names, in one warning at start, each object without an owner that
   an external member holds read on with no row rule.
 

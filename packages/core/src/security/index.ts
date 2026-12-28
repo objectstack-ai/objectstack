@@ -1077,3 +1077,9 @@ export {
 export { openTransactionOf } from './open-transaction.js';
 export { currentInboundRequest, withRequestGrantRows, type InboundRequest } from './request-grant-rows.js';
 export { readAccountRow, readPrincipalRowsTogether } from './resolve-authz-context.js';
+
+// Whether the read being asked decides a write: the scope the master-detail
+// write gate asks in, and where a read granted for reading alone answers
+// nothing. Here because its readers (`@objectstack/plugin-security` and
+// `@objectstack/plugin-sharing`) cannot import each other.
+export { askedByAWrite, isAskedByAWrite } from './asked-by-a-write.js';

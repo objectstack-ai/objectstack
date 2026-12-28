@@ -33,6 +33,14 @@
  * `decimal` column as doubles and matches the neighbouring value; each single
  * equality compares exactly, over a `decimal`, `bigint` or text column alike.
  *
+ * ## PostgreSQL and SQLite: a long list is one bound value
+ *
+ * [ADR-0172 D3] Both limit the values of one STATEMENT, so a list longer than
+ * `LONG_LIST_MEMBERS` is bound as one value there ({@link longListTest}); the
+ * rule, the size and what keeps its form are `@objectstack/core`'s
+ * `long-list-one-value.ts`. The one list left out is a `datetime` column's
+ * (`sql-driver-instant-grain.ts`): its members are ranges, not values.
+ *
  * ## What stays as it was
  *
  * Every other dialect, and every other list within the ceiling, is emitted
@@ -40,6 +48,7 @@
  * measured against a live server here; both are the vendors' documented limits.
  */
 
+import { longListAsOneValue, type LongListDialect } from '@objectstack/core';
 import { listNeedsExactEqualities } from './exact-integer-read.js';
 import { withheldFilterError } from './sql-driver-top-level.js';
 
@@ -109,12 +118,43 @@ export function assertInListWithinRequestCeiling(
   );
 }
 
+/** Knex's name for each dialect whose long lists are bound as one value. */
+const LONG_LIST_DIALECTS: Readonly<Record<string, LongListDialect>> = { postgresql: 'postgres', sqlite3: 'sqlite' };
+
+/** An SQL fragment with its bindings, in order. */
+interface SqlFragment {
+  readonly sql: string;
+  readonly bindings: any[];
+}
+
+/**
+ * [ADR-0172 D3] The test of `column` against a long `list` as one bound value,
+ * or `undefined` where the list keeps its form. `builder` names the dialect.
+ */
+export function longListTest(builder: any, column: SqlFragment, list: unknown, negated: boolean): SqlFragment | undefined {
+  const dialect = LONG_LIST_DIALECTS[builder.client?.dialect];
+  if (dialect === undefined || !Array.isArray(list)) return undefined;
+  const long = longListAsOneValue(dialect, list);
+  if (long === undefined) return undefined;
+  const bindings = [...column.bindings];
+  const bind = (value: unknown): string => {
+    bindings.push(value);
+    return '?';
+  };
+  return { sql: long(column.sql, bind, negated), bindings };
+}
+
 /**
  * Emit `field IN (list)` into `builder`, attached by `logicalOp`: one `whereIn`,
- * or on Oracle above {@link ORACLE_IN_LIST_MAX_ITEMS} members a parenthesised
- * disjunction of lists that each fit.
+ * on Oracle above {@link ORACLE_IN_LIST_MAX_ITEMS} members a parenthesised
+ * disjunction of lists that each fit, or one bound value ({@link longListTest}).
  */
 export function emitInList(builder: any, logicalOp: 'and' | 'or', field: string, list: unknown, dialect: InListDialect): void {
+  const long = longListTest(builder, { sql: '??', bindings: [field] }, list, false);
+  if (long) {
+    builder[logicalOp === 'or' ? 'orWhereRaw' : 'whereRaw'](long.sql, long.bindings);
+    return;
+  }
   if (comparesMemberByMember(dialect, list)) {
     builder[logicalOp === 'or' ? 'orWhere' : 'where']((qb: any) => equalities(qb, field, list));
     return;
@@ -131,10 +171,16 @@ export function emitInList(builder: any, logicalOp: 'and' | 'or', field: string,
 /**
  * Emit the value test of `field NOT IN (list)`, OR-attached to `qb` — the
  * callback {@link SqlDriver.applyNullSafeNegative} hands its group: one
- * `orWhereNotIn`, or on Oracle above {@link ORACLE_IN_LIST_MAX_ITEMS} members a
- * parenthesised conjunction of lists that each fit.
+ * `orWhereNotIn`, on Oracle above {@link ORACLE_IN_LIST_MAX_ITEMS} members a
+ * parenthesised conjunction of lists that each fit, or one bound value
+ * ({@link longListTest}).
  */
 export function emitNotInValueTest(qb: any, field: string, list: unknown, dialect: InListDialect): void {
+  const long = longListTest(qb, { sql: '??', bindings: [field] }, list, true);
+  if (long) {
+    qb.orWhereRaw(long.sql, long.bindings);
+    return;
+  }
   if (comparesMemberByMember(dialect, list)) {
     qb.orWhereNot((inner: any) => equalities(inner, field, list));
     return;
