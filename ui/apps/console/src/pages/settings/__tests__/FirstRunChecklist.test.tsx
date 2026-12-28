@@ -814,7 +814,9 @@ describe('the basics: one form, pre-filled from the browser, written by one Save
     expect((screen.getByLabelText('Organization name') as HTMLInputElement).value).toBe('Acme');
     fireEvent.click(screen.getByTestId('first-run-checklist-save-organization_basics'));
     await waitFor(() => expect(puts()).toHaveLength(1));
-    expect(putBody()).toEqual({ currency: 'CNY' });
+    // The language is stored (en-US), so it decides the suggestion before the
+    // browser's zh-CN does (objectstack#46460).
+    expect(putBody()).toEqual({ currency: 'USD' });
     expect(AUTH.updateOrganization).not.toHaveBeenCalled();
   });
 
@@ -901,7 +903,9 @@ describe('the name field while the organization carries the platform name: empty
     fireEvent.click(await screen.findByTestId('first-run-checklist-set-organization_basics'));
     const editor = screen.getByTestId('first-run-checklist-editor-organization_basics');
     const input = within(editor).getAllByRole('textbox')[0] as HTMLInputElement;
-    return { editor, input, note: () => within(editor).queryByTestId('settings-field-note') };
+    // The name's own row: the currency below carries a line of its own (objectstack#46460).
+    const nameRow = editor.querySelector<HTMLElement>('[data-settings-key="organization_name"]')!;
+    return { editor, input, note: () => within(nameRow).queryByTestId('settings-field-note') };
   }
 
   it('the platform name: the field starts empty and one line under it names the current name', async () => {

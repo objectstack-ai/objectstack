@@ -2999,6 +2999,13 @@ const ar = {
       envLockBadgeTitle: "ثبّت مسؤول المنصة هذه القيمة — لا يمكن تغييرها هنا.",
       inUseLockBadge: "مقفل لأنه قيد الاستخدام",
       inUseLockNote: "يوضح الإشعار في أعلى هذه الصفحة ما الذي يستخدم هذه القيمة ومتى يمكن تغييرها مجددًا.",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} اقتراح بحسب لغتك ولم يُحفظ بعد. بعد الحفظ تصبح العملة الافتراضية ثابتة فور تخزين سعر صرف أو سجل في كائن فيه مبالغ محوَّلة. وإذا كان مثل هذا السجل مخزَّنًا من قبل، فإنها تصبح ثابتة من لحظة الحفظ.',
+      currencyUnsetNote: 'بعد الحفظ تصبح العملة الافتراضية ثابتة فور تخزين سعر صرف أو سجل في كائن فيه مبالغ محوَّلة. وإذا كان مثل هذا السجل مخزَّنًا من قبل، فإنها تصبح ثابتة من لحظة الحفظ.',
+      currencyChangeableNote: 'يمكن تغيير العملة الافتراضية إلى أن يُخزَّن أول سعر صرف أو أول سجل في كائن فيه مبالغ محوَّلة. وبعد ذلك تصبح ثابتة.',
+      currencySuggestedConfirm: 'تأكيد {{currency}}',
       savedBeneathPin: "توجد أيضًا قيمة محفوظة هنا. تظل قيمة متغير البيئة سارية، وتعود القيمة المحفوظة إذا أُزيل المتغير.",
       clearSaved: "مسح القيمة المحفوظة",
       clearSavedConfirm: "ستُمسح القيمة المحفوظة هنا، فلا تعود عند إزالة متغير البيئة. تظل قيمة متغير البيئة سارية.",

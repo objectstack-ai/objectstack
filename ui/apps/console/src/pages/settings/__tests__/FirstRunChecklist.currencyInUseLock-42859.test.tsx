@@ -30,7 +30,7 @@ vi.mock('../firstRunChecklistState', async (importOriginal) => ({
 }));
 
 import { FirstRunChecklist } from '../FirstRunChecklist';
-import { organizationBasics } from '../firstRunChecklistLogic';
+import { organizationBasics, type BrowserAnswers } from '../firstRunChecklistLogic';
 import { SELF_HOSTED_PROFILE } from '../firstRunChecklistProfile';
 import type { FirstRunChecklistData } from '../firstRunChecklistState';
 import type { ResolvedSettingValue, SettingsManifest, Specifier } from '../types';
@@ -50,16 +50,20 @@ function saved(value: string | null, over: Partial<ResolvedSettingValue> = {}): 
 }
 
 /** The checklist's reading of a localization namespace that states `banner` and holds `currency`. */
-function serve(currency: ResolvedSettingValue, banner?: Specifier) {
+function serve(
+  currency: ResolvedSettingValue,
+  banner?: Specifier,
+  from: { browser?: BrowserAnswers; locale?: ResolvedSettingValue; specifiers?: Specifier[] } = {},
+) {
   const manifest = {
     namespace: 'localization',
     version: 2,
     label: 'Localization',
     scope: 'tenant',
-    specifiers: banner ? [banner, ...SPECIFIERS] : SPECIFIERS,
+    specifiers: banner ? [banner, ...(from.specifiers ?? SPECIFIERS)] : from.specifiers ?? SPECIFIERS,
   } as SettingsManifest;
-  const values = { locale: saved('en-US'), default_country: saved('US'), timezone: saved('UTC'), currency };
-  const basics = organizationBasics(manifest, values, {}, 'Acme');
+  const values = { locale: from.locale ?? saved('en-US'), default_country: saved('US'), timezone: saved('UTC'), currency };
+  const basics = organizationBasics(manifest, values, from.browser ?? {}, 'Acme');
   STATE.data = {
     orgId: 'org_1',
     organizationName: 'Acme',
@@ -168,5 +172,52 @@ describe('first-run checklist: a default currency in use', () => {
     expect(field(editor, 'Default currency').value).toBe('USD');
     save();
     await waitFor(() => expect(putBodies()).toEqual([{ timezone: 'Asia/Shanghai' }]));
+  });
+});
+
+describe('first-run checklist: a default currency nobody chose yet (objectstack#46460)', () => {
+  const COPY = en.console.settingsView;
+  /** The platform's default language: no language is stored, so the browser decides. */
+  const NO_LANGUAGE = { value: 'en-US', source: 'default', locked: false } as ResolvedSettingValue;
+  /** The currency as the server declares it: any ISO 4217 code is admitted. */
+  const DECLARED = SPECIFIERS.map((spec) => (spec.key === 'currency' ? { ...spec, valueDomain: 'iso_4217_currency' } : spec)) as Specifier[];
+  const note = (editor: HTMLElement) =>
+    within(editor.querySelector<HTMLElement>('[data-settings-key="currency"]')!).queryByTestId('settings-field-note');
+
+  it('the suggestion fills the field, and the line under it says it is not saved and when the currency becomes fixed', () => {
+    serve(saved(null), undefined, { browser: { language: 'zh-CN' }, locale: NO_LANGUAGE, specifiers: DECLARED });
+    const editor = openForm();
+    expect(field(editor, 'Default currency').value).toBe('CNY');
+    expect(note(editor)?.textContent).toBe(COPY.currencySuggestedNote.replace('{{currency}}', 'CNY'));
+    expect(putBodies()).toEqual([]);
+  });
+
+  it('a stored language decides the suggestion before the browser does, and Save is what writes it', async () => {
+    serve(saved(null), undefined, { browser: { language: 'zh-CN' }, locale: saved('de-DE'), specifiers: DECLARED });
+    const editor = openForm();
+    expect(field(editor, 'Default currency').value).toBe('EUR');
+    expect(putBodies()).toEqual([]);
+
+    save();
+    await waitFor(() => expect(putBodies()).toEqual([{ currency: 'EUR' }]));
+  });
+
+  it('another currency typed over the suggestion: the line no longer calls it a suggestion', () => {
+    serve(saved(null), undefined, { browser: { language: 'zh-CN' }, locale: NO_LANGUAGE, specifiers: DECLARED });
+    const editor = openForm();
+    fireEvent.change(field(editor, 'Default currency'), { target: { value: 'EUR' } });
+    expect(note(editor)?.textContent).toBe(COPY.currencyUnsetNote);
+  });
+
+  it('a currency that is set and not in use carries the line on when it becomes fixed', () => {
+    serve(saved('USD'));
+    const editor = openForm();
+    expect(note(editor)?.textContent).toBe(COPY.currencyChangeableNote);
+  });
+
+  it('a currency pinned by the environment carries no such line', () => {
+    serve(saved('USD', { source: 'env', locked: true }));
+    const editor = openForm();
+    expect(note(editor)).toBeNull();
   });
 });

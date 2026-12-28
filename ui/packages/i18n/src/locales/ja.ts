@@ -2737,6 +2737,13 @@ const ja = {
       envLockBadgeTitle: "プラットフォーム管理者によって固定されているため、ここでは変更できません。",
       inUseLockBadge: "使用中のためロック",
       inUseLockNote: "この値を何が使用しているか、いつ再び変更できるかは、このページ上部のお知らせをご覧ください。",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} はお使いの言語からの提案で、まだ保存されていません。既定の通貨は、保存後、為替レートまたは換算金額を持つオブジェクトのレコードが保存された時点で固定されます。そのようなレコードがすでにある場合は、保存した時点で固定されます。',
+      currencyUnsetNote: '既定の通貨は、保存後、為替レートまたは換算金額を持つオブジェクトのレコードが保存された時点で固定されます。そのようなレコードがすでにある場合は、保存した時点で固定されます。',
+      currencyChangeableNote: '既定の通貨は、最初の為替レート、または換算金額を持つオブジェクトの最初のレコードが保存されるまで変更できます。それ以降は固定されます。',
+      currencySuggestedConfirm: '{{currency}} で確定',
       savedBeneathPin: "ここにも値が保存されています。環境変数の値が引き続き有効で、変数を削除すると保存された値が再び適用されます。",
       clearSaved: "保存された値をクリア",
       clearSavedConfirm: "ここに保存された値をクリアします。環境変数を削除しても、この値には戻りません。環境変数の値は引き続き有効です。",

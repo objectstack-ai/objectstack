@@ -3105,6 +3105,13 @@ const en = {
       // row: the page's live-status banner, first on the page, says the rest.
       inUseLockBadge: 'Locked while in use',
       inUseLockNote: 'The notice at the top of this page says what uses this value and when it can change again.',
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} is a suggestion from your language and is not saved yet. Once saved, the default currency is fixed as soon as an exchange rate, or a record in an object with converted amounts, is stored. If one is stored already, it is fixed from the moment you save.',
+      currencyUnsetNote: 'Once saved, the default currency is fixed as soon as an exchange rate, or a record in an object with converted amounts, is stored. If one is stored already, it is fixed from the moment you save.',
+      currencyChangeableNote: 'The default currency can be changed until the first exchange rate, or the first record in an object with converted amounts, is stored. From then on it is fixed.',
+      currencySuggestedConfirm: 'Confirm {{currency}}',
       // The clear under a pinned row that has a value stored beneath the pin
       // (objectstack#30665): it clears the saved value, never "deletes" it, and
       // says the environment value stays in force. `clearSaved` is the button and

@@ -2735,6 +2735,13 @@ const de = {
       envLockBadgeTitle: "Vom Plattformadministrator festgelegt — kann hier nicht geändert werden.",
       inUseLockBadge: "Gesperrt, da in Gebrauch",
       inUseLockNote: "Der Hinweis oben auf dieser Seite nennt, was diesen Wert verwendet und wann er wieder geändert werden kann.",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} ist ein Vorschlag anhand Ihrer Sprache und noch nicht gespeichert. Nach dem Speichern steht die Standardwährung fest, sobald ein Wechselkurs oder ein Datensatz in einem Objekt mit umgerechneten Beträgen gespeichert ist. Ist ein solcher bereits gespeichert, steht sie ab dem Speichern fest.',
+      currencyUnsetNote: 'Nach dem Speichern steht die Standardwährung fest, sobald ein Wechselkurs oder ein Datensatz in einem Objekt mit umgerechneten Beträgen gespeichert ist. Ist ein solcher bereits gespeichert, steht sie ab dem Speichern fest.',
+      currencyChangeableNote: 'Die Standardwährung kann geändert werden, bis der erste Wechselkurs oder der erste Datensatz in einem Objekt mit umgerechneten Beträgen gespeichert ist. Danach steht sie fest.',
+      currencySuggestedConfirm: '{{currency}} bestätigen',
       savedBeneathPin: "Hier ist zusätzlich ein Wert gespeichert. Der Wert der Umgebungsvariable bleibt wirksam; der gespeicherte gilt wieder, sobald die Variable entfernt wird.",
       clearSaved: "Gespeicherten Wert leeren",
       clearSavedConfirm: "Der hier gespeicherte Wert wird geleert und gilt nicht wieder, wenn die Umgebungsvariable entfernt wird. Der Wert der Umgebungsvariable bleibt wirksam.",

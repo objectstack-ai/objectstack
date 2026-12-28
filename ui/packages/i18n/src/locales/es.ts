@@ -2803,6 +2803,13 @@ const es = {
       envLockBadgeTitle: "Fijado por el administrador de la plataforma: no se puede cambiar aquí.",
       inUseLockBadge: "Bloqueado: en uso",
       inUseLockNote: "El aviso de la parte superior de esta página indica qué usa este valor y cuándo podrá volver a cambiarse.",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} es una sugerencia según su idioma y aún no está guardada. Una vez guardada, la moneda predeterminada queda fija en cuanto se almacena un tipo de cambio o un registro en un objeto con importes convertidos. Si ya hay uno almacenado, queda fija desde el momento en que guarde.',
+      currencyUnsetNote: 'Una vez guardada, la moneda predeterminada queda fija en cuanto se almacena un tipo de cambio o un registro en un objeto con importes convertidos. Si ya hay uno almacenado, queda fija desde el momento en que guarde.',
+      currencyChangeableNote: 'La moneda predeterminada puede cambiarse hasta que se almacene el primer tipo de cambio o el primer registro en un objeto con importes convertidos. A partir de entonces queda fija.',
+      currencySuggestedConfirm: 'Confirmar {{currency}}',
       savedBeneathPin: "También hay un valor guardado aquí. El valor de la variable de entorno sigue vigente; el guardado vuelve a aplicarse si se quita la variable.",
       clearSaved: "Borrar el valor guardado",
       clearSavedConfirm: "Se borra el valor guardado aquí, por lo que no vuelve a aplicarse al quitar la variable de entorno. El valor de la variable de entorno sigue vigente.",

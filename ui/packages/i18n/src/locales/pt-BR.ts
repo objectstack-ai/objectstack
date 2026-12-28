@@ -2798,6 +2798,13 @@ const pt = {
       envLockBadgeTitle: "Fixado pelo administrador da plataforma — não pode ser alterado aqui.",
       inUseLockBadge: "Bloqueado: em uso",
       inUseLockNote: "O aviso no topo desta página informa o que usa este valor e quando ele poderá ser alterado novamente.",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} é uma sugestão com base no seu idioma e ainda não foi salva. Depois de salva, a moeda padrão fica fixa assim que uma taxa de câmbio, ou um registro em um objeto com valores convertidos, for armazenado. Se já houver um armazenado, ela fica fixa a partir do momento em que você salvar.',
+      currencyUnsetNote: 'Depois de salva, a moeda padrão fica fixa assim que uma taxa de câmbio, ou um registro em um objeto com valores convertidos, for armazenado. Se já houver um armazenado, ela fica fixa a partir do momento em que você salvar.',
+      currencyChangeableNote: 'A moeda padrão pode ser alterada até que a primeira taxa de câmbio, ou o primeiro registro em um objeto com valores convertidos, seja armazenado. A partir daí, ela fica fixa.',
+      currencySuggestedConfirm: 'Confirmar {{currency}}',
       savedBeneathPin: "Também há um valor salvo aqui. O valor da variável de ambiente continua em vigor; o valor salvo volta a valer se a variável for removida.",
       clearSaved: "Limpar o valor salvo",
       clearSavedConfirm: "O valor salvo aqui é limpo e não volta a valer quando a variável de ambiente for removida. O valor da variável de ambiente continua em vigor.",

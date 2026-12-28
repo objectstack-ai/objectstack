@@ -2799,6 +2799,13 @@ const fr = {
       envLockBadgeTitle: "Fixé par l'administrateur de la plateforme — modification impossible ici.",
       inUseLockBadge: "Verrouillé : en cours d’utilisation",
       inUseLockNote: "Le message en haut de cette page indique ce qui utilise cette valeur et quand elle pourra de nouveau être modifiée.",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} est une suggestion d’après votre langue et n’est pas encore enregistrée. Une fois enregistrée, la devise par défaut est fixée dès qu’un taux de change, ou un enregistrement dans un objet à montants convertis, est stocké. S’il en existe déjà un, elle est fixée dès l’enregistrement.',
+      currencyUnsetNote: 'Une fois enregistrée, la devise par défaut est fixée dès qu’un taux de change, ou un enregistrement dans un objet à montants convertis, est stocké. S’il en existe déjà un, elle est fixée dès l’enregistrement.',
+      currencyChangeableNote: 'La devise par défaut peut être modifiée jusqu’à ce que le premier taux de change, ou le premier enregistrement dans un objet à montants convertis, soit stocké. Elle est ensuite fixée.',
+      currencySuggestedConfirm: 'Confirmer {{currency}}',
       savedBeneathPin: "Une valeur est aussi enregistrée ici. La valeur de la variable d'environnement reste en vigueur ; la valeur enregistrée s'appliquera de nouveau si la variable est retirée.",
       clearSaved: "Effacer la valeur enregistrée",
       clearSavedConfirm: "La valeur enregistrée ici est effacée : elle ne s'appliquera plus quand la variable d'environnement sera retirée. La valeur de la variable d'environnement reste en vigueur.",

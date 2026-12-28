@@ -2622,6 +2622,13 @@ const zhHant = {
       envLockBadgeTitle: '此值已由平台管理員固定，無法在這裡修改。',
       inUseLockBadge: '使用中，已鎖定',
       inUseLockNote: '此值被哪些內容使用、何時可以再修改，見本頁頂部的說明。',
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} 是根據您的語言給出的建議，尚未儲存。預設貨幣儲存後，一旦存入匯率，或在帶換算金額的物件中存入記錄，即告固定。如果此類記錄已經存在，則從儲存的那一刻起固定。',
+      currencyUnsetNote: '預設貨幣儲存後，一旦存入匯率，或在帶換算金額的物件中存入記錄，即告固定。如果此類記錄已經存在，則從儲存的那一刻起固定。',
+      currencyChangeableNote: '在存入第一條匯率，或在帶換算金額的物件中存入第一條記錄之前，預設貨幣還可以修改，此後即固定。',
+      currencySuggestedConfirm: '確認使用 {{currency}}',
       savedBeneathPin: '此處還儲存著一個值。環境變數的值仍然生效；移除該變數後，儲存的值會重新生效。',
       clearSaved: '清除儲存的值',
       clearSavedConfirm: '此處儲存的值將被清除，移除環境變數後不會再恢復。環境變數的值仍然生效。',
