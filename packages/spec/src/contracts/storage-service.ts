@@ -454,7 +454,8 @@ export interface IFileAccessDelegate {
      * So may the file's uploader and the platform administrator; anyone else
      * only views it. No record and no `own` is nobody's to download.
      *
-     * Only a platform object's (`sys_*`) delegate is asked. The files of any
+     * Only a platform object's delegate is asked (a name under `sys_`, `cloud_`
+     * or `ai_`; `hasPlatformObjectPrefix`). The files of any
      * other object follow who may edit the row, whatever its delegate answers.
      * Leave it out when a platform object's rows are about no record: its files
      * are then downloaded by whoever may read them. A throw refuses the download.
