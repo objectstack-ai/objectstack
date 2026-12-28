@@ -18,6 +18,8 @@
 import { describe, it, expect, vi } from 'vitest';
 // `.js` on purpose — NodeNext resolution requires the extension (#7248).
 import { RestServer } from './rest-server.js';
+// Loaded here so that no case pays for it: routes of the server import it on first use.
+import '@objectstack/objectql';
 import { HttpStatusErrorCodeMap } from '@objectstack/spec/api';
 
 const RULES = '/api/v1/sharing/rules';
