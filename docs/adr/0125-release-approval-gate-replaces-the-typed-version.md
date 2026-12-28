@@ -397,10 +397,11 @@ Three details are this record's own proposals, not the requester's words, and ar
 ### What follows
 
 - **`next` after a stable release.** A snapshot of the version that ships is below it, so `scripts/release-dist-tags.mjs` moves `next` up, as before. A snapshot of a later version is above it and stays: it was cut from newer code, and the old format moved it back.
+- **The stable release's change section.** `scripts/release-spec-changes.sh` compares a stable version with the last release on npm. The snapshots now sort after that release in npm's list, so the script leaves them out.
 - **Stable users.** `^19.0.0` still does not resolve to a snapshot, by npm's rule for pre-releases.
 - **The first run.** The check that the candidate is not already on `next` does not read the old format, so the first run after the change may publish one commit a second time, under the new format.
 
 ### Accepted costs, stated
 
 - **A release-candidate cycle's versions sort below the snapshots of the same version**: `20.0.0-next.0` is below `20.0.0-next.20261228.1`. The cycle's publish still takes the `next` tag, and our packages and scaffolds pin each other exactly, but an app that writes a caret range on a candidate can resolve to an older snapshot.
-- **`next` can wait behind when the pending changes get smaller.** If a major change is snapshotted and then withdrawn, the stable version that ships is below that snapshot, so `next` stays on it until the next daily run.
+- **`next` can wait behind when the pending changes get smaller.** If a major change is snapshotted and then withdrawn, the stable version that ships is below that snapshot, so `next` stays on it until the next snapshot is published.

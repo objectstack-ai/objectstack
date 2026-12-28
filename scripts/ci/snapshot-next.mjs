@@ -1895,7 +1895,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the fixed group: one group, equal to the publishable set': 5,
   'the debut rule: never published or no latest refuses': 4,
   'the versions: one X.Y.Z-next.YYYYMMDD.N snapshot of the whole group': 5,
-  'the day\'s number: free on every member, used by a half-finished publish': 10,
+  'the day\'s number: free on every member, used by a half-finished publish': 12,
   'the tag overrides: publishConfig, .npmrc and the environment': 6,
   'the plan: exactly the group at the snapshot, no git tag': 5,
   'the packed manifests: no workspace range, every intra-group range satisfied': 7,
@@ -2084,6 +2084,21 @@ export async function selfTest() {
         if (res.status !== 0) throw new Error(`changeset version exited ${res.status}: ${(res.stderr || res.stdout).trim().slice(-300)}`);
         const judged = versionProblems(names.map(([name, path]) => ({ name, version: readJson(join(box, path)).version })));
         return judged.problems.length === 0 && judged.version === '18.4.0-next.20261106.2';
+      });
+      // The same tree, versioned: `guard`'s own second read of npm.
+      symlinkSync(join(REPO_ROOT, 'node_modules'), join(box, 'node_modules'));
+      const guarded = (read) => guard({ root: box, env: {}, read });
+      await t('⭐ the guard refuses when ONE member got the version on npm since it was named, before it plans anything', async () => {
+        const r = await guarded(async (n) => (n === FIXED[2] ? on('18.3.0', '18.4.0-next.20261106.2') : on('18.3.0')));
+        return !r.ok && r.planned === 0 && r.problems.length === 1 && r.problems[0].includes('already on npm for 1 of 3');
+      });
+      await t('the guard stops when npm does not answer for a member', async () => {
+        try {
+          await guarded(async () => { throw new RegistryUnreadable('boom'); });
+          return false;
+        } catch (err) {
+          return err instanceof RegistryUnreadable;
+        }
       });
     } finally {
       rmSync(box, { recursive: true, force: true });

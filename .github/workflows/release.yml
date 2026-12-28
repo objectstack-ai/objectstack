@@ -2702,8 +2702,8 @@ jobs:
     # when today's job arrives, and today's PENDS behind it — unseen, while the
     # stale one stays the visible prompt (the 17.4.0 shape the 2026-09-29
     # amendment measured). ⛔ `cancel-in-progress: true` is NOT the answer: a
-    # snapshot approved at 09:00 Beijing is mid-`changeset publish` when the
-    # 09:17 cron's job arrives, and that setting would cancel it half on npm.
+    # snapshot approved at 13:00Z is mid-`changeset publish` when the 13:17Z
+    # cron's job arrives, and that setting would cancel it half on npm.
     # The answer is `snapshot-next-supersede` (below), which cancels only a
     # scheduled run whose snapshot job is still WAITING at the environment —
     # no step run, nothing published — and nothing that has started.
