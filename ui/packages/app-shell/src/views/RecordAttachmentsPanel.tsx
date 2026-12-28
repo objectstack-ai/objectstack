@@ -1127,6 +1127,13 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         {uploadOffered && (
           <div className="flex items-center gap-2">
             <input
+              ref={inputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => handleFiles(e.target.files)}
+            />
+            <input
               ref={versionInputRef}
               type="file"
               className="hidden"
@@ -1136,13 +1143,6 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 if (file && versionTargetRef.current) setNewVersion({ attachment: versionTargetRef.current, file });
               }}
               data-attachment-version-input=""
-            />
-            <input
-              ref={inputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => handleFiles(e.target.files)}
             />
             <Button
               variant="ghost"
