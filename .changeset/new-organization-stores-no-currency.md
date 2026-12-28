@@ -42,3 +42,5 @@ What changes for a deployment:
 
 `@objectstack/service-settings`: at boot the home-currency lock rows of all
 organizations are read in one statement, not one for each organization.
+
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, public export or stored row changes; what narrows is that creating an organization no longer writes a guessed localization.currency, so nothing an author wrote needs rewriting and an existing stored currency is left as it is -->
