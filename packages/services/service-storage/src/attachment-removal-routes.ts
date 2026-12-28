@@ -1,17 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { ErrorCode } from '@objectstack/spec/api';
 import {
-  ANONYMOUS_DENY_CODE,
-  ANONYMOUS_DENY_MESSAGE,
-  ANONYMOUS_DENY_STATUS,
-  evaluateAuthGate,
-  isApiKeyLifecycleRefusalError,
-  isAuthzStoreUnavailableError,
   ownRowDeleteCallerResolver,
   recordNotFoundError,
   registerOwnRowDeleteRoute,
-  shouldDenyAnonymous,
   type OwnRowDeleteCallerSources,
   type OwnRowDeleteDoor,
   type OwnRowDeleteEngine,
@@ -19,11 +11,14 @@ import {
 } from '@objectstack/core';
 import type { IHttpRequest, IHttpResponse, IHttpServer } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { resolveThrownHttpError, sendError, sendOk, sendServerFault } from '@objectstack/types';
+import { admitAttachmentRequest, answerThrown } from './attachment-door-request.js';
+import { registerAttachmentVersionRoutes, type AttachmentVersionRoutesDeps } from './attachment-version-routes.js';
+import { sendError, sendOk } from '@objectstack/types';
 
 /**
- * The attachment's own doors, at one route: the uploader's removal door and,
- * below it, the rename door ({@link ATTACHMENT_RENAME_ROUTE}).
+ * The attachment's own doors: the uploader's removal door and, at the same
+ * route, the rename door ({@link ATTACHMENT_RENAME_ROUTE}). The version doors
+ * below that route are `attachment-version-routes.ts`, mounted from here.
  *
  * The uploader's removal door: `DELETE /api/v1/attachments/:id` removes ONE
  * `sys_attachment` row, and only one the caller uploaded (maintainer ruling
@@ -77,7 +72,7 @@ export const ATTACHMENT_REMOVAL_DOOR: OwnRowDeleteDoor = Object.freeze({
 });
 
 /**
- * The slice of the data engine the two doors read and write through: the
+ * The slice of the data engine the removal and rename doors read and write through: the
  * removal door's reads and its delete, and the rename door's update.
  */
 export interface AttachmentRemovalEngine extends OwnRowDeleteEngine {
@@ -89,18 +84,19 @@ export interface AttachmentRemovalEngine extends OwnRowDeleteEngine {
 }
 
 /** What the doors are composed over — every service read when a request arrives. */
-export interface AttachmentRemovalRoutesDeps extends Omit<OwnRowDeleteRoutesDeps, 'getEngine'> {
+export interface AttachmentRemovalRoutesDeps extends Omit<OwnRowDeleteRoutesDeps, 'getEngine'>, AttachmentVersionRoutesDeps {
   /** The data engine; `undefined` when none is registered. */
   getEngine(): AttachmentRemovalEngine | undefined;
 }
 
 /**
- * Mount the attachment's two doors on `http`: the uploader's removal door and
- * the rename door. Nothing on `deps` is called until a request arrives.
+ * Mount the attachment's doors on `http`: the uploader's removal door, the
+ * rename door and the two version doors. Nothing on `deps` is called until a request arrives.
  */
 export function registerAttachmentRemovalRoutes(http: IHttpServer, deps: AttachmentRemovalRoutesDeps): void {
   registerOwnRowDeleteRoute(http, ATTACHMENT_REMOVAL_DOOR, deps);
   http.patch(ATTACHMENT_RENAME_ROUTE, (req, res) => handleRenameAttachment(req, res, deps));
+  registerAttachmentVersionRoutes(http, deps);
 }
 
 /** The services the platform's caller resolution reads, per request. */
@@ -241,47 +237,13 @@ async function handleRenameAttachment(
   deps: AttachmentRemovalRoutesDeps,
 ): Promise<void> {
   const where = { method: 'PATCH', path: ATTACHMENT_RENAME_ROUTE };
-
-  // The caller, by the removal door's own resolution.
-  let context: ExecutionContext | undefined;
-  try {
-    context = await deps.resolveCaller(req);
-  } catch (err) {
-    if (isAuthzStoreUnavailableError(err) || isApiKeyLifecycleRefusalError(err)) {
-      sendError(res, err.status, err.code, err.message);
-      return;
-    }
-    sendServerFault(res, 500, 'INTERNAL_ERROR', 'The caller of this request could not be resolved.', err, where);
-    return;
-  }
-
-  if (!context || shouldDenyAnonymous({ userId: context.userId, method: req.method })) {
-    sendError(res, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE);
-    return;
-  }
-
-  const authGate = evaluateAuthGate(context, '');
-  if (authGate) {
-    sendError(res, 403, authGate.code as ErrorCode, authGate.message);
-    return;
-  }
-
-  const query = Object.keys(req.query ?? {});
-  if (query.length > 0) {
-    sendError(
-      res,
-      400,
-      'VALIDATION_ERROR',
-      `Renaming an attachment takes no query parameter, and this request carries ${query.map((q) => `'${q}'`).join(', ')}. ` +
-        'Name the attachment by its id in the path and send the new name in the body.',
-    );
-    return;
-  }
-  const id = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
-  if (id === '') {
-    sendError(res, 400, 'VALIDATION_ERROR', 'Name the attachment to rename by its id in the path.');
-    return;
-  }
+  const admitted = await admitAttachmentRequest(req, res, deps, {
+    ...where,
+    act: 'Renaming an attachment',
+    send: 'Name the attachment by its id in the path and send the new name in the body.',
+  });
+  if (!admitted) return;
+  const { context, id } = admitted;
   // Read outside any catch: a transport that refuses the body has answered.
   const parsed = readRenameBody(req.body);
   if ('refusal' in parsed) {
@@ -298,12 +260,7 @@ async function handleRenameAttachment(
   try {
     await renameAttachment(engine, id, parsed.fileName, context);
   } catch (err) {
-    const thrown = resolveThrownHttpError(err, 500);
-    if (thrown.status < 500) {
-      sendError(res, thrown.status, thrown.code, thrown.message);
-      return;
-    }
-    sendServerFault(res, thrown.status, thrown.code, 'The attachment could not be renamed because of an error on the server.', err, where);
+    answerThrown(res, err, 'The attachment could not be renamed because of an error on the server.', where);
     return;
   }
   sendOk(res, { id, file_name: parsed.fileName });

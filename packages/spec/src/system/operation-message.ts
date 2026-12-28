@@ -696,7 +696,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_member_missing: '{{door}} is not available: the registered {{slot}} service does not implement {{member}}.',
     own_door_print: 'the print door',
     own_door_personal_view_delete: 'the personal view delete door',
-    own_door_attachment_mutate: 'the attachment removal and rename doors',
+    own_door_attachment_mutate: 'the attachment doors',
     own_door_task_note_delete: 'the task and note delete doors',
     own_door_calendar_feed: 'the calendar subscription doors',
     own_door_service_unregistered_plural:
@@ -891,7 +891,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_member_missing: '{{door}}不可用：已注册的 {{slot}} 服务未实现 {{member}}。',
     own_door_print: '打印接口',
     own_door_personal_view_delete: '个人视图删除接口',
-    own_door_attachment_mutate: '附件删除和重命名接口',
+    own_door_attachment_mutate: '附件接口',
     own_door_task_note_delete: '任务和备忘删除接口',
     own_door_calendar_feed: '日历订阅接口',
     own_door_service_unregistered_plural: '{{door}}不可用：此内核上未注册 {{slot}} 服务。该服务由 {{producer}} 注册。',
@@ -1106,7 +1106,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_member_missing: '{{door}}は利用できません。登録されている {{slot}} サービスは {{member}} を実装していません。',
     own_door_print: '印刷エンドポイント',
     own_door_personal_view_delete: '個人ビュー削除エンドポイント',
-    own_door_attachment_mutate: '添付ファイルの削除・名前変更エンドポイント',
+    own_door_attachment_mutate: '添付ファイルのエンドポイント',
     own_door_task_note_delete: 'タスクとメモの削除エンドポイント',
     own_door_calendar_feed: 'カレンダー購読エンドポイント',
     own_door_service_unregistered_plural:
@@ -1348,7 +1348,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_member_missing: '{{door}} no está disponible: el servicio {{slot}} registrado no implementa {{member}}.',
     own_door_print: 'el punto de acceso de impresión',
     own_door_personal_view_delete: 'el punto de acceso para eliminar vistas personales',
-    own_door_attachment_mutate: 'los puntos de acceso para eliminar y renombrar adjuntos',
+    own_door_attachment_mutate: 'los puntos de acceso de adjuntos',
     own_door_task_note_delete: 'los puntos de acceso para eliminar tareas y notas',
     own_door_calendar_feed: 'los puntos de acceso de suscripción de calendario',
     own_door_service_unregistered_plural:

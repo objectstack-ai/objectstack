@@ -104,6 +104,8 @@ import {
   attachmentRemovalCallerResolver,
   registerAttachmentRemovalRoutes,
 } from './attachment-removal-routes.js';
+import { ATTACHMENT_RESTORE_ROUTE, ATTACHMENT_VERSIONS_ROUTE } from './attachment-version-routes.js';
+import type { ICallerAttachmentVersionService } from './attachment-version-history.js';
 import { installAttachmentFilesOptInGate } from './attachment-files-opt-in.js';
 import { createAttachmentDoorMember } from './attachment-door-member.js';
 import {
@@ -490,7 +492,7 @@ export class StorageServicePlugin implements Plugin {
           () => this.attachmentEngine,
           this.options.basePath ?? DEFAULT_STORAGE_BASE_PATH,
         ),
-        // [#36506] The attachment's removal and rename doors for a kernel with
+        // [#36506] The attachment's own doors for a kernel with
         // no `http.server` (a hosted tenant kernel): the runtime dispatcher's
         // `/attachments` domain forwards the request to this service's
         // `handleAttachmentDoor`, which runs `mountAttachmentRemovalDoor` — the
@@ -1907,15 +1909,15 @@ async function resolveAdmissionTenancyPosture(
 
 /**
  * Mount the attachment's own doors (`attachment-removal-routes.ts`) — the
- * uploader's removal door and the rename door — on the kernel's HTTP server,
+ * uploader's removal door, the rename door and the version doors — on the kernel's HTTP server,
  * over this kernel: the data engine the row is read as the caller and written
  * through, and the caller resolution every own-row door shares, reading this
  * registry's `auth` service and `tenancy` posture per request, as the storage
  * family's own doors do. No engine leaves the doors up and answering `503`; no
  * `auth` service leaves them refusing every request as anonymous (`401`). An
- * HTTP server that registers no DELETE or no PATCH routes mounts neither, and
- * says so: a member then cannot remove an attachment they uploaded, and nobody
- * can rename one from the Attachments panel.
+ * HTTP server that registers no routes for one of their methods mounts none of
+ * them, and says so: a member then cannot remove an attachment they uploaded,
+ * and nobody can rename one or see its versions from the Attachments panel.
  */
 function mountAttachmentRemovalDoor(
   http: IHttpServer,
@@ -1923,15 +1925,15 @@ function mountAttachmentRemovalDoor(
   engine: IDataEngine | null,
   logger: { info(msg: string): void; warn(msg: string): void },
 ): void {
-  const missingVerbs = (['delete', 'patch'] as const).filter(
+  const missingVerbs = (['delete', 'patch', 'get', 'post'] as const).filter(
     (verb) => typeof (http as Partial<IHttpServer>)[verb] !== 'function',
   );
   if (missingVerbs.length > 0) {
     logger.warn(
       `StorageServicePlugin: the HTTP server registers no ${missingVerbs.map((v) => v.toUpperCase()).join(' or ')} routes, ` +
-        `so neither the attachment removal door (DELETE ${ATTACHMENT_REMOVE_ROUTE}) nor the rename door ` +
-        `(PATCH ${ATTACHMENT_RENAME_ROUTE}) is mounted: a member cannot remove an attachment they uploaded, ` +
-        `and nobody can rename one from the Attachments panel.`,
+        `so neither the attachment removal door (DELETE ${ATTACHMENT_REMOVE_ROUTE}), the rename door ` +
+        `(PATCH ${ATTACHMENT_RENAME_ROUTE}) nor the version doors are mounted: a member cannot remove an attachment ` +
+        `they uploaded, and nobody can rename one or see its versions from the Attachments panel.`,
     );
     return;
   }
@@ -1943,10 +1945,18 @@ function mountAttachmentRemovalDoor(
       getAuth: () => resolveGateAuthService(registry),
       tenancy: tenancyServiceResolver(registry),
     }),
+    getVersions: () => {
+      try {
+        return registry.getService<ICallerAttachmentVersionService>('file-attachments') ?? undefined;
+      } catch {
+        return undefined;
+      }
+    },
   });
   logger.info(
     `StorageServicePlugin: attachment removal door mounted at DELETE ${ATTACHMENT_REMOVE_ROUTE}, ` +
-      `rename door at PATCH ${ATTACHMENT_RENAME_ROUTE}`,
+      `rename door at PATCH ${ATTACHMENT_RENAME_ROUTE}, version doors at GET ${ATTACHMENT_VERSIONS_ROUTE} ` +
+      `and POST ${ATTACHMENT_RESTORE_ROUTE}`,
   );
 }
 

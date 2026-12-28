@@ -1120,8 +1120,7 @@ export class HttpDispatcher {
         // slot's `handleCommentDoor`, resolved per request. See
         // `./domains/comments.ts`.
         this.domainRegistry.register(createCommentsDomain(this.domainDeps));
-        // The personal-view delete door and the attachment removal and rename
-        // doors for a kernel with no `http.server` (#36506; ruling A on
+        // The personal-view delete door and the attachment's own doors for a kernel with no `http.server` (#36506; ruling A on
         // #22438): exactly their method and path shapes, forwarded to the
         // REQUEST kernel's `personal-views` / `file-attachments` member, read
         // per request. See `./domains/own-door-bridge.ts`.
