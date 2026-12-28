@@ -85,6 +85,8 @@ const de = {
     changedAt: "Während Sie hochgeladen haben, wurde Version {{version}} hinzugefügt ({{time}}). Ihre Datei ist hochgeladen, wird aber noch nicht verwendet.",
     view: "Version {{version}} ansehen",
     uploadAs: "Als Version {{version}} hochladen",
+    notLatest: "Sie sehen Version {{version}}, nicht die neueste.",
+    viewLatest: "Neueste ansehen",
     keepBoth: "Beide behalten",
     keepBothHint: "Wird als eigener Anhang gespeichert",
     asVersion: "Als neue Version hochladen",
