@@ -2,6 +2,7 @@
 '@objectstack/metadata-core': patch
 '@objectstack/metadata-protocol': patch
 '@objectstack/rest': patch
+'@objectstack/platform-objects': patch
 ---
 
 feat(metadata-protocol): every audit row records the package of the item it concerns, and the audit door's 409 names the holders
@@ -13,5 +14,7 @@ Metadata-protocol: none
 
 - **Rollback's lock check reads the package the rollback names**, as save, publish and delete already did, so a refused rollback names the lock of that package's row.
 - **`GET /api/v1/meta/:type/:name/audit` of a name two packages hold** still answers 409, and the refusal now lists the holding packages in `details.candidates`, as history and diff do.
+
+The platform translation bundles label the new column in every shipped locale.
 
 Nothing changes for an app. Reading the audit trail of one package (`?package=`) comes in a later release.
