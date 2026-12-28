@@ -13,10 +13,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  namedDatabaseRefusal,
   operatorNamedDatabaseNotice,
   yieldDefaultRules,
   type OperatorNamedDatabase,
 } from './operator-named-database.js';
+import { AppPlugin } from './app-plugin.js';
 import { createStandaloneStack, type StandaloneStackConfig } from './standalone-stack.js';
 import { Runtime } from './runtime.js';
 
@@ -93,6 +95,26 @@ describe('[#46604] yieldDefaultRules', () => {
   });
 });
 
+describe('[#46604] namedDatabaseRefusal', () => {
+  const HOME = pg('qa_home', 'postgres://app@db.internal/home');
+  const OTHER = named('postgres://ops:s3cret@db.internal/other');
+  const engine = (objects: Array<{ name: string; external?: unknown }>, routes: Record<string, string | undefined>) => ({
+    registry: { getAllObjects: () => objects },
+    resolveEffectiveDatasource: (name: string) => routes[name],
+  });
+
+  it('a federated object is no reason to go on: the platform never writes its table', () => {
+    const placed = { name: 'fx_thing' };
+    const federated = { name: 'fx_remote', external: { remoteName: 'remote' } };
+    const routes = { fx_thing: 'qa_home', fx_remote: undefined };
+    const refusal = namedDatabaseRefusal(engine([federated, placed], routes), [HOME], OTHER);
+    expect(refusal).toContain("'qa_home'");
+    expect(refusal).not.toContain('s3cret');
+    // Control: the same object, managed, rides the named database.
+    expect(namedDatabaseRefusal(engine([{ name: 'fx_remote' }, placed], routes), [HOME], OTHER)).toBeNull();
+  });
+});
+
 describe('[#46604] a boot keeps its objects in the database the operator named', () => {
   let root: string;
   let runtime: Runtime | undefined;
@@ -119,7 +141,7 @@ describe('[#46604] a boot keeps its objects in the database the operator named',
 
   const file = (name: string) => join(root, `${name}.db`);
 
-  async function boot(datasourceMapping: unknown[], config: Partial<StandaloneStackConfig>): Promise<void> {
+  async function boot(datasourceMapping: unknown[], config: Partial<StandaloneStackConfig>, more: unknown[] = []): Promise<void> {
     const artifactPath = join(root, 'objectstack.json');
     writeFileSync(artifactPath, JSON.stringify({
       manifest: { id: 'com.test.named', name: 'Named database', version: '1.0.0', type: 'app' },
@@ -130,7 +152,7 @@ describe('[#46604] a boot keeps its objects in the database the operator named',
     const stack = await createStandaloneStack({ projectRoot: root, artifactPath, ...config } as StandaloneStackConfig);
     runtime = new Runtime({ cluster: false });
     const { DatasourceAdminServicePlugin, createDefaultDatasourceDriverFactory } = await import('@objectstack/service-datasource');
-    for (const plugin of stack.plugins) await runtime.getKernel().use(plugin as never);
+    for (const plugin of [...stack.plugins, ...more]) await runtime.getKernel().use(plugin as never);
     if (!stack.plugins.some((p: any) => p?.constructor?.name === 'DatasourceAdminServicePlugin')) {
       await runtime.getKernel().use(new DatasourceAdminServicePlugin({ driverFactory: createDefaultDatasourceDriverFactory() }) as never);
     }
@@ -158,6 +180,18 @@ describe('[#46604] a boot keeps its objects in the database the operator named',
     expect(await appTables('named')).toEqual(['fx_thing']);
     expect(await appTables('qa_side')).toEqual(['fx_side_note']);
     expect(await appTables('qa_home'), 'the declared default was opened').toBeNull();
+    expect(notices()).toBe(1);
+  }, BOOT_TIMEOUT);
+
+  it('says so once, also when a second app of the boot has a default rule', async () => {
+    const second = new AppPlugin({
+      manifest: { id: 'com.test.named.second', name: 'Second', version: '1.0.0' },
+      objects: [],
+      datasources: [{ name: 'qa_home', driver: 'sqlite', config: { filename: file('qa_home') } }],
+      datasourceMapping: DEFAULT_RULES,
+    });
+    await boot(DEFAULT_RULES, { databaseUrl: `file:${file('named')}` }, [second]);
+    expect(await appTables('named')).toEqual(['fx_thing']);
     expect(notices()).toBe(1);
   }, BOOT_TIMEOUT);
 

@@ -1198,7 +1198,10 @@ The URL replaces the **default** only, for every command: `os dev`, `os start`,
 To work on the declared datasource, do one of these:
 
 - Name that datasource's own database in the URL. The default rule then stays as
-  it is. Use this for `os serve` in production with a config that brings its own
+  it is, and the datasource connects from its own declaration: when its declared
+  `url` has no password, the password in the named URL is not used. Set
+  `OS_DATASOURCE_<NAME>_PASSWORD` as well, and for the `os migrate` commands also
+  `OS_DATASOURCE_ENV_CREDENTIALS=on`. Use this for `os serve` in production with a config that brings its own
   plugins: without `OS_DATABASE_URL` that boot is refused, because it has no
   storage.
 - Otherwise, name no database in any of these ways. Some hosts set `DATABASE_URL`

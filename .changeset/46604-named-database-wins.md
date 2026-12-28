@@ -22,7 +22,7 @@ TO: the same command works on `other`.
 
 Before you upgrade, decide which database is the right one:
 
-- To stay on the declared datasource, name that datasource's own database in the URL; the default rule then stays as it is. For `os serve` in production with a config that brings its own plugins this is the way, because that boot is refused without `OS_DATABASE_URL`. Everywhere else you can also name no database: unset `OS_DATABASE_URL`, `DATABASE_URL` and `TURSO_DATABASE_URL` (look in `.env` files too, and some hosts set `DATABASE_URL` themselves), and drop `--database`, `--database-url`, `--fresh` and a host's `databaseUrl`.
+- To stay on the declared datasource, name that datasource's own database in the URL; the default rule then stays as it is, and the datasource connects from its own declaration. If its declared `url` has no password, the password in the named URL is not used: set `OS_DATASOURCE_<NAME>_PASSWORD` as well, and for the `os migrate` commands also `OS_DATASOURCE_ENV_CREDENTIALS=on`. For `os serve` in production with a config that brings its own plugins this is the way, because that boot is refused without `OS_DATABASE_URL`. Everywhere else you can also name no database: unset `OS_DATABASE_URL`, `DATABASE_URL` and `TURSO_DATABASE_URL` (look in `.env` files too, and some hosts set `DATABASE_URL` themselves), and drop `--database`, `--database-url`, `--fresh` and a host's `databaseUrl`.
 - To move to the database the URL names, remove the `default: true` rule, and copy the records first if you need them there.
 - With a rule `objectPattern: '*'` and a URL that names another database, the command now stops. Name the declared database in the URL, or remove the URL or the rule.
 
