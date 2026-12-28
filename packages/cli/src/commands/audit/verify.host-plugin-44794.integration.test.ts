@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 140 — spawns the real producer once per single-cause fixture: one sealing child, then the built CLI's os audit verify once per fixture: untouched, beside plugins that cannot be composed (with and without a registered signer), tampered, plugin removed (live, human and offline bundle), a host of the platform's own plugins, a hook held back, a checkpoint that names no object, a signer that cannot be resolved and an init that throws; split from a file that read 200.85 s in CI (scheduled run 51840539085) and 81.2 s locally; this half reads 45.2 s locally, so 112 s x 1.25, rounded up
+// test-budget: 80 — spawns the real producer once per single-cause fixture: one sealing child, then the built CLI's os audit verify once per fixture: untouched, beside plugins that cannot be composed (with and without a registered signer), tampered, plugin removed (live, human and offline bundle), a host of the platform's own plugins, a hook held back, a checkpoint that names no object, a signer that cannot be resolved and an init that throws; measured CI reading 56.12 s (Test Core, run 52371300471)
 
 /**
  * `os audit verify` over a sealed ledger that a PLUGIN of the host config

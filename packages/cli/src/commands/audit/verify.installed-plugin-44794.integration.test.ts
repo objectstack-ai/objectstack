@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 160 — spawns the real producer once per single-cause fixture: one sealing child, then the built CLI once per fixture: a plugin installed (os audit verify untouched and tampered) and disabled, a package on a deployment with no config (untouched and tampered), and --expect-signer over two hosts with a plugin that may register a signer (untouched and tampered) and a statement this run contradicts, each way; split from a file that read 200.85 s in CI (scheduled run 51840539085) and 81.2 s locally; this half reads 49.4 s locally, so 122 s x 1.25, rounded up
+// test-budget: 90 — spawns the real producer once per single-cause fixture: one sealing child, then the built CLI once per fixture: a plugin installed (os audit verify untouched and tampered) and disabled, a package on a deployment with no config (untouched and tampered), and --expect-signer over two hosts with a plugin that may register a signer (untouched and tampered) and a statement this run contradicts, each way; measured CI reading 68.94 s (Test Core, run 52371300471)
 
 /**
  * `os audit verify` over the sealed ledger of a plugin or a package that is
@@ -150,6 +150,7 @@ describe('os audit verify --expect-signer: the operator states who signs (#44794
     const install = await cli(host, ['plugin', 'install', bystander, '--trust-unsigned', '--json'], home);
     if (install.code !== 0) throw new Error(`the bystander was not installed\n${install.stdout}${install.stderr}`);
     statedRuns.disable = await cli(host, ['plugin', 'disable', OTHER, '--json'], home);
+    // `--out` only writes the bundle whose keys the signer of case 9d pins.
     statedRuns.besideDisabled = await run(host, [...over(db, 'local'), '--out', pins], home);
     statedRuns.besideDisabledTampered = await run(host, over(tampered, 'local'), home);
 

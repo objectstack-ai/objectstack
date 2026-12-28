@@ -91,40 +91,8 @@ export const ledgerPlugin = (needs = []) => ({
 });
 `;
 
-const SEAL_CHILD = `
-const { ledgerPlugin } = await import(process.env.FIXTURE_PLUGIN);
-const rt = await import('@objectstack/runtime');
-const { PlatformObjectsPlugin } = await import('@objectstack/platform-objects/plugin');
-const { AuditPlugin } = await import('@objectstack/plugin-audit');
-const { LocalCryptoProvider } = await import('@objectstack/service-settings');
-const stack = await rt.createStandaloneStack({
-  projectRoot: process.env.FIXTURE_PROJECT,
-  databaseUrl: 'file:' + process.env.FIXTURE_DB,
-  skipSeedData: true,
-});
-const runtime = new rt.Runtime({ cluster: false });
-const kernel = runtime.getKernel();
-for (const plugin of stack.plugins) await kernel.use(plugin);
-await kernel.use(new PlatformObjectsPlugin());
-await kernel.use(ledgerPlugin());
-const cryptoProvider = new LocalCryptoProvider({ mode: 'production', env: { ...process.env, OS_CRYPTO_AUTOKEY: undefined } });
-const audit = new AuditPlugin({ cryptoProvider });
-await kernel.use(audit);
-await runtime.start();
-await audit.sealer.stop(); // the pass runs here, not on the loop's clock
-const H = 3600000;
-const settled = Math.floor(Date.now() / H) * H - 3 * H;
-const at = (minute) => new Date(settled + minute * 60000).toISOString();
-await kernel.getService('objectql').getDriverForObject('${LEDGER}').knex('${LEDGER}').insert([
-  { id: 'p1', created_at: at(1), tenant_id: 'org_p', action: 'ask', payload: 'one' },
-  { id: 'p2', created_at: at(2), tenant_id: 'org_p', action: 'ask', payload: 'two' },
-  { id: 'p3', created_at: at(3), tenant_id: 'org_p', action: 'ask', payload: 'three' },
-]);
-const checkpoints = await audit.sealer.runPass();
-await kernel.shutdown();
-process.stderr.write('[fixture] sealed ' + JSON.stringify({ checkpoints }) + '\\n');
-process.exit(0);
-`;
+/** The child that writes three rows and seals them; its own header says why it is a file under `test/`. */
+const SEAL_CHILD = join(CLI_ROOT, 'test', 'fixtures', 'seal-host-plugin-ledger.mjs');
 
 export interface Run {
   code: number | null;
@@ -184,13 +152,14 @@ export function sealedHost(): { host: string; db: string; sealed: string } {
   }
   const host = project("import { ledgerPlugin } from './ledger-plugin.mjs';\nexport default { plugins: [ledgerPlugin()] };\n");
   const db = join(host, 'main.db');
-  const child = spawnSync(process.execPath, ['--input-type=module', '-e', SEAL_CHILD], {
+  const child = spawnSync(process.execPath, [SEAL_CHILD], {
     cwd: CLI_ROOT,
     env: childEnv({
       OS_ARTIFACT_PATH: join(host, 'dist', 'objectstack.json'),
       FIXTURE_PROJECT: host,
       FIXTURE_PLUGIN: join(host, 'ledger-plugin.mjs'),
       FIXTURE_DB: db,
+      FIXTURE_LEDGER: LEDGER,
     }),
     encoding: 'utf8',
     timeout: RUN_BUDGET_MS,
