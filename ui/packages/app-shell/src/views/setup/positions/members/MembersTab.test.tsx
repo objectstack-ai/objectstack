@@ -47,9 +47,11 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
 });
 
 const grants = { write: true };
+/** What `/auth/me/permissions` says of the organization's companies (objectstack#44093). */
+const severalCompanies: { value: boolean | undefined } = { value: undefined };
 vi.mock('@object-ui/permissions', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  usePermissions: () => ({ can: () => grants.write, hasCapabilities: () => true }),
+  usePermissions: () => ({ can: () => grants.write, hasCapabilities: () => true, hasSeveralCompanies: severalCompanies.value }),
 }));
 
 /** Whether the caller may author metadata (`manage_metadata`): the position page's line, never the tab's. */
@@ -99,7 +101,25 @@ let nextId = 100;
 
 const inFilter = (ids: unknown) => ((ids as { $in?: string[] } | undefined)?.$in ?? null);
 
+type Coverage = { companyIds: string[] } | null;
+/** What the server tells of each department and person; an id not listed is not told. */
+let coverageOf: Record<string, Coverage> = {};
+let companyNames: Record<string, string | null> = {};
+let coverageRefusal: Error | null = null;
+const describeCompanyCoverage = vi.fn(async ({ unitIds = [], userIds = [] }: { unitIds?: string[]; userIds?: string[] }) => {
+  if (coverageRefusal) throw coverageRefusal;
+  const told = (id: string) => coverageOf[id] ?? null;
+  const named = new Set([...unitIds, ...userIds].flatMap((id) => told(id)?.companyIds ?? []));
+  return {
+    organizationId: 'org_1',
+    units: unitIds.map((unitId) => ({ unitId, coverage: told(unitId) })),
+    users: userIds.map((userId) => ({ userId, coverage: told(userId) })),
+    companies: Object.entries(companyNames).filter(([id]) => named.has(id)).map(([id, name]) => ({ id, name })),
+  };
+});
+
 const adapter = {
+  getClient: () => ({ security: { describeCompanyCoverage } }),
   find: vi.fn(async (object: string, query: any) => {
     if (object === 'sys_user_position') {
       if (readRefusal) throw readRefusal;
@@ -300,6 +320,10 @@ beforeEach(() => {
   delegableRead = async () => null;
   readRefusal = null;
   personReadRefusal = null;
+  severalCompanies.value = undefined;
+  coverageOf = {};
+  companyNames = {};
+  coverageRefusal = null;
   pastFirstPage.clear();
   createRefusal = null;
   updateRefusal = null;
@@ -1508,5 +1532,118 @@ describe('giving a person a position whose holder counts as an administrator', (
     choose('platform_ops');
     expect(screen.getByTestId('administrator-capability-notice')).toBeInTheDocument();
     expect(screen.getByTestId('position-members-move-confirm')).toBeEnabled();
+  });
+});
+
+describe('[ADR-0117 D6] which companies an assignment covers', () => {
+  const EAST = { companyIds: ['c_east'] };
+  beforeEach(() => {
+    severalCompanies.value = true;
+    companyNames = { c_east: 'East Co', c_north: 'North Co', c_south: 'South Co', c_west: 'West Co', c_hidden: null };
+    coverageOf = { bu_east: EAST, u_1: { companyIds: [] }, u_3: { companyIds: [] } };
+  });
+  const lineOf = (user: string) => within(rowOf(user)).queryByTestId('company-coverage');
+
+  it('CONTROL: with one company nothing is asked and nothing is drawn, in the list and in the dialog', async () => {
+    for (const answer of [false, undefined]) {
+      severalCompanies.value = answer;
+      await mount();
+      fireEvent.click(screen.getByTestId('position-members-add'));
+      await screen.findByTestId('position-members-add-pick-unit');
+      expect(screen.queryByTestId('company-coverage')).toBeNull();
+      expect(screen.queryByTestId('company-coverage-hint')).toBeNull();
+      expect(screen.queryByTestId('company-coverage-follow-each')).toBeNull();
+      cleanup();
+    }
+    expect(describeCompanyCoverage).not.toHaveBeenCalled();
+  });
+
+  it('asks once for the whole list: by department, and by person where a row names none', async () => {
+    await mount();
+    await waitFor(() => expect(lineOf('u_2')).toHaveTextContent('Covers East Co'));
+    expect(describeCompanyCoverage.mock.calls).toEqual([[{ unitIds: ['bu_east'], userIds: ['u_1', 'u_3'] }]]);
+    expect(lineOf('u_1')).toHaveTextContent('Covers no company');
+    expect(lineOf('u_3')).toHaveTextContent('Covers no company');
+    // The phone's cards say the same, and the note says once what it means.
+    expect(within(screen.getByTestId('position-members-cards')).getAllByTestId('company-coverage')).toHaveLength(3);
+    expect(screen.getByTestId('company-coverage-hint')).toHaveTextContent('which records the person can see depends on their permissions');
+  });
+
+  it('what is not told draws nothing, never "covers no company"', async () => {
+    coverageOf = { bu_east: EAST };
+    await mount();
+    await waitFor(() => expect(lineOf('u_2')).toBeInTheDocument());
+    expect(lineOf('u_1')).toBeNull();
+    expect(lineOf('u_3')).toBeNull();
+  });
+
+  it('a failed read is said once and no row claims anything; a server without the read stays silent', async () => {
+    coverageRefusal = Object.assign(new Error('boom'), { httpStatus: 500 });
+    await mount();
+    await waitFor(() =>
+      expect(screen.getByTestId('company-coverage-failed')).toHaveTextContent('Could not read which companies are covered.'));
+    expect(screen.queryByTestId('company-coverage')).toBeNull();
+    cleanup();
+    coverageRefusal = Object.assign(new Error('not served'), { httpStatus: 501 });
+    await mount();
+    await waitFor(() => expect(describeCompanyCoverage).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId('company-coverage-failed')).toBeNull();
+  });
+
+  it('an ended assignment covers nothing and is not asked about', async () => {
+    coverageOf.u_5 = EAST;
+    await mount();
+    fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+    await waitFor(() => expect(shownUsers()).toEqual(['u_5']));
+    expect(lineOf('u_5')).toBeNull();
+    expect(describeCompanyCoverage.mock.calls.flatMap(([q]) => q.userIds ?? [])).not.toContain('u_5');
+  });
+
+  it('names three and offers the rest; companies the caller may not see by name are one phrase', async () => {
+    coverageOf.bu_east = { companyIds: ['c_hidden', 'c_west', 'c_south', 'c_north', 'c_east'] };
+    await mount();
+    await waitFor(() => expect(lineOf('u_2')).toHaveTextContent('Covers East Co, North Co, South Co +2'));
+    fireEvent.click(within(lineOf('u_2')!).getByRole('button', { name: 'Show all companies' }));
+    expect(lineOf('u_2')).toHaveTextContent('Covers East Co, North Co, South Co, West Co, companies whose names you may not see');
+  });
+
+  it('the add dialog says it for the department picked, and in words while each person follows their own', async () => {
+    await mount();
+    coverageOf.bu_fin = { companyIds: [] };
+    fireEvent.click(screen.getByTestId('position-members-add'));
+    const dialog = within(await screen.findByTestId('position-members-add-dialog'));
+    expect(dialog.getByTestId('company-coverage-follow-each')).toHaveTextContent('each person’s own departments');
+    fireEvent.change(await dialog.findByTestId('position-members-add-unit'), { target: { value: 'bu_fin' } });
+    expect(await dialog.findByText('Covers no company')).toBeInTheDocument();
+    expect(dialog.queryByTestId('company-coverage-follow-each')).toBeNull();
+    fireEvent.change(dialog.getByTestId('position-members-add-unit'), { target: { value: 'bu_east' } });
+    expect(await dialog.findByText('Covers East Co')).toBeInTheDocument();
+  });
+
+  it('the edit dialog says it for the row’s department, and for the person once the row follows them', async () => {
+    coverageOf.u_2 = { companyIds: ['c_south'] };
+    await mount();
+    fireEvent.click(within(rowOf('u_2')).getByTestId('position-members-edit'));
+    const dialog = within(await screen.findByTestId('position-members-edit-dialog'));
+    expect(await dialog.findByText('Covers East Co')).toBeInTheDocument();
+    fireEvent.click(dialog.getByTestId('position-members-settings-follow'));
+    expect(await dialog.findByText('Covers South Co')).toBeInTheDocument();
+  });
+
+  it('is read again with the rows after a write', async () => {
+    await mount();
+    await waitFor(() => expect(lineOf('u_2')).toHaveTextContent('Covers East Co'));
+    coverageOf.bu_east = { companyIds: ['c_north'] };
+    pick('u_1', 'position-members-remove');
+    await waitFor(() => expect(screen.getByTestId('position-members-remove-confirm')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('position-members-remove-confirm'));
+    await waitFor(() => expect(lineOf('u_2')).toHaveTextContent('Covers North Co'));
+  });
+
+  it('in Chinese', async () => {
+    locale.value = 'zh-CN';
+    await mount();
+    await waitFor(() => expect(lineOf('u_2')).toHaveTextContent('管到East Co'));
+    expect(lineOf('u_1')).toHaveTextContent('没有管到任何公司');
   });
 });

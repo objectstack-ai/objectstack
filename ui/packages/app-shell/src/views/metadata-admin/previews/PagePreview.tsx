@@ -11,12 +11,11 @@
 
 import * as React from 'react';
 import { Database } from 'lucide-react';
-import { SchemaRenderer, SchemaRendererProvider, PreviewModeProvider, RecordContextProvider, useObjectTranslation, useObjectLabel } from '@object-ui/react';
+import { SchemaRenderer, RecordContextProvider, useObjectTranslation, useObjectLabel } from '@object-ui/react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
 import { buildExpandFields, withRestOfPage } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { buildDefaultPageSchema, RecordMetaFooter } from '@object-ui/plugin-detail';
-import type { DataSource } from '@object-ui/types';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { PreviewShell, PreviewEmptyState, PreviewErrorBoundary, PreviewMessage } from './PreviewShell.js';
 import { OutlineStrip } from './OutlineStrip.js';
@@ -30,6 +29,7 @@ import {
 } from '../../recordDetailSections.js';
 import { PageBlockCanvas, type CanvasRecordBinding } from './PageBlockCanvas.js';
 import { useReadOnlyCanvasDataSource } from './readOnlyCanvasDataSource.js';
+import { ReadOnlyPreview } from './ReadOnlyPreview.js';
 import { InterfaceListPage } from '../../InterfaceListPage.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { consoleApiFetch } from '../metadataClientFactory.js';
@@ -101,17 +101,6 @@ function SampleRecordPicker({
       </SelectContent>
     </Select>
   );
-}
-
-/**
- * The page's blocks, over the canvas's data source: what a block outside the
- * record context reads and writes through (a form, a line-item table, a record
- * block bound to a record of its own), in place of the shell's. With no adapter
- * mounted the blocks keep what the host gave them.
- */
-function CanvasBlocks({ dataSource, children }: { dataSource: DataSource | undefined; children: React.ReactNode }) {
-  if (!dataSource) return <>{children}</>;
-  return <SchemaRendererProvider dataSource={dataSource}>{children}</SchemaRendererProvider>;
 }
 
 export function PagePreview({ draft, editing, selection, onSelectionChange, onPatch, locale }: MetadataPreviewProps) {
@@ -487,10 +476,12 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
     return (
       <PreviewShell hint="page · interface">
         <PreviewErrorBoundary fallbackHint={tr('engine.pagePreview.interfaceFailed', locale)}>
-          <InterfaceListPage
-            page={draft as Record<string, unknown>}
-            onConfigChange={canEdit ? (patch) => onPatch!({ interfaceConfig: { ...(((draft as any).interfaceConfig) || {}), ...patch } }) : undefined}
-          />
+          <ReadOnlyPreview locale={locale}>
+            <InterfaceListPage
+              page={draft as Record<string, unknown>}
+              onConfigChange={canEdit ? (patch) => onPatch!({ interfaceConfig: { ...(((draft as any).interfaceConfig) || {}), ...patch } }) : undefined}
+            />
+          </ReadOnlyPreview>
         </PreviewErrorBoundary>
       </PreviewShell>
     );
@@ -567,17 +558,15 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
       <PreviewShell hint={`page · design`}>
         {slottedNote}
         {samplePicker}
-        <CanvasBlocks dataSource={canvasDataSource}>
-          <PageBlockCanvas
-            draft={draft}
-            onPatch={canEdit ? onPatch : undefined}
-            selection={selection ?? null}
-            onSelectionChange={onSelectionChange}
-            locale={locale}
-            recordBinding={recordBinding}
-            drawnBlocks={drawnBlocks}
-          />
-        </CanvasBlocks>
+        <PageBlockCanvas
+          draft={draft}
+          onPatch={canEdit ? onPatch : undefined}
+          selection={selection ?? null}
+          onSelectionChange={onSelectionChange}
+          locale={locale}
+          recordBinding={recordBinding}
+          drawnBlocks={drawnBlocks}
+        />
       </PreviewShell>
     );
   }
@@ -598,10 +587,10 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
         )}
         {samplePicker}
         <div className="min-h-[200px] max-h-[70vh] overflow-auto p-4">
-          <CanvasBlocks dataSource={canvasDataSource}>
+          <ReadOnlyPreview locale={locale}>
             {recordBinding ? (
               <RecordContextProvider {...recordBinding} embedded>
-                <PreviewModeProvider><SchemaRenderer schema={renderSchema as any} /></PreviewModeProvider>
+                <SchemaRenderer schema={renderSchema as any} />
                 {/* The record's provenance footer, once for the page, at its foot —
                     as the runtime `RecordDetailView` draws it (objectui#12307): a
                     `record:details` node reading the page's record no longer draws
@@ -613,9 +602,9 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
                 />
               </RecordContextProvider>
             ) : (
-              <PreviewModeProvider><SchemaRenderer schema={renderSchema as any} /></PreviewModeProvider>
+              <SchemaRenderer schema={renderSchema as any} />
             )}
-          </CanvasBlocks>
+          </ReadOnlyPreview>
         </div>
       </PreviewErrorBoundary>
     </PreviewShell>
