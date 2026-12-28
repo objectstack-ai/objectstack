@@ -44,9 +44,9 @@ describe('KeyedReads', () => {
     const asks = [held<string>(), held<string>()];
     let next = 0;
     reads.read('k', () => asks[next++]!.promise);
-    void reads.refetch();
     const rested = vi.fn();
     void reads.atRest('k').then(rested);
+    void reads.refetch();
     asks[0]!.resolve('overtaken');
     // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the overtaken answer ends no wait
     await settle();

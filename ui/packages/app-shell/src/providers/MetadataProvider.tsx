@@ -2048,7 +2048,8 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
     // views of every object it lists, so that object's are read before it is
     // named, the way `viewsForObjects` reads them: by the object, else the
     // `/meta/view` list. The record keeps the answer it has until then. A read
-    // that fails holds nothing back.
+    // that fails holds nothing back, and one dropped meanwhile (another
+    // organization, an invalidation) is not made up for by the list.
     const before = referencing.peek(objectName);
     const added = before?.state === 'ready'
       ? items.map((it: any) => it.name as string).filter((name) => !before.value.includes(name))
@@ -2058,7 +2059,11 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       const readViewsOf = listed.status === 'idle' && before.value.length + added.length < VIEWS_BY_OBJECT_LIMIT ? itemsOfObjectReader('view') : null;
       if (readViewsOf) for (const name of added) viewsByObject.read(name, () => readViewsOf(name));
       await Promise.all(added.map((name) => viewsByObject.atRest(name)));
-      if (!typeAnswered(listed) && added.some((name) => viewsByObject.peek(name)?.state !== 'ready')) await ensureType('view');
+      const wantsList = (name: string) => {
+        const views = viewsByObject.peek(name);
+        return views ? views.state === 'failed' : !readViewsOf;
+      };
+      if (!typeAnswered(listed) && added.some(wantsList)) await ensureType('view');
     }
     return Object.freeze(items.map((it: any) => it.name as string));
   }, [ensureType, getEntry, itemsOfObjectReader, referencing, viewsByObject]);
@@ -2462,8 +2467,9 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       }
       // objectstack#35932 — a list refetching in place still answers: the
       // scope stays settled on the views it holds, so a refresh pulse never
-      // sends a drawn route back to its skeleton (which remounts it).
-      if (listed.status === 'ready' || (listed.status === 'loading' && listed.answered)) return { views: listed.items, settled: true };
+      // sends a drawn route back to its skeleton (which remounts it). So does
+      // one that could not be read again (objectstack#46501).
+      if (typeAnswered(listed)) return { views: listed.items, settled: true };
       // `none` here is an app not entered YET: `peekBundle` answers null once
       // the commit has settled without one.
       if (peek) return { views: NO_VIEWS, settled: false };
@@ -2611,12 +2617,12 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
             if (!name || entry.items.some((it: any) => it?.name === name)) continue;
             const state = entry.names.get(name);
             if (state === 'answered') continue;
+            // objectstack#46501 — a name last answered missing keeps that
+            // answer while a refresh asks it again in place, and when that
+            // read fails, as a served one keeps its item above: a drawn page
+            // that names it stays.
+            if (state && entry.missing.includes(name)) continue;
             if (state === 'pending') {
-              // objectstack#46501 — a name last answered missing, asked again
-              // in place by a refresh, keeps that answer until the new one
-              // lands, as a served one keeps its item above: a drawn page that
-              // names it stays.
-              if (entry.missing.includes(name)) continue;
               namesSettled = false;
               continue;
             }

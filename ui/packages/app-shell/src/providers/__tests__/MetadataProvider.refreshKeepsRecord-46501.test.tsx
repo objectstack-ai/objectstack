@@ -360,18 +360,50 @@ describe('the refresh signal keeps an open record on the screen (objectstack#465
       expect(page).toHaveAttribute('data-lists', 'fin_payment,fin_refund');
     });
 
-    it('comes with many others: one read of the view list, not one for each', async () => {
-      const page = await open(URL);
-      const added = Array.from({ length: 20 }, (_, i) => ({ ...REFUND, name: `fin_refund_${i}` }));
+    /** A signal after which `count` objects point at the record; what it asked for their views. */
+    const publish = async (page: HTMLElement, count: number) => {
+      const added = Array.from({ length: count }, (_, i) => ({ ...REFUND, name: `fin_refund_${i}` }));
       server.objects = [...OBJECTS, ...added];
       const land = await signal();
-      const asked = [...server.calls];
+      const asked = server.calls.filter((call) => call === 'view' || call.startsWith('view?object=fin_refund'));
       await land();
       expectKept(page);
       expect(page).toHaveAttribute('data-lists', ['fin_payment', ...added.map((o) => o.name)].join(','));
-      expect(asked.filter((call) => call.startsWith('view?object=fin_refund'))).toEqual([]);
-      expect(asked.filter((call) => call === 'view')).toEqual(['view']);
+      return asked;
+    };
+
+    it('comes with many others: one read of the view list, not one for each', async () => {
+      expect(await publish(await open(URL), 15)).toEqual(['view']);
     });
+
+    it('comes with fewer: each by itself, not the whole view list', async () => {
+      const asked = await publish(await open(URL), 14);
+      expect(asked).toHaveLength(14);
+      expect(asked).not.toContain('view');
+    });
+
+    it('the page stays when the view list that was read for it cannot be read again', async () => {
+      const page = await open(URL);
+      await publish(page, 15);
+      server.failing.add('view');
+      const land = await signal();
+      expect(server.calls).toContain('view');
+      expectKept(page);
+      await land();
+      expectKept(page);
+    });
+  });
+
+  it.each([
+    ['whose own page', '/apps/crm/crm_visit/record/r1'],
+    ['of another app whose own page', '/apps/crm/fin_claim/record/r1'],
+  ])('a record %s lists an object this reader is not served stays when that object cannot be asked again', async (_what, url) => {
+    const page = await open(url);
+    server.failing.add('object/sys_unserved');
+    server.failing.add('object?names=sys_unserved');
+    await (await signal())();
+    expect(server.calls).toContain('object/sys_unserved');
+    expectKept(page);
   });
 
   it('CONTROL: another app’s record, opened while the new bundle is on the wire, waits for it', async () => {

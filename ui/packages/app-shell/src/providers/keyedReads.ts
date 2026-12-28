@@ -63,9 +63,13 @@ export class KeyedReads<T> {
     return this.entries.get(key)?.read;
   }
 
-  /** Settles once the read for `key` has answered or failed, or is no longer kept. Starts nothing, never rejects. */
+  /**
+   * Settles once the read for `key` has answered or failed; at once when it is
+   * not kept. Starts nothing, never rejects.
+   */
   async atRest(key: string): Promise<void> {
-    // A later ask drops the answer to an earlier one: then it is waited for too.
+    // The answer to an ask that a later one overtook is dropped, and one for an
+    // entry cleared meanwhile too: after it, the read is looked at again.
     while (this.entries.get(key)?.read.state === 'pending') await this.entries.get(key)?.sent;
   }
 
