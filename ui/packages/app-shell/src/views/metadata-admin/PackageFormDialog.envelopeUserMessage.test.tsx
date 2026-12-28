@@ -277,6 +277,12 @@ describe('PackageFormDialog — the status-driven arms in front of the banner (#
     );
   });
 
+  it('§8b "already exists" under another status is not this refusal: the server\'s own reason shows', async () => {
+    expect(await bannerFor(500, envelope({ code: 'INTERNAL_ERROR', message: 'File already exists: manifest.json' }))).toBe(
+      'File already exists: manifest.json (INTERNAL_ERROR)',
+    );
+  });
+
   it("§8b an UNMARKED 403 — the door's own sentence, exactly as objectstack#8270 measured it — still shows the localized capability copy", async () => {
     expect(
       await bannerFor(403, envelope({ code: 'FORBIDDEN', message: 'Managing packages requires the `manage_metadata` capability.' })),

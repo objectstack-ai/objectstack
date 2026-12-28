@@ -727,10 +727,13 @@ export function datasetBoundObjectNames(
  * closure, by the `object_extension` item gate.
  *
  * ⚠️ This mirrors what the gate does today. It is not a rule of its own and
- * decides nothing here. `runtime-gate.package-closure.test.ts` runs the real
- * gate and goes red when the two part: whoever makes the gate judge these
- * targets (#46695) sets this to `true` in the same change, and Studio's object
- * picker, its one reader, narrows with it.
+ * decides nothing here. Two doors judge an extension, and each one's own test
+ * holds its answer to this constant: these rules
+ * (`runtime-gate.package-closure.test.ts`), and the item gate
+ * (`objectExtensionItemRefusal` in `@objectstack/metadata-protocol`,
+ * `protocol-object-extension-item.kernel-owner.test.ts`). Whoever makes either
+ * judge these targets (#46695) sets this to `true` in the same change, and
+ * Studio's object picker, its one reader, narrows with it.
  */
 export const EXTENSION_FIELD_TARGET_CLOSURE_JUDGED: boolean = false;
 

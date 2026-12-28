@@ -877,8 +877,10 @@ export function PackageFormDialog({
       // objectstack#46631 — "already exists" is said only where the server says
       // it: a create, whose id a package holds. A `409` is any state the request
       // cannot change (a manifest the platform keeps fixed), and those reach
-      // the last arm, which shows the server's own reason.
-      if (createMode && /already exists/i.test(msg)) {
+      // the last arm, which shows the server's own reason. So does any other
+      // status whose text holds those words; a transport that reports no status
+      // is read by the words alone.
+      if (createMode && (e?.status === 409 || !e?.status) && /already exists/i.test(msg)) {
         setError(marked ? msg : t('engine.packages.create.exists', locale));
       } else if (e?.status === 403 || /manage_metadata/i.test(msg)) {
         // objectstack#8270 — for an UNMARKED body this arm still answers
