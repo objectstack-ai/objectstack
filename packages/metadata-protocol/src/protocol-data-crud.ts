@@ -50,6 +50,7 @@ import {
     parseFilterAST,
     RAW_FILE_VALUES_CONTEXT_KEY,
 } from '@objectstack/spec/data';
+import { expandEmptyOperator } from '@objectstack/spec/data';
 import type { EngineAggregateOptions, EngineCountOptions } from '@objectstack/spec/data';
 import { malformedFilterArrayError } from './protocol-data-request-shapes.js';
 import { assertExpandProjectionsExist } from './protocol-expand-projections.js';
@@ -107,6 +108,26 @@ function latestPerQueryRefusal(object: string, detail: string): Error {
     err.object = object;
     err.param = 'latestPer';
     return err;
+}
+
+/**
+ * [#46622] Is `value` the `''` of a cleared text field, which a clone may leave
+ * out? Text is the `$empty` table's text row ({@link expandEmptyOperator}).
+ *
+ * Only where the create then leaves the column empty. `''` is carried when the
+ * field declares a default, its `defaultValue` or an option marked `default`
+ * (left out, the copy would hold a value the source does not), and when it is
+ * `required` or its column takes no null (`storage.notNull`), so the create
+ * answers it as it always did. `requiredWhen` is not asked: it reads `''` and
+ * `null` alike, so its answer is the same either way.
+ */
+function isClearedText(def: any, value: unknown): boolean {
+    return value === ''
+        && expandEmptyOperator(def).emptyString
+        && def.defaultValue == null
+        && !(Array.isArray(def.options) && def.options.some((o: any) => o?.default === true))
+        && def.required !== true
+        && def.storage?.notNull !== true;
 }
 
 export class ProtocolDataCrudFacet {
@@ -1123,18 +1144,22 @@ export class ProtocolDataCrudFacet {
             // an empty column was refused by field permissions when the caller
             // may not edit it, and a read-only one was reported in
             // `droppedFields` (and the `X-ObjectStack-Dropped-Fields` header).
-            // Leaving it out stores the same row, because the insert's defaults
-            // treat an explicit `null` exactly as an omitted key.
+            // The insert's defaults treat an explicit `null` exactly as an
+            // omitted key, so leaving it out stores the same row (but for a
+            // column whose database default no field declares any more: it
+            // takes that default, as on a create that omits it).
             //
-            // EMPTY is the write door's own reading: `null`, or a blank that
-            // door stores as `null` (a list-valued column's `[]` from a row
-            // written before that rule). A text `''`, `0` and `false` are values.
+            // EMPTY is `null`, a blank the write door stores as `null` (a
+            // list-valued column's `[]` from a row written before that rule),
+            // or a text `''` ({@link isClearedText}), where the copy then holds
+            // `null`. Whitespace, `0` and `false` are values.
             //
             // A column that HOLDS a value is still carried and judged: refused
             // when the caller may not edit it, stripped and reported when it is
             // read-only (#15703). So is one the caller names in `overrides`,
             // `null` included; those are applied below.
-            if ((blankStorageForm(data[name], blanks.get(name)) ?? null) === null) delete data[name];
+            if ((blankStorageForm(data[name], blanks.get(name)) ?? null) === null
+                || isClearedText(def, data[name])) delete data[name];
         }
         // Caller overrides win (new name, cleared unique field, reset status…).
         // Each override is set as the row's own column, so a column the object
