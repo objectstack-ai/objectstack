@@ -1,5 +1,5 @@
 ---
-"@objectstack/cli": minor
+"@objectstack/cli": patch
 ---
 
 feat(cli): `os pull` brings Studio's changes into a syncable package's files
