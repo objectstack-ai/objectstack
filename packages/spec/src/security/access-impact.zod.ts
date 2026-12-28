@@ -115,7 +115,20 @@ export type AccessImpactRequest = z.input<typeof AccessImpactRequestSchema>;
 /** Post-parse shape of {@link AccessImpactRequest} (ADR-0122). */
 export type AccessImpactRequestParsed = z.infer<typeof AccessImpactRequestSchema>;
 
-const RECORD_VISIBILITY = z.enum(['private', 'read', 'public']);
+/**
+ * Which records of the object a person reads and which they change, before
+ * their own shares and record scopes:
+ *
+ * | value | reads | changes |
+ * |---|---|---|
+ * | `private` | their own | their own |
+ * | `company_read` | their companies' | their own |
+ * | `company_read_write` | their companies' | their companies' |
+ * | `read` | all | their own |
+ * | `read_company_write` | all | their companies' |
+ * | `public` | all | all |
+ */
+const RECORD_VISIBILITY = z.enum(['private', 'company_read', 'company_read_write', 'read', 'read_company_write', 'public']);
 
 /**
  * What a person loses or gains: object cells, field cells, apps, feature
@@ -144,7 +157,12 @@ export const AccessImpactDeltaSchema = lazySchema(() => z.object({
     object: z.string(),
     from: RECORD_VISIBILITY,
     to: RECORD_VISIBILITY,
-  }).strict()).describe('The record baseline the person meets on the object, for a default visibility change'),
+  }).strict()).describe(
+    'The record baseline the person meets on the object, for a default visibility change: what the value gives this '
+    + 'person, so an "own company" value reads as `private` for a person in no company, and as everyone where the '
+    + 'organization has fewer than two. A change that lets them read fewer records and change more, or the reverse, '
+    + 'stands under both `lost` and `gained`, the same entry twice',
+  ),
   recordRules: z.array(z.object({
     object: z.string().describe('The object, or `*` where the rule is written for every object'),
     permissionSets: z.array(z.string()).describe('The sets whose row-level rules start or stop applying'),

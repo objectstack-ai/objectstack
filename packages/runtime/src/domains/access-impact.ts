@@ -30,11 +30,6 @@
  * computation is `computeAccessImpact` (`@objectstack/core`): the one position
  * function and the composed catalog, never a second composition.
  *
- * One proposal a saving door takes is refused here: a default visibility that
- * says "own company", as the value now or the proposed one (`company_not_previewed`).
- * What it takes or gives depends on the company each record is marked with, and
- * the answer has no word for that, so no list is better than a wrong one.
- *
  * ## Authority
  *
  * The metadata door's own, as the doors that would save the change ask it:
@@ -48,7 +43,6 @@ import {
     ACCESS_IMPACT_DEFAULT_LIMIT,
     type AccessImpactRequestParsed,
 } from '@objectstack/spec/security';
-import { isCompanySharingModel } from '@objectstack/spec/data';
 import { customizationPackageId } from '@objectstack/spec/kernel';
 import type { ISecurityService } from '@objectstack/spec/contracts';
 import { metaWriteCapabilityVerdict, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
@@ -233,16 +227,9 @@ export async function handleAccessImpactRequest(
             if (!entry.adjustable) {
                 return refused(deps, `Object '${object}' takes no default visibility adjustment (${entry.reason}).`, entry.reason ?? 'not_adjustable');
             }
-            const to = sharingModel ?? entry.appDefault;
-            const company = [entry.effective, to].find(isCompanySharingModel);
-            if (company !== undefined) {
-                return refused(deps,
-                    `The impact of a default visibility that names a record's own company ('${company}') cannot be previewed yet, so nobody is listed. Saving the change is not affected.`,
-                    'company_not_previewed');
-            }
             plan = {
                 kind: 'sharing_model', object, ...(entry.package ? { package: entry.package } : {}),
-                from: entry.effective, to,
+                from: entry.effective, to: sharingModel ?? entry.appDefault,
             };
         }
 

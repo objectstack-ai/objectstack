@@ -293,17 +293,18 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
     { id: 'u_view_all', direct: ['sm_view_all'] },
   ];
 
-  async function judge(from: string, to: string, people = baseline) {
+  async function judge(from: string, to: string, people: Array<{ id: string; direct: string[]; role?: string }> = baseline, units: object = {}) {
     const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
     const ql = bindStaticSecurityCatalog(makeRecordingQl({
       sys_user: people.map((p) => ({ id: p.id, name: p.id, email: `${p.id}@example.com` })),
-      sys_member: people.map((p) => ({ id: `m_${p.id}`, user_id: p.id, organization_id: ORG, role: 'member' })),
+      sys_member: people.map((p) => ({ id: `m_${p.id}`, user_id: p.id, organization_id: ORG, role: p.role ?? 'member' })),
       sys_user_position: [],
       sys_position: [],
       sys_position_permission_set: [],
       sys_user_permission_set: people.flatMap((p) => p.direct.map((set) => ({ id: `ups_${p.id}_${set}`, user_id: p.id, permission_set: set, organization_id: ORG }))),
       sys_permission_set: [],
       sys_metadata_activation: [],
+      ...units,
     }), definitions);
     const resolveSets = async (ctx: Record<string, any>) =>
       (ctx.permissions as string[]).map((n) => byName.get(n)).filter((d) => d !== undefined);
@@ -427,6 +428,81 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
     const answer = await judge('public_read', 'public_read');
     for (const person of answer.people) expect(person.remaining).toEqual([]);
     expect(answer.counts).toEqual({ holders: 2, unchanged: 2, unchangedStillAllowed: 0, changedStillAllowed: 0 });
+  });
+
+  // ── own company ───────────────────────────────────────────────────────────
+  // East and West are companies of one group. Two of these people hold the very same sets, so only
+  // their units tell them apart.
+  const unit = (id: string, kind: string, parent: string | null) => ({ id, name: id, kind, parent_business_unit_id: parent, active: true, organization_id: ORG });
+  const joins = (user: string, at: string) => ({ id: `bm_${user}`, user_id: user, business_unit_id: at, organization_id: ORG });
+  const EAST_ONLY = [unit('grp', 'division', null), unit('east', 'company', 'grp'), unit('west', 'division', 'grp')];
+  const TWO = [unit('grp', 'division', null), unit('east', 'company', 'grp'), unit('west', 'company', 'grp')];
+  const people = [
+    { id: 'u_east', direct: ['sm_reader'] },
+    { id: 'u_no_unit', direct: ['sm_reader'] },
+    { id: 'u_read_only', direct: ['sm_read_only'] },
+    { id: 'u_view_all', direct: ['sm_view_all'] },
+    { id: 'u_modify_all', direct: ['sm_modify_all'] },
+  ];
+  const members = ['u_east', 'u_read_only', 'u_view_all', 'u_modify_all'].map((user) => joins(user, 'east'));
+  /** Per person: `from>to`, marked `-` where it stands under lost and `+` under gained. */
+  async function moves(from: string, to: string, units: object[] = TWO) {
+    const answer = await judge(from, to, people, { sys_business_unit: units, sys_business_unit_member: members });
+    return {
+      answer,
+      moved: Object.fromEntries(answer.people.filter((p) => p.changed).map((p) => {
+        const [line] = [...p.lost.records, ...p.gained.records];
+        return [p.userId, `${p.lost.records.length ? '-' : ''}${p.gained.records.length ? '+' : ''} ${line!.from}>${line!.to}`];
+      })),
+    };
+  }
+
+  it('own company gives a person what their units reach, and one in no unit nothing', async () => {
+    expect((await moves('private', 'company_read')).moved).toEqual({ u_east: '+ private>company_read', u_read_only: '+ private>company_read' });
+    expect((await moves('private', 'company_read_write')).moved).toEqual({
+      u_east: '+ private>company_read_write', u_read_only: '+ private>company_read', u_view_all: '+ read>read_company_write',
+    });
+    expect((await moves('public_read', 'public_read_company_write')).moved).toEqual({
+      u_east: '+ read>read_company_write', u_view_all: '+ read>read_company_write',
+    });
+    expect((await moves('public_read_write', 'public_read_company_write')).moved).toEqual({
+      u_east: '- public>read_company_write', u_no_unit: '- public>read', u_view_all: '- public>read_company_write',
+    });
+  });
+
+  it('a change that takes on one side and gives on the other stands under both', async () => {
+    const { moved } = await moves('public_read', 'company_read_write');
+    expect(moved).toEqual({
+      u_east: '-+ read>company_read_write', u_no_unit: '- read>private', u_read_only: '- read>company_read', u_view_all: '+ read>read_company_write',
+    });
+  });
+
+  it('a narrowing from own company lists what keeps it, and takes nothing from a person it gave nothing', async () => {
+    const { answer, moved } = await moves('company_read', 'private');
+    expect(moved).toEqual({ u_east: '- company_read>private', u_read_only: '- company_read>private' });
+    const remaining = (id: string) => answer.people.find((p) => p.userId === id)!.remaining.flatMap((r) => r.objects.flatMap((o) => o.cells));
+    expect(remaining('u_view_all')).toEqual(['viewAllRecords']);
+    expect(remaining('u_modify_all')).toContain('modifyAllRecords');
+    expect(remaining('u_no_unit')).toEqual([]);
+  });
+
+  it('with fewer than two companies own company is everyone, also for a person in no unit', async () => {
+    expect((await moves('company_read', 'public_read', EAST_ONLY)).moved).toEqual({});
+    expect((await moves('company_read_write', 'public_read_write', [])).moved).toEqual({});
+    expect((await moves('private', 'company_read_write', EAST_ONLY)).moved).toMatchObject({ u_east: '+ private>public', u_no_unit: '+ private>public' });
+  });
+
+  it('an external member meets the owner only, whatever the value', async () => {
+    const answer = await judge('private', 'company_read_write', [{ id: 'u_east', direct: ['sm_reader'], role: 'external' }], {
+      sys_business_unit: TWO, sys_business_unit_member: members,
+    });
+    expect(answer.people).toMatchObject([{ userId: 'u_east', changed: false }]);
+  });
+
+  it('⛔ units that cannot be read are no answer, and a change between other values reads none', async () => {
+    const broken = { sys_business_unit: { filter: () => { throw new Error('down'); } } };
+    await expect(judge('private', 'company_read', people, broken)).rejects.toThrow();
+    expect((await judge('private', 'public_read', people, broken)).total).toBeGreaterThan(0);
   });
 });
 

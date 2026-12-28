@@ -99,6 +99,8 @@ const RULE_CASES: ReadonlyArray<{ id: string; what: string; object?: string; nam
 /** One row each rule matches, and one no rule does: what a person sees of these is what the rules leave them. */
 const RULE_ROWS = [{ assignee: 'ada', team: 'b' }, { assignee: 'bo', team: 'a' }, { assignee: 'bo', team: 'b' }];
 
+const COMPANY_MODELS = ['company_read', 'company_read_write', 'public_read_company_write'];
+
 const PIN_APP: any = {
   // A namespace, so an adjustment can be saved to the app's `.custom` pair (ADR-0146 D3).
   manifest: { id: 'com.pin.impact', name: 'Access-impact door pins', version: '1.0.0', namespace: 'pin' },
@@ -106,7 +108,7 @@ const PIN_APP: any = {
     { name: 'pin_account', label: 'Account', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } },
     { name: 'pin_opportunity', label: 'Opportunity', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } },
     { name: 'pin_lead', label: 'Lead', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } },
-    ...['company_read', 'company_read_write', 'public_read_company_write'].map((sharingModel) => (
+    ...COMPANY_MODELS.map((sharingModel) => (
       { name: `pin_${sharingModel}`, label: sharingModel, sharingModel, fields: { name: { type: 'text', label: 'Name' } } })),
     { name: 'pin_contact', label: 'Contact', sharingModel: 'private', fields: { stage: { type: 'text', label: 'Stage' } } },
     {
@@ -130,6 +132,8 @@ const PIN_APP: any = {
   permissions: [
     { name: 'pin_sales_user', label: 'Sales user', objects: { pin_account: SALES, pin_opportunity: SALES, pin_lead: SALES } },
     // The member baseline (the app's default set): read of accounts.
+    { name: 'pin_company_reader', label: 'Company reader', objects: Object.fromEntries(['pin_account', ...COMPANY_MODELS.map((m) => `pin_${m}`)]
+      .map((object) => [object, { allowRead: true, allowEdit: true }])) },
     { name: 'pin_read_only', label: 'Read only', isDefault: true, objects: { pin_account: { allowRead: true } } },
     {
       name: 'pin_contributor', label: 'Contributor',
@@ -263,6 +267,8 @@ beforeAll(async () => {
   await engine.insert('sys_user_permission_set', { user_id: 'usr_project_finance', permission_set: 'pin_project_finance', organization_id: org }, sys);
   await seedPerson('usr_project_liaison', 'Liaison Contributor', 'member', ['pin_contributor_role']);
   await engine.insert('sys_user_permission_set', { user_id: 'usr_project_liaison', permission_set: 'pin_liaison', organization_id: org }, sys);
+  await seedPerson('usr_company_reader', 'Company Reader', 'member', []);
+  await engine.insert('sys_user_permission_set', { user_id: 'usr_company_reader', permission_set: 'pin_company_reader', organization_id: org }, sys);
   // S26: a manager.
   await seedPerson('usr_manager', 'Manager One', 'member', ['pin_manager']);
   // Row-level rules: one holder of each case's position as it is, and one of it as proposed.
@@ -372,18 +378,20 @@ describe('[ADR-0168] the access-impact door over HTTP', () => {
     expect(personOf(res.body.data, 'usr_li_na')?.changed ?? false).toBe(false);
   });
 
-  // "Own company" depends on the company each record is marked with, which the answer has no word for.
-  for (const value of ['company_read', 'company_read_write', 'public_read_company_write']) {
-    it(`a default visibility of ${value} is refused with its reason, not answered with wrong numbers`, async () => {
-      const proposed = await impact({ sharingModel: { object: 'pin_account', sharingModel: value } });
-      expect(proposed.status, JSON.stringify(proposed.body)).toBe(400);
-      expect(proposed.body.error).toMatchObject({ code: 'VALIDATION_ERROR', details: { reason: 'company_not_previewed' } });
-      // The value it has now, changed to one of today's, too; and back to the app's.
-      for (const to of ['private', 'public_read', null]) {
-        const leaving = await impact({ sharingModel: { object: `pin_${value}`, sharingModel: to } });
-        expect(leaving.status, JSON.stringify(leaving.body)).toBe(400);
-        expect(leaving.body.error).toMatchObject({ details: { reason: 'company_not_previewed' } });
-      }
+  // This organization has no company, so "own company" is everyone (two companies: the dogfood file
+  // `own-company-default-46270`, beside what each person then reads and changes).
+  for (const [value, met] of [['company_read', 'read'], ['company_read_write', 'public'], ['public_read_company_write', 'public']] as const) {
+    it(`a default visibility of ${value} is previewed: from it, to it, and back to the app's`, async () => {
+      const readerAfter = async (object: string, sharingModel: string | null) => {
+        const res = await impact({ sharingModel: { object, sharingModel } });
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(AccessImpactAnswerSchema.safeParse(res.body.data).success).toBe(true);
+        return personOf(res.body.data, 'usr_company_reader');
+      };
+      expect((await readerAfter('pin_account', value)).gained.records).toEqual([{ object: 'pin_account', from: 'private', to: met }]);
+      const object = `pin_${value}`;
+      expect((await readerAfter(object, 'private')).lost.records).toEqual([{ object, from: met, to: 'private' }]);
+      expect((await readerAfter(object, null)).changed).toBe(false);
     });
   }
 
