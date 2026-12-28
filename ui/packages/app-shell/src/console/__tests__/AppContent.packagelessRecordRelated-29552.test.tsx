@@ -1003,3 +1003,63 @@ describe('a record route with a slotted page reads the objects its slots list (o
     expect(objectCalls()).toEqual(['object?names=sys_user,sys_comment_reaction']);
   });
 });
+
+/**
+ * objectstack#46457 — HotCRM's contract: its one page is a print page, which
+ * the record never opens on, and other packages contribute lists to it. Release
+ * 19.0.0 read only what the print page binds at 768 px and wider, so those
+ * lists were missing until a phone's width had read their objects
+ * (`declaredRecordPage`, corrected by objectstack#43602).
+ */
+describe('the first record of a session shows the related lists other packages contribute, at every width (objectstack#46457)', () => {
+  const DESKTOP = window.innerWidth;
+  const widthListeners = new Set<() => void>();
+  const setWidth = (width: number) => {
+    window.innerWidth = width;
+    widthListeners.forEach((listener) => listener());
+  };
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: (_type: string, listener: () => void) => widthListeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) => widthListeners.delete(listener),
+      addListener: () => {},
+      removeListener: () => {},
+    }));
+    server.objects = OBJECTS.concat(
+      { name: 'fin_invoice', _packageId: 'app.finance', fields: { account: { type: 'lookup', reference: 'crm_account' } } },
+      { name: 'fin_payment', _packageId: 'app.finance', fields: { account: { type: 'lookup', reference: 'crm_account' } } },
+    );
+    server.pages = [{
+      name: 'account_print', type: 'record', object: 'crm_account', kind: 'full', _packageId: CRM, print: { paperSize: 'A4' },
+      regions: [{ name: 'main', components: [{ type: 'record:related_list', properties: { objectName: 'crm_contact' } }] }],
+    }];
+    server.peek = { status: 'ready', items: serverBundle(CRM_APP) };
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    widthListeners.clear();
+    window.innerWidth = DESKTOP;
+  });
+
+  it.each([['a desktop', 1500], ['a phone', 390]])('on %s (%i px), from the first render', async (_label, width) => {
+    window.innerWidth = width;
+    boot('/apps/crm/crm_account/record/r1');
+    await waitFor(() => expect(screen.getByTestId('record-view')).toBeInTheDocument());
+    expect(recordViewRenders[0]).toEqual(expect.arrayContaining(['fin_invoice', 'fin_payment']));
+    expect(sorted(drawnRelated())).toEqual(sorted(registryRelated('crm_account')));
+  });
+
+  it('and a window made narrow and wide again shows the same lists', async () => {
+    window.innerWidth = 1500;
+    boot('/apps/crm/crm_account/record/r1');
+    await waitFor(() => expect(screen.getByTestId('record-view')).toBeInTheDocument());
+    const first = drawnRelated();
+    expect(first).toContain('fin_invoice.account');
+    act(() => setWidth(600));
+    act(() => setWidth(1500));
+    await waitFor(() => expect(screen.getByTestId('record-view')).toBeInTheDocument());
+    expect(drawnRelated()).toEqual(first);
+  });
+});
