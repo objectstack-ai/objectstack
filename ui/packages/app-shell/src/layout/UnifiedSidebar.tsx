@@ -561,8 +561,8 @@ export function UnifiedSidebar({
   const statePick = pickedArea(location.state);
 
   // Re-elect when the app, the entries drawn or the route changes. The
-  // current area stays while it is still visible and the page is one of its
-  // entries' (or no area's), so merely REVEALING a new area never steals the
+  // current area stays while it is still visible and holds the page or its
+  // object, or no area does (`electSidebarArea`), so merely REVEALING a new area never steals the
   // user's selection, and a user's own pick holds on a page it addresses.
   //
   // The page is remembered for the area elected here, not for the one shown a
