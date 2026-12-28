@@ -922,14 +922,14 @@ export function renderBody({
 }
 
 // ---------------------------------------------------------------------------
-// THE `next` SNAPSHOT CARD -- the lane's one reader of its two failures
+// THE `next` SNAPSHOT CARD -- the lane's one reader of its failures
 // (ADR-0125, amendment of 2026-11-06; ruling record 6677910954)
 // ---------------------------------------------------------------------------
 //
 // release.yml's `next` snapshot lane is started once a day by a cron, and
 // GitHub mails a scheduled run's failure to the cron's author alone -- the
 // committer of the workflow file, never the maintainer -- so nothing in the
-// lane may rely on that mail. The lane therefore reports the two things a
+// lane may rely on that mail. The lane therefore reports the things a
 // human must learn of through THIS card, filed and refreshed by release.yml's
 // `snapshot-next-card` job through `fileOrRefreshCard` above -- the same
 // identity rule, the same de-dup, the same body-rewritten-in-place refresh as
@@ -948,9 +948,12 @@ export function renderBody({
 //                    full-run card above;
 //   publish-failure  the snapshot job failed AFTER the maintainer approved it,
 //                    or in the automatic mode (ADR-0125, amendment of
-//                    2026-12-28), a half-finished publish included.
+//                    2026-12-28), a half-finished publish included;
+//   publish-cancelled  the snapshot job was cancelled after its version step,
+//                    by a person or by its own time limit (#46432). Part of
+//                    the group may be on npm.
 //
-// ONE fixed-title card for both cases, refreshed in place: the body says which
+// ONE fixed-title card for every case, refreshed in place: the body says which
 // case this refresh is, the reason, the run link and the candidate commit. A
 // success files nothing; a quiet skip files nothing. ⛔ The card never asks for
 // a republish into a half-published snapshot and never a touch of `latest`:
@@ -979,29 +982,36 @@ export const SNAPSHOT_EXPECTED_REFUSALS = Object.freeze(['same-commit', 'rc-cycl
  * Which case this run is, from the two jobs' results and the preflight's
  * `refusal` output -- pure. `null` is "file nothing": a success, a quiet skip
  * (the preflight green with an expected refusal recorded), an expected
- * refusal refused loudly on a dispatch, a snapshot nobody approved (skipped or
- * cancelled), an automatic run the guard step withheld (`snapshotRefusal`: a
- * re-run, or the switch turned off -- it published nothing, and a rewrite would
- * wipe the version the first attempt may have left half on npm), or a preflight
- * that never ran.
+ * refusal refused loudly on a dispatch, a snapshot nobody approved (skipped, or
+ * cancelled before its version step), an automatic re-run the guard step
+ * withheld (`snapshotRefusal`: it published nothing, and a rewrite would wipe
+ * the version the first attempt may have left half on npm), or a preflight that
+ * never ran. A job cancelled AFTER its version step (`version` set) is a case:
+ * GitHub ends a job at its `timeout-minutes` as `cancelled` too, and a publish
+ * may have begun.
  */
-export function snapshotCardCase({ preflightResult, preflightRefusal = '', snapshotResult, snapshotRefusal = '' }) {
+export function snapshotCardCase({ preflightResult, preflightRefusal = '', snapshotResult, snapshotRefusal = '', version = '' }) {
   if (snapshotResult === 'failure') return String(snapshotRefusal ?? '') === '' ? 'publish-failure' : null;
+  if (snapshotResult === 'cancelled' && String(version ?? '').trim() !== '') return 'publish-cancelled';
   if (preflightResult === 'failure' && String(preflightRefusal ?? '') === '') return 'refusal';
   return null;
 }
 
 /** The card body for one case. `commit` may be empty when the preflight died before selecting one. */
 export function renderSnapshotCardBody({ identity, kind, reason, runUrl, commit, event, sweptAt, version = '', publishMode = '' }) {
-  if (kind !== 'refusal' && kind !== 'publish-failure') {
-    throw new Error(`renderSnapshotCardBody: kind '${kind}' is not a case this card files (refusal, publish-failure)`);
+  if (!['refusal', 'publish-failure', 'publish-cancelled'].includes(kind)) {
+    throw new Error(`renderSnapshotCardBody: kind '${kind}' is not a case this card files (refusal, publish-failure, publish-cancelled)`);
   }
   const started = event === 'schedule' ? 'the daily schedule' : event === 'workflow_dispatch' ? 'a dispatch' : `the \`${event}\` event`;
   const automatic = publishMode === 'automatic';
+  const cancelled = kind === 'publish-cancelled';
   const candidate = commit ? `\`${commit}\`` : 'none selected (the run died before the preflight named one)';
   const why =
     String(reason ?? '').trim() ||
-    (kind === 'refusal' ? 'no reason was recorded by the run; read the run log, the preflight section first' : `the snapshot job failed ${automatic ? 'in the automatic mode' : 'after the approval'}; the failing step is in the run log`);
+    (kind === 'refusal' ? 'no reason was recorded by the run; read the run log, the preflight section first' : cancelled
+        ? 'the snapshot job was cancelled: a person stopped it, or it met its own time limit; the run log says which'
+        : `the snapshot job failed ${automatic ? 'in the automatic mode' : 'after the approval'}; the failing step is in the run log`);
+  const ended = cancelled ? 'was cancelled' : 'failed';
   // The snapshot job's version output: set once the version step ran, so a
   // publish may have started; empty when the job failed before it.
   const reached = String(version ?? '').trim();
@@ -1024,11 +1034,11 @@ export function renderSnapshotCardBody({ identity, kind, reason, runUrl, commit,
           "and let the next day's run refresh this card.",
         ]
       : [
-          automatic ? '## The automatic publish FAILED' : '## The publish FAILED after the approval',
+          cancelled ? '## The publish was CANCELLED part way' : automatic ? '## The automatic publish FAILED' : '## The publish FAILED after the approval',
           '',
           automatic
-            ? 'The daily run published through `environment: npm-next`, with no approval, and the publish job failed -- possibly'
-            : 'The maintainer approved the snapshot at `environment: release` and the publish job then failed -- possibly',
+            ? `The daily run published through \`environment: npm-next\`, with no approval, and the publish job ${ended} -- possibly`
+            : `The maintainer approved the snapshot at \`environment: release\` and the publish job then ${ended} -- possibly`,
           'with part of the fixed group already on npm under `next`.',
           '',
           `- Reason: ${why}`,
@@ -1052,7 +1062,7 @@ export function renderSnapshotCardBody({ identity, kind, reason, runUrl, commit,
     "snapshot of `main` once a day and publishes it on the maintainer's approval, or by itself while",
     '`OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` is on. GitHub mails a scheduled',
     "run's failure to the cron's author, never to the maintainer, so this card is the lane's one reader of its",
-    'two failures: an unexpected preflight refusal, and a publish that failed. A success files',
+    'failures: an unexpected preflight refusal, and a publish that failed or was cancelled part way. A success files',
     'nothing; an expected refusal is a quiet skip and files nothing. The body is rewritten in place on every',
     'refresh, so it always describes the newest failing run.',
     '',
@@ -3193,7 +3203,7 @@ async function selfTest() {
       }
       if (matchesCard({ title: snap.title, body: 'x', pull_request: {} }, snap)) throw new Error('snapshot card: a PR titled like it matched');
     });
-    // The case: the two failures file, everything else files nothing.
+    // The case: a refusal, a failure and a part-way cancel file, everything else files nothing.
     await check(() => {
       if (snapshotCardCase({ preflightResult: 'failure', preflightRefusal: '', snapshotResult: 'skipped' }) !== 'refusal') throw new Error('case: an unexpected refusal did not file');
     });
@@ -3211,6 +3221,8 @@ async function selfTest() {
         if (snapshotCardCase({ preflightResult: 'success', preflightRefusal: '', snapshotResult }) !== null) throw new Error(`case: a ${snapshotResult} snapshot job filed`);
       }
       if (snapshotCardCase({ preflightResult: 'success', snapshotResult: 'failure', snapshotRefusal: 'automatic-withheld' }) !== null) throw new Error('snapshotCardCase: a withheld automatic run would rewrite the card');
+      if (snapshotCardCase({ preflightResult: 'success', snapshotResult: 'cancelled', version: '19.1.0-next.20261228.1' }) !== 'publish-cancelled') throw new Error('case: a job cancelled after its version step filed nothing');
+      if (snapshotCardCase({ preflightResult: 'success', snapshotResult: 'success', version: '19.1.0-next.20261228.1' }) !== null) throw new Error('case: a success with a version filed');
       if (snapshotCardCase({ preflightResult: 'skipped', preflightRefusal: '', snapshotResult: 'skipped' }) !== null) throw new Error('case: a run where the preflight never ran filed');
     });
     // The body: the reason, the run link, the candidate commit, the case, and
@@ -3235,6 +3247,16 @@ async function selfTest() {
       const approved = renderSnapshotCardBody(at2);
       if (!automatic.includes('## The automatic publish FAILED') || automatic.includes('The maintainer approved the snapshot')) throw new Error('body (publish-failure, automatic): it claims an approval nobody gave');
       if (!approved.includes('## The publish FAILED after the approval') || approved.includes('with no approval, and')) throw new Error('body (publish-failure, approval): the approval is not said');
+    });
+    await check(() => {
+      const args = { ...at, kind: 'publish-cancelled', reason: '', version: '19.1.0-next.20261228.1' };
+      for (const publishMode of ['automatic', 'approval']) {
+        const body = renderSnapshotCardBody({ ...args, publishMode });
+        for (const needle of ['## The publish was CANCELLED part way', 'was cancelled -- possibly', 'it met its own time limit', '`19.1.0-next.20261228.1` -- the version step ran', 'case `publish-cancelled`', 'FRESH, COMPLETE snapshot']) {
+          if (!body.includes(needle)) throw new Error(`body (publish-cancelled, ${publishMode}): missing ${needle}`);
+        }
+        if (body.includes('FAILED')) throw new Error('body (publish-cancelled): it says the job failed');
+      }
     });
     await check(() => {
       // A snapshot job that failed BEFORE the version step: the card says nothing reached npm, and gives the default reason.
