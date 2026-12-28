@@ -47,6 +47,7 @@ import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
   RecordDetailPanel,
   deriveRecordPageHref,
+  isConcurrentUpdateError,
 } from '@object-ui/plugin-detail';
 import { usePermissions } from '@object-ui/permissions';
 import { ganttHandLockedInteractions, ganttPatchByHand, type GanttLockDefs } from './ganttHandLock';
@@ -2251,84 +2252,108 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     );
   };
 
-  const persistDependencies = useCallback(
-    async (targetId: string | number, raw: unknown, nextDeps: GanttDependency[]) => {
+  // Persist one link: `wanted` is its type, or null to remove it. The field
+  // holds the whole list, and the chart's copy may be older than the stored one,
+  // so the write carries the version the chart read (objectstack#46692). Refused
+  // `409`, the same one change is made to the record as it is now and sent once
+  // more, which keeps every link somebody else added or removed meanwhile. Where
+  // they changed this very link, or the second write is stale too, nothing is
+  // written and the toast says why.
+  const persistLink = useCallback(
+    async (source: GanttTask, target: GanttTask, wanted: GanttLinkType | null) => {
+      const sourceId = (source as any).data?.id ?? (source as any).data?._id ?? source.id;
+      const targetId = (target as any).data?.id ?? (target as any).data?._id ?? target.id;
+      if (sourceId == null || targetId == null) return;
       const depField = ganttConfig?.dependenciesField;
       if (!depField) return;
       if (!effectiveDataSource || typeof effectiveDataSource.update !== 'function') return;
-      const nextValue = serializeDependencies(raw, nextDeps);
+
+      const idOf = (d: GanttDependency) => String(typeof d === 'object' ? d.id : d);
+      const typeIn = (record: Record<string, unknown>): GanttLinkType | null => {
+        const link = normalizeDependencies(record[depField]).find((d) => idOf(d) === String(sourceId));
+        if (link === undefined) return null;
+        return typeof link === 'object' ? (link.type ?? 'fs') : 'fs';
+      };
+      const valueFor = (record: Record<string, unknown>): unknown => {
+        const raw = record[depField];
+        const deps = normalizeDependencies(raw);
+        if (wanted === null) return serializeDependencies(raw, deps.filter((d) => idOf(d) !== String(sourceId)));
+        const entry: GanttDependency = wanted === 'fs' ? sourceId : { id: sourceId, type: wanted };
+        return serializeDependencies(
+          raw,
+          typeIn(record) === null ? [...deps, entry] : deps.map((d) => (idOf(d) === String(sourceId) ? entry : d)),
+        );
+      };
       // A link is an edit by hand of the TARGET's dependencies field: its
       // hand lock over that record refuses it (`ganttPatchByHand`).
-      const target = data.find((r) => String(r.id ?? r._id) === String(targetId)) ?? {};
-      if (ganttPatchByHand({ [depField]: nextValue }, target, objectSchema?.fields as GanttLockDefs, objectSchema, predicateScope).kind === 'refused') {
+      const lockedOver = (record: Record<string, unknown>) =>
+        ganttPatchByHand({ [depField]: valueFor(record) }, record, objectSchema?.fields as GanttLockDefs, objectSchema, predicateScope).kind === 'refused';
+
+      const shown: Record<string, unknown> = data.find((r) => String(r.id ?? r._id) === String(targetId)) ?? {};
+      if (typeIn(shown) === wanted) return; // already so — nothing to write
+      if (lockedOver(shown)) {
         refuseLockedWrite();
         return;
       }
+
       const prevSnapshot = data;
+      const nextValue = valueFor(shown);
       setData((prev) =>
         prev.map((r) =>
           String(r.id ?? r._id) === String(targetId) ? { ...r, [depField]: nextValue } : r,
         ),
       );
+      const write = (value: unknown, version: unknown) =>
+        effectiveDataSource.update(
+          resource,
+          String(targetId),
+          { [depField]: value },
+          ...(typeof version === 'string' && version ? [{ ifMatch: version }] : []),
+        );
       try {
-        await effectiveDataSource.update(resource, String(targetId), { [depField]: nextValue });
+        try {
+          await write(nextValue, shown.updated_at);
+        } catch (err) {
+          const current = isConcurrentUpdateError(err) ? err.currentRecord : null;
+          // Without the record as it is now, or its version, there is nothing
+          // to make the change to.
+          if (!isConcurrentUpdateError(err) || !err.currentVersion || !current || !(depField in current)) throw err;
+          const now = typeIn(current);
+          if (now !== wanted) {
+            if (now !== typeIn(shown)) throw err;
+            if (lockedOver(current)) {
+              setData(prevSnapshot);
+              refuseLockedWrite();
+              void reload({ silent: true });
+              return;
+            }
+            await write(valueFor(current), err.currentVersion);
+          }
+        }
         void reload({ silent: true }); // write-readback — see handleTaskUpdateDefault
       } catch (err) {
         console.error('[ObjectGantt] Failed to persist dependency:', err);
         setData(prevSnapshot); // revert
-        notifyWriteError(err);
+        if (isConcurrentUpdateError(err)) {
+          toast.error(t('gantt.writeFailed'), { description: t('detail.concurrentUpdateTitle') });
+          void reload({ silent: true }); // draw what they saved
+        } else {
+          notifyWriteError(err);
+        }
       }
     },
-    [ganttConfig, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite],
+    [ganttConfig, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, t],
   );
 
-  // Persist a created/updated dependency (create + link type): upsert the source
-  // (predecessor) id onto the target record's dependencies field with the given
-  // link type. Re-invoking with a different type updates that link's type.
+  // Create + link type: re-invoking with a different type updates that link's type.
   const handleDependencyCreate = useCallback(
-    async (source: GanttTask, target: GanttTask, type: GanttLinkType = 'fs') => {
-      const sourceId = (source as any).data?.id ?? (source as any).data?._id ?? source.id;
-      const targetId = (target as any).data?.id ?? (target as any).data?._id ?? target.id;
-      if (sourceId == null || targetId == null) return;
-      const depField = ganttConfig?.dependenciesField;
-      if (!depField) return;
-
-      const record = data.find((r) => String(r.id ?? r._id) === String(targetId));
-      const raw = record?.[depField];
-      const existing = normalizeDependencies(raw);
-      const idOf = (d: GanttDependency) => String(typeof d === 'object' ? d.id : d);
-      const cur = existing.find((d) => idOf(d) === String(sourceId));
-      const curType = cur && typeof cur === 'object' ? (cur.type ?? 'fs') : 'fs';
-      if (cur && curType === type) return; // already linked with this type — no-op
-
-      const entry: GanttDependency = type === 'fs' ? sourceId : { id: sourceId, type };
-      const nextDeps = cur
-        ? existing.map((d) => (idOf(d) === String(sourceId) ? entry : d))
-        : [...existing, entry];
-      await persistDependencies(targetId, raw, nextDeps);
-    },
-    [ganttConfig, data, persistDependencies],
+    (source: GanttTask, target: GanttTask, type: GanttLinkType = 'fs') => persistLink(source, target, type),
+    [persistLink],
   );
 
-  // Persist a removed dependency (delete): drop the source id from the target
-  // record's dependencies field. Optimistic with revert, same as create.
   const handleDependencyDelete = useCallback(
-    async (source: GanttTask, target: GanttTask) => {
-      const sourceId = (source as any).data?.id ?? (source as any).data?._id ?? source.id;
-      const targetId = (target as any).data?.id ?? (target as any).data?._id ?? target.id;
-      if (sourceId == null || targetId == null) return;
-      const depField = ganttConfig?.dependenciesField;
-      if (!depField) return;
-
-      const record = data.find((r) => String(r.id ?? r._id) === String(targetId));
-      const raw = record?.[depField];
-      const existing = normalizeDependencies(raw);
-      const idOf = (d: GanttDependency) => String(typeof d === 'object' ? d.id : d);
-      const nextDeps = existing.filter((d) => idOf(d) !== String(sourceId));
-      if (nextDeps.length === existing.length) return; // nothing to remove
-      await persistDependencies(targetId, raw, nextDeps);
-    },
-    [ganttConfig, data, persistDependencies],
+    (source: GanttTask, target: GanttTask) => persistLink(source, target, null),
+    [persistLink],
   );
 
   // -- Quick-create dialog removed --
