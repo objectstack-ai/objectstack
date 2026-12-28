@@ -69,6 +69,7 @@ import { lineReferenceSource } from './lineReferenceReads.js';
 import { isRefusedCell, RefusedColumnsNote } from './refusedColumns.js';
 import { useAdornmentInset } from '../adornmentInset.js';
 import { columnIsAway } from '../columnsInView.js';
+import { useShownColumns, type LineGridOf } from './shownColumnsStore.js';
 // The grid's pure half: the column type, the computed-cell evaluator, the
 // lookup-pick patch and the row marks. They live beside the public face in
 // `../GridField.ts`, in the eager chunk, because `@object-ui/fields` exports
@@ -712,6 +713,10 @@ export type GridFieldWidgetProps = FieldWidgetComponentProps<Row[]> & {
    *  stored line (objectstack#45719), whatever edits have made of it since.
    *  Absent, or for a line it does not hold: the line is judged as it stands. */
   storedRows?: readonly Row[];
+  /** The document lines this grid draws: what the column chooser's choice is
+   *  remembered for in this browser (objectstack#46578, `shownColumnsStore.ts`).
+   *  Absent: the choice lasts until the grid is closed. */
+  linesOf?: LineGridOf;
 };
 
 /**
@@ -897,6 +902,7 @@ function GridFieldBody({
   offGridColumns,
   fieldAccess,
   storedRows,
+  linesOf,
   ...props
 }: GridFieldWidgetProps) {
   // The field-level keys, read as `GridFieldMetadata` declares them and as
@@ -975,8 +981,10 @@ function GridFieldBody({
 
   // Column visibility — a curated default-visible set with the rest revealable
   // via the column chooser (mainstream "personalize columns" pattern). Required
-  // columns are always visible; nothing is ever silently dropped.
-  const [extraShown, setExtraShown] = React.useState<Set<string>>(() => new Set());
+  // columns are always visible; nothing is ever silently dropped. The choice is
+  // remembered for these lines, but not on a print page: what one person likes
+  // to see on screen must not add a column to the paper others receive.
+  const [extraShown, toggleColumn] = useShownColumns(onPaper ? undefined : linesOf);
   // A column whose `visibleWhen` is FALSE is not in the grid at all, so the
   // chooser does not offer it either. The one the person is in stays until they
   // leave the cell: emptying its last value must not take the cell from under
@@ -993,14 +1001,6 @@ function GridFieldBody({
     ...columns,
     ...[...allColumns, ...(offGridColumns ?? [])].filter((c) => !columns.includes(c) && !!c.expr),
   ];
-  const toggleColumn = useCallback((fieldName: string) => {
-    setExtraShown((prev) => {
-      const next = new Set(prev);
-      if (next.has(fieldName)) next.delete(fieldName);
-      else next.add(fieldName);
-      return next;
-    });
-  }, []);
 
   const allowAdd = cfg.allowAdd !== false && !readonly && !disabled;
   const allowDelete = cfg.allowDelete !== false && !readonly && !disabled;
