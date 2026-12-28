@@ -340,6 +340,10 @@ interface LinkEdit {
   targetId: string;
   sourceId: string | number;
   wanted: GanttLinkType | null;
+  /** What was drawn when the person made the edit. */
+  before: GanttLinkType | null;
+  /** Somebody else changed this link while the edit waited its turn. */
+  overtaken?: boolean;
 }
 
 const linkSourceId = (d: GanttDependency) => String(typeof d === 'object' ? d.id : d);
@@ -352,7 +356,7 @@ function linkTypeIn(raw: unknown, sourceId: string | number): GanttLinkType | nu
 }
 
 /** A stored dependencies value with one edit made to it and every other link kept. */
-function withLinkEdit(raw: unknown, { sourceId, wanted }: LinkEdit): unknown {
+function withLinkEdit(raw: unknown, { sourceId, wanted }: Pick<LinkEdit, 'sourceId' | 'wanted'>): unknown {
   const deps = normalizeDependencies(raw);
   const same = (d: GanttDependency) => linkSourceId(d) === String(sourceId);
   if (wanted === null) return serializeDependencies(raw, deps.filter((d) => !same(d)));
@@ -2277,12 +2281,13 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     [ganttConfig, chartZone, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite],
   );
 
-  // One edit of links at a time (objectstack#46692). `pending` holds the edits
-  // not yet answered, in order, and `stored` each target's record as the server
-  // is last known to hold it: a write is built from that, never from what the
-  // chart draws ahead of an answer.
+  // One edit of a target's links at a time (objectstack#46692): `tails` holds
+  // what the next one waits for, by target. `pending` holds the edits not yet
+  // answered, in order, and `stored` each target's record as the server is last
+  // known to hold it: a write is built from that, never from what the chart
+  // draws ahead of an answer.
   const linkWrites = useRef({
-    tail: Promise.resolve(),
+    tails: new Map<string, Promise<void>>(),
     pending: [] as LinkEdit[],
     stored: new Map<string, Record<string, unknown>>(),
   });
@@ -2302,14 +2307,14 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       if (!depField) return;
       if (!effectiveDataSource || typeof effectiveDataSource.update !== 'function') return;
 
-      const edit: LinkEdit = { targetId: String(targetId), sourceId, wanted };
+      const shown: Record<string, unknown> = data.find((r) => String(r.id ?? r._id) === String(targetId)) ?? {};
+      const before = linkTypeIn(shown[depField], sourceId);
+      const edit: LinkEdit = { targetId: String(targetId), sourceId, wanted, before };
       // A link is an edit by hand of the TARGET's dependencies field: its
       // hand lock over that record refuses it (`ganttPatchByHand`).
       const lockedOver = (record: Record<string, unknown>) =>
         ganttPatchByHand({ [depField]: withLinkEdit(record[depField], edit) }, record, objectSchema?.fields as GanttLockDefs, objectSchema, predicateScope).kind === 'refused';
 
-      const shown: Record<string, unknown> = data.find((r) => String(r.id ?? r._id) === edit.targetId) ?? {};
-      const before = linkTypeIn(shown[depField], sourceId);
       if (before === wanted) return; // already so — nothing to write
       if (lockedOver(shown)) {
         refuseLockedWrite();
@@ -2320,10 +2325,10 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       const known = () => writes.stored.get(edit.targetId) ?? shown;
       if (!writes.stored.has(edit.targetId)) writes.stored.set(edit.targetId, shown);
       writes.pending.push(edit);
+      const waiting = () => writes.pending.filter((e) => e.targetId === edit.targetId);
       // What is stored, with the edits still waiting for their answer.
       const draw = () => {
-        const value = writes.pending
-          .filter((e) => e.targetId === edit.targetId)
+        const value = waiting()
           .reduce<unknown>(withLinkEdit, known()[depField]);
         setData((prev) => prev.map((r) => (String(r.id ?? r._id) === edit.targetId ? { ...r, [depField]: value } : r)));
       };
@@ -2342,9 +2347,21 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
         const answered = saved != null && typeof saved === 'object' && depField in saved && 'updated_at' in saved;
         writes.stored.set(edit.targetId, answered ? (saved as Record<string, unknown>) : { ...record, [depField]: value });
       };
+      const sayOvertaken = () =>
+        toast.error(t('gantt.writeFailed'), { description: t('detail.concurrentUpdateTitle') });
       const run = async () => {
         try {
           if (linkTypeIn(known()[depField], sourceId) === wanted) return;
+          // An edit before this one may have brought in somebody else's record.
+          // This write then carries a current version, so no `409` asks.
+          if (edit.overtaken) {
+            sayOvertaken();
+            return;
+          }
+          if (lockedOver(known())) {
+            refuseLockedWrite();
+            return;
+          }
           try {
             await write();
           } catch (err) {
@@ -2352,6 +2369,10 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
             // Without the record as it is now, or its version, there is nothing
             // to make the change to.
             if (!isConcurrentUpdateError(err) || !err.currentVersion || !current || !(depField in current)) throw err;
+            for (const e of waiting()) {
+              const theirs = linkTypeIn(current[depField], e.sourceId);
+              if (e !== edit && theirs !== e.before && theirs !== linkTypeIn(known()[depField], e.sourceId)) e.overtaken = true;
+            }
             writes.stored.set(edit.targetId, { ...current, updated_at: err.currentVersion });
             const now = linkTypeIn(current[depField], sourceId);
             if (now === wanted) return; // they made the same change
@@ -2365,23 +2386,28 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
         } catch (err) {
           console.error('[ObjectGantt] Failed to persist dependency:', err);
           if (isConcurrentUpdateError(err)) {
-            toast.error(t('gantt.writeFailed'), { description: t('detail.concurrentUpdateTitle') });
+            sayOvertaken();
           } else {
             notifyWriteError(err);
           }
         } finally {
           writes.pending.splice(writes.pending.indexOf(edit), 1);
           draw(); // a refused edit goes back, the ones behind it stay drawn
+          if (waiting().length === 0) {
+            writes.stored.delete(edit.targetId);
+            writes.tails.delete(edit.targetId);
+          }
+          // Not while another edit waits: the read would take it off the chart.
           if (writes.pending.length === 0) {
-            writes.stored.clear();
-            void reload({ silent: true }); // write-readback — see handleTaskUpdateDefault
+            void reloadRef.current({ silent: true }); // write-readback — see handleTaskUpdateDefault
           }
         }
       };
-      writes.tail = writes.tail.then(run);
-      await writes.tail;
+      const turn = (writes.tails.get(edit.targetId) ?? Promise.resolve()).then(run);
+      writes.tails.set(edit.targetId, turn);
+      await turn;
     },
-    [ganttConfig, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, t],
+    [ganttConfig, effectiveDataSource, resource, data, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, t],
   );
 
   // Create + link type: re-invoking with a different type updates that link's type.

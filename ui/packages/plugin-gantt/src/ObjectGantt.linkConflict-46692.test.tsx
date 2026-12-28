@@ -25,6 +25,7 @@ vi.mock('./GanttView', () => ({
         {['A', 'B'].map((id) => (
           <React.Fragment key={id}>
             <button data-testid={`link-${id}`} onClick={() => onDependencyCreate(by(id), by('T'), 'fs')} />
+            <button data-testid={`link-${id}-to-other`} onClick={() => onDependencyCreate(by(id), by('C'), 'fs')} />
             <button data-testid={`unlink-${id}`} onClick={() => onDependencyDelete(by(id), by('T'))} />
           </React.Fragment>
         ))}
@@ -241,6 +242,55 @@ describe('ObjectGantt link write against a record somebody else changed', () => 
       await waitFor(() => expect(ds.find).toHaveBeenCalledTimes(2));
       expect(update).toHaveBeenCalledTimes(3);
       expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('the second edit is refused too when a colleague locked the record', async () => {
+      const locked = { deps: { type: 'text', uiReadonlyWhen: "record.name == 'Closed'" } };
+      const { ds, rows, update } = makeStore([], (n, t) => {
+        if (n === 1) Object.assign(t, { name: 'Closed', updated_at: 'v2' });
+      }, locked);
+      await draw(ds);
+      fireEvent.click(screen.getByTestId('link-A'));
+      fireEvent.click(screen.getByTestId('link-B'));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(rows.T.deps).toEqual([]);
+    });
+
+    it.each([
+      ['removed', ['B'], ['B', 'A']],
+      ['retyped', ['B', { id: 'C', type: 'ff' }], ['B', { id: 'C', type: 'ff' }, 'A']],
+    ])('the second edit does not write over the link a colleague %s', async (_how, theirs, end) => {
+      const { ds, rows } = makeStore(['B', 'C'], (n, t) => {
+        if (n === 1) Object.assign(t, { deps: theirs, updated_at: 'v2' });
+      });
+      await draw(ds);
+      fireEvent.click(screen.getByTestId('link-A'));
+      fireEvent.click(screen.getByTestId('link-C-ss'));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+      expect((toast.error as any).mock.calls[0][1]).toEqual({ description: 'This record was modified by someone else' });
+      expect(rows.T.deps).toEqual(end);
+    });
+
+    it('unlinks a link of its own that the first answer brought in', async () => {
+      const { ds, rows } = makeStore([], (n, t) => {
+        if (n === 1) Object.assign(t, { deps: ['B', 'A'], updated_at: 'v2' });
+      });
+      await draw(ds);
+      fireEvent.click(screen.getByTestId('link-A'));
+      fireEvent.click(screen.getByTestId('unlink-A'));
+      await waitFor(() => expect(rows.T.deps).toEqual(['B']));
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('a write that gets no answer does not hold the links of another bar', async () => {
+      const { ds, rows, update } = makeStore([]);
+      update.mockImplementationOnce(() => new Promise(() => {}));
+      await draw(ds);
+      fireEvent.click(screen.getByTestId('link-A'));
+      fireEvent.click(screen.getByTestId('link-B-to-other'));
+      await waitFor(() => expect(rows.C.deps).toEqual(['B']));
+      expect(drawnLinks()).toHaveLength(1);
     });
 
     it('a refused edit goes back alone and is not written by the next one', async () => {
