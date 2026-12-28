@@ -11,8 +11,9 @@
  *
  * Real `ObjectQL` over a real `SqlDriver` under the real `SecurityPlugin`. The
  * reader is refused each target by the object grant. `sys_email`,
- * `sys_notification`, `sys_metadata` and `sys_metadata_history` are the
- * shipped definitions; the other platform tables are declared here under
+ * `sys_attachment`, `sys_notification`, `sys_metadata` and
+ * `sys_metadata_history` are the shipped definitions; the other platform
+ * tables are declared here under
  * their names with the name field their definitions declare (their packages
  * are not this one's dependencies; `own-read-name-objects.integration.test.ts`
  * of plugin-audit reads the shipped ones).
@@ -26,7 +27,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SecurityPlugin } from '@objectstack/plugin-security';
 import { SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
-import { SysEmail, SysNotification } from '@objectstack/platform-objects/audit';
+import { SysAttachment, SysEmail, SysNotification } from '@objectstack/platform-objects/audit';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 
 const NOTE = 'orn_note';
@@ -45,8 +46,14 @@ const titled = (name: string, nameField: string) => ({
 const TARGETS: Array<[string, unknown, Record<string, unknown>, string]> = [
   ['sys_activity', titled('sys_activity', 'summary'), { summary: `${TEXT} activity` }, 'summary'],
   ['sys_comment', titled('sys_comment', 'body'), { body: `${TEXT} comment` }, 'body'],
+  ['sys_comment_reaction', titled('sys_comment_reaction', 'emoji'), { emoji: `${TEXT} reaction` }, 'emoji'],
+  ['sys_attachment', SysAttachment, {
+    parent_object: 'orn_vault', parent_id: 'row_orn_vault', file_id: 'f_orn', file_name: `${TEXT} file.txt`, mime_type: 'text/plain', size: 1,
+  }, 'file_name'],
   ['sys_email', SysEmail, { subject: `${TEXT} email`, from_address: 'a@example.test', to_addresses: 'b@example.test' }, 'subject'],
   ['sys_mail_message', titled('sys_mail_message', 'subject'), { subject: `${TEXT} mail` }, 'subject'],
+  ['sys_mail_association', titled('sys_mail_association', 'matched_address'), { matched_address: `${TEXT}@example.test` }, 'matched_address'],
+  ['sys_inbox_message', titled('sys_inbox_message', 'title'), { title: `${TEXT} inbox` }, 'title'],
   // Not in the set: the name holds no value of a record.
   ['sys_audit_log', titled('sys_audit_log', 'action'), { action: 'update' }, 'action'],
   ['sys_notification', SysNotification, { topic: 'orn.topic' }, 'topic'],
@@ -169,9 +176,12 @@ describe('referenceNameVisible — a table whose name its own read alone serves 
 
   it('the set is these tables and no other of the ones asked here', () => {
     expect(TARGETS.map(([table]) => table).filter((table) => OWN_READ_NAME_OBJECTS.has(table)))
-      .toEqual(['sys_activity', 'sys_comment', 'sys_email', 'sys_mail_message']);
+      .toEqual([
+        'sys_activity', 'sys_comment', 'sys_comment_reaction', 'sys_attachment',
+        'sys_email', 'sys_mail_message', 'sys_mail_association', 'sys_inbox_message',
+      ]);
     expect(STORED_ITEM_TABLES.every(([table]) => OWN_READ_NAME_OBJECTS.has(table))).toBe(true);
-    expect(OWN_READ_NAME_OBJECTS.size).toBe(6);
+    expect(OWN_READ_NAME_OBJECTS.size).toBe(10);
   });
 
   it('a reference into a stored metadata table keeps the stored id: it is never expanded, and no name is read', async () => {

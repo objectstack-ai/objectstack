@@ -12,15 +12,20 @@
  * Real kernel: `ObjectQLPlugin` and `AuditPlugin` over a SQLite driver. The
  * rows of `sys_activity`, `sys_comment` and `sys_audit_log` are the shipped
  * tables', written by the plugin's own writers or through the engine;
- * `sys_email` and `sys_notification` are the shipped definitions of
- * `@objectstack/platform-objects`.
+ * `sys_comment_reaction` is the plugin's own shipped table; `sys_email`,
+ * `sys_notification` and `sys_attachment` are the shipped definitions of
+ * `@objectstack/platform-objects`, `sys_inbox_message` that of
+ * `@objectstack/service-messaging`. `sys_mail_association` is declared here
+ * under its name with the name field its definition declares (its package is
+ * not this one's dependency).
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
-import { SysEmail, SysNotification } from '@objectstack/platform-objects/audit';
+import { SysAttachment, SysEmail, SysNotification } from '@objectstack/platform-objects/audit';
+import { InboxMessage } from '@objectstack/service-messaging';
 import type { IRealtimeService, RealtimeEventPayload } from '@objectstack/spec/contracts';
 import { resolveDisplayField } from '@objectstack/spec/data';
 import { OWN_READ_NAME_OBJECTS } from '@objectstack/spec/kernel';
@@ -47,7 +52,11 @@ const fieldOf = (table: string) => `ref_${table}`;
 const TABLES: Array<[string, string]> = [
   ['sys_activity', 'summary'],
   ['sys_comment', 'body'],
+  ['sys_comment_reaction', 'emoji'],
+  ['sys_attachment', 'file_name'],
   ['sys_email', 'subject'],
+  ['sys_mail_association', 'matched_address'],
+  ['sys_inbox_message', 'title'],
   ['sys_metadata', 'name'],
   ['sys_audit_log', 'action'],
   ['sys_notification', 'topic'],
@@ -87,8 +96,14 @@ describe('an activity row names a row of a table whose name its own read alone s
     engine.registerDriver(driver, true);
     const name = { name: 'name', label: 'Name', type: 'text' as const };
     const objects = [
-      { name: TASK, label: 'Task', nameField: 'name', fields: { name, status: { name: 'status', label: 'Status', type: 'text' as const, trackHistory: true } } },
+      { name: TASK, label: 'Task', nameField: 'name', enable: { files: true, feeds: true }, fields: { name, status: { name: 'status', label: 'Status', type: 'text' as const, trackHistory: true } } },
       { name: VAULT, label: 'Vault', nameField: 'name', fields: { name } },
+      {
+        name: 'sys_mail_association',
+        label: 'Mail association',
+        nameField: 'matched_address',
+        fields: { matched_address: { name: 'matched_address', label: 'Matched address', type: 'text' as const } },
+      },
       {
         name: NOTE,
         label: 'Note',
@@ -102,7 +117,7 @@ describe('an activity row names a row of a table whose name its own read alone s
         },
       },
     ];
-    for (const object of [...objects, ...PLATFORM_TARGET_STAND_INS, SysEmail, SysNotification]) {
+    for (const object of [...objects, ...PLATFORM_TARGET_STAND_INS, SysEmail, SysNotification, SysAttachment, InboxMessage]) {
       if (!(engine as any).getSchema((object as { name: string }).name)) engine.registry.registerObject(object as any, HARNESS_PACKAGE);
     }
     await engine.syncSchemas();
@@ -123,6 +138,24 @@ describe('an activity row names a row of a table whose name its own read alone s
     const ledger = (await engine.find('sys_audit_log', { where: { object_name: TASK, action: 'update' }, context: SYS }) as Row[])[0];
     target.sys_audit_log = { id: String(ledger.id), text: 'update' };
     target.sys_comment = { id: await insert('sys_comment', { thread_id: `${TASK}:${task}`, body: `${TEXT}comment`, author_id: ELEVATED.userId }), text: `${TEXT}comment` };
+    target.sys_comment_reaction = {
+      id: await insert('sys_comment_reaction', { comment_id: target.sys_comment.id, emoji: `${TEXT}reaction`, user_id: ELEVATED.userId }),
+      text: `${TEXT}reaction`,
+    };
+    target.sys_attachment = {
+      id: await insert('sys_attachment', {
+        parent_object: TASK, parent_id: task, file_id: 'f_orn', file_name: `${TEXT}file.txt`, mime_type: 'text/plain', size: 1, uploaded_by: ELEVATED.userId,
+      }),
+      text: `${TEXT}file.txt`,
+    };
+    target.sys_mail_association = {
+      id: await insert('sys_mail_association', { matched_address: `${TEXT.toLowerCase()}@example.test` }),
+      text: `${TEXT.toLowerCase()}@example.test`,
+    };
+    target.sys_inbox_message = {
+      id: await insert('sys_inbox_message', { user_id: ELEVATED.userId, topic: 'orn.topic', title: `${TEXT}inbox`, severity: 'info' }),
+      text: `${TEXT}inbox`,
+    };
     target.sys_email = {
       id: await insert('sys_email', { subject: `${TEXT}email`, from_address: 'a@example.test', to_addresses: 'b@example.test' }),
       text: `${TEXT}email`,
@@ -155,6 +188,13 @@ describe('an activity row names a row of a table whose name its own read alone s
       expect(resolveDisplayField((engine as any).getSchema(table)), table).toBe(nameField);
       expect(target[table]?.id, table).toBeTruthy();
     }
+  });
+
+  it('of the tables asked here, the set holds these and no other', () => {
+    expect(TABLES.map(([table]) => table).filter((table) => OWN_READ_NAME_OBJECTS.has(table))).toEqual([
+      'sys_activity', 'sys_comment', 'sys_comment_reaction', 'sys_attachment',
+      'sys_email', 'sys_mail_association', 'sys_inbox_message', 'sys_metadata',
+    ]);
   });
 
   for (const [table] of TABLES) {
