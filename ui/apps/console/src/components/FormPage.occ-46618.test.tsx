@@ -166,7 +166,7 @@ describe('objectstack#46618: a stale save from the form page', () => {
     cleanup();
     open();
 
-    expect(await screen.findByLabelText(/Priority/)).toHaveValue('high');
+    await waitFor(() => expect(screen.getByLabelText(/Priority/)).toHaveValue('high'));
     await retype(/Title/, 'Mine');
     await submit();
     expect(await screen.findByTestId('record-page')).toBeInTheDocument();
@@ -177,7 +177,7 @@ describe('objectstack#46618: a stale save from the form page', () => {
 describe('objectstack#46618: what an edit sends', () => {
   it('only the field that was changed: no untouched value, no drawn default', async () => {
     open();
-    expect(await screen.findByLabelText(/Hours/)).toHaveValue('1');
+    await waitFor(() => expect(screen.getByLabelText(/Hours/)).toHaveValue('1'));
     await retype(/Title/, 'Mine');
     await submit();
 
