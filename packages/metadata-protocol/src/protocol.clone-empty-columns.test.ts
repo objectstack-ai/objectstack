@@ -8,6 +8,8 @@
 // (`clone-field-permission-46622.dogfood.test.ts`).
 
 import { describe, expect, it, vi } from 'vitest';
+// Pay the lint graph's first load during collection, not inside a clocked case.
+import '@objectstack/lint';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
