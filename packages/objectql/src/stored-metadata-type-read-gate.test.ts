@@ -392,13 +392,13 @@ describe('handler source is served to authors: the stored rows', () => {
   });
 
   it('a read that selects the body without the type is judged by the type all the same, and is served the columns it asked for', async () => {
-    const listed = await engine.find('sys_metadata', { fields: ['id', 'metadata'], context: ORG_ADMIN as any } as any);
+    const listed = await engine.find('sys_metadata', { fields: ['id', 'metadata'], context: ORG_ADMIN as any });
     expectNoSource(listed);
     const rows = byId(listed);
     expect(JSON.parse(rows.r_hook.metadata)).toEqual(SERVED_BODIES.r_hook);
     for (const row of listed) expect(row).not.toHaveProperty('type');
     // An author's projection is not touched.
-    const author = byId(await engine.find('sys_metadata', { fields: ['id', 'metadata'], context: ADMIN as any } as any));
+    const author = byId(await engine.find('sys_metadata', { fields: ['id', 'metadata'], context: ADMIN as any }));
     expect(author.r_hook.metadata).toBe(STORED_ROWS[0].metadata);
   });
 
@@ -487,7 +487,7 @@ describe('handler source is served to authors: the stored rows', () => {
     });
 
     it('a read that selects the copy without the object it was written for is judged by it all the same', async () => {
-      const listed = await engine.find('sys_activity', { fields: ['id', 'metadata'], context: ORG_ADMIN as any } as any);
+      const listed = await engine.find('sys_activity', { fields: ['id', 'metadata'], context: ORG_ADMIN as any });
       const rows = byId(listed);
       expectNoSource(rows.a_created);
       expect(rows.a_task.metadata).toBe(TASK_COPY);
