@@ -268,8 +268,9 @@ describe('StudioDesignSurface — a draft the server refuses to read is not "no 
     renderData();
 
     await openSettings();
-    expect(await screen.findByTestId('owd-internal-select', undefined, { timeout: 8000 })).toHaveTextContent(
-      t('engine.studio.settings.whoOwner', 'en-US'),
+    await waitFor(
+      () => expect(screen.getByTestId('owd-internal-select')).toHaveTextContent(t('engine.studio.settings.whoOwner', 'en-US')),
+      { timeout: 8000 },
     );
     expect(screen.queryByText(t('engine.studio.refusal.draftUnreadable', 'en-US'))).toBeNull();
   });
