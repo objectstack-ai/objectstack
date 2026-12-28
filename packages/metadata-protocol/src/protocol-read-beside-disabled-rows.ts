@@ -19,6 +19,8 @@
  *    holds as the environment's own is served from the environment's row,
  *    never from a disabled package's.
  *
+ * {@link countedRowsOf} is the rows those reads pick their content from.
+ *
  * FROM (`main` b316e6d4): the first answered no item, or the row of no
  * package, unless the enabled package's row was loaded first; the second
  * served the row of no package when it was loaded first; the third served the
@@ -30,7 +32,7 @@ import { pluralToSingular } from '@objectstack/spec/shared';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
-import { anyPackageDisabled, bodyOf, draftBesideHidden, rowHoldersOf as storedRowHoldersOf } from './protocol-hidden-rows.js';
+import { anyPackageDisabled, bodyOf, draftBesideHidden, hiddenRowsOf, rowHoldersOf as storedRowHoldersOf } from './protocol-hidden-rows.js';
 import type { MetaItemFaceHost } from './protocol-meta-item-face.js';
 import { actionKeyHoldersOf } from './protocol-withheld-row-holder.js';
 import { rowMatchesOverlayWhere } from './protocol.js';
@@ -54,6 +56,33 @@ async function activeRowsAt(
         host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
         return [];
     }
+}
+
+/**
+ * `rows`, the item's active rows, less the ones hidden with a disabled package
+ * while an enabled package holds the name ({@link hiddenRowsOf}, the judgment
+ * the doors naming no package take their address from): the rows a read naming
+ * no package picks its content and its `version` from. `rows` itself when every
+ * row counts.
+ *
+ * FROM (`main` c1ee52aa): with two enabled packages that ship the name, the
+ * read picked from every stored row, the first one in store order, so the
+ * disabled package's was served where it was stored first.
+ *
+ * ⛔ Not the rows the item's lock is judged over: the write gate counts every
+ * stored row, and the read reports that gate. Nor the rows a read that names
+ * a package picks its content from: it picks at that package's address. That
+ * read asks this for one thing, the row of another package that the layered
+ * read reports beside the item: a hidden one is not reported.
+ */
+export function countedRowsOf<R extends { readonly package_id?: unknown; readonly metadata?: unknown }>(
+    engine: unknown, type: string, name: string, member: string | undefined, rows: readonly R[],
+): readonly R[] {
+    const singular = pluralToSingular(type);
+    const where = { type: singular, name, state: 'active', ...overlayMemberWhere(singular, member) };
+    const published = rows.filter((row) => rowMatchesOverlayWhere(row as Record<string, unknown>, where));
+    const hidden = published.length === 0 ? undefined : hiddenRowsOf(engine, { type, name, published, draftPackages: [] });
+    return hidden === undefined ? rows : rows.filter((row) => !hidden.hidesRow(row));
 }
 
 /** The packages `rows` make a holder of the name, less a row the reads decline. */
@@ -94,8 +123,9 @@ export interface RowReadBesideDisabled {
  *    and so does every read of an `action`.
  *
  * `undefined` leaves the read as it was: no disabled package's row is stored,
- * no enabled package holds the name, or a package ships the name in code (the
- * code layers are judged by the reads themselves), an `action` that package
+ * no enabled package holds the name, or a package ships the name in code (a
+ * disabled package's row in the registry's slot is then judged where the read
+ * asks the registry: `servedInPlaceOfDisabledRow`), an `action` that package
  * ships beside its own pair's row included.
  *
  * An `action` is judged at its key, `(object, name)` (ADR-0150 D4). The
