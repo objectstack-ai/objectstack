@@ -2808,7 +2808,7 @@ const ja = {
         nameRequired: "組織名を入力してください。",
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: "現在はシステムの既定名「{{name}}」が使われています。組織独自の名前を入力してください。",
-        prefilled: "未設定の項目はブラウザーの設定から提案しています。「保存」を押すまで何も保存されません。",
+        prefilled: "未設定の項目は言語とブラウザーの設定から提案しています。「保存」を押すまで何も保存されません。",
         save: "保存",
         saved: "組織の基本情報を保存しました",
       },

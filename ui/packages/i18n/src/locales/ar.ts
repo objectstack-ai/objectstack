@@ -3070,7 +3070,7 @@ const ar = {
         nameRequired: "أدخل اسمًا لمؤسستك.",
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: 'لا تزال المؤسسة تحمل الاسم الافتراضي للمنصة "{{name}}". أدخل الاسم الخاص بمؤسستك.',
-        prefilled: "القيم التي لم تُعيَّن بعد مقترحة من متصفحك. لن يُحفظ شيء حتى تضغط حفظ.",
+        prefilled: "القيم التي لم تُعيَّن بعد مقترحة من لغتك ومتصفحك. لن يُحفظ شيء حتى تضغط حفظ.",
         save: "حفظ",
         saved: "تم حفظ البيانات الأساسية للمؤسسة",
       },

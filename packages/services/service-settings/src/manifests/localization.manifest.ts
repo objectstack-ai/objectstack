@@ -122,8 +122,8 @@ export const localizationSettingsManifest: SettingsManifest = {
       // A workspace can still pick a default to apply org-wide.
       // [#46460, ruling record 8142681234] Nothing writes this key when an
       // organization is created: an administrator is asked (the first-run
-      // checklist, the Language & Region settings page), with the browser region's
-      // currency offered. plugin-auth's creation-time guess (#25495, #25651)
+      // checklist, the Language & Region settings page), with a currency suggested
+      // from the stored language first and the browser's language second. plugin-auth's creation-time guess (#25495, #25651)
       // is gone, because it could be locked before anyone saw it.
       description: 'The currency used for amounts whose field does not name one. Leave unset to show such amounts as plain numbers. Takes an ISO 4217 code, e.g. USD.',
       // As with `timezone`: the description promises ISO 4217, and since #5712

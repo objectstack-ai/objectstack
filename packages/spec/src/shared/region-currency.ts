@@ -4,9 +4,9 @@
  * A region's current currency: the checked-in CLDR region → currency table and
  * its one lookup.
  *
- * One reader: the console offers an administrator the currency of the
- * browser's region when `localization.currency` is still unset (the workspace
- * prompt). The server no longer writes that guess when an organization is
+ * One reader: the console suggests a currency to an administrator when
+ * `localization.currency` is still unset, from the region of the stored
+ * language first and of the browser's language second (the workspace prompt). The server no longer writes that guess when an organization is
  * created (#46460, ruling record 8142681234); the table stays here, so the
  * console carries no copy of it.
  *

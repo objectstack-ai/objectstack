@@ -7,7 +7,7 @@
 
 feat(console): the default currency is suggested, never stored unasked, and the refusal of an amount says where to choose it
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Ruling record 8142681234 on objectstack#46460. The server stores no guessed
@@ -31,6 +31,11 @@ The console:
   unsaved-changes bar, and saving another setting on the page does not store
   it. One Confirm button stores it alone; a currency chosen by hand is an
   ordinary edit.
+- In the first-run checklist the suggestion is a pre-filled field of the
+  basics form: it is stored with that form's Save, where the administrator
+  sees it with the line under the field. The form's opening line now says the
+  suggestions come from the language and the browser (one changed sentence,
+  `prefilled`, in each pack).
 - Four new keys in the eleven locale packs:
   `console.settingsView.currencySuggestedNote`, `currencyUnsetNote`,
   `currencyChangeableNote`, and `currencySuggestedConfirm`.

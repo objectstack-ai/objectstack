@@ -2806,7 +2806,7 @@ const de = {
         nameRequired: "Geben Sie einen Namen für Ihre Organisation ein.",
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: "Derzeit trägt die Organisation den Standardnamen der Plattform „{{name}}“. Geben Sie den eigenen Namen Ihrer Organisation ein.",
-        prefilled: "Noch nicht festgelegte Werte sind aus Ihrem Browser vorgeschlagen. Gespeichert wird erst, wenn Sie auf Speichern klicken.",
+        prefilled: "Noch nicht festgelegte Werte sind aus Ihrer Sprache und Ihrem Browser vorgeschlagen. Gespeichert wird erst, wenn Sie auf Speichern klicken.",
         save: "Speichern",
         saved: "Grunddaten der Organisation gespeichert",
       },

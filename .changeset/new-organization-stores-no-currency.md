@@ -8,6 +8,11 @@ fix(plugin-auth): a new organization stores no guessed currency
 Clause-②: yes (narrowing)
 Metadata-protocol: none
 
+**BREAKING** A new organization no longer has a default currency until an
+administrator chooses one. A write or a send that needs the default currency
+is refused for such an organization until then, where the stored guess let it
+through.
+
 Ruling record 8142681234 on objectstack#46460. When an organization was created,
 the server wrote `localization.currency` for it, guessed from the creator's
 stored language or the creating request's `Accept-Language` (#25495), and did
@@ -24,6 +29,12 @@ What changes for a deployment:
   currency (`currencyConfig.homeAmount`) is refused `ERR_HOME_CURRENCY_UNSET`
   (400) until a currency is chosen, where the stored guess let it through. A
   record without an amount is stored as before, alone and in an import.
+- The same holds for a send. A mail template or a flow text whose `currency`
+  hole names no code formats in the default currency. For a new organization
+  it now fails until a currency is chosen (`TEMPLATE_INVALID` from the mail
+  service; a flow text's node refuses the same hole), where the stored guess
+  let it render. A hole that names its code is
+  unchanged.
 - The first-run checklist and the Language & Region page suggest a currency
   and store it only when an administrator confirms it (see the
   `@object-ui/console` changeset of this release).

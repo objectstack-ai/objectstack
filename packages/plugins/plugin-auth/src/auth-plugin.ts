@@ -1075,7 +1075,8 @@ export class AuthPlugin implements Plugin {
     // [#46460, ruling record 8142681234] A new organization stores no
     // currency: nobody was asked at its creation. `localization.currency`
     // stays unset until an administrator saves it (the first-run checklist and
-    // the Language & Region settings page both offer the browser region's currency).
+    // the Language & Region settings page both suggest one, from the stored
+    // language first and the browser's language second).
     // A host's own `onOrganizationCreated` runs as given.
 
     this.declaredAuthOptions = captureDeclaredAuthOptions(authConfig);
