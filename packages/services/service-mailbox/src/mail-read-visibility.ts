@@ -104,13 +104,13 @@ export interface MailGateLogger {
 }
 
 /** Whether the caller holds `capability` in its resolved `systemPermissions`. */
-function callerHolds(context: MailReadMiddlewareCtx['context'], capability: string): boolean {
+export function callerHolds(context: MailReadMiddlewareCtx['context'], capability: string): boolean {
   const held = context?.systemPermissions;
   return Array.isArray(held) && held.includes(capability);
 }
 
 /** A stored id as the gates compare it, or `null` when the row carries none. */
-function idOf(value: unknown): string | null {
+export function idOf(value: unknown): string | null {
   if (typeof value !== 'string' && typeof value !== 'number') return null;
   const s = String(value);
   return s === '' ? null : s;

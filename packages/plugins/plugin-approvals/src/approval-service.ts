@@ -10611,18 +10611,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * {@link authorizeFileRead} admitted the caller. An error propagates, and the
    * storage service refuses the download on it.
    */
-  async recordOfFileOwner(actionId: string): Promise<{ object: string; recordId: string } | null> {
+  async downloadBasis(actionId: string): Promise<{ records: Array<{ object: string; recordId: string }> }> {
     const requestId = actionId ? await findChildRequestId(this.engine, 'sys_approval_action', actionId) : null;
-    if (!requestId) return null;
+    if (!requestId) return { records: [] };
     const [request] = await this.engine.find('sys_approval_request', {
       where: { id: requestId },
       fields: ['object_name', 'record_id'],
       limit: 1,
       context: SYSTEM_CTX,
     });
-    return request?.object_name && request.record_id
-      ? { object: String(request.object_name), recordId: String(request.record_id) }
-      : null;
+    return {
+      records: request?.object_name && request.record_id
+        ? [{ object: String(request.object_name), recordId: String(request.record_id) }]
+        : [],
+    };
   }
 
   /**

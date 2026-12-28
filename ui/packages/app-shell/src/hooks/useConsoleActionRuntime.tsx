@@ -38,6 +38,7 @@ import type {
   NavigationHandler,
   ParamCollectionHandler,
   ResultDialogHandler,
+  ResultDialogOutcome,
   ServerActionHandler,
   ToastHandler,
 } from '@object-ui/core';
@@ -279,7 +280,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
   // page (objectstack#46181); without one the dialog is drawn below.
   const showHostedResult = useActionResultDialogHost();
   const resultDialogHandler = useCallback<ResultDialogHandler>(
-    (spec: any, data: unknown, action?: any) => new Promise<void>((resolve) => {
+    (spec: any, data: unknown, action?: any) => new Promise<void | ResultDialogOutcome>((resolve) => {
       // Localize title/description/acknowledge + field labels via the
       // `_actions.<action>.resultDialog` convention (metadata literals as
       // fallback). The action's own object wins over the page object,

@@ -129,10 +129,6 @@ import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
-// The design-mode case makes the app menu preload its design-mode panel, a
-// fire-and-forget import() nothing awaits: loaded here, it cannot still be in
-// flight when the file ends. Same module as the app menu's own import().
-import '../DesignModeAreaMenu.js';
 import { SidebarProvider } from '@object-ui/components';
 import { AdapterCtx } from '@object-ui/react';
 import { registerUnsavedEdits } from '../../chrome/unsavedEdits';

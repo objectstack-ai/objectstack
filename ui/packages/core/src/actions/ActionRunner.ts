@@ -916,9 +916,11 @@ export interface ResultDialogFieldSpec {
   format?: SpecResultDialogField['format'];
   /**
    * Derived, like `format`: the cells of a `format: 'table'` field,
-   * `[{ path, label?, format? }]`, `path` read in one element of the array.
+   * `[{ path, label?, format?, recordLink? }]`, `path` read in one element of the array.
    */
   columns?: SpecResultDialogField['columns'];
+  /** Derived, like `format`: the record the shown value opens, `{ object, recordId }` (objectstack#46181). */
+  recordLink?: SpecResultDialogField['recordLink'];
 }
 export interface ResultDialogSpec {
   /** Derived `I18nLabel` — see `ResultDialogFieldSpec.label` on resolving it. */
@@ -932,17 +934,28 @@ export interface ResultDialogSpec {
   fields?: ResultDialogFieldSpec[];
 }
 
+/** What the reader did while an action's result was shown. */
+export interface ResultDialogOutcome {
+  /**
+   * They opened a record from the result in this window (`recordLink`)
+   * and are not taken off it: the runner then leaves out `onSuccess.navigate`, also one that would
+   * open a new tab, and runs every other step of the action (objectstack#46181).
+   */
+  openedRecord?: boolean;
+}
+
 /**
  * Result dialog handler — consumers provide to render the post-success
  * reveal dialog. Returns a promise that resolves when the user
  * acknowledges. Errors / rejections are treated as acknowledge for
- * cleanup purposes (the action already succeeded).
+ * cleanup purposes (the action already succeeded). It may answer what the
+ * reader did meanwhile; answering nothing says nothing special happened.
  */
 export type ResultDialogHandler = (
   spec: ResultDialogSpec,
   data: unknown,
   action?: ActionDef,
-) => Promise<void>;
+) => Promise<void | ResultDialogOutcome>;
 
 /**
  * The listeners `ActionRunner.onResultDialogOpen` registered, keyed by the
@@ -2832,11 +2845,13 @@ export class ActionRunner {
     // Open the reveal dialog. If no handler is registered we still mark the
     // execution successful but log — better to lose the value visibility
     // than to silently re-toast and dismiss it.
+    let openedRecord = false;
     if (hasResultDialog) {
       if (this.resultDialogHandler) {
         resultDialogOpenListeners.get(action)?.();
         try {
-          await this.resultDialogHandler(action.resultDialog!, result.data, action);
+          const outcome = await this.resultDialogHandler(action.resultDialog!, result.data, action);
+          openedRecord = outcome?.openedRecord === true;
         } catch (err) {
           // Acknowledgement failure is non-fatal; the underlying action already
           // succeeded. Log so consumers can wire it through their error reporter.
@@ -2888,6 +2903,9 @@ export class ActionRunner {
     // result for the hop to follow, and navigating away would leave that
     // screen or notice behind.
     //
+    // Nor does one whose reader opened a record from the result dialog
+    // (`ResultDialogOutcome.openedRecord`): they are where they chose to be.
+    //
     // That declared meaning is the key's ONLY meaning. The runner's older
     // chained-callback channel (`onSuccess?: ActionDef | ActionDef[]`,
     // dispatched through `executeChain`) was retired by objectui#5934
@@ -2899,7 +2917,7 @@ export class ActionRunner {
     // discriminator: stored rows are rehydrated UNPARSED (objectstack-ai/objectstack#3903), so the value
     // is still read as data, and a shape the spec refuses gets no reading —
     // no navigation, no callback dispatch, no lenient fallback.
-    if (result.success && !result.handedOff && action.onSuccess) {
+    if (result.success && !result.handedOff && !openedRecord && action.onSuccess) {
       const navigation = readOnSuccessNavigation(action.onSuccess);
       if (navigation) {
         this.navigateOnSuccess(navigation, action, result);

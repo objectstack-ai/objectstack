@@ -36,7 +36,10 @@
  *     REFERENCE is stale, and moves to REFERENCE. Moved rather than removed, so
  *     `@next` keeps resolving and never to something older than `@latest`;
  *   - a pre-release tag AT or ABOVE REFERENCE is a cycle in progress (say
- *     `next` = 19.0.0-next.1 over `latest` = 18.1.0) and is left alone;
+ *     `next` = 19.0.0-next.1 over `latest` = 18.1.0), or a daily snapshot of
+ *     the version after REFERENCE (`next` = 19.2.0-next.20261228.1 when 19.1.0
+ *     ships), and is left alone. A snapshot of REFERENCE itself is below it and
+ *     moves (ADR-0125, amendment of 2026-12-28, #46435);
  *   - a tag in `CHANNEL_TAGS` (`next`) whose version is STABLE and below
  *     REFERENCE is stale too, and moves to REFERENCE. The previous sweep put it
  *     there: moving `next` up to 18.5.0 leaves it on a stable version, and the
@@ -163,7 +166,7 @@ export const LATEST_SETTLE_DELAYS_MS = Object.freeze([5_000, 10_000, 20_000, 30_
 // floor requires the opened set to equal the declared set with each battery at
 // or above its own count. The counts are a floor, not an equality.
 const SELF_TEST_BATTERIES = Object.freeze({
-  '1. The plan: stale pre-release tags move, everything else stays': 10,
+  '1. The plan: stale pre-release tags move, everything else stays': 13,
   '2. The reference: a stable release, and the registry agreeing with it': 7,
   '3. Plan mode writes nothing; --apply writes exactly the plan': 5,
   '4. Failures are named, counted and never stop the rest': 7,
@@ -565,6 +568,10 @@ export async function selfTest() {
     t('... while a stale sibling beside it still moves', ahead.moves.length === 1 && ahead.moves[0].tag === 'beta', JSON.stringify(ahead));
     t('a pre-release of the SAME version as latest is below it, and moves', planTags({ latest: '18.1.0', next: '18.1.0-next.3' }, '18.1.0').moves.length === 1);
     t('a tag on a STABLE version is a maintenance line, never touched', planTags({ latest: '18.1.0', v17: '17.5.0' }, '18.1.0').moves.length === 0);
+    t('a daily snapshot of the version that ships is below it, and moves', planTags({ latest: '19.1.0', next: '19.1.0-next.20261228.2' }, '19.1.0').moves.length === 1);
+    const later = planTags({ latest: '19.1.0', next: '19.2.0-next.20261228.1' }, '19.1.0');
+    t('a daily snapshot of a LATER version is ahead of the release, and stays', later.moves.length === 0 && later.kept.length === 1, JSON.stringify(later));
+    t('a snapshot of the old shape, still on next, moves', planTags({ latest: '19.1.0', next: '0.0.0-next-20261228021641' }, '19.1.0').moves.length === 1);
     const odd = planTags({ latest: '18.1.0', canary: 'not-a-version', next: 42 }, '18.1.0');
     t('a non-semver value is ignored, not moved and not thrown on', odd.moves.length === 0 && odd.kept.length === 0, JSON.stringify(odd));
   }
