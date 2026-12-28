@@ -311,11 +311,11 @@ describe('[#46717] a list or an object sent as JSON text is refused with what to
             'Action param "watchers" (user): Invalid input: expected array, received string. Send a list of record ids'],
     ];
 
-    it.each(CASES)('%s: 400 VALIDATION_FAILED at REST, the same sentence over MCP, and no body', async (_what, params, message) => {
+    it.each(CASES)('%s: 400 VALIDATION_ERROR at REST, the same sentence over MCP, and no body', async (_what, params, message) => {
         const viaRest = boot();
         const response = await viaRest.rest('declared', params);
         expect(response.status).toBe(400);
-        expect(response.body.error.code).toBe('VALIDATION_FAILED');
+        expect(response.body.error.code).toBe('VALIDATION_ERROR');
         expect(response.body.error.message).toBe(`Invalid action params: ${message}`);
         expect(viaRest.executeAction).not.toHaveBeenCalled();
 

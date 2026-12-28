@@ -86,6 +86,15 @@ When an action declares a `visible` or `disabled` condition, its row in
 button and `run_action` does not check it, so an agent should read the record,
 or ask its user, before running the action on it.
 
+Each param of a row carries the JSON `type` of the value `run_action` takes:
+`string`, `number`, `boolean`, `array` or `object`. A `repeater`, a `vector`, a
+`multiselect` and a `multiple` lookup, user, select or file param are arrays;
+an `address`, a `location` and a `composite` are objects. A `json` param takes a
+list or an object and is listed as `object`. Where the word is not enough, the
+`description` ends with what to send, such as `List of record ids`. Send the
+list or the object itself, never its JSON text: a param that takes one refuses
+the text, and a `json` param hands it to the action as text.
+
 ### Describing an action for the LLM
 
 Add an optional `ai:` block to give the model a precise, LLM-facing description
