@@ -1,5 +1,5 @@
 ---
-'@object-ui/fields': minor
+'@object-ui/fields': patch
 '@object-ui/plugin-detail': patch
 '@object-ui/plugin-list': patch
 ---
