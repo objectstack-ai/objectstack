@@ -31,6 +31,9 @@ export function watched<T>(promise: Promise<T>) {
   return { state, done };
 }
 
+/** Transactions a test left open, which would keep its database from closing. */
+const open = new Set<() => Promise<void>>();
+
 /** Run `body` in a transaction of `server` that stays open until `commit` or `rollback`. */
 export async function openWith(server: UnitServer, body: () => Promise<unknown>) {
   const over = deferred();
@@ -43,11 +46,11 @@ export async function openWith(server: UnitServer, body: () => Promise<unknown>)
     if (undo) throw new Error('rolled back by the test');
   }, SYSTEM as never);
   done.catch(() => {});
+  const rollback = async () => { undo = true; over.resolve(); await done.catch(() => {}); };
+  open.add(rollback);
+  void done.finally(() => { open.delete(rollback); }).catch(() => {});
   await Promise.race([reached.promise, done]);
-  return {
-    commit: async () => { over.resolve(); await done; },
-    rollback: async () => { undo = true; over.resolve(); await done.catch(() => {}); },
-  };
+  return { commit: async () => { over.resolve(); await done; }, rollback };
 }
 
 export async function bootRecordUnits(database: Database, options: UnitDatabaseOptions = {}) {
@@ -78,6 +81,10 @@ export async function bootRecordUnits(database: Database, options: UnitDatabaseO
   });
   return {
     ...t, other, by: write(t.one), byOther: write(other),
+    close: async () => {
+      for (const rollback of open) await rollback();
+      await t.close();
+    },
     /** `record unit` for each row of the rule. */
     shared: async (rule = RULE) => (await t.rowsOf(rule)).map((row) => `${row.record_id} ${row.recipient_id}`),
     record: async (id: string) => (await t.read(DEAL, { id }))[0],

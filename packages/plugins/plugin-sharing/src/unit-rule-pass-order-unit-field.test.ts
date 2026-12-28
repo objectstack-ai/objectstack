@@ -96,7 +96,7 @@ for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
     const writeRule = (server: UnitServer, data: Record<string, unknown>) =>
       server.ql.update('sys_sharing_rule', { id: RULE, ...data }, { context: SYSTEM } as never);
 
-    const NEW = { id: 'd_new', stage: 'open', owner_id: 'u_owner', organization_id: ORG, unit_id: EAST, second_unit_id: SOUTH };
+    const NEW = { id: 'd_new', stage: 'open', owner_id: 'u_owner', organization_id: ORG, unit_id: EAST, second_unit_id: 'bu_west' };
     /** Each save of a record, and the record it is about. `d_old` starts in the east and open, `d_shut` closed. */
     const SAVES: Record<string, { id: string; write(server: UnitServer): Promise<unknown>; inside?: true }> = {
       'an update that moves the record': { id: 'd_old', write: (server) => server.ql.update(DEAL, { id: 'd_old', unit_id: SOUTH }, { context: SYSTEM } as never) },
@@ -153,5 +153,29 @@ for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
         expect(had).toEqual(given);
       }, 60_000);
     });
+
+    /** Answer every request for an object's lock on both servers with `answer`. */
+    const lockAnswers = (answer: (server: UnitServer) => unknown) => {
+      for (const server of [t.one, t.other]) (server.driver as any).objectLockFor = () => async () => answer(server);
+    };
+
+    it.runIf(waits)('without the lock the same orders leave a row the rule does not give, so the lock is what keeps them', async () => {
+      const left: string[] = [];
+      for (const ruleWrite of ['switched off', 'deleted', 'given another field', 'moved to another object']) {
+        await begin(RULE_WRITES[ruleWrite]!);
+        lockAnswers(() => ({ lock: 'not-needed' }));
+        const open = await openWith(t.other, () => SAVES['an update that moves the record']!.write(t.other));
+        // It can still wait for a row that the save removed: what it then misses is the row the save wrote.
+        const second = watched(RULE_WRITES[ruleWrite]!.write(t.one));
+        await pause(REACHES_THE_LOCK_MS);
+        await open.commit();
+        await second.done;
+        const { given, had } = await rows('d_old');
+        if (had.some((row) => !given.includes(row))) left.push(ruleWrite);
+        await t.close();
+      }
+      expect(left).toEqual(['switched off', 'deleted', 'given another field', 'moved to another object']);
+      await boot();
+    }, 60_000);
   });
 }
