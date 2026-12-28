@@ -114,9 +114,11 @@ function setViewportWidth(width: number) {
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
 }
 
-function renderSidebar(app: { name: string }, width: number) {
+const WORKBENCH = { name: 'workbench', label: 'Workbench', active: true, _packageId: 'com.objectstack.workbench', navigation: [] };
+
+function renderSidebar(app: { name: string }, width: number, more: unknown[] = []) {
   setViewportWidth(width);
-  metadataState = { apps: [HOTCRM, PLAIN], objects: [] };
+  metadataState = { apps: [HOTCRM, PLAIN, ...more], objects: [] };
   navContext = { context: 'app', currentAppName: app.name };
   return render(
     <MemoryRouter initialEntries={[`/apps/${app.name}`]}>
@@ -160,6 +162,14 @@ describe('the phone drawer header shows the app\'s glyph and name (objectui#1220
     // No separate "Home" text row any more; the rest of the drawer is unchanged.
     expect(screen.queryByText('Home')).not.toBeInTheDocument();
     expect(screen.getByText('Leads')).toBeInTheDocument();
+  });
+
+  it('where the platform home is served, 「All apps」 goes there, not to the landing, which may be this app (objectstack#46639)', async () => {
+    renderSidebar(HOTCRM, 375, [WORKBENCH]);
+    expect(await screen.findByTestId('mobile-sidebar-home')).toHaveAttribute(
+      'href',
+      '/apps/com.objectstack.workbench/component/workbench/home',
+    );
   });
 
   it('CONTROL — on desktop there is no drawer header and the sidebar draws no image', () => {

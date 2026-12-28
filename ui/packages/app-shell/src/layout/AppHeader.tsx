@@ -57,6 +57,7 @@ import {
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { isWorkbenchApp } from '../console/workbenchApp.js';
 import { isPhoneTabRoute } from './phoneTabs.js';
+import { usePlatformHomePath } from '../hooks/usePlatformHomePath.js';
 import { usePhoneHomeReturn } from './phoneHomeReturn.js';
 import { PhonePageBarEnd, PhonePageBarTitle, useHasPhonePageBar } from './PhonePageBar.js';
 
@@ -396,6 +397,8 @@ export function AppHeader({
   // objectui#7256 — the brand logo's target follows the product's DECLARED
   // landing, so the chrome cannot offer a second, contradicting "home".
   const homePath = useHomePath();
+  // On a phone Home is the platform home, never the landing, which may be the app in view.
+  const platformHomePath = usePlatformHomePath();
   // objectstack#35881 — on a phone inside an app the menu is a page of the
   // app. On that page and the two inbox pages the bottom bar opens
   // (`isPhoneTabRoute`), the bar's left is the app pill with one name,
@@ -774,7 +777,7 @@ export function AppHeader({
             pill's words for the same place (objectstack#37163). The product's
             name stays its tooltip. */}
         <ProductHomeMark
-          homePath={homePath}
+          homePath={(phone && platformHomePath) || homePath}
           label={
             phone
               ? t('layout.appSwitcher.productHome', {

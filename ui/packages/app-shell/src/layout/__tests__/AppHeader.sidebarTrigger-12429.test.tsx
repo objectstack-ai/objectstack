@@ -338,6 +338,11 @@ describe('on a phone the left slot goes back to the app\'s home (objectstack#358
     route.pathname = '/apps/cloud_control';
     mountApp();
     expect(screen.getByTestId('app-bar-product-home')).not.toHaveClass('hidden');
+    // In an app it goes to the home, not to the landing, which may be this app.
+    expect(screen.getByTestId('app-bar-product-home')).toHaveAttribute(
+      'href',
+      '/apps/com.objectstack.workbench/component/workbench/home',
+    );
     expect(screen.getByTestId('app-bar-home-separator')).toBeInTheDocument();
   });
 
