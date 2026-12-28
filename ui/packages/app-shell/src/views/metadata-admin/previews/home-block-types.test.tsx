@@ -14,6 +14,11 @@ import { t } from '../i18n';
 import { PageBlockCanvas } from './PageBlockCanvas';
 import { PagePreview } from './PagePreview';
 import { HOME_BLOCK_META, offeredHomeBlocks } from './home-block-types';
+// The source's `import()` targets, paid at collection (check:test-source-alias).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 afterEach(cleanup);
 

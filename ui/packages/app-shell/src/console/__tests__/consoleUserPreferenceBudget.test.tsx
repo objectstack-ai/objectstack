@@ -114,6 +114,11 @@ import { useLandingPreference } from '../../context/LandingPreferenceProvider';
 import { useObjectListLayout } from '../../views/listLayoutStore';
 import { useRecordPagePreferences } from '@object-ui/react';
 import { createPreferenceFramework, preferenceRowId as rowId, type PreferenceFramework } from './preferenceFramework';
+// The source's `import()` targets, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 
 const FAVORITES_KEY = 'ui.favorites';
 const RECENT_KEY = 'ui.recent';

@@ -65,6 +65,8 @@ import {
   isWorkbenchTaskOverdue,
 } from '../WorkbenchTaskColumn';
 import { __resetHeldAnswers } from '../../../hooks/useHeldAnswer';
+// The source's `import()` targets, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const DAY = 24 * 60 * 60 * 1000;
 const iso = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
