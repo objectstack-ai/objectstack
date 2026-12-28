@@ -93,7 +93,7 @@ for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
       const driver = t.one.driver as any;
       await inTransaction(async () => {
         const transaction = await driver.beginTransaction({ isolationLevel: 'read_committed' });
-        const context = { ...SYSTEM, transaction } as never;
+        const context = { ...(SYSTEM as object), transaction } as never;
         await t.one.ql.update(DEAL, { id: 'd1', unit_id: SOUTH }, { context } as never);
         await t.one.ql.update(DEAL, { id: 'd1', stage: 'closed' }, { context } as never);
         expect(await t.shared()).toEqual([`d1 ${EAST}`]);

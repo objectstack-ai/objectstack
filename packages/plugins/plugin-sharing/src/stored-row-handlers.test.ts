@@ -271,6 +271,7 @@ describe('what a rule write does to its unit rows is judged by the stored rule, 
     const heard: unknown[] = [];
     bindUnitRuleWriteOrder(server.ql as never, {
       followRuleWrite: async (previous, current, id) => { heard.push([id, Boolean(previous?.active), current && Boolean(current.active)]); },
+      followRuleCreation: async () => {},
     });
     server.ql.registerHook(event, hook as never, { object, priority: 100 });
     await write(server.ql);

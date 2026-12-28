@@ -59,7 +59,7 @@ for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
       const driver = t.one.driver as any;
       const transaction = await driver.beginTransaction({ isolationLevel });
       return {
-        context: { ...SYSTEM, tenantId: ORG, transaction } as never,
+        context: { ...(SYSTEM as object), tenantId: ORG, transaction } as never,
         commit: () => driver.commit(transaction), rollback: () => driver.rollback(transaction),
       };
     };
