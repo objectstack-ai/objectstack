@@ -606,7 +606,8 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   },
   { site: 'assignmentRules[]', stack: { assignmentRules: [{ name: 'ar' }] }, entries: ['system-work-names-the-organization-day'] },
   { site: 'sharingRules[]', stack: { sharingRules: [{ name: 's' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'sharing-rule-condition-injected-column-type-judged'] },
-  { site: 'permissions[]', stack: { permissions: [{ name: 'p' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused', 'external-member-record-without-owner-needs-row-rule', 'default-permission-set-holds-no-recycle-bin-management'] },
+  { site: 'permissions[]', stack: { permissions: [{ name: 'p' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused', 'external-member-record-without-owner-needs-row-rule', 'default-permission-set-holds-no-recycle-bin-management', 'row-rule-judged-on-the-drafted-object'] },
+  { site: 'objects[].defaultRowScope', stack: { objects: [{ name: 'o', defaultRowScope: { name: 's', operation: 'select', using: 'record.a == 1' } }] }, entries: ['row-rule-judged-on-the-drafted-object'] },
   { site: 'permissionExtensions[]', stack: { permissionExtensions: [{ extend: 'p' }] }, entries: ['default-permission-set-holds-no-recycle-bin-management'] },
   { site: 'data[] (a seed dataset)', stack: { data: [seed] }, entries: ['system-work-names-the-organization-day', ...SEED] },
   {

@@ -190,6 +190,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:refusal-translation-template-judged': ['translations'],
   '19:related-lists-declared-is-tab-list': ['objects', 'objectExtensions'],
   '19:revise-window-way-back-label-refused': ['flows'],
+  '19:row-rule-judged-on-the-drafted-object': ['permissions', 'objects'],
   '19:row-table-row-action-copy-templates-refused': ['pages'],
   '19:screen-field-type-closed': ['flows'],
   '19:seal-default-chain-column-refused': ['objects'],

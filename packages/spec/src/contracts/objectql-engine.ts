@@ -277,7 +277,10 @@ export interface EngineFilterJudgementOptions {
      * would (the system columns it injects). The judged object and every object
      * a relation condition reaches are looked up here first and in the registry
      * after, so an object not stated is judged exactly as without this option.
-     * Nothing is registered. An entry that carries no name is ignored.
+     * Nothing is registered. An entry that carries no name is ignored. The
+     * driver verdict is not judged for a stated object the registry does not
+     * know or holds on another datasource: where it will be routed is not known
+     * yet.
      */
     objects?: readonly ServiceObject[];
 }

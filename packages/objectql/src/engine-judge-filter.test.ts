@@ -344,4 +344,100 @@ describe('[#20157] ObjectQL.judgeFilter: judge a where without executing it', ()
       expect({ code: thrown!.code, status: thrown!.status }).toEqual({ code: 'OBJECT_NOT_FOUND', status: 404 });
     });
   });
+
+  // [#46713] The metadata publish gate judges a row rule before the objects
+  // beside it are registered, so it states what they will be.
+  describe('definitions the caller states (`objects`)', () => {
+    const NEW = 'judge_new';
+    const NEW_OBJECT = {
+      name: NEW,
+      label: 'Judge new',
+      fields: {
+        title: { type: 'text' },
+        amount: { type: 'number' },
+        is_big: { type: 'formula', expression: 'record.amount > 100', returnType: 'boolean' },
+        deal: { type: 'lookup', reference: DEAL },
+        parent: { type: 'tree' },
+      },
+    };
+    const DEAL_BECOMING = {
+      ...DEAL_SCHEMA,
+      fields: { ...DEAL_SCHEMA.fields, title: { type: 'formula', expression: 'record.owner_id' }, region: { type: 'text' } },
+    };
+    const stating = (...objects: unknown[]) => ({ objects }) as unknown as EngineFilterJudgementOptions;
+
+    it.each<[string, Where, string]>([
+      ['a virtual field', { is_big: true }, 'INVALID_FIELD'],
+      ['a field it does not declare', { nope: 1 }, 'INVALID_FIELD'],
+      ['a text operator on a number', { amount: { $contains: '5' } }, 'INVALID_FILTER'],
+    ])('an object the registry does not know is judged on the stated one, as execution judges it once registered: %s', async (_what, where, code) => {
+      const verdict = refused(engine.judgeFilter(NEW, where, stating(NEW_OBJECT)));
+      expect({ code: verdict.code, status: verdict.status }).toEqual({ code, status: 400 });
+
+      engine.registry.registerObject(NEW_OBJECT as any);
+      const thrown = await refusalOf(engine.find(NEW, { where }));
+      expect({ code: thrown!.code, status: thrown!.status, message: thrown!.message })
+        .toEqual({ code: verdict.code, status: verdict.status, message: verdict.message });
+    });
+
+    it.each<[string, Where]>([
+      ['a stored field', { amount: { $gt: 100 } }],
+      ['the owner column registration injects', { owner_id: 'u_1' }],
+      ['the organization column registration injects', { organization_id: 'o_1' }],
+      ['an audit column registration injects', { created_by: 'u_1' }],
+    ])('what it will run is ok: %s', async (_what, where) => {
+      expect(engine.judgeFilter(NEW, where, stating(NEW_OBJECT))).toEqual({ ok: true });
+      engine.registry.registerObject(NEW_OBJECT as any);
+      await expect(engine.find(NEW, { where })).resolves.toEqual([]);
+    });
+
+    it('stands in front of the registry for an object it knows, and for one a relation condition reaches', () => {
+      expect(engine.judgeFilter(DEAL, { title: 'x' })).toEqual({ ok: true });
+      expect(refused(engine.judgeFilter(DEAL, { title: 'x' }, stating(DEAL_BECOMING))).code).toBe('INVALID_FIELD');
+      expect(refused(engine.judgeFilter(DEAL, { region: 'x' })).code).toBe('INVALID_FIELD');
+      expect(engine.judgeFilter(DEAL, { region: 'x' }, stating(DEAL_BECOMING))).toEqual({ ok: true });
+
+      expect(engine.judgeFilter(NEW, { deal: { title: 'x' } }, stating(NEW_OBJECT))).toEqual({ ok: true });
+      expect(refused(engine.judgeFilter(NEW, { deal: { title: 'x' } }, stating(NEW_OBJECT, DEAL_BECOMING))).code).toBe('INVALID_FIELD');
+    });
+
+    // The recording driver declares no semi-join, so a registered object's
+    // nested condition is the driver's to refuse; a stated one's route is unknown.
+    it('a nested condition is judged on the related object, stated or registered, and not on a driver it is not routed to yet', async () => {
+      const relations = stating(NEW_OBJECT);
+      expect(refused(engine.judgeFilter(NEW, { deal: { is_open: true } }, relations)).code).toBe('INVALID_FIELD');
+      expect(refused(engine.judgeFilter(NEW, { parent: { is_big: true } }, relations)).code).toBe('INVALID_FIELD');
+      expect(engine.judgeFilter(NEW, { deal: { amount: 5 } }, relations)).toEqual({ ok: true });
+      expect(engine.judgeFilter(NEW, { parent: { amount: 5 } }, relations)).toEqual({ ok: true });
+
+      engine.registry.registerObject(NEW_OBJECT as any);
+      const routed = refused(engine.judgeFilter(NEW, { deal: { amount: 5 } }));
+      expect(routed.code).toBe('INVALID_FILTER');
+      expect(engine.judgeFilter(NEW, { deal: { amount: 5 } }, relations)).toEqual(routed);
+      expect(engine.judgeFilter(NEW, { deal: { amount: 5 } }, stating({ ...NEW_OBJECT, datasource: 'other' }))).toEqual({ ok: true });
+    });
+
+    it('an object this deployment declares platform-global gets no organization column here either', () => {
+      engine.registry.setDeploymentPlatformGlobalObjects([NEW]);
+      expect(refused(engine.judgeFilter(NEW, { organization_id: 'o_1' }, stating(NEW_OBJECT))).code).toBe('INVALID_FIELD');
+      expect(engine.judgeFilter(NEW, { owner_id: 'u_1' }, stating(NEW_OBJECT))).toEqual({ ok: true });
+    });
+
+    it('an object that is not stated is judged as without the option, message included', () => {
+      for (const where of [{ is_open: true }, { amount: { $contains: '5' } }, { title: 'x' }] as Where[]) {
+        expect(engine.judgeFilter(DEAL, where, stating(NEW_OBJECT))).toEqual(engine.judgeFilter(DEAL, where));
+        expect(engine.judgeFilter(DEAL, where, stating())).toEqual(engine.judgeFilter(DEAL, where));
+      }
+      expect(engine.judgeFilter('judge_unregistered', { is_open: true }, stating(NEW_OBJECT))).toEqual({ ok: true });
+    });
+
+    it('registers nothing, leaves the stated body as it was and calls no driver', () => {
+      const body = structuredClone(NEW_OBJECT);
+      calls.length = 0;
+      engine.judgeFilter(NEW, { is_big: true }, stating(body));
+      expect(body).toEqual(NEW_OBJECT);
+      expect(engine.registry.getObject(NEW)).toBeUndefined();
+      expect(calls).toEqual([]);
+    });
+  });
 });

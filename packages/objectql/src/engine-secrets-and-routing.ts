@@ -159,7 +159,15 @@ export class SecretsAndRoutingFacet {
       // (`judgeWhereAdmission`). A name this engine routes to no driver
       // answers `null`: that verdict is not judged here, and execution
       // raises its own routing error.
+      // [#46713] Nor is it for a stated object whose route the registry cannot
+      // tell yet: one it does not know, or one stated on another datasource.
       (name) => {
+        const definition = stated?.(name);
+        if (definition !== undefined) {
+          const registered = this._registry.getObject(name);
+          if (registered === undefined) return null;
+          if ((registered.datasource ?? 'default') !== (definition.datasource ?? 'default')) return null;
+        }
         try {
           return this.getDriver(name);
         } catch {

@@ -191,6 +191,15 @@ describe('judgeFilter contract — the engine judges a filter without running it
     expect(typeof preJudge).toBe('function');
   });
 
+  it('`objects` is optional and takes the definitions a host already holds, without a cast', () => {
+    type Objects = EngineFilterJudgementOptions['objects'];
+    const stated = (engine: IObjectQLEngine, scope: FilterCondition, written: ServiceObject) =>
+      engine.judgeFilter?.('deal', scope, { operation: 'find', objects: [written] });
+    expect(typeof stated).toBe('function');
+    const optional: undefined extends Objects ? 'optional' : never = 'optional';
+    expect(optional).toBe('optional');
+  });
+
   it('a refusal carries code, status and message; ok carries nothing else', () => {
     const read = (verdict: EngineFilterJudgement) =>
       verdict.ok ? null : { code: verdict.code, status: verdict.status, message: verdict.message };
