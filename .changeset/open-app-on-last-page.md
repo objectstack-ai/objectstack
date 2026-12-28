@@ -25,5 +25,5 @@ grey rows before its own. Lists of many dates and coloured
 options draw faster, because a date's formatter and a colour's palette are kept
 instead of built again for every cell.
 
-Clause-②: no
+Clause-②: yes (widening) — widened face: one new key, `layout.appSwitcher.lastPage`, in `@object-ui/i18n` (its TranslationKeys and all eleven locale packs)
 Metadata-protocol: none
