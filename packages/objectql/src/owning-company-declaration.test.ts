@@ -100,6 +100,11 @@ describe('[ADR-0117] the registry and the owning company', () => {
       expect(served('stock')).toBeUndefined();
     });
 
+    it('counts a stored body that still says ownership \'business_unit\' as an object without one', () => {
+      expect(() => own({ ...STOCK, ownership: 'business_unit', fields: number('company') }))
+        .toThrow(expect.objectContaining({ name: 'ObjectCompanyUniqueRefusedError', message: expect.stringContaining('field `erp_ref`') }));
+    });
+
     it('does not build an extension\'s on an object without one, and names it once at error, whichever registers first', () => {
       registry.registerObject({ name: 'stock', fields: { ...number('company'), note: { type: 'text', label: 'Note' } },
         indexes: [{ fields: ['code'], unique: 'company' }, { fields: ['note'], unique: 'organization' }] } as any, 'other', undefined, 'extend', 200);

@@ -166,9 +166,10 @@
 >   直到作者改掉（转换 `object-ownership-business-unit-to-org`，迁移条目 `object-ownership-business-unit-retired`）。
 > - 比提议多一个例外，由负责安全的席位提出（记录 [`8130367555`](https://github.com/objectstack-ai/objectstack/pull/46373#issuecomment-8130367555)）：自己声明了 `owner_id` 字段的对象，答「否」也不改写，照旧加载，留给作者决定。
 >   启动时只点名答「是」的。
-> - **读法，等 os-zhuang 答复**：上面「已存的这类对象照常加载」一句没有说用什么做法。值一旦离开枚举，一个没有改写的对象会让整个应用包加载失败，所以把这个值的拒绝放进
+> - **做法**：上面「已存的这类对象照常加载」一句没有说用什么做法。值一旦离开枚举，一个没有改写的对象会让整个应用包加载失败，所以把这个值的拒绝放进
 >   `AT_REST_TOLERATED_RULES`（`packages/spec/src/automation/at-rest-tolerance.ts`）：只在加载已存的内容时放行，并报告一条。问题记在
->   [`8128476848`](https://github.com/objectstack-ai/objectstack/issues/45641#issuecomment-8128476848)。
+>   [`8128476848`](https://github.com/objectstack-ai/objectstack/issues/45641#issuecomment-8128476848)；本专题的维护者 2026-12-28 07:26Z 选了「继续加载，只提醒」（记录
+>   [`8142856587`](https://github.com/objectstack-ai/objectstack/issues/45641#issuecomment-8142856587)），随 os-zhuang 批准带本注记的 PR 生效。
 > - 对象要记下记录属于哪个单元，自己声明一个指向 `sys_business_unit` 的字段（2026-12-25 注记的裁定 2）。
 
 > **注记（2026-12-27，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：新建单元时没有预览。** 2026-12-24 注记的第三点说，在类型为 `company` 的树顶下建第一家公司也先出预览。这一半不做。
