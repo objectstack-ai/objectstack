@@ -208,7 +208,7 @@ describe('RecordAttachmentsPanel — a new version', () => {
       s.refuse['POST /storage/upload/complete'] = { status: 403, code: 'ATTACHMENT_PARENT_ACCESS' };
     });
     await uploadVersion(user);
-    expect(await screen.findByRole('alert')).toHaveTextContent("You don't have access to attach files to this record.");
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("You don't have access to attach files to this record."));
     server.refuse = {};
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('button', mark(2))).toBeInTheDocument();
@@ -297,7 +297,7 @@ describe('RecordAttachmentsPanel — version history', () => {
     server.add({ fileId: 'theirs', fileName: 'contract.pdf', uploadedBy: 'u3', note: null });
     await user.click(within(line(1)).getByRole('button', { name: 'Restore version 1' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restore' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('nothing was restored');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('nothing was restored'));
     await waitFor(() => expect(line(3)).toHaveTextContent('Current'));
     expect(server.versions).toHaveLength(3);
   });
@@ -308,7 +308,7 @@ describe('RecordAttachmentsPanel — version history', () => {
     });
     await choose(user, 'Version history');
     const dialog = await screen.findByTestId('attachment-version-history');
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('could not be loaded');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('could not be loaded'));
     server.refuse = {};
     await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(line(2)).toBeInTheDocument());

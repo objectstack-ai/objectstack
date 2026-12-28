@@ -1487,13 +1487,14 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   // objectstack#44828: `chartNotes.*`, what a chart says when it cannot draw
   // all it was given, read under `ChartNote` (`chartNotes.tsx`).
   'packages/i18n/src/namespaces/chart-notes/': Object.freeze(['packages/plugin-charts/src/']),
-  // objectstack#44828: `chatWords.*`, `appPages.*` and `embeddableForm.*`, each
-  // read by one package behind its own frame (`chatWords.tsx`,
-  // `appPageWords.tsx`, `embeddableFormWords.ts`).
+  // objectstack#44828, #46526: `chatWords.*`, `appPages.*`, `embeddableForm.*` and
+  // `attachmentVersions.*`, each read by one package behind its own frame (`chatWords.tsx`,
+  // `appPageWords.tsx`, `embeddableFormWords.ts`, `AttachmentVersionDialogs.tsx`).
   'packages/i18n/src/namespaces/block-words/': Object.freeze([
     'packages/plugin-chatbot/src/',
     'packages/plugin-designer/src/',
     'packages/plugin-form/src/',
+    'packages/app-shell/src/views/',
   ]),
   // objectstack#46053: `capability.description.*`, read by `capabilityDescriptionOf`, with
   // the registry's English as the default until the catalogue has landed.

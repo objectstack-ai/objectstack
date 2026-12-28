@@ -1,12 +1,12 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * @object-ui/i18n — the `block-words` namespace: what three blocks that are
+ * @object-ui/i18n — the `block-words` namespace: what four blocks that are
  * never on the console's first screen say (objectstack#44828).
  *
  * ## What this is
  *
- * Three groups as one PARTIAL pack per platform locale table tag —
+ * Four groups as one PARTIAL pack per platform locale table tag —
  * `./<tag>.ts`, each the same shape as `../../locales/<tag>.ts` holding only
  * these groups (`./zh-Hant.ts` generated from `./zh-Hans.ts` by
  * `gen:zh-hant`):
@@ -18,23 +18,26 @@
  *     what the create and edit app pages say about a save;
  *   - `embeddableForm`, read by `@object-ui/plugin-form`
  *     (`embeddableFormWords.ts`): what the embeddable form says around its
- *     fields.
+ *     fields;
+ *   - `attachmentVersions`, read by `@object-ui/app-shell`
+ *     (`AttachmentVersionDialogs.tsx`): what the attachments panel's version
+ *     dialogs say (objectstack#46526).
  *
- * Each of those three files is its package's frame: no word is drawn until
+ * Each of those files is its package's frame: no word is drawn until
  * {@link useBlockWordsNamespace} has the page's language. One namespace and not
- * three, because each group is a few short lines: a chunk apiece would cost
+ * four, because each group is a few short lines: a chunk apiece would cost
  * more than it saves.
  *
  * ## Why it is lazy
  *
  * `locales/en.ts` is the console's one EAGER catalogue, and
  * `ui/scripts/check-eager-closure-budget.mjs` holds its chunk,
- * `i18n-locale-en`, under a ceiling of its own. None of the three blocks is on
+ * `i18n-locale-en`, under a ceiling of its own. None of the blocks is on
  * the first screen.
  *
  * ⛔ A key another surface reads belongs in the pack, not here: a key here is
  * only reachable under {@link useBlockWordsNamespace}. `PACK_NAMESPACE_FRAMES`
- * in `ui/scripts/check-i18n-call-site-keys.mjs` names the three packages.
+ * in `ui/scripts/check-i18n-call-site-keys.mjs` names the packages.
  *
  * ## Residency
  *
@@ -56,7 +59,7 @@ import {
 export const BLOCK_WORDS_NAMESPACE = 'block-words';
 
 /** The pack groups its catalogues hold. */
-export const BLOCK_WORDS_NAMESPACE_GROUPS: readonly string[] = Object.freeze(['chatWords', 'appPages', 'embeddableForm']);
+export const BLOCK_WORDS_NAMESPACE_GROUPS: readonly string[] = Object.freeze(['chatWords', 'appPages', 'embeddableForm', 'attachmentVersions']);
 
 /**
  * A key every catalogue defines and no pack does: whether an instance can

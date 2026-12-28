@@ -7,7 +7,8 @@
  *
  * Loaded when the first of them opens: the panel is in the console's first load
  * and these are not. They read and write only through the functions the panel
- * hands them.
+ * hands them. Their own words, `attachmentVersions.*`, load on demand too, and
+ * {@link withWords} keeps a dialog closed until they are there.
  */
 
 import * as React from 'react';
@@ -38,6 +39,15 @@ import {
 import { ArrowUpToLine, ChevronLeft, Download, Loader2, RefreshCw, Undo2 } from 'lucide-react';
 import { formatDateTime, type ConfirmationHandler } from '@object-ui/core';
 import { useDisplayLocale, type TranslateFn } from '@object-ui/i18n';
+import { useBlockWordsNamespace } from '@object-ui/i18n/namespaces/block-words';
+
+/** `Content`, drawn once the page's language has its words; in English when they cannot be fetched. */
+function withWords<P extends object>(Content: React.ComponentType<P>): React.ComponentType<P> {
+  return function WithWords(props: P) {
+    const { status } = useBlockWordsNamespace();
+    return status === 'loading' ? null : <Content {...props} />;
+  };
+}
 
 /** The server's limit on a version's note. */
 const NOTE_MAX_LENGTH = 1024;
@@ -90,7 +100,7 @@ function FileCard({ file, formatBytes, children }: { file: File; formatBytes: Fo
 }
 
 /** The chosen file and an optional note, before the next version is uploaded. */
-export function UploadVersionDialog({
+function UploadVersionContent({
   attachment,
   file,
   onChangeFile,
@@ -116,27 +126,27 @@ export function UploadVersionDialog({
         <DialogHeader className="min-w-0 pe-8 text-start">
           <DialogTitle>{t('detail.uploadAttachmentVersion', { defaultValue: 'Upload new version' })}</DialogTitle>
           <DialogDescription className="break-words">
-            {t('detail.attachmentVersionOf', { defaultValue: '{{name}}, now version {{version}}', name: attachment.name, version })}
+            {t('attachmentVersions.nowVersion', { defaultValue: '{{name}}, now version {{version}}', name: attachment.name, version })}
           </DialogDescription>
         </DialogHeader>
         <div className="min-w-0 rounded-lg border p-3">
           <FileCard file={file} formatBytes={formatBytes}>
             <Button type="button" variant="link" className="h-11 shrink-0 px-1 sm:h-8" onClick={onChangeFile}>
-              {t('detail.attachmentVersionChangeFile', { defaultValue: 'Choose another file' })}
+              {t('attachmentVersions.changeFile', { defaultValue: 'Choose another file' })}
             </Button>
           </FileCard>
         </div>
         <div className="grid gap-2">
           <Label htmlFor={noteId}>
-            {t('detail.attachmentVersionNote', { defaultValue: 'What changed' })}{' '}
+            {t('attachmentVersions.note', { defaultValue: 'What changed' })}{' '}
             <span className="font-normal text-muted-foreground">
-              {t('detail.attachmentVersionNoteOptional', { defaultValue: '(optional)' })}
+              {t('attachmentVersions.noteOptional', { defaultValue: '(optional)' })}
             </span>
           </Label>
           <Textarea id={noteId} value={note} maxLength={NOTE_MAX_LENGTH} rows={3} onChange={(e) => setNote(e.target.value)} />
         </div>
         <p className="text-sm text-muted-foreground">
-          {t('detail.attachmentVersionUploadHint', {
+          {t('attachmentVersions.uploadHint', {
             defaultValue: 'This becomes version {{next}}. Version {{version}} is kept, and you can restore it at any time.',
             next: version + 1,
             version,
@@ -169,7 +179,7 @@ function useVersionFacts(formatBytes: FormatBytes) {
  * The versions of one attachment: a dialog on a computer, a page on a phone.
  * Restoring asks first, then reads the list again.
  */
-export function VersionHistoryDialog({
+function VersionHistoryContent({
   attachment,
   loadVersions,
   restore,
@@ -242,7 +252,7 @@ export function VersionHistoryDialog({
   const askRestore = async (version: AttachmentVersion) => {
     const number = version.versionNumber;
     const confirmed = await confirm(
-      t('detail.restoreAttachmentVersionConfirm', {
+      t('attachmentVersions.restoreConfirm', {
         defaultValue:
           'The content of version {{version}} becomes the new version {{next}}, which is what people see when they open the attachment. Version {{current}} stays in the history.',
         version: number,
@@ -250,8 +260,8 @@ export function VersionHistoryDialog({
         current: current?.versionNumber ?? attachment.versionNumber,
       }),
       {
-        title: t('detail.restoreAttachmentVersionTitle', { defaultValue: 'Restore version {{version}}?', version: number }),
-        confirmText: t('detail.restoreAttachmentVersion', { defaultValue: 'Restore' }),
+        title: t('attachmentVersions.restoreTitle', { defaultValue: 'Restore version {{version}}?', version: number }),
+        confirmText: t('attachmentVersions.restore', { defaultValue: 'Restore' }),
       },
     );
     if (!confirmed) return;
@@ -261,12 +271,12 @@ export function VersionHistoryDialog({
       await restore(
         version,
         current,
-        t('detail.attachmentVersionRestoredNote', { defaultValue: 'Restored from version {{version}}', version: number }),
+        t('attachmentVersions.restoredNote', { defaultValue: 'Restored from version {{version}}', version: number }),
       );
     } catch (err) {
       setNotice(
         (err as { code?: unknown } | null)?.code === 'ATTACHMENT_VERSION_CHANGED'
-          ? t('detail.attachmentVersionsMoved', {
+          ? t('attachmentVersions.moved', {
               defaultValue: 'Someone updated this attachment first, so nothing was restored. The list now shows the latest versions.',
             })
           : describeError(err),
@@ -293,19 +303,19 @@ export function VersionHistoryDialog({
   const numberOf = (version: AttachmentVersion) => (
     <span className="inline-flex items-center gap-2 whitespace-nowrap font-medium">
       {t('detail.attachmentVersion', { defaultValue: 'Version {{version}}', version: version.versionNumber })}
-      {version.current && <Badge>{t('detail.attachmentVersionCurrent', { defaultValue: 'Current' })}</Badge>}
+      {version.current && <Badge>{t('attachmentVersions.current', { defaultValue: 'Current' })}</Badge>}
     </span>
   );
   const noteOf = (version: AttachmentVersion) =>
     version.note ? (
       <span className="whitespace-pre-wrap break-words">{version.note}</span>
     ) : (
-      <span className="text-muted-foreground">{t('detail.attachmentVersionNoNote', { defaultValue: 'No note' })}</span>
+      <span className="text-muted-foreground">{t('attachmentVersions.noNote', { defaultValue: 'No note' })}</span>
     );
   const downloadLabel = (version: AttachmentVersion) =>
-    t('detail.downloadAttachmentVersion', { defaultValue: 'Download version {{version}}', version: version.versionNumber });
+    t('attachmentVersions.download', { defaultValue: 'Download version {{version}}', version: version.versionNumber });
   const restoreLabel = (version: AttachmentVersion) =>
-    t('detail.restoreAttachmentVersionLabel', { defaultValue: 'Restore version {{version}}', version: version.versionNumber });
+    t('attachmentVersions.restoreLabel', { defaultValue: 'Restore version {{version}}', version: version.versionNumber });
   const canRestore = (version: AttachmentVersion) => canChange && !version.current;
   const uploadNew = () =>
     onUploadNew(
@@ -342,7 +352,7 @@ export function VersionHistoryDialog({
                 {canRestore(version) && (
                   <Button type="button" variant="outline" className="h-11 flex-1" aria-label={restoreLabel(version)} disabled={restoring} onClick={() => void askRestore(version)}>
                     <Undo2 className="me-2 size-4" aria-hidden="true" />
-                    {t('detail.restoreAttachmentVersion', { defaultValue: 'Restore' })}
+                    {t('attachmentVersions.restore', { defaultValue: 'Restore' })}
                   </Button>
                 )}
               </div>
@@ -356,11 +366,11 @@ export function VersionHistoryDialog({
     <Table className="[&_td]:px-2 [&_th]:px-2">
       <TableHeader>
         <TableRow>
-          <TableHead>{t('detail.attachmentVersionColumn', { defaultValue: 'Version' })}</TableHead>
-          <TableHead className="w-full">{t('detail.attachmentVersionNote', { defaultValue: 'What changed' })}</TableHead>
-          <TableHead className="whitespace-nowrap">{t('detail.attachmentVersionUploader', { defaultValue: 'Uploaded by' })}</TableHead>
-          <TableHead>{t('detail.attachmentVersionTime', { defaultValue: 'Time' })}</TableHead>
-          <TableHead>{t('detail.attachmentVersionSize', { defaultValue: 'Size' })}</TableHead>
+          <TableHead>{t('attachmentVersions.version', { defaultValue: 'Version' })}</TableHead>
+          <TableHead className="w-full">{t('attachmentVersions.note', { defaultValue: 'What changed' })}</TableHead>
+          <TableHead className="whitespace-nowrap">{t('attachmentVersions.uploader', { defaultValue: 'Uploaded by' })}</TableHead>
+          <TableHead>{t('attachmentVersions.time', { defaultValue: 'Time' })}</TableHead>
+          <TableHead>{t('attachmentVersions.size', { defaultValue: 'Size' })}</TableHead>
           <TableHead className="sticky end-0 bg-background" />
         </TableRow>
       </TableHeader>
@@ -379,7 +389,7 @@ export function VersionHistoryDialog({
                 <span className="flex items-center justify-end gap-1">
                   {canRestore(version) && (
                     <Button type="button" variant="outline" size="sm" aria-label={restoreLabel(version)} disabled={restoring} onClick={() => void askRestore(version)}>
-                      {t('detail.restoreAttachmentVersion', { defaultValue: 'Restore' })}
+                      {t('attachmentVersions.restore', { defaultValue: 'Restore' })}
                     </Button>
                   )}
                   {shown?.downloadable(version) && (
@@ -420,7 +430,7 @@ export function VersionHistoryDialog({
           )}
           {failed ? (
             <div className="flex flex-col items-start gap-2 py-4 text-sm text-muted-foreground" role="alert">
-              {t('detail.attachmentVersionsLoadFailed', { defaultValue: 'The version history could not be loaded.' })}
+              {t('attachmentVersions.loadFailed', { defaultValue: 'The version history could not be loaded.' })}
               <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={() => void read()}>
                 <RefreshCw className="me-1 size-4" aria-hidden="true" />
                 {t('common.retry', { defaultValue: 'Retry' })}
@@ -456,7 +466,7 @@ export function VersionHistoryDialog({
 function VersionLimit({ t, className }: { t: TranslateFn; className?: string }) {
   return (
     <p className={cn('text-xs text-muted-foreground', className)}>
-      {t('detail.attachmentVersionLimit', { defaultValue: 'Up to 100 versions are kept. After that, the oldest are removed first.' })}
+      {t('attachmentVersions.limit', { defaultValue: 'Up to 100 versions are kept. After that, the oldest are removed first.' })}
     </p>
   );
 }
@@ -466,7 +476,7 @@ function VersionLimit({ t, className }: { t: TranslateFn; className?: string }) 
  * is with the server and in use nowhere: leave it, look at the new version
  * first, or make it the version after that one.
  */
-export function VersionChangedDialog({
+function VersionChangedContent({
   attachmentId,
   loadVersions,
   onDiscard,
@@ -501,7 +511,9 @@ export function VersionChangedDialog({
     load.current(attachmentId).then(
       (versions) => {
         const found = versions.find((version) => version.current);
-        if (live) found ? setCurrent(found) : setFailed(true);
+        if (!live) return;
+        if (found) setCurrent(found);
+        else setFailed(true);
       },
       () => live && setFailed(true),
     );
@@ -520,17 +532,17 @@ export function VersionChangedDialog({
           </DialogTitle>
           <DialogDescription className="pt-2 leading-relaxed">
             {failed
-              ? t('detail.attachmentVersionsLoadFailed', { defaultValue: 'The version history could not be loaded.' })
+              ? t('attachmentVersions.loadFailed', { defaultValue: 'The version history could not be loaded.' })
               : !current || !facts
                 ? t('common.loading', { defaultValue: 'Loading…' })
                 : facts.who
-                  ? t('detail.attachmentVersionChangedBy', {
+                  ? t('attachmentVersions.changedBy', {
                       defaultValue: 'While you were uploading, {{name}} added version {{version}} ({{time}}). Your file is uploaded but not in use yet.',
                       name: facts.who,
                       version: current.versionNumber,
                       time: facts.when,
                     })
-                  : t('detail.attachmentVersionChangedAt', {
+                  : t('attachmentVersions.changedAt', {
                       defaultValue: 'While you were uploading, version {{version}} was added ({{time}}). Your file is uploaded but not in use yet.',
                       version: current.versionNumber,
                       time: facts.when,
@@ -549,10 +561,10 @@ export function VersionChangedDialog({
           {current && !failed && (
             <>
               <Button type="button" variant="outline" className={PHONE_BUTTON} onClick={onView}>
-                {t('detail.viewAttachmentVersion', { defaultValue: 'View version {{version}}', version: current.versionNumber })}
+                {t('attachmentVersions.view', { defaultValue: 'View version {{version}}', version: current.versionNumber })}
               </Button>
               <Button type="button" className={PHONE_BUTTON} onClick={() => onUploadNext(current)}>
-                {t('detail.uploadAsAttachmentVersion', { defaultValue: 'Upload as version {{version}}', version: current.versionNumber + 1 })}
+                {t('attachmentVersions.uploadAs', { defaultValue: 'Upload as version {{version}}', version: current.versionNumber + 1 })}
               </Button>
             </>
           )}
@@ -563,7 +575,7 @@ export function VersionChangedDialog({
 }
 
 /** Picked files that are named like listed attachments: one choice for each. */
-export function SameNameDialog({
+function SameNameContent({
   matches,
   onUpload,
   onClose,
@@ -603,7 +615,7 @@ export function SameNameDialog({
       <DialogContent className={cn('sm:max-w-[560px]', PHONE_SHEET)} aria-describedby={undefined} data-testid="attachment-same-name">
         <DialogHeader className="pe-8 text-start">
           <DialogTitle className="leading-tight">
-            {t('detail.attachmentSameName', {
+            {t('attachmentVersions.sameName', {
               count: matches.length,
               defaultValue: '{{count}} files have the same name as an attachment',
             })}
@@ -625,15 +637,15 @@ export function SameNameDialog({
                     index,
                     'keep',
                     !version,
-                    t('detail.attachmentSameNameKeep', { defaultValue: 'Keep both' }),
-                    t('detail.attachmentSameNameKeepHint', { defaultValue: 'Saved as a separate attachment' }),
+                    t('attachmentVersions.keepBoth', { defaultValue: 'Keep both' }),
+                    t('attachmentVersions.keepBothHint', { defaultValue: 'Saved as a separate attachment' }),
                   )}
                   {option(
                     index,
                     'version',
                     version,
-                    t('detail.attachmentSameNameVersion', { defaultValue: 'Upload as a new version' }),
-                    t('detail.attachmentSameNameVersionHint', {
+                    t('attachmentVersions.asVersion', { defaultValue: 'Upload as a new version' }),
+                    t('attachmentVersions.asVersionHint', {
                       defaultValue: 'Becomes version {{version}}; the old version is kept',
                       version: attachment.versionNumber + 1,
                     }),
@@ -655,3 +667,8 @@ export function SameNameDialog({
     </Dialog>
   );
 }
+
+export const UploadVersionDialog = withWords(UploadVersionContent);
+export const VersionHistoryDialog = withWords(VersionHistoryContent);
+export const VersionChangedDialog = withWords(VersionChangedContent);
+export const SameNameDialog = withWords(SameNameContent);
