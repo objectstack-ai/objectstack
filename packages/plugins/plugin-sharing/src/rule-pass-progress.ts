@@ -211,15 +211,18 @@ export class RulePassProgress {
     for (let i = 0; i < names.length; i += ID_CHUNK) {
       const chunk = names.slice(i, i + ID_CHUNK);
       try {
-        const written = await this.write(
-          { rule: { $in: chunk } },
-          { owed: true, pass: randomUUID(), version: null, settled_through: null, records_changed: 0 },
-        );
-        if (written < chunk.length) this.warn('no row for some of the rules yet', chunk);
+        if ((await this.mark(chunk)) < chunk.length) this.warn('no row for some of the rules yet', chunk);
       } catch (err) {
         this.warn(messageOf(err), chunk);
       }
     }
+  }
+
+  /** {@link owe} for a caller that asks again where it fails (`record-unit-owing.ts`): how many of `rules` have a row. Throws. */
+  async mark(rules: readonly string[]): Promise<number> {
+    return this.write(
+      { rule: { $in: [...rules] } }, { owed: true, pass: randomUUID(), version: null, settled_through: null, records_changed: 0 },
+    );
   }
 
   /** Which pass holds `rule`'s row now, for {@link release}; `undefined` when it has none, or cannot be read. Never throws. */

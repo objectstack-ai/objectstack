@@ -4354,6 +4354,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       name: {
         label: "الاسم"
       },
+      package_id: {
+        label: "معرّف الحزمة"
+      },
       operation: {
         label: "العملية",
         options: {

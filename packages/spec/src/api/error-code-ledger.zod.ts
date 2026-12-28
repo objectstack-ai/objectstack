@@ -397,6 +397,20 @@ export const ERROR_CODE_LEDGER = {
     // operator acts on, and none of them is a synonym of `RESOURCE_CONFLICT`
     // in the detector's sense or in meaning.
     'ACTION_DISABLED',
+    // [#46424] The two answers of a script action that reached its time limit,
+    // both 500 (`sandbox/quickjs-runner.ts`), each with a `userMessage` in the
+    // caller's language. They split on the one thing that decides whether the
+    // action may be sent again, which the standard `TIMEOUT` does not say:
+    //
+    //   - `ACTION_TIMED_OUT`: stopped, and nothing it wrote is stored. Answered
+    //     only when every write it asked for was in a transaction it opened and
+    //     did not commit. Sending it again is safe for the data.
+    //   - `ACTION_OUTCOME_UNKNOWN`: what it did may stand. It wrote outside a
+    //     transaction of its own, its commit had gone out, or it had sent a mail
+    //     or a timeline entry (`ctx.email.send`, `ctx.activity.append`), which no
+    //     transaction can hold. Read the record before sending it again.
+    'ACTION_OUTCOME_UNKNOWN',
+    'ACTION_TIMED_OUT',
     // [#14451] `POST /packages/:id/duplicate` was handed a source that is not a
     // BASE — a code-loaded or platform/marketplace package. 422 from the
     // `/packages` door (`domains/packages.ts`), refused BEFORE the protocol

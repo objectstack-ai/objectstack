@@ -4354,6 +4354,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       name: {
         label: "名前"
       },
+      package_id: {
+        label: "パッケージ ID"
+      },
       operation: {
         label: "操作",
         options: {

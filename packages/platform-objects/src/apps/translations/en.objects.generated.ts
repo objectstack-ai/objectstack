@@ -4354,6 +4354,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       name: {
         label: "Name"
       },
+      package_id: {
+        label: "Package ID"
+      },
       operation: {
         label: "Operation",
         options: {

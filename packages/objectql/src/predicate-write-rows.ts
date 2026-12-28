@@ -70,6 +70,13 @@ export interface PredicateWrite {
    * read, and wait for, rows another transaction holds (#44872).
    */
   inSlices?: boolean;
+  /**
+   * [ADR-0172 D2] Write none but rows of `matched`, however many they are: an
+   * `after*` hook must follow every row this update writes, and one that came to
+   * match since the read would be written without it. Of `settled` it writes those that
+   * are in both. For a driver that locks rows.
+   */
+  matchedOnly?: boolean;
   /** The driver's `updateMany` / `deleteMany`, bound to the payload. */
   write: (ast: QueryAST, driverOptions: DriverOptions | undefined) => Promise<unknown>;
 }
@@ -85,10 +92,15 @@ export interface PredicateWriteOutcome {
 export async function writeMatchedRows(w: PredicateWrite): Promise<PredicateWriteOutcome> {
   const { matched, ast, driverOptions, settled } = w;
   if (settled) {
-    if (settled.length === 0) return { result: 0, written: matched && [] };
-    const result = await w.write(reachOf(ast, settled, w.schema, w.idLimit), driverOptions);
+    const heard = w.matchedOnly && matched ? new Set(matched.map((row) => String(row?.id))) : undefined;
+    const rows = heard ? settled.filter((row) => heard.has(String(row?.id))) : settled;
+    if (rows.length === 0) return { result: 0, written: matched && [] };
+    const result = w.matchedOnly && rows.length > w.idLimit
+      ? await writeInSlices(w, rows, driverOptions)
+      : await w.write(reachOf(ast, rows, w.schema, w.idLimit), driverOptions);
     return matched === null ? { result, written: null } : byCount(matched, result);
   }
+  if (w.matchedOnly && matched?.length === 0) return { result: 0, written: matched };
   if (matched === null || matched.length === 0) {
     return { result: await w.write(ast, driverOptions), written: matched };
   }
@@ -140,21 +152,24 @@ async function writeLocked(w: PredicateWrite, matched: Row[], driverOptions: Dri
   const heldIds = new Set(held.map((row) => String(row.id)));
   const written = matched.filter((row) => heldIds.has(String(row.id)));
   if (written.length === 0) return { result: 0, written };
-  if (w.inSlices && written.length > w.idLimit) {
-    let count = 0;
-    for (let i = 0; i < written.length; i += w.idLimit) {
-      const answer = await w.write(withinIds(w.ast, written.slice(i, i + w.idLimit).map((row) => row.id)), driverOptions);
-      // An answer that is no count is left for the caller's shape check.
-      if (typeof answer !== 'number') return { result: answer, written };
-      count += answer;
-    }
-    return { result: count, written };
-  }
+  if ((w.inSlices || w.matchedOnly) && written.length > w.idLimit) return { result: await writeInSlices(w, written, driverOptions), written };
   // Past the limit the condition runs alone. The rows it reaches are the locked
   // ones; a row that came to match since the read is written without hooks, as
   // every predicate write did before.
   const bound = written.length <= w.idLimit ? withinIds(w.ast, written.map((row) => row.id)) : w.ast;
   return { result: await w.write(bound, driverOptions), written };
+}
+
+/** Write `rows` and no other, `idLimit` at a time: how many were written, or the first answer that is no count. */
+async function writeInSlices(w: PredicateWrite, rows: Row[], driverOptions: DriverOptions | undefined): Promise<unknown> {
+  let count = 0;
+  for (let i = 0; i < rows.length; i += w.idLimit) {
+    const answer = await w.write(withinIds(w.ast, rows.slice(i, i + w.idLimit).map((row) => row.id)), driverOptions);
+    // Left for the caller's shape check.
+    if (typeof answer !== 'number') return answer;
+    count += answer;
+  }
+  return count;
 }
 
 /** The rows the count accounts for. An answer that is no count is left for the caller's shape check. */

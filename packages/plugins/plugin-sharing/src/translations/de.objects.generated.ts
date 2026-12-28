@@ -155,6 +155,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Empfänger",
         help: "Der konkrete Benutzer, das Team, der Geschäftsbereich, die Position oder die Warteschlange, die Zugriff erhält — oder beim Empfängertyp „Feld“ der Name des Datensatzfelds, das den oder die Benutzer zum Teilen enthält."
       },
+      recipient_expand_as: {
+        label: "Reichweite des Geschäftsbereichs",
+        help: "Für eine Regel, die jeden Datensatz mit dem Geschäftsbereich teilt, der in einem seiner Felder steht: ob die untergeordneten Bereiche einbezogen sind. Noch nicht verfügbar."
+      },
       access_level: {
         label: "Zugriffsebene",
         help: "Was die Empfänger mit den passenden Datensätzen tun dürfen — sie lesen oder lesen und bearbeiten.",

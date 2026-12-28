@@ -4354,6 +4354,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       name: {
         label: "Nome"
       },
+      package_id: {
+        label: "ID do pacote"
+      },
       operation: {
         label: "Operação",
         options: {

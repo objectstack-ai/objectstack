@@ -151,6 +151,8 @@
     "RLSOperation (type)",
     "RLSUserContext (type)",
     "RLSUserContextSchema (const)",
+    "RecordUnitFieldRefusal (type)",
+    "RecordUnitFieldVerdict (type)",
     "RowLevelSecurityPolicy (type)",
     "RowLevelSecurityPolicyParsed (type)",
     "RowLevelSecurityPolicySchema (const)",
@@ -181,12 +183,14 @@
     "isPublicFormServedField (function)",
     "isSystemPermissionSetGrant (function)",
     "judgePermissionSetOwnerBinding (function)",
+    "judgeRecordUnitField (function)",
     "normalizeTenancyPosture (function)",
     "objectPermissionGrants (function)",
     "permissionForm (const)",
     "postureEnforcesWall (function)",
     "postureStampsOrganization (function)",
     "postureUsesUnionScope (function)",
+    "recordUnitFields (function)",
     "resolveObjectPermissionVerb (function)"
   ]
 }
