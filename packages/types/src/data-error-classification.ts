@@ -35,6 +35,7 @@ import {
     declaredRefusalMessage,
     declaredRefusalLines,
     packageScopedRefusalCandidates,
+    companyLimitDetails,
     relationFilterRefusal,
     UNDECLARED_HOOK_REFUSAL_CODE,
 } from './thrown-http-error.js';
@@ -1736,16 +1737,17 @@ function classifyDataError(error: any, object?: string): { status: number; body:
         // `details.candidates`, the member the `/actions` and `/meta` doors
         // answer; appended last, so every key this body carried keeps its
         // position. [#43834] So does a refused condition on a related record's
-        // field, with its reason. Every other declared refusal answers as it did.
+        // field, with its reason, and a company that was not added, with the
+        // numbers. Every other declared refusal answers as it did.
         const candidates = packageScopedRefusalCandidates(error);
-        const relation = relationFilterRefusal(error);
+        const stated = relationFilterRefusal(error) ?? companyLimitDetails(error);
         return {
             status: declaredStatus,
             body: {
                 error: msg,
                 ...thrownCodeFields(error, declaredStatus),
                 ...(object ? { object } : {}),
-                ...(candidates ? { details: { candidates } } : relation ? { details: relation } : {}),
+                ...(candidates ? { details: { candidates } } : stated ? { details: stated } : {}),
             },
         };
     }
