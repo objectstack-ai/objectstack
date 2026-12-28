@@ -26,7 +26,9 @@ import { CUSTOM_SHARING_MODELS } from './field-customization';
 //    type. A declaration (`sharingModel: 'public_read'`) is not a reading;
 //  - `'private'` compared with something called a sharing model or an OWD. The
 //    word alone is also an object's access posture, so the other side decides. A
-//    bucket the word was split into (`owd.effect`) is not the word.
+//    bucket the word was split into (`owd.effect`) is not the word. A function
+//    that answers the bucket under the model's name counts: `private` there covers
+//    an own-company read, and whether that is right is the reader's to say.
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', '.git', '.turbo', '.cache', '.objectstack', 'coverage', '__tests__', '__mocks__', 'test', 'tests']);
@@ -77,6 +79,7 @@ const READERS: Readonly<Record<string, string>> = {
   'packages/lint/src/validate-security-posture.ts': 'both rules are about records only their owner reads, which `private` alone says',
   'packages/lint/src/validate-synced-private-readability.ts': 'a synced object names no company, so it cannot take a company value',
   'packages/lint/src/validate-external-owner-sharing.ts': 'compares the bucket, and an external object cannot take a company value',
+  'packages/lint/src/validate-rollup-source-visibility.ts': 'compares the bucket: an own-company read leaves rows out too, so it narrows like `private`',
   'packages/plugins/plugin-sharing/src/sharing-service.ts': 'compares the bucket an external member meets; own company is a separate arm',
   'packages/plugins/plugin-security/src/access-adjustment-cell-words.ts': 'one word per value; its test holds all six',
   'packages/spec/src/security/access-impact.zod.ts': "the answer's own words for what one person meets",
