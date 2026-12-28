@@ -66,7 +66,7 @@ import type { ApprovalDisplay } from './approval-display.js';
 import type { ApprovalNotifier } from './approval-notifier.js';
 import { BY_COMPANY_SNAPSHOT_KEY, groupedBy, subjectOfRequest, type ApproverCompanyLevels } from './approver-company-levels.js';
 import { ADMIN_RESCUE_GROUP } from './approver-directory.js';
-import { openGroupsOf, replaceSlots, type SlotSnapshot } from './approver-groups.js';
+import { openGroupsOf, replaceSlots, type ApproverGroups, type SlotSnapshot } from './approver-groups.js';
 import type { ApproverHolders } from './approver-holders.js';
 import type { ApproverResolver } from './approver-resolver.js';
 import { stepApproversOf, type StepApprover } from './cross-organization-slots.js';
@@ -127,12 +127,14 @@ interface Placed {
   /** The position entries that asked `slots`, less those whose address is on the slate. */
   readonly specs: Set<StepApprover>;
   readonly slots: Set<string>;
+  /** Of these, the groups that no position entry is known to have asked them for: they keep the slot for those. */
+  readonly keeps: ApproverGroups;
   /** Those that a position entry may have asked, or another one. */
   readonly doubt: Set<string>;
   /** Those that no entry of the list can have asked. */
   readonly strange: Set<string>;
 }
-const nothingPlaced = (): Placed => ({ specs: new Set(), slots: new Set(), doubt: new Set(), strange: new Set() });
+const nothingPlaced = (): Placed => ({ specs: new Set(), slots: new Set(), keeps: {}, doubt: new Set(), strange: new Set() });
 
 /** The slate of `raw` with its position slots looked up by company; `next` equals the old one where nothing moves. */
 async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCompanyLevels): Promise<NewSlate> {
@@ -208,14 +210,15 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     return holding.get(position)!.then((holders) => holders.includes(slot));
   };
   /**
-   * The position entries of `list` the slot came from: none where another entry
-   * asked, or why that is not known. `opened` says that the step is known to
-   * have opened on this list.
+   * The position entries of `list` the slot came from, for `group` where it
+   * counts for one: none where another entry asked, or why that is not known.
+   * `opened` says that the step is known to have opened on this list.
    */
-  const cameFrom = async (list: readonly StepApprover[], slot: string, opened: boolean): Promise<StepApprover[] | 'doubt' | 'strange'> => {
-    const groups = openGroupsOf(cfg, slot);
+  const cameFrom = async (
+    list: readonly StepApprover[], slot: string, group: string | undefined, opened: boolean,
+  ): Promise<StepApprover[] | 'doubt' | 'strange'> => {
     const possible = list.filter((entry) => {
-      if (groups.length && !groups.includes(entry.spec.group)) return false;
+      if (group !== undefined && entry.spec.group !== group) return false;
       return !origins || !entry.recordsOrigin || !(entry.position || entry.spec.type === 'queue') || !!origins[slot]?.includes(refOf(entry));
     });
     if (!possible.length) return 'strange';
@@ -234,10 +237,17 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   const placeIn = async (list: readonly StepApprover[], opened: boolean): Promise<Placed> => {
     const placed = nothingPlaced();
     for (const slot of people) {
-      const from = await cameFrom(list, slot, opened);
-      if (typeof from === 'string') placed[from].add(slot);
-      else if (from.length) placed.slots.add(slot);
-      if (typeof from !== 'string') for (const entry of from) if (!addressed(entry)) placed.specs.add(entry);
+      const groups = openGroupsOf(cfg, slot);
+      for (const group of groups.length ? groups : [undefined]) {
+        const from = await cameFrom(list, slot, group, opened);
+        if (typeof from === 'string') placed[from].add(slot);
+        if (typeof from === 'string' || !from.length) {
+          if (group !== undefined) (placed.keeps[slot] ??= []).push(group);
+          continue;
+        }
+        placed.slots.add(slot);
+        for (const entry of from) if (!addressed(entry)) placed.specs.add(entry);
+      }
     }
     return placed;
   };
@@ -306,12 +316,9 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     return (looked.groups[slot] ?? []).every((group) => groups.has(group));
   };
   for (const slot of looked.slate) if (!signed(slot)) fresh[slot] = looked.groups[slot] ?? [];
-  /** The groups of the step's own position entries. Another group of a slot is another entry's, and stays with it. */
-  const ofPositions = new Set(step.filter((entry) => entry.position && !crossing.has(entry)).map(({ spec }) => spec.group));
   for (const slot of open.slots) {
-    const stays = openGroupsOf(cfg, slot).filter((group) => !ofPositions.has(group));
-    if (stays.length || others.slate.includes(slot)) {
-      fresh[slot] = [...new Set([...(fresh[slot] ?? []), ...stays, ...(others.groups[slot] ?? [])])];
+    if (slot in open.keeps || others.slate.includes(slot)) {
+      fresh[slot] = [...new Set([...(fresh[slot] ?? []), ...(open.keeps[slot] ?? []), ...(others.groups[slot] ?? [])])];
     }
   }
   let replaced = [...open.slots];
