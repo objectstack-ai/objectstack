@@ -358,6 +358,15 @@ export const PACKAGE_SEAM_UNREADABLE_MESSAGE =
   'The package registry could not be read: the storage seam accepted the query but returned no '
   + 'result set. Whether this package is installed is UNKNOWN — this is not an answer of "no".';
 
+/**
+ * [#46620] The key a record carries its load refusal under: why this process's
+ * boot refused to load the row. By the global symbol registry and never
+ * declared on {@link PackageRecord}, so the published shape does not move and no
+ * JSON answer carries it; the `/packages` doors read it to serve such a package
+ * as `error` rather than as one waiting for the next boot.
+ */
+const LOAD_REFUSAL = Symbol.for('objectstack.service-package.load-refusal');
+
 /** Brand for the refusal below, so only IT is re-thrown out of the read catches. */
 const SEAM_UNREADABLE = Symbol.for('objectstack.service-package.seam-unreadable');
 
@@ -399,6 +408,27 @@ function isSeamUnreadable(error: unknown): boolean {
     && error !== null
     && (error as Record<symbol, unknown>)[SEAM_UNREADABLE] === true
   );
+}
+
+/**
+ * [#46620] The caller-facing sentence of a `sys_packages` read that FAILED. A
+ * constant, as {@link PACKAGE_SEAM_UNREADABLE_MESSAGE} is, and for the same
+ * reason: no driver text, and an answer of "unknown", never of "no".
+ */
+const PACKAGE_READ_FAULT_MESSAGE =
+  'The package registry could not be read, so whether this package is stored is UNKNOWN — this is not an answer '
+  + 'of "no". The failure was logged on the server; try again.';
+
+/**
+ * [#46620] What `get()` and `list()` throw when the read itself broke. They used
+ * to log the fault and answer `null` / `[]`, so a caller read a database outage
+ * as "no such package". `503 SERVICE_UNAVAILABLE`, the answer
+ * {@link packageSeamUnreadableError} gives the sibling condition, with the
+ * driver's error on `cause`: a reader for whom a table that was never created
+ * means "nothing stored" asks that error's type.
+ */
+function packageReadFaultError(cause: unknown): Error {
+  return Object.assign(new Error(PACKAGE_READ_FAULT_MESSAGE), { code: 'SERVICE_UNAVAILABLE', status: 503, cause });
 }
 
 /**
@@ -582,6 +612,14 @@ export class PackageServicePlugin implements Plugin {
       }
     }
 
+    // [#46620] The rows the boot below refuses to load, by id. Kept with the row's
+    // hash: a build published over the refused one is a new row to the next boot.
+    const loadRefusals = new Map<string, { hash: string; reason: string }>();
+    const withLoadRefusal = (record: PackageRecord): PackageRecord => {
+      const refused = loadRefusals.get(record.id);
+      return refused?.hash === record.hash ? Object.assign(record, { [LOAD_REFUSAL]: refused.reason }) : record;
+    };
+
     // Create the package service
     const packageService: PackageService = {
       async publish(data: { manifest: ObjectStackManifest; metadata: PackageMetadata }) {
@@ -692,7 +730,7 @@ export class PackageServicePlugin implements Plugin {
           }
 
           const row = rows[0];
-          return {
+          return withLoadRefusal({
             id: row.id,
             version: row.version,
             manifest: JSON.parse(row.manifest),
@@ -700,19 +738,19 @@ export class PackageServicePlugin implements Plugin {
             hash: row.hash,
             created_at: row.created_at,
             updated_at: row.updated_at,
-          };
+          });
         } catch (error) {
           // [commit ab47f6974] The seam refusal is the ONE throw this catch must not
           // swallow: swallowing it would restore the exact `null` the refusal
           // exists to replace, and the caller would be back to reading "not
-          // installed" off a query that never ran. Everything else keeps the
-          // behaviour it has always had.
+          // installed" off a query that never ran.
           if (isSeamUnreadable(error)) {
             logger.error(`Cannot answer whether package '${packageId}' is installed`, error as Error);
             throw error;
           }
+          // [#46620] A read that broke is not "not installed" either.
           logger.error(`Failed to get package: ${packageId}`, error as Error);
-          return null;
+          throw packageReadFaultError(error);
         }
       },
 
@@ -735,25 +773,39 @@ export class PackageServicePlugin implements Plugin {
           // answering seam with zero rows still returns `[]` below.
           if (!isResultSet(result)) throw packageSeamUnreadableError();
 
-          return normalizeRows(result).map((row: any) => ({
-            id: row.id,
-            version: row.version,
-            manifest: JSON.parse(row.manifest),
-            metadata: JSON.parse(row.metadata),
-            hash: row.hash,
-            created_at: row.created_at,
-            updated_at: row.updated_at,
-          }));
+          return normalizeRows(result).flatMap((row: any): PackageRecord[] => {
+            try {
+              return [withLoadRefusal({
+                id: row.id,
+                version: row.version,
+                manifest: JSON.parse(row.manifest),
+                metadata: JSON.parse(row.metadata),
+                hash: row.hash,
+                created_at: row.created_at,
+                updated_at: row.updated_at,
+              })];
+            } catch (error) {
+              // [#46620] One row whose stored JSON does not parse is that row's
+              // failure: the packages beside it are still listed, and hydrated.
+              logger.error(
+                `Package '${row.id}@${row.version}' is left out of the package list and is not loaded at boot: its `
+                  + 'sys_packages row does not hold readable JSON. Publish that version again to replace the row.',
+                error as Error,
+              );
+              return [];
+            }
+          });
         } catch (error) {
-          // [commit ab47f6974] As in `get()`: only the seam refusal escapes, because
-          // swallowing it would answer "nothing installed" over a driver this
-          // method never queried.
+          // [commit ab47f6974] As in `get()`: swallowing the seam refusal would
+          // answer "nothing installed" over a driver this method never queried.
           if (isSeamUnreadable(error)) {
             logger.error('Cannot answer which packages are installed', error as Error);
             throw error;
           }
+          // [#46620] …and so would swallowing a read that broke. The boot
+          // hydration below catches it and boots without the stored packages.
           logger.error('Failed to list packages', error as Error);
-          return [];
+          throw packageReadFaultError(error);
         }
       },
 
@@ -870,6 +922,7 @@ export class PackageServicePlugin implements Plugin {
             // (grandfathering; never a false rejection).
             const compat = checkProtocolCompat(rec.manifest);
             if (compat.status === 'incompatible') {
+              loadRefusals.set(rec.id, { hash: rec.hash, reason: compat.diagnostic.message });
               logger.error(
                 `[protocol] refusing to rehydrate package '${id}' from sys_packages: ` +
                   `${compat.diagnostic.message} ` +
@@ -961,6 +1014,7 @@ export class PackageServicePlugin implements Plugin {
                 );
               }
             } catch (refusal) {
+              loadRefusals.set(rec.id, { hash: rec.hash, reason: (refusal as Error)?.message ?? String(refusal) });
               logger.error(
                 `Package '${id}' from sys_packages was NOT hydrated into the registry — the registry refused its `
                   + `stored body: ${(refusal as Error)?.message ?? String(refusal)} It is absent from the registry for `
