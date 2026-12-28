@@ -282,8 +282,11 @@ for (const { label, config, live } of CELLS) {
         for (const [selection, member, param, beside] of [
           [{ measures: ['credits'], runtimeFilter: { 'others.tier': 'gold' } }, 'credits', 'measures', 'the measure "credits"'],
           [{ dimensions: ['area'], measures: ['through_several'] }, 'area', 'dimensions', 'the grouping by "area"'],
-          [{ measures: ['through_several'], runtimeFilter: { $not: { 'account.tier': 'gold' } } }, 'account.tier', 'where', '$ne or $nin'],
-          [{ measures: ['invoices'], runtimeFilter: { $not: { 'others.tier': 'gold' } } }, 'others.tier', 'where', '$ne or $nin'],
+          [{ measures: ['through_several'], runtimeFilter: { $not: { 'account.tier': 'gold' } } }, 'account.tier', 'where', 'Write it with $ne or $nin instead'],
+          [{ measures: ['through_several'], runtimeFilter: { 'account.credit': { $gt: { $field: 'total' } } } }, 'account.credit', 'where', 'which compares it with another field'],
+          // $ne asks whether one of the records differs, so it is not offered here.
+          [{ measures: ['invoices'], runtimeFilter: { $not: { 'others.tier': 'gold' } } }, 'others.tier', 'where', 'not when none matches'],
+          [{ measures: ['through_several'], timeDimensions: [{ dimension: 'since', dateRange: ['2024-01-01', '2024-12-31'] }] }, 'since', 'timeDimensions', 'the time dimension "since"'],
         ] as const) {
           const refusal = await answer(path, selection).then(() => undefined, (e) => e);
           expect(refusal, member).toMatchObject({ code: 'INVALID_FIELD', status: 400, member, param });

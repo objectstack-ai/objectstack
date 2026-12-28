@@ -1544,10 +1544,18 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       const field = filters.flatMap(filterFieldNames).map((m) => this.resolveFieldName(cube, m, 'any')).find(severalOn);
       const { member, param } = err as { member?: string; param?: AnalyticsRequestKey };
       if (field === undefined || member === undefined) throw err;
+      const reader = this.crossObjectWhereReader(cube, ctx);
+      const reason = filters.map((where) => lowerCrossObjectWhere(this.loweredWhere({ where } as AnalyticsQuery) as Record<string, unknown> | null, reader).unserved.get(member)?.reason).find(Boolean);
+      const condition = reason === 'multi-hop' ? `, which is more than ${CROSS_OBJECT_WHERE_MAX_HOPS} relationships away`
+        : reason === 'field-reference' ? ', which compares it with another field'
+          : reason === 'join-target' ? ', whose relationship the cube joins onto another object than its field declares'
+            : reason !== 'negated' ? ' as it is written'
+              : severalOn(member) ? ' under a $not. There, $ne and $nin ask another question: they keep a row when one of those records differs, not when none matches'
+                : ' under a $not. Write it with $ne or $nin instead';
       const beside = param === 'measures' ? `the measure "${member}", which is over a field of a related record`
         : param === 'dimensions' ? `the grouping by "${member}", which is more than one relationship away`
           : param === 'timeDimensions' ? `the time dimension "${member}", which is on a related record`
-            : `the condition on "${member}" as it is written. Under a $not, write it with $ne or $nin instead`;
+            : `the condition on "${member}"${condition}`;
       throw invalidMemberError(
         `[Analytics] Cannot answer this query with a filter on "${field}": ${holdsSeveral(severalOn(field)!)}, so the filter is ` +
         `answered by reading those records first, on every driver. That way cannot answer ${beside}. Otherwise leave one of the two out.`,

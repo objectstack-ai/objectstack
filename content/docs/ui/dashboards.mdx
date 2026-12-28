@@ -711,8 +711,10 @@ A lookup that holds several records (`multiple: true`) can be filtered through: 
 row counts when one of its related records matches. Grouping by a field behind it,
 or a measure over one, is refused with `400 INVALID_FIELD`, because a row has no
 single value for it. So is a filter through it in a query that also has a measure
-over a related field, a group two relationships away or a related field under
-`$not`.
+over a related field, a group two relationships away, a date range on a related
+record's date, or a related field under `$not`.
+Through such a lookup `$ne` and `$nin` keep a row when one of its related records
+differs, not when none matches.
 
 A direct call to `/analytics/query` is narrower. There, a dotted related field
 in a measure's own `filter` is evaluated only on the native SQL path, and the

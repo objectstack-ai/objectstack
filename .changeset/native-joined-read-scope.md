@@ -13,11 +13,11 @@ Metadata-protocol: none
 
 - Grouping by a field behind such a lookup.
 - A measure over a field behind it, such as a sum.
-- A filter through it, in a query that also asks for a measure over a field of a related record, groups by a field two relationships away, or puts a condition on a related field under `$not`.
+- A filter through it, in a query that also asks for something only the database's own join answers: a measure over a field of a related record, a group by a field two relationships away, a date range on a date of a related record (with or without `compareTo`), or a condition on a related field under `$not`.
 
 **What they answered before.** The join compared the stored list with one id and found nothing, so every record read as if its lookup were empty. A group was one empty group holding all records, and a sum was 0. A filter through the lookup alone found nothing, and one beside another condition under `$or` answered with that other condition alone. Where a read rule applied to the related object, the answer was no rows, or 0. The numbers could look plausible. They were right only where the lookup is empty on every record.
 
-**What to do.** The refusal names the lookup and the reason. To count records by such a lookup, filter through it, one measure for each value. For the third kind, leave the measure, the group or the `$not` out of that query, or write the `$not` as `$ne` or `$nin`. A lookup that only ever holds one record can be declared without `multiple: true`.
+**What to do.** The refusal names the lookup and the reason. To count records by such a lookup, filter through it, one measure for each value. For the third kind, leave the measure, the group, the date range or the condition out of that query. A `$not` on a field of another related record can be written as `$ne` or `$nin`. On the lookup that holds several records it cannot: there `$ne` and `$nin` keep a record when one of its related records differs, not when none matches. A lookup that only ever holds one record can be declared without `multiple: true`.
 
 **What is new.**
 
