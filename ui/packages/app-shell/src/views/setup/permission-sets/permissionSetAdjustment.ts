@@ -412,12 +412,12 @@ export function appNamesTab(app: SetDefinition, tab: string): boolean {
  * them. Discovery's `capabilities.hierarchyScopes` says whether this
  * deployment mounts it (`useHierarchyScopesEnforced`, the object tab's read).
  * `hierarchyEnforced: true` lists every depth. Otherwise — the key `false`,
- * absent or unreadable, or not yet answered — the select offers only the two
+ * absent or unreadable, or not yet answered — the select offers only the
  * depths every build enforces, and keeps the depth already in force so a
  * save never rewrites it silently. ⛔ Never offer a hierarchy depth the
  * server has not said is enforced, unless it is already the cell's value.
  */
-export const ENFORCED_SCOPES: readonly RecordScope[] = ['own', 'org'];
+export const ENFORCED_SCOPES: readonly RecordScope[] = ['own', 'company', 'org'];
 
 export function scopeChoicesOf(current: unknown, hierarchyEnforced = false): RecordScope[] {
   if (hierarchyEnforced) return [...RECORD_SCOPES];
@@ -469,14 +469,16 @@ export interface ExtensionCells {
   tabPermissions?: Record<string, string>;
 }
 
-const SCOPE_RANK: Record<string, number> = { own: 0, own_and_reports: 1, unit: 2, unit_and_below: 3, org: 4 };
+const SCOPE_RANK: Record<string, number> = { own: 0, own_and_reports: 1, unit: 2, unit_and_below: 3, company: 4, org: 5 };
 const TAB_RANK: Record<string, number> = { hidden: 0, default_off: 1, visible: 2, default_on: 3 };
 
 /** Whether `to` gives more than `from` for this cell — the log's reading, for print only (the door judges saves). */
 function widens(kind: AdjustmentCellKind, cell: string | undefined, from: unknown, to: unknown): boolean {
   if (kind === 'tab') return typeof from === 'string' && typeof to === 'string' && (TAB_RANK[to] ?? -1) > (TAB_RANK[from] ?? -1);
   if (cell && SCOPE_CELLS.has(cell)) {
-    return typeof from === 'string' && typeof to === 'string' && (SCOPE_RANK[to] ?? -1) > (SCOPE_RANK[from] ?? -1);
+    if (typeof from !== 'string' || typeof to !== 'string') return false;
+    // `company` goes by the record's company, a unit scope by its owner: neither covers the other, so a change widens.
+    return (SCOPE_RANK[to] ?? -1) > (SCOPE_RANK[from] ?? -1) || (from === 'company' && to !== 'company' && to !== 'own');
   }
   return from !== true && to === true;
 }

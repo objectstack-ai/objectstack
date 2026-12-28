@@ -791,6 +791,7 @@ const zhHant = {
       noFieldPermission: '您沒有編輯此欄位的權限。',
       viewOff: '此檢視已關閉列表內編輯。',
       preview: '這裡是預覽，不能編輯單元格。',
+      designMode: '設計模式下不能修改記錄。',
       objectReadOnly: '這些記錄不能在這裡編輯。',
       noPermission: '您沒有編輯這些記錄的權限。',
       closedLocked: '此記錄在當前狀態下不能修改或刪除。',
@@ -3197,7 +3198,7 @@ const zhHant = {
     },
     moveCompany: {
       title: '轉到其他公司',
-      access: '只改記錄歸哪家公司，誰能看到它們不變。',
+      access: '改的是記錄歸哪家公司。記錄範圍是「本公司」的人，之後按新的公司算；其他人不受影響。',
       selected: '已選 {{count}} 條記錄。',
       selected_one: '已選 {{count}} 條記錄。',
       selected_other: '已選 {{count}} 條記錄。',

@@ -791,6 +791,7 @@ const es = {
       noFieldPermission: "No tiene permiso para editar este campo.",
       viewOff: "La edición en la lista está desactivada para esta vista.",
       preview: "Las celdas no se pueden editar en esta vista previa.",
+      designMode: "Los registros no se pueden cambiar en el modo de diseño.",
       objectReadOnly: "Estos registros no se pueden editar aquí.",
       noPermission: "No tiene permiso para editar estos registros.",
       closedLocked: "Este registro no se puede modificar ni eliminar en su estado actual.",
@@ -3111,7 +3112,7 @@ const es = {
     },
     moveCompany: {
       title: 'Mover a otra empresa',
-      access: 'Solo cambia la empresa a la que pertenecen los registros. Quién puede verlos no cambia.',
+      access: 'Cambia la empresa a la que pertenecen los registros. Para quien tiene el alcance de registros «Empresa propia», cuenta desde entonces la nueva empresa. Para los demás no cambia nada.',
       selected: '{{count}} registros seleccionados.',
       selected_one: '{{count}} registro seleccionado.',
       selected_many: '{{count}} registros seleccionados.',

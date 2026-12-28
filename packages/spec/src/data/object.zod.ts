@@ -32,6 +32,7 @@ import { FIELD_GROUP_KEY_PATTERN } from './field-group-layout';
 import { RECORD_PAGE_BUILTIN_TABS, RELATED_LISTS_REMAINDER, isRelatedListsRemainder, relatedListEntryHidden, relatedListEntryName, relatedListNameCovers } from './related-list-entry';
 // [#23809] The stage-field option-kind rule, in its own module so the AI
 // blueprint object (`ai/solution-blueprint.zod.ts`) runs this same refinement.
+import { RELATED_LIST_RECORD_LINK_DESCRIPTION, RelatedListRecordLinkSchema } from './related-list-record-link.zod';
 import { refuseStageFieldWithoutKinds } from './stage-field-kinds';
 import { refuseDishonestClosedStates } from './closed-states';
 import {
@@ -1349,6 +1350,9 @@ function relatedListNameError(message: string) {
  *    refused where the child's fields are known
  *    (`@objectstack/lint` `validate-related-list-refs`, the CLI and the runtime
  *    metadata write door).
+ *  - `recordLink` — [#46178] the child lookup whose record a row leads to, in
+ *    place of the row's own (`RelatedListRecordLinkSchema`). It holds for the
+ *    tab and for the body table alike, and is judged with `columns`.
  *
  * The record page's three built-in tabs (`sys_attachment`,
  * `sys_approval_request`, `sys_activity`, `RECORD_PAGE_BUILTIN_TABS`) are
@@ -1388,7 +1392,7 @@ export const RelatedListEntryObjectSchema = lazySchema(() => strictObject({
     .regex(RELATED_LIST_OBJECT_ENTRY_NAME_PATTERN, {
       message:
         `${RECORD_PAGE_BUILTIN_TABS.map((n) => `'${n}'`).join(', ')} are built-in record-page tabs, drawn by their own ` +
-        'renderers: write one as its bare name (e.g. \'sys_attachment\'), never as { list }. A built-in tab takes no label or columns.',
+        'renderers: write one as its bare name (e.g. \'sys_attachment\'), never as { list }. A built-in tab takes no label, columns or recordLink.',
     })
     .describe('The relationship this entry names: a child object name (e.g. "quote_line"), or object.field when that child has more than one relationship to this object.'),
   label: z.string().min(1).optional()
@@ -1399,6 +1403,8 @@ export const RelatedListEntryObjectSchema = lazySchema(() => strictObject({
       : undefined,
   }).min(1)).min(1).optional()
     .describe("This list's columns, as field names of the child object (e.g. ['product', 'quantity', 'amount']). Absent = the child object's derived columns (the child FK's relatedListColumns retired in 19.1 and converts to this key). Used wherever this list is drawn: its tab, and the body table a field group places unless that group declares its own tableColumns. A name that is no field of the child is refused where the child is known."),
+  // [#46178] Where a row leads: its own record (absent), or the one a lookup of the row holds.
+  recordLink: RelatedListRecordLinkSchema.optional().describe(`${RELATED_LIST_RECORD_LINK_DESCRIPTION} Used wherever this list is drawn: its tab, and the body table a field group places.`),
 }));
 
 /**
@@ -4650,8 +4656,8 @@ const ObjectSchemaBase = strictObject(
    * A company the write names itself always wins.
    *
    * Read once, at insert: changing a listed lookup afterwards leaves the
-   * record's company as it is. No permission reads the company. Each name is a
-   * single-value `lookup` of this object (`refuseDishonestInheritFrom`,
+   * record's company as it is. Of the permissions only the record scope
+   * `company` reads the company. Each name is a single-value `lookup` of this object (`refuseDishonestInheritFrom`,
    * `./owning-company.ts`); an object extension adds lookups of its own
    * through its own `owningCompany`.
    */
@@ -4662,7 +4668,7 @@ const ObjectSchemaBase = strictObject(
     + 'For documents made from another document (an invoice from an order). Without it, a master_detail detail '
     + 'takes its master\'s company and any other record its owner\'s; an object that declares it never asks its master. '
     + 'With or without it, a record that a flow or hook creates as the system takes the company of the record that set it off before that of its owner. '
-    + 'A company the write names wins. Read once, at create; no permission reads it.',
+    + 'A company the write names wins. Read once, at create. Of the permissions only the record scope company reads the company.',
   ),
 
   /**
@@ -5321,7 +5327,7 @@ const ObjectSchemaBase = strictObject(
    * `@objectstack/lint` warns on them and prescribes `'sys_activity'`.
    *
    * An entry is the bare name, or the object form
-   * {@link RelatedListEntryObjectSchema} (`{ list, label?, columns? }`) giving
+   * {@link RelatedListEntryObjectSchema} (`{ list, label?, columns?, recordLink? }`) giving
    * that list its own title and columns on the parent; the two forms mix. A
    * built-in takes only the bare name.
    *
@@ -5379,7 +5385,7 @@ const ObjectSchemaBase = strictObject(
    * (`ui/packages/app-shell/src/utils/deriveRelatedLists.ts`) and the
    * synthesized page's tab list (`buildDefaultTabs`).
    */
-  relatedLists: z.array(RelatedListEntrySchema).optional().describe('The record page\'s tabs beside the overview, in order. Absent: every related list shows, the ones a field group of this object places first, then the rest, each part in registration order (the child objects in stack package order, then each package\'s objects order, an object created at runtime after the packaged ones; then each child\'s lookup / master_detail fields in field order, whatever their type), then attachments, approvals and the activity stream. Declared: only the lists named here show, in this order; leaving one out hides its tab, unless the list holds the bare entry "*" (written once): every list the absent key would show that no other entry names is drawn at "*", in the order and the way it is drawn with the key absent, and an unnamed built-in tab keeps its absent-key place, so ["*"] draws the page an absent key draws (except a list another package places with its object extension place entry: placement applies only to a declared relatedLists, so under ["*"] that list is placed, before "*" when it has no anchor, with the entry label and columns) and [{ list: "a", label: "X" }, "*"] puts a first, titled X, without hiding any other list (a record pointer list still needs its own entry). A child list another package brings is not hidden by it: that package places the list with its object extension\'s place entry (an { list, after | before } entry), and an unplaced one shows at "*" when the list holds it, else at the end of the tabs, before approvals and the activity stream; this object may also name it, which a build accepts only when that package is in the stack, and then its own position wins, as do its own label and columns: where its entry names that list by the same name, a label or columns the entry leaves out come from that package\'s place entry (an entry that only covers it, the bare child for child.field or one relationship for the bare child, keeps its display as written). Each entry is a child object name (e.g. "task"), object.field when that child has more than one relationship to this object (e.g. "event.related_to"), or a built-in tab: "sys_attachment" (attachments, still only when enable.files is on; not shown when unlisted), "sys_approval_request" (approvals, still only when the record has requests; when unlisted it follows the listed tabs), "sys_activity" (the activity stream of activities, discussion and changes; when unlisted it comes last). An entry may instead be { list, label?, columns? } to give that list its own title and child-field columns (the title and the columns are the list\'s only authored title and columns; used wherever the list is drawn); a built-in tab is written only as its bare name. A child\'s record pointer (a text field declaring referenceVia, as on sys_task and sys_note) is an inbound relationship of every object: naming the child (or child.field) lists its rows whose pointer names this record, with the child\'s own columns and default sort, and New prefills the pointer to this record; such a list shows only where an entry names it, never when relatedLists is absent; a bare name of a child that also has a lookup / master_detail field to this object still names only those FK lists, so name its pointer as child.field. relatedList: false on the FK still hides a list; body tables placed by fieldGroups are not hidden by this list. A name whose child is in the stack but has no inbound lookup / master_detail field to this object and no record pointer is refused everywhere; one whose child exists nowhere is refused by os validate / os build (which leave a sys_ / cloud_ / ai_ name to the runtime) and by a metadata write that names no package; a write into a package stores it and the record page places nothing for it. A columns name that resolves to no field of the child (a dotted name is walked through the child\'s relationships) is refused.'),
+  relatedLists: z.array(RelatedListEntrySchema).optional().describe('The record page\'s tabs beside the overview, in order. Absent: every related list shows, the ones a field group of this object places first, then the rest, each part in registration order (the child objects in stack package order, then each package\'s objects order, an object created at runtime after the packaged ones; then each child\'s lookup / master_detail fields in field order, whatever their type), then attachments, approvals and the activity stream. Declared: only the lists named here show, in this order; leaving one out hides its tab, unless the list holds the bare entry "*" (written once): every list the absent key would show that no other entry names is drawn at "*", in the order and the way it is drawn with the key absent, and an unnamed built-in tab keeps its absent-key place, so ["*"] draws the page an absent key draws (except a list another package places with its object extension place entry: placement applies only to a declared relatedLists, so under ["*"] that list is placed, before "*" when it has no anchor, with the entry label and columns) and [{ list: "a", label: "X" }, "*"] puts a first, titled X, without hiding any other list (a record pointer list still needs its own entry). A child list another package brings is not hidden by it: that package places the list with its object extension\'s place entry (an { list, after | before } entry), and an unplaced one shows at "*" when the list holds it, else at the end of the tabs, before approvals and the activity stream; this object may also name it, which a build accepts only when that package is in the stack, and then its own position wins, as do its own label and columns: where its entry names that list by the same name, a label or columns the entry leaves out come from that package\'s place entry (an entry that only covers it, the bare child for child.field or one relationship for the bare child, keeps its display as written). Each entry is a child object name (e.g. "task"), object.field when that child has more than one relationship to this object (e.g. "event.related_to"), or a built-in tab: "sys_attachment" (attachments, still only when enable.files is on; not shown when unlisted), "sys_approval_request" (approvals, still only when the record has requests; when unlisted it follows the listed tabs), "sys_activity" (the activity stream of activities, discussion and changes; when unlisted it comes last). An entry may instead be { list, label?, columns?, recordLink? } to give that list its own title and child-field columns, and with recordLink the record its rows lead to: { recordId: "<lookup field of the child>" } opens the record that lookup holds in place of the row\'s own (the title and the columns are the list\'s only authored title and columns; used wherever the list is drawn); a built-in tab is written only as its bare name. A child\'s record pointer (a text field declaring referenceVia, as on sys_task and sys_note) is an inbound relationship of every object: naming the child (or child.field) lists its rows whose pointer names this record, with the child\'s own columns and default sort, and New prefills the pointer to this record; such a list shows only where an entry names it, never when relatedLists is absent; a bare name of a child that also has a lookup / master_detail field to this object still names only those FK lists, so name its pointer as child.field. relatedList: false on the FK still hides a list; body tables placed by fieldGroups are not hidden by this list. A name whose child is in the stack but has no inbound lookup / master_detail field to this object and no record pointer is refused everywhere; one whose child exists nowhere is refused by os validate / os build (which leave a sys_ / cloud_ / ai_ name to the runtime) and by a metadata write that names no package; a write into a package stores it and the record page places nothing for it. A columns name that resolves to no field of the child (a dotted name is walked through the child\'s relationships) is refused.'),
   /**
    * [ADR-0085, Note of 2026-11-27, a ruled exception] Whether the desktop
    * full standard record page pins the overview (the 概览 tab: the record's
@@ -6915,7 +6921,8 @@ export const ObjectExtensionGroupPlacementSchema = lazySchema(() => strictObject
  * name, its entry's own position, label and columns win, and a key it leaves
  * out comes from here (#41412); an entry that only covers it (the bare child
  * for `child.field`, or one relationship for the bare child) keeps its
- * position and display, and this label and these columns are not applied;
+ * position and display, and this label, these columns and this `recordLink`
+ * are not applied;
  * where it declares no `relatedLists`, none of it applies.
  */
 export const ObjectExtensionListPlacementSchema = lazySchema(() => strictObject({
@@ -6939,6 +6946,8 @@ export const ObjectExtensionListPlacementSchema = lazySchema(() => strictObject(
   label: z.string().min(1).optional().describe("This list's title on the record page, as a relatedLists entry's label. Where the extended object's relatedLists names the list itself, by the same name, its entry's own label wins; an entry that only covers it (the bare child for child.field, or one relationship for the bare child) keeps its own display and this label is not applied."),
   columns: z.array(z.string().min(1)).min(1).optional()
     .describe("This list's columns, as field names of the child object, as a relatedLists entry's columns. Where the extended object's relatedLists names the list itself, by the same name, its entry's own columns win; an entry that only covers it (the bare child for child.field, or one relationship for the bare child) keeps its own display and these columns are not applied."),
+  recordLink: RelatedListRecordLinkSchema.optional()
+    .describe(`As a relatedLists entry's recordLink. ${RELATED_LIST_RECORD_LINK_DESCRIPTION} Applied under the same rule as this placement's label and columns: the extended object's own entry of the same name wins, and takes this one where it writes none.`),
 }));
 
 /**
@@ -7148,7 +7157,7 @@ function refuseForeignPlacements(fields: unknown, place: unknown, ctx: z.Refinem
 /**
  * [ADR-0146 D10] The OBJECT form of one entry of the paired `.custom`
  * package's `ObjectExtensionSchema.relatedLists`: an object's own entry
- * ({@link RelatedListEntryObjectSchema}: `list`, `label`, `columns`) plus
+ * ({@link RelatedListEntryObjectSchema}: `list`, `label`, `columns`, `recordLink`) plus
  * `hidden`. The environment's tab list shows a tab it does not name (after
  * the listed ones), so hiding one is written: `{ list: 'task', hidden: true }`.
  * `hidden` is accepted here and nowhere else: an object's own `relatedLists`

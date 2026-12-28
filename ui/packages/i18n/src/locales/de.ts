@@ -778,6 +778,7 @@ const de = {
       noFieldPermission: "Sie haben keine Berechtigung, dieses Feld zu bearbeiten.",
       viewOff: "Das Bearbeiten in der Liste ist für diese Ansicht ausgeschaltet.",
       preview: "In dieser Vorschau können Zellen nicht bearbeitet werden.",
+      designMode: "Im Designmodus können Datensätze nicht geändert werden.",
       objectReadOnly: "Diese Datensätze können hier nicht bearbeitet werden.",
       noPermission: "Sie haben keine Berechtigung, diese Datensätze zu bearbeiten.",
       closedLocked: "Dieser Datensatz kann im aktuellen Status weder geändert noch gelöscht werden.",
@@ -3041,7 +3042,7 @@ const de = {
     },
     moveCompany: {
       title: 'In anderes Unternehmen verschieben',
-      access: 'Das ändert nur, zu welchem Unternehmen die Datensätze gehören. Wer sie sehen kann, bleibt gleich.',
+      access: 'Das ändert, zu welchem Unternehmen die Datensätze gehören. Für Personen mit dem Datensatzumfang „Eigenes Unternehmen“ zählt danach das neue Unternehmen. Für alle anderen ändert sich nichts.',
       selected: '{{count}} Datensätze ausgewählt.',
       selected_one: '{{count}} Datensatz ausgewählt.',
       selected_other: '{{count}} Datensätze ausgewählt.',

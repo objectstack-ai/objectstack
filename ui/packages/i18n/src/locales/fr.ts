@@ -786,6 +786,7 @@ const fr = {
       noFieldPermission: "Vous n'avez pas l'autorisation de modifier ce champ.",
       viewOff: "La modification dans la liste est désactivée pour cette vue.",
       preview: "Les cellules ne peuvent pas être modifiées dans cet aperçu.",
+      designMode: "Les enregistrements ne peuvent pas être modifiés en mode conception.",
       objectReadOnly: "Ces enregistrements ne peuvent pas être modifiés ici.",
       noPermission: "Vous n'avez pas l'autorisation de modifier ces enregistrements.",
       closedLocked: "Cet enregistrement ne peut être ni modifié ni supprimé dans son statut actuel.",
@@ -3107,7 +3108,7 @@ const fr = {
     },
     moveCompany: {
       title: 'Transférer vers une autre société',
-      access: 'Seule la société des enregistrements change. Les personnes qui peuvent les voir restent les mêmes.',
+      access: 'La société des enregistrements change. Pour les personnes dont la portée est « Son entreprise », c’est alors la nouvelle société qui compte. Pour les autres, rien ne change.',
       selected: '{{count}} enregistrements sélectionnés.',
       selected_one: '{{count}} enregistrement sélectionné.',
       selected_many: '{{count}} enregistrements sélectionnés.',

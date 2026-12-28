@@ -110,7 +110,7 @@ import { PermissionExtensionSchema, type PermissionExtensionParsed } from '@obje
 import { resolveStackCollection } from '../stack-collections.js';
 import type { FieldsBesideApp } from './access-adjustment-fields.js';
 import { composePermissionSetDefinition, PERMISSION_EXTENSION_TYPE } from './permission-set-adjustment.js';
-import { fieldValuesIn } from './permission-set-adjustment-diff.js';
+import { fieldValuesIn, recordScopeGivesMore } from './permission-set-adjustment-diff.js';
 import { declaredPositionSetNames, POSITION_EXTENSION_TYPE } from './position-granted-sets.js';
 
 /** The metadata type of an object extension (the row that carries `sharingModel`). */
@@ -316,7 +316,6 @@ export function readAccessAdjustmentRows(registry: AccessAdjustmentRegistry, bas
 // ── the cell orders ─────────────────────────────────────────────────────────
 
 const SHARING_RANK: Readonly<Record<string, number>> = Object.fromEntries(CUSTOM_SHARING_MODELS.map((m, i) => [m, i]));
-const SCOPE_RANK: Readonly<Record<string, number>> = { own: 0, own_and_reports: 1, unit: 2, unit_and_below: 3, org: 4 };
 /** Held sets merge a tab by rank, highest wins (`PermissionSetSchema.tabPermissions`). */
 const TAB_RANK: Readonly<Record<string, number>> = { hidden: 0, default_off: 1, visible: 2, default_on: 3 };
 const SCOPE_CELLS = new Set(['readScope', 'writeScope']);
@@ -326,6 +325,12 @@ function compareGrant(value: unknown, appValue: unknown, rank?: Readonly<Record<
   if (value === appValue) return 0;
   if (rank) return Math.sign((rank[String(value)] ?? -1) - (rank[String(appValue)] ?? -1));
   return value === true ? 1 : appValue === true ? -1 : 0;
+}
+
+/** {@link compareGrant} for a record scope. */
+function compareScope(value: unknown, appValue: unknown): number {
+  if (value === appValue) return 0;
+  return recordScopeGivesMore(String(appValue), String(value)) ? 1 : -1;
 }
 
 function scalarClass(order: number): AccessAdjustmentClass {
@@ -542,17 +547,17 @@ function classifyPermissionRow(row: AccessAdjustmentRow, side: AppAccessSide, pr
     // the customer set it gives the same.
     return fieldValuesIn({ fields: {}, objects: isBag(inForce.objects) ? inForce.objects : {} }, target)[cell as 'readable' | 'editable'];
   };
-  const scalar = (section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string, value: unknown, rank?: Readonly<Record<string, number>>) => {
+  const scalar = (section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string, value: unknown, compare: (value: unknown, appValue: unknown) => number) => {
     const appValue = setCell(set, composed.definition, section, target, cell, value);
     const appValueBefore = setCell(before, composedBefore?.ok ? composedBefore.definition : undefined, section, target, cell, value);
     out.push(finding({
-      ...base, class: scalarClass(compareGrant(value, appValue, rank)), cell: `${section}.${target}${cell ? `.${cell}` : ''}`, value, appValue,
+      ...base, class: scalarClass(compare(value, appValue)), cell: `${section}.${target}${cell ? `.${cell}` : ''}`, value, appValue,
       ...(before && appValueBefore !== appValue ? { appValueBefore } : {}),
     }));
   };
   for (const [object, cells] of Object.entries(ext.objects ?? {})) {
     for (const [cell, value] of Object.entries(cells as Bag)) {
-      if (value !== undefined) scalar('objects', object, cell, value, SCOPE_CELLS.has(cell) ? SCOPE_RANK : undefined);
+      if (value !== undefined) scalar('objects', object, cell, value, SCOPE_CELLS.has(cell) ? compareScope : compareGrant);
     }
   }
   for (const [key, cells] of Object.entries(ext.fields ?? {})) {
@@ -564,7 +569,7 @@ function classifyPermissionRow(row: AccessAdjustmentRow, side: AppAccessSide, pr
       if (value === undefined) continue;
       // Served, unless the object could not be read and a rename may have taken a closed cell's field away.
       if (served && !(renamed !== undefined && value === false)) {
-        scalar('fields', key, cell, value);
+        scalar('fields', key, cell, value, compareGrant);
         continue;
       }
       out.push(finding({
@@ -580,7 +585,7 @@ function classifyPermissionRow(row: AccessAdjustmentRow, side: AppAccessSide, pr
   for (const name of ext.systemPermissions?.remove ?? []) {
     out.push(finding({ ...base, class: appSystem.has(name) ? 'in_force_narrower_than_app' : 'equal_to_app', cell: `systemPermissions.${name}`, value: false, appValue: appSystem.has(name) }));
   }
-  for (const [app, value] of Object.entries(ext.tabPermissions ?? {})) scalar('tabPermissions', app, '', value, TAB_RANK);
+  for (const [app, value] of Object.entries(ext.tabPermissions ?? {})) scalar('tabPermissions', app, '', value, (next, was) => compareGrant(next, was, TAB_RANK));
 }
 
 const CLASS_ORDER = new Map<AccessAdjustmentClass, number>(ACCESS_ADJUSTMENT_CLASSES.map((c, i) => [c, i]));

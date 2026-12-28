@@ -495,7 +495,7 @@ describe('[#44307] computedFieldClass', () => {
     expect(classOf(def, others, indexed)).toBe('counts');
   });
 
-  it('a computed field declared after the one that reads it counts: it is read as it was', () => {
+  it('a computed field declared after the one that reads it counts: it is not judged', () => {
     expect(computedFieldClass('inv', 'out', { total: TOTAL, out: rounded({ expression: 'double(round(record.net))' }), net: rounded() } as never, new Set())).toBe('counts');
   });
 

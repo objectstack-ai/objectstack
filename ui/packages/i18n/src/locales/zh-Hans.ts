@@ -791,6 +791,7 @@ const zh = {
       noFieldPermission: '您没有编辑此字段的权限。',
       viewOff: '此视图已关闭列表内编辑。',
       preview: '这里是预览，不能编辑单元格。',
+      designMode: '设计模式下不能修改记录。',
       objectReadOnly: '这些记录不能在这里编辑。',
       noPermission: '您没有编辑这些记录的权限。',
       closedLocked: '此记录在当前状态下不能修改或删除。',
@@ -3197,7 +3198,7 @@ const zh = {
     },
     moveCompany: {
       title: '转到其他公司',
-      access: '只改记录归哪家公司，谁能看到它们不变。',
+      access: '改的是记录归哪家公司。记录范围是「本公司」的人，之后按新的公司算；其他人不受影响。',
       selected: '已选 {{count}} 条记录。',
       selected_one: '已选 {{count}} 条记录。',
       selected_other: '已选 {{count}} 条记录。',

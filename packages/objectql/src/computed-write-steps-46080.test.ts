@@ -423,8 +423,8 @@ describe('planComputedSteps', () => {
     expect(names({ fields: { ...HEAD, ...amountField('late', { expression: 'record.amount_home' }), ...amountField('amount') } }))
       .toEqual([[], [['amount'], ['late']], ['late']]);
     expect(names(LOOP)).toEqual([['amount'], [['amount'], ['fee']], []]);
-    // Through a third field, and both in declaration order as today.
+    // Through a third field: `amount` after the `half` it reads (#46355), and the conversion after both.
     expect(names({ fields: { ...HEAD, ...amountField('amount', { expression: 'record.half' }), half: { type: 'number', expression: 'record.amount_home / 2.0' } } }))
-      .toEqual([['amount', 'half'], ['amount']]);
+      .toEqual([['half', 'amount'], ['amount']]);
   });
 });

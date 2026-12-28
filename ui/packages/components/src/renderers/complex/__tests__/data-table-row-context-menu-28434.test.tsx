@@ -108,6 +108,25 @@ describe('objectstack#28434 · the table\'s own row context menu (no host render
     expect(onRowClick.mock.calls[0][0]).toMatchObject({ id: 'r2' });
   });
 
+  it('a table whose click opens another record (`onRowOpen`) offers the row itself once, in the "⋮" and in the context menu (objectstack#46178)', async () => {
+    const onRowClick = vi.fn();
+    const onRowOpen = vi.fn();
+    renderTable({ ...RELATED_LIST_SCHEMA, onRowClick, onRowOpen });
+    const kebab = await kebabItemIds('Open contract');
+    expect(kebab[0]).toBe('data-table-row-open');
+    act(() => { rightClick(cellOf('Open contract')); });
+    const menu = await screen.findByTestId('row-context-menu');
+    expect(itemIds(menu)).toEqual(kebab);
+    await userEvent.click(within(menu).getByTestId('data-table-row-open'));
+    expect(onRowOpen.mock.calls.map(([row]) => row.id)).toEqual(['r1']);
+    expect(onRowClick).not.toHaveBeenCalled();
+  });
+
+  it('a table with Open alone draws the "⋮" on every row (objectstack#46178)', async () => {
+    renderTable({ rowActions: true, onRowOpen: vi.fn() });
+    for (const row of ROWS) expect(await kebabItemIds(row.name)).toEqual(['data-table-row-open']);
+  });
+
   it('a row inside a selection of two or more keeps the browser\'s menu: this table has no bulk actions to offer', async () => {
     renderTable({ ...RELATED_LIST_SCHEMA, selectable: 'multiple' });
     for (const name of ['Open contract', 'Signed contract']) {

@@ -1082,6 +1082,7 @@ const en = {
       noFieldPermission: 'You don\'t have permission to edit this field.',
       viewOff: 'Editing in the list is turned off for this view.',
       preview: 'Cells can’t be edited in this preview.',
+      designMode: 'Records can’t be changed in Design mode.',
       objectReadOnly: 'These records can\'t be edited here.',
       noPermission: 'You don\'t have permission to edit these records.',
       closedLocked: 'This record can\'t be changed or deleted in its current status.',
@@ -3757,7 +3758,7 @@ const en = {
     },
     moveCompany: {
       title: 'Move to Another Company',
-      access: 'This only changes which company the records belong to. Who can see them stays the same.',
+      access: 'This changes which company the records belong to. Whoever has the record scope “Own company” then reaches them by the new company. For everybody else nothing changes.',
       selected: '{{count}} records selected.',
       selected_one: '{{count}} record selected.',
       selected_other: '{{count}} records selected.',

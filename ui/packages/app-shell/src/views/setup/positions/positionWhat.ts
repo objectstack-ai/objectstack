@@ -46,6 +46,8 @@ export function scopeCopyKey(scope: Scope): PositionsCopyKey {
       return 'scope.unit';
     case 'unit_and_below':
       return 'scope.unit_and_below';
+    case 'company':
+      return 'scope.company';
     case 'org':
       return 'scope.org';
     default:

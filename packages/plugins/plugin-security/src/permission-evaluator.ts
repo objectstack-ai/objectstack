@@ -426,6 +426,10 @@ export class PermissionEvaluator {
    * owner-only baseline owner-scoped objects already enforce); the WIDEST wins.
    * Returns 'org' when no set grants the op (the caller denies separately, so
    * the value is unused).
+   *
+   * ⛔ `company` is not on this order: it goes by the record's company, not by
+   * its owner. A set that declares it and nothing wider answers `own` here, and
+   * {@link declaresCompanyDepth} says the rest.
    */
   getEffectiveScope(
     opClass: 'read' | 'write',
@@ -444,7 +448,7 @@ export class PermissionEvaluator {
       if (opClass === 'read' && (op.viewAllRecords || op.modifyAllRecords)) return 'org';
       if (opClass === 'write' && op.modifyAllRecords) return 'org';
       const s = opClass === 'read' ? op.readScope : op.writeScope;
-      const rank = s ? RANK[s as keyof typeof RANK] : RANK.own;
+      const rank = s && s !== 'company' ? RANK[s as keyof typeof RANK] : RANK.own;
       if (rank > widest) widest = rank;
     }
     if (!matched) return 'org';
@@ -486,10 +490,29 @@ export class PermissionEvaluator {
       if (opClass === 'write' && op.modifyAllRecords) return 'org';
       const s = opClass === 'read' ? op.readScope : op.writeScope;
       if (!s) continue;
-      const rank = RANK[s as keyof typeof RANK];
+      const rank = s === 'company' ? RANK.own : RANK[s as keyof typeof RANK];
       if (rank != null && rank > widest) widest = rank;
     }
     return widest < 0 ? undefined : ORDER[widest];
+  }
+
+  /**
+   * [ADR-0117 D6] Does one of these sets declare the `company` depth for an
+   * operation class? Asked beside {@link getDeclaredScope}, whose order it is
+   * not on: `org`, View All and Modify All cover it, and every other depth
+   * stands beside it. {@link resolveRecordDepth} (`record-depth.ts`) turns it
+   * into the companies of the post that brings it.
+   */
+  declaresCompanyDepth(
+    opClass: 'read' | 'write',
+    objectName: string,
+    permissionSets: readonly PermissionSet[],
+    opts: { isPrivate?: boolean } = {},
+  ): boolean {
+    return permissionSets.some((ps) => {
+      const op: any = resolveObjectPermission(ps, objectName, opts.isPrivate ?? false);
+      return (opClass === 'read' ? op?.readScope : op?.writeScope) === 'company';
+    });
   }
 
   /**
