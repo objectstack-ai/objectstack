@@ -204,6 +204,13 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
         .describe('The dimension subset this marginal was grouped by (empty array = grand total)'),
       rows: z.array(z.record(z.string(), z.unknown()))
         .describe('The grouping\'s dimension columns plus the same measure columns as the main rows'),
+      notAdded: z.record(z.string(), z.enum(['unit', 'currency'])).optional().describe(
+        'The selected measures this total has no number for, by name, each with the reason: their cells are `null` in '
+        + 'every row of the entry, the comparison included. `unit`: a quantity whose unit is each record\'s own '
+        + '(`unitMode: \'record\'`), in a total that does not group by the unit. `currency`: the same for an amount '
+        + '(`currencyMode: \'record\'`). A derived measure over such a measure is named too. It follows from the '
+        + 'declaration, not from the records. Absent when every measure has its number.',
+      ),
     })).optional().describe(
       'Marginal aggregates - one entry per requested totals grouping, in '
       + 'request order, each computed with the measure\'s true aggregate over '
@@ -294,8 +301,11 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'none of these applies. A drill lists the clicked bucket (`dimensionFields` / '
       + '`drillRawRows` / `drillRawTotals`, `drillRanges`) AND the widget\'s own filter AND '
       + 'this scope. A measure is left out when no list filter on `object` selects its records '
-      + '(a derived measure; a scope that names a relationship path such as `account.region`, '
-      + 'as a key or as a `$field` reference), and a measure left out offers no drill. Keyed '
+      + '(a derived measure; a relationship path under `$not`, in a comparison with a `$field` '
+      + 'reference, under `$or` beside a branch that does not need the same related record, or through '
+      + 'a relationship that holds several records), and a measure left out offers no drill. Every other relationship path, such as '
+      + '`account.region`, is answered as a nested condition, `{ "account": { "region": … } }`, '
+      + 'the form a record list serves. Keyed '
       + 'by measure name: a `__compare` column has no entry (see `compareDrillRanges`). Set on '
       + 'every dataset answer (`POST /analytics/dataset/query`) that has rows; absent on a cube '
       + 'query answer and on a draft-preview answer.',

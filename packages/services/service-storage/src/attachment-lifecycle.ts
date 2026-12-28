@@ -235,14 +235,15 @@ function wasReleased(row: Record<string, unknown>): boolean {
  * spelling of it would be a second thing for the sweep to miss.
  *
  * Only while the file is still `committed`, as its reader found it: an upload
- * put back to `pending` in between stays `pending`.
+ * put back to `pending` in between stays `pending`. Answers whether it was.
  */
-async function writeTombstone(engine: Pick<AttachmentLifecycleEngine, 'update'>, fileId: string): Promise<void> {
-  await engine.update(
+async function writeTombstone(engine: Pick<AttachmentLifecycleEngine, 'update'>, fileId: string): Promise<boolean> {
+  const written = await engine.update(
     'sys_file',
     { status: 'deleted', deleted_at: new Date().toISOString() },
     { where: { id: fileId, status: 'committed' }, multi: true, context: { ...SYSTEM_CTX } },
   );
+  return written !== 0;
 }
 
 /** The other way: a file that something names again is an ordinary committed file. Any other file is left as it is. */
@@ -264,8 +265,9 @@ export async function clearTombstone(engine: Pick<AttachmentLifecycleEngine, 'up
  * removal of an attachment's oldest versions asks it too.
  *
  * It asks again after the write: a row that came to name the file in between
- * takes the tombstone back. Whoever writes such a row clears a tombstone that
- * was there before it, so between the two none is left on a named file.
+ * takes the tombstone back. An insert of such a row clears a tombstone that was
+ * there before it. A direct write of `file_id` onto a tombstoned file does not:
+ * the reap guard takes that one back.
  *
  * Best-effort throughout: a failure here must never fail the user's write.
  */
@@ -279,7 +281,7 @@ export async function tombstoneOrphanedFiles(
       if ((await findAttachmentSurfaceHolder(engine, fileId)) !== null) continue;
       const file = await engine.findOne('sys_file', { where: { id: fileId }, context: { ...SYSTEM_CTX } });
       if (!isLiveAttachmentsFile(file)) continue;
-      await writeTombstone(engine, fileId);
+      if (!(await writeTombstone(engine, fileId))) continue;
       if ((await findAttachmentSurfaceHolder(engine, fileId)) !== null) {
         await clearTombstone(engine, fileId);
         continue;

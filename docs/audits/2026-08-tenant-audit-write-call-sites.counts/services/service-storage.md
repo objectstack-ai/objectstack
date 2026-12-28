@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 33 |
+| Write call sites | 32 |
 | Object name statically decidable | 25 |
-| Object name chosen at run time | 8 |
+| Object name chosen at run time | 7 |
 | Object name spelled inline | 22 |
 | Object name spelled through a `const` | 3 |
 | Object name is an `object: string` parameter | 0 |
-| Object name is some other run-time expression | 8 |
+| Object name is some other run-time expression | 7 |
 | Against a tenancy-enabled object | 25 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 24 |
+| Threading a tenant context | 23 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 9 |
 | …and decidably tenancy-enabled | 8 |
 | Threading a decidably elevated (`isSystem`) context | 10 |
 | Threading a decidably non-elevated context | 0 |
-| Threading a context of undecidable elevation | 23 |
-| Receiver carried a readable engine type | 23 |
+| Threading a context of undecidable elevation | 22 |
+| Receiver carried a readable engine type | 22 |
 | Receiver erased, placed by the object NAME | 10 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
@@ -50,7 +50,6 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/services/service-storage/src/attachment-lifecycle.ts` | `update` | `sys_file` | enabled | elevated | 5 |
 | `packages/services/service-storage/src/attachment-new-version.ts` | `delete` | `ATTACHMENT_VERSION_OBJECT` | undecidable | elevated | 1 |
 | `packages/services/service-storage/src/attachment-new-version.ts` | `insert` | `ATTACHMENT_VERSION_OBJECT` | undecidable | context, elevation undecidable | 1 |
-| `packages/services/service-storage/src/attachment-new-version.ts` | `update` | `object` | undecidable | context, elevation undecidable | 1 |
 | `packages/services/service-storage/src/attachment-new-version.ts` | `update` | `sys_attachment` | enabled | context, elevation undecidable | 1 |
 | `packages/services/service-storage/src/attachment-removal-routes.ts` | `update` | `sys_attachment` | enabled | context, elevation undecidable | 1 |
 | `packages/services/service-storage/src/attachment-version-rows.ts` | `delete` | `ATTACHMENT_VERSION_OBJECT` | undecidable | context, elevation undecidable | 2 |

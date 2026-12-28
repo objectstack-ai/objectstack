@@ -712,8 +712,9 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // collections it resolves into, `stack.datasets` and `stack.objects`, are both
   // carried by the per-write report snapshot, and a field this snapshot cannot
   // type is skipped, so a partial snapshot manufactures no refusal. A refusal on
-  // a NEW key only: no shipped report declares `userFilters`, so 0 findings by
-  // construction, and the door test's lit probes are refused
+  // a NEW key only: the one shipped report that declares `userFilters` (the
+  // showcase's `showcase_quantity_by_product`) has 0 findings, and the door
+  // test's lit probes are refused
   // (`runtime-gate.inert-type-writes.test.ts`).
   { name: 'validateReportUserFilters', runtimeTypes: ['flow', 'report'], run: validateReportUserFilters },
   // [#29900] The same report, its `runtimeFilter` KEYS: each resolved on the

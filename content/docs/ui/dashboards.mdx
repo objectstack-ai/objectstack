@@ -345,7 +345,12 @@ has no key for it.
 
 A number without one list of records behind it is not clickable. That is a
 derived measure, such as a ratio, and a measure where its own filter or the
-dataset's names a field of a related record (`account.region`).
+dataset's names a field of a related record (`account.region`) in one of these
+places:
+
+- Under `$not`. Write the condition with `$ne` or `$nin` instead.
+- Under `$or`, beside a condition that does not need the same related record.
+- Through a lookup that holds several records (`multiple: true`).
 
 A number of a [balance measure](/docs/data-modeling/analytics#balance-measures) opens
 the records it read: everything before the period, or through its last day.

@@ -202,6 +202,17 @@ export interface AnalyticsResult {
         /** The dimension subset this marginal was grouped by ([] = grand total). */
         dimensions: string[];
         rows: Record<string, unknown>[];
+        /**
+         * The selected measures this total has no number for, and why: their
+         * cells are `null` in every row of the entry, the comparison included.
+         * `unit`: a quantity whose unit is each record's own (`unitMode:
+         * 'record'`), in a total that does not group by the unit. `currency`:
+         * the same for an amount (`currencyMode: 'record'`). A derived measure
+         * over such a measure is named too. It follows from the declaration, not
+         * from the records, so it stands even when they all hold one unit.
+         * Absent when every measure has its number.
+         */
+        notAdded?: Record<string, 'unit' | 'currency'>;
     }>;
     /**
      * The base object of the dataset the answer was computed from: the
@@ -381,10 +392,14 @@ export interface AnalyticsResult {
      * A measure is LEFT OUT when no list filter on `object` can select its
      * records, and a measure left out offers no drill: a derived measure
      * (it combines other measures, so it has no record set of its own), and a
-     * measure whose scope names a relationship path (`account.region`, as a
-     * filter key or inside a `$field` reference), which the record list
-     * refuses as a filter key. The nested-relation form
-     * (`{ account: { region: 'emea' } }`) is kept: the record list serves it.
+     * measure whose scope holds a relationship path that the nested-relation
+     * form cannot say: one under `$not`, one compared with a `$field`
+     * reference, a dotted `$field` reference, one under `$or` beside a branch
+     * that does not need the same related record, or one through a relationship
+     * that holds several records. Every other path
+     * (`account.region`, as a filter key or as the measure's own field) is
+     * answered in that form (`{ account: { region: 'emea' } }`), because the
+     * record list serves it and refuses a dotted key.
      * Keyed by the selection's measure names, so a `<measure>__compare`
      * column has no entry: its records lie in another window, and its base
      * measure's entry with {@link compareDrillRanges} selects them.

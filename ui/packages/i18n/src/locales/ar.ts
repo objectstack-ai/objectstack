@@ -1801,6 +1801,14 @@ const ar = {
     cancelAttachmentUpload: "إلغاء رفع {{name}}",
     removeFailedUpload: "إزالة",
     attachmentTooLarge: "يتجاوز هذا الملف الحد الأقصى للحجم.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "الإصدار {{version}}",
+    attachmentVersionOpen: "الإصدار {{version}} من {{name}}: عرض سجل الإصدارات",
+    uploadAttachmentVersion: "رفع إصدار جديد",
+    attachmentVersionHistory: "سجل الإصدارات",
+    attachmentVersionNow: "أصبح {{name}} الآن الإصدار {{version}}",
+    attachmentNewVersionOf: "إصدار جديد من {{name}}",
+    attachmentVersionChanged: "تم تحديث هذا المرفق للتو",
     discussion: "المناقشة",
     showDiscussion: "إظهار المناقشة ({{count}})",
     hideDiscussion: "إخفاء المناقشة",
@@ -2187,6 +2195,9 @@ const ar = {
     leaveConfirm: 'هل تريد المغادرة دون حفظ؟ ستفقد التغييرات غير المحفوظة.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "لم يُجمع: وحدات مختلفة",
+    notAddedCurrency: "لم يُجمع: عملات مختلفة",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;

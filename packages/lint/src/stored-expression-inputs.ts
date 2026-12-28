@@ -16,7 +16,11 @@
  * keeps what they were at the write:
  *
  *  - **A read of another record** (`record.employee.daily_hours`), the one hop
- *    the plan preloads, read as the writer. When that record changes, nothing
+ *    the plan preloads, read with the platform's rights whoever writes
+ *    (ADR-0079, addendum of 2026-12-27). Whoever may read the stored field and
+ *    the fields it reads is served the stored copy, also for a linked record
+ *    that is not shared with them, so the control is field-level security on
+ *    the stored field. When that record changes, nothing
  *    computes this row again, so the stored value goes stale with no signal.
  *    Warned (`warning`, {@link STORED_EXPRESSION_CROSS_RECORD_INPUT}): the
  *    ruling is to refuse or warn at authoring, never to build a cross-record
@@ -232,9 +236,12 @@ export function storedExpressionInputIssues(
     issues.push({
       rule: STORED_EXPRESSION_CROSS_RECORD_INPUT,
       severity: 'warning',
-      message: `${stored}. It reads ${listed(reads)}, a value of another record, read as the writer, and a change `
-        + 'to that record does not compute this one again: the stored value keeps what that record held at this '
-        + `record's last write. To read the current value, make \`${fieldName}\` a \`formula\` field (computed on `
+      message: `${stored}. It reads ${listed(reads)}, a value of another record, read with the platform's rights `
+        + 'whoever saves, and a change to that record does not compute this one again: the stored value keeps what '
+        + `that record held at this record's last write. Whoever may read \`${fieldName}\` and the fields it reads `
+        + 'is served the stored copy, also for a linked record that is not shared with them: hide '
+        + `\`${fieldName}\` from a permission set that must not see it. To read the current value, make `
+        + `\`${fieldName}\` a \`formula\` field (computed on `
         + 'every read; a `formula` cannot be totalled). To keep a stored copy current, write it as a snapshot '
         + `field with a flow on ${where} that updates the records pointing at it when the value changes. To `
         + `repair values that have drifted, run \`os migrate stored-expressions --object ${objectName ?? 'OBJECT'} `

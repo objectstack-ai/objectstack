@@ -1469,6 +1469,15 @@ export interface FormulaPlanEntry {
    * the fault sink carries this sentence, naming the cycle.
    */
   cycle?: string;
+  /**
+   * [#46116] Set on every entry of the stored computed-field write plan
+   * ({@link planStoredExpressions}) and on no other. The value such an entry
+   * computes is stored once and read by every later reader, so the one hop it
+   * reads is read with the platform's rights, whoever writes
+   * ({@link ObjectQL.resolveFormulaRelated}; ADR-0079, addendum of
+   * 2026-12-27). A `formula` entry never carries it: its hop is the reader's.
+   */
+  stored?: true;
 }
 
 /**
@@ -3397,6 +3406,11 @@ function unservableReason(
  * plan's own entry builder ({@link formulaPlanEntry}), so the scale rounding
  * and the one hop are the read's.
  *
+ * [#46116] Each entry is marked `stored` ({@link FormulaPlanEntry.stored}):
+ * what the hop is read with is the one thing that differs from a `formula`.
+ * A stored value is a fact of the record, as a roll-up is a fact of its
+ * parent, so it never depends on what the writer may read.
+ *
  * An empty plan for an object declaring none — the common case — so a write
  * on an ordinary object pays a field-name loop and nothing else.
  */
@@ -3406,7 +3420,7 @@ function planStoredExpressions(schema: any): FormulaPlanEntry[] {
   const plan: FormulaPlanEntry[] = [];
   for (const [name, def] of Object.entries(fields as Record<string, any>)) {
     if (def && typeof def === 'object' && def.type !== 'formula' && def.expression) {
-      plan.push(formulaPlanEntry(name, def, fields));
+      plan.push({ ...formulaPlanEntry(name, def, fields), stored: true });
     }
   }
   return inReadOrder(plan);
@@ -3514,7 +3528,12 @@ function autonumberFieldNames(schema: any): Set<string> {
 interface StoredExpressionServing {
   permissionsFor: (plan: FormulaPlanEntry[], records: readonly unknown[]) => Promise<EvalPermissions | undefined>;
   onFault?: FormulaFaultSink;
-  relatedFor?: (plan: FormulaPlanEntry[], records: ReadonlyArray<Record<string, unknown>>) => Promise<FormulaRelated | undefined>;
+  /**
+   * The hops of `records`, the copies the plan is computed on. [#46116]
+   * `images[k]` is the image `records[k]` was copied from: the write's own
+   * row, by which an insert tells which of its rows a record is.
+   */
+  relatedFor?: (plan: FormulaPlanEntry[], records: ReadonlyArray<Record<string, unknown>>, images: ReadonlyArray<Record<string, unknown>>) => Promise<FormulaRelated | undefined>;
   /**
    * [#26608] The option labels `label()` reads — always the DECLARED ones
    * ({@link declaredOptionLabels}): a stored value is computed once and read by
@@ -3564,7 +3583,7 @@ async function computeStoredExpressions(
   const scratch = images.map((image) => materializeDeclaredFields({ ...image }, serving.blanks));
   applyFormulaPlan(
     plan, scratch, execCtx, await serving.permissionsFor(plan, scratch), serving.onFault,
-    await serving.relatedFor?.(plan, scratch), serving.optionLabelsFor?.(plan), await serving.workCalendarsFor?.(plan, scratch),
+    await serving.relatedFor?.(plan, scratch, images), serving.optionLabelsFor?.(plan), await serving.workCalendarsFor?.(plan, scratch),
   );
   return scratch.map((row) => {
     const values: Record<string, unknown> = {};

@@ -301,7 +301,7 @@ export const NON_DISPATCH_MOUNT_PREFIXES = [
 /**
  * The ledger.
  *
- * CENSUS (generated): this list holds 178 rows.
+ * CENSUS (generated): this list holds 180 rows.
  *
  * ⛔ THAT NUMBER IS WRITTEN BY A TOOL — never by hand.
  * `pnpm check:route-ledger-census` counts the rows below and fails when the two
@@ -876,6 +876,10 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
     note: 'the uploader\'s removal door: a member removes an attachment they uploaded, and only theirs, with no object delete grant. Forwarded with its body UNREAD to the REQUEST kernel\'s file-attachments service (IAttachmentDoorsService.handleAttachmentDoor; service-storage builds it in init), read per request and never from the host kernel\'s scoped fallback, and the member\'s Response returned as it is: the member runs the very mount the self-hosted kernel runs, so the caller, every refusal and every answer are the mount\'s. Same credential, preamble-gate, absence and body notes as the personal-view row. This is the door for a kernel with no http.server; a self-hosted kernel serves the same path from service-storage\'s own mount on its http.server, and a hosted host\'s storage bridge covers /api/v1/storage only. NOT JS-SDK surface here: the mount\'s own ledger rows (service-storage attachment-removal-route-ledger.ts) carry the disposition. Pinned in `domains/own-door-bridge.test.ts`' },
   { route: 'PATCH /attachments/:id', domain: '/attachments', disposition: 'server-only',
     note: 'the rename door: rename an attachment from the Attachments panel, body exactly { file_name }. Same forwarding, credential, absence and door notes as the removal row' },
+  { route: 'GET /attachments/:id/versions', domain: '/attachments', disposition: 'server-only',
+    note: 'the version list door: the versions of one attachment the caller can read, newest first. The same slot, member, credential, preamble gates, absence, NOT-JS-SDK disposition and pins as the DELETE row; the list is service-storage\'s attachment-version-history.ts' },
+  { route: 'POST /attachments/:id/versions/:number/restore', domain: '/attachments', disposition: 'server-only',
+    note: 'the version restore door: makes an old version of one attachment the current one again, by the caller rule of a new version\'s upload; the body (optional note and expectedFileId) is forwarded UNREAD for the door to read. The same slot, member, credential, preamble gates, absence, NOT-JS-SDK disposition and pins as the DELETE row' },
   // [#40893] The task and note delete doors (plugin-auth's task-note-routes.ts).
   { route: 'DELETE /work/tasks/:id', domain: '/work', disposition: 'server-only',
     note: 'the task delete door: a member removes a task they own (owner_id), and only theirs, with no object delete grant; the assignee is refused 403. Forwarded with its body UNREAD to the REQUEST kernel\'s task-notes slot (ITaskNoteDoorsService.handleTaskNoteDoor; plugin-auth registers it in init). Same credential, preamble-gate, absence and body notes as the personal-view row. NOT JS-SDK surface here: the mount\'s own ledger rows (plugin-auth task-note-route-ledger.ts) carry the disposition. Pinned in `domains/own-door-bridge.test.ts`' },

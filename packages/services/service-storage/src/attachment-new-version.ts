@@ -7,7 +7,9 @@
  * holds the file it named before.
  *
  * `FileAttachmentService.uploadNewVersionAs` judges the upload and the caller,
- * then calls {@link writeNewVersion}, which writes.
+ * then calls {@link writeNewVersion}, which writes. Restoring an old version is
+ * the same write without an upload: the new row names the old version's file,
+ * and step 3 below keeps that file instead of committing one.
  *
  * ## The order of the writes is what keeps files, not a transaction
  *
@@ -19,7 +21,8 @@
  *     second upload may already count on it;
  *  2. the row of the new version, with the next number. The unique index on
  *     (attachment, number) refuses the second of two uploads that chose the same;
- *  3. the commit of the upload;
+ *  3. the commit of the upload, or, on a restore, the old version's file kept:
+ *     the removal of the oldest versions may have released it meanwhile;
  *  4. the attachment moves, only while it still names the file AND the version
  *     number that were read. The number is asked too because an attachment can
  *     come back to a file it had before; it never comes back to a number.
@@ -80,20 +83,29 @@ export const MAX_VERSION_NOTE_LENGTH = 1024;
 /** An attachment as stored. */
 type AttachmentRow = Record<string, unknown>;
 
+/** The file a new version names. */
+export type VersionFile = Pick<FileRecord, 'id'> & { name?: unknown; mime_type?: unknown; size?: unknown };
+
+/** The caller's upload, which becomes `committed` with the version. */
+export interface PendingUpload {
+  store: StorageMetadataStore;
+  record: FileRecord;
+  /** The organization the upload is committed in. */
+  fileContext: StorageWriteContext;
+  eTag?: string;
+}
+
 /** What {@link writeNewVersion} writes through, and as whom. */
 export interface NewVersionWrite {
   engine: FileAttachmentEngine;
-  store: StorageMetadataStore;
   logger: AttachmentLifecycleLogger;
   caller: ExecutionContext;
   /** The attachment, read as the system after the caller was found to read it. */
   attachment: AttachmentRow;
-  /** The caller's upload, found fit to attach. */
-  file: FileRecord;
-  /** The organization the upload is committed in. */
-  fileContext: StorageWriteContext;
+  file: VersionFile;
+  /** Set when `file` is the caller's upload, found fit to attach. Absent on a restore, whose file an old version holds. */
+  upload?: PendingUpload;
   note?: string;
-  eTag?: string;
 }
 
 /** Thrown inside the unit when another upload got there first. Never leaves this module. */
@@ -102,7 +114,7 @@ class AttachmentMovedOn extends Error {}
 const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 
 /** The version an attachment is at. One with no number has a single version, the first. */
-function currentNumberOf(attachment: AttachmentRow): number {
+export function currentNumberOf(attachment: AttachmentRow): number {
   return attachment.version_number == null ? 1 : Number(attachment.version_number);
 }
 
@@ -111,13 +123,16 @@ export async function readStoredAttachment(engine: FileAttachmentEngine, id: str
   return ((await engine.findOne('sys_attachment', { where: { id }, context: { isSystem: true } })) as AttachmentRow | null) ?? null;
 }
 
-/** `409`: the attachment is at another file than the caller, or this call, saw, or another upload took the next number first. */
-export function attachmentChangedError(attachment: AttachmentRow): Error & { code: string; status: number } {
+/** `409`: the attachment is at another file than the caller, or this call, saw, or another change took the next number first. */
+export function attachmentChangedError(attachment: AttachmentRow, act: 'upload' | 'restore'): Error & { code: string; status: number } {
+  const at = `It is at version ${currentNumberOf(attachment)}`;
   return Object.assign(
     new Error(
-      'Another change to this attachment got ahead of your upload. ' +
-        `It is at version ${currentNumberOf(attachment)}, and yours did not replace it. Your upload is kept. ` +
-        'Look at the current version, then complete the upload again.',
+      act === 'upload'
+        ? `Another change to this attachment got ahead of your upload. ${at}, and yours did not replace it. ` +
+          'Your upload is kept. Look at the current version, then complete the upload again.'
+        : `Another change to this attachment got ahead of your restore. ${at}, and nothing was restored. ` +
+          'Look at the current version, then restore again if you still want to.',
     ),
     { code: ATTACHMENT_VERSION_CHANGED, status: 409 },
   );
@@ -149,13 +164,20 @@ interface NumberingPlan {
   unfinished: string[];
 }
 
+/**
+ * The row of the version an attachment is at: the one of its own number, or,
+ * where the attachment was pointed at another file by hand, whichever row names
+ * that file. `undefined` when none does.
+ */
+export function currentRowOf<Row extends Record<string, unknown>>(attachment: AttachmentRow, rows: readonly Row[]): Row | undefined {
+  const naming = rows.filter((row) => String(row.file_id) === String(attachment.file_id));
+  return naming.find((row) => Number(row.version_number) === currentNumberOf(attachment)) ?? naming[0];
+}
+
 function planNumbers(attachment: AttachmentRow, rows: ReadonlyArray<Record<string, unknown>>): NumberingPlan {
   const current = currentNumberOf(attachment);
   const top = Math.max(0, ...rows.map((row) => Number(row.version_number)));
-  // The row of the attachment's own number, or, where the attachment was
-  // pointed at another file by hand, whichever row names that file.
-  const naming = rows.filter((row) => String(row.file_id) === String(attachment.file_id));
-  const own = naming.find((row) => Number(row.version_number) === current) ?? naming[0];
+  const own = currentRowOf(attachment, rows);
   const taken = rows.some((row) => Number(row.version_number) === current);
   const currentRow = own ? null : taken ? top + 1 : current;
   return {
@@ -167,11 +189,11 @@ function planNumbers(attachment: AttachmentRow, rows: ReadonlyArray<Record<strin
 
 /**
  * Write the new version (see the module header for the order), then remove the
- * rows past the limit. Refuses `409` when another upload got there first and
- * `404` when the attachment is gone; either way the upload stays `pending`.
+ * rows past the limit. Refuses `409` when another change got there first and
+ * `404` when the attachment is gone; either way an upload stays `pending`.
  */
 export async function writeNewVersion(write: NewVersionWrite): Promise<UploadedNewVersion> {
-  const { engine, store, logger, caller, attachment, file, fileContext } = write;
+  const { engine, logger, caller, attachment, file, upload } = write;
   const attachmentId = String(attachment.id);
   // As the system, credited to the caller, in the attachment's organization:
   // the caller needs no edit grant, as the uploader needs none to rename.
@@ -216,12 +238,13 @@ export async function writeNewVersion(write: NewVersionWrite): Promise<UploadedN
             uploaded_by: attachment.uploaded_by,
             created_at: attachment.created_at,
           },
-          context,
+          // The engine stamps the time of the insert unless told to keep the row's own.
+          { ...context, preserveAudit: true },
         );
         // A direct write of `file_id` may have moved the attachment off this
         // file before the row was there to hold it, and released it. The row
         // holds it now and is never taken back, so the file is kept.
-        await clearTombstone({ update: (object, data, options) => engine.update(object, data, { ...options, context }) }, String(attachment.file_id));
+        await clearTombstone(engine, String(attachment.file_id));
       }
       await insertRow(
         {
@@ -236,12 +259,13 @@ export async function writeNewVersion(write: NewVersionWrite): Promise<UploadedN
         },
         context,
       );
-      commitTried = true;
-      const committed = await store.updateFile(
+      if (!upload) await clearTombstone(engine, file.id);
+      commitTried = upload !== undefined;
+      const committed = !upload || (await upload.store.updateFile(
         file.id,
-        { status: 'committed', ...(write.eTag !== undefined ? { etag: write.eTag } : {}) },
-        fileContext,
-      );
+        { status: 'committed', ...(upload.eTag !== undefined ? { etag: upload.eTag } : {}) },
+        upload.fileContext,
+      ));
       if (!committed) throw new Error(`uploadNewVersionAs: the sys_file row ${file.id} was gone before it could be committed`);
       const moved: unknown = await engine.update(
         'sys_attachment',
@@ -260,7 +284,7 @@ export async function writeNewVersion(write: NewVersionWrite): Promise<UploadedN
       );
       // A predicate update answers the matched-row count (`IDataEngine.update`).
       if (typeof moved !== 'number') {
-        throw new Error('uploadNewVersionAs: the conditional update of the attachment did not answer a row count');
+        throw new Error('writeNewVersion: the conditional update of the attachment did not answer a row count');
       }
       if (moved === 0) throw new AttachmentMovedOn();
     });
@@ -270,7 +294,7 @@ export async function writeNewVersion(write: NewVersionWrite): Promise<UploadedN
     if (!landed) {
       if (!(err instanceof AttachmentMovedOn)) throw err;
       const now = await readStoredAttachment(engine, attachmentId);
-      throw now ? attachmentChangedError(now) : recordNotFoundError('sys_attachment', attachmentId, caller);
+      throw now ? attachmentChangedError(now, upload ? 'upload' : 'restore') : recordNotFoundError('sys_attachment', attachmentId, caller);
     }
   }
 
@@ -286,7 +310,7 @@ export async function writeNewVersion(write: NewVersionWrite): Promise<UploadedN
  * it stops: a row left behind keeps its file, and the next upload passes it.
  */
 async function undoUnfinished(
-  { engine, store, logger, attachment, file, fileContext }: NewVersionWrite,
+  { engine, logger, attachment, file, upload }: NewVersionWrite,
   call: { rowId: string; versionNumber: number; commitTried: boolean },
 ): Promise<boolean> {
   const attachmentId = String(attachment.id);
@@ -306,16 +330,18 @@ async function undoUnfinished(
       await tombstoneOrphanedFiles(
         engine,
         logger,
-        (await deleteVersionRowsOf(engine, logger, attachment)).filter((id) => id !== file.id),
+        (await deleteVersionRowsOf(engine, logger, attachment)).filter((id) => !upload || id !== file.id),
       );
     }
     // `pending` again, unless a second completion of the same upload holds it.
-    if (call.commitTried && (await findFileHolder(engine, file.id, file as unknown as Record<string, unknown>)) === null) {
-      await store.updateFile(file.id, { status: 'pending', deleted_at: null }, fileContext);
+    if (upload && call.commitTried && (await findFileHolder(engine, file.id, upload.record as unknown as Record<string, unknown>)) === null) {
+      await upload.store.updateFile(file.id, { status: 'pending', deleted_at: null }, upload.fileContext);
     }
+    // The old version may have been removed while this call's row held its file.
+    if (!upload && now) await tombstoneOrphanedFiles(engine, logger, [file.id]);
   } catch (err) {
     logger.warn(
-      `[storage] new attachment version: a refused upload to ${attachmentId} was not taken back completely ` +
+      `[storage] new attachment version: a refused change to ${attachmentId} was not taken back completely ` +
         `(${(err as Error)?.message ?? err}). The attachment is unchanged. The version row ${call.rowId}, if it is still ` +
         `there, keeps the file ${file.id} until the next new version or the delete of the attachment.`,
     );

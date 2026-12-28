@@ -399,7 +399,9 @@ describe('[#15169] §2 · one definition — the plugin mount and the host door 
     for (const hook of readyHooks) await hook();
 
     const host = await mountHost();
-    expect([...pluginRoutes.keys()].sort()).toEqual([...host.routes.keys()].sort());
+    // The attachment's own doors are the plugin's alone, outside the storage family.
+    const family = [...pluginRoutes.keys()].filter((route) => !route.includes(':/api/v1/attachments/'));
+    expect(family.sort()).toEqual([...host.routes.keys()].sort());
   });
 
   it('threads the kernel\'s async registry into the download gate: an unreadable tenancy posture is the declared 503, never a verdict', async () => {

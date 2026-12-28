@@ -1,40 +1,63 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The home-currency lock (ADR-0144 D4, multi-currency M1-3).
+ * The home-currency lock (ADR-0144 D4 with its note of 2026-12-28,
+ * multi-currency M1-3).
  *
- * The organization's home currency is `localization.currency`, and it is
- * locked "once a rate row or a home-amount declaration exists". Changing it
- * after that relabels every amount already converted into it: a stored home
- * amount and its rate were computed against the old code, and nothing would
- * recompute them. So once the currency is used:
+ * The organization's home currency is `localization.currency`. An
+ * administrator chooses it, and it is fixed from the first exchange rate or
+ * the first stored row of an object that declares a home amount (ruling
+ * record 8142681234 on objectstack#46460, 「管理员确认，首笔金额后锁定」).
+ * Changing it after that relabels every amount already converted into it: a
+ * stored home amount and its rate were computed against the old code, and
+ * nothing would recompute them. A declaration alone holds nothing: no amount
+ * has been converted while no row is stored.
  *
  *  - **The write is refused.** {@link localizationCurrencyWritePredicate} is the
- *    key's settings write predicate. A change to a set value — another code,
- *    or a clear — is refused while any `sys_exchange_rate` row of the
- *    organization exists, or any registered object declares
- *    `currencyConfig.homeAmount` on a field. The refusal names both.
- *  - **A recorded currency is refused too.** Once the currency is recorded in
- *    the database (`localization-currency-record.ts`), a change is refused
+ *    key's settings write predicate. With no record in the database, a change
+ *    to a set value (another code, or a clear) is refused while the
+ *    organization holds data in the currency ({@link readCurrencyHold}): a
+ *    `sys_exchange_rate` row, a row of an object that declares
+ *    `currencyConfig.homeAmount` on a field, or such a row in the recycle bin.
+ *    The refusal names the objects and the rates, and no row.
+ *  - **A row holds the lock whatever its amount.** A row whose amount is empty
+ *    counts: the ruling says "a stored row", the first-use record is written at
+ *    any row, and asking for a filled amount would read a large table through.
+ *  - **A read that fails is not "no rows".** A table that does not exist yet
+ *    holds no row. Any other failure refuses the change and names the object
+ *    that could not be read.
+ *  - **A recorded currency is refused as before.** Once the currency is recorded
+ *    in the database (`localization-currency-record.ts`), a change is refused
  *    while the record stands, whether or not anything registered still uses
- *    it: rows an uninstall kept hold amounts converted into it (ruling record
- *    7957706910 on objectstack#42881, 「记录过币种就永远不许改」).
+ *    it, with the sentences and on the judgement it had before the lock
+ *    followed the data: rows an uninstall kept hold amounts converted into it
+ *    (ruling record 7957706910 on objectstack#42881, 「记录过币种就永远不许改」).
  *  - **The page says so.** {@link localizationCurrencyLiveStatus} heads the
- *    Localization page with what uses the currency, in the caller's language,
- *    and with what lifts the lock, in the refusal's own sentence (`lifts`).
+ *    Localization page with what holds the currency, in the caller's language,
+ *    and with what lifts the lock, in the refusal's own sentence.
  *
  * Setting the currency while it is UNSET is not a change of home currency:
  * nothing has been converted into a currency that does not exist, so that
- * write passes, and the page asks for it (ADR-0144 Open item 4, this card's
- * half: the lock never invents a default, and never blocks choosing one).
+ * write passes, and the page asks for it (ADR-0144 Open item 4: the lock never
+ * invents a default, and never blocks choosing one).
  *
- * "Used" reads the engine at each ask, never a flag recorded at boot: the lock
- * lifts by itself once the last rate row is deleted and the last `homeAmount`
- * declaration is removed, unless a record stands. A record ends only as its
- * own header says; a save never ends one.
+ * The data is read at each ask, never a flag recorded at boot, and never on a
+ * record save: one `limit 1` read for each declaring object, no count of its
+ * table. Each organization is judged by the rows that carry its id, and by
+ * the rows of no organization: such a row is converted into the currency a
+ * caller that names no organization is answered, which can be this
+ * organization's. The reads are the system's, so a row the administrator may
+ * not read still holds the lock.
+ *
+ * A change that passes here can still meet the first amount: a writer whose
+ * unit is open while the save reads sees no row of it. The record closes that
+ * (`localization-currency-record.ts`, "First use"): the writer records the
+ * currency in its own unit before it converts, and the record then decides
+ * over the saved value.
  */
 
 import { resolveLocale } from '@objectstack/core';
+import { isMissingTableError } from '@objectstack/types';
 import { arabicCount, russianCount, type SettingsCopyLocale } from './settings-copy-locale.js';
 import type { CurrencyLockObjectLabel } from './currency-lock-object-labels.js';
 import type {
@@ -46,15 +69,25 @@ import type {
 /** The rate table of multi-currency M1-1, owned by `@objectstack/platform-objects`. */
 export const EXCHANGE_RATE_OBJECT = 'sys_exchange_rate';
 
-/** The engine surface the lock reads: a count, and the object registry. */
+/** The recycle bin's table (ADR-0148): an entry keeps the rows of one delete until it is purged. */
+export const RECYCLE_BIN_OBJECT = 'sys_recycle_bin';
+
+/** The engine surface the lock reads: a count, a row read, and the object registry. */
 export interface CurrencyUsageEngine {
   count(
     objectName: string,
     query?: { where?: Record<string, unknown>; context?: Record<string, unknown> },
   ): Promise<number>;
+  /** The row read behind {@link readCurrencyHold}; an engine without it holds every declaring object unread. */
+  find?(
+    objectName: string,
+    query?: { where?: Record<string, unknown>; fields?: string[]; limit?: number; context?: Record<string, unknown> },
+  ): Promise<unknown[]>;
   registry?: {
     getAllObjects?(): ReadonlyArray<unknown>;
     getObject?(name: string): unknown;
+    /** Be told that a package body was registered (`SchemaRegistry#onPackageInstalled`); answers the unsubscribe. */
+    onPackageInstalled?(listener: (packageId: string) => void): () => void;
   };
 }
 
@@ -114,6 +147,114 @@ export async function readCurrencyUsage(
 /** Is the home currency used: an object declares a home amount, or a rate row exists? */
 export const isCurrencyUsed = (usage: CurrencyUsage): boolean => usage.objects.length > 0 || usage.exchangeRates > 0;
 
+/** What holds the home currency of one organization: stored data, never a declaration. */
+export interface CurrencyHold {
+  /** Objects declaring a home amount that hold a row, live or in the recycle bin, in registry order. */
+  objects: Array<{ name: string; label: string }>;
+  /** The organization's `sys_exchange_rate` rows. */
+  exchangeRates: number;
+  /** Objects declaring a home amount whose rows could not be read: not "no rows". */
+  unread: Array<{ name: string; label: string }>;
+}
+
+/** Does stored data hold the currency? Asked once nothing is {@link CurrencyHold.unread}. */
+export const holdsCurrency = (hold: CurrencyHold): boolean => hold.objects.length > 0 || hold.exchangeRates > 0;
+
+/** The relation targets of `names`, transitively: the objects a delete can take a row of one of them into the bin under. */
+export function binAncestorsOf(schemaOf: (name: string) => unknown, names: readonly string[]): string[] {
+  const seen = new Set<string>(names);
+  const queue = [...names];
+  while (queue.length > 0) {
+    const schema = schemaOf(queue.shift()!);
+    for (const def of Object.values(isRecord(schema) && isRecord(schema.fields) ? schema.fields : {})) {
+      if (!isRecord(def) || (def.type !== 'master_detail' && def.type !== 'lookup')) continue;
+      if (typeof def.reference !== 'string' || seen.has(def.reference)) continue;
+      seen.add(def.reference);
+      queue.push(def.reference);
+    }
+  }
+  return [...seen].filter((name) => !names.includes(name));
+}
+
+/**
+ * Read what holds the home currency of one organization (see the header): the
+ * rate rows as {@link readCurrencyUsage} counts them, and, for each object
+ * declaring a home amount, whether one row is stored. `organizationId` is an
+ * id, or `null` in a composition with no organization object, where every row
+ * counts.
+ *
+ * A row in the recycle bin is restored with the amounts it was deleted with
+ * (ADR-0148 D2), so it holds the lock until it is purged: an entry of a
+ * declaring object, or an entry of more than one row under an object a delete
+ * can take a declaring row with (a superset: the entry's other rows are not
+ * opened).
+ *
+ * A table not created yet holds no row. Any other failed read of an object
+ * names it in `unread`; a failed read of the rates or of the bin propagates,
+ * as the rate count always did.
+ */
+export async function readCurrencyHold(
+  engine: CurrencyUsageEngine,
+  organizationId: string | null,
+): Promise<CurrencyHold> {
+  const { exchangeRates } = await readCurrencyUsage(engine, organizationId);
+  const hold: CurrencyHold = { objects: [], exchangeRates, unread: [] };
+  const schemas = new Map<string, AnyRecord>();
+  for (const schema of engine.registry?.getAllObjects?.() ?? []) {
+    if (isRecord(schema) && typeof schema.name === 'string') schemas.set(schema.name, schema);
+  }
+  const declaring = [...schemas.values()].filter(declaresHomeAmount);
+  if (declaring.length === 0) return hold;
+  const labelled = (schema: AnyRecord) =>
+    ({ name: String(schema.name), label: typeof schema.label === 'string' ? schema.label : String(schema.name) });
+  const find = typeof engine.find === 'function' ? engine.find.bind(engine) : undefined;
+  if (!find) {
+    hold.unread = declaring.map(labelled);
+    return hold;
+  }
+  const one = async (object: string, where: Record<string, unknown>, scoped: boolean): Promise<boolean> => {
+    // The organization filter is explicit: a system read carries no
+    // organization, so nothing else scopes it.
+    const scopes = scoped && organizationId !== null ? [{ organization_id: organizationId }, { organization_id: null }] : [{}];
+    for (const scope of scopes) {
+      try {
+        const rows = await find(object, { where: { ...where, ...scope }, fields: ['id'], limit: 1, context: SYSTEM_CONTEXT });
+        if (Array.isArray(rows) && rows.length > 0) return true;
+      } catch (error) {
+        if (!isMissingTableError(error, object)) throw error;
+      }
+    }
+    return false;
+  };
+  const names = declaring.map((schema) => String(schema.name));
+  const binned = new Set<string>();
+  if (engine.registry?.getObject?.(RECYCLE_BIN_OBJECT) ?? schemas.get(RECYCLE_BIN_OBJECT)) {
+    for (const name of names) {
+      if (await one(RECYCLE_BIN_OBJECT, { object_name: name }, true)) binned.add(name);
+    }
+    const ancestors = binned.size < names.length
+      ? binAncestorsOf((name) => schemas.get(name) ?? engine.registry?.getObject?.(name), names)
+      : [];
+    if (ancestors.length > 0 && (await one(RECYCLE_BIN_OBJECT, { object_name: { $in: ancestors }, record_count: { $gt: 1 } }, true))) {
+      // The entry's rows are not opened, so every declaring object may be among them.
+      for (const name of names) binned.add(name);
+    }
+  }
+  for (const schema of declaring) {
+    const name = String(schema.name);
+    if (binned.has(name)) {
+      hold.objects.push(labelled(schema));
+      continue;
+    }
+    try {
+      if (await one(name, {}, isRecord(schema.fields) && 'organization_id' in schema.fields)) hold.objects.push(labelled(schema));
+    } catch {
+      hold.unread.push(labelled(schema));
+    }
+  }
+  return hold;
+}
+
 /** An unset currency: nothing, or the empty string. */
 export const isUnset = (value: unknown): boolean => value === null || value === undefined || value === '';
 
@@ -132,6 +273,13 @@ interface CurrencyLockCopy {
    * both say it, so the two never disagree on whether the lock can lift.
    */
   lifts: string;
+  /**
+   * What lifts the lock while no record stands and stored data holds it: the
+   * data going, the recycle bin included.
+   */
+  liftsStored: string;
+  /** The refusal while an object's rows cannot be read: it is not known whether amounts are stored. */
+  unread(current: string, labels: string): string;
   /**
    * How to clear each kind of use, said after `lifts` for the kinds present
    * (see {@link liftsFor}): where the exchange rates are deleted, sample rows
@@ -170,6 +318,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     and: ' and ',
     listSeparator: ', ',
     lifts: 'It can change again only once no exchange rate is recorded and no object declares a home-currency amount.',
+    liftsStored:
+      'It can change again only once no exchange rate is recorded and no record is stored in an object with a home-currency amount, the recycle bin included.',
+    unread: (current, labels) =>
+      `The default currency stays ${current} for now: ${labels} could not be read, so it cannot be told whether amounts are stored in it. Try again once the data can be read.`,
     clearRates: 'Exchange rates, sample rows included, are deleted under Currency & Units → Exchange Rates.',
     clearObjects:
       "An object's home-currency amount is declared by the app that defines the object. Once such amounts are stored, " +
@@ -189,7 +341,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetLabel: 'No default currency set',
     unsetText: (usage) =>
       'Exchange rates and home-currency amounts need a default currency, and none is set. ' +
-      `In use: ${usage}. Choose it below; once saved, it cannot be changed.`,
+      `In use: ${usage}. Choose it below; it can be changed until the first exchange rate or the first record with a home-currency amount is stored.`,
   },
   'zh-CN': {
     objects: (n, labels) => `${n} 个对象（${labels}）`,
@@ -197,6 +349,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     and: '和 ',
     listSeparator: '、',
     lifts: '只有在不再有任何汇率记录、也没有任何对象声明本位币金额之后，才能修改。',
+    liftsStored:
+      '只有在不再有任何汇率记录，且带本位币金额的对象中不再存有任何记录（包括回收站）之后，才能修改。',
+    unread: (current, labels) =>
+      `默认币种暂时保持为 ${current}：无法读取${labels}，因此无法判断是否已有金额以该币种存储。请在数据可以读取后重试。`,
     clearRates: '汇率记录（包括示例数据）可在「货币与单位 → 汇率」中删除。',
     clearObjects:
       '对象的本位币金额由定义该对象的应用声明。一旦存有这类金额，需要将该应用连同其数据一起卸载，才能解除锁定。',
@@ -211,7 +367,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     pinnedText: (usage) => `此值已由平台管理员固定，无法在这里修改。已被 ${usage}使用，换算后的金额都以该币种存储。`,
     unsetLabel: '尚未设置默认币种',
     unsetText: (usage) =>
-      `汇率和本位币金额都需要默认币种，但目前尚未设置。使用情况：${usage}。请在下方选择；保存后将无法修改。`,
+      `汇率和本位币金额都需要默认币种，但目前尚未设置。使用情况：${usage}。请在下方选择；在存入第一条汇率或第一条带本位币金额的记录之前，还可以修改。`,
   },
   'ja-JP': {
     objects: (n, labels) => `${n} 件のオブジェクト（${labels}）`,
@@ -219,6 +375,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     and: 'と ',
     listSeparator: '、',
     lifts: '為替レートが 1 件もなく、基準通貨の金額を宣言するオブジェクトもなくなった場合にのみ変更できます。',
+    liftsStored:
+      '為替レートが 1 件もなく、基準通貨の金額を持つオブジェクトにレコードが 1 件も残っていない（ごみ箱を含む）場合にのみ変更できます。',
+    unread: (current, labels) =>
+      `既定の通貨は当面 ${current} のままです。${labels}を読み取れなかったため、この通貨で保存された金額があるかどうかを判断できません。データを読み取れるようになってから、もう一度お試しください。`,
     clearRates: '為替レートは、サンプルデータも含めて「通貨と単位 → 為替レート」で削除できます。',
     clearObjects:
       'オブジェクトの基準通貨の金額は、そのオブジェクトを定義するアプリが宣言しています。この金額が保存された後にロックを解除するには、そのアプリをデータごとアンインストールしてください。',
@@ -237,7 +397,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetLabel: '既定の通貨が設定されていません',
     unsetText: (usage) =>
       '為替レートと基準通貨の金額には既定の通貨が必要ですが、まだ設定されていません。' +
-      `使用状況: ${usage}。下で選択してください。保存後は変更できません。`,
+      `使用状況: ${usage}。下で選択してください。最初の為替レート、または基準通貨の金額を持つ最初のレコードが保存されるまでは変更できます。`,
   },
   'es-ES': {
     objects: (n, labels) => `${n} ${n === 1 ? 'objeto' : 'objetos'} (${labels})`,
@@ -246,6 +406,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     listSeparator: ', ',
     lifts:
       'Solo podrá cambiarse cuando no quede ningún tipo de cambio y ningún objeto declare un importe en la moneda principal.',
+    liftsStored:
+      'Solo podrá cambiarse cuando no quede ningún tipo de cambio ni ningún registro, tampoco en la papelera, en un objeto con importe en la moneda principal.',
+    unread: (current, labels) =>
+      `La moneda predeterminada sigue siendo ${current} por ahora: no se pudo leer ${labels}, así que no se sabe si hay importes guardados en ella. Inténtelo de nuevo cuando los datos puedan leerse.`,
     clearRates: 'Los tipos de cambio, incluidos los de ejemplo, se eliminan en Monedas y unidades → Tipos de cambio.',
     clearObjects:
       'El importe en la moneda principal de un objeto lo declara la aplicación que define el objeto. Una vez guardados esos importes, desinstale esa aplicación junto con sus datos para liberar la moneda.',
@@ -264,7 +428,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetLabel: 'No hay moneda predeterminada',
     unsetText: (usage) =>
       'Los tipos de cambio y los importes en la moneda principal necesitan una moneda predeterminada, ' +
-      `y no hay ninguna. En uso: ${usage}. Elíjala abajo; una vez guardada, no se podrá cambiar.`,
+      `y no hay ninguna. En uso: ${usage}. Elíjala abajo; podrá cambiarla hasta que se guarde el primer tipo de cambio o el primer registro con un importe en la moneda principal.`,
   },
   'zh-Hant': {
     objects: (n, labels) => `${n} 個物件（${labels}）`,
@@ -272,6 +436,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     and: '和 ',
     listSeparator: '、',
     lifts: '只有在不再有任何匯率紀錄、也沒有任何物件宣告本位幣金額之後，才能修改。',
+    liftsStored:
+      '只有在不再有任何匯率紀錄，且帶本位幣金額的物件中不再存有任何紀錄（包括資源回收筒）之後，才能修改。',
+    unread: (current, labels) =>
+      `預設幣別暫時維持為 ${current}：無法讀取${labels}，因此無法判斷是否已有金額以該幣別儲存。請在資料可以讀取後重試。`,
     clearRates: '匯率紀錄（包括範例資料）可在「貨幣與單位 → 匯率」中刪除。',
     clearObjects:
       '物件的本位幣金額由定義該物件的應用程式宣告。一旦存有這類金額，需要將該應用程式連同其資料一起解除安裝，才能解除鎖定。',
@@ -286,7 +454,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     pinnedText: (usage) => `此值已由平台管理員固定，無法在這裡修改。已被 ${usage}使用，換算後的金額都以該幣別儲存。`,
     unsetLabel: '尚未設定預設幣別',
     unsetText: (usage) =>
-      `匯率和本位幣金額都需要預設幣別，但目前尚未設定。使用情況：${usage}。請在下方選擇；儲存後將無法修改。`,
+      `匯率和本位幣金額都需要預設幣別，但目前尚未設定。使用情況：${usage}。請在下方選擇；在存入第一筆匯率或第一筆帶本位幣金額的紀錄之前，還可以修改。`,
   },
   ar: {
     objects: (n, labels) =>
@@ -297,6 +465,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     listSeparator: '، ',
     lifts:
       'لا يمكن تغييرها مجددًا إلا عندما لا يبقى أي سعر صرف مسجّل ولا يعلن أي كائن عن مبلغ بالعملة الأساسية.',
+    liftsStored:
+      'لا يمكن تغييرها مجددًا إلا عندما لا يبقى أي سعر صرف مسجّل ولا أي سجل، حتى في سلة المحذوفات، في كائن له مبلغ بالعملة الأساسية.',
+    unread: (current, labels) =>
+      `تبقى العملة الافتراضية ${current} في الوقت الحالي: تعذّرت قراءة ${labels}، لذا لا يمكن معرفة ما إذا كانت هناك مبالغ مخزّنة بها. أعد المحاولة عندما تصبح البيانات قابلة للقراءة.`,
     clearRates: 'تُحذف أسعار الصرف، بما فيها أسعار الأمثلة، من العملات والوحدات → أسعار الصرف.',
     clearObjects:
       'يعلن التطبيق الذي يعرّف الكائن عن مبلغه بالعملة الأساسية. وبعد تخزين هذه المبالغ، أزل تثبيت ذلك التطبيق مع بياناته لتحرير العملة.',
@@ -315,7 +487,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetLabel: 'لم تُضبط عملة افتراضية',
     unsetText: (usage) =>
       'تحتاج أسعار الصرف والمبالغ بالعملة الأساسية إلى عملة افتراضية، ولم تُضبط أي عملة. ' +
-      `الاستخدام: ${usage}. اخترها أدناه؛ وبعد حفظها لا يمكن تغييرها.`,
+      `الاستخدام: ${usage}. اخترها أدناه؛ ويمكن تغييرها إلى أن يُخزَّن أول سعر صرف أو أول سجل له مبلغ بالعملة الأساسية.`,
   },
   fr: {
     objects: (n, labels) => `${n} ${n === 1 ? 'objet' : 'objets'} (${labels})`,
@@ -325,6 +497,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     lifts:
       'Elle ne pourra changer à nouveau qu’une fois qu’aucun taux de change n’est enregistré et qu’aucun objet ne ' +
       'déclare de montant en devise principale.',
+    liftsStored:
+      'Elle ne pourra changer à nouveau qu’une fois qu’aucun taux de change n’est enregistré et qu’aucun enregistrement, corbeille comprise, ne subsiste dans un objet comportant un montant en devise principale.',
+    unread: (current, labels) =>
+      `La devise par défaut reste ${current} pour l’instant : ${labels} n’a pas pu être lu, on ne peut donc pas savoir si des montants y sont stockés. Réessayez lorsque les données seront lisibles.`,
     clearRates: 'Les taux de change, exemples compris, se suppriment dans Devises et unités → Taux de change.',
     clearObjects:
       'Le montant en devise principale d’un objet est déclaré par l’application qui définit cet objet. Une fois de tels montants enregistrés, désinstallez cette application avec ses données pour libérer la devise.',
@@ -344,8 +520,8 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetLabel: 'Aucune devise par défaut définie',
     unsetText: (usage) =>
       'Les taux de change et les montants en devise principale nécessitent une devise par défaut, et aucune ' +
-      `n’est définie. Utilisation : ${usage}. Choisissez-la ci-dessous ; une fois enregistrée, elle ne pourra plus ` +
-      'être modifiée.',
+      `n’est définie. Utilisation : ${usage}. Choisissez-la ci-dessous ; elle pourra être modifiée jusqu’à ` +
+      'l’enregistrement du premier taux de change ou du premier enregistrement comportant un montant en devise principale.',
   },
   'pt-BR': {
     objects: (n, labels) => `${n} ${n === 1 ? 'objeto' : 'objetos'} (${labels})`,
@@ -355,6 +531,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     lifts:
       'Ela só poderá ser alterada novamente quando não houver nenhuma taxa de câmbio registrada e nenhum objeto ' +
       'declarar um valor na moeda principal.',
+    liftsStored:
+      'Ela só poderá ser alterada novamente quando não houver nenhuma taxa de câmbio registrada nem nenhum registro, inclusive na lixeira, em um objeto com valor na moeda principal.',
+    unread: (current, labels) =>
+      `A moeda padrão continua sendo ${current} por enquanto: não foi possível ler ${labels}, então não se sabe se há valores armazenados nela. Tente novamente quando os dados puderem ser lidos.`,
     clearRates: 'As taxas de câmbio, inclusive as de exemplo, são excluídas em Moedas e unidades → Taxas de câmbio.',
     clearObjects:
       'O valor na moeda principal de um objeto é declarado pelo aplicativo que define o objeto. Depois que esses valores são armazenados, desinstale esse aplicativo junto com os dados dele para liberar a moeda.',
@@ -374,7 +554,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetLabel: 'Nenhuma moeda padrão definida',
     unsetText: (usage) =>
       'As taxas de câmbio e os valores na moeda principal precisam de uma moeda padrão, e nenhuma está ' +
-      `definida. Em uso: ${usage}. Escolha-a abaixo; depois de salva, ela não poderá ser alterada.`,
+      `definida. Em uso: ${usage}. Escolha-a abaixo; ela poderá ser alterada até que a primeira taxa de câmbio ou o primeiro registro com valor na moeda principal seja armazenado.`,
   },
   ru: {
     objects: (n, labels) =>
@@ -385,6 +565,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     lifts:
       'Изменить её снова можно будет только тогда, когда не останется ни одного записанного обменного курса и ни ' +
       'один объект не будет объявлять сумму в базовой валюте.',
+    liftsStored:
+      'Изменить её снова можно будет только тогда, когда не останется ни одного записанного обменного курса и ни одной записи, включая корзину, в объектах с суммой в базовой валюте.',
+    unread: (current, labels) =>
+      `Валюта по умолчанию пока остаётся ${current}: не удалось прочитать ${labels}, поэтому нельзя определить, хранятся ли в ней суммы. Повторите попытку, когда данные станут доступны для чтения.`,
     clearRates: 'Обменные курсы, включая примеры, удаляются в разделе «Валюты и единицы → Курсы валют».',
     clearObjects:
       'Сумму в базовой валюте объявляет приложение, которое определяет объект. Если такие суммы уже сохранены, удалите это приложение вместе с его данными, чтобы снять блокировку.',
@@ -403,7 +587,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetLabel: 'Валюта по умолчанию не задана',
     unsetText: (usage) =>
       'Обменным курсам и суммам в базовой валюте нужна валюта по умолчанию, а она не задана. ' +
-      `Используется: ${usage}. Выберите её ниже; после сохранения её нельзя будет изменить.`,
+      `Используется: ${usage}. Выберите её ниже; её можно будет изменить, пока не сохранён первый обменный курс или первая запись с суммой в базовой валюте.`,
   },
   de: {
     objects: (n, labels) => `${n} ${n === 1 ? 'Objekt' : 'Objekte'} (${labels})`,
@@ -413,6 +597,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     lifts:
       'Sie kann erst wieder geändert werden, wenn kein Wechselkurs mehr erfasst ist und kein Objekt einen Betrag in ' +
       'der Hauswährung deklariert.',
+    liftsStored:
+      'Sie kann erst wieder geändert werden, wenn kein Wechselkurs mehr erfasst ist und in keinem Objekt mit einem Betrag in der Hauswährung mehr ein Datensatz liegt, auch nicht im Papierkorb.',
+    unread: (current, labels) =>
+      `Die Standardwährung bleibt vorerst ${current}: ${labels} konnte nicht gelesen werden, daher lässt sich nicht feststellen, ob Beträge in ihr gespeichert sind. Versuchen Sie es erneut, sobald die Daten lesbar sind.`,
     clearRates: 'Wechselkurse, auch Beispieldaten, löschen Sie unter Währungen & Einheiten → Wechselkurse.',
     clearObjects:
       'Den Betrag in der Hauswährung deklariert die App, die das Objekt definiert. Sind solche Beträge gespeichert, deinstallieren Sie diese App mitsamt ihren Daten, um die Währung freizugeben.',
@@ -432,7 +620,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetLabel: 'Keine Standardwährung festgelegt',
     unsetText: (usage) =>
       'Wechselkurse und Beträge in der Hauswährung benötigen eine Standardwährung, und es ist keine festgelegt. ' +
-      `In Gebrauch: ${usage}. Wählen Sie sie unten aus; nach dem Speichern kann sie nicht mehr geändert werden.`,
+      `In Gebrauch: ${usage}. Wählen Sie sie unten aus; sie kann geändert werden, bis der erste Wechselkurs oder der erste Datensatz mit einem Betrag in der Hauswährung gespeichert ist.`,
   },
   ko: {
     objects: (n, labels) => `오브젝트 ${n}개(${labels})`,
@@ -440,6 +628,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     and: ' 및 ',
     listSeparator: ', ',
     lifts: '기록된 환율이 하나도 없고 기본 통화 금액을 선언하는 오브젝트도 없어야 다시 변경할 수 있습니다.',
+    liftsStored:
+      '기록된 환율이 하나도 없고 기본 통화 금액이 있는 오브젝트에 레코드가 휴지통을 포함해 하나도 남아 있지 않아야 다시 변경할 수 있습니다.',
+    unread: (current, labels) =>
+      `기본 통화는 당분간 ${current}(으)로 유지됩니다. ${labels}을(를) 읽을 수 없어 이 통화로 저장된 금액이 있는지 알 수 없습니다. 데이터를 읽을 수 있게 되면 다시 시도하세요.`,
     clearRates: '예시 데이터를 포함한 환율은 "통화 및 단위 → 환율"에서 삭제할 수 있습니다.',
     clearObjects:
       '오브젝트의 기본 통화 금액은 그 오브젝트를 정의하는 앱이 선언합니다. 이러한 금액이 저장된 뒤에는 해당 앱을 데이터와 함께 제거해야 잠금이 해제됩니다.',
@@ -457,7 +649,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetLabel: '기본 통화가 설정되지 않았습니다',
     unsetText: (usage) =>
       `환율과 기본 통화 금액에는 기본 통화가 필요하지만 설정되어 있지 않습니다. 사용 현황: ${usage}. ` +
-      '아래에서 선택하세요. 저장한 뒤에는 변경할 수 없습니다.',
+      '아래에서 선택하세요. 첫 환율이나 기본 통화 금액이 있는 첫 레코드가 저장되기 전까지는 변경할 수 있습니다.',
   },
 };
 
@@ -502,6 +694,16 @@ function liftsFor(copy: CurrencyLockCopy, usage: CurrencyUsage): string {
   return parts.join(copy.sentenceGap);
 }
 
+/** What lifts the lock that stored data holds while no record stands, then where the rates are deleted. */
+function liftsStoredFor(copy: CurrencyLockCopy, hold: CurrencyHold): string {
+  return hold.exchangeRates > 0 ? [copy.liftsStored, copy.clearRates].join(copy.sentenceGap) : copy.liftsStored;
+}
+
+/** The object labels a sentence lists, eliding as {@link describeCurrencyUsage} does. */
+function listedLabels(copy: CurrencyLockCopy, objects: CurrencyUsage['objects']): string {
+  return objects.slice(0, LISTED_OBJECTS).map((o) => o.label).join(copy.listSeparator) + (objects.length > LISTED_OBJECTS ? '…' : '');
+}
+
 /** The discrete values a refusal carries (`FieldError.constraint`). */
 function usageConstraint(usage: CurrencyUsage): Record<string, unknown> {
   return {
@@ -518,16 +720,25 @@ export interface CurrencyLockOptions {
   /**
    * The currency recorded in the database for one organization (`null`: the
    * rows of none), `undefined` for none (`localization-currency-record.ts`).
-   * Asked only when nothing registered uses the currency; a failure to read it
-   * fails the write, as a failed count does.
+   * Asked at each save of a set currency and each page read; a failure to read
+   * it fails the write, as a failed count does.
    */
   recorded?(organizationId: string | null): Promise<string | undefined>;
+  /**
+   * Asked for each change this lock is about to let through, with the
+   * caller's language. The record waits here for a first writer whose unit is
+   * open, and answers the code that writer recorded: the change is then
+   * refused as any recorded currency is, before a key of its batch is
+   * written. `undefined` lets it through (`localization-currency-record.ts`).
+   */
+  admitted?(organizationId: string | null, locale: string | undefined): Promise<string | undefined> | string | undefined | void;
 }
 
 /**
- * `localization.currency`'s write predicate: a change to a SET currency is
- * refused while the currency is used, and while the database holds a record of
- * it that nothing registered uses. Setting it while unset passes.
+ * `localization.currency`'s write predicate. Setting it while unset passes.
+ * A change to a SET currency is refused while the database holds a record of
+ * it, as it was before the lock followed the data; with no record, while
+ * stored data holds it, or while that data cannot be read.
  */
 export function localizationCurrencyWritePredicate(
   engine: CurrencyUsageEngine,
@@ -536,16 +747,35 @@ export function localizationCurrencyWritePredicate(
 ): SettingsWritePredicate {
   return async ({ current, organizationId, locale }) => {
     if (isUnset(current)) return undefined;
-    const usage = await readCurrencyUsage(engine, organizationId ?? null);
-    if (!isCurrencyUsed(usage)) {
-      const recorded = await options.recorded?.(organizationId ?? null);
-      if (recorded === undefined) return undefined;
-      return { message: currencyLockCopy(locale).recorded(recorded), constraint: { lockedBy: 'recorded' } };
-    }
+    const organization = organizationId ?? null;
     const copy = currencyLockCopy(locale);
+    const refusedByRecord = async (recorded: string) => {
+      const usage = await readCurrencyUsage(engine, organization);
+      if (!isCurrencyUsed(usage)) return { message: copy.recorded(recorded), constraint: { lockedBy: 'recorded' } };
+      return {
+        message: copy.refusal(String(current), describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale)), liftsFor(copy, usage)),
+        constraint: usageConstraint(usage),
+      };
+    };
+    const recorded = await options.recorded?.(organization);
+    if (recorded !== undefined) {
+      return refusedByRecord(recorded);
+    }
+    const hold = await readCurrencyHold(engine, organization);
+    if (hold.unread.length > 0) {
+      const unread = inLocale({ objects: hold.unread, exchangeRates: 0 }, objectLabel, locale).objects;
+      return {
+        message: copy.unread(String(current), listedLabels(copy, unread)),
+        constraint: { lockedBy: 'unread', objects: hold.unread.map((o) => o.name) },
+      };
+    }
+    if (!holdsCurrency(hold)) {
+      const since = await options.admitted?.(organization, locale);
+      return typeof since === 'string' ? refusedByRecord(since) : undefined;
+    }
     return {
-      message: copy.refusal(String(current), describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale)), liftsFor(copy, usage)),
-      constraint: usageConstraint(usage),
+      message: copy.refusal(String(current), describeCurrencyUsage(copy, inLocale(hold, objectLabel, locale)), liftsStoredFor(copy, hold)),
+      constraint: usageConstraint(hold),
     };
   };
 }
@@ -558,16 +788,17 @@ export interface ResolvedCurrency {
 }
 
 /**
- * The Localization page's statement: what uses the home currency, that it is
- * locked and what lifts the lock — or, while it is unset, that it is needed.
- * Where only the database's record holds it, it says that instead. Nothing to
- * state while nothing uses it and nothing is recorded, so the page states a
- * lock exactly while a save of another currency is refused for one.
+ * The Localization page's statement: what holds the home currency, that it is
+ * locked and what lifts the lock; or, while it is unset and an object or a rate
+ * needs it, that it is needed. Where only the database's record holds it, it
+ * says that instead. Nothing to state while the currency is set and neither a
+ * record nor stored data holds it, so the page states a lock exactly while a
+ * save of another currency is refused for one.
  *
  * A value pinned by the environment is refused for the pin (`locked-by-env`)
- * before the usage is ever read, so there the statement names the pin as the
+ * before the data is ever read, so there the statement names the pin as the
  * reason, in the settings page's own words for an env-pinned value: the
- * organization's admin cannot lift it, and the usage condition would mislead.
+ * organization's admin cannot lift it, and the lifting condition would mislead.
  *
  * Reads the currency the caller's page resolves through `currentCurrency`, so
  * the statement and the form below it name the same value.
@@ -583,17 +814,36 @@ export function localizationCurrencyLiveStatus(
     if (organization === undefined) return undefined;
     const usage = await readCurrencyUsage(engine, organization);
     const copy = currencyLockCopy(locale);
+    const recorded = await options.recorded?.(organization);
     if (!isCurrencyUsed(usage)) {
-      const recorded = await options.recorded?.(organization);
       if (recorded === undefined) return undefined;
       return { label: copy.lockedLabel(recorded), bannerText: copy.recorded(recorded), bannerSeverity: 'info' };
     }
-    const described = describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale));
     const current = await currentCurrency(ctx);
     if (isUnset(current.value)) {
+      const described = describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale));
       return { label: copy.unsetLabel, bannerText: copy.unsetText(described), bannerSeverity: 'warning' };
     }
-    const bannerText = current.source === 'env' ? copy.pinnedText(described) : copy.lockedText(described, liftsFor(copy, usage));
+    // A record stands: what is registered uses the currency, as before. No
+    // record: only what is stored holds it.
+    let held: CurrencyUsage = usage;
+    let lifts = liftsFor(copy, usage);
+    if (recorded === undefined) {
+      const hold = await readCurrencyHold(engine, organization);
+      if (hold.unread.length > 0) {
+        const unread = inLocale({ objects: hold.unread, exchangeRates: 0 }, objectLabel, locale).objects;
+        return {
+          label: copy.lockedLabel(String(current.value)),
+          bannerText: copy.unread(String(current.value), listedLabels(copy, unread)),
+          bannerSeverity: 'warning',
+        };
+      }
+      if (!holdsCurrency(hold)) return undefined;
+      held = hold;
+      lifts = liftsStoredFor(copy, hold);
+    }
+    const described = describeCurrencyUsage(copy, inLocale(held, objectLabel, locale));
+    const bannerText = current.source === 'env' ? copy.pinnedText(described) : copy.lockedText(described, lifts);
     return { label: copy.lockedLabel(String(current.value)), bannerText, bannerSeverity: 'info' };
   };
 }

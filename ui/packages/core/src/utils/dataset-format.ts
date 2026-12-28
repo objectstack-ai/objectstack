@@ -601,6 +601,20 @@ export function buildDatasetFieldHelpers(
 }
 
 /**
+ * Why the total grouped by `dimensions` has no number in `column` (a measure or
+ * its `__compare` column): its records hold different units, or different
+ * currencies (objectstack#46447, the answer's `totals[].notAdded`).
+ */
+export function totalNotAdded(
+  totals: ReadonlyArray<{ dimensions: string[]; notAdded?: Record<string, 'unit' | 'currency'> }> | undefined,
+  dimensions: readonly string[],
+  column: string,
+): 'unit' | 'currency' | undefined {
+  const total = totals?.find((t) => Array.isArray(t.dimensions) && t.dimensions.join(',') === dimensions.join(','));
+  return total?.notAdded?.[column.replace(/__compare$/, '')];
+}
+
+/**
  * A half-open date-range drill scope for one time-bucketed dimension (objectstack-ai/objectstack#1752):
  * the object FIELD to filter and its inclusive `gte` / exclusive `lt` bounds
  * (the server's `drillRanges` sidecar entry).

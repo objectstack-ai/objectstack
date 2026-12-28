@@ -121,6 +121,8 @@ interface Shape {
    * and the people on the pending slate; none once the request is not pending.
    */
   refusedIds: readonly string[];
+  /** The one record the list is asked for: `can_recall_as_editor` is served `true` on such a list alone. */
+  recordId?: string;
 }
 
 describe('sys_approval_request — the served viewer block conforms to attachedOnRead.viewer', () => {
@@ -170,6 +172,12 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
     { label: 'the approver who decided, on the finalized request', context: () => asUser('u_app'), request: () => ids.decided, marks: [], refused: null, refusedIds: [] },
     // [#41042] A returned request a later request on its run supersedes.
     { label: 'the submitter, on a superseded returned request', context: () => asUser('u_sub'), request: () => ids.superseded, marks: ['is_submitter', 'superseded'], refused: null, refusedIds: [] },
+    // [#46496] The step leaves the recall to whoever may edit the record, and this caller may.
+    {
+      label: 'a colleague who may edit the record, on a step that lets them recall',
+      context: () => asUser('u_col'), request: () => ids.editors, marks: ['can_recall_as_editor'],
+      refused: null, refusedIds: ['u_app'], recordId: 'D_editors',
+    },
   ];
 
   beforeAll(async () => {
@@ -219,6 +227,13 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
     await open('decided');
     await open('own', 'u_root');
     await open('excludes', 'u_sub', { excludeSubmitter: true });
+    await open('editors', 'u_sub', { recallBy: 'record_editors' });
+    svc.attachObjectReadAdmission(() => ({
+      explain: async (_request: unknown, context: any) => {
+        const may = context?.userId === 'u_col';
+        return { allowed: may, record: { visible: may } };
+      },
+    }) as any);
     await svc.decideNode(ids.decided, { decision: 'approve' } as any, asUser('u_app'));
     // [#41042] Returned, then a later request opens on the same run: the
     // first is superseded. The second is opened on its own record so it
@@ -247,7 +262,7 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
   async function served(shape: Shape): Promise<Array<{ door: string; viewer: unknown }>> {
     const id = shape.request();
     const one = await svc.getRequest(id, shape.context());
-    const listed = (await svc.listRequests({ object: 'crm_deal' }, shape.context())).find((r) => r.id === id);
+    const listed = (await svc.listRequests({ object: 'crm_deal', recordId: shape.recordId }, shape.context())).find((r) => r.id === id);
     expect(one, `${shape.label}: getRequest serves the request`).not.toBeNull();
     expect(listed, `${shape.label}: listRequests serves the request`).toBeDefined();
     return [

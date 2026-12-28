@@ -77,13 +77,18 @@ export interface ApprovalEngine {
 }
 
 /**
- * [#23637] The single member of the security service's contract a lookup
- * target's title consults before the target is read as the reader: the
- * OBJECT-level read admission (`ISecurityService.canReadObject`, the engine
- * middleware's own object-level read gate, arm for arm). Optional on the
- * contract, so its absence is handled by construction.
+ * The members of the security service's contract this service asks:
+ *
+ * - [#23637] `canReadObject`, consulted before a lookup target is read as the
+ *   reader for its title: the OBJECT-level read admission (the engine
+ *   middleware's own object-level read gate, arm for arm). Optional on the
+ *   contract, so its absence is handled by construction.
+ * - [#46496] `explain`, asked whether a person may edit a request's record
+ *   where the step says `recallBy: 'record_editors'`
+ *   (`record-editor-recall.ts`). Optional here: a host that attaches a surface
+ *   without it opens that rule to nobody.
  */
-export type ObjectReadAdmission = Pick<ISecurityService, 'canReadObject'>;
+export type ObjectReadAdmission = Pick<ISecurityService, 'canReadObject'> & Partial<Pick<ISecurityService, 'explain'>>;
 
 /**
  * [#23637] Resolves the security service on every read: the security plugin

@@ -4721,7 +4721,7 @@
       "title": "Lookup picker quick-create: a user-facing zero-hit lookup opens the referenced create form and adopts the new id; system references offer no quick-create",
       "since": "v16",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -4730,7 +4730,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "a user-facing lookup with allowCreate: showcase_business_unit.parent (Field.lookup('showcase_business_unit', {allowCreate:true})) or showcase_category.parent (allowCreate:true) — examples/app-showcase/src/data/objects/{business-unit,category}.object.ts",
+          "a user-facing lookup with allowCreate: showcase_business_unit.parent (Field.lookup('showcase_business_unit', {allowCreate:true})) — examples/app-showcase/src/data/objects/business-unit.object.ts",
           "a system/user-directory reference for the negative side (any sys_/cloud_/ai_ reference, or a user/users directory field) — the picker must NOT offer quick-create there"
         ],
         "knownGaps": [
@@ -4738,7 +4738,7 @@
         ]
       },
       "steps": [
-        "open New Business Unit (or New Category); open the parent lookup picker",
+        "open New Business Unit; open the parent lookup picker",
         "type a search term with ZERO hits; confirm the picker issues a SCOPED server find against the referenced object and shows a Create-new affordance (labelled with the typed name)",
         "click create-new; the referenced object's FULL create form opens (via the ActionProvider modal); fill required fields and save",
         "confirm the picker ADOPTS the newly created id and the parent form's field now holds it",
@@ -4783,7 +4783,7 @@
       ],
       "source": [
         "objectui: packages/fields/src/widgets/LookupField.tsx (allowCreate default-on, SYSTEM_REFERENCE_RX / USER_DIRECTORY_REFS, isUserFacingReference, handleCreateNew), packages/fields/src/widgets/RecordPickerDialog.tsx (scoped find)",
-        "examples/app-showcase/src/data/objects/business-unit.object.ts#BusinessUnit.parent + category.object.ts (parent allowCreate:true — re-pointed #18101: allowCreate is a key written INLINE in the lookup options, which the shared resolver does not read as a declaration, and the parent field of the BusinessUnit object is the declaration that carries it)",
+        "examples/app-showcase/src/data/objects/business-unit.object.ts#BusinessUnit.parent (allowCreate:true — re-pointed #18101: allowCreate is a key written INLINE in the lookup options, which the shared resolver does not read as a declaration, and the parent field of the BusinessUnit object is the declaration that carries it)",
         "PENDING-GAPS §B lookup-picker-create-new"
       ],
       "history": [
@@ -4810,6 +4810,12 @@
           "date": "2026-10-20",
           "change": "automated dropped and fixtures.knownGaps[0] rewritten — §2 theme \"pins that cover no full clause\" of wave anchor #24579 (18.0 sweep). Tier 1 run #24598 scored every clause not-run on its two objectui unit pins (green at the sweep's console pin 4016370af3c9, adjacent by the ref's own label); QA run #24616 passed the item by hand after round 1's #24572 handed it over. As a P2 item with no pin it is now Tier 3. No clause changed",
           "ref": "#24697"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-28",
+          "change": "fixtures.requires[0], steps[0] and the source ref name showcase_business_unit.parent alone: showcase_category.parent is a `tree` field now and no longer a lookup with allowCreate. No clause changed",
+          "ref": "#46446"
         }
       ]
     },

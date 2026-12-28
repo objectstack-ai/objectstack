@@ -1486,8 +1486,8 @@ export default defineConfig({
             { name: 'i18n-ns-chart-notes-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]ko\.ts$/, priority: 84 },
             //
             // The `block-words` namespace (objectstack#44828): what the assistant,
-            // the create and edit app pages and the embeddable form say, one group
-            // per catalogue, `import()`ed by
+            // the create and edit app pages, the embeddable form and the attachments
+            // panel's version dialogs say, one group per catalogue, `import()`ed by
             // `packages/i18n/src/namespaces/block-words/index.ts` when one of them is
             // on the page. The loader module gets a group for the reason above.
             { name: 'i18n-ns-block-words', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]index\.ts$/, priority: 84, includeDependenciesRecursively: false },
