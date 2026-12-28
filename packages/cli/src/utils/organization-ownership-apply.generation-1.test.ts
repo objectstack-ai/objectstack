@@ -50,6 +50,7 @@ import {
 } from './organization-ownership-apply.js';
 // Clocked windows measure behaviour, never loading: the ceremony's dynamic
 // imports are paid here, at collection (`check:test-source-alias`).
+import '@objectstack/cloud-connection';
 import '@objectstack/driver-sql';
 import '@objectstack/driver-turso';
 import '@objectstack/metadata-protocol';
@@ -58,6 +59,7 @@ import '@objectstack/plugin-security';
 import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 
 const ORG = 'org_default';
 

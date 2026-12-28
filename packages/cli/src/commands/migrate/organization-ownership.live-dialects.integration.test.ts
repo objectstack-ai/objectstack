@@ -53,6 +53,7 @@ import '@objectstack/service-automation';
 import '@objectstack/service-settings';
 import '@objectstack/service-storage';
 import '@objectstack/spec/automation';
+import '@objectstack/spec/migrations';
 
 const CLI_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const LIVE_CELL_TIMEOUT_MS = 180_000;
@@ -235,8 +236,8 @@ describe.each(CELLS)('os migrate organization-ownership over an 18.0 pre-release
         expect(at).toBeLessThanOrEqual(to);
       }
     }
-    expect((await withKnex(url, (knex) => knex('sys_platform_setting_audit').select('id', knex.raw(`${cell.epochMs('created_at')} AS ms`))))
-      .map((r: { id: string; ms: unknown }) => [r.id, Number(r.ms)])).toEqual([['aud_global', Date.parse(MOVED_AT)]]);
+    const moved: Array<{ id: string; ms: unknown }> = await withKnex(url, (knex) => knex('sys_platform_setting_audit').select('id', knex.raw(`${cell.epochMs('created_at')} AS ms`)));
+    expect(moved.map((r) => [r.id, Number(r.ms)])).toEqual([['aud_global', Date.parse(MOVED_AT)]]);
     // The edited copy is the administrator's own; the switched one is gone, its switch the declaration's.
     expect(await withKnex(url, (knex) => knex('sys_webhook').select('id', 'name', 'managed_by'))).toEqual([
       { id: 'whk_a_edited', name: 'deal_edited_custom', managed_by: 'admin' },
