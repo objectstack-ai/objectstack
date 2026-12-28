@@ -2679,6 +2679,7 @@ export class ObjectQL implements IObjectQLEngine {
     context: any,
     msgCtx?: { locale?: string; translate?: any; objectName?: string },
     storedRows?: StoredReferenceRows, wallJudgesOrganization?: boolean, answers?: BatchReferenceAnswers, // [#45182]
+    treeLoops?: () => Promise<void>,
   ): Promise<void> {
     // [#25522 cut 10] The body moved to `engine-referential-integrity.ts`, its docblock with it (see `ReferentialIntegrityHost`).
     // [#30205] `referenceRow` answers a referenced user's ban state from the existence probe's own read.
@@ -2692,7 +2693,7 @@ export class ObjectQL implements IObjectQLEngine {
       referenceExists: (...a) => this.referenceExists(...a),
       referenceRow: (...a) => this.referenceRow(...a),
     };
-    return resolveReferencesAnswered.call(host, answers, schema, data, supplied, context, msgCtx, storedRows, wallJudgesOrganization);
+    return resolveReferencesAnswered.call(host, answers, schema, data, supplied, context, msgCtx, storedRows, wallJudgesOrganization, treeLoops);
   }
 
   private referenceRow(target: string, id: unknown, context: ExecutionContext | undefined, extraFields: readonly string[]): Promise<Record<string, unknown> | false | null> {

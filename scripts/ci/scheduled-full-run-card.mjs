@@ -90,10 +90,10 @@ export function cardCallbacks({ github, owner, repo }) {
  * environment the job hands it: `SNAPSHOT_CARD_PREFLIGHT_RESULT`,
  * `SNAPSHOT_CARD_PREFLIGHT_REFUSAL`, `SNAPSHOT_CARD_SNAPSHOT_RESULT`,
  * `SNAPSHOT_CARD_SNAPSHOT_REFUSAL`, `SNAPSHOT_CARD_REASON`,
- * `SNAPSHOT_CARD_COMMIT`, `SNAPSHOT_CARD_PUBLISH_MODE`. A run that is neither
- * case (a success, a quiet skip, an expected refusal refused loudly on a
- * dispatch, a snapshot nobody approved, an automatic run the guard step
- * withheld) reads nothing and writes nothing.
+ * `SNAPSHOT_CARD_COMMIT`, `SNAPSHOT_CARD_VERSION`, `SNAPSHOT_CARD_PUBLISH_MODE`.
+ * A run that is no case (a success, a quiet skip, an expected refusal refused
+ * loudly on a dispatch, a snapshot nobody approved, an automatic re-run the
+ * guard step withheld) reads nothing and writes nothing.
  */
 export async function snapshotCardStep({ github, context, core, env = process.env, now = () => new Date() }) {
   const { owner, repo } = context.repo;
@@ -102,6 +102,7 @@ export async function snapshotCardStep({ github, context, core, env = process.en
     preflightRefusal: env.SNAPSHOT_CARD_PREFLIGHT_REFUSAL ?? '',
     snapshotResult: env.SNAPSHOT_CARD_SNAPSHOT_RESULT,
     snapshotRefusal: env.SNAPSHOT_CARD_SNAPSHOT_REFUSAL ?? '',
+    version: env.SNAPSHOT_CARD_VERSION ?? '',
   });
   if (kind === null) {
     core.info(
@@ -703,7 +704,7 @@ const SELF_TEST_CASES = [
 //
 // Each case hands `snapshotCardStep` the environment release.yml's
 // `snapshot-next-card` job passes and pins the API calls, the body (as the exact
-// `renderSnapshotCardBody(...)` arguments) and the `core` reports. The three
+// `renderSnapshotCardBody(...)` arguments) and the `core` reports. The
 // "file nothing" cases pin that NO API call is made at all: a success, a quiet
 // skip (the preflight green with an expected refusal recorded) and an expected
 // refusal refused loudly on a dispatch.
@@ -788,13 +789,34 @@ const SNAPSHOT_CASES = [
     reports: nothingToFile('success', '', 'success'),
   },
   {
-    label: 'snapshot card: an automatic run the guard step withheld (a re-run, or the switch turned off) touches no card',
+    label: 'snapshot card: an automatic run the guard step withheld (a re-run) touches no card',
     env: snapshotEnv({ SNAPSHOT_CARD_SNAPSHOT_RESULT: 'failure', SNAPSHOT_CARD_SNAPSHOT_REFUSAL: 'automatic-withheld', SNAPSHOT_CARD_PUBLISH_MODE: 'automatic' }),
     context: SNAPSHOT_CONTEXT,
     api: {},
     calls: [],
     body: null,
     reports: nothingToFile('success', '', 'failure'),
+  },
+  {
+    label: 'snapshot card: a job cancelled after its version step (its time limit, or a person) files the card and names the version',
+    env: snapshotEnv({ SNAPSHOT_CARD_SNAPSHOT_RESULT: 'cancelled', SNAPSHOT_CARD_VERSION: '19.1.0-next.20261228.1', SNAPSHOT_CARD_PUBLISH_MODE: 'automatic' }),
+    context: SNAPSHOT_CONTEXT,
+    api: {
+      'issues.listForRepo': async () => ({ data: [] }),
+      'issues.create': async () => ({ data: { number: 603 } }),
+    },
+    calls: [SCAN, snapshotCreateCall()],
+    body: snapshotBody({ kind: 'publish-cancelled', version: '19.1.0-next.20261228.1', publishMode: 'automatic' }),
+    reports: snapshotFiled(603, 'publish-cancelled'),
+  },
+  {
+    label: 'snapshot card: a job cancelled before its version step (nobody approved, or replaced in the queue) files nothing',
+    env: snapshotEnv({ SNAPSHOT_CARD_SNAPSHOT_RESULT: 'cancelled' }),
+    context: SNAPSHOT_CONTEXT,
+    api: {},
+    calls: [],
+    body: null,
+    reports: nothingToFile('success', '', 'cancelled'),
   },
   {
     label: 'snapshot card: a quiet skip on the schedule (preflight green with an expected refusal recorded) files nothing',
@@ -832,7 +854,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'snapshot card: an UNEXPECTED preflight refusal on the schedule, no open card, files one card with the reason and the candidate commit': 1,
   'snapshot card: a publish failure after the approval, on a dispatch, refreshes the open card in place (one update, no create, no label write)': 1,
   'snapshot card: a success (preflight green, snapshot published) reads nothing and files nothing': 1,
-  'snapshot card: an automatic run the guard step withheld (a re-run, or the switch turned off) touches no card': 1,
+  'snapshot card: an automatic run the guard step withheld (a re-run) touches no card': 1,
+  'snapshot card: a job cancelled after its version step (its time limit, or a person) files the card and names the version': 1,
+  'snapshot card: a job cancelled before its version step (nobody approved, or replaced in the queue) files nothing': 1,
   'snapshot card: a quiet skip on the schedule (preflight green with an expected refusal recorded) files nothing': 1,
   'snapshot card: an EXPECTED refusal refused loudly on a dispatch (preflight red, refusal recorded) files nothing': 1,
   'a red run with a green predecessor and no open card files one card over the compare range': 1,
@@ -845,7 +869,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'a pm:blocked card whose blocker is a PR closed unmerged is held: the PR shape reaches the judgement, no label write': 1,
 });
 // Deleting a roster entry silences its floor as surely as zeroing it.
-const SELF_TEST_BATTERY_FLOOR = 22;
+const SELF_TEST_BATTERY_FLOOR = 25;
 
 /** Doubles of what github-script hands the step, recording every call. */
 function doubles(caseDef) {

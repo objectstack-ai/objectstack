@@ -132,7 +132,13 @@ async function mount({ lines = NEW_LINE, fields = {}, columns = {}, productField
     container,
     dataSource,
     dialog,
-    value: (label: string) => input(label).value,
+    /** What the field holds; the full form draws one that a rule locks as text (objectstack#46430). */
+    value: (label: string) => {
+      const control = input(label);
+      if (control) return control.value;
+      const text = dialog().querySelector(`[data-field="${label.toLowerCase()}"]`)!.textContent!;
+      return text.replace(label, '').replace(/^[—-]$/, '');
+    },
     text: () => (screen.queryByTestId('md-row-form') ?? container).textContent ?? '',
     type: (label: string, value: string) => act(async () => { fireEvent.change(input(label), { target: { value } }); }),
     addLine: () => click(screen.getByTestId('line-items-add')),
