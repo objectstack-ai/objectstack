@@ -55,7 +55,7 @@ import { defineStack } from '@objectstack/spec';
 import { Field } from '@objectstack/spec/data';
 
 export default defineStack({
-  // Map format — preferred
+  // preferred
   objects: {
     task: { sharingModel: 'private', fields: { title: Field.text() } },
   },
@@ -277,7 +277,7 @@ ADR-0146: customize a base `hotcrm` in its paired writable `hotcrm.custom`: a sa
 
 The pair comes from `POST /api/v1/packages/hotcrm/ensure-customization`: `namespace` = the base's + `_custom`, `dependencies: { hotcrm: '^<major>' }`; `GET /packages/hotcrm/customizations` lists its overrides, extensions, switched-off items and `arrangements` (`{ object, key }` per `fieldGroups`, `relatedLists` or `actionLayout` its object extension writes; no content, no diff), and uninstalling the base is refused (`409`) while the pair exists. Only the pair declares: the save, publish and install doors, `os validate` and `os build` refuse `overrides` from any other package, and a dependent's item under a base item's name: rename it. A permission set, position or capability is never overridden: [Setup adjusts](../../objectstack-data/rules/security.md#an-installed-apps-access-is-adjusted-in-setup-in-place) a set's cells or a position's sets in place, stored in the pair. An object is extended (`__c` fields, **objectstack-data**); a flow is overridden or copied (**objectstack-automation**). An action override keeps the base's `objectName` (keyed `OBJECT:NAME`; another object is refused `declared_package_ships_no_such_item`) and replaces its behaviour (`type`, `body`, `label`, `visible`, …) whole, for whoever could already run the base: dropping a `requiredPermissions` entry, turning `ai.exposed` on or `ai.requiresConfirmation` off is refused `declared_action_widens_access`, both `403 NOT_OVERRIDABLE`.
 
-`PATCH /api/v1/packages/:id` reads `name`, `description`, `version` and `dependencies`, flat or all under `manifest`, and refuses any other body key (`400 VALIDATION_ERROR`): a package's metadata is saved as items, `PUT /api/v1/meta/:type/:name?package=hotcrm.custom`.
+`PATCH /api/v1/packages/:id` reads `name`, `description`, `version`, `dependencies` and `syncable` (`true`: [`os pull` / `os push`](./operations.md#syncable-packages) keep the package and its files in step), flat or all under `manifest`, and refuses any other body key (`400 VALIDATION_ERROR`): a package's metadata is saved as items, `PUT /api/v1/meta/:type/:name?package=hotcrm.custom`.
 
 That read's `contributions` lists what other packages add to the base, one entry per item with its `packageId`: a `field` or `flow` names the base's `object` it is on, a `nav` item the base's `app`, its `group` if any, and its id as `name`; `counts.contributions` counts items, not packages.
 

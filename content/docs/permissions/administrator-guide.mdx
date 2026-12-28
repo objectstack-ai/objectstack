@@ -105,34 +105,47 @@ With one company, or none, nothing changes on any screen, and nothing changes fo
 a person who may not read business units, such as an external member. The fields
 of a record page stay as they are, and an object of an external datasource does
 not offer it. An open page shows it after a reload. The company is a record's origin. It
-decides access where something asks for it: a permission set with the record scope
-**Own company** ([Step 3](#step-3--assign-positions)); a sharing rule that
-shares only within the record's company (`withinRecordCompany`), where it decides
-which holders of the rule's position get the record; and any condition you write on
-the company yourself, in a sharing rule or a row policy.
+decides access where something asks for it: the record scope **Own company** of a
+permission set ([Step 3](#step-3--assign-positions)); a
+[default visibility that says own company](/docs/permissions/sharing-rules#own-company);
+a sharing rule that shares only within the record's company (`withinRecordCompany`),
+where it decides which holders of the rule's position get the record; and a sharing
+rule or row rule with a condition on the company.
 
 A new record gets the company of its master or of the record it comes from, else
 that of its owner's department. The last field of the form shows it before the
-save, and whoever may create the record may choose another. Where none can be
-told, for somebody who works at the top of the group for example, the form asks
-the person to choose. A record that arrives over the API without one is stored
-without one.
+save. The person may choose another company they belong to, or one that their write
+scope on the object covers: **Own company** at a position held there, or the whole
+organization, or **Modify All**. No other is offered, and naming one over the API or
+in an import is refused. Where none can be told, for somebody who works at the top
+of the group for example, the form asks the person to choose. Somebody who
+belongs to no company is not asked, and the form says that the record has none, unless
+a position they hold covers some companies: then they choose. A record that
+arrives over the API without one is stored without one.
 
-**Move records to another company.** Somebody who may transfer a record finds
-**Move to Another Company** in the `⋯` menu of its page, and on a list with rows
-selected. The dialog shows what would change before anything does: how many
+**Move records to another company.** It takes the transfer right and both companies:
+the person belongs to the one the record is in and to the one it goes to, or their
+write scope covers them. A record that has no company goes to any company the person
+could choose. A record of the whole group is moved by somebody who writes in the
+whole organization or stands at the top of the group.
+**Move to Another Company** is in the `⋯` menu of a record's page, and on a list with
+rows selected, for somebody with the transfer right. The dialog shows what would change before anything does: how many
 records move, and how many of the records under them are in the same company. Those
-stay unless you tick them, and what belongs to another company always stays. The
+stay unless you tick them, and what belongs to another company always stays. Records
+that follow their master, such as the lines of an order, go by the write scope on that
+master. A record that stays because the person does not reach its company is named before
+the move. The
 record's history then says who moved it, when, and from which company to which. A
-move changes only the company, and the owner stays. Who has the record scope
-**Own company** then reaches the record by its new company. A sharing rule that
-shares only within the record's company follows the move too: its people in the
-old company lose the record, and those in the new one get it. So does any condition
-you write on the company yourself, in a sharing rule or a row policy: it is judged by
-the new company. For everybody else nothing changes. Once you choose the company, the
-dialog names the records that cannot go because that company already has their number.
-A record that cannot move is listed with the reason, and the others go on. The top unit
-of a group is no target.
+move changes only the company, and the owner stays. Who reaches the record can change
+with it, because these then go by the new company: the record scope **Own company**; a
+default visibility that says own company; a sharing rule that shares only within the
+record's company, whose people in the old company lose the record while those in the new
+one get it; and a sharing rule or row rule with a condition on the company. An approval
+addressed to a position that starts after the move asks by the new company too. Somebody
+who may edit a record only because its default visibility lets
+own company edit does not move it, not even with the transfer right. Once you choose the company, the dialog names the records that cannot
+go because that company already has their number. A record that cannot move is listed
+with the reason, and the others go on. The top unit of a group is no target.
 
 **Changing the tree asks first.** Another kind or another parent of a unit can
 change which company people belong to. Before you save one in a form, in a list or
@@ -531,9 +544,13 @@ Content-Type: application/json
 { "sharingModel": "private" }
 ```
 
-- `sharingModel` is `private`, `public_read`, `public_read_write`, or `null`
-  to restore the app's value. A value equal to the app's is not stored.
-- A value wider than the app's needs `"confirmWidening": true` beside it.
+- `sharingModel` is `private`, `company_read`, `company_read_write`,
+  `public_read`, `public_read_company_write`, `public_read_write`, or `null` to
+  restore the app's value. A value equal to the app's is not stored. The three
+  with `company` open records to the people of
+  [the record's own company](/docs/permissions/sharing-rules#own-company), and
+  are refused `400 VALIDATION_FAILED` on an object whose records name none.
+- A value wider than the app's lets more people read, or more people edit. It needs `"confirmWidening": true` beside it.
   Without it the door answers `400 VALIDATION_FAILED` naming
   `confirmWidening`, and nothing is saved.
 - An object that takes no change is refused `400 VALIDATION_ERROR` with the

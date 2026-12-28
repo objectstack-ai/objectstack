@@ -81,6 +81,8 @@ const zhHant = {
     changedAt: '你上傳的時候，附件有了新的版本 {{version}}（{{time}}）。你的檔案已經傳好，但還沒有生效。',
     view: '先看版本 {{version}}',
     uploadAs: '作為版本 {{version}} 上傳',
+    notLatest: '你在看版本 {{version}}，不是最新版本。',
+    viewLatest: '檢視最新版本',
     keepBoth: '兩個都保留',
     keepBothHint: '另存為一個新附件',
     asVersion: '作為新版本',

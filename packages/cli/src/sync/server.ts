@@ -11,8 +11,8 @@
  */
 
 import { ASSEMBLED_VIEW_ITEMS_KEY } from '@objectstack/spec/ui';
-import { SYNCED_FOLDERS, type SyncedType } from './source-file.js';
 import { itemKey, type StoredItem, type StoredItems } from './documents.js';
+import { SYNCED_TYPES, type SyncedType } from './synced-types.js';
 
 /** A request the server refused, or that never got an answer (`status` 0). */
 export class SyncRequestError extends Error {
@@ -124,7 +124,7 @@ export class SyncServer {
   /** The published items of the synced types. */
   async items(id: string): Promise<StoredItems> {
     const wanted: Array<{ type: SyncedType; name: string }> = [];
-    for (const { type } of SYNCED_FOLDERS) for (const name of await this.names(id, type)) wanted.push({ type, name });
+    for (const { type } of SYNCED_TYPES) for (const name of await this.names(id, type)) wanted.push({ type, name });
     const read: Array<StoredItem | null> = [];
     for (let i = 0; i < wanted.length; i += READS) {
       read.push(...await Promise.all(wanted.slice(i, i + READS).map(({ type, name }) => this.item(id, type, name))));
@@ -156,7 +156,7 @@ export class SyncServer {
     const items = await this.items(id);
     const drafts = await this.drafts(id);
     const content = await this.request('GET', `/packages/${encodeURIComponent(id)}/export`);
-    const synced = new Set<string>([...SYNCED_FOLDERS.map((f) => f.folder), ASSEMBLED_VIEW_ITEMS_KEY]);
+    const synced = new Set<string>([...SYNCED_TYPES.map((f) => f.folder), ASSEMBLED_VIEW_ITEMS_KEY]);
     const others = Object.entries(content)
       .filter(([key, value]) => !synced.has(key) && !EXPORT_IDENTITY.has(key) && (Array.isArray(value) ? value.length > 0 : isRecord(value) && Object.keys(value).length > 0))
       .map(([key, value]) => (Array.isArray(value) ? `${value.length} ${key}` : key));

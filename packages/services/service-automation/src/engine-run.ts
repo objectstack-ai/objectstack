@@ -72,6 +72,7 @@ import {
 } from './run-history.js';
 import { cancelRun, creditChildRun } from './run-resume.js';
 import { nextRunId } from './dispatch-claims.js';
+import type { StoredRunHints } from './suspended-run-store.js';
 import { isSlotKeySpelling, stampFlowRunSlot } from './flow-slots.js';
 import { stampRootRun } from './root-run.js';
 import { recordChangeChainRefusal, stampRecordChangeChain } from './record-change-chain.js';
@@ -353,7 +354,7 @@ export class RunModule {
         if (chainRefusal) {
             if (!chainRefusal.recorded) return { success: false, error: chainRefusal.error, flowLabel: flow.label };
             const runId = this.nextRunId();
-            this.noteRunStarted(context, runId);
+            this.noteMintedRun(context, runId);
             const refusedContext: AutomationContext = { ...(context ?? {}) };
             stampRunFlowChecksum(refusedContext, runId, this.flowChecksumOf(flow));
             return this.failRunBeforeFirstNode({
@@ -423,7 +424,7 @@ export class RunModule {
             if (!(err instanceof HeldValueCycleError)) throw err;
             // [ADR-0162 Execution item 8] A run that fails before its first
             // node is recorded as a failed run: it started.
-            this.noteRunStarted(context, runId);
+            this.noteMintedRun(context, runId);
             // [#40462] Its terminal row records the body it would have run,
             // as every other terminal exit of this leg does: the caller's
             // context, shallow-copied and stamped (the caller's object is
@@ -540,7 +541,7 @@ export class RunModule {
             // [ADR-0162 Execution item 8] Past both gates the run is dispatched
             // and leaves a history row whatever it ends in. Neither skip above
             // records one, so neither names a run here ({@link DispatchModule.runStartedFor}).
-            this.noteRunStarted(context, runId);
+            this.noteMintedRun(context, runId);
             // Until the `finally` below: its first pause is stored by then, or it has ended.
             this.beginFirstRun({ runId, flowName, flowVersion: flow.version, startedAt, startTime, context: runContext });
 
@@ -1275,6 +1276,12 @@ export class RunModule {
         return nextRunId();
     }
 
+    /** Note the run started for `context`, and tell the store that nothing is stored of it yet ({@link StoredRunHints.noteMinted}). */
+    private noteMintedRun(context: AutomationContext | undefined, runId: string): void {
+        this.noteRunStarted(context, runId);
+        (this.store as Partial<StoredRunHints> | undefined)?.noteMinted?.(runId);
+    }
+
     /** `AutomationEngine#getRunFlowChecksum`; the method's docblock there is its contract. */
     getRunFlowChecksum(runId: string): Promise<string | undefined> {
         // The body lives in ./run-flow-checksum.ts.
@@ -1466,6 +1473,8 @@ export class RunModule {
 
     /** `AutomationEngine#cancelRun`; the method's docblock there is its contract. */
     cancelRun(runId: string, reason?: string): Promise<boolean> {
+        // [#46524] What a door of this request read of the run is not what decides here.
+        (this.store as Partial<StoredRunHints> | undefined)?.endDoorReads?.();
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof cancelRun> = {
             loadSuspendedRunStrict: this.loadSuspendedRunStrict,
@@ -1666,7 +1675,7 @@ export class RunModule {
             describeDisabledFlow: this.describeDisabledFlow,
             nextRunId: (...a) => this.nextRunId(...a),
             noteRunStarted: (startedFor, runId) => {
-                this.noteRunStarted(startedFor, runId);
+                this.noteMintedRun(startedFor, runId);
                 started = runId;
                 const now = Date.now();
                 this.beginFirstRun({

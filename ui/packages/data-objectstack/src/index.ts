@@ -8615,8 +8615,11 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
      * sent.
      */
     drillScopes?: AnalyticsResult['drillScopes'];
-    /** Server-computed marginal aggregates, one entry per requested grouping. */
-    totals?: Array<{ dimensions: string[]; rows: Array<Record<string, unknown>> }>;
+    /**
+     * Server-computed marginal aggregates, one entry per requested grouping. A
+     * measure a total has no number for is named in `notAdded` (objectstack#46447).
+     */
+    totals?: AnalyticsResult['totals'];
   }> {
     await this.connect();
     const url = `${this.baseUrl}/api/v1/analytics/dataset/query${datasetQueryAddress(dataset, options)}`;

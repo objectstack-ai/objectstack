@@ -1529,7 +1529,15 @@ export const CEILINGS = new Map([
   // enumeration `check:skill-identifier-liveness` holds exhaustive).
   // Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 20) / 4) == ceil(8941 / 4)
-  ['skills/objectstack-platform/SKILL.md', 2236],
+  // 2236 -> 2235 (#46485, syncable packages): the Where to go row names `os pull` / `os push`
+  // (syncable packages) and calls the push it already listed "mobile push", so the two are not
+  // read as one (+50 B). Paid inside the entry (-51 B): the title's "ObjectStack", which the
+  // description says; "There is … top-level" before `workflows`, which the sentence above it
+  // says; and "(`requires: [...]`)" after "opt-in", which that section's heading says.
+  // 8961 -> 8960 bytes (8940 priced; the stamp line is 20 bytes) -> 2235 tokens, pinned
+  // AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 20) / 4) == ceil(8940 / 4)
+  ['skills/objectstack-platform/SKILL.md', 2235],
   // `skills/objectstack-pm-dispatch/SKILL.md` (9708) and its
   // `rules/dev-template.md` (1838) left this table on 2026-09-10 with the files:
   // the maintainer deleted the published PM skill whole (verbatim:
@@ -3656,7 +3664,18 @@ export const CEILINGS = new Map([
   // the tokens with no provider here: record sharing applies the depths.
   // Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-platform/references/bootstrap.md) - 30) / 4) == ceil(17627 / 4)
-  ['skills/objectstack-platform/references/bootstrap.md', 4407],
+  // 4407 -> 4433 (#46485, syncable packages): `PATCH /api/v1/packages/:id` reads a fifth
+  // body key, `syncable` (ADR-0171 D6), which the sentence naming the keys left out, so an
+  // agent read it as refused; it now names the key, what `true` means and where the two
+  // commands are taught. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B); the text itself is ordered by the claim that widens the
+  // card (8151956911). PAID DOWN FIRST: the Map Format example's comment
+  // "Map format —", which its heading and the sentence above it say (-15 B). CHECKED: the file
+  // was read whole; no other sentence restates another of this file. 17657 -> 17762 bytes
+  // (+105 net: -15 cut, +120 added; 17732 priced, the five body pin values excluded), the
+  // measured remainder, +26, pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-platform/references/bootstrap.md) - 30) / 4) == ceil(17732 / 4)
+  ['skills/objectstack-platform/references/bootstrap.md', 4433],
   // 3108 -> 3287: `os deploy`, the managed-package dev loop — when to deploy
   // rather than publish a release, its entry points, how it picks the
   // environment, its flags, and how to read its exit 1 (refusal before any
@@ -3744,7 +3763,23 @@ export const CEILINGS = new Map([
   // AT the measurement. Maintainer ruling, verbatim and untranslated: 「A:先削重复,余额按实测提高」
   // (ruling record 6513306068 on #27847, letter B).
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(16497 / 4)
-  ['skills/objectstack-platform/references/operations.md', 4125],
+  // 4125 -> 4704 (#46485, syncable packages): § Syncable packages teaches `os pull` and
+  // `os push` (ADR-0171), which the skill did not name: when a package is one and what stays
+  // in `src/`, the `syncable: true` mark that `defineStack` refuses, the file rules the two
+  // commands hold (one definition per file, its export line, literal values only), the
+  // working order and how the server is named, the conflict marks, which questions `--yes`
+  // does not answer (ADR-0171 D4) and what exit 1 means. Without it an agent writes such a
+  // package with constants and imports, loads it from `objectstack.config.ts`, or passes
+  // `--replace` to get past a push that stopped on a change not pulled, or reads every exit 1
+  // as "pull and push again". The detail stays on the docs site, linked. Raise path the
+  // standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B); the
+  // text itself is ordered by the claim that widens the card (8151956911). PAID DOWN FIRST:
+  // the `os compile` row's "(for runtime hydration)", which the paragraph under
+  // the table says ("boots from it") (-24 B). CHECKED: the file was read whole; no other
+  // sentence restates another of this file. 16499 -> 18814 bytes (+2315 net: -24 cut, +2339
+  // added), the measured remainder, +579, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(18814 / 4)
+  ['skills/objectstack-platform/references/operations.md', 4704],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook

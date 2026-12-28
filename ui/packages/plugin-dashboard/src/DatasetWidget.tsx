@@ -64,6 +64,7 @@ import {
   datasetDrillPathsResolvable,
   resolveDatasetDrillFilter,
   sharedBalanceRanges,
+  totalNotAdded,
   FilterOperatorError,
   // The pivot key encoders now live in `@object-ui/core` so this widget and the
   // report renderer's cross-tab share ONE implementation — each having written
@@ -132,7 +133,7 @@ type Row = Record<string, unknown>;
 // One RESULT-side totals grouping (the response's `totals[]`), named apart from
 // `@objectstack/spec/api`'s `DatasetTotals`, which since 17.5.0 is the REQUEST side
 // (`{ groupings }`, what to compute) — objectui#11073.
-interface DatasetResultTotals { dimensions: string[]; rows: Row[] }
+interface DatasetResultTotals { dimensions: string[]; rows: Row[]; notAdded?: Record<string, 'unit' | 'currency'> }
 interface DatasetResult { rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Row[]; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; compareDrillRanges?: Array<Record<string, DatasetDrillRange>>; balanceDrillRanges?: Array<Record<string, DatasetBalanceRanges>>; totals?: DatasetResultTotals[]; drillScopes?: Record<string, unknown> }
 interface DatasetCapableSource {
   queryDataset?: (dataset: string, selection: unknown, options?: { callerPackage?: string }) => Promise<DatasetResult>;
@@ -772,6 +773,21 @@ export { chartConfigPresentation } from '@object-ui/core';
 export interface DatasetMetricHeading {
   title: string;
   description?: string;
+}
+
+/** A total's text; where the total has no number because its records differ in unit or currency, the reason is on it. */
+function TotalText({ reason, children }: { reason: 'unit' | 'currency' | undefined; children: React.ReactNode }) {
+  const tt = useSafeTranslate();
+  if (!reason) return <>{children}</>;
+  const text = reason === 'unit'
+    ? tt('dashboard.notAddedUnit', 'Not added up: different units')
+    : tt('dashboard.notAddedCurrency', 'Not added up: different currencies');
+  return (
+    <span title={text} className="cursor-help" data-testid="total-not-added">
+      <span aria-hidden="true">{children}</span>
+      <span className="sr-only">{text}</span>
+    </span>
+  );
 }
 
 /**
@@ -1977,7 +1993,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
                     const rowTotal = rowTotalById.get(rh.id);
                     return (
                       <td key={`total-${m}`} className="px-2 py-1 text-right tabular-nums whitespace-nowrap font-medium" data-testid="matrix-row-total">
-                        {fmtMeasure(rowTotal?.[m], m)}
+                        <TotalText reason={totalNotAdded(state.totals, rowDims, m)}>{fmtMeasure(rowTotal?.[m], m)}</TotalText>
                         {compareStack(rowTotal, m)}
                       </td>
                     );
@@ -1993,14 +2009,14 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
                     const colTotal = colTotalById.get(cc.col.id);
                     return (
                       <td key={`${cc.col.id}-${cc.measure}`} className="px-2 py-1 text-right tabular-nums whitespace-nowrap">
-                        {fmtMeasure(colTotal?.[cc.measure], cc.measure)}
+                        <TotalText reason={totalNotAdded(state.totals, [colDim], cc.measure)}>{fmtMeasure(colTotal?.[cc.measure], cc.measure)}</TotalText>
                         {compareStack(colTotal, cc.measure)}
                       </td>
                     );
                   })}
                   {showTotalCol && values.map((m) => (
                     <td key={`grand-${m}`} className="px-2 py-1 text-right tabular-nums whitespace-nowrap" data-testid="matrix-grand-total">
-                      {fmtMeasure(grandTotal?.[m], m)}
+                      <TotalText reason={totalNotAdded(state.totals, [], m)}>{fmtMeasure(grandTotal?.[m], m)}</TotalText>
                       {compareStack(grandTotal, m)}
                     </td>
                   ))}
@@ -2283,7 +2299,9 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
                       key={c}
                       className={cn('px-2 py-1 whitespace-nowrap tabular-nums', numericColumns.has(c) && 'text-right')}
                     >
-                      {formatMeasure(totalsRow[c], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                      <TotalText reason={totalNotAdded(state.totals, [], c)}>
+                        {formatMeasure(totalsRow[c], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                      </TotalText>
                     </td>
                   );
                 })}
