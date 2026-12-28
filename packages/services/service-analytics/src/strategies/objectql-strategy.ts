@@ -1517,14 +1517,17 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
    * declared target, else the alias. A field whose DECLARED target is the base
    * object itself — a self-reference, named differently from that object — is
    * still a traversal: its value is another record's id, read through the
-   * FK-expand like any other. Only the cube's own qualifier (`<cube>.<field>`,
+   * FK-expand like any other. That holds where a dataset's `include` made it a
+   * join of the cube too (#46553: a `tree`, or a `lookup` to its own object).
+   * Only the cube's own qualifier (`<cube>.<field>`,
    * which no field declares) and a join the cube declares onto its own object
    * keep reading as base.
    */
   private isCrossObjectField(cube: Cube, field: string, baseObject: string, referenceOf: HopReference | undefined): boolean {
     if (!field.includes('.')) return false;
-    const [hop] = resolvePathHops(cube, baseObject, [field.split('.')[0]], referenceOf);
-    return hop.via === 'reference' || hop.object !== baseObject;
+    const first = field.split('.')[0];
+    const [hop] = resolvePathHops(cube, baseObject, [first], referenceOf);
+    return hop.object !== baseObject || referenceOf?.(baseObject, first) !== undefined;
   }
 
   /**

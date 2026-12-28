@@ -1024,9 +1024,9 @@ export const DatasetSchema = lazySchema(() => strictObject({
   object: z.string().describe('Base object name'),
 
   /**
-   * Relationships to include, by NAME or by PATH — lookup / master_detail field
-   * names on the object graph, optionally chained through to-one relationships
-   * up to 3 hops (`account`, `account.owner`; ADR-0071 multi-hop). Joins are
+   * Relationships to include, by NAME or by PATH — lookup, master_detail, user or tree
+   * field names on the object graph, optionally chained through to-one
+   * relationships up to 3 hops (`account`, `account.owner`; ADR-0071 multi-hop). Joins are
    * COMPILED from these — the author writes no ON clause. Declaring `a.b`
    * implicitly includes the intermediate `a`. D-C: only declared paths are
    * joinable; no arbitrary predicates, and to-many traversal is out of scope.
