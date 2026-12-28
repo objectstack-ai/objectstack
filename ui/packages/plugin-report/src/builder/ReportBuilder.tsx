@@ -6,8 +6,9 @@
  *
  * Left: the report drawn live. Right: five settings, top to bottom — report
  * type, data source (with 「+ Filter」 under it, objectstack#36645), measure,
- * grouping, chart. There is no "Generate" button:
- * every pick rewrites the report document (`reportBuilderModel.ts`) and the
+ * grouping, chart — and, where the host offers dimensions for it, what the
+ * report's reader may filter by (objectstack#46552). There is no "Generate"
+ * button: every pick rewrites the report document (`reportBuilderModel.ts`) and the
  * preview draws it again. Picking a data source draws a number at once (the
  * dataset's count measure, no grouping). While a required piece is missing the
  * preview says what it is, where the chart would be, and that section's picker
@@ -55,16 +56,19 @@ import {
   pickDataset,
   pickGrouping,
   pickMeasure,
+  readerFilterNames,
   selectedChartType,
   selectedGrouping,
   selectedMeasure,
   setHideZeroRows,
+  setReaderFilters,
   setShowValues,
   setShowEmptyGroups,
   setTargetLine,
   showsEmptyGroups,
   targetLine,
   type ReportBuilderDataset,
+  type ReportBuilderDimension,
   type ReportBuilderMembers,
   type ReportBuilderSection,
   type ReportDraft,
@@ -104,6 +108,14 @@ export interface ReportBuilderProps {
    * only while a data source is bound; absent, the builder offers no filter.
    */
   filter?: React.ReactNode;
+  /**
+   * The bound dataset's dimensions the report's reader may be given a filter
+   * on (the report's `userFilters`, objectstack#46552). Which ones qualify
+   * depends on the object's field types and is the host's rule, so the builder
+   * lists what it is handed and judges none. Absent, no reader filters section
+   * is drawn.
+   */
+  readerFilterDimensions?: ReportBuilderDimension[];
   /**
    * The host's block under the data source picker while the catalog offers no
    * source the host can recommend (objectstack#39413): the console explains
@@ -179,6 +191,7 @@ export function ReportBuilder({
   membersLoading,
   catalogError,
   filter,
+  readerFilterDimensions,
   emptySource,
   onSave,
   onDiscard,
@@ -224,10 +237,24 @@ export function ReportBuilder({
   // then, not as it stood when the block was drawn.
   const reportRef = React.useRef(report);
   reportRef.current = report;
+  // Another data source drops the reader filters with the rest of what the old
+  // one named. They are drawn far from the picker, so the loss is said under
+  // it, for as long as that source is bound and no filter is picked again.
+  const readerFilters = readerFilterNames(report);
+  const [filtersClearedFor, setFiltersClearedFor] = React.useState<string | null>(null);
   const pickSource = React.useCallback(
-    (next: string) => onChange(pickDataset(reportRef.current, next, undefined)),
+    (next: string) => {
+      const current = reportRef.current;
+      const from = boundDataset(current);
+      if (next !== from) {
+        const lost = readerFilterNames(current).length > 0;
+        setFiltersClearedFor((cleared) => (lost || (cleared !== null && cleared === from) ? next : null));
+      }
+      onChange(pickDataset(current, next, undefined));
+    },
     [onChange],
   );
+  const filtersCleared = !!dataset && filtersClearedFor === dataset && readerFilters.length === 0;
   const pickerProps = (section: ReportBuilderSection | 'grouping2') => ({
     open: openPicker === section,
     onOpenChange: (open: boolean) => setOpenPicker(open ? section : null),
@@ -250,6 +277,8 @@ export function ReportBuilder({
   const measures = members?.measures ?? [];
   const dimensions = members?.dimensions ?? [];
   const textOf = (item: { name: string; label?: string }) => item.label || item.name;
+  const readerFilterId = React.useId();
+  const addableFilters = (readerFilterDimensions ?? []).filter((d) => !readerFilters.includes(d.name));
   const target = targetLine(report);
   const showValues = !!(report.chart && (report.chart as Record<string, unknown>).showDataLabels);
 
@@ -358,7 +387,7 @@ export function ReportBuilder({
           </div>
         </main>
 
-        {/* The five settings. */}
+        {/* The five settings, and the reader's filters. */}
         <aside
           className="flex w-full shrink-0 flex-col gap-5 overflow-auto border-t p-4 md:w-80 md:border-s md:border-t-0"
           aria-label={tt('report.builder.settings', 'Report settings')}
@@ -378,7 +407,7 @@ export function ReportBuilder({
           <Section title={tt('report.builder.source.label', 'Data source')} testId="report-builder-source">
             <Select
               value={dataset || undefined}
-              onValueChange={(next) => onChange(pickDataset(report, next, undefined))}
+              onValueChange={pickSource}
               {...pickerProps('source')}
             >
               <SelectTrigger className="h-9" data-testid="report-builder-source-trigger">
@@ -405,6 +434,11 @@ export function ReportBuilder({
               </SelectContent>
             </Select>
             {catalogError ? <p className="text-xs text-destructive">{catalogError}</p> : null}
+            {filtersCleared ? (
+              <p role="status" className="text-xs text-muted-foreground" data-testid="report-builder-reader-filters-cleared">
+                {tt('report.builder.readerFilters.cleared', 'The reader filters were removed, because they belonged to the previous data source.')}
+              </p>
+            ) : null}
             {emptySource ? <div data-testid="report-builder-empty-source">{emptySource(pickSource)}</div> : null}
             {dataset && filter ? <div data-testid="report-builder-filter">{filter}</div> : null}
           </Section>
@@ -598,6 +632,70 @@ export function ReportBuilder({
               </p>
             ) : null}
           </Section>
+
+          {dataset && readerFilterDimensions ? (
+            <Section title={tt('report.builder.readerFilters.label', 'Reader filters')} testId="report-builder-reader-filters">
+              {readerFilters.length > 0 ? (
+                <ul className="flex flex-col gap-1.5">
+                  {readerFilters.map((filterName) => (
+                    <li
+                      key={filterName}
+                      className="flex h-9 items-center gap-2 rounded-md border border-input ps-3 pe-0.5 text-sm"
+                      data-testid={`report-builder-reader-filter-${filterName}`}
+                    >
+                      <span id={`${readerFilterId}-${filterName}`} className="min-w-0 flex-1 truncate">
+                        {textOf(dimensions.find((d) => d.name === filterName) ?? { name: filterName })}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 shrink-0"
+                        id={`${readerFilterId}-${filterName}-remove`}
+                        aria-label={tt('report.builder.readerFilters.remove', 'Remove this filter')}
+                        aria-labelledby={`${readerFilterId}-${filterName}-remove ${readerFilterId}-${filterName}`}
+                        onClick={() => onChange(setReaderFilters(report, readerFilters.filter((n) => n !== filterName)))}
+                        data-testid={`report-builder-reader-filter-${filterName}-remove`}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {membersLoading || addableFilters.length > 0 ? (
+                // Always empty: a pick adds to the list above and the picker is ready for the next.
+                <Select
+                  value=""
+                  onValueChange={(next) => onChange(setReaderFilters(report, [...readerFilters, next]))}
+                  disabled={membersLoading}
+                >
+                  <SelectTrigger
+                    className="h-9"
+                    aria-label={tt('report.builder.readerFilters.add', 'Add a filter')}
+                    data-testid="report-builder-reader-filter-add"
+                  >
+                    <SelectValue placeholder={tt('report.builder.readerFilters.add', 'Add a filter')} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {addableFilters.map((d) => (
+                      <SelectItem key={d.name} value={d.name} data-testid={`report-builder-reader-filter-option-${d.name}`}>
+                        {textOf(d)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
+              <p className="text-xs text-muted-foreground" data-testid="report-builder-reader-filters-hint">
+                {!membersLoading && !catalogError && readerFilterDimensions.length === 0 && readerFilters.length === 0
+                  ? tt('report.builder.readerFilters.none', 'This data source has no grouping that points to records, so there is nothing to filter by.')
+                  : tt(
+                      'report.builder.readerFilters.hint',
+                      'What people can filter this report by when they read it. Only groupings that point to records are listed. If the records have a Tree field, a choice includes everything below it. Nothing they choose is saved.',
+                    )}
+              </p>
+            </Section>
+          ) : null}
         </aside>
       </div>
     </div>

@@ -44,10 +44,10 @@ import {
 import { AddFieldPopover, FieldListRow } from '../previews/ViewColumnPanes.js';
 import { toFieldNameLoose, toFieldNameOrEmpty } from '../previews/object-fields-io.js';
 import { romanizeHan, useWhenRomanizerLands } from '../romanizeHan.js';
-import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 import type { MetadataDefaultInspectorProps } from '../default-inspector-registry.js';
 import { SchemaForm } from '../SchemaForm.js';
 import { fallbackFormPatch } from './fallbackFormPatch.js';
+import { readerFilterDimensions } from './readerFilterDimensions.js';
 import type { ObjectFieldInfo } from '../previews/useObjectFields.js';
 import {
   useDatasetCatalog,
@@ -271,17 +271,6 @@ export function datasetDimensionOptions(dimensions: DatasetDimensionInfo[]): Obj
     type: d.type ?? 'text',
     hidden: false,
   }));
-}
-
-/**
- * The dimensions a reader filter can name: the ones that read a field pointing
- * to records, which is what `@objectstack/lint` asks of the key. A dimension
- * whose field type is not known (the object's fields have not answered, or do
- * not list it) stays on offer; the record's own `id` points to no other record.
- */
-export function readerFilterDimensions(dimensions: DatasetDimensionInfo[]): DatasetDimensionInfo[] {
-  return dimensions.filter((d) =>
-    d.fieldType ? REFERENCE_VALUE_TYPES.has(d.fieldType) : d.field?.split('.').pop() !== 'id');
 }
 
 /**

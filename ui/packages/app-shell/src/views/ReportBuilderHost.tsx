@@ -18,6 +18,10 @@
  * one `FilterCondition` editor (`FilterConditionField`, the dataset
  * designer's) over the dataset object's fields (`useReportFilterFields`).
  *
+ * And it says which of the dataset's dimensions the report's reader may be
+ * given a filter on (`userFilters`, objectstack#46552): the ones the report
+ * inspector panel offers, by the same function (`readerFilterDimensions`).
+ *
  * The builder replaces the page, so its header is the page's top bar: the
  * shell's button group (help, 「Ask AI」, objectstack#37858) ends it.
  *
@@ -40,6 +44,7 @@ import type { DataSource } from '@object-ui/types';
 import { useSafeTranslate } from '@object-ui/i18n';
 import { useDatasetCatalog, useDatasetSemantics } from './metadata-admin/previews/useDatasetCatalog.js';
 import { FilterConditionField } from './metadata-admin/inspectors/FilterConditionField.js';
+import { readerFilterDimensions } from './metadata-admin/inspectors/readerFilterDimensions.js';
 import type { FilterCondition } from './metadata-admin/inspectors/datasetFilterCondition.js';
 import { useReportFilterFields } from './reportFilterFields.js';
 import { shownLabel, writtenLabel, servedLabelNote, useLabelLanguage } from './metadata-admin/inspectors/servedLabel.js';
@@ -149,6 +154,8 @@ export function ReportBuilderHost({
     [dataset, semantics.loading, semantics.measures, semantics.dimensions],
   );
 
+  const readerFilters = React.useMemo(() => readerFilterDimensions(semantics.dimensions), [semantics.dimensions]);
+
   const tt = useSafeTranslate();
   // objectstack#37858 — the builder replaces the page, header and all, and
   // keeps its Save at the top end corner: the shell's group (help, Ask AI)
@@ -252,6 +259,7 @@ export function ReportBuilderHost({
           />
         ) : undefined
       }
+      readerFilterDimensions={readerFilters}
       // Under the design mode the bar saves, cancels and ends the edit.
       onSave={staged ? undefined : handleSave}
       onDiscard={staged ? undefined : () => setDraft(initial)}
