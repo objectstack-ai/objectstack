@@ -28,6 +28,7 @@ import {
   credentialUseClientFor,
   runAfterBoot,
   storedHookRow,
+  isServiceNotRegisteredError,
 } from '@objectstack/core';
 import type { EngineMiddleware, OperationContext } from '@objectstack/objectql';
 import { resolveEngineDeleteDispatch, resolveEngineUpdateDispatch } from '@objectstack/objectql';
@@ -41,7 +42,7 @@ import type {
   IMetadataService,
   IObjectQLEngine,
 } from '@objectstack/spec/contracts';
-import { OWNERSHIP_QUEUE_SERVICE } from '@objectstack/spec/contracts';
+import { MULTI_COMPANY_GATE_SERVICE, OWNERSHIP_QUEUE_SERVICE, type IMultiCompanyGate } from '@objectstack/spec/contracts';
 // [commit 8e13ca876] The share-link routes' context is the FULL authorization envelope —
 // it feeds enforcement (`engine.find`), so it is an `ExecutionContext`, never
 // the route-local `ShareLinkExecutionContext`.
@@ -113,6 +114,7 @@ import { bindRuleProvenanceStamp, unbindRuleProvenanceStamp } from './sharing-ru
 import { mergeRepeatedManualGrants } from './repeated-manual-grants.js';
 import { bindPrimaryBuHooks, backfillPrimaryBu } from './primary-bu-projection.js';
 import { bindBusinessUnitTreeRecompute } from './bu-tree-recompute.js';
+import { bindCompanyLimitGuard, type CompanyLimitEngine } from './company-limit-guard.js';
 import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
 import { bindBusinessUnitReservedIdGuard } from './business-unit-reserved-id-guard.js';
 import { bindRecipientMembershipRecompute } from './recipient-membership-recompute.js';
@@ -995,7 +997,24 @@ export class SharingServicePlugin implements Plugin {
     // the `kernel:ready` mount finds none and the doors would be served nowhere.
     const doors: SharingHttpDoors = { mount: (http) => this.mountHttpDoorsOn(http, ctx) };
     ctx.registerService(SHARING_HTTP_DOORS_SERVICE, doors);
+    // [ADR-0117 D9] Bound in `init`, before any plugin starts: seed data is
+    // written while they do. Bound again in a transaction at `kernel:ready`.
+    let engine: unknown;
+    try { engine = ctx.getService('objectql'); } catch { /* none yet: `kernel:ready` looks again */ }
+    this.bindCompanyLimit(ctx, engine, { starting: true });
     ctx.logger.info('SharingServicePlugin: schema registered');
+  }
+
+  /** Bind the guard on how many companies an organization may have (`company-limit-guard.ts`). */
+  private bindCompanyLimit(ctx: PluginContext, engine: unknown, when: { starting?: boolean; requireTransaction?: boolean }): void {
+    const host = engine as Partial<CompanyLimitEngine> | undefined;
+    if (typeof host?.registerHook !== 'function' || typeof host.unregisterHooksByPackage !== 'function') return;
+    bindCompanyLimitGuard(host as CompanyLimitEngine, {
+      gate: () => multiCompanyGateOf(ctx),
+      ...when,
+      translator: pluginMessageTranslator(ctx),
+      logger: ctx.logger as any,
+    });
   }
 
   /**
@@ -1229,6 +1248,10 @@ export class SharingServicePlugin implements Plugin {
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: business-unit reserved-id guard not bound', { error: err?.message });
       }
+
+      // [ADR-0117 D9] The second binding: the databases are connected now, so
+      // it is known whether a write of a unit can have a transaction.
+      this.bindCompanyLimit(ctx, engine, { requireTransaction: engine.canRequireTransaction?.('sys_business_unit') === true });
 
       // [#5103] Record delete ⇒ every share on that record is revoked, whatever
       // its source, so no table of dangling grants accumulates. Same reasoning
@@ -2010,6 +2033,25 @@ function userFacingWriteDenial(
     translate = undefined;
   }
   return renderOperationMessage({ messageKey: 'record_write_denied' }, { locale, translate });
+}
+
+/**
+ * The registered `multi-company-gate`, or `undefined` where nobody registered
+ * one. A gate that is registered and cannot be built throws, so that it never
+ * reads as "none".
+ */
+async function multiCompanyGateOf(ctx: PluginContext): Promise<IMultiCompanyGate | undefined> {
+  const kernel = ctx.getKernel?.();
+  if (typeof kernel?.getServiceAsync === 'function') {
+    try {
+      return await kernel.getServiceAsync<IMultiCompanyGate>(MULTI_COMPANY_GATE_SERVICE);
+    } catch (error) {
+      if (isServiceNotRegisteredError(error)) return undefined;
+      throw error;
+    }
+  }
+  // A kernel without service factories (`LiteKernel`): "not registered" is the one thing its lookup can throw.
+  try { return ctx.getService<IMultiCompanyGate>(MULTI_COMPANY_GATE_SERVICE); } catch { return undefined; }
 }
 
 /**

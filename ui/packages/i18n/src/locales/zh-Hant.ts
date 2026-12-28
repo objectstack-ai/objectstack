@@ -190,6 +190,7 @@ const zhHant = {
     serverFault: '伺服器出錯，操作沒有完成。請重試；如果仍然失敗，請聯絡管理員。',
     recordStillLoading: '此記錄仍在載入，請稍後重試。',
     notRunInPreview: '這裡是預覽，操作只會在真實頁面上執行。',
+    notRunInDesignMode: '設計模式下不會執行這個操作。',
     serviceUnavailable: '此操作所需的服務在本系統未啟用，請聯絡管理員。',
     printInBrowser: '此處未配置列印為檔案，已為你開啟列印頁，請用瀏覽器列印此頁面。',
     selectExactlyOneRow: '此操作針對單條記錄，請只選擇一行。',

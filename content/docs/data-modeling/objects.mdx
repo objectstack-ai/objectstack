@@ -369,7 +369,9 @@ indexes: [
 ### The company a record belongs to
 
 An organization can hold several companies: business units of kind **Company** in
-one tree. On an object whose records have a user owner, the platform writes the
+one tree. More than one needs an Enterprise licence
+([Several companies](/docs/permissions/administrator-guide#step-1--build-the-organization-business-units)).
+On an object whose records have a user owner, the platform writes the
 company a new record belongs to into `owning_company_id`, whoever creates it: a
 person, an API caller, an import, a flow, a hook or a seed. The first of these that
 gives an answer wins:

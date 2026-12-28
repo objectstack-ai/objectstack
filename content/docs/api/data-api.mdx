@@ -819,7 +819,10 @@ before anything is written.
 
 **Response** `200`, with a report. A record that did not move is listed with the
 code its own update was refused with and the sentence for the person, or the
-developer's where there is none; the others move.
+developer's where there is none; the others move. A record whose value of a
+[`unique: 'company'`](/docs/data-modeling/indexing#one-holder-per-company) field or
+index the target company already holds is one of them, as `UNIQUE_VIOLATION`. The
+sentence names neither the field nor the other record.
 
 ```json
 {
@@ -848,7 +851,7 @@ rest is never reached, move the rest by their own ids.
 ### `POST /data/:object/move-company/preview`
 
 What a move of these records would find. Writes nothing. **Body**:
-`{ "ids": ["acc_1"] }`.
+`{ "ids": ["acc_1"] }`, and optionally `companyId`, the company they would go to.
 
 ```json
 {
@@ -873,6 +876,26 @@ In `details`, `byCompany` counts the records in the same company as their
 master, which can go along; `none` and `other` count those without a company
 and those of another one, which stay. Every count is of what the caller can
 read, and `unavailable` counts the ids the caller's read did not answer.
+
+With `companyId` the answer also names the records that company cannot take,
+because it already holds their value of a
+[`unique: 'company'`](/docs/data-modeling/indexing#one-holder-per-company) field
+or index:
+
+- `duplicates`: the ids among the records themselves. Where two of them hold one
+  value, the one that comes later in `ids` is named.
+- `details[].duplicates`: `{ object, id }` for each record that would go along,
+  and for each one under it. What belongs to a record named in `duplicates` stays
+  with it and is not looked at.
+- `details[].notCompared`: how many records that would go along were not compared.
+  One call compares **500** per detail object, and always finishes what is under
+  them.
+
+They are named only to a caller with the transfer grant on the object. For anyone
+else, and on a call made on behalf of another person, the keys are absent. The
+move itself decides: a number somebody saves
+meanwhile is refused there. A `companyId` that is not on offer is refused `400
+VALIDATION_ERROR`, as on the move.
 
 ### `POST /data/:object/move-company/default`
 

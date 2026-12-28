@@ -36,7 +36,7 @@ const { values: args } = parseArgs({
 mkdirSync(args['work-dir'], { recursive: true });
 
 async function measure(part) {
-  const own = args['db-url'] ? undefined : mkdtempSync(path.join(args['work-dir'], 'sqlite-'));
+  const own = args['db-url'] ? undefined : mkdtempSync(path.join(tmpdir(), 'os-sql-perf-unit-field-'));
   const url = args['db-url'] ?? `file:${path.join(own, 'bench.db')}`;
   const out = path.join(args['work-dir'], `${/^postgres/.test(url) ? 'pg' : 'sqlite'}-${part}.json`);
   const server = spawn(path.join(HERE, '../../node_modules/.bin/os'), ['dev', '--no-watch', '-p', args.port], {
