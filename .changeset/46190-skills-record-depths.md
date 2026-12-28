@@ -11,7 +11,7 @@ Metadata-protocol: none
 
 `unit`, `unit_and_below` and `own_and_reports` are applied by record sharing in every edition, so a stack declares nothing to use them.
 
-- `objectstack-data`, § Access depth in `SKILL.md` and `rules/security.md`: the paid package, the `requires: ['hierarchy-security']` line and the `defineStack` error are gone. What holds without record sharing stays: the depths fail closed to `own`, and publishing a set that uses one is refused.
+- `objectstack-data`, § Access depth in `SKILL.md` and `rules/security.md`: the paid package, the `requires: ['hierarchy-security']` line and the `defineStack` error are gone. What holds where no resolver is registered stays: the depths fail closed to `own`, and publishing a set that uses one is refused.
 - `objectstack-platform`, `SKILL.md` and `references/bootstrap.md`: `hierarchy-security` stands in the provider table as a token that mounts nothing, because `sharing` applies the depths, and leaves the list of tokens with no provider in this repository.
 - `objectstack-project`, the platform catalog: the row of `hierarchy-security` names the three depths, and the lead-in says that a token marked "never" mounts nothing.
 - The Setup manual, "Going live": the community edition allows one company in an organization, named as a difference between the editions.

@@ -403,7 +403,7 @@ switched off, or a disabled claimant.
 Beyond `SKILL.md` § Access depth: a scope widens the owner match
 (ADR-0057 D1), resolved at request time into an `owner_id IN (…)` set,
 AND-injected like RLS. Record sharing (`sharing`, always-on) resolves the
-three hierarchy depths, in every edition. Without it (`--preset minimal`) they
+three hierarchy depths, in every edition. With no resolver to ask they
 **fail closed to `own`**, and publishing a set that uses one is refused.
 
 A depth is read **post by post**. A post is one position held in one business

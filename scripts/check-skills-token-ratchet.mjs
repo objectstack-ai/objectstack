@@ -2492,11 +2492,11 @@ export const CEILINGS = new Map([
   // FIRST: "rows reach it only through", which "owner-only for it" in the same sentence states. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
   // record 6513306068, letter B). 24483 bytes -> 6121 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(24483 / 4)
-  // 6121 -> 6110 (#46190): LOWERED. § Access depth says who resolves the hierarchy depths now, in place
+  // 6121 -> 6108 (#46190): LOWERED. § Access depth says who resolves the hierarchy depths now, in place
   // of the open-core boundary, the `defineStack` error and the two CLI reports that are gone.
   // Pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(24439 / 4)
-  ['skills/objectstack-data/rules/security.md', 6110],
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(24431 / 4)
+  ['skills/objectstack-data/rules/security.md', 6108],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
@@ -3655,7 +3655,7 @@ export const CEILINGS = new Map([
   // 4439 -> 4407 (#46190): LOWERED. § `requires:` in detail no longer lists `hierarchy-security` among
   // the tokens with no provider here: record sharing applies the depths.
   // Pinned AT the measurement.
-  //   ceil(($(wc -c < skills/objectstack-platform/references/bootstrap.md) - 30) / 4) == ceil(17628 / 4)
+  //   ceil(($(wc -c < skills/objectstack-platform/references/bootstrap.md) - 30) / 4) == ceil(17627 / 4)
   ['skills/objectstack-platform/references/bootstrap.md', 4407],
   // 3108 -> 3287: `os deploy`, the managed-package dev loop — when to deploy
   // rather than publish a release, its entry points, how it picks the
