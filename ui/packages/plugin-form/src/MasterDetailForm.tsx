@@ -45,7 +45,7 @@ import {
   useObjectTranslation,
 } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
-import { dataChangeMatches, extractFieldErrors, notifyDataChanged, subscribeDataChanges, usePredicateScope, useSafeFieldLabel } from '@object-ui/react';
+import { dataChangeMatches, extractFieldErrors, notifyDataChanged, PredicateScopeProvider, subscribeDataChanges, usePredicateScope, useSafeFieldLabel } from '@object-ui/react';
 import { ObjectForm } from './ObjectForm';
 import { collectionHeading } from './collectionHeading';
 import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fieldWriteGate';
@@ -791,10 +791,12 @@ function createHeaderRecordFeed(opening: Record<string, unknown>, isNew: boolean
  * `pickHost` is what the grid judges by, and the line carries what the picks
  * filled from the grid to this form and back.
  */
-function LineObjectForm({ header, line, pickHost, relationshipField, childSchema, schema, dataSource }: {
+function LineObjectForm({ header, line, storedLine, pickHost, relationshipField, childSchema, schema, dataSource }: {
   header: HeaderRecordFeed;
   /** The line as this form opened on it. */
   line: Record<string, unknown>;
+  /** The line as the server holds it; `undefined` on one not saved yet. */
+  storedLine: Record<string, unknown> | undefined;
   pickHost: LinePickHost;
   relationshipField: string | undefined;
   childSchema: { fields?: Record<string, unknown> } | undefined;
@@ -809,8 +811,16 @@ function LineObjectForm({ header, line, pickHost, relationshipField, childSchema
     [record, relationshipField],
   );
   const onSuccess = (values: Record<string, any>) => schema.onSuccess(picks.appliedTo(values));
-  const handoff: LineHeaderHandoff = { lineHeader, linePicks };
-  return <ObjectForm schema={{ ...schema, onSuccess, ...handoff } as any} dataSource={dataSource} />;
+  // The line's rules read the document as `parent`, as they do in the grid.
+  const parent = useHeaderAsStored(header);
+  const ambient = usePredicateScope();
+  const scope = useMemo(() => ({ ...ambient, parent }), [ambient, parent]);
+  const handoff: LineHeaderHandoff = { lineHeader, linePicks, storedLine };
+  return (
+    <PredicateScopeProvider scope={scope}>
+      <ObjectForm schema={{ ...schema, onSuccess, ...handoff } as any} dataSource={dataSource} />
+    </PredicateScopeProvider>
+  );
 }
 
 /**
@@ -2478,6 +2488,8 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
 
   // What a pick in the open line's form is judged by, as the grid judges its own.
   const openStoredRows = expanded ? rowState[expanded.entryId]?.original : undefined;
+  const openLineId = idOf(expandedRow);
+  const openStoredLine = openLineId == null ? undefined : (openStoredRows?.find((r) => idOf(r) === openLineId) ?? expandedRow ?? undefined);
   const linePickHost = useMemo((): LinePickHost => {
     const { childObject = '', columns, relationshipField } = expandedDetail ?? {};
     const childSchema = childSchemas[childObject];
@@ -3194,6 +3206,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                 key={`row-${expanded.opening}`}
                 header={headerRecord}
                 line={expandedRow ?? {}}
+                storedLine={openStoredLine}
                 pickHost={linePickHost}
                 relationshipField={expandedDetail.relationshipField}
                 childSchema={childSchemas[expandedDetail.childObject]}
