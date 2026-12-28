@@ -434,7 +434,8 @@ describe('the steps pending when the second company starts to count', () => {
       ['fallback', { onEmptyApprovers: 'fallback', fallbackApprovers: POSITION('backup') }, ['k_b']],
       // An expression answers from the record and the submitted copy; a request does not store the flow's variables.
       ['expression', answered("trigger.id == 'expression' ? ['backup'] : ['mgr']"), ['k_b']],
-      ['variables', answered("vars.who == 'x' ? ['mgr'] : ['backup']"), ['u_boss']],
+      ['variables', answered("has(vars.who) ? ['mgr'] : ['backup']"), ['u_boss']],
+      ['broken', answered('current.nothing.here'), ['u_boss']],
       ['auto', { onEmptyApprovers: 'auto_approve' }, ['u_boss']],
       ['fail', { onEmptyApprovers: 'fail' }, ['u_boss']],
     ];

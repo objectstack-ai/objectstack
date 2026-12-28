@@ -657,14 +657,20 @@ The request's timeline says that its approvers were looked up again.
 - A position that nobody holds for the record keeps a `position:<name>` slot beside the
   other approvers, as on a step that opens with several companies. Who has to sign does
   not depend on who approved first: once everybody else has approved, the step waits on
-  that slot and asks nobody again, until someone the record's company leads to gets the
-  position, or an administrator decides or reassigns it. A slot handed by hand to such a position stays in the same way.
+  it where the `behavior` needs that slot, and asks nobody again, until someone the
+  record's company leads to gets the position, or an administrator decides or reassigns it.
+  A slot handed by hand to such a position stays in the same way, and the server logs a
+  warning with the request's id.
 - Only where everybody the step asks has approved and it waits on nothing else are they
-  asked once more.
+  asked once more. A position whose only holder is a submitter who may not approve has
+  nobody to ask again: where no holder of another position has approved, the
+  administrators are asked instead, or the `fallbackApprovers` as in the next point.
 - If the entries of the step lead to nobody at all for the record, it goes to its
   `fallbackApprovers` where it declares `onEmptyApprovers: 'fallback'`, and otherwise to
   the organization's administrators, `auto_approve` and `fail` included: a waiting
-  request is never approved or ended by a change to the companies.
+  request is never approved or ended by a change to the companies. An `expression` in
+  `fallbackApprovers` is answered then, from the record and the submitted copy. One that
+  reads `vars` finds nobody, because a request does not store the flow's variables.
 - A person keeps their slot when the request does not say which entry asked them and no
   entry names them today. The server logs a warning with the request's id and looks the
   request up again at the next start and at the next change of the companies: a company

@@ -63,7 +63,8 @@
  * and saving a business unit neither approves a record nor ends a flow run: an
  * administrator decides it. An `expression` in `fallbackApprovers` that was not
  * answered as the step opened is answered now, from the record and the submitted
- * copy. The flow's variables are not stored, so one that reads them names nobody.
+ * copy. The flow's variables are not stored, so one that reads them names nobody,
+ * and so does one that cannot be evaluated.
  *
  * ## What a failure does
  *
@@ -402,7 +403,11 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
         const read = collectCelRootIdentifiers(String(spec.value ?? ''));
         return read.ok && !read.roots.includes('vars') ? [{ ...spec, group: spec.group || `#${at}` }] : [];
       });
-      found = await slateOf([...declared.fallback.filter((entry) => !crossing.has(entry)).map(({ spec }) => spec), ...unanswered]);
+      const answered = slateOf([...declared.fallback.filter((entry) => !crossing.has(entry)).map(({ spec }) => spec), ...unanswered]);
+      found = await answered.catch((err) => {
+        if (/^(EXPRESSION|VALIDATION)_FAILED/.test(String(err?.message))) return { slate: [], groups: {} };
+        throw err;
+      });
     }
     if (!slateNamesAPerson(found.slate)) {
       const administrators = await deps.holders.organizationAdministrators(org);
