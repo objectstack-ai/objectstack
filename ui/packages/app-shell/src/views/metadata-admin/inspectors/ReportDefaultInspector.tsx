@@ -95,6 +95,8 @@ const REPORT_CURATED_FIELDS = new Set([
  * `dateRange` and `exportOptions` are keys of ONE table over ONE dataset, and
  * the joined arm refuses both whatever their value (objectstack#26548); the
  * spec form's "Period & export" section hides them on a joined report.
+ * `userFilters` names dimensions of the one dataset, so it is refused with them
+ * (objectstack#46446).
  *
  * The list is every container key the joined arm of `ReportSchema` refuses.
  * The spec exports no such list, so `ReportSchema` is the judge in the tests:
@@ -126,6 +128,7 @@ const JOINED_CONTAINER_CLEARED_KEYS = [
   'hideZeroRows',
   'dateRange',
   'exportOptions',
+  'userFilters',
 ] as const;
 
 /**

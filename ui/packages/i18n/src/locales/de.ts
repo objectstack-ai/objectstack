@@ -4801,6 +4801,12 @@ const de = {
       noSingleDateDimension: "Der Zeitraum dieses Berichts nennt keine Dimension, und das Dataset {{dataset}} deklariert {{total}} Datumsdimensionen ({{found}}), benötigt wird genau eine. Nennen Sie die Datumsdimension in dateRange.dimension des Berichts.",
       dimensionWithoutField: "Das Dataset {{dataset}} nennt kein Feld für seine Datumsdimension {{dimension}}, daher lässt sich der Bericht nicht auf diesen Zeitraum eingrenzen.",
     },
+    userFilters: {
+      label: "Berichtsfilter",
+      covers: "Schließt alles darunter ein. Gezählt werden nur Datensätze, die Sie öffnen können.",
+      tooLarge: "Ihre Auswahl in „{{label}}“ umfasst mit allem darunter mehr als {{limit}} Datensätze. Wählen Sie etwas weiter unten, um die Zahlen zu sehen.",
+      belowUnreadable: "Was unter Ihrer Auswahl in „{{label}}“ liegt, konnte nicht gelesen werden, daher werden die Zahlen nicht angezeigt ({{reason}}).",
+    },
     aggregate: {
       count: "Anzahl",
       countDistinct: "Eindeutige Anzahl",

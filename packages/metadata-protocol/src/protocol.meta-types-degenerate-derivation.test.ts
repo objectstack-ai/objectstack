@@ -447,6 +447,7 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // provider's own web search on a customer agent's run.
     // [#40791] `field` 89 → 90: `suggestFrom`, the sibling field a field's
     // suggested value is drawn from.
+    // [#46446] `report` 25 → 26: `userFilters`, the filters a report gives its reader.
     // [#44467] `report` 24 → 25: `hideZeroRows`, the switch that leaves out the
     // rows whose every number is 0.
     // [#44081] `object` 56 → 57: `owningCompany`, the lookups a new
@@ -455,7 +456,7 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // value is empty.
     const CARD_PROPERTY_COUNTS: Record<string, number> = {
         agent: 28, app: 24, dashboard: 21, dataset: 17, field: 92, flow: 24,
-        hook: 27, object: 57, page: 28, position: 14, report: 25, skill: 19, tool: 17,
+        hook: 27, object: 57, page: 28, position: 14, report: 26, skill: 19, tool: 17,
     };
 
     it.each(Object.entries(CARD_PROPERTY_COUNTS))(

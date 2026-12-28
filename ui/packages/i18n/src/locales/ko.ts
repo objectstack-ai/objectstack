@@ -4800,6 +4800,12 @@ const ko = {
       noSingleDateDimension: "이 보고서의 기간에 차원이 지정되지 않았으며, “{{dataset}}” 데이터셋은 날짜 차원을 {{total}}개 선언합니다({{found}}). 정확히 하나여야 합니다. 보고서의 dateRange.dimension에 날짜 차원을 지정하세요.",
       dimensionWithoutField: "“{{dataset}}” 데이터셋의 날짜 차원 “{{dimension}}”에 필드가 지정되지 않아 보고서를 이 기간으로 제한할 수 없습니다.",
     },
+    userFilters: {
+      label: "보고서 필터",
+      covers: "그 아래에 있는 모든 항목을 포함합니다. 열 수 있는 레코드만 집계합니다.",
+      tooLarge: "“{{label}}”에서 선택한 항목은 그 아래까지 포함하면 레코드가 {{limit}}개를 넘습니다. 숫자를 보려면 더 아래 단계를 선택하세요.",
+      belowUnreadable: "“{{label}}”에서 선택한 항목의 아래 단계를 읽을 수 없어 숫자를 표시하지 않습니다({{reason}}).",
+    },
     aggregate: {
       count: "개수",
       countDistinct: "고유 개수",

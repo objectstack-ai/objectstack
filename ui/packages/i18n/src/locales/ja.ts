@@ -4803,6 +4803,12 @@ const ja = {
       noSingleDateDimension: "このレポートの期間はディメンションを指定しておらず、データセット「{{dataset}}」は日付ディメンションを {{total}} 個宣言しています（{{found}}）。ちょうど 1 個である必要があります。レポートの dateRange.dimension で日付ディメンションを指定してください。",
       dimensionWithoutField: "データセット「{{dataset}}」の日付ディメンション「{{dimension}}」にはフィールドが指定されていないため、レポートをこの期間で絞り込めません。",
     },
+    userFilters: {
+      label: "レポートのフィルター",
+      covers: "その下にあるものもすべて含みます。開くことができるレコードだけを集計します。",
+      tooLarge: "「{{label}}」の選択は、その下にあるものを含めると {{limit}} 件を超えます。数値を表示するには、さらに下の階層を選んでください。",
+      belowUnreadable: "「{{label}}」で選択した項目の下位を読み取れなかったため、数値を表示していません（{{reason}}）。",
+    },
     aggregate: {
       count: "件数",
       countDistinct: "ユニーク件数",
