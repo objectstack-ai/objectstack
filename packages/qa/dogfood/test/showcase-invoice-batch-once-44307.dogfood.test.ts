@@ -96,13 +96,15 @@ describe('[#44307] showcase: an invoice and its lines in one POST /batch', () =>
     expect((await save('once', early)).answer).toEqual(before.answer);
   });
 
-  it('an invoice without a currency is written once for its unpriced lines, and refuses a priced one alike', async () => {
+  it('an invoice without a currency is not written for its unpriced lines, and refuses a priced one alike', async () => {
     const unpriced = newInvoice(TEN, { currency_code: null })
       .map((op, i) => (i === 0 ? op : { ...op, data: { ...op.data, unit_price: null } }));
     const [before, after] = [await save('per line', unpriced), await save('once', unpriced)];
     expect(before.answer).toMatchObject({ status: 200, stored: { total: 0, amount: null, amount_home: null } });
     expect(after.answer).toEqual(before.answer);
-    expect([before.writes, after.writes]).toEqual([10, 1]);
+    // Its total is 0 before and after, and a total that has not moved is not written (#46412).
+    expect([before.writes, after.writes]).toEqual([0, 0]);
+    expect(after.statements).toBeLessThan(before.statements);
     const priced = newInvoice([10, 20], { currency_code: null });
     const refused = (await save('per line', priced)).answer;
     expect(refused).toMatchObject({ status: 400, code: 'ERR_CURRENCY_CODE_REQUIRED' });
