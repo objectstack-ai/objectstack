@@ -26,7 +26,7 @@ import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/secu
 import { SeedLoaderService } from './seed-loader.js';
 import { recordSeedOutcome } from './seed-summary.js';
 import { contributeCodeDatasourceNames } from './code-datasource-names.js';
-import { operatorNamedDatabaseNotice, readOperatorNamedDatabase, yieldDefaultRules } from './operator-named-database.js';
+import { namedDatabaseRefusal, operatorNamedDatabaseNotice, readOperatorNamedDatabase, yieldDefaultRules } from './operator-named-database.js';
 import { connectPackageDatasources, recordBootDatasourceConnect } from './declared-datasources.js';
 import { mergeSeedDatasets, readSeedDatasets, readSeedDatasetsAhead, registerSeedReplayerOnce } from './seed-datasets.js';
 import { checkBootSeedLocale, describeSeedLocale, resolveBootSeedLocale, resolveSeedLocaleForLoad } from './seed-locale.js';
@@ -1095,7 +1095,9 @@ export class AppPlugin implements Plugin {
      * rules to install.
      *
      * [#46604] On a boot whose database an operator named, a DEFAULT rule
-     * yields to it and says so once (`operator-named-database.ts`).
+     * yields to it and says so once, and a mapping that leaves it none of the
+     * objects is refused here, before any datasource is connected or synced
+     * (`operator-named-database.ts`).
      */
     private installDatasourceMapping(ctx: PluginContext, ql: IObjectQLEngine, appId: string): boolean {
         this.datasourceMappingInstalled = true;
@@ -1120,6 +1122,8 @@ export class AppPlugin implements Plugin {
             named.announced = true;
             ctx.logger.warn(operatorNamedDatabaseNotice(yielded));
         }
+        const refusal = namedDatabaseRefusal(ql, declared, named);
+        if (refusal) throw new Error(refusal);
         return datasourceMapping.length > 0;
     }
 

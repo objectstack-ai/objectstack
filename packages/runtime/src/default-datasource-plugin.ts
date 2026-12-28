@@ -185,9 +185,7 @@ export class DefaultDatasourcePlugin implements Plugin {
 
     // [#46604] Before the connect as well: a degraded boot must not send the
     // objects to the declared datasource because the named one did not open.
-    const operatorNamed = this.operatorNamedUrl === undefined
-      ? undefined
-      : recordOperatorNamedDatabase(ctx, this.operatorNamedUrl);
+    if (this.operatorNamedUrl !== undefined) recordOperatorNamedDatabase(ctx, this.operatorNamedUrl);
 
     // The credential slot of the datasource this `default` was declared as.
     // Same switch and same derivation as every other code datasource; the
@@ -232,7 +230,6 @@ export class DefaultDatasourcePlugin implements Plugin {
       ...(credentialDatasource !== undefined ? { credentialDatasource } : {}),
       context: { origin: 'code', trigger: 'declared-auto' },
     });
-    if (operatorNamed) operatorNamed.opened = result.status === 'connected';
     if (result.status === 'skipped-no-infra') {
       // A kernel with no data engine has nothing to connect a driver INTO —
       // not an error (metadata-only hosts exist), but worth a trace.

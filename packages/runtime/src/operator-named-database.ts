@@ -22,9 +22,13 @@
  *
  * Only a default rule yields. An object bound to a datasource by its own
  * `datasource`, or by a rule on its namespace, package or name pattern, was
- * placed there by name and stays.
+ * placed there by name and stays. When that leaves the named database NONE of
+ * the objects (`objectPattern: '*'`), the boot is refused before it writes:
+ * it would report one database and change another.
  */
 
+import { resolve as resolvePath } from 'node:path';
+import { isFederatedObject } from '@objectstack/core';
 import { redactUrlCredentials } from '@objectstack/spec/data';
 import { datasourceUrlOf } from './resolve-project-database.js';
 
@@ -34,11 +38,6 @@ export const OPERATOR_NAMED_DATABASE_SERVICE = 'operator-named-database';
 export interface OperatorNamedDatabase {
     /** The URL as the operator named it. ⛔ Never print it: it carries its password. */
     readonly url: string;
-    /**
-     * Did this boot open it as the engine's default driver? `false` until the
-     * connect, and when another plugin's driver already held that place.
-     */
-    opened: boolean;
     /** Whether the boot already said which of the two databases it took. */
     announced: boolean;
 }
@@ -50,7 +49,7 @@ interface ServiceContext {
 
 /** Record it, from the producer's `init()`: Phase 1, before any mapping is installed. */
 export function recordOperatorNamedDatabase(ctx: ServiceContext, url: string): OperatorNamedDatabase {
-    const record: OperatorNamedDatabase = { url, opened: false, announced: false };
+    const record: OperatorNamedDatabase = { url, announced: false };
     ctx.registerService(OPERATOR_NAMED_DATABASE_SERVICE, record);
     return record;
 }
@@ -75,18 +74,39 @@ export interface MappingRule {
     priority?: number;
 }
 
+const DEFAULT_PORTS: Record<string, string> = { postgres: '5432', mysql: '3306', mongodb: '27017' };
+/** The URL parameters that select other tables on the same server and database. */
+const NAMESPACE_PARAMS = ['schema', 'currentSchema', 'search_path', 'options'];
+
+/**
+ * WHICH database a URL names, whatever user, password, TLS or pool settings it
+ * brings. `undefined` for one that has no identity to compare: a private
+ * in-memory database, or a URL that does not parse.
+ */
+function databaseIdentity(url: string | undefined): string | undefined {
+    if (!url || url.includes(':memory:') || url.startsWith('memory:')) return undefined;
+    const file = /^(?:file|sqlite3?|wasm-sqlite):(?:\/\/(?=\/))?([^?]+)/i.exec(url);
+    if (file) return `file:${resolvePath(file[1])}`;
+    try {
+        const u = new URL(url);
+        const scheme = u.protocol.slice(0, -1).replace(/^postgresql$/, 'postgres');
+        const namespace = NAMESPACE_PARAMS.map((key) => u.searchParams.get(key) ?? '').join('|');
+        return `${scheme}://${u.hostname.toLowerCase()}:${u.port || (DEFAULT_PORTS[scheme] ?? '')}${u.pathname.replace(/\/$/, '')}#${namespace}`;
+    } catch {
+        return undefined;
+    }
+}
+
 /**
  * Is `ds` the very database the operator named? Then nothing is overridden,
  * and the declaration keeps its own connection settings (pool, TLS): a project
  * whose default datasource reads `process.env.OS_DATABASE_URL` is this case.
- * Compared without passwords, which a published declaration may not carry.
- * Two spellings of one database read as different, which is harmless: the
- * objects then go to that same database through the operator's URL.
  */
 function isNamedDatabase(ds: unknown, named: OperatorNamedDatabase): boolean {
     if (!ds || typeof ds !== 'object') return false;
     const declared = datasourceUrlOf(ds as { driver?: unknown; config?: unknown });
-    return declared !== undefined && redactUrlCredentials(declared) === redactUrlCredentials(named.url);
+    const identity = databaseIdentity(declared);
+    return identity !== undefined && identity === databaseIdentity(named.url);
 }
 
 /**
@@ -122,5 +142,43 @@ export function operatorNamedDatabaseNotice(yielded: readonly string[]): string 
         `The database named on this run (--database, --database-url, OS_DATABASE_URL or databaseUrl) is used in place of `
         + `the project's declared default datasource ${names}: every object the default datasourceMapping rule covers is `
         + `read and written there. Records already in ${names} are not moved. To use ${names}, name no database.`
+    );
+}
+
+/** The two engine reads the refusal is judged on. */
+interface RoutingEngine {
+    readonly registry: { getAllObjects(): unknown[] };
+    resolveEffectiveDatasource?(objectName: string): string | undefined;
+}
+
+/**
+ * Why this boot must stop, or `null`: the installed rules leave the named
+ * database none of the registered objects, and place them in declared
+ * datasources that are other databases. The ENGINE says where each object
+ * goes. An object in a datasource this stack does not declare decides nothing.
+ */
+export function namedDatabaseRefusal(
+    engine: RoutingEngine,
+    datasources: readonly unknown[],
+    named: OperatorNamedDatabase,
+): string | null {
+    if (typeof engine.resolveEffectiveDatasource !== 'function') return null;
+    const elsewhere = new Set<string>();
+    for (const object of engine.registry.getAllObjects() as Array<{ name?: unknown }>) {
+        if (typeof object?.name !== 'string' || isFederatedObject(object)) continue;
+        const datasource = engine.resolveEffectiveDatasource(object.name);
+        if (datasource === undefined || datasource === 'default') return null;
+        const declared = datasources.find((d) => (d as { name?: unknown } | null)?.name === datasource);
+        if (isNamedDatabase(declared, named)) return null;
+        if (declared) elsewhere.add(datasource);
+    }
+    if (elsewhere.size === 0) return null;
+    const names = [...elsewhere].map((name) => `'${name}'`).join(', ');
+    return (
+        `The database named on this run (${redactUrlCredentials(named.url)}) would hold none of this project's objects: `
+        + `its datasourceMapping rules place every one of them, by name, in ${names}. The run would report the first and `
+        + `change the second, so it stopped before it wrote anything. Name no database (--database, --database-url, `
+        + `OS_DATABASE_URL, databaseUrl) to work on ${names}, or change the rules. If both are one database, spell its `
+        + 'address the same way in both places.'
     );
 }
