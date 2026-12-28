@@ -47,6 +47,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isSystemWriteOrganizationRequiredError, runInSavepoint } from '@objectstack/objectql';
 import { isUniqueViolationError } from '@objectstack/types';
 import { DeclaredRuleReconcileStopped, keysetPages, type DeclaredRuleReconcileHalf, type KeysetReadPort } from './declared-rule-reconcile.js';
+import { UNIT_WORDS, unitWordOf } from './record-unit-rule.js';
 import type { RulePassPlace } from './rule-pass-progress.js';
 import { RULE_PASS_REMEDY } from './rule-pass-second-reading.js';
 import { keptRowFirst, rowsByGrant, shareGrantKey } from './share-grant-row.js';
@@ -54,9 +55,6 @@ import type { SharingEngine } from './sharing-service.js';
 
 /** The table a grant is a row of. */
 export const SHARE_TABLE = 'sys_record_share';
-
-/** The `recipient_type`s of a row that names a business unit, which are the rule's own words for them. */
-export const UNIT_WORDS: readonly string[] = ['business_unit', 'unit_and_subordinates'];
 
 export const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
 
@@ -76,11 +74,12 @@ const ASIDE_AT_MOST = 10_000;
 export const ROW_FIELDS = ['id', 'object_name', 'record_id', 'recipient_type', 'recipient_id', 'access_level', 'organization_id'];
 
 /** The driver members the pass calls with its own transaction handle. */
-export type UnitRuleDriver = Pick<IDataDriver, 'name' | 'supports' | 'find'> & Required<Pick<IDataDriver, 'deleteMany' | 'updateMany'>>;
+export type UnitRuleDriver = Pick<IDataDriver, 'name' | 'supports' | 'find' | 'objectLockFor'> & Required<Pick<IDataDriver, 'deleteMany' | 'updateMany'>>;
 
 /** The engine a unit rule's rows are written through. */
 export interface UnitRuleEngine extends Omit<SharingEngine, 'getDriverForObject'> {
   getDriverForObject(object: string): UnitRuleDriver | undefined;
+  canRequireTransaction?(object: string): boolean;
   transaction<T>(
     body: (context: ExecutionContext, info: { owned: boolean }) => Promise<T>,
     base?: ExecutionContext,
@@ -88,13 +87,20 @@ export interface UnitRuleEngine extends Omit<SharingEngine, 'getDriverForObject'
   ): Promise<T>;
 }
 
-/** One read of the rule's records: whom it reads as, and the organization of the row each answer is owed. */
+/** The row a rule owes one record. */
+export interface OwedRow {
+  /** `null`: the record names none, and the engine decides. */
+  readonly organization: string | null;
+  readonly unit: string;
+}
+
+/** One read of the rule's records: whom it reads as, and the row each record it answers is owed. */
 export interface UnitRuleRead {
   readonly context: ExecutionContext;
   readonly filter: Record<string, unknown>;
   readonly fields: string[];
-  /** `null`: the record names none, and the engine decides. `undefined`: the rule is not served where the record is. */
-  organizationOf(record: Record<string, unknown>): string | null | undefined;
+  /** By record id. A record left out is owed none: the rule is not served where it is, or it names no unit. */
+  owed(records: ReadonlyArray<Record<string, unknown>>): Promise<ReadonlyMap<string, OwedRow>>;
 }
 
 export interface UnitRulePassPort {
@@ -121,6 +127,8 @@ export interface UnitRulePassPort {
   criteriaRefused(error: unknown, fields: string[]): boolean;
   /** A row the engine refused because no organization is known for it. */
   organizationRefused(records: readonly string[]): void;
+  /** What the units a whole pass met came to (ADR-0172 D8): the records the rule matched, and the units they name. */
+  unitsMet?(matched: number, owed: ReadonlyMap<string, OwedRow>): Promise<void>;
   /** The organizations this pass is limited to; `null` for the whole rule. */
   readonly within: ReadonlySet<string> | null;
   readonly keyset: Pick<KeysetReadPort, 'pageSize'> & { count(context: ExecutionContext): KeysetReadPort['count'] };
@@ -197,13 +205,12 @@ function chunksOf<T>(items: readonly T[], size: number): T[][] {
 
 export const idOf = (row: Row): string => String(row.id);
 
-/**
- * What is to be done with `stored`, the rows of `rule` on one record, when the rule
- * owes it a row in `organization` (`null`: the engine decides; `undefined`: it owes none).
- */
-export function unitRowVerdict(rule: SharingRuleRow, organization: string | null | undefined, stored: readonly Row[]) {
-  if (organization === undefined) return { remove: [...stored], keep: undefined, fix: false };
-  const named = stored.filter((row) => row.recipient_type === rule.recipient_type && row.recipient_id === rule.recipient_id);
+/** What is to be done with `stored`, the rows of `rule` on one record, when the rule owes it `owed`, or none. */
+export function unitRowVerdict(rule: SharingRuleRow, owed: OwedRow | undefined, stored: readonly Row[]) {
+  if (owed === undefined) return { remove: [...stored], keep: undefined, fix: false };
+  const { organization, unit } = owed;
+  const word = unitWordOf(rule);
+  const named = stored.filter((row) => row.recipient_type === word && row.recipient_id === unit);
   const [keep] = keptRowFirst(named as Array<Row & { id: unknown }>);
   const fix = keep !== undefined && (keep.access_level !== rule.access_level
     || (organization !== null && (keep.organization_id ?? null) !== organization));
@@ -218,12 +225,12 @@ export function unitRowChange(rule: SharingRuleRow, organization: string | null)
   };
 }
 
-/** The row by which `rule` shares one record with its unit. */
-export function unitRow(rule: SharingRuleRow, recordId: string, organization: string | null): Row {
+/** The row by which `rule` shares one record with the unit it owes it to. */
+export function unitRow(rule: SharingRuleRow, recordId: string, { organization, unit }: OwedRow): Row {
   const now = new Date().toISOString();
   const parts = {
     object_name: rule.object_name, record_id: recordId,
-    recipient_type: rule.recipient_type, recipient_id: rule.recipient_id, source: 'rule', source_id: rule.id,
+    recipient_type: unitWordOf(rule)!, recipient_id: unit, source: 'rule', source_id: rule.id,
   };
   return {
     id: `shr_${globalThis.crypto.randomUUID()}`, ...parts, grant_key: shareGrantKey(parts),
@@ -270,6 +277,9 @@ export class UnitRulePass {
   private bulk = 0;
   /** Rows removed so far by a statement on the driver, which writes no audit entry of its own; also of a pass that failed. */
   get removedInBulk(): number { return this.bulk; }
+  /** Records the rule matched, a row owed to them or not, and every unit one is owed to. */
+  private matched = 0;
+  private readonly met = new Map<string, OwedRow>();
   private readonly aside = new Set<string>();
   /** Since when the pass has been waiting with nothing settled; unset while it goes on. */
   private waitingSince: number | undefined;
@@ -294,6 +304,8 @@ export class UnitRulePass {
       if (half !== 'revoke') await this.settleMatching(reads, place);
       await this.settleAside();
       if (half !== 'revoke' && this.port.within === null) await this.removeForeignRows();
+      // A pass that goes on from a place has not seen the records before it.
+      if (half !== 'revoke' && place?.after === undefined) await this.port.unitsMet?.(this.matched, this.met);
     } catch (error) {
       if (error instanceof MatchesNothing) return this.removeEveryRow((rules) => this.unchanged(rules));
       if (!(error instanceof Overtaken)) throw error;
@@ -319,6 +331,11 @@ export class UnitRulePass {
       return this.answer(true);
     }
     return this.answer(false);
+  }
+
+  /** The rule cannot be served as its object is now: remove every row it has (ADR-0172 D5). */
+  async removeUnserved(): Promise<UnitRulePassAnswer> {
+    return this.removeEveryRow((rules) => this.unchanged(rules));
   }
 
   /** Is the rule, read under its lock, the one this pass began with? */
@@ -367,9 +384,10 @@ export class UnitRulePass {
       for (;;) {
         const page = await this.judged(() => pages.next(), read);
         if (page.done) break;
-        const owed = new Map<string, string | null>();
-        for (const record of page.value) this.owe(owed, read, record);
+        const owed = await read.owed(page.value);
         this.counts.matchedRecords += owed.size;
+        this.matched += page.value.length;
+        for (const row of owed.values()) this.met.set(`${row.organization ?? ''} ${row.unit}`, row);
         const ids = [...owed.keys()];
         await this.settle(this.differing(ids, owed, await this.storedOn(ids)));
         // The place says that every record before it is settled, so it stands while one is not.
@@ -398,20 +416,15 @@ export class UnitRulePass {
     }
   }
 
-  private owe(owed: Map<string, string | null>, read: UnitRuleRead, record: Row): void {
-    const organization = read.organizationOf(record);
-    if (organization !== undefined) owed.set(idOf(record), organization);
-  }
-
-  /** The records among `ids` that the rule matches now, each with the organization of the row it is owed. */
-  private async owedAmong(reads: readonly UnitRuleRead[], ids: readonly string[]): Promise<Map<string, string | null>> {
-    const owed = new Map<string, string | null>();
+  /** The records among `ids` that the rule matches now, each with the row it is owed. */
+  private async owedAmong(reads: readonly UnitRuleRead[], ids: readonly string[]): Promise<Map<string, OwedRow>> {
+    const owed = new Map<string, OwedRow>();
     if (ids.length === 0) return owed;
     for (const read of reads) {
       const records = await this.judged(() => this.port.engine.find(this.rule.object_name, {
         filter: { $and: [read.filter, { id: { $in: [...ids] } }] }, fields: read.fields, context: read.context,
       }), read);
-      for (const record of records) this.owe(owed, read, record);
+      for (const [id, row] of await read.owed(records)) owed.set(id, row);
     }
     return owed;
   }
@@ -430,7 +443,7 @@ export class UnitRulePass {
   }
 
   /** The records of `ids` whose stored rows are not the ones owed. */
-  private differing(ids: readonly string[], owed: ReadonlyMap<string, string | null>, rows: readonly Row[]): string[] {
+  private differing(ids: readonly string[], owed: ReadonlyMap<string, OwedRow>, rows: readonly Row[]): string[] {
     const stored = rowsByGrant(rows, (row) => String(row.record_id));
     return ids.filter((id) => {
       const { remove, keep, fix } = this.verdictOn(id, owed, stored.get(id) ?? []);
@@ -439,7 +452,7 @@ export class UnitRulePass {
   }
 
   /** What is to be done with the rows stored on one record. */
-  private verdictOn(id: string, owed: ReadonlyMap<string, string | null>, stored: readonly Row[]) {
+  private verdictOn(id: string, owed: ReadonlyMap<string, OwedRow>, stored: readonly Row[]) {
     const { within } = this.port;
     if (!owed.has(id)) {
       // A pass limited to some organizations answers for the rows stamped with them alone.
@@ -504,13 +517,16 @@ export class UnitRulePass {
       const fix = new Map<string | null, string[]>();
       const add = new Map<string | null, string[]>();
       const under = (groups: Map<string | null, string[]>, organization: string | null, id: string): void => {
-        groups.set(organization, [...(groups.get(organization) ?? []), id]);
+        const group = groups.get(organization);
+        if (group) group.push(id);
+        else groups.set(organization, [id]);
       };
       for (const id of judged) {
         const verdict = this.verdictOn(id, owed, stored.get(id) ?? []);
         remove.push(...verdict.remove.map(idOf));
-        const organization = owed.get(id);
-        if (organization === undefined) continue;
+        const row = owed.get(id);
+        if (row === undefined) continue;
+        const { organization } = row;
         if (!verdict.keep) under(add, organization, id);
         else if (verdict.fix) under(fix, organization, idOf(verdict.keep));
       }
@@ -526,7 +542,7 @@ export class UnitRulePass {
         page.grantsUpdated += rowIds.length;
       }
       for (const [organization, recordIds] of add) {
-        if (await this.addTo(organization, recordIds)) page.grantsCreated += recordIds.length;
+        if (await this.addTo(organization, recordIds.map((id) => unitRow(this.rule, id, owed.get(id)!)))) page.grantsCreated += recordIds.length;
         else refused = refused.concat(recordIds);
       }
       return held;
@@ -541,9 +557,9 @@ export class UnitRulePass {
     return outcome;
   }
 
-  /** Add one row for each record; `false` when the engine knows no organization for them, and then none is stored. */
-  private addTo(organization: string | null, recordIds: readonly string[]): Promise<boolean> {
-    const add = () => addRows(this.port.engine, organization, recordIds.map((recordId) => unitRow(this.rule, recordId, organization)));
+  /** Add `rows`; `false` when the engine knows no organization for them, and then none is stored. */
+  private addTo(organization: string | null, rows: readonly Row[]): Promise<boolean> {
+    const add = () => addRows(this.port.engine, organization, rows);
     return organization === null ? runInSavepoint(this.port.engine, add) : add();
   }
 

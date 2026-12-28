@@ -46,11 +46,13 @@ import { awaitsCommit, reportError } from './after-commit-repeat.js';
 import { DeclaredRuleReconcileStopped, type DeclaredRuleReconcileHalf, type KeysetReadPort } from './declared-rule-reconcile.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import { criteriaReadsADay, SharingRuleObjectNotEnforcedError } from './rule-criteria.js';
+import { recordUnitRefusal } from './record-unit-object.js';
+import { expandAsOf, namesUnitOnRecord, UNIT_WORDS, unitWordOf, type RuleRecipient, type ServedSharingRule } from './record-unit-rule.js';
 import { SHARING_RULE_PASS_OBJECT, type RulePass, type RulePassProgress } from './rule-pass-progress.js';
 import type { DeclaredRulePassResult, SharingRuleReconcilePassResult } from './sharing-rule-service.js';
 import {
-  inTransaction, SHARE_TABLE, SYSTEM_CTX, UNIT_WORDS, UnitRulePass, unitRuleDriver,
-  type UnitRuleEngine, type UnitRulePassAnswer, type UnitRulePassPort, type UnitRuleRead,
+  idOf, inTransaction, SHARE_TABLE, SYSTEM_CTX, UnitRulePass, unitRuleDriver,
+  type OwedRow, type UnitRuleEngine, type UnitRulePassAnswer, type UnitRulePassPort, type UnitRuleRead,
 } from './unit-rule-pass.js';
 import { UnitRuleRecordWrite } from './unit-rule-record-write.js';
 import { unitGrantsCount } from './unit-share-arms.js';
@@ -60,6 +62,9 @@ const AUDIT_TABLE = 'sys_audit_log';
 
 /** Organizations named in one condition; past it the records are told apart after the read. */
 const ORGANIZATIONS_IN_FILTER = 200;
+/** Units asked about in one read. */
+const UNITS_IN_FILTER = 200;
+const UNIT_TABLE = 'sys_business_unit';
 
 /** What the rule service answers for these passes: its own rules, unchanged. */
 export interface UnitRuleHost {
@@ -67,6 +72,8 @@ export interface UnitRuleHost {
   readonly logger?: OptionalSharingLogger;
   readonly pageSize?: number;
   readonly patienceMs?: number;
+  /** [ADR-0172] Are rules that take their unit from the record served? ⛔ The start says no until a rule can be written that way. */
+  readonly recordUnits?: boolean;
   passes(): RulePassProgress;
   shouldStop(): boolean;
   /** The rule read afresh: its rows in the scopes of `rules`, one switched off or gone left out or inactive. */
@@ -77,7 +84,7 @@ export interface UnitRuleHost {
   isDeploymentWide(rule: SharingRuleRow): boolean;
   /** The version of the rule a place is kept for, told apart from one kept for person rows. */
   versionOf(rule: SharingRuleRow): string;
-  fromStored(row: Record<string, unknown>): SharingRuleRow;
+  fromStored(row: Record<string, unknown>): ServedSharingRule;
   isInert(rule: SharingRuleRow): boolean;
   /** The context the rule's criteria is read in; `null` when it may read nowhere. */
   criteriaContext(rule: SharingRuleRow): UnitRuleRead['context'] | null;
@@ -96,12 +103,13 @@ interface Actor { readonly userId?: string }
 export class UnitRuleRows {
   /** What the write of one record does to these rows. */
   readonly records: UnitRuleRecordWrite;
+  private readonly unservedReported = new Set<string>();
 
   constructor(private readonly host: UnitRuleHost) {
     this.records = new UnitRuleRecordWrite({
       ...host,
       readsFor: (rules) => this.readsFor(rules),
-      serves: (object) => host.objectRefusal(object) === null && this.refusalOf(object) === null,
+      serves: (object) => host.objectRefusal(object) === null && unitGrantsCount(host.engine, object),
     });
   }
 
@@ -110,13 +118,14 @@ export class UnitRuleRows {
    * cannot serve such a row: it is refused there ({@link refusalOf}), and never served
    * by rows that name people.
    */
-  covers(rule: Pick<SharingRuleRow, 'recipient_type'> | null | undefined): boolean {
-    return rule != null && UNIT_WORDS.includes(rule.recipient_type);
+  covers(rule: RuleRecipient | null | undefined): boolean {
+    return rule != null && unitWordOf(rule) !== null && (expandAsOf(rule) === null || this.host.recordUnits === true);
   }
 
-  /** Why a rule for a unit on `object` gives nothing, or `null` (ADR-0170 D3, "Where it cannot run"). */
-  refusalOf(object: string): string | null {
-    if (unitGrantsCount(this.host.engine, object)) return null;
+  /** Why `rule`, one of {@link covers}, gives nothing on its object, or `null` (ADR-0170 D3, "Where it cannot run"; ADR-0172 D4, D5). */
+  refusalOf(rule: RuleRecipient & Pick<SharingRuleRow, 'object_name'> & { readonly recipient_id?: string }): string | null {
+    const object = rule.object_name;
+    if (unitGrantsCount(this.host.engine, object)) return recordUnitRefusal(this.host.engine, { ...rule, recipient_id: rule.recipient_id ?? '' });
     return `A sharing rule for a business unit on '${object}' would never share anything: the storage of '${object}' cannot `
       + 'match a person to a business unit. Share with a position, a team or users instead, or switch the rule off.';
   }
@@ -285,9 +294,12 @@ export class UnitRuleRows {
       if (refusal) throw new SharingRuleObjectNotEnforcedError(rule.object_name, refusal);
     }
     const pass = new UnitRulePass(this.portFor(rules, options));
-    const unserved = options.off || half === 'revoke' ? null : this.refusalOf(rule.object_name);
+    const unserved = options.off || half === 'revoke' ? null : this.refusalOf(rule);
     if (unserved) {
-      await pass.removePeople().finally(() => this.audit(rule, { removed: pass.removedInBulk }, 'not served'));
+      // A unit read off the record is no longer judged at a save, so its rows go with the others.
+      const removed = namesUnitOnRecord(rule) ? pass.removeUnserved() : pass.removePeople();
+      await removed.finally(() => this.audit(rule, { removed: pass.removedInBulk }, 'not served'));
+      this.reportUnserved(rule, unserved);
       throw new SharingRuleObjectNotEnforcedError(rule.object_name, unserved);
     }
     // A rule that names a day has no place: its answer for a record moves with the day.
@@ -303,7 +315,8 @@ export class UnitRuleRows {
       // Also for a pass that failed: it removes person rows a group at a time, and those are gone.
       await this.audit(rule, { removed: pass.removedInBulk }, options.off ? 'switched off' : 'recomputed');
     }
-    const expandedUsers = options.off || half === 'revoke' ? 0 : await this.peopleReached(rules);
+    // Of a rule that reads its unit off the record the units are asked about, never the people (ADR-0172 D1, row D8).
+    const expandedUsers = options.off || half === 'revoke' || namesUnitOnRecord(rule) ? 0 : await this.peopleReached(rules);
     if (!answer.overtaken) await options.place?.finish();
     return resultOf(rule, answer, expandedUsers);
   }
@@ -327,6 +340,7 @@ export class UnitRuleRows {
           + 'the rule does not share them; counted, pass continues',
         { rule: rule.name ?? rule.id, object: rule.object_name, records: records.slice(0, 20), count: records.length },
       ),
+      ...(namesUnitOnRecord(rule) ? { unitsMet: (matched, met) => this.warnWhenNobody(rule, matched, met) } : {}),
       within: within ? new Set(rules.map((row) => String(row.organization_id))) : null,
       keyset: { count: (context) => host.countIn(context), pageSize: host.pageSize },
       shouldStop: () => shouldStop?.() === true || host.shouldStop(),
@@ -335,56 +349,151 @@ export class UnitRuleRows {
   }
 
   /**
-   * How `rules` read the records of their object, and which organization the row on
-   * each belongs to: a stored rule's own, and for a declared rule the record's. On an
-   * object with no organization column a declared rule's row carries the unit's: it
-   * is matched to people in that organization alone (ADR-0170 P1).
+   * How `rules` read the records of their object, and the row each record is owed.
+   *
+   * Its unit is the rule's, or what the rule's field holds on the record; an empty field
+   * is owed none. Its organization is a stored rule's own, and for a declared rule the
+   * record's. On an object with no organization column a declared rule's row carries the
+   * unit's: it is matched to people in that organization alone (ADR-0170 P1).
    */
   private async readsFor(rules: readonly SharingRuleRow[]): Promise<UnitRuleRead[]> {
     const { host } = this;
     const [rule] = rules;
     if (!rule || host.isInert(rule)) return [];
+    const onRecord = namesUnitOnRecord(rule);
+    if (onRecord && this.refusalOf(rule) !== null) return [];
     const schema = host.engine.getSchema?.(rule.object_name);
     const column = (schema ? resolveTenantFieldName(schema) : null) || null;
-    const fields = column ? ['id', column] : ['id'];
+    const fields = [...new Set(['id', ...(column ? [column] : []), ...(onRecord ? [rule.recipient_id] : [])])];
     const criteria = (rule.criteria ?? {}) as Record<string, unknown>;
     const recordOrganization = (record: Record<string, unknown>): string | null => {
       const value = column ? record[column] : null;
       return typeof value === 'string' && value !== '' ? value : null;
     };
+    const unitOn = (record: Record<string, unknown>): string | null => {
+      if (!onRecord) return rule.recipient_id;
+      const value = record[rule.recipient_id];
+      return (typeof value === 'string' && value !== '') || typeof value === 'number' ? String(value) : null;
+    };
+    /** `undefined`: the rule is not served in the organization the record is in. */
+    const owedIn = (organizationOf: (record: Record<string, unknown>) => string | null | undefined): UnitRuleRead['owed'] => async (records) => {
+      const owed = new Map<string, OwedRow>();
+      for (const record of records) {
+        const organization = organizationOf(record);
+        const unit = unitOn(record);
+        if (organization !== undefined && unit !== null) owed.set(idOf(record), { organization, unit });
+      }
+      return owed;
+    };
 
     if (!host.isDeclared(rule) || host.isDeploymentWide(rule)) {
       const context = host.criteriaContext(rule);
       const own = rule.organization_id || null;
-      return context ? [{ context, filter: criteria, fields, organizationOf: own ? () => own : recordOrganization }] : [];
+      return context ? [{ context, filter: criteria, fields, owed: owedIn(own ? () => own : recordOrganization) }] : [];
     }
     const byOrganization = new Map(rules.map((row) => [String(row.organization_id), row]));
+    if (!column && onRecord) {
+      const inUnits = (served: ReadonlySet<string>): UnitRuleRead['owed'] => async (records) => {
+        const organizations = await this.unitOrganizations(records.flatMap((record) => unitOn(record) ?? []));
+        return owedIn((record) => {
+          const organization = organizations.get(unitOn(record) ?? '');
+          return organization !== undefined && served.has(organization) ? organization : undefined;
+        })(records);
+      };
+      if (!criteriaReadsADay(rule.criteria)) return [{ context: SYSTEM_CTX, filter: criteria, fields, owed: inUnits(new Set(byOrganization.keys())) }];
+      // A day is the day of the unit's organization, and one read has one zone.
+      return [...byOrganization].map(([organization, row]) => ({
+        context: host.criteriaContext(row) ?? SYSTEM_CTX, filter: criteria, fields, owed: inUnits(new Set([organization])),
+      }));
+    }
     if (!column) {
       const own = await this.unitOrganization(rule);
       const context = own !== null && byOrganization.has(own) ? host.criteriaContext(byOrganization.get(own)!) : null;
-      return context ? [{ context, filter: criteria, fields, organizationOf: () => own }] : [];
+      return context ? [{ context, filter: criteria, fields, owed: owedIn(() => own) }] : [];
     }
-    const served = (record: Record<string, unknown>): string | undefined => {
+    const served = owedIn((record) => {
       const organization = recordOrganization(record);
       return organization !== null && byOrganization.has(organization) ? organization : undefined;
-    };
+    });
     const inside = (organizations: string[]) => ({ $and: [criteria, { [column]: { $in: organizations } }] });
     if (criteriaReadsADay(rule.criteria)) {
       // A day is the day of the record's own organization, and one read has one zone.
       return [...byOrganization].map(([organization, row]) => ({
-        context: host.criteriaContext(row) ?? SYSTEM_CTX, filter: inside([organization]), fields, organizationOf: served,
+        context: host.criteriaContext(row) ?? SYSTEM_CTX, filter: inside([organization]), fields, owed: served,
       }));
     }
     const organizations = [...byOrganization.keys()];
     const filter = organizations.length <= ORGANIZATIONS_IN_FILTER ? inside(organizations) : criteria;
-    return [{ context: SYSTEM_CTX, filter, fields, organizationOf: served }];
+    return [{ context: SYSTEM_CTX, filter, fields, owed: served }];
   }
 
   private async unitOrganization(rule: SharingRuleRow): Promise<string | null> {
-    const [unit] = await this.host.engine.find('sys_business_unit', {
-      where: { id: rule.recipient_id }, fields: ['organization_id'], limit: 1, context: SYSTEM_CTX,
-    });
-    return typeof unit?.organization_id === 'string' && unit.organization_id !== '' ? unit.organization_id : null;
+    return (await this.unitOrganizations([rule.recipient_id])).get(rule.recipient_id) ?? null;
+  }
+
+  /** The organization of each of `units`; one that does not exist, or names none, is left out. */
+  private async unitOrganizations(units: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    const organizations = new Map<string, string>();
+    const ids = [...new Set(units)];
+    for (let i = 0; i < ids.length; i += UNITS_IN_FILTER) {
+      const chunk = ids.slice(i, i + UNITS_IN_FILTER);
+      for (const unit of await this.host.engine.find(UNIT_TABLE, {
+        where: { id: { $in: chunk } }, fields: ['id', 'organization_id'], context: SYSTEM_CTX,
+      })) {
+        if (typeof unit.organization_id === 'string' && unit.organization_id !== '') organizations.set(idOf(unit), unit.organization_id);
+      }
+    }
+    return organizations;
+  }
+
+  /**
+   * [ADR-0172 D1, row D8] Once for a whole pass, say so when `rule` reaches nobody: every
+   * record it matched has an empty field, or no unit named there is active in the
+   * organization of its row. A unit with no member today admits whoever joins tomorrow,
+   * and is not told.
+   */
+  private async warnWhenNobody(rule: SharingRuleRow, matched: number, met: ReadonlyMap<string, OwedRow>): Promise<void> {
+    if (matched === 0) return;
+    const meta = { rule: rule.name ?? rule.id, object: rule.object_name, field: rule.recipient_id, records: matched };
+    if (met.size === 0) {
+      this.host.logger?.warn?.(
+        '[sharing-rule] the rule matched records and shares none of them: the field it takes the business unit from is empty on '
+          + 'every one, or names a unit of an organization the rule is not served in. Fill the field on the records to share them.', meta,
+      );
+      return;
+    }
+    const rows = [...met.values()];
+    try {
+      for (let i = 0; i < rows.length; i += UNITS_IN_FILTER) {
+        const chunk = rows.slice(i, i + UNITS_IN_FILTER);
+        const units = new Map((await this.host.engine.find(UNIT_TABLE, {
+          where: { id: { $in: [...new Set(chunk.map(({ unit }) => unit))] }, active: { $ne: false } }, fields: ['id', 'organization_id'], context: SYSTEM_CTX,
+        })).map((unit) => [idOf(unit), unit.organization_id]));
+        // A row without an organization of its own took the record's, which the engine decided.
+        if (chunk.some(({ unit, organization }) => units.has(unit) && (organization === null || units.get(unit) === organization))) return;
+      }
+    } catch (error) {
+      this.host.logger?.warn?.(
+        '[sharing-rule] could not read which business units a rule reaches; its rows are stored and name the units',
+        { ...meta, error: (error as Error)?.message },
+      );
+      return;
+    }
+    this.host.logger?.warn?.(
+      '[sharing-rule] the rule reaches nobody: none of the business units its records name is active in their organization. '
+        + 'Switch the unit on, or name another one on the records.', { ...meta, units: rows.slice(0, 20).map(({ unit }) => unit) },
+    );
+  }
+
+  /** [ADR-0172 D5] A rule that reads its unit off the record and cannot be served says so once, at `error`. */
+  private reportUnserved(rule: SharingRuleRow, reason: string): void {
+    const key = `${rule.id} ${reason}`;
+    if (!namesUnitOnRecord(rule) || this.unservedReported.has(key)) return;
+    this.unservedReported.add(key);
+    reportError(
+      this.host.logger, `[sharing-rule] the sharing rule '${rule.name ?? rule.id}' shares nothing (logged once per rule per process). ${reason}`,
+      { rule: rule.name ?? rule.id, object: rule.object_name, field: rule.recipient_id },
+    );
   }
 
   /** How many people the unit reaches, for the answer and the warning about an empty unit; it decides no row. */

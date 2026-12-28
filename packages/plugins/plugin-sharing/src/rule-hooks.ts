@@ -637,8 +637,13 @@ export function bindRuleObjectEnforcementGuard(
       const refusal = sharing.sharingRuleObjectRefusal(object);
       if (refusal) throw new SharingRuleObjectNotEnforcedError(object, refusal);
     }
-    const left = { object_name: String(object ?? previous?.object_name ?? ''), recipient_type: data.recipient_type ?? previous?.recipient_type };
-    if (left.object_name === '' || (previous?.object_name === left.object_name && previous.recipient_type === left.recipient_type)) return;
+    const left = {
+      object_name: String(object ?? previous?.object_name ?? ''),
+      recipient_type: data.recipient_type ?? previous?.recipient_type,
+      recipient_expand_as: data.recipient_expand_as === undefined ? previous?.recipient_expand_as as string | undefined : data.recipient_expand_as,
+    };
+    if (left.object_name === '' || (previous?.object_name === left.object_name && previous.recipient_type === left.recipient_type
+      && (previous.recipient_expand_as || null) === (left.recipient_expand_as || null))) return;
     const refusal = rules?.unitRuleRefusal(left);
     if (refusal) throw new SharingRuleObjectNotEnforcedError(left.object_name, refusal);
   };
