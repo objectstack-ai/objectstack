@@ -50,6 +50,7 @@ import { keptRowFirst, shareGrantKey, type ShareGrantParts } from './share-grant
 import { primaryRecordReadArms, type PrimaryRecordArmEngine } from './primary-record-read-arm.js';
 import { hasPhantomOwnerAnchor, isFederatedObject } from './federated-phantom-anchors.js';
 import { CallerUnits } from './caller-units.js';
+import { companyDepthAdmitsWrite, companyDepthArms, companyDepthColumns } from './company-depth-arm.js';
 import { recordsSharedWithUnits, unitShareArms, withRuleNames } from './unit-share-arms.js';
 import { depthSupportOf, HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE, stampedReadDepth, stampedWriteDepth, type HierarchyDepthSupport } from './record-depth-stamp.js';
 import { DEFAULT_BYPASS_OBJECTS, ownedObjectBypassDisregardedNotice } from './bypass-objects.js';
@@ -977,7 +978,9 @@ export class SharingService implements ISharingService {
     // [ADR-0142 D3] Beside the owner match: the records sitting in a queue the
     // caller belongs to.
     const queueMatch = await this.queueSittingMatch(schema, context);
-    const disjuncts: unknown[] = [ownerMatch];
+    // [ADR-0117 D6] The `company` depth goes by the record's company, so it is
+    // an arm of its own beside the owners.
+    const disjuncts: unknown[] = [ownerMatch, ...companyDepthArms('read', readDepth)];
     if (queueMatch) disjuncts.push(queueMatch);
     // [ADR-0155 D3] The records shared to the caller, as the share-grant leaf:
     // the engine hands it to the driver, which evaluates it as a semi-join on
@@ -1121,13 +1124,15 @@ export class SharingService implements ISharingService {
     // `delete({multi:true})` scopes to the owner/DEPTH set ALONE — the shared
     // record ids are NOT OR-ed in, exactly as the single-id `canDelete` gate
     // drops the share branch. Update keeps the share widening.
-    if (verb === 'delete') return ownerMatch;
+    // [ADR-0117 D6] The `company` depth is part of that DEPTH set.
+    const companyArms = companyDepthArms('write', writeDepth);
+    if (verb === 'delete') return companyArms.length > 0 ? { $or: [ownerMatch, ...companyArms] } : ownerMatch;
 
     // [ADR-0142 D3] The update arm only: a queue member edits what sits in the
     // queue and deletes none of it (rows, never verbs — the delete arm above
     // returned before this line).
     const queueMatch = await this.queueSittingMatch(schema, context);
-    const disjuncts: unknown[] = [ownerMatch];
+    const disjuncts: unknown[] = [ownerMatch, ...companyArms];
     if (queueMatch) disjuncts.push(queueMatch);
     // [ADR-0155 D3, ③ ruled A] The records shared to the caller at a
     // {@link WRITE_ACCESS_LEVELS} level, as the leaf's write form: the engine
@@ -1514,7 +1519,8 @@ export class SharingService implements ISharingService {
    *    object `abstain` (for DELETE an owned `public_read_write` object is not
    *    write-open, {@link ownershipDecidesDeleteOnOpenWrites}); an object with
    *    no owner field `abstain`; a principal-less context `deny`;
-   * 5. ownership, widened by write DEPTH, `allow` ({@link matchesOwnerScope});
+   * 5. ownership, widened by write DEPTH, `allow` ({@link matchesOwnerScope},
+   *    and for the `company` depth `company-depth-arm.ts`);
    * 6. UPDATE only — an explicit write-level share (`edit`, plus
    *    not-yet-normalised `full`), to the caller or, [ADR-0170 D4] by a rule,
    *    to one of the caller's business units, `allow`, [ADR-0155 ② ruled R2] on an object
@@ -1610,7 +1616,9 @@ export class SharingService implements ISharingService {
     // [ADR-0170 D2] Read at the first record that asks, once for the call.
     const units = new CallerUnits(this.engine, this.logger);
 
-    const fields = queues ? ['id', OWNER_FIELD, QUEUE_FIELD, 'organization_id'] : ['id', OWNER_FIELD];
+    const fields = [
+      'id', OWNER_FIELD, ...(queues ? [QUEUE_FIELD, 'organization_id'] : []), ...companyDepthColumns(writeDepth),
+    ];
     const verdicts: SharingWriteVerdict[] = new Array(count);
     const levelRefused: string[] = [];
     const awaitingBypass: number[] = [];
@@ -1631,7 +1639,7 @@ export class SharingService implements ISharingService {
             chunkLevelRefused.push(chunkIds[k]);
           } else if (objectLevel) {
             chunkVerdicts[k] = objectLevel;
-          } else if (await this.matchesOwnerScope(object, row, context, owners)) {
+          } else if (await this.matchesOwnerScope(object, row, context, owners) || companyDepthAdmitsWrite(writeDepth, row)) {
             chunkVerdicts[k] = 'allow';
           } else {
             undecided.push(k);
@@ -1994,6 +2002,13 @@ export class SharingService implements ISharingService {
         if (depth && (depth.scope === 'unit' || depth.scope === 'unit_and_below' || depth.scope === 'own_and_reports')) {
           const ownerIds = await this.resolveOwnerScopeIds(context, depth);
           if (ownerIds.includes(String(owner))) return true;
+        }
+        // [ADR-0117 D6] The `company` depth widens here too. It is only ever
+        // answered where a permission set declares it, also where it is `org`
+        // (`'every'`), so it is not the case the paragraph above leaves out.
+        if (depth?.companies) {
+          const rowOf = await this.readWriteVerdictRows(object, [recordId], ['id', OWNER_FIELD, ...companyDepthColumns(depth)]);
+          return companyDepthAdmitsWrite(depth, rowOf(recordId));
         }
       } catch {
         /* fall through to deny */

@@ -441,8 +441,9 @@ owningCompany: { inheritFrom: [{ field: 'quote', before: 'contract' }] }
 The company is read once, at create. A record created while the organization had no
 company, sample data loaded before the business units among them, stays empty until
 a system write names one. Changing the owner, the master or a source
-document later leaves it, and an ordinary edit cannot set it. No permission reads
-it: it opens and closes nothing. On these objects the name `owning_company_id`
+document later leaves it, and an ordinary edit cannot set it. Of the permissions
+only the record scope `company` reads it
+([the rule](/docs/permissions/permission-sets#one-company-of-a-group)). On these objects the name `owning_company_id`
 is the platform's, so declaring a field of your own under it is refused, and an
 object extension may never add one.
 

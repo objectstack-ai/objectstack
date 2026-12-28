@@ -24,6 +24,7 @@ export type CellReadOnlyKind =
   | 'noFieldPermission'
   | 'viewOff'
   | 'preview'
+  | 'designMode'
   | 'objectReadOnly'
   | 'noPermission'
   | 'closedLocked'
@@ -39,6 +40,7 @@ export function readOnlyReasonText(kind: CellReadOnlyKind, t: (key: string) => s
     case 'noFieldPermission': return t('grid.readOnlyReason.noFieldPermission');
     case 'viewOff': return t('grid.readOnlyReason.viewOff');
     case 'preview': return t('grid.readOnlyReason.preview');
+    case 'designMode': return t('grid.readOnlyReason.designMode');
     case 'objectReadOnly': return t('grid.readOnlyReason.objectReadOnly');
     case 'noPermission': return t('grid.readOnlyReason.noPermission');
     case 'closedLocked': return t('grid.readOnlyReason.closedLocked');
@@ -68,8 +70,8 @@ export interface CellReadOnlyInputs {
   fieldWritable: boolean;
   /** The authored `editable` the grid was handed (the list page folds `userActions.editInline` into it). */
   gridEditable: boolean;
-  /** The host turned editing off for a preview; the view allows it (`ObjectGrid`'s `editingHeld`). */
-  editingHeld?: boolean;
+  /** The host turned editing off, for a preview or in the app's Design mode; the view allows it (`ObjectGrid`'s `editingHeld`). */
+  editingHeld?: boolean | 'designMode';
   /** The object's own answer: lifecycle bucket, `userActions.edit` and the API operation set. */
   objectEditable: boolean;
   /** The reader's `update` grant on the object. */
@@ -99,7 +101,10 @@ export function cellReadOnlyKind(inputs: CellReadOnlyInputs): CellReadOnlyKind |
   if (!inputs.fieldWritable) return 'noFieldPermission';
   if (!inputs.canUpdate) return 'noPermission';
   if (!inputs.objectEditable) return 'objectReadOnly';
-  if (!inputs.gridEditable) return inputs.editingHeld ? 'preview' : 'viewOff';
+  if (!inputs.gridEditable) {
+    if (inputs.editingHeld === 'designMode') return 'designMode';
+    return inputs.editingHeld ? 'preview' : 'viewOff';
+  }
   if (inputs.closedLocked) return 'closedLocked';
   if (inputs.approvalLocked) return 'approvalLocked';
   if (inputs.recordUpdate === false) return 'noRecordPermission';

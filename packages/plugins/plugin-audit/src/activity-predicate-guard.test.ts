@@ -60,7 +60,9 @@ const MASKED_READER = { userId: 'u_apg_masked', tenantId: 'org_1', positions: ['
 /** A field of the item, and the labelled object's title, are not served to this reader. */
 const UNSERVED_READER = { userId: 'u_apg_unserved', tenantId: 'org_1', positions: ['org_member'] };
 /** Served every field of every object — the control. */
-const CONTROL = { userId: 'u_apg_control', tenantId: 'org_1', positions: ['org_member'] };
+// An author: a query over the stream's text that names no parent can match a row about a stored
+// metadata item, which a caller who may not author metadata is refused (`activity-stored-item-rows`).
+const CONTROL = { userId: 'u_apg_control', tenantId: 'org_1', positions: ['org_member'], systemPermissions: ['manage_metadata'] };
 /** The security service answers nothing about masking for this reader. */
 const NO_QUERYABLE_READER = { userId: 'u_apg_noq', tenantId: 'org_1', positions: ['org_member'] };
 
@@ -389,8 +391,11 @@ describe('[#21154] a query over the activity text by a reader withheld a parent 
     delete security.getReadableFields;
     try {
       const c = READER_CASES[1].cases[0];
-      expect((await find(UNSERVED_READER, contains(c, c.stored, false))).length).toBeGreaterThan(0);
-      expect(await find(UNSERVED_READER, contains(c, V.none, false))).toHaveLength(0);
+      expect((await find(UNSERVED_READER, contains(c, c.stored))).length).toBeGreaterThan(0);
+      expect(await find(UNSERVED_READER, contains(c, V.none))).toHaveLength(0);
+      // With no parent named, the same holds for a caller who may author metadata.
+      expect((await find(CONTROL, contains(c, c.stored, false))).length).toBeGreaterThan(0);
+      expect(await find(CONTROL, contains(c, V.none, false))).toHaveLength(0);
     } finally {
       security.getReadableFields = readable;
     }

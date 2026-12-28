@@ -30,6 +30,9 @@
  * each of them. For information, it also lists the people whose posts bring
  * different depths in different units.
  *
+ * The `company` depth is newer than both sides, so neither counts it: what else
+ * the same sets declare is compared as if they did not.
+ *
  * ## Who is resolved
  *
  * What a person holds is a function of their rows: the assignments with their
@@ -59,7 +62,7 @@ import {
 } from '@objectstack/core';
 import type { RecordDepth } from '@objectstack/spec/contracts';
 import { isOwnerAnchorUnprovable } from '@objectstack/spec/data';
-import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
+import type { PermissionSet } from '@objectstack/spec/security';
 import { clampPermissionSetsToAgentCeiling } from './agent-ceiling-clamp.js';
 import { describeOwd } from './explain-engine.js';
 import { PermissionEvaluator } from './permission-evaluator.js';
@@ -88,7 +91,7 @@ export interface RecordReach {
 /** One way a depth reaches the person. */
 export interface RecordReachSource {
   readonly permissionSet: string;
-  readonly depth: Exclude<ObjectAccessScope, 'own'>;
+  readonly depth: Exclude<RecordDepth['scope'], 'own'>;
   /** `standing` = the `everyone` baseline or a membership role: held by no assignment and no grant row. */
   readonly heldBy: 'assignment' | 'direct_grant' | 'standing';
   /** The assigned position, or the membership role's. */
@@ -177,7 +180,7 @@ export interface RecordReachMixedDepths extends RecordReachWho {
   readonly depths: ReadonlyArray<{
     readonly access: 'read' | 'write';
     readonly objects: readonly string[];
-    readonly posts: ReadonlyArray<{ readonly position: string; readonly unit: RecordReachUnit; readonly depth: ObjectAccessScope }>;
+    readonly posts: ReadonlyArray<{ readonly position: string; readonly unit: RecordReachUnit; readonly depth: RecordDepth['scope'] }>;
   }>;
 }
 
@@ -465,7 +468,7 @@ interface DepthPair {
   readonly object: string;
   readonly isPrivate: boolean;
   readonly access: 'read' | 'write';
-  readonly before: ObjectAccessScope;
+  readonly before: RecordDepth['scope'];
   readonly after: RecordDepth;
 }
 
@@ -577,7 +580,7 @@ const broughtBy = ({ heldBy, position, permissionSet }: RecordReachSource): stri
       : `Permission set '${permissionSet}', from ${position ? `the membership role '${position}'` : 'the defaults every member holds'},`;
 
 /** What to do about the units `lost` and what is gained, from the holdings that decide them. */
-function repairsFor(units: Units, before: ObjectAccessScope, sources: readonly RecordReachSource[], lost: RecordReach | null, gained: RecordReach | null): RecordReachRepair[] {
+function repairsFor(units: Units, before: RecordDepth['scope'], sources: readonly RecordReachSource[], lost: RecordReach | null, gained: RecordReach | null): RecordReachRepair[] {
   const repairs = new Map<string, RecordReachRepair>();
   const add = (repair: RecordReachRepair): void => { repairs.set(repair.text, repair); };
   const tops = units.tops(new Set(lost?.units.map((unit) => unit.id)));
@@ -694,7 +697,7 @@ function unitDepthsOf(ground: Ground, pairs: readonly DepthPair[], held: readonl
  * organization-wide depth ignores the units, so its objects are left out.
  */
 function mixedDepthsOf(evaluator: PermissionEvaluator, units: Units, pairs: readonly DepthPair[], held: readonly Holding[]): RecordReachMixedDepths['depths'] {
-  const grouped = new Map<string, { access: 'read' | 'write'; objects: string[]; posts: Array<{ position: string; unit: RecordReachUnit; depth: ObjectAccessScope }> }>();
+  const grouped = new Map<string, { access: 'read' | 'write'; objects: string[]; posts: Array<{ position: string; unit: RecordReachUnit; depth: RecordDepth['scope'] }> }>();
   for (const { access, object, isPrivate, after } of pairs) {
     if (after.scope === 'org') continue;
     const posts = depthByPost(evaluator, access, object, held, { isPrivate }).flatMap(({ position, unit, sets, depth }) => {

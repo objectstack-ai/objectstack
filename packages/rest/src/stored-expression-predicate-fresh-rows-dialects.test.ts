@@ -178,6 +178,8 @@ for (const cell of CELLS) {
           },
         );
         expect(count).toBe(2);
+        // The update names no order, so the database may hand its rows over in any.
+        seen.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
         expect(seen).toEqual([
           ['l1', [97, 105, -8], [98, 105, -7]],
           ['l3', [97, 105, -8], [98, 105, -7]],

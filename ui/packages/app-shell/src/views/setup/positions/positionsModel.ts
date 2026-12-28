@@ -642,9 +642,9 @@ export type SingleOp = 'read' | 'create' | 'edit' | 'delete' | 'export';
 export const SINGLE_OPS: readonly SingleOp[] = ['read', 'create', 'edit', 'delete', 'export'];
 
 /** The record scopes the spec declares (`ObjectAccessScopeSchema`); `null`: the object's default decides. */
-export type RecordScope = 'own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'org';
+export type RecordScope = 'own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'company' | 'org';
 
-export const RECORD_SCOPES: readonly RecordScope[] = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'];
+export const RECORD_SCOPES: readonly RecordScope[] = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org'];
 
 export interface SinglePermission {
   object: string;

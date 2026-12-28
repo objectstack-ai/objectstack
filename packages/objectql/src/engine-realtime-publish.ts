@@ -60,6 +60,15 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 // one shared redactor so the realtime exit withholds it exactly as `/meta` and
 // the data door do. ⛔ No second redaction dialect.
 import { isStoredMetadataBodyObject, redactStoredMetadataBody, STORED_METADATA_BODY_COLUMN, STORED_METADATA_TYPE_COLUMN } from '@objectstack/spec/kernel';
+// Handler source is served to authors, and an event's subscribers are not
+// known when it is published: the body an event carries is the one a caller
+// who may not author metadata is served, by the stored-row gate's own
+// functions. ⛔ No second statement of that rule here.
+import {
+  STORED_METADATA_COPY_OBJECT,
+  storedBodyWithoutHandlerSources,
+  storedMetadataCopyRowWithoutBody,
+} from './stored-metadata-type-read-gate.js';
 import {
   // The one write-response non-exposure helper (credential mask + `internal`
   // omission); a record-change event body is an external exit of the same
@@ -148,13 +157,24 @@ function eventRecordBody(value: unknown): Record<string, unknown> | undefined {
  * key is omitted rather than published raw. A non-record body, and every object
  * outside the set, pass through unchanged. Pure: the event body is a fresh
  * object, never the stored row.
+ *
+ * Handler source is served to authors, and no subscriber is known to be one:
+ * the body that passed the redactor is published without the source of its
+ * handlers (`storedBodyWithoutHandlerSources`), and an activity row written
+ * for such a row as every caller who is no author is served it, without the
+ * entries of that body and without its sentence
+ * (`storedMetadataCopyRowWithoutBody`). A subscriber that needs a handler's
+ * code reads the stored row.
  */
 function redactEventMetadataBody(
   object: string,
   body: Record<string, unknown> | undefined,
   fullRow: unknown,
 ): Record<string, unknown> | undefined {
-  if (body === undefined || !isStoredMetadataBodyObject(object)) return body;
+  if (body === undefined) return body;
+  // A part of the row (an update's changed keys) is judged by the whole row.
+  if (object === STORED_METADATA_COPY_OBJECT) return storedMetadataCopyRowWithoutBody(body, fullRow);
+  if (!isStoredMetadataBodyObject(object)) return body;
   if (!(STORED_METADATA_BODY_COLUMN in body)) return body;
   const type =
     typeof body[STORED_METADATA_TYPE_COLUMN] === 'string'
@@ -166,9 +186,10 @@ function redactEventMetadataBody(
   // configuration and secret handle) is served only to holders of the type's
   // read capability, and the event's subscribers are not known here — so its
   // body is withheld from every subscriber, the fail-closed arm below.
-  const outcome = isCapabilityGatedStoredMetadataType(type)
+  const redacted = isCapabilityGatedStoredMetadataType(type)
     ? ({ ok: false } as const)
     : redactStoredMetadataBody(type, body[STORED_METADATA_BODY_COLUMN]);
+  const outcome = redacted.ok ? storedBodyWithoutHandlerSources(type, redacted.body) : redacted;
   if (outcome.ok) {
     if (outcome.body === body[STORED_METADATA_BODY_COLUMN]) return body;
     return { ...body, [STORED_METADATA_BODY_COLUMN]: outcome.body };

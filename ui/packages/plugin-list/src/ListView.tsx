@@ -691,10 +691,12 @@ export interface ListViewProps {
    * The host draws this list as a preview and turned editing off itself, on a
    * view that allows it. A cell then says it is a preview; without this it
    * would say the view turned editing off, which its author never did.
+   * `'designMode'` when it is the running app in Design mode, no preview
+   * (objectstack#46419): the cell names that mode instead.
    *
    * A HOST prop, never a schema key. Only the grid is handed it.
    */
-  editingHeld?: boolean;
+  editingHeld?: boolean | 'designMode';
   /**
    * The VIEW'S OWN hidden fields, row height and sort, for a host that lays
    * the user's own preference over them in `schema` (objectui#12949). The

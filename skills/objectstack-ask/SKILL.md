@@ -22,7 +22,7 @@ metadata:
   tags: ask, question, metric, dataset, mcp, list_datasets, query_dataset, 问数, 指标
 ---
 
-# Answering a business question over an ObjectStack environment
+# Answering a business question
 
 Work these steps in order. Never skip step 1: a governed
 metric (a dataset measure whose owner wrote its business definition) outranks a
@@ -84,7 +84,8 @@ Use an option only once the user picks it: compute it by its exact name
 - `query_dataset({ datasetName, selection })`. `selection.measures` and
   `selection.dimensions` take the names `list_datasets` gave;
   `selection.runtimeFilter` filters; `selection.dateGranularity` buckets a date
-  dimension for a trend; `selection.order` and `selection.limit` rank.
+  that you list in `selection.dimensions` for a trend; `selection.order` and
+  `selection.limit` rank.
 - Cite the answer's `sourceLine` as given; without one, build the source from
   `provenance` (the dataset's label and each measure's label, as in
   「指标：营收（数据集：销售分析）」).

@@ -197,12 +197,56 @@ publishers and two version shapes:
 |---|---|---|
 | `latest` | the stable release (GA) | `release.yml`, outside pre mode — the Version Packages PR flow below. The only path that writes `latest` |
 | `next` | the pre-release (`X.Y.Z-next.N`) during a release-candidate cycle | `release.yml` in pre mode: `.changeset/pre.json` says `mode: pre`, `tag: next`, and `changeset publish` publishes under that tag |
-| `next` | a snapshot of `main` (`0.0.0-next-YYYYMMDDHHMMSS`) outside a cycle | `release.yml`'s snapshot lane, **proposed daily by schedule and published on approval**: a daily cron (or **Actions → Release → Run workflow** with `snapshot_next` checked) starts the preflight, and a required reviewer then approves `Snapshot next of main <commit> (awaiting approval)` at `environment: release` — nothing publishes without that click, and a proposal nobody approves is superseded by the next day's. It cuts the newest commit whose full battery is green on it, runs `changeset version --snapshot next` in the runner only (never committed), and runs `changeset publish --tag next --no-git-tag`: no tag, no GitHub Release, no Version Packages PR change, `latest` untouched. It refuses while `.changeset/pre.json` says `mode: pre` at the selected commit or at main's tip, read again after the approval (the cycle owns `next`), while any fixed-group member has no version on npm (a first publish takes `latest`), when the candidate commit is the one the current `next` was published from (every snapshot records its commit as `gitHead`, read back from npm), when `main` has no fully green commit, and while a stable release prompt is waiting or a stable publish is running. On the daily cron each of those five is a **quiet skip** — a green run, nothing queued, no card — so the schedule is green and proposes nothing until every member has debuted; a human dispatch keeps the loud refusal. An unexpected refusal, or a publish that fails after the approval, files or refreshes one fixed-title card (`snapshot-next-card`); a partial publish is fixed by a fresh complete snapshot, never a republish into it. ADR-0125, amendments of 2026-11-05 and 2026-11-06 |
+| `next` | a snapshot of `main` (`0.0.0-next-YYYYMMDDHHMMSS`) outside a cycle | `release.yml`'s snapshot lane, **proposed daily by schedule, and published on approval or, while the automatic publish is on, by itself** (see *The automatic `next` publish* below): a daily cron (or **Actions → Release → Run workflow** with `snapshot_next` checked) starts the preflight, and a required reviewer then approves `Snapshot next of main <commit> (awaiting approval)` at `environment: release` — in that mode nothing publishes without the click, and a proposal nobody approves is superseded by the next day's. It cuts the newest commit whose full battery is green on it, runs `changeset version --snapshot next` in the runner only (never committed), and runs `changeset publish --tag next --no-git-tag`: no tag, no GitHub Release, no Version Packages PR change, `latest` untouched. It refuses while `.changeset/pre.json` says `mode: pre` at the selected commit or at main's tip, read again after the approval (the cycle owns `next`), while any fixed-group member has no version on npm (a first publish takes `latest`), when the candidate commit is the one the current `next` was published from (every snapshot records its commit as `gitHead`, read back from npm), when `main` has no fully green commit, and while a stable release prompt is waiting or a stable publish is running. On the daily cron each of those five is a **quiet skip** — a green run, nothing queued, no card — so the schedule is green and proposes nothing until every member has debuted; a human dispatch keeps the loud refusal. An unexpected refusal, or a publish that fails, files or refreshes one fixed-title card (`snapshot-next-card`); a partial publish is fixed by a fresh complete snapshot, never a republish into it. ADR-0125, amendments of 2026-11-05, 2026-11-06 and 2026-12-28 |
 
 A snapshot version sorts below every stable version, so the next stable publish's
 dist-tag step moves `next` back up to it. An app that needs a fix the day it lands
 pins `next`; `latest` users see no change. ⛔ No AI seat dispatches the snapshot lane
 or approves its deployment (AGENTS.md Prime Directive 15).
+
+#### The automatic `next` publish
+
+The daily snapshot can publish with no approval, through the environment `npm-next`
+(ADR-0125, amendment of 2026-12-28). It is **off** until an administrator sets it up and
+turns the switch on. A stable release is never affected: `publish` stays at
+`environment: release`.
+
+Set up once, by a repository administrator, in this order:
+
+1. **Settings → Environments → New environment**, name `npm-next`. Add no required
+   reviewer. Under *Deployment branches and tags* choose *Selected branches and tags*, add
+   the branch rule `main`, and no other rule.
+2. On npmjs.com, create a granular access token for the account that publishes the
+   packages: *Read and write* on the scopes `@objectstack` and `@object-ui` and on the
+   package `create-objectstack`, with *Bypass two-factor authentication* checked.
+3. In the `npm-next` environment, add it as the environment secret `NPM_NEXT_TOKEN`. ⛔ Not
+   as a repository secret, and ⛔ never paste it into a chat, an issue or a pull request.
+4. **Settings → Environments → release**: check that *Required reviewers* still lists
+   someone.
+5. Last, **Settings → Secrets and variables → Actions → Variables**: create the repository
+   variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` with the value `true`. ⛔ Create no
+   variable of that name in the `npm-next` environment: there it wins over this one.
+
+**To stop it**, change that variable to `false` or delete it: from the next run on, the
+snapshot waits for an approval at `release` again. A run that is already queued may have
+read the old value: cancel it by hand. Do not cancel one that is already publishing: that
+leaves the group half on npm.
+
+While the switch is on, the preflight reads steps 1 and 4 on every day that has something
+to publish, and refuses, with the card, when either does not hold; a missing token fails
+the job before it builds. A snapshot started by hand always waits for an approval, and
+while one waits, the automatic one queues behind it. A *Re-run* is never automatic: *Re-run
+all jobs* waits for an approval, and *Re-run failed jobs* on an automatic run is refused.
+When the token expires the publish fails and the card says so: make a new one and replace
+the secret. To publish again the same day, start a snapshot by hand.
+
+The lane keeps one card, *next snapshot lane: unexpected refusal or publish failure*. A run
+files or refreshes it when the preflight refuses for a reason it does not expect, when the
+snapshot job fails (a missing token, or a switch that reads anything but `true` in
+`npm-next`, included), and when that job is cancelled, by a person or by its own time
+limit, after its version step: the card then names the version that may be half on npm. A
+success, a day with nothing to publish, a snapshot nobody approved and a refused *Re-run*
+file nothing.
 
 There is no `rc` channel. The Cut RC lane that cut `X.Y.Z-rc.N` is retired and its
 workflow deleted, and a pre-release cycle enters pre mode with tag `next`, never `rc`.
@@ -221,7 +265,8 @@ a push-started lane is not a weakened gate but no gate at all. (`release.yml` al
 carries two `schedule` crons: the 6-hourly one, added by #11233, reaches only the
 bookkeeping `version-pr` job, which has no publish capability by construction; the
 daily one, added by the 2026-11-06 amendment, starts only the `next` snapshot
-preflight, whose publish waits at the same `release` gate.) That is the
+preflight, whose publish waits at the same `release` gate or, switched on, goes through
+`npm-next`.) That is the
 2026-08-07 ruling (「版本发布必须是人工的」) re-implemented, not relaxed, and it is not
 negotiable in either direction — see `release.yml`'s header for the two releases that
 were minted without a human and the lane split that ended it.

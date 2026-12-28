@@ -191,8 +191,28 @@ export async function resolveCoveredCompanies(
   unitIds: Iterable<string>,
   reader: OwningCompanyReader,
 ): Promise<ReadonlyMap<string, CompanyCoverage>> {
+  return (await resolveGroupCoverage(unitIds, reader)).covered;
+}
+
+/** What one walk says of several units, and which group each stands in. */
+export interface GroupCoverage {
+  /** The answer of {@link resolveCoveredCompanies}. */
+  readonly covered: ReadonlyMap<string, CompanyCoverage>;
+  /**
+   * The group of each unit asked about: the top unit of its own tree, where a
+   * company is below that top. No entry where the tree is no group. A record
+   * that names a group belongs to every company of that tree, and to no other
+   * tree: no write may put that mark on a record, but a top company becomes a
+   * group when it gets its first company below, and its records keep the mark
+   * they have.
+   */
+  readonly groupOf: ReadonlyMap<string, string>;
+}
+
+/** {@link resolveCoveredCompanies}, with the group the same walk finds above each unit. Nothing is read when no unit is asked about. */
+export async function resolveGroupCoverage(unitIds: Iterable<string>, reader: OwningCompanyReader): Promise<GroupCoverage> {
   const asked = [...new Set(unitIds)];
-  if (asked.length === 0) return new Map();
+  if (asked.length === 0) return { covered: new Map(), groupOf: new Map() };
   const known = new Map<string, OwningCompanyUnit>();
   const companies = await readCompanies(known, reader);
 
@@ -212,13 +232,19 @@ export async function resolveCoveredCompanies(
     return false;
   });
 
-  return new Map(asked.map((id): [string, CompanyCoverage] => {
+  const covered = new Map(asked.map((id): [string, CompanyCoverage] => {
     const way = ways.get(id);
     if (!way) return [id, NO_COMPANY_COVERED];
     const nearest = way.find((unit) => unit.kind === COMPANY && !groups.has(unit.id));
     if (!nearest && !groups.has(way[way.length - 1]!.id)) return [id, NO_COMPANY_COVERED];
-    const covered = new Set(below.get(id)!.filter((company) => !groups.has(company)));
-    if (nearest) covered.add(nearest.id);
-    return [id, { companies: covered }];
+    const own = new Set(below.get(id)!.filter((company) => !groups.has(company)));
+    if (nearest) own.add(nearest.id);
+    return [id, { companies: own }];
   }));
+  const groupOf = new Map(asked.flatMap((id): Array<[string, string]> => {
+    const way = ways.get(id);
+    const top = way?.[way.length - 1]?.id;
+    return top !== undefined && groups.has(top) ? [[id, top]] : [];
+  }));
+  return { covered, groupOf };
 }

@@ -471,6 +471,7 @@ describe('FilePreviewDialog — Office through the storage preview door (objects
     ['PREVIEW_CONVERTER_TIMEOUT', 'preview-failed', 'A preview of this file could not be generated. Please download it.'],
     ['PREVIEW_CONVERTER_BUSY', 'converter-busy', 'The preview service is busy. Try again in a moment, or download the file.'],
     ['PREVIEW_CONVERTER_UNREACHABLE', 'converter-busy', 'The preview service is busy. Try again in a moment, or download the file.'],
+    ['PREVIEW_LIMIT_REACHED', 'limit-reached', "This month's online previews are used up. Please download the file."],
     ['PREVIEW_TYPE_UNSUPPORTED', 'unsupported', 'This file type cannot be previewed. Please download it.'],
     ['PREVIEW_NOT_CONFIGURED', 'unsupported', 'This file type cannot be previewed. Please download it.'],
   ])('the door\'s %s draws %s, with the download of the original', async (code, slot, copy) => {
@@ -787,6 +788,7 @@ describe('FilePreviewDialog — Office through the storage preview door (objects
     it.each([
       ['PREVIEW_PASSWORD_PROTECTED', 422, 'password-protected'],
       ['PREVIEW_CONVERTER_BUSY', 503, 'converter-busy'],
+      ['PREVIEW_LIMIT_REACHED', 403, 'limit-reached'],
       ['PREVIEW_NOT_CONFIGURED', 404, 'unsupported'],
     ])('the door\'s %s (%d) draws %s', async (code, status, slot) => {
       renderDialog({ files: [file], fetchImpl: vi.fn(async () => json(status, { success: false, error: { code } })) });

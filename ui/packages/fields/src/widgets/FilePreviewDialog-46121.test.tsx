@@ -115,6 +115,14 @@ describe('FilePreviewDialog — view only (objectstack#46121)', () => {
     expect(screen.queryByText(/Please download/)).toBeNull();
   });
 
+  it('a used-up monthly allowance is said without "download it"', async () => {
+    const refusal = () => new Response(JSON.stringify({ error: { code: 'PREVIEW_LIMIT_REACHED' } }), { status: 403 });
+    mount({ id: 'f1', name: 'a.docx', url: FILE }, viewOnlyServer(refusal));
+    expect(await screen.findByText("This month's online previews are used up.")).toBeInTheDocument();
+    expect(button('Download')).toBeNull();
+    expect(screen.queryByText(/Please download/)).toBeNull();
+  });
+
   it('on a phone there is no download either', async () => {
     window.innerWidth = 390;
     mount(TEXT, viewOnlyServer());

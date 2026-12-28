@@ -16,16 +16,17 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
 ### A record's company (`owningCompany`)
 
 On an `ownership: 'user'` object the platform writes a new record's company (a
-business unit of kind `company`) into its own column `owning_company_id` (a
-field of that name is refused), once, at create, unless the create names one: a
+business unit of kind `company`) into its column `owning_company_id` (a field
+of that name is refused), once, at create, unless the create names one: a
 `master_detail` detail takes its master's, one a flow or hook creates as the
-system its triggering record's, any other its owner's. No permission reads it.
+system its triggering record's, any other its owner's. Only the permission
+depth `company` reads it.
 
 A document made from another declares its sources:
 `owningCompany: { inheritFrom: ['sales_order', 'contract'] }`, each a
 single-value `lookup` of the object, never a `master_detail`. The first one
 filled whose record has a company answers, and the master is not asked. An
-object extension places its own lookup:
+extension adds its own:
 `owningCompany: { inheritFrom: [{ field: 'quote', before: 'contract' }] }` (or `after`).
 
 ### Object Capabilities (`enable`)

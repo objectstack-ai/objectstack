@@ -25,8 +25,8 @@ const AREA = {
 const live: ObjectQL[] = [];
 afterEach(async () => { while (live.length) await live.pop()?.destroy(); });
 
-/** a on top, b under a, c under b, and x on top. */
-async function boot() {
+/** a on top, b under a, c under b, and x on top. The caller reads every record but `hidden`. */
+async function boot(hidden: readonly string[] = []) {
   const engine = new ObjectQL();
   live.push(engine);
   engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
@@ -36,6 +36,13 @@ async function boot() {
   for (const [id, parent] of [['a', null], ['b', 'a'], ['c', 'b'], ['x', null]]) {
     await engine.insert('area', { id, name: String(id).toUpperCase(), parent }, { context: { isSystem: true } } as any);
   }
+  engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+    if (hidden.length > 0 && ctx.object === 'area' && ['find', 'findOne'].includes(ctx.operation) && !ctx.context?.isSystem) {
+      const scope = { id: { $nin: [...hidden] } };
+      ctx.ast = { ...(ctx.ast ?? {}), where: ctx.ast?.where ? { $and: [ctx.ast.where, scope] } : scope };
+    }
+    await next();
+  });
   const server: any = new Proxy({}, { get: () => () => {} });
   const rest: any = new RestServer(server, new ObjectStackProtocolImplementation(engine) as any, { api: { requireAuth: false } } as any);
   rest.resolveExecCtx = async () => ({ userId: 'u1' });
@@ -83,5 +90,33 @@ describe('a parent loop through a tree field', () => {
       expect(res.body.results[0]).toMatchObject({ field: 'parent', error: expect.stringContaining("Parent cannot be set to 'c'") });
     }
     expect(await parents()).toEqual({ ...BEFORE, x: 'c' });
+  });
+});
+
+describe('a tree parent the caller cannot read', () => {
+  const doors: Array<[string, (call: Awaited<ReturnType<typeof boot>>['call'], parent: string) => Promise<{ statusCode: number; body: any }>]> = [
+    ['POST', (call, parent) => call('POST', '', { name: 'New', parent })],
+    ['PATCH', (call, parent) => call('PATCH', '/:id', { parent }, 'a')],
+    ['updateMany', (call, parent) => call('POST', '/updateMany', { records: [{ id: 'a', data: { parent } }] })],
+    ['batch', (call, parent) => call('POST', '/batch', { operation: 'update', records: [{ id: 'a', data: { parent } }] })],
+    ['an import that updates', (call, parent) => call('POST', '/import', importBody([{ name: 'A', parent }], false))],
+    ['its dry run', (call, parent) => call('POST', '/import', importBody([{ name: 'A', parent }], true))],
+    ['an import that creates', (call, parent) => call('POST', '/import', { format: 'json', writeMode: 'insert', rows: [{ name: 'New', parent }] })],
+  ];
+  const answered = (res: { statusCode: number; body: any }, parent: string) =>
+    [res.statusCode, JSON.stringify(res.body).replaceAll(`'${parent}'`, "'ID'").replaceAll(`\\"${parent}\\"`, '\\"ID\\"').replaceAll(`"${parent}"`, '"ID"')];
+
+  it.each(doors)('%s answers as for a parent that exists nowhere, and stores nothing', async (_door, send) => {
+    const { call, parents } = await boot(['c']);
+    const missing = await send(call, 'zz');
+    expect(JSON.stringify(missing.body)).toContain('no area record has id');
+    expect(answered(await send(call, 'c'), 'c')).toEqual(answered(missing, 'zz'));
+    expect(await parents()).toEqual(BEFORE);
+  });
+
+  it.each(doors.filter(([door]) => !door.startsWith('its')))('control: %s stores a parent the caller can read', async (_door, send) => {
+    const { call, parents } = await boot(['c']);
+    await send(call, 'x');
+    expect(Object.values(await parents()).filter((parent) => parent === 'x').length).toBe(1);
   });
 });

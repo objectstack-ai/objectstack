@@ -646,6 +646,7 @@ const ko = {
           own_and_reports: "본인과 부하 직원이 소유한 레코드와 기본적으로 볼 수 있는 레코드",
           unit: "본인의 부서가 소유한 레코드와 기본적으로 볼 수 있는 레코드",
           unit_and_below: "본인의 부서와 하위 부서가 소유한 레코드와 기본적으로 볼 수 있는 레코드",
+          company: "본인 회사의 모든 레코드와 기본적으로 볼 수 있는 레코드",
           org: "조직의 누구든 소유한 레코드와 기본적으로 볼 수 있는 레코드",
           default: "기본값에 따름(‘{{owd}}’)",
           rowRule: "행 수준 규칙이 허용하는 레코드만(권한 세트: {{sets}})",
@@ -938,6 +939,7 @@ const ko = {
         system: "시스템 기능", viewModifyAll: "‘{{obj}}’의 모두 보기 또는 모두 수정", viewAllFields: "‘{{obj}}’의 모든 필드",
         deleteTransfer: "‘{{obj}}’의 삭제, 휴지통 관리 또는 이전", export: "‘{{obj}}’의 내보내기",
         guestWildcard: "모든 개체에 대한 액세스", guestEdit: "‘{{obj}}’의 편집", guestDeleteOwn: "‘{{obj}}’의 본인 소유 레코드 삭제",
+        guestCompanyScope: "‘{{obj}}’의 레코드 범위 ‘소속 회사’",
       },
       adj: {
         adjust: "조정", done: "조정 마치기", intro: "{{app}} 기본값에서 {{n}}건 조정됨", header: "{{count}}칸 조정됨",

@@ -39,7 +39,7 @@ const fields = {
 | `email` | Email addresses, format validated | `required`, `unique` |
 | `url` | Web URLs, format validated | `required` |
 | `phone` | Phone numbers | `format` |
-| `password` | ⚠️ Masked-on-read input. On a generic object the value is stored **PLAINTEXT at rest**: a generic `password` field warns at build | `minLength`, `maxLength` |
+| `password` | ⚠️ Masked-on-read input. On a generic object the value is stored **PLAINTEXT at rest**: it warns at build | `minLength`, `maxLength` |
 | `secret` | Reversible credential (DB password, API key, token): **encrypted at rest** via `ICryptoProvider`, masked on read, fail-closed (ADR-0100) | — |
 | `markdown` / `html` / `richtext` | Markdown / raw HTML / WYSIWYG editor | `maxLength` |
 
@@ -178,6 +178,14 @@ home-currency amount in `field` (a `'dynamic'` `currency`) at the `rateDate`
 platform's `sys_exchange_rate`, which an administrator keeps in Setup: never
 an app rate object or a conversion hook. A foreign amount with no rate on or
 before `rateDate` is refused (`ERR_EXCHANGE_RATE_MISSING`).
+
+`rateFrom: 'reverses.amount'` (optional) makes a reversal take the rate
+its original stored, so the two cancel after a rate correction: a single-value
+`lookup` with `deleteBehavior: 'restrict'`, then the amount there. A named
+record in another currency or without a rate refuses the write, never a
+fallback to `rateDate`; while named, its date and currency cannot change.
+Removing or re-pointing `rateFrom` on a stored amount is destructive
+(`home_amount_rate_source_changed`).
 
 **A roll-up of home amounts.** A `sum` / `min` / `max` / `avg` `summary` over a
 child's `'dynamic'` `currency` field, or over a child summary declared the same

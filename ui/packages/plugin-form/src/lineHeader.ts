@@ -18,7 +18,7 @@
  * `@object-ui/fields`); this module only says which record is the header.
  */
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import { headerFieldsRead, withLineHeader, type LineHeader } from '@object-ui/fields';
+import { headerFieldsRead, withLineHeader, type LineHeader, type LinePickHost, type OpenLinePicks } from '@object-ui/fields';
 
 /**
  * `defs` (a grid's columns, or a line form's fields) with the header they are
@@ -41,12 +41,17 @@ export function underLineHeader<T extends object>(defs: T[] | undefined, header:
 
 /**
  * What the host of an `ObjectForm` that edits one line hands it, never metadata:
- * the header the line is entered under, and the id its form takes, so buttons
- * outside the form can submit it.
+ * the header the line is entered under, the id its form takes, so buttons
+ * outside the form can submit it, the picks of the line, so one made in the
+ * form fills what one in the grid fills (objectstack#46308), and the line as
+ * stored. The form reads no record of its own, so without the last it judged a
+ * saved line as a new one, which no lock holds on (objectstack#46430).
  */
 export interface LineHeaderHandoff {
   formId?: string;
   lineHeader?: LineHeader;
+  storedLine?: Record<string, unknown>;
+  linePicks?: { readonly line: OpenLinePicks; readonly host: LinePickHost };
 }
 
 /** What {@link useHeldHeader} reads: a header its host keeps outside React state. */

@@ -167,7 +167,7 @@ describe('record scope pickers', () => {
     expect(writePicker('a_contact').textContent).toBe('Not set');
   });
 
-  it('lists "Not set" and the five spec values in order; only the three hierarchy values carry the hint', async () => {
+  it('lists "Not set" and the spec values in order; only the three hierarchy values carry the hint', async () => {
     await mount(newServer({ a_account: { allowRead: true } }));
 
     const options = await openPicker(readPicker('a_account'));
@@ -178,9 +178,10 @@ describe('record scope pickers', () => {
       'Own and reports',
       'My unit',
       'My unit and below',
+      'Own company',
       'Whole org',
     ]);
-    expect(listed.map((o) => o.hint)).toEqual([false, false, true, true, true, false]);
+    expect(listed.map((o) => o.hint)).toEqual([false, false, true, true, true, false, false]);
     // Selectable: none of them is disabled, licensed or not.
     for (const o of options) expect(o).not.toHaveAttribute('data-disabled');
   });
