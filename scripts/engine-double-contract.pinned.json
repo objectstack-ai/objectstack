@@ -32,6 +32,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/cli/src/utils/sealed-object-run.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/client/src/package-addressing.test.ts",
       "verb": "findOne",
       "pinned": 1
