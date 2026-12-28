@@ -925,7 +925,8 @@ describe('#19403 round 9 — the population, DERIVED from `reportForm`', () => {
     // four row properties, each a label and a help text.
     // 55 since #41758: seven repeater row inputs carry help (dateGranularity,
     // nullLabel, filter, format, polarity, derived, duration).
-    expect(DATASET_LEAVES.length).toBe(55);
+    // 57 since #46444: the measures repeater offers `balance`, a label and a help text.
+    expect(DATASET_LEAVES.length).toBe(57);
     const datasetEchoes = DATASET_LEAVES.filter((l) =>
       TRANSLATED_LOCALES.some(([, forms]) => forms.dataset?.[l.kind === 'section' ? 'sections' : 'fields']?.[l.path]?.[l.prop] === l.en),
     );
