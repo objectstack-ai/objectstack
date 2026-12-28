@@ -284,6 +284,11 @@ export function VersionHistoryDialog({
     }
   };
 
+  // A newer version than the one this was opened on can carry another file
+  // name. For the one it was opened on the row knows better: a rename changes
+  // the row and not the version.
+  const name =
+    current && current.versionNumber !== attachment.versionNumber ? (current.fileName ?? attachment.name) : attachment.name;
   const title = t('detail.attachmentVersionHistory', { defaultValue: 'Version history' });
   const numberOf = (version: AttachmentVersion) => (
     <span className="inline-flex items-center gap-2 whitespace-nowrap font-medium">
@@ -305,7 +310,7 @@ export function VersionHistoryDialog({
   const uploadNew = () =>
     onUploadNew(
       current
-        ? { ...attachment, name: current.fileName ?? attachment.name, fileId: current.fileId, versionNumber: current.versionNumber }
+        ? { ...attachment, name, fileId: current.fileId, versionNumber: current.versionNumber }
         : attachment,
     );
 
@@ -317,7 +322,15 @@ export function VersionHistoryDialog({
           <li key={version.versionNumber} className="grid gap-1 rounded-lg border p-3.5" data-attachment-version={version.versionNumber}>
             {numberOf(version)}
             <p className="text-sm">{noteOf(version)}</p>
-            <p className="text-xs text-muted-foreground">{[who, when, size].filter(Boolean).join(' · ')}</p>
+            <p className="text-xs text-muted-foreground">
+              {/* Each part keeps its own direction, so a date does not run into a name written the other way. */}
+              {[who, when, size].filter(Boolean).map((part, index) => (
+                <React.Fragment key={index}>
+                  {index > 0 && ' · '}
+                  <bdi>{part}</bdi>
+                </React.Fragment>
+              ))}
+            </p>
             {(shown?.downloadable(version) || canRestore(version)) && (
               <div className="mt-2 flex gap-2">
                 {shown?.downloadable(version) && (
@@ -340,7 +353,7 @@ export function VersionHistoryDialog({
     </ul>
   );
   const table = () => (
-    <Table>
+    <Table className="[&_td]:px-2 [&_th]:px-2">
       <TableHeader>
         <TableRow>
           <TableHead>{t('detail.attachmentVersionColumn', { defaultValue: 'Version' })}</TableHead>
@@ -348,20 +361,21 @@ export function VersionHistoryDialog({
           <TableHead className="whitespace-nowrap">{t('detail.attachmentVersionUploader', { defaultValue: 'Uploaded by' })}</TableHead>
           <TableHead>{t('detail.attachmentVersionTime', { defaultValue: 'Time' })}</TableHead>
           <TableHead>{t('detail.attachmentVersionSize', { defaultValue: 'Size' })}</TableHead>
-          <TableHead />
+          <TableHead className="sticky end-0 bg-background" />
         </TableRow>
       </TableHeader>
       <TableBody>
         {versions.map((version) => {
           const { who, when, size } = factsOf(version);
           return (
-            <TableRow key={version.versionNumber} data-attachment-version={version.versionNumber}>
+            <TableRow key={version.versionNumber} className="hover:bg-transparent" data-attachment-version={version.versionNumber}>
               <TableCell>{numberOf(version)}</TableCell>
               <TableCell className="min-w-40 max-w-0">{noteOf(version)}</TableCell>
               <TableCell className="max-w-32 truncate" title={who || undefined}>{who}</TableCell>
               <TableCell className="whitespace-nowrap tabular-nums">{when}</TableCell>
               <TableCell className="whitespace-nowrap tabular-nums">{size}</TableCell>
-              <TableCell>
+              {/* A window too narrow for every column scrolls the table under the buttons. */}
+              <TableCell className="sticky end-0 bg-background">
                 <span className="flex items-center justify-end gap-1">
                   {canRestore(version) && (
                     <Button type="button" variant="outline" size="sm" aria-label={restoreLabel(version)} disabled={restoring} onClick={() => void askRestore(version)}>
@@ -385,7 +399,7 @@ export function VersionHistoryDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <MobileDialogContent
-        className="flex flex-col gap-0 p-0 sm:max-w-[820px] sm:p-0"
+        className="flex flex-col gap-0 p-0 sm:max-w-[920px] sm:p-0"
         showCloseButton={!isMobile}
         data-testid="attachment-version-history"
       >
@@ -397,7 +411,7 @@ export function VersionHistoryDialog({
           )}
           <div className="min-w-0">
             <DialogTitle className={cn(isMobile && 'text-base')}>{title}</DialogTitle>
-            <DialogDescription className="mt-1 truncate" title={attachment.name}>{attachment.name}</DialogDescription>
+            <DialogDescription className="mt-1 truncate" title={name}>{name}</DialogDescription>
           </div>
         </header>
         <div className={cn('min-h-0 flex-1 overflow-y-auto', isMobile ? 'p-3.5' : 'px-6')}>

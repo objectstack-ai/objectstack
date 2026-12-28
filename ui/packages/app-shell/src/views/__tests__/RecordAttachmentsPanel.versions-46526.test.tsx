@@ -276,6 +276,21 @@ describe('RecordAttachmentsPanel — version history', () => {
     expect(await screen.findByRole('button', mark(3))).toBeInTheDocument();
   });
 
+  it('a restore that brings an older file name back renames the title, and a renamed row keeps its own name', async () => {
+    const user = await mount(2, (s) => {
+      s.versions[0].fileName = 'draft.pdf';
+      // The row was renamed after version 2, whose own name stayed as uploaded.
+      s.versions[1].fileName = 'as uploaded.pdf';
+      const { rows } = s;
+      s.rows = () => rows.call(s).map((row) => (s.versions.length === 2 ? { ...row, file_name: 'contract.pdf' } : row));
+    });
+    const dialog = await openHistory(user);
+    expect(dialog).toHaveAccessibleDescription('contract.pdf');
+    await user.click(within(line(1)).getByRole('button', { name: 'Restore version 1' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(dialog).toHaveAccessibleDescription('draft.pdf'));
+  });
+
   it('a restore somebody else got ahead of changes nothing, says so and shows the new list', async () => {
     const user = await mount(2);
     const dialog = await openHistory(user);
