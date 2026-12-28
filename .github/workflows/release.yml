@@ -263,14 +263,15 @@ on:
     #        21:17 Beijing and 05:17 Los Angeles (06:17 in summer), so that date
     #        is the calendar day in all three places, with hours to spare for a
     #        late start, the build and an approval;
-    #      - what the preflight reads is the full battery's 12:00Z tick (ci.yml
+    #      - what the preflight reads is the newest green full battery on main,
+    #        scheduled or pushed; the one just before is the 12:00Z tick (ci.yml
     #        and lint.yml run it every 4 hours). Over 2026-12-18..27 the later of
     #        the two 12:00Z runs finished between 12:37Z and 13:05Z, so a day
     #        whose battery is green gives a commit of the same hour;
     #      - `:17` keeps off the `:00` crowd GitHub queues worst;
     #      - a battery that runs late costs freshness, never correctness: the
     #        preflight selects the newest commit whose battery is green ON it,
-    #        so a late nightly leaves it reading the previous green one.
+    #        so a late tick leaves it reading the previous green one.
     #    To move the hour: change it HERE and in the four `if:`s that name it
     #    (`snapshot-next-preflight`, `snapshot-next`, `snapshot-next-supersede`,
     #    `snapshot-next-card`); the self-test refuses a mismatch, so a missed
@@ -2307,8 +2308,9 @@ jobs:
   #
   # THE FIVE LANDING DETAILS (maintainer 「同意」 2026-11-06 11:32Z; ADR-0125,
   # amendment of 2026-11-06, which states them):
-  #   1. the hour: `17 13 * * *` (13:17Z), every day — the `schedule:`
-  #      block above argues it;
+  #   1. the hour, every day. That word covered 01:17Z; `17 13 * * *` (13:17Z)
+  #      is the maintainer's word of 2026-12-28 (#46435) — the `schedule:` block
+  #      above argues it;
   #   2. the supersede: as built (`snapshot-next-supersede`, below);
   #   3. THE QUIET SKIP. On the SCHEDULE, five refusals are expected of a daily
   #      proposal and say nothing is wrong, so each is a GREEN run with nothing

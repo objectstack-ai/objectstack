@@ -151,7 +151,7 @@
 //
 // `X.Y.Z-next.YYYYMMDD.N`, say `19.1.0-next.20261228.1`: the stable version the
 // pending changesets add up to (the number the Version Packages PR shows), the
-// UTC date of the version step, and the day's number, from 1. Changesets has no
+// UTC date `name-version` reads, and the day's number, from 1. Changesets has no
 // date-only placeholder, so `name-version` writes the date and the number into
 // the `snapshot` block of the runner's `.changeset/config.json`.
 //
@@ -166,8 +166,11 @@
 // `X.Y.Z-next.N`, a release-candidate cycle's version, has one number after
 // `next` and never matches SNAPSHOT_VERSION. ⚠️ Semver puts a snapshot of a
 // version ABOVE that version's candidates (20261228 > 0), so a caret range on
-// a candidate can resolve to an older snapshot. The packages and the scaffolds
-// pin each other exactly, so none of ours does.
+// a candidate can resolve to an older snapshot. Some of ours are carets: 27
+// published members name others as `workspace:^`, packed as `^<version>`. The
+// same carets let a snapshot's dependencies move to later snapshots and then to
+// stable releases. Both are accepted costs of the amendment; the guard asks
+// that a range admits THIS snapshot, not that it admits nothing else.
 //
 // ## Where the tooling runs from
 //
