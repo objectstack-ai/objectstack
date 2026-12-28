@@ -73,15 +73,18 @@ export const EVERY_COMPANY_NAMEABLE: NameableCompanies = Object.freeze({
 /**
  * The companies a person may name. The module header is the rule.
  *
- * `org` answers without a read, and an organization with fewer than two units of
- * kind company after one. A read that fails throws, so a gate refuses.
+ * `org` answers without a read, and an organization with fewer than two companies
+ * after one. A read that fails throws, so a gate refuses.
  */
 export async function resolveNameableCompanies(ql: PostCompaniesEngine, request: NameableCompaniesRequest): Promise<NameableCompanies> {
   const { depth } = request;
   if (depth.scope === 'org' || depth.companies === 'every' || !holdsUnits(ql)) return EVERY_COMPANY_NAMEABLE;
   const organizationId = request.organizationId || null;
   const units = new OrganizationUnits(ql, organizationId);
-  if ((await units.companies()).length < 2) return EVERY_COMPANY_NAMEABLE;
+  const companies = await units.companies();
+  // The top unit of a group is none of them. One with a department between it and its companies is found below.
+  const parents = new Set(companies.map((unit) => unit.parent_business_unit_id));
+  if (companies.filter((unit) => unit.parent_business_unit_id || !parents.has(unit.id)).length < 2) return EVERY_COMPANY_NAMEABLE;
 
   const own = await resolveMemberCompanies(ql, { userId: request.userId ?? '', organizationId });
   if (own.fewerThanTwoCompanies) return EVERY_COMPANY_NAMEABLE;

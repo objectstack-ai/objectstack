@@ -8,7 +8,7 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ObjectQL } from './engine.js';
+import { ObjectQL, SECURITY_SERVICE_SOURCE_SLOT } from './engine.js';
 
 type Row = Record<string, any>;
 
@@ -181,6 +181,37 @@ describe('[#44086] the company a create form offers', () => {
     it('are the ones the person can read', async () => {
       hidden = { sys_business_unit: ['south'] };
       expect(await targets('zhang')).toEqual([{ id: 'east', name: 'east Ltd' }]);
+    });
+
+    describe('[#46272] are the ones the person may name, where a security service answers their write depth', () => {
+      const ids = async (who: string, more: Row = {}) =>
+        (await engine.owningCompanyTargets('account', { context: { ...as(who), ...more } as any })).map((t) => t.id);
+      const answers = (service: unknown) => {
+        (engine as unknown as Record<symbol, unknown>)[SECURITY_SERVICE_SOURCE_SLOT] = async () => service;
+      };
+      beforeEach(() => {
+        const platform = (body: Row) => engine.registry.registerObject({ label: body.name, ...body } as any, 'platform');
+        platform({ name: 'sys_business_unit_member', fields: {
+          user_id: lookup('sys_user'), business_unit_id: lookup('sys_business_unit'), organization_id: lookup('sys_organization'),
+        } });
+        for (const [id, unit] of PEOPLE) d.storeFor('sys_business_unit_member').set(id, { id, user_id: id, business_unit_id: unit, organization_id: ORG });
+      });
+
+      it('their own under a narrower depth, also for one who acts for them, and every one under `org`', async () => {
+        const depth = { scope: 'own' };
+        answers({ resolveWriteDepth: async () => depth });
+        expect([await ids('zhang'), await ids('chen'), await ids('head')]).toEqual([['east'], ['south'], []]);
+        expect(await ids('bot', { onBehalfOf: { userId: 'chen' } })).toEqual(['south']);
+        depth.scope = 'org';
+        expect(await ids('head')).toEqual(['east', 'south']);
+      });
+
+      it('of an older service, which tells the scope alone; and a depth that cannot be told offers nothing', async () => {
+        answers({ resolveWriteScope: async () => 'own' });
+        expect(await ids('zhang')).toEqual(['east']);
+        answers({ resolveWriteDepth: async () => { throw new Error('the store is away'); } });
+        await expect(ids('zhang')).rejects.toThrow('the store is away');
+      });
     });
 
     it('include a top unit that is the only company', async () => {
