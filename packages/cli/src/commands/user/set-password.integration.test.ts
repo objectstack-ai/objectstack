@@ -200,7 +200,7 @@ describe('os user set-password', () => {
     const ended = await run(argv, `${NEW_PASSWORD}\n`);
     expect(ended.exitCode, ended.out).toBe(0);
     for (const text of [ended.out, UserSetPassword.description]) {
-      expect(text).toMatch(/server that is running may go on accepting the ended sessions for up to an hour by default/);
+      expect(text).toContain('may go on accepting an ended session: about a minute for one in use, and up to an hour by default for one that is not');
       expect(text).toContain('OS_AUTH_SESSION_READ_CACHE_TTL_MS');
       expect(text).toMatch(/restart it to end them at once/i);
     }

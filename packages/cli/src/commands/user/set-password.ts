@@ -36,17 +36,18 @@ import { composeProviderForDeclarations } from '../../utils/schema-migration-plu
  *   refused before any password is asked for.
  * - **Operator-only.** No HTTP surface: it runs where the database is.
  * - **It cannot reach a server that is running** ([#46461]). That process holds
- *   the session rows it has read for up to its own
- *   `OS_AUTH_SESSION_READ_CACHE_TTL_MS`, a bound this process cannot read, so
- *   the output names the default and the restart that ends those sessions.
+ *   the session rows it has read: one in use until its next heartbeat, about a
+ *   minute, one that is not for up to its own `OS_AUTH_SESSION_READ_CACHE_TTL_MS`,
+ *   a bound this process cannot read. So the output names both times, and the
+ *   restart that ends those sessions.
  */
 export default class UserSetPassword extends Command {
   static override description =
     'Set a user\'s password in the project database, ending the account\'s sessions, API keys, linked '
     + 'sign-in accounts and authorized apps, disabling the OAuth applications it registered and revoking the '
     + 'SCIM credentials it minted. '
-    + 'A server that is running may go on accepting the ended sessions for up to an hour by default '
-    + '(OS_AUTH_SESSION_READ_CACHE_TTL_MS); restart it to end them at once. '
+    + 'A server that is running may go on accepting an ended session: about a minute for one in use, and up to '
+    + 'an hour by default for one that is not (OS_AUTH_SESSION_READ_CACHE_TTL_MS); restart it to end them at once. '
     + 'The reset a server outside development mode names when it refuses a development seed credential.';
 
   static override examples = [
@@ -125,8 +126,9 @@ export default class UserSetPassword extends Command {
             );
             if (outcome.sessionsEnded > 0) {
               printWarning(
-                'A server that is running may go on accepting the ended sessions for up to an hour by default '
-                  + '(OS_AUTH_SESSION_READ_CACHE_TTL_MS on that server). Restart it to end them at once.',
+                'A server that is running may go on accepting an ended session: about a minute for one in use, and '
+                  + 'up to an hour by default for one that is not (OS_AUTH_SESSION_READ_CACHE_TTL_MS on that server). '
+                  + 'Restart it to end them at once.',
               );
             }
             if (!outcome.revocationComplete) {
