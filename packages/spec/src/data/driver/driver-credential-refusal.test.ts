@@ -369,7 +369,9 @@ describe.each(URL_FAMILY)('$name — URL-embedded credential refusal', (f) => {
  * a MEASURED client reads it: turso `url`/`syncUrl` `?authToken=`
  * (`@libsql/core@0.18.0` assigns it OVER the binder-injected token) and
  * postgres `url` `?password=` (`pg-connection-string@2.14.0` copies every
- * query parameter into the client config, winning over userinfo).
+ * query parameter into the client config, winning over userinfo) and mysql
+ * `url` `?password=` / `?password1=` / `?passwordSha1=` (pinned on the client's
+ * own parsers in service-datasource's `mysql-url-query-credentials.test.ts`).
  */
 const QUERY_FAMILY = [
   {
@@ -399,6 +401,15 @@ const QUERY_FAMILY = [
     sample: (query: string) => `postgresql://svc@db.example.com:5432/prod${query}`,
     benign: '?sslmode=require&connect_timeout=10',
   },
+  ...(['password', 'password1', 'passwordSha1'] as const).map((param) => ({
+    name: `mysql url ?${param}=`,
+    schema: MysqlConfigSchema,
+    key: 'url',
+    param,
+    make: (url: string) => ({ url }),
+    sample: (query: string) => `mysql://svc@db.example.com:3306/prod${query}`,
+    benign: '?charset=utf8mb4&connectTimeout=10000',
+  })),
 ] as const;
 
 describe.each(QUERY_FAMILY)('$name — URL query-parameter credential refusal', (f) => {
@@ -486,18 +497,23 @@ describe.each(QUERY_FAMILY)('$name — URL query-parameter credential refusal', 
 });
 
 describe('the deliberately-absent entries — measured as NOT read, so not refused', () => {
-  it('mysql `?password=` stays accepted: mysql2 seeds `password` from userinfo and skips the query key', () => {
-    // `mysql2`'s `parseUrl` runs `if (key in options) continue;` over the
-    // query, and `password` is always pre-set from userinfo — the parameter
-    // never reaches the connection, so refusing it would be the speculative
-    // widening the ruling forbids. An author who writes it gets a loud auth
-    // failure at connect; the read path still strips it from served configs.
-    const result = MysqlConfigSchema.safeParse({ url: 'mysql://svc@db.example.com:3306/prod?password=x' });
+  it('mongo `?password=` stays accepted: the mongodb driver takes credentials from userinfo only', () => {
+    const result = MongoConfigSchema.safeParse({ url: 'mongodb://svc@mongo.example.com:27017/events?password=x' });
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+  });
+});
+
+describe('a secret with no binder slot is not refused — the refusal would name a remedy that does not exist', () => {
+  it.each(['password2', 'password3'])('mysql `?%s=` stays accepted', (param) => {
+    const result = MysqlConfigSchema.safeParse({ url: `mysql://svc@db.example.com:3306/prod?${param}=x` });
     expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
   });
 
-  it('mongo `?password=` stays accepted: the mongodb driver takes credentials from userinfo only', () => {
-    const result = MongoConfigSchema.safeParse({ url: 'mongodb://svc@mongo.example.com:27017/events?password=x' });
+  it.each([
+    'proxyPassword=x', 'tlsCertificateKeyFilePassword=x', 'key=x', 'passphrase=x',
+    'authMechanismProperties=AWS_SESSION_TOKEN:x',
+  ])('mongodb `?%s` stays accepted', (pair) => {
+    const result = MongoConfigSchema.safeParse({ url: `mongodb://svc@mongo.example.com:27017/events?${pair}` });
     expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
   });
 });
@@ -558,7 +574,7 @@ describe('urlCredentialQueryParams — the shared value-level parse', () => {
     expect(urlCredentialQueryParams(':memory:', TURSO)).toEqual([]);
   });
 
-  it('an empty declared list judges nothing — the non-turso/postgres drivers today', () => {
+  it('an empty declared list judges nothing — a driver with no entry', () => {
     expect(urlCredentialQueryParams('mysql://h/db?password=x', [])).toEqual([]);
   });
 });

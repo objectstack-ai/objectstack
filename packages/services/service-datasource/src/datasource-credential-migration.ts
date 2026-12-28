@@ -72,6 +72,7 @@
  */
 
 import {
+  CREDENTIAL_URL_QUERY_PARAM_NAMES,
   redactableConfigKeys,
   redactUrlCredentials,
   refusedCredentialKeys,
@@ -112,9 +113,9 @@ function stringValued(config: Record<string, unknown> | undefined): Array<[strin
 }
 
 /**
- * Config keys whose string value embeds a credential in a URL — userinfo
+ * Config keys whose string value embeds a LOGIN credential in a URL — userinfo
  * password (#8082) or credential-bearing query parameter (#8337,
- * `?authToken=` / `?password=`).
+ * `?authToken=` / `?password=` / `?password1=` / `?passwordSha1=`).
  *
  * Uses the spec's own detector (`redactUrlCredentials`, the read path's URL
  * half) rather than a second regex: "did redaction change this value?" is
@@ -122,10 +123,15 @@ function stringValued(config: Record<string, unknown> | undefined): Array<[strin
  * door's refusal draws too — both syntaxes included, so a stored
  * `?authToken=` row is refused with the per-row remedy instead of planning
  * `nothing-to-migrate` while a JWT sits cleartext in its URL.
+ *
+ * Judged by the refused names, not by every name the read hides: a proxy
+ * password or a second-factor password has no binder slot, so "re-enter it in
+ * the secret field" would be the wrong remedy, and its presence must not stop
+ * the login credential of the same row from being re-homed.
  */
 export function urlCredentialKeys(config: Record<string, unknown> | undefined): string[] {
   return stringValued(config)
-    .filter(([, value]) => redactUrlCredentials(value) !== value)
+    .filter(([, value]) => redactUrlCredentials(value, CREDENTIAL_URL_QUERY_PARAM_NAMES) !== value)
     .map(([key]) => key)
     .sort();
 }
@@ -224,7 +230,8 @@ export function planCredentialMigration(record: StoredDatasource): CredentialMig
         + 'connecting with no credential at all.',
       remedy:
         'Edit the datasource in Setup → Datasources: remove the credential from the URL (the '
-        + 'userinfo password and/or the `?authToken=` / `?password=` query parameter; a bare '
+        + 'userinfo password and/or the credential query parameter: `?authToken=`, `?password=`, '
+        + '`?password1=` or `?passwordSha1=`; a bare '
         + '`user@host` is accepted) and enter it in the connection form\'s secret field, which binds '
         + 'it into the secret store.',
     };

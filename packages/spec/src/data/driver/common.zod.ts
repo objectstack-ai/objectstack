@@ -293,19 +293,26 @@ export function urlUserinfoUsername(value: string): string | undefined {
  *    query parameter into the client config first and only then applies the
  *    userinfo password as a fallback (`config.password = config.password ||
  *    …`), so `?password=` is honoured and even wins over userinfo.
+ *  - `mysql: ['password', 'password1', 'passwordSha1']` — the login secret has
+ *    two parsers in front of it, chosen by what else the datasource declares.
+ *    A url with neither a bound secret nor TLS goes to knex as a bare string,
+ *    and `knex@3.3.0`'s `parse-connection.js` assigns every query parameter
+ *    AFTER the userinfo, `password` included. Otherwise it goes to
+ *    `mysql2@3.26.1` as `{ uri }`, whose `parseUrl` skips `password` (seeded
+ *    from userinfo) and copies every other name. `ConnectionConfig` then reads
+ *    `password || password1`, and `passwordSha1` beside them. A bound secret
+ *    wins over the first two; `passwordSha1` is what `mysql_native_password`
+ *    signs with even when a password is bound.
  *
- * Deliberately absent, both measured as NOT read (refusing them would be the
- * speculative widening the dispatch forbids — an author who writes one gets a
- * loud auth failure at connect, not a silent workaround):
+ * Deliberately absent, measured as NOT read: mongo — the `mongodb` driver takes
+ * the login password from userinfo only; `password` is not a connection-string
+ * option.
  *
- *  - mysql — `mysql2`'s `parseUrl` seeds `password` from userinfo before its
- *    query loop and skips any query key already present (`if (key in options)
- *    continue`), so `?password=` never reaches the connection;
- *  - mongo — the `mongodb` driver takes credentials from userinfo only;
- *    `password` is not a connection-string option.
+ * A query parameter that carries some OTHER secret than the login one is not
+ * here but in {@link READ_HIDDEN_URL_QUERY_PARAMS}: hidden on read, writable.
  *
  * The refusal (and the read-path redactor via
- * {@link CREDENTIAL_URL_QUERY_PARAM_NAMES}) matches these names
+ * {@link HIDDEN_URL_QUERY_PARAM_NAMES}) matches these names
  * CASE-INSENSITIVELY on the decoded key: no client reads a case variant — so
  * no working configuration is refused — but the at-rest half is
  * case-independent: `?AUTHTOKEN=eyJ…` persists the same JWT cleartext into
@@ -314,18 +321,56 @@ export function urlUserinfoUsername(value: string): string | undefined {
 export const CREDENTIAL_URL_QUERY_PARAMS: Readonly<Record<string, readonly string[]>> = {
   turso: ['authToken'],
   postgres: ['password'],
+  mysql: ['password', 'password1', 'passwordSha1'],
 };
 
 /**
- * Union of every declared credential-bearing query parameter name — what the
- * read-path redactor (`data/datasource-credential-redaction.ts`) strips,
- * driver-independently: declining to REFUSE an unknown driver's config is a
- * boundary choice about authoring, but serving a query parameter literally
- * named `password` back in cleartext is a leak under any boundary (the same
- * asymmetry that module already documents for the inline keys).
+ * Union of every REFUSED query parameter name — the spellings of a login
+ * credential, whichever driver reads them. What asks "does this url bring its
+ * own login?" judges by it: the credential-migration planner and the runtime's
+ * environment-credential slot. The connector URL list
+ * (`integration/connector-url-credentials.ts`) builds on it too, and refuses —
+ * so a name that is only hidden on read never belongs here.
  */
 export const CREDENTIAL_URL_QUERY_PARAM_NAMES: readonly string[] =
   [...new Set(Object.values(CREDENTIAL_URL_QUERY_PARAMS).flat())];
+
+/**
+ * Per-driver query parameters that carry a secret the write door does NOT
+ * refuse: the client reads them, but the binder has one slot and that slot is
+ * the login password, so a refusal would name a remedy that does not exist (the
+ * posture {@link MONGO_OPTIONS_CREDENTIAL_PATHS} documents for the same names
+ * inside `options`). Hidden on read, writable. Measured like the table above:
+ *
+ *  - mysql, `mysql2@3.26.1` — `password2` / `password3`, the second and third
+ *    authentication factors.
+ *  - mongodb, `mongodb@7.10.0` — `proxyPassword`,
+ *    `tlsCertificateKeyFilePassword`, `key`, `passphrase`: connection-string
+ *    options too, in any letter case.
+ *  - mongodb — `authMechanismProperties`, a comma-separated list of which only
+ *    `AWS_SESSION_TOKEN` is a secret. The pair is judged by that property
+ *    ({@link AUTH_MECHANISM_SECRET_RE}), so a list without it
+ *    (`SERVICE_NAME:…`) is served as stored.
+ */
+const READ_HIDDEN_URL_QUERY_PARAMS: Readonly<Record<string, readonly string[]>> = {
+  mysql: ['password2', 'password3'],
+  mongodb: ['proxyPassword', 'tlsCertificateKeyFilePassword', 'key', 'passphrase', 'authMechanismProperties'],
+};
+
+/** The one secret an `authMechanismProperties` list can hold. */
+const AUTH_MECHANISM_SECRET_RE = /(?:^|,)\s*AWS_SESSION_TOKEN\s*:/i;
+
+/**
+ * Every query parameter name the read path hides
+ * (`data/datasource-credential-redaction.ts`): the refused names and the
+ * read-only ones, driver-independently. Declining to REFUSE an unknown
+ * driver's config is a boundary choice about authoring, but serving a query
+ * parameter literally named `password` back in cleartext is a leak under any
+ * boundary (the same asymmetry that module already documents for the inline
+ * keys).
+ */
+export const HIDDEN_URL_QUERY_PARAM_NAMES: readonly string[] =
+  [...new Set([...CREDENTIAL_URL_QUERY_PARAM_NAMES, ...Object.values(READ_HIDDEN_URL_QUERY_PARAMS).flat()])];
 
 /**
  * Refusal prescription for a credential embedded in an authored URL's query
@@ -594,8 +639,8 @@ export function credentialFreeMongoOptions<S extends z.ZodType>(schema: S, key: 
   });
 }
 
-/** Percent-decode a query key the way the measured clients do; malformed encoding stays raw. */
-function decodeQueryKey(raw: string): string {
+/** Percent-decode a query key or value the way the measured clients do; malformed encoding stays raw. */
+function decodeQueryPart(raw: string): string {
   // `.replace` with a global regex, not `.replaceAll`: the DTS build's lib
   // target predates es2021.
   const plusDecoded = raw.replace(/\+/g, ' ');
@@ -629,7 +674,9 @@ function decodeQueryKey(raw: string): string {
  *  - the key is percent-decoded before matching (`auth%54oken` IS `authToken`
  *    to the client — encoding is not absence);
  *  - names match case-insensitively (rationale on
- *    {@link CREDENTIAL_URL_QUERY_PARAMS}).
+ *    {@link CREDENTIAL_URL_QUERY_PARAMS});
+ *  - `authMechanismProperties` counts only when its list holds the one secret
+ *    property ({@link AUTH_MECHANISM_SECRET_RE}).
  */
 export function credentialQueryParamOf(
   rawPair: string,
@@ -638,8 +685,12 @@ export function credentialQueryParamOf(
   const pair = withoutAsciiTabOrNewline(rawPair);
   const splitIdx = pair.indexOf('=');
   if (splitIdx < 0 || splitIdx === pair.length - 1) return undefined;
-  const key = decodeQueryKey(pair.slice(0, splitIdx)).toLowerCase();
-  return params.find((param) => param.toLowerCase() === key);
+  const key = decodeQueryPart(pair.slice(0, splitIdx)).toLowerCase();
+  const name = params.find((param) => param.toLowerCase() === key);
+  if (name === 'authMechanismProperties' && !AUTH_MECHANISM_SECRET_RE.test(decodeQueryPart(pair.slice(splitIdx + 1)))) {
+    return undefined;
+  }
+  return name;
 }
 
 /**

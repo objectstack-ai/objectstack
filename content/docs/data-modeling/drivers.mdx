@@ -172,7 +172,7 @@ guess which of its keys hold credentials. On read it withholds only what it
 withholds for every driver: a key named exactly `password` or `authToken`, or
 one of their former aliases (`FORMER_CREDENTIAL_ALIASES`), and, in a URL-shaped
 string value, the password in its userinfo and its credential query parameters
-(`CREDENTIAL_URL_QUERY_PARAM_NAMES`, such as `?password=`). Both apply at every
+(`HIDDEN_URL_QUERY_PARAM_NAMES`, such as `?password=`). Both apply at every
 depth of nested objects, but not inside arrays. Everything else in `config` is
 served to administrators as written (`redactDatasourceConfig` in
 `datasource-credential-redaction.ts`), and a withheld value still sits in the
