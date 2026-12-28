@@ -37,6 +37,7 @@ import { tmpdir } from 'node:os';
 import { FILE_DOWNLOAD_CONTROL_SERVICE } from '@objectstack/spec/contracts';
 import type { IStorageService, RouteHandler } from '@objectstack/spec/contracts';
 import { AuthzStoreUnavailableError } from '@objectstack/core';
+import type { EngineQueryOptions } from '@objectstack/spec/data';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { StorageServicePlugin } from './storage-service-plugin.js';
@@ -70,6 +71,8 @@ const F_DECISION = 'f_decision_ii';
 const F_TASK = 'f_task_jj';
 const F_TASK_FIELD = 'f_taskfield_kk';
 const F_LOOSE_NOTE = 'f_loosenote_ll';
+/** An old version of the attachment whose current file is `F_ATTACHED`. */
+const F_OLD_VERSION = 'f_oldversion_mm';
 
 const ROWS = [
   fileRow(F_FIELD, owned('contract', 'c1')),
@@ -84,6 +87,7 @@ const ROWS = [
   fileRow(F_TASK, { scope: 'attachments' }),
   fileRow(F_TASK_FIELD, owned('sys_task', 't1', 'scan')),
   fileRow(F_LOOSE_NOTE, { scope: 'attachments' }),
+  fileRow(F_OLD_VERSION, { scope: 'attachments' }),
 ];
 const ATTACHED: Array<[string, string, string]> = [
   [F_ATTACHED, 'contract', 'c1'],
@@ -189,6 +193,10 @@ describe('#46121 — view a file without the right to download it', () => {
         file_id, parent_object, parent_id, file_name: 'a.pdf', mime_type: 'application/pdf', size: 2048,
       } as any, { context: SYS });
     }
+    const versioned = await engine.findOne('sys_attachment', { where: { file_id: F_ATTACHED }, context: SYS } satisfies EngineQueryOptions);
+    for (const [version_number, file_id] of [[1, F_OLD_VERSION], [2, F_ATTACHED]] as const) {
+      await engine.insert('sys_attachment_version', { attachment_id: versioned!.id, version_number, file_id } as any, { context: SYS });
+    }
     await engine.insert('contract', { id: 'c1', doc: F_FIELD, photo: F_IMAGE } as any, { context: SYS });
     await engine.insert('contract', { id: 'c2', doc: F_PUBLIC } as any, { context: SYS });
     await engine.insert('contract', { id: 'c3', doc: F_ZIP } as any, { context: SYS });
@@ -264,6 +272,19 @@ describe('#46121 — view a file without the right to download it', () => {
       editable = new Set(['quote/q1']);
       expect((await ask('/url', F_TWO_PARENTS)).status).toBe(200);
       expect(await ask('/url', F_ATTACHED)).toEqual(REFUSED);
+    });
+
+    it('answers for an old version of an attachment as for its current file', async () => {
+      const doors = ['/url', '', '/preview/url', '/preview'] as const;
+      const statuses = async (id: string) => Promise.all(doors.map(async (door) => (await ask(door, id)).status));
+      expect(await statuses(F_OLD_VERSION)).toEqual([403, 403, 200, 302]);
+      expect(await statuses(F_ATTACHED)).toEqual([403, 403, 200, 302]);
+      editable = new Set(['contract/c1']);
+      expect((await ask('/url', F_OLD_VERSION)).status).toBe(200);
+      editable = new Set(['quote/q1']);
+      expect(await ask('/url', F_OLD_VERSION)).toEqual(REFUSED);
+      closed = new Set(['contract']);
+      expect((await ask('/preview/url', F_OLD_VERSION)).code).toBe('ATTACHMENT_DOWNLOAD_DENIED');
     });
 
     it('serves the uploader their own file', async () => {

@@ -15,8 +15,8 @@ import type {
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 // The one reference this verb's caller-scoped insert vouches for: the file it
 // created in the same call (see step ⑤).
-import { vouchForReference } from '@objectstack/core';
-import { StorageMetadataStore, organizationOutOfWriteReach, type StorageWriteContext } from './metadata-store.js';
+import { recordNotFoundError, vouchForReference } from '@objectstack/core';
+import { StorageMetadataStore, organizationOutOfWriteReach, type FileRecord, type StorageWriteContext } from './metadata-store.js';
 // The upload ownership rule, asked of the upload the attach-on-commit verb
 // names — the commit door's own rule and its one refusal.
 import { isFileUploader, NOT_UPLOADER_CODE, NOT_UPLOADER_MESSAGE, NOT_UPLOADER_STATUS } from './upload-ownership.js';
@@ -24,6 +24,17 @@ import { isFileUploader, NOT_UPLOADER_CODE, NOT_UPLOADER_MESSAGE, NOT_UPLOADER_S
 // asked so the attach-on-commit verb vouches only for an upload nothing holds.
 import { findFileHolder } from './attachment-lifecycle.js';
 import { deleteFileBytes } from './file-byte-delete.js';
+// The "upload new version" verb's writes, and the unit both verbs write in.
+import {
+  attachmentChangedError,
+  MAX_VERSION_NOTE_LENGTH,
+  readStoredAttachment,
+  runInOneUnit,
+  writeNewVersion,
+  type UploadedNewVersion,
+  type UploadNewVersionInput,
+} from './attachment-new-version.js';
+import { filesDisabledError } from './attachment-files-opt-in.js';
 // The attach rule's one verdict (parent EDIT), asked here before a producer
 // spends work on a file it could not attach.
 import {
@@ -248,6 +259,22 @@ export interface ICallerFileAttachmentService {
    * A refusal leaves the upload `pending`, its bytes stored, and no attachment.
    */
   attachUploadAs(input: AttachUploadInput, context: ExecutionContext): Promise<AttachedFile>;
+  /**
+   * Make the caller's own browser upload the next version of an attachment, and
+   * commit it, as `context`'s user: the same door's `newVersionOf` arm. The
+   * attachment keeps its row and names the new file; the file it named stays as
+   * an earlier version. At most `MAX_ATTACHMENT_VERSIONS` are kept.
+   *
+   * The upload is judged as {@link attachUploadAs} judges one. An attachment the
+   * caller cannot read answers as an id that names none (`RECORD_NOT_FOUND` /
+   * `404`). Whoever may attach a file to its record may upload a version: the
+   * attach verb's authorization is asked, `FILES_DISABLED` / `403` included.
+   *
+   * An attachment that names another file than `expectedFileId`, or an upload
+   * that another change to the attachment got ahead of, answers `ATTACHMENT_VERSION_CHANGED` /
+   * `409`. A refusal leaves the attachment as it was and the upload `pending`.
+   */
+  uploadNewVersionAs(input: UploadNewVersionInput, context: ExecutionContext): Promise<UploadedNewVersion>;
 }
 
 /** What {@link ICallerFileAttachmentService.attachUploadAs} attaches: an upload, and the record it is attached to. */
@@ -322,6 +349,23 @@ function validateAttachUploadInput(input: AttachUploadInput): AttachUploadInput 
   if (!input || typeof input !== 'object') fail('the input must be an object');
   for (const field of ['fileId', 'parentObject', 'parentId'] as const) {
     if (!nonEmptyString(input[field])) fail(`'${field}' must be a non-empty string`);
+  }
+  if (input.eTag !== undefined && typeof input.eTag !== 'string') fail("'eTag' must be a string when it is given");
+  return input;
+}
+
+/** {@link validateAttachFileInput}'s counterpart for {@link UploadNewVersionInput}. */
+function validateUploadNewVersionInput(input: UploadNewVersionInput): UploadNewVersionInput {
+  const fail = (message: string): never => refuse('VALIDATION_ERROR', 400, `uploadNewVersionAs: ${message}`);
+  if (!input || typeof input !== 'object') fail('the input must be an object');
+  for (const field of ['fileId', 'attachmentId'] as const) {
+    if (!nonEmptyString(input[field])) fail(`'${field}' must be a non-empty string`);
+  }
+  if (input.expectedFileId !== undefined && !nonEmptyString(input.expectedFileId)) {
+    fail("'expectedFileId' must be a non-empty string when it is given");
+  }
+  if (input.note !== undefined && (typeof input.note !== 'string' || input.note.length > MAX_VERSION_NOTE_LENGTH)) {
+    fail(`'note' must be a string of at most ${MAX_VERSION_NOTE_LENGTH} characters when it is given`);
   }
   if (input.eTag !== undefined && typeof input.eTag !== 'string') fail("'eTag' must be a string when it is given");
   return input;
@@ -446,68 +490,14 @@ export class FileAttachmentService
     if (!engine || !storage) refuse('SERVICE_UNAVAILABLE', 503, NOT_READY_MESSAGE);
     const store = new StorageMetadataStore(engine);
 
-    // ① The upload — the caller's own, as the store stamped it. Read as the
-    // system, by id, as the commit door reads it; nothing about the row is
-    // answered before the ownership rule has passed, and a missing row gets
-    // the same answer as another user's.
-    const file = await store.getFile(request.fileId);
-    if (!file || !isFileUploader(caller.userId, file)) {
-      refuse(NOT_UPLOADER_CODE, NOT_UPLOADER_STATUS, NOT_UPLOADER_MESSAGE);
-    }
-    if (file.status !== 'pending') {
-      refuse(
-        'RESOURCE_CONFLICT',
-        409,
-        'This upload is already completed, so it cannot be attached on completion. An upload is attached in the ' +
-          'call that completes it: start a new upload and complete it with attachTo.',
-      );
-    }
-    if (file.scope !== ATTACHMENTS_SCOPE) {
-      refuse(
-        'INVALID_REQUEST',
-        400,
-        `This upload was started in the '${String(file.scope ?? 'user')}' scope, and only an upload in the ` +
-          `'${ATTACHMENTS_SCOPE}' scope is attached to a record. Start the upload with scope '${ATTACHMENTS_SCOPE}'.`,
-      );
-    }
-    const callerOrganization = nonEmptyString(caller.tenantId) ? caller.tenantId : null;
-    if (organizationOutOfWriteReach(store, file, { organizationId: callerOrganization }) !== null) {
-      refuse(
-        'PERMISSION_DENIED',
-        403,
-        'attachUploadAs: this upload was started in another organization than the one the caller acts in; ' +
-          'switch back to that organization to attach it.',
-      );
-    }
-    if ((await findFileHolder(engine, file.id, file as unknown as Record<string, unknown>)) !== null) {
-      refuse(
-        'RESOURCE_CONFLICT',
-        409,
-        'This upload is already attached to a record or owned by a record field, so it cannot be attached on ' +
-          'completion. Start a new upload and complete it with attachTo.',
-      );
-    }
-    const notHeld = await heldBytesRefusal(storage, file);
-    if (notHeld !== null) refuse('RESOURCE_CONFLICT', 409, notHeld);
+    // ① The upload.
+    const file = await this.requireOwnPendingUpload(engine, storage, store, request.fileId, caller, 'attachTo');
 
     // ② The attach authorization, before any write: the permission to create
     // an attachment and the attach rule (parent EDIT), then the parent read as
     // the caller and the organization the attachment is written in.
     await this.assertMayAttach(request.parentObject, request.parentId, caller);
-    const organizationId = await this.organizationOfParent(
-      engine,
-      { parentObject: request.parentObject, parentId: request.parentId, organizationId: callerOrganization },
-      caller,
-    );
-    const fileOrganization = nonEmptyString(file.organization_id) ? file.organization_id : null;
-    if (fileOrganization !== null && fileOrganization !== organizationId) {
-      refuse(
-        'RECORD_NOT_FOUND',
-        404,
-        `Cannot attach a file to ${request.parentObject}/${request.parentId}: the record does not exist in the ` +
-          'organization the upload was started in.',
-      );
-    }
+    const organizationId = await this.organizationOfUploadsParent(engine, request.parentObject, request.parentId, file, caller);
     const writeContext: StorageWriteContext = { organizationId };
 
     // ③ The attachment and the commit — one unit, as the caller.
@@ -557,6 +547,156 @@ export class FileAttachmentService
       throw err;
     }
     return { fileId: file.id, attachmentId: attachmentId!, size: Number(file.size ?? 0) };
+  }
+
+  /**
+   * The caller's own upload, fit to be attached by the call that completes it:
+   * both arms of the commit door ask this before anything else.
+   */
+  private async requireOwnPendingUpload(
+    engine: FileAttachmentEngine,
+    storage: IStorageService,
+    store: StorageMetadataStore,
+    fileId: string,
+    caller: ExecutionContext,
+    arm: 'attachTo' | 'newVersionOf',
+  ): Promise<FileRecord> {
+    // Read as the system, by id, as the commit door reads it; nothing about the
+    // row is answered before the ownership rule has passed, and a missing row
+    // gets the same answer as another user's.
+    const file = await store.getFile(fileId);
+    if (!file || !isFileUploader(caller.userId, file)) {
+      refuse(NOT_UPLOADER_CODE, NOT_UPLOADER_STATUS, NOT_UPLOADER_MESSAGE);
+    }
+    if (file.status !== 'pending') {
+      refuse(
+        'RESOURCE_CONFLICT',
+        409,
+        'This upload is already completed, so it cannot be attached on completion. An upload is attached in the ' +
+          `call that completes it: start a new upload and complete it with ${arm}.`,
+      );
+    }
+    if (file.scope !== ATTACHMENTS_SCOPE) {
+      refuse(
+        'INVALID_REQUEST',
+        400,
+        `This upload was started in the '${String(file.scope ?? 'user')}' scope, and only an upload in the ` +
+          `'${ATTACHMENTS_SCOPE}' scope is attached to a record. Start the upload with scope '${ATTACHMENTS_SCOPE}'.`,
+      );
+    }
+    const callerOrganization = nonEmptyString(caller.tenantId) ? caller.tenantId : null;
+    if (organizationOutOfWriteReach(store, file, { organizationId: callerOrganization }) !== null) {
+      refuse(
+        'PERMISSION_DENIED',
+        403,
+        `${arm}: this upload was started in another organization than the one the caller acts in; ` +
+          'switch back to that organization to attach it.',
+      );
+    }
+    if ((await findFileHolder(engine, file.id, file as unknown as Record<string, unknown>)) !== null) {
+      refuse(
+        'RESOURCE_CONFLICT',
+        409,
+        'This upload is already attached to a record or owned by a record field, so it cannot be attached on ' +
+          `completion. Start a new upload and complete it with ${arm}.`,
+      );
+    }
+    const notHeld = await heldBytesRefusal(storage, file);
+    if (notHeld !== null) refuse('RESOURCE_CONFLICT', 409, notHeld);
+    return file;
+  }
+
+  /**
+   * The organization an upload is attached in: its parent record's, read as the
+   * caller ({@link organizationOfParent}). An upload started in another one is
+   * refused as if the record did not exist.
+   */
+  private async organizationOfUploadsParent(
+    engine: FileAttachmentEngine,
+    parentObject: string,
+    parentId: string,
+    file: FileRecord,
+    caller: ExecutionContext,
+  ): Promise<string | null> {
+    const callerOrganization = nonEmptyString(caller.tenantId) ? caller.tenantId : null;
+    const organizationId = await this.organizationOfParent(
+      engine,
+      { parentObject, parentId, organizationId: callerOrganization },
+      caller,
+    );
+    const fileOrganization = nonEmptyString(file.organization_id) ? file.organization_id : null;
+    if (fileOrganization !== null && fileOrganization !== organizationId) {
+      refuse(
+        'RECORD_NOT_FOUND',
+        404,
+        `Cannot attach a file to ${parentObject}/${parentId}: the record does not exist in the ` +
+          'organization the upload was started in.',
+      );
+    }
+    return organizationId;
+  }
+
+  async uploadNewVersionAs(input: UploadNewVersionInput, context: ExecutionContext): Promise<UploadedNewVersion> {
+    const caller = requireUserContext(context);
+    const request = validateUploadNewVersionInput(input);
+    const engine = this.deps.getEngine();
+    const storage = this.deps.getStorage();
+    if (!engine || !storage) refuse('SERVICE_UNAVAILABLE', 503, NOT_READY_MESSAGE);
+    const store = new StorageMetadataStore(engine);
+    const file = await this.requireOwnPendingUpload(engine, storage, store, request.fileId, caller, 'newVersionOf');
+
+    // The caller's read decides whether the attachment exists for them. Its
+    // columns are then read as the system: field security may hide some.
+    let readable: unknown;
+    try {
+      readable = await engine.findOne('sys_attachment', { where: { id: request.attachmentId } }, { context: caller });
+    } catch (err) {
+      if ((err as { status?: unknown })?.status !== 403) throw err;
+    }
+    const attachment = readable ? await readStoredAttachment(engine, request.attachmentId) : null;
+    if (!attachment) throw recordNotFoundError('sys_attachment', request.attachmentId, caller);
+
+    const parentObject = String(attachment.parent_object);
+    const parentId = String(attachment.parent_id);
+    await this.assertMayUploadNewVersion(engine, parentObject, parentId, caller);
+    const organizationId = await this.organizationOfUploadsParent(engine, parentObject, parentId, file, caller);
+
+    if (request.expectedFileId !== undefined && request.expectedFileId !== attachment.file_id) {
+      throw attachmentChangedError(attachment);
+    }
+    const { logger } = this.deps;
+    return writeNewVersion({
+      engine,
+      store,
+      logger: { info: (message) => logger.debug?.(message), warn: (message) => logger.warn(message) },
+      caller,
+      attachment,
+      file,
+      fileContext: { organizationId },
+      note: request.note,
+      eTag: request.eTag,
+    });
+  }
+
+  /**
+   * Who may upload a new version: whoever may attach a file to the record. The
+   * one place that says so. No `sys_attachment` is inserted, so the insert's
+   * own opt-in gate (`enable.files`) is asked here.
+   */
+  private async assertMayUploadNewVersion(
+    engine: FileAttachmentEngine,
+    parentObject: string,
+    parentId: string,
+    caller: ExecutionContext,
+  ): Promise<void> {
+    await this.assertMayAttach(parentObject, parentId, caller);
+    let definition: { enable?: { files?: unknown } } | null | undefined;
+    try {
+      definition = engine.getSchema?.(parentObject) as typeof definition;
+    } catch {
+      definition = undefined; // unreadable reads as undeclared: refused, as the insert's gate answers
+    }
+    if (definition?.enable?.files !== true) throw filesDisabledError(parentObject);
   }
 
   async assertMayAttach(parentObject: string, parentId: string, context: ExecutionContext): Promise<void> {
@@ -781,11 +921,7 @@ export class FileAttachmentService
       : organizationId === null
         ? { isSystem: true }
         : { isSystem: true, tenantId: organizationId };
-    if (typeof engine.transaction !== 'function') {
-      await work(base, false);
-      return;
-    }
-    await engine.transaction((trxCtx, info) => work(trxCtx as Record<string, unknown>, info?.owned === true), base);
+    await runInOneUnit(engine, base, work);
   }
 
   /**
