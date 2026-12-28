@@ -128,6 +128,7 @@ import {
 } from './dataset-executor.js';
 import { zeroDecimalsFor, type ZeroDecimals } from './zero-rows.js';
 import { measureDrillScopes, type MeasureSource } from './drill-scope.js';
+import { nestRelationshipPaths } from './strategies/cross-object-where.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
 import { noteRowRestriction, type RowRestrictionRequest } from './dataset-row-restriction.js';
 import {
@@ -4506,6 +4507,7 @@ export class AnalyticsService implements IAnalyticsService {
         filter: scoped.filter,
         measureFilterOf: (m) => scopedMeasureFilter(scoped, m, scoped.cube.name),
         sourceOf: (m) => datasetMeasureSource(scoped, m),
+        nestPaths: (leg) => nestRelationshipPaths(leg, scoped.cube, dataset.object, this.hopReference),
       });
     }
 

@@ -352,10 +352,12 @@ export interface AnalyticsResult {
      * A measure is LEFT OUT when no list filter on `object` can select its
      * records, and a measure left out offers no drill: a derived measure
      * (it combines other measures, so it has no record set of its own), and a
-     * measure whose scope names a relationship path (`account.region`, as a
-     * filter key or inside a `$field` reference), which the record list
-     * refuses as a filter key. The nested-relation form
-     * (`{ account: { region: 'emea' } }`) is kept: the record list serves it.
+     * measure whose scope holds a relationship path that the nested-relation
+     * form cannot say: one under `$not`, one compared with a `$field`
+     * reference, or a dotted `$field` reference. Every other path
+     * (`account.region`, as a filter key or as the measure's own field) is
+     * answered in that form (`{ account: { region: 'emea' } }`), because the
+     * record list serves it and refuses a dotted key.
      * Keyed by the selection's measure names, so a `<measure>__compare`
      * column has no entry: its records lie in another window, and its base
      * measure's entry with {@link compareDrillRanges} selects them.

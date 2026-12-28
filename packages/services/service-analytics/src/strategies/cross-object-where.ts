@@ -270,3 +270,23 @@ export function lowerCrossObjectWhere(
   const rewritten = walk(where, false);
   return { where: rewritten, served, unserved };
 }
+
+/**
+ * A condition in object-field names with every dotted path respelled that
+ * {@link lowerCrossObjectWhere} serves; the others stay as written. For a
+ * reader that holds no strategy: a drill's list filter (`drill-scope.ts`).
+ */
+export function nestRelationshipPaths(
+  condition: Record<string, unknown>,
+  cube: Cube,
+  baseObject: string,
+  referenceOf: HopReference | undefined,
+): Record<string, unknown> {
+  return lowerCrossObjectWhere(condition, {
+    cube,
+    baseObject,
+    referenceOf,
+    resolveField: (member) => member,
+    isCrossObject: (field) => field.includes('.'),
+  }).where ?? condition;
+}

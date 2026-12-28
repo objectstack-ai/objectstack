@@ -192,6 +192,7 @@ describe('[#30526] the scope walk', () => {
       filter: undefined,
       measureFilterOf: (m) => (m === 'listed' ? ([['status', '=', 'paid']] as never) : undefined),
       sourceOf: (m) => (m === 'ghost' ? undefined : { kind: 'rows' }),
+      nestPaths: (leg) => leg,
     });
     expect(scopes).toEqual({ counted: {} });
   });
@@ -201,6 +202,7 @@ describe('[#30526] the scope walk', () => {
 
 const OBJECT = 'invoice_30526';
 const ACCOUNT = 'account_30526';
+const REP = 'rep_46448';
 const quiet = { debug() {}, info() {}, warn() {}, error() {}, child() { return quiet; } };
 
 /**
@@ -249,8 +251,14 @@ describe('[#30526] on a real engine, a drill composed with the scope lists exact
     engine.registry.registerObject({
       name: ACCOUNT,
       label: 'Account',
-      fields: { tier: { name: 'tier', type: 'text' } },
+      fields: {
+        tier: { name: 'tier', type: 'text' },
+        note: { name: 'note', type: 'text' },
+        credit: { name: 'credit', type: 'number' },
+        rep: { name: 'rep', type: 'lookup', reference: REP },
+      },
     } as never);
+    engine.registry.registerObject({ name: REP, label: 'Rep', fields: { area: { name: 'area', type: 'text' } } } as never);
     engine.registry.registerObject({
       name: OBJECT,
       label: 'Invoice',
@@ -267,7 +275,8 @@ describe('[#30526] on a real engine, a drill composed with the scope lists exact
     } as never);
     await engine.syncSchemas();
     await installDefaultOrganization(engine);
-    await engine.insert(ACCOUNT, { id: 'a1', tier: 'gold' } as never);
+    await engine.insert(REP, { id: 'r1', area: 'north' } as never);
+    await engine.insert(ACCOUNT, { id: 'a1', tier: 'gold', credit: 100, rep: 'r1' } as never);
     await engine.insert(ACCOUNT, { id: 'a2', tier: 'silver' } as never);
     for (const inv of INVOICES) await engine.insert(OBJECT, { ...inv } as never);
     for (const [face, caps] of [
@@ -367,27 +376,73 @@ describe('[#30526] on a real engine, a drill composed with the scope lists exact
     }
   });
 
-  it('a relationship path in a measure\'s or the dataset\'s filter (native face, which joins it) leaves that scope out', async () => {
-    const joined = DatasetSchema.parse({
-      ...invoices,
-      name: 'invoices_joined_30526',
-      include: ['account'],
-      measures: [
-        { name: 'invoice_count', aggregate: 'count' },
-        { name: 'gold_dotted', aggregate: 'count', filter: { 'account.tier': 'gold' } },
-      ],
-    });
-    const answer = await faces.native.queryDataset(joined, { dimensions: ['region'], measures: ['invoice_count', 'gold_dotted'] }, CTX);
-    expect(answer.rows.map((r) => [r.region, Number(r.gold_dotted)]).sort()).toEqual([['apac', 1], ['emea', 2]]);
-    expect(answer.drillScopes).toEqual({ invoice_count: { kind: 'sale' } });
-
-    const scoped = DatasetSchema.parse({ ...joined, name: 'invoices_joined_scope_30526', filter: { 'account.tier': 'gold' } });
-    const whole = await faces.native.queryDataset(scoped, { dimensions: ['region'], measures: ['invoice_count'] }, CTX);
-    expect(whole.rows.length).toBe(2);
-    expect(whole.drillScopes).toEqual({});
+  // [#46448] The dataset door serves a dotted path, the record list its nested form.
+  const joined = DatasetSchema.parse({
+    ...invoices,
+    name: 'invoices_joined_46448',
+    include: ['account', 'account.rep'],
+    measures: [
+      { name: 'invoice_count', aggregate: 'count' },
+      { name: 'gold', aggregate: 'count', filter: { 'account.tier': 'gold' } },
+      { name: 'gold_sum', aggregate: 'sum', field: 'total', filter: { 'account.tier': 'gold' } },
+      { name: 'not_gold', aggregate: 'count', filter: { 'account.tier': { $ne: 'gold' } } },
+      { name: 'other_tier', aggregate: 'count', filter: { 'account.tier': { $nin: ['gold'] } } },
+      { name: 'no_note', aggregate: 'count', filter: { 'account.note': { $null: true } } },
+      { name: 'north', aggregate: 'count', filter: { 'account.rep.area': 'north' } },
+      { name: 'gold_or_store', aggregate: 'count', filter: { $or: [{ 'account.tier': 'gold' }, { channel: 'store' }] } },
+      { name: 'gold_north', aggregate: 'count', filter: { 'account.tier': 'gold', 'account.rep.area': 'north', status: 'paid' } },
+    ],
   });
 
-  it('CONTROL the record list refuses a relationship path as a filter key, which is why such a scope is left out', async () => {
+  for (const face of ['native', 'objectql'] as const) {
+    it(`${face} face: a measure filtered through a relationship lists the records it counted, at one hop and at two`, async () => {
+      const measures = joined.measures.map((m) => m.name);
+      const answer = await faces[face].queryDataset(joined, { dimensions: ['region'], measures }, CTX);
+      expect(Object.keys(answer.drillScopes!).sort()).toEqual([...measures].sort());
+      expect(answer.drillScopes!.gold).toEqual({ $and: [{ kind: 'sale' }, { $and: [{ account: { tier: 'gold' } }] }] });
+      const total = Object.fromEntries(measures.map((m) => [m, answer.rows.reduce((s, r) => s + Number(r[m]), 0)]));
+      // i6 has no account: no operator on the account's field matches it.
+      expect(total).toEqual({
+        invoice_count: 6, gold: 3, gold_sum: 35, not_gold: 2, other_tier: 2, no_note: 5, north: 3, gold_or_store: 5, gold_north: 2,
+      });
+      for (const [i, row] of answer.rows.entries()) {
+        for (const m of measures) {
+          const listed = await drilled(answer, i, m);
+          const expected = m === 'gold_sum' ? listed.reduce((s, r) => s + Number(r.total), 0) : listed.length;
+          expect(expected, `${row.region} ${m}`).toBe(Number(row[m]));
+        }
+      }
+    });
+
+    it(`${face} face: a dataset filtered through a relationship keeps every scope`, async () => {
+      const scoped = DatasetSchema.parse({ ...joined, name: 'invoices_joined_scope_46448', filter: { 'account.tier': 'gold' }, measures: [{ name: 'invoice_count', aggregate: 'count' }] });
+      const answer = await faces[face].queryDataset(scoped, { dimensions: ['region'], measures: ['invoice_count'] }, CTX);
+      expect(answer.rows.map((r) => [r.region, Number(r.invoice_count)]).sort()).toEqual([['apac', 1], ['emea', 3]]);
+      for (const [i, row] of answer.rows.entries()) expect((await drilled(answer, i, 'invoice_count')).length).toBe(Number(row.invoice_count));
+    });
+  }
+
+  it('native face: a sum over a field of the related record lists the records it added', async () => {
+    const limits = DatasetSchema.parse({ ...joined, name: 'invoices_limits_46448', measures: [{ name: 'limits', aggregate: 'sum', field: 'account.credit' }] });
+    const answer = await faces.native.queryDataset(limits, { dimensions: ['region'], measures: ['limits'] }, CTX);
+    // Only a1 (gold) has a credit, 100.
+    for (const [i, row] of answer.rows.entries()) expect((await drilled(answer, i, 'limits')).length * 100, String(row.region)).toBe(Number(row.limits));
+  });
+
+  it('a path the nested form cannot say leaves its measure out: one under $not', async () => {
+    const unsaid = DatasetSchema.parse({
+      ...joined,
+      name: 'invoices_unsaid_46448',
+      measures: [
+        { name: 'invoice_count', aggregate: 'count' },
+        { name: 'negated', aggregate: 'count', filter: { $not: { 'account.tier': 'gold' } } },
+      ],
+    });
+    const answer = await faces.native.queryDataset(unsaid, { dimensions: ['region'], measures: ['invoice_count', 'negated'] }, CTX);
+    expect(answer.drillScopes).toEqual({ invoice_count: { kind: 'sale' } });
+  });
+
+  it('CONTROL the record list refuses a relationship path as a filter key, which is why such a scope is written nested', async () => {
     const err = await engine.find(OBJECT, { where: { 'account.tier': 'gold' } } as never).then(() => null, (e: { code?: string; status?: number }) => e);
     expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_FIELD', status: 400 });
   });
