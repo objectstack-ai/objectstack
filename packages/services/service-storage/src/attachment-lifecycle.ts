@@ -952,9 +952,11 @@ export function createSysFileReapGuard(
  * until an explicit AbortMultipartUpload — reaping only the row would strand
  * them, with `backend_upload_id` (the sole pointer) gone.
  *
- *  - `completed`: the multipart was already finalized into a real object —
- *    nothing to abort (an abort would `NoSuchUpload`-error and wedge the reap).
- *    Confirm the row.
+ *  - `completed`: the multipart was already finalized into a real object.
+ *    Confirm the row, always. A backend that is handed the upload's key
+ *    (`setUploadKey`, S3) ended its multipart with the completion, so it is not
+ *    called. One that keeps the chunks itself (local) may still hold some it
+ *    could not remove: it is asked to, and a refusal is no veto.
  *  - no `backend_upload_id`, or an adapter without `abortChunkedUpload`:
  *    nothing to abort. Confirm.
  *  - otherwise (in_progress / failed / expired with a backend upload): abort
@@ -975,11 +977,24 @@ export function createUploadSessionReapGuard(
       if (id === undefined || id === null) continue;
 
       const backendId = typeof row.backend_upload_id === 'string' ? row.backend_upload_id : '';
-      // Nothing to abort → just reap the row: no backend multipart, an already
-      // -completed upload (its parts became an object), or an adapter that
-      // can't abort.
-      if (!backendId || row.status === 'completed' || !storage || typeof storage.abortChunkedUpload !== 'function') {
+      // Nothing to abort → just reap the row: no backend multipart, or an
+      // adapter that can't abort.
+      if (!backendId || !storage || typeof storage.abortChunkedUpload !== 'function') {
         confirmed.push(id);
+        continue;
+      }
+      const inner: any = typeof (storage as any).getInner === 'function' ? (storage as any).getInner() : storage;
+      if (row.status === 'completed') {
+        confirmed.push(id);
+        if (typeof inner?.setUploadKey === 'function') continue;
+        try {
+          await storage.abortChunkedUpload(backendId);
+        } catch (err) {
+          logger.warn(
+            `[storage] reap guard: the leftover chunks of completed sys_upload_session ${id} could not be removed ` +
+              `(${(err as Error)?.message ?? err}); its row is reaped, so remove them by hand`,
+          );
+        }
         continue;
       }
 
@@ -990,7 +1005,6 @@ export function createUploadSessionReapGuard(
         // the S3 key. `setUploadKey` is S3-specific and off the IStorageService
         // contract; the inner adapter is reached directly (the swappable proxy
         // forwards it too); a no-op for `local`.
-        const inner: any = typeof (storage as any).getInner === 'function' ? (storage as any).getInner() : storage;
         if (typeof row.key === 'string' && row.key && typeof inner?.setUploadKey === 'function') {
           inner.setUploadKey(backendId, row.key);
         }

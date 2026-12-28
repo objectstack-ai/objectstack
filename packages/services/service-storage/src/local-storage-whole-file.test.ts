@@ -16,6 +16,8 @@ import type { WriteStream } from 'node:fs';
 const disk = vi.hoisted(() => ({
   /** Fails the stream write that would pass this many bytes. */
   streamBytesLeft: undefined as number | undefined,
+  /** Opens a write stream's file this many milliseconds late. */
+  openDelay: 0,
   /** Fails the close of a write stream. */
   failClose: false,
   /** `writeFile` of a Buffer writes half of it, then fails. */
@@ -34,7 +36,9 @@ vi.mock('node:fs', async (importOriginal) => {
     return disk.streamBytesLeft >= 0;
   };
   const streamFs = {
-    open: actual.open,
+    open(...args: unknown[]) {
+      setTimeout(() => (actual.open as (...a: unknown[]) => void)(...args), disk.openDelay);
+    },
     write(fd: number, data: Buffer, offset: number, length: number, position: number | null, done: Done) {
       if (!takes(length)) { setImmediate(() => done(full())); return; }
       actual.write(fd, data, offset, length, position, done as never);
@@ -49,8 +53,8 @@ vi.mock('node:fs', async (importOriginal) => {
   };
   return {
     ...actual,
-    createWriteStream(path: string) {
-      const stream: WriteStream = actual.createWriteStream(path, { fs: streamFs } as never);
+    createWriteStream(path: string, options?: object) {
+      const stream: WriteStream = actual.createWriteStream(path, { ...options, fs: streamFs } as never);
       const emit = stream.emit.bind(stream) as (event: string, ...args: unknown[]) => boolean;
       // Recorded, so every case can assert there was none.
       (stream as { emit: typeof emit }).emit = (event, ...args) => {
@@ -76,6 +80,7 @@ vi.mock('node:fs', async (importOriginal) => {
 });
 
 import { LocalStorageAdapter } from './local-storage-adapter.js';
+import { createUploadSessionReapGuard } from './attachment-lifecycle.js';
 import { StorageMetadataStore } from './metadata-store.js';
 import { registerStorageRoutes } from './storage-routes.js';
 import { promises as fs } from 'node:fs';
@@ -121,6 +126,7 @@ describe('LocalStorageAdapter: a file appears under its key only when it is whol
   function disarm() {
     disk.streamBytesLeft = undefined;
     disk.failClose = false;
+    disk.openDelay = 0;
     disk.cutWriteFile = false;
   }
 
@@ -173,6 +179,8 @@ describe('LocalStorageAdapter: a file appears under its key only when it is whol
     return { uploadId, resumeToken, key, parts };
   }
 
+  const backendIdOf = async (uploadId: string) => (await store.getSession(uploadId))!.backend_upload_id ?? uploadId;
+
   const complete = (uploadId: string, parts: unknown[]) =>
     call(`POST ${BASE}/upload/chunked/:uploadId/complete`, { params: { uploadId }, body: { uploadId, parts } });
 
@@ -223,6 +231,72 @@ describe('LocalStorageAdapter: a file appears under its key only when it is whol
     expect(await holds(key, WHOLE)).toBe(true);
     expect(await filesOutsideParts()).toEqual([key]);
     expect((await store.getSession(uploadId))!.status).toBe('completed');
+  });
+
+  it('a completion with a chunk that cannot be read leaves nothing behind and can be sent again', async () => {
+    const { uploadId, key, parts } = await readyUpload();
+    const chunk = join(rootDir, '.parts', await backendIdOf(uploadId), '00000001');
+    await fs.rename(chunk, `${chunk}.away`);
+
+    disk.openDelay = 50;
+    expect((await complete(uploadId, parts))._status).toBe(500);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(await filesOutsideParts()).toEqual([]);
+
+    disarm();
+    await fs.rename(`${chunk}.away`, chunk);
+    expect((await complete(uploadId, parts))._status).toBe(200);
+    expect(await holds(key, WHOLE)).toBe(true);
+  });
+
+  it('a finished upload takes no more chunks and leaves none behind: a chunk whose body ends after the completion', async () => {
+    const { uploadId, resumeToken, key, parts } = await readyUpload();
+
+    const late = await call(`PUT ${BASE}/upload/chunked/:uploadId/chunk/:chunkIndex`, {
+      params: { uploadId, chunkIndex: '0' },
+      headers: { 'x-resume-token': resumeToken },
+      rawBody: async () => {
+        expect((await complete(uploadId, parts))._status).toBe(200);
+        return FIRST;
+      },
+    });
+
+    expect(late._status).toBe(409);
+    expect(late._json.error.code).toBe('RESOURCE_CONFLICT');
+    expect(await fs.readdir(join(rootDir, '.parts'))).toEqual([]);
+    expect(await holds(key, WHOLE)).toBe(true);
+    expect((await store.getSession(uploadId))!.status).toBe('completed');
+  });
+
+  it('a finished upload leaves no chunks behind: the reap guard removes those the completion could not', async () => {
+    const { uploadId, parts } = await readyUpload();
+    const rm = vi.spyOn(fs, 'rm').mockRejectedValue(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+    expect((await complete(uploadId, parts))._status).toBe(200);
+    rm.mockRestore();
+    expect(await fs.readdir(join(rootDir, '.parts'))).toHaveLength(1);
+
+    const row = (await store.getSession(uploadId))!;
+    const warn = vi.fn();
+    const guard = createUploadSessionReapGuard(() => adapter, { info: vi.fn(), warn } as any);
+    expect(await guard('sys_upload_session', [row as any])).toEqual([row.id]);
+
+    expect(await fs.readdir(join(rootDir, '.parts'))).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('a completion that fails after another one finished the upload leaves it completed', async () => {
+    const { uploadId, key, parts } = await readyUpload();
+    const assemble = adapter.completeChunkedUpload.bind(adapter);
+    vi.spyOn(adapter, 'completeChunkedUpload').mockImplementationOnce(async (id, held) => {
+      // The other completion runs whole before this one reaches the backend.
+      expect((await complete(uploadId, parts))._status).toBe(200);
+      return assemble(id, held);
+    });
+
+    expect((await complete(uploadId, parts))._status).toBe(500);
+
+    expect((await store.getSession(uploadId))!.status).toBe('completed');
+    expect(await holds(key, WHOLE)).toBe(true);
   });
 
   it('a completion stands when its parts cannot be removed afterwards', async () => {

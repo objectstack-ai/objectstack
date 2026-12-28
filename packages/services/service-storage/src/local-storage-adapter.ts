@@ -220,10 +220,12 @@ export class LocalStorageAdapter implements IStorageService {
    * Put a file together under a temporary name and give it its own only once
    * `write` has written and closed all of it: a name holds a whole file or
    * what it held before. After a failure the temporary file is gone and the
-   * error is the caller's. Every write of file bytes goes through here.
+   * error is the caller's; `write` settles with its file closed either way,
+   * or the removal could come before the file. The target's directory must
+   * exist. Every stored object and every chunk goes through here; an upload's
+   * own record file (`_meta.json`) does not.
    */
   private async writeWhole(target: string, write: (path: string) => Promise<void>): Promise<void> {
-    await fs.mkdir(dirname(target), { recursive: true });
     const temporary = join(dirname(target), temporaryName());
     try {
       await write(temporary);
@@ -246,6 +248,7 @@ export class LocalStorageAdapter implements IStorageService {
   ): Promise<void> {
     return this.track('put', async () => {
       const filePath = this.resolvePath(key);
+      await fs.mkdir(dirname(filePath), { recursive: true });
 
       if (data instanceof Buffer) {
         await this.writeWhole(filePath, (path) => fs.writeFile(path, data));
@@ -555,6 +558,8 @@ export class LocalStorageAdapter implements IStorageService {
       throw new Error(`uploadChunk: partNumber must be a positive integer (got ${partNumber})`);
     }
     const partPath = this.resolvePartPath(uploadId, partNumber);
+    // Its directory is `initiateChunkedUpload`'s to make: one that is gone means
+    // the upload is over, and it takes no more chunks.
     await this.writeWhole(partPath, (path) => fs.writeFile(path, data));
     // ETag for local mode = hex md5 of part bytes (matches S3 single-part ETag format)
     const { createHash } = await import('node:crypto');
@@ -581,15 +586,25 @@ export class LocalStorageAdapter implements IStorageService {
     const partPaths = sortedParts.map((p) => this.resolvePartPath(uploadId, p.partNumber));
 
     // Streamed part by part, never a part read whole. `pipeline` listens to
-    // both sides, and settles only once the file is closed.
-    await this.writeWhole(this.resolvePath(targetKey), (path) =>
-      pipeline(async function* () {
-        for (const partPath of partPaths) yield* createReadStream(partPath);
-      }, createWriteStream(path)),
-    );
+    // both sides; when the reading side fails it settles before the file is
+    // closed, so the close is awaited beside it.
+    const finalPath = this.resolvePath(targetKey);
+    await fs.mkdir(dirname(finalPath), { recursive: true });
+    await this.writeWhole(finalPath, async (path) => {
+      const out = createWriteStream(path);
+      const closed = new Promise<void>((resolve) => { out.once('close', resolve); });
+      try {
+        await pipeline(async function* () {
+          for (const partPath of partPaths) yield* createReadStream(partPath);
+        }, out);
+      } finally {
+        await closed;
+      }
+    });
 
     // The parts go last: a completion that failed can be sent again. The file
-    // stands by now, so parts that cannot be removed do not undo it.
+    // stands by now, so parts that cannot be removed do not undo it; the
+    // upload-session reap guard tries them again.
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
     return targetKey;
   }
