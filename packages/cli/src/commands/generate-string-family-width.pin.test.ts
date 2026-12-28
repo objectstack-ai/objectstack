@@ -198,7 +198,10 @@
  * L7b changes the column a real PostgreSQL deployment gets and this file
  * reported everything fine; L7 reddened only because a source-text assertion
  * here happens to quote the line the mutation landed on — luck about placement,
- * not coverage. The premise is now carried in two halves:
+ * not coverage. One exception is by design: on MySQL an unbounded column whose
+ * field declares more than `TEXT` holds there is LONGTEXT. It is no width, and
+ * the typescript format asks for it too. The premise is now carried in two
+ * halves:
  *
  *   - HERE, in §F2's dialect-parity block: the two width bodies and the
  *     dispatch mirror are asked on a driver configured for EACH dialect the
