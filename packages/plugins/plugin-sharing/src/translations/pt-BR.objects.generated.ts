@@ -155,6 +155,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Destinatário",
         help: "O usuário, a equipe, a unidade de negócios, o cargo ou a fila específicos que recebem o acesso — ou, para o tipo de destinatário \"Campo\", o nome do campo do registro que guarda o usuário ou usuários com quem compartilhar."
       },
+      recipient_expand_as: {
+        label: "Alcance da unidade de negócios",
+        help: "Para uma regra que compartilha cada registro com a unidade de negócios indicada em um de seus campos: se as unidades subordinadas são incluídas. Ainda não disponível."
+      },
       access_level: {
         label: "Nível de acesso",
         help: "O que os destinatários podem fazer com os registros correspondentes — lê-los, ou lê-los e editá-los.",

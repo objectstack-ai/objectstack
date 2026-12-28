@@ -47,6 +47,7 @@
  */
 
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
+import { UNIT_WORDS } from './unit-rule-pass.js';
 
 /** Recipients named by one `$in`, for portability across drivers. */
 const DELETE_CHUNK = 200;
@@ -57,8 +58,6 @@ export const REACH_PAGE = 500;
 /** Rules named by one grouped read of {@link readHoldersOfDeclaredRules}, for the same reason. */
 const RULES_PAGE = 200;
 
-/** The `recipient_type`s of a grant row that names a business unit. */
-const UNIT_WORDS = ['business_unit', 'unit_and_subordinates'];
 
 /** One holder of a rule's grants: the recipient, and the organization the grants are stamped with. */
 export interface DeclaredRuleHolder {
@@ -92,7 +91,7 @@ export interface DeclaredRuleRecipientCheckPort {
   shouldStop?: () => boolean;
 }
 
-/** A `field` or `user` rule: its holders are not judged, only its rows that name a unit are asked for. */
+/** A `field` or `user` rule whose rows name people: its holders are not judged, only its rows that name a unit are asked for. */
 function onlyUnitRowsAreAsked(rule: SharingRuleRow): boolean {
   return rule.recipient_type === 'field' || rule.recipient_type === 'user';
 }
@@ -129,7 +128,7 @@ export async function readHoldersOfDeclaredRules(
     [...new Set(rules.filter((rule) => onlyUnitRowsAreAsked(rule) === unitRowsOnly).map((rule) => String(rule.id)))];
   await Promise.all([
     ask(idsOf(false), {}),
-    ask(idsOf(true), { recipient_type: { $in: UNIT_WORDS } }),
+    ask(idsOf(true), { recipient_type: { $in: [...UNIT_WORDS] } }),
   ]);
   return held;
 }
@@ -146,7 +145,7 @@ export async function withdrawRetiredRecipientsOfDeclaredRule(
   const first = projections[0];
   if (!first) return 0;
   if (onlyUnitRowsAreAsked(first)) {
-    const units = { source: 'rule', source_id: first.id, recipient_type: { $in: UNIT_WORDS } };
+    const units = { source: 'rule', source_id: first.id, recipient_type: { $in: [...UNIT_WORDS] } };
     const held = port.held ? distinctRecipients(port.held) : await port.aggregate({
       where: units,
       groupBy: ['recipient_id'],

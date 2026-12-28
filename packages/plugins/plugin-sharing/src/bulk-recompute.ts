@@ -348,6 +348,18 @@ export function readAffectedRows(hookCtx: any): AffectedRows {
 }
 
 /**
+ * Every id a `before` hook stashed for this write, however many: for a consumer that
+ * settles records as sets, so {@link RULE_RECOMPUTE_ROW_CAP} is not its bound. `null` when
+ * they are not known.
+ */
+export function allAffectedIds(hookCtx: any): readonly string[] | null {
+  const seen = stashHost(hookCtx)?.[AFFECTED_ROW_IDS_KEY] as Set<string> | undefined;
+  if (seen) return seen.size > 0 ? [...seen] : null;
+  const affected = readAffectedRows(hookCtx);
+  return affected.kind === 'rows' ? affected.ids : null;
+}
+
+/**
  * The asynchronous half of the ruling: re-grant after the synchronous revoke.
  *
  * Deliberately in-process and dependency-free rather than routed through

@@ -2,9 +2,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * What an update pays, on an object with a business unit field, for the unit, the
- * object's lock and the read of the rules (ADR-0172 D2), where no rule names the
- * field: when it carries the field, and when it leaves it alone. The hooks are stand-ins: `unit-field/measure.ts` says what they send.
+ * What a save pays for a sharing rule that takes the business unit from the record
+ * (ADR-0172 D2): on an object with such a rule and on one that could have one, for updates
+ * that move the record, that send its unit again and that leave it alone, and for inserts.
  *
  *   node packages/qa/dogfood/bench/sql-perf/unit-field.mjs --db-url postgres://postgres@127.0.0.1:5432/bench
  *
