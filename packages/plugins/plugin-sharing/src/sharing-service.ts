@@ -706,8 +706,10 @@ export interface SharingServiceOptions {
    */
   bypassObjects?: string[];
   /**
-   * [ADR-0057] Late-bound lookup for the enterprise hierarchy-scope resolver
-   * (`hierarchy-scope-resolver` service). Returns null in the open edition.
+   * [ADR-0057] Late-bound lookup for the hierarchy-scope resolver. The plugin
+   * answers a distribution's own (`hierarchy-scope-resolver` service) when there
+   * is one, else the platform's (`hierarchy/hierarchy-wiring.ts`). Absent or
+   * null → a hierarchy scope fails closed to owner-only.
    */
   hierarchyResolver?: () => IHierarchyScopeResolver | null | undefined;
   /**
@@ -3201,11 +3203,10 @@ export class SharingService implements ISharingService {
   /**
    * [ADR-0057] Resolve the owner-id set for a DEPTH scope. `own`/unset/`org`
    * resolve locally to the caller. HIERARCHY scopes (`unit` / `unit_and_below`
-   * / `own_and_reports`) are an ENTERPRISE capability resolved by a pluggable
-   * {@link IHierarchyScopeResolver} (`hierarchy-scope-resolver` service, shipped
-   * only by `@objectstack/security-enterprise`). The open edition has none, so
-   * this fails CLOSED to owner-only — a hierarchy scope NEVER widens without the
-   * enterprise resolver (the spec gate also refuses to compile such a grant).
+   * / `own_and_reports`) are resolved by a pluggable
+   * {@link IHierarchyScopeResolver}: the platform's own, or the one a
+   * distribution registers. A service built without either fails CLOSED to
+   * owner-only — a hierarchy scope NEVER widens without a resolver.
    *
    * [#5859 / #5852] The PRODUCER side of {@link HierarchyScopeContext}: the
    * authoritative `organizationId` is filled from the execution context's
