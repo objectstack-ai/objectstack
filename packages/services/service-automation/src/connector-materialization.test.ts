@@ -463,7 +463,7 @@ describe('ADR-0150 D3 — a declared connector name resolves by (package, name) 
     });
 
     describe('[#31699 review M1] the credential listing reads each declaring entry\'s own instance', () => {
-        const REF = 'OS_TEST_31699_LISTING_REF';
+        const REF = 'TEST_31699_LISTING_REF';
         const auth = { type: 'bearer', credentialRef: REF } as ConnectorInstanceAuth;
         afterEach(() => { delete process.env[REF]; });
         /** A's instance reaches its upstream; B's cannot (degraded). */
