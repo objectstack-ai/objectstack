@@ -360,6 +360,61 @@ describe('RecordAttachmentsPanel — who is offered what', () => {
     expect(within(dialog).getAllByRole('button', { name: /^Download/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Download version 2']);
     expect(server.calls.filter((c) => c.call.includes('/storage/files/'))).toHaveLength(1);
   });
+
+  it('a restored version is its file\'s uploader\'s, not the restorer\'s', async () => {
+    state.restricted = true;
+    const user = await mount(3, (s) => {
+      // The reader added version 1; somebody else restored it as version 3.
+      s.versions[0]!.uploadedBy = 'u1';
+      Object.assign(s.versions[2]!, { fileId: 'f1', uploadedBy: 'u3' });
+      s.servedFiles = ['f1'];
+    });
+    const downloads = (dialog: HTMLElement) =>
+      within(dialog).queryAllByRole('button', { name: /^Download/ }).map((b) => b.getAttribute('aria-label'));
+    const dialog = await openHistory(user);
+    expect(downloads(dialog)).toEqual(['Download version 3', 'Download version 1']);
+  });
+
+  it('restoring somebody else\'s version does not make its file the reader\'s', async () => {
+    state.restricted = true;
+    const user = await mount(3, (s) => {
+      Object.assign(s.versions[2]!, { fileId: 'f1', uploadedBy: 'u1' });
+      s.servedFiles = [];
+    });
+    const dialog = await openHistory(user);
+    expect(within(dialog).queryByRole('button', { name: /^Download/ })).toBeNull();
+  });
+});
+
+describe('RecordAttachmentsPanel — a file dropped on an open dialog', () => {
+  const dropOn = (element: HTMLElement, ...files: File[]) => fireEvent.drop(element, { dataTransfer: { files, types: ['Files'] } });
+
+  it('is the new version\'s file on "Upload new version", and is not uploaded behind it', async () => {
+    const user = await mount(1);
+    await choose(user, 'Upload new version');
+    pickVersion(pdf('first.pdf'));
+    const dialog = await screen.findByTestId('attachment-version-upload');
+    dropOn(dialog, pdf('dropped.pdf'));
+    expect(await within(dialog).findByText('dropped.pdf')).toBeInTheDocument();
+    expect(server.calls).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: 'Upload' }));
+    expect(await screen.findByRole('button', mark(2))).toBeInTheDocument();
+    expect(server.sent('BYTES')).toHaveLength(1);
+  });
+
+  it('does nothing on the history, and does not replace the files being asked about', async () => {
+    const user = await mount(2);
+    const history = await openHistory(user);
+    server.calls = [];
+    dropOn(history, pdf('other.pdf'));
+    await user.keyboard('{Escape}');
+    dropOn(screen.getByTestId('record-attachments-panel'), pdf());
+    const question = await screen.findByTestId('attachment-same-name');
+    dropOn(question, pdf('other.pdf'));
+    expect(question).toBeInTheDocument();
+    expect(question).toHaveTextContent('contract.pdf');
+    expect(server.calls).toEqual([]);
+  });
 });
 
 describe('RecordAttachmentsPanel — a file named like a listed attachment', () => {

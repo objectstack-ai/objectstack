@@ -963,10 +963,16 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       void refresh(true);
     }
   };
-  /** The versions of one attachment are on one record, so one that somebody else uploaded answers for them all. */
+  /**
+   * The versions of one attachment are on one record, so one file that somebody
+   * else uploaded answers for them all. A file's uploader is who added the first
+   * version that names it: a restore names an older file again, for another person.
+   */
   const downloadableVersions = async (versions: AttachmentVersion[]) => {
     if (!restricted) return () => true;
-    const own = (version: AttachmentVersion) => !!callerId && version.uploadedBy === callerId;
+    const oldestFirst = [...versions].sort((a, b) => a.versionNumber - b.versionNumber);
+    const own = (version: AttachmentVersion) =>
+      !!callerId && oldestFirst.find((v) => v.fileId === version.fileId)?.uploadedBy === callerId;
     const other = versions.find((version) => !own(version));
     const served = !!other && (await signedUrlFor({ file_id: other.fileId }).then(() => true, () => false));
     return (version: AttachmentVersion) => served || own(version);
@@ -1081,16 +1087,20 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   // A drop anywhere on the panel uploads, like 「+ 上传」. While files are
   // uploading the Upload button is disabled and a drop is taken (so the browser
   // does not open the file) but not uploaded, and no drop hint is offered.
+  // A dialog of the panel is elsewhere in the page and its events still come
+  // here: a file dropped on one never uploads behind it. The dialog of a new
+  // version takes it as its file.
+  const onPanel = (e: React.DragEvent<HTMLDivElement>) => e.currentTarget.contains(e.target as Node);
   const dropHandlers = uploadOffered
     ? {
         onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
           if (!dragHasFiles(e)) return;
           e.preventDefault();
-          if (uploading) {
+          if (uploading || (!onPanel(e) && !newVersion)) {
             e.dataTransfer.dropEffect = 'none';
             return;
           }
-          if (!dragOver) setDragOver(true);
+          if (onPanel(e) && !dragOver) setDragOver(true);
         },
         onDragLeave: (e: React.DragEvent<HTMLDivElement>) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false);
@@ -1099,7 +1109,10 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
           if (!dragHasFiles(e)) return;
           e.preventDefault();
           setDragOver(false);
-          if (!uploading) handleFiles(e.dataTransfer.files);
+          if (uploading) return;
+          const file = e.dataTransfer.files[0];
+          if (onPanel(e)) handleFiles(e.dataTransfer.files);
+          else if (newVersion && file) setNewVersion({ ...newVersion, file });
         },
       }
     : {};
