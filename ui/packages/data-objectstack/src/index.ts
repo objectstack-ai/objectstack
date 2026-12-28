@@ -3902,7 +3902,9 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   // one a read that did not happen.
   private metadataReadWarningListeners = new Set<MetadataReadWarningListener>();
   // Subscribers registered via onObjectsServed() (objectstack#46634).
-  private objectsServedListeners = new Set<ObjectsServedListener>();
+  private objectsServedListeners = new Map<ObjectsServedListener, (() => void) | undefined>();
+  /** Counts the {@link clearCache} calls that drop the served definitions: an answer asked for before one is not reported. */
+  private servedCleared = 0;
 
   constructor(config: {
     /**
@@ -5069,21 +5071,37 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * adapter: a by-name read, a list read of its client, an app bundle
    * (objectstack#46634). Returns an unsubscribe function. A definition
    * answered from a cache was reported when it was read, and is not again.
+   *
+   * `onCleared` is called when {@link clearCache} drops them: forget what was
+   * reported so far. It may run while React renders, so it sets no state.
    */
-  onObjectsServed(callback: ObjectsServedListener): () => void {
-    this.objectsServedListeners.add(callback);
+  onObjectsServed(callback: ObjectsServedListener, onCleared?: () => void): () => void {
+    this.objectsServedListeners.set(callback, onCleared);
     return () => {
       this.objectsServedListeners.delete(callback);
     };
   }
 
+  /**
+   * Taken as a request leaves: what reports its answer to the
+   * {@link onObjectsServed} subscribers, in the language it asked in. An answer
+   * that lands after a {@link clearCache} is not reported.
+   */
+  private objectsServedReport(): (objects: readonly unknown[]) => void {
+    const language = this.requestLanguage();
+    const cleared = this.servedCleared;
+    return (objects) => {
+      const named = objects.filter((object) => object && typeof object === 'object');
+      if (named.length === 0 || cleared !== this.servedCleared) return;
+      this.tellObjectsServed((listener) => listener({ language, objects: named }));
+    };
+  }
+
   /** Notify the {@link onObjectsServed} subscribers, isolated like {@link emitWriteWarning}. */
-  private emitObjectsServed(language: string, objects: readonly unknown[]): void {
-    const named = objects.filter((object) => object && typeof object === 'object');
-    if (named.length === 0) return;
-    for (const listener of this.objectsServedListeners) {
+  private tellObjectsServed(tell: (listener: ObjectsServedListener, onCleared: (() => void) | undefined) => void): void {
+    for (const [listener, onCleared] of this.objectsServedListeners) {
       try {
-        listener({ language, objects: named });
+        tell(listener, onCleared);
       } catch (err) {
         console.warn('ObjectStackAdapter: objects-served listener error', err);
       }
@@ -5111,10 +5129,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     const original = meta.getItems.bind(meta);
     meta.getItems = ((...args: Parameters<typeof original>) => {
       if (args[0] !== 'object' || this.objectsServedListeners.size === 0) return original(...args);
-      const language = this.requestLanguage();
+      const report = this.objectsServedReport();
       return original(...args).then((answer) => {
         const items = Array.isArray(answer) ? answer : (answer as { items?: unknown } | null | undefined)?.items;
-        if (Array.isArray(items)) this.emitObjectsServed(language, items);
+        if (Array.isArray(items)) report(items);
         return answer;
       });
     }) as typeof meta.getItems;
@@ -5330,11 +5348,11 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     await this.connect();
     // The client's conditional read: a `304` is answered as `notModified`,
     // any other refusal rejects (the store reads that as no bundle).
-    const language = this.requestLanguage();
+    const report = this.objectsServedReport();
     const answer = await this.client.meta.getAppBundle(appId, etag ? { ifNoneMatch: etag } : undefined);
     if (answer.notModified) return { status: 'unchanged' };
     const items = indexAppBundle(answer.data);
-    this.emitObjectsServed(language, [...(items.get('object')?.values() ?? [])].map((entry) => entry.item));
+    report([...(items.get('object')?.values() ?? [])].map((entry) => entry.item));
     // A bundle holding a member whose field visibility the server could not
     // settle is served `no-store` with no validator: it answers the reads
     // that waited on it and is not kept.
@@ -6765,14 +6783,14 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   private async fetchObjectSchemaFresh(objectName: string): Promise<unknown> {
     const bundled = await this.appBundles.read('object', objectName);
     // After that wait: the request below goes out in the language of now.
-    const language = this.requestLanguage();
+    const report = this.objectsServedReport();
     const body: any = bundled ? structuredClone(bundled.envelope) : await this.requestObjectSchema(objectName);
     // Unwrap defensively across server/SDK response shapes: the standard
     // `{ success, data }` envelope, an `{ item }` wrapper, or the bare item.
     const data = body && typeof body === 'object' && 'success' in body && 'data' in body ? body.data : body;
     const item = data && typeof data === 'object' && 'item' in data ? data.item : data;
     // A bundled answer was reported when its bundle landed (objectstack#46634).
-    if (!bundled) this.emitObjectsServed(language, [item]);
+    if (!bundled) report([item]);
     // [#5729] Carry the ENVELOPE's per-column sortability projection
     // (objectstack#10235) across the unwrap that just discarded it.
     //
@@ -9006,15 +9024,23 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
-   * Clear all cache entries and statistics.
+   * Clear all cache entries and statistics, and tell the
+   * {@link onObjectsServed} subscribers to forget what they were told.
+   *
+   * `keepServed` leaves them what they hold until each object is read again:
+   * for a refresh of the same signed-in world, where the texts on screen stay
+   * right but for what was just changed.
    */
-  clearCache(): void {
+  clearCache(options?: { keepServed?: boolean }): void {
     this.metadataCache.clear();
     // objectstack#27627 — the world the bundles were read in is gone (an
     // organization, session or locale switch).
     this.appBundles.clear();
     // objectstack#43826 — and so are the rows read in it.
     this.heldListReads.clear();
+    if (options?.keepServed) return;
+    this.servedCleared += 1;
+    this.tellObjectsServed((_listener, onCleared) => onCleared?.());
   }
 
   /**

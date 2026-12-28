@@ -88,7 +88,7 @@ export { useObjectLabel, useSafeFieldLabel } from './useObjectLabel.js';
 
 // The definitions the server served, which those lookups read in the
 // deployment's source language, and the loader's note of that language.
-export { readsSourceText, recordServedObjects, withSourceLanguage } from './servedObjectTexts.js';
+export { clearServedObjects, readsSourceText, recordServedObjects, withSourceLanguage } from './servedObjectTexts.js';
 
 // The flow labels a surface that draws a flow reads from the app's `flows`
 // group: the Studio flow designer and the docs viewer's `type: flow` embed.

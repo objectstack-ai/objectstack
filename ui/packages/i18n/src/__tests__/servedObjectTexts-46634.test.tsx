@@ -21,7 +21,7 @@ import { act, cleanup, render, renderHook, screen } from '@testing-library/react
 import { createI18n } from '../i18n';
 import { I18nProvider } from '../provider';
 import { useObjectLabel } from '../useObjectLabel';
-import { readsSourceText, recordServedObjects, withSourceLanguage } from '../servedObjectTexts';
+import { clearServedObjects, readsSourceText, recordServedObjects, withSourceLanguage } from '../servedObjectTexts';
 import { transformSpecTranslations } from '../utils/spec-translations';
 
 const EN = {
@@ -201,6 +201,20 @@ describe('objectstack#46634 — what is already on screen', () => {
     act(() => recordServedObjects(instance, 'en', [CHANGED.en]));
     act(() => { loadBundle(); });
     expect(shown()).toBe('Work email');
+  });
+
+  it('shows the package text again once the kept answers are cleared, and draws nothing for a reader who saw none', async () => {
+    const { instance, shown } = mount('en');
+    act(() => recordServedObjects(instance, 'en', [CHANGED.en]));
+    expect(shown()).toBe('Work email');
+    await act(async () => clearServedObjects(instance));
+    expect(shown()).toBe('Email');
+    cleanup();
+    const plain = mount('en');
+    act(() => recordServedObjects(plain.instance, 'en', [SERVED.en]));
+    const drawn = plain.renders();
+    await act(async () => clearServedObjects(plain.instance));
+    expect(plain.renders()).toBe(drawn);
   });
 
   it('draws nothing again for an answer that changes no text, or for a reader of another language', () => {

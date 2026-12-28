@@ -208,3 +208,20 @@ export function recordServedObjects(i18n: TextStore, language: string, objects: 
   // so what is memoised on a label resolver is computed again.
   if (changed) i18n.addResourceBundle?.(language, 'translation', {}, true, true);
 }
+
+/**
+ * Forget every definition {@link recordServedObjects} keeps, in every language.
+ * They are gone when this returns; a reader on screen that showed one of their
+ * texts is drawn again right after, so this may be called while React renders.
+ */
+export function clearServedObjects(i18n: TextStore): void {
+  const store = i18n.store ?? i18n;
+  const byLanguage = served.get(store);
+  if (!byLanguage) return;
+  served.delete(store);
+  for (const [language, held] of byLanguage) {
+    if (!readsSourceText(i18n, language)) continue;
+    if (![...held.values()].some((object) => overridesBundle(i18n, language, object))) continue;
+    queueMicrotask(() => i18n.addResourceBundle?.(language, 'translation', {}, true, true));
+  }
+}

@@ -119,6 +119,7 @@ describe('ObjectStackAdapter.onObjectsServed (objectstack#46634)', () => {
     const bundle = ds.loadAppBundle('crm').catch(() => undefined);
     await vi.waitFor(() => expect(asked).toHaveLength(1));
     const read = ds.getObjectSchema('contact');
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves the read sends nothing while the bundle is out
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(asked).toHaveLength(1);
     page.documentElement.lang = 'zh-CN';
@@ -127,6 +128,32 @@ describe('ObjectStackAdapter.onObjectsServed (objectstack#46634)', () => {
     await bundle;
     expect(asked).toHaveLength(2);
     expect(events.map((event) => event.language)).toEqual(['zh-CN']);
+  });
+
+  it('clearCache tells the subscribers to forget, and an answer asked for before it is not reported', async () => {
+    const lands: ((response: Response) => void)[] = [];
+    const { ds, asked, events } = await adapterOver(() => new Promise<Response>((resolve) => { lands.push(resolve); }));
+    const cleared = vi.fn();
+    ds.onObjectsServed(() => {}, cleared);
+    const before = ds.getObjectSchema('contact');
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    ds.clearCache();
+    expect(cleared).toHaveBeenCalledTimes(1);
+    const after = ds.getObjectSchema('contact');
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    lands[1](json({ type: 'object', name: 'contact', item: { ...CONTACT, label: 'New' } }));
+    await after;
+    lands[0](json({ type: 'object', name: 'contact', item: CONTACT }));
+    await before;
+    expect(events.map((event) => (event.objects[0] as { label: string }).label)).toEqual(['New']);
+  });
+
+  it('a refresh that keeps the served definitions tells nobody to forget', async () => {
+    const { ds } = await adapterOver(() => json({ type: 'object', name: 'contact', item: CONTACT }));
+    const cleared = vi.fn();
+    ds.onObjectsServed(() => {}, cleared);
+    ds.clearCache({ keepServed: true });
+    expect(cleared).not.toHaveBeenCalled();
   });
 
   it('a listener that throws harms neither the read nor the other listeners', async () => {

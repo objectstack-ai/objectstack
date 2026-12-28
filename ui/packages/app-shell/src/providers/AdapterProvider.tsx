@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch, TokenStorage } from '@object-ui/auth';
 import { AdapterCtx } from '@object-ui/react';
-import { recordServedObjects, useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
+import { clearServedObjects, recordServedObjects, useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import { installSettleSignalGlobal, withSettleSignal } from '../observability/settleSignal.js';
 import { emitWriteWarning, type TranslateFn } from './writeWarningToast.js';
 import { emitSaveAdvisories } from './saveAdvisoryToast.js';
@@ -68,7 +68,10 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
     // The label lookups read the served definitions (objectstack#46634).
     // Subscribed before anyone holds the adapter, so no read goes unheard.
     const keepServedObjects = (a: ObjectStackAdapter) =>
-      a.onObjectsServed?.(({ language, objects }) => recordServedObjects(i18nRef.current, language, objects));
+      a.onObjectsServed?.(
+        ({ language, objects }) => recordServedObjects(i18nRef.current, language, objects),
+        () => clearServedObjects(i18nRef.current),
+      );
 
     if (externalAdapter) {
       const unsubscribe = keepServedObjects(externalAdapter);

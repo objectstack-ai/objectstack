@@ -99,20 +99,33 @@ describe('AdapterProvider hands served definitions to the label lookups (objects
     };
     const readLocales = async () => ({ codes: ['en', 'zh-CN'], defaultLocale: source, sourceLocale: source });
     const pairFor = async () => 'crm.custom';
-    let buffer!: ReturnType<typeof useFieldDisplayTranslationBuffer>;
+    const studio: { current: ReturnType<typeof useFieldDisplayTranslationBuffer> | null } = { current: null };
     const Studio = () => {
-      buffer = useFieldDisplayTranslationBuffer({ active: true, label: 'Contact', order: 2, pairFor, client, locale: 'en', readLocales });
+      const buffer = useFieldDisplayTranslationBuffer({ active: true, label: 'Contact', order: 2, pairFor, client, locale: 'en', readLocales });
+      React.useImperativeHandle(studio, () => buffer);
       return null;
     };
     const { adapter, read } = await page(language, () => served, source, <Studio />);
     // The console's metadata provider drops the adapter's reads on this pulse.
-    const unsubscribe = subscribeMetadataRefresh(() => adapter.clearCache());
+    const unsubscribe = subscribeMetadataRefresh(() => adapter.clearCache({ keepServed: true }));
     await read();
-    await vi.waitFor(() => expect(buffer.sink.language).not.toBeNull());
-    act(() => buffer.sink.stage('contact', 'email', { label: typed }));
-    await act(async () => { expect(await buffer.save()).toEqual({ kind: 'saved' }); });
+    await vi.waitFor(() => expect(studio.current!.sink.language).not.toBeNull());
+    act(() => studio.current!.sink.stage('contact', 'email', { label: typed }));
+    await act(async () => { expect(await studio.current!.save()).toEqual({ kind: 'saved' }); });
     unsubscribe();
     expect(client.publish).toHaveBeenCalledWith('translation', expect.any(String), expect.anything());
     expect(shown()).toBe(typed);
+  });
+
+  it('forgets the kept texts with the adapter’s cache', async () => {
+    let organization = 'one';
+    const { adapter, read } = await page('en', () => (organization === 'one' ? 'Work email' : 'Email'));
+    await read();
+    expect(shown()).toBe('Work email');
+    organization = 'two';
+    await act(async () => adapter.clearCache());
+    expect(shown()).toBe('Email');
+    await read();
+    expect(shown()).toBe('Email');
   });
 });
