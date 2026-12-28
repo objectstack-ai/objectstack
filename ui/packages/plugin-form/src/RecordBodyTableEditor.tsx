@@ -498,9 +498,12 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
         <LineItemsField
           value={rows}
           storedRows={original}
+          linesOf={{ parentObject, childObject: objectName, relationshipField }}
           onChange={onChange}
           disabled={session.saving}
-          contextRecord={record?.data as Record<string, unknown> | undefined}
+          // The header as the user has it in the open edit, not as stored: a
+          // column's rules follow a header field changed in the same edit.
+          contextRecord={headerRow}
           lookupAutofill={lookupAutofillByField(childSchema?.fields as Record<string, unknown> | undefined)}
           columnCurrencies={followedCurrencies}
           columnFields={lineCurrencyFields}

@@ -122,15 +122,20 @@ export interface PostCompanies {
   readonly fewerThanTwoCompanies: boolean;
 }
 
-/** The units of one organization, and which of them are switched off. */
-class OrganizationUnits implements OwningCompanyReader {
+/** Does this kernel have business units at all? */
+export function holdsUnits(ql: PostCompaniesEngine): boolean {
+  return typeof ql.getSchema !== 'function' || Boolean(ql.getSchema(UNIT_OBJECT));
+}
+
+/** The units of one organization (`null`: of none), and which of them are switched off. */
+export class OrganizationUnits implements OwningCompanyReader {
   private readonly on = new Set<string>();
   private readonly off = new Set<string>();
   private companyRows: Promise<OwningCompanyUnit[]> | undefined;
 
   constructor(
     private readonly ql: PostCompaniesEngine,
-    private readonly organizationId: string,
+    private readonly organizationId: string | null,
   ) {}
 
   /** Read once, whoever asks first. */
@@ -164,12 +169,12 @@ class OrganizationUnits implements OwningCompanyReader {
 }
 
 /** The rows of `object` in one organization. A table that was never created holds none; any other fault throws. */
-async function findIn(ql: PostCompaniesEngine, organizationId: string, object: string, where: Row, fields: readonly string[]): Promise<Row[]> {
+async function findIn(ql: PostCompaniesEngine, organizationId: string | null, object: string, where: Row, fields: readonly string[]): Promise<Row[]> {
   try {
     const rows = await ql.find(object, {
       where: { ...where, organization_id: organizationId },
       fields: [...fields],
-      context: { isSystem: true, positions: [], permissions: [], tenantId: organizationId },
+      context: { isSystem: true, positions: [], permissions: [], ...(organizationId !== null ? { tenantId: organizationId } : {}) },
     });
     return Array.isArray(rows) ? rows as Row[] : [];
   } catch (error) {
@@ -220,7 +225,7 @@ const nothingCovered = (fewerThanTwoCompanies: boolean): CoverageAndReach => ({
 
 /** The one computation behind every answer. The module header is the rule. */
 async function coverageIn(ql: PostCompaniesEngine, organizationId: string | null | undefined, asked: Asked): Promise<CoverageAndReach> {
-  const composed = typeof ql.getSchema !== 'function' || Boolean(ql.getSchema(UNIT_OBJECT));
+  const composed = holdsUnits(ql);
   if (!organizationId || !composed) return nothingCovered(!composed);
 
   const units = new OrganizationUnits(ql, organizationId);
@@ -240,7 +245,7 @@ async function coverageIn(ql: PostCompaniesEngine, organizationId: string | null
     const group = groupOf.get(unit);
     return {
       companies: [...new Set(group === undefined ? held : [...held, group])].sort(),
-      ...(group === unit ? { withoutCompany: true, countedUnits } : { withoutCompany: false }),
+      ...(group === unit ? { withoutCompany: true, countedUnits, topOf: [group] } : { withoutCompany: false }),
     };
   };
   const askedUnits = new Set(asked.units);

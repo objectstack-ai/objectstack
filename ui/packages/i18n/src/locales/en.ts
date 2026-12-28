@@ -2237,6 +2237,14 @@ const en = {
     cancelAttachmentUpload: 'Cancel uploading {{name}}',
     removeFailedUpload: 'Remove',
     attachmentTooLarge: 'This file is over the size limit.',
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: 'Version {{version}}',
+    attachmentVersionOpen: 'Version {{version}} of {{name}}: show version history',
+    uploadAttachmentVersion: 'Upload new version',
+    attachmentVersionHistory: 'Version history',
+    attachmentVersionNow: '{{name}} is now version {{version}}',
+    attachmentNewVersionOf: 'New version of {{name}}',
+    attachmentVersionChanged: 'Someone just updated this attachment',
     // Discussion
     discussion: 'Discussion',
     showDiscussion: 'Show Discussion ({{count}})',
@@ -2511,6 +2519,15 @@ const en = {
         targetLabel: 'Target',
         secondLayerTableOnly: 'This chart draws the first grouping; the second is in the computed values.',
       },
+      // objectstack#46552 — what the report builder lets a reader filter by.
+      readerFilters: {
+        label: 'Reader filters',
+        add: 'Add a filter',
+        remove: 'Remove this filter',
+        hint: 'What people can filter this report by when they read it. Only groupings that point to records are listed. If the records have a Tree field, a choice includes everything below it. Nothing they choose is saved.',
+        none: 'This data source has no grouping that points to records, so there is nothing to filter by.',
+        cleared: 'The reader filters were removed, because they belonged to the previous data source.',
+      },
       missing: {
         source: 'Choose a data source',
         noMeasures: 'This data source has no measures',
@@ -2534,6 +2551,9 @@ const en = {
     leaveConfirm: 'Leave without saving? Your unsaved changes will be lost.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: 'Not added up: different units',
+    notAddedCurrency: 'Not added up: different currencies',
     total: 'Total',
     noDataSourceFor: 'No data source available for',
     drillTooMany: 'Too many records are related to this value to list them here. Narrow the dashboard filters and try again.',
@@ -5360,6 +5380,7 @@ const en = {
       productHome: '{{product}} home',
       addApp: 'Add app',
       areasOf: 'Areas of {{app}}',
+      lastPage: 'Last at “{{page}}”',
     },
     systemNav: {
       systemSettings: 'System Settings',

@@ -3858,7 +3858,7 @@
       "title": "A v18 server refuses to boot rather than serve wrongly: against a 17.x-shaped database (a physical organization_id on a non-tenant table, no verified ADR-0131 ceremony marker) it stops before listening with ORGANIZATION_OWNERSHIP_MIGRATION_REQUIRED, naming the tables and the ownership ceremony's plan and apply, and with security on but no identity objects it stops with AuthzIdentityObjectsMissingError",
       "since": "v18",
       "status": "active",
-      "revision": 13,
+      "revision": 14,
       "priority": "P0",
       "surface": "cli",
       "personas": [
@@ -3892,7 +3892,7 @@
           "evidence": "the refusal excerpt"
         },
         {
-          "clause": "the refused boot wrote no row and ran no D10 step: every table the v17 copy held keeps every row and every value in the columns it held (no row added, deleted or changed — so no column dropped, no mirror row deleted, no organization_id attributed), every table the boot created is empty, and `sys_migration` holds no `adr-0131-organization-ownership` marker. The additive schema sync the engine runs before the guard judges (new tables, new columns, new indexes) is expected and is not a failure",
+          "clause": "the refused boot wrote no row and ran no D10 step: every table the v17 copy held keeps every row and every value in the columns it held (no row added, deleted or changed — so no column dropped, no mirror row deleted, no organization_id attributed), every table the boot created is empty, and `sys_migration` holds no `adr-0131-organization-ownership` marker. The additive schema sync the engine runs before the guard judges (new tables, new columns, new indexes) is expected and is not a failure. On MySQL one table the boot created is filled by design and is not a failure: `_objectstack_object_lock`, the driver's lock rows, which hold no data of the customer",
           "oracle": "build",
           "verify": "a row-level diff of the two SQLite snapshots from steps[0], read through SQLite so the `-wal` is included: for each table present before, its pre-existing columns compared row by row (ordered by primary key) — no difference; for each table present only after, its row count — 0; `SELECT id FROM sys_migration WHERE id = 'adr-0131-organization-ownership'` — no row. ⛔ Not a file checksum: in WAL mode the boot's DDL can sit in COPY.db-wal with the main file's hash unchanged, and the additive sync changes the hash with no row written, so a checksum answers neither question",
           "evidence": "per-table row counts before and after, the (empty) row diff over the pre-existing columns, the tables the boot created with their row counts, and the sys_migration read"
@@ -3999,6 +3999,12 @@
           "date": "2026-12-22",
           "change": "steps[1]: the scratch rig resolves @objectstack/plugin-security only through a link of its own. QA record #42740 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 14,
+          "date": "2026-12-28",
+          "change": "acceptance[2].clause names the one table a refused MySQL boot fills by design, `_objectstack_object_lock`: 4,096 lock rows of the driver, read on MySQL 8.0.46 over a database 17.7.0 created. 'Every table the boot created is empty' failed there on a correct product. On PostgreSQL and SQLite the refused boot fills none. The other clauses are unchanged",
+          "ref": "#46588"
         }
       ]
     },

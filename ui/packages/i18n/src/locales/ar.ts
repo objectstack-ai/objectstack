@@ -1801,6 +1801,14 @@ const ar = {
     cancelAttachmentUpload: "إلغاء رفع {{name}}",
     removeFailedUpload: "إزالة",
     attachmentTooLarge: "يتجاوز هذا الملف الحد الأقصى للحجم.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "الإصدار {{version}}",
+    attachmentVersionOpen: "الإصدار {{version}} من {{name}}: عرض سجل الإصدارات",
+    uploadAttachmentVersion: "رفع إصدار جديد",
+    attachmentVersionHistory: "سجل الإصدارات",
+    attachmentVersionNow: "أصبح {{name}} الآن الإصدار {{version}}",
+    attachmentNewVersionOf: "إصدار جديد من {{name}}",
+    attachmentVersionChanged: "تم تحديث هذا المرفق للتو",
     discussion: "المناقشة",
     showDiscussion: "إظهار المناقشة ({{count}})",
     hideDiscussion: "إخفاء المناقشة",
@@ -2187,6 +2195,9 @@ const ar = {
     leaveConfirm: 'هل تريد المغادرة دون حفظ؟ ستفقد التغييرات غير المحفوظة.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "لم يُجمع: وحدات مختلفة",
+    notAddedCurrency: "لم يُجمع: عملات مختلفة",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -4966,6 +4977,7 @@ const ar = {
       productHome: "الصفحة الرئيسية لـ {{product}}",
       addApp: 'إضافة تطبيق',
       areasOf: 'مناطق {{app}}',
+      lastPage: 'آخر صفحة: «{{page}}»',
     },
     activityFeed: {
       title: "النشاط الأخير",
@@ -5356,6 +5368,14 @@ const ar = {
         targetLine: "خط الهدف",
         targetLabel: "الهدف",
         secondLayerTableOnly: "يرسم هذا المخطط التجميع الأول؛ أما الثاني ففي القيم المحسوبة.",
+      },
+      readerFilters: {
+        label: "عوامل تصفية القارئ",
+        add: "إضافة عامل تصفية",
+        remove: "إزالة عامل التصفية هذا",
+        hint: "ما يمكن للقارئ أن يصفّي هذا التقرير حسبه. لا تظهر هنا إلا التجميعات التي تشير إلى سجلات. إذا كان في السجلات حقل شجرة، فإن الاختيار يشمل كل ما هو أدناه. لا يُحفظ أي شيء يختاره.",
+        none: "لا يحتوي مصدر البيانات هذا على تجميع يشير إلى سجلات، لذا لا يوجد ما يمكن التصفية حسبه.",
+        cleared: "أُزيلت عوامل تصفية القارئ لأنها كانت تخص مصدر البيانات السابق.",
       },
       missing: {
         source: "اختر مصدر بيانات",

@@ -232,7 +232,10 @@ already-installed `id` returns **409 Conflict** unless `overwrite: true`.
 
 Publish a package (manifest + metadata) to the package marketplace registry. This is
 publisher tooling, not part of the app SDK surface. A caller needs `manage_metadata`; under
-a `group` or `isolated` tenancy posture only the platform operator may call it.
+a `group` or `isolated` tenancy posture only the platform operator may call it. The running
+server does not load a published package until its next start: until then `GET /packages` and
+`GET /packages/:id` serve it with `status: "installing"`, or with `status: "error"` and the
+reason once a start has refused it, and `DELETE /packages/:id` removes it.
 
 **Body**: `{ manifest: { id: "com.acme.helpdesk", name: "Helpdesk", version: "1.0.0", ... }, metadata: { objects: [...], views: [...], ... } }`  
 **Response**: `{ success: true, message: "...", package: { id: "com.acme.helpdesk", version: "1.0.0" } }`

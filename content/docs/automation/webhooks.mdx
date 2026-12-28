@@ -768,9 +768,10 @@ Notes:
   and it is absent where it could not be read or the record belongs to no
   organization. A bulk event names no company. The company says whose record it
   is. It is not a permission. Of what decides who may read the record, these go by
-  it: the record scope `company` of a permission set, a sharing rule that
-  shares within the record's company (`withinRecordCompany`), and any condition
-  you write on the company yourself, in a sharing rule or a row policy.
+  it: the record scope `company` of a permission set, a default visibility that
+  says own company, a sharing rule that shares within the record's company
+  (`withinRecordCompany`), and any condition you write on the company yourself,
+  in a sharing rule or a row policy.
 - Any additional fields the event carried (e.g. record snapshot data) are
   spread in first. These four are written **last**, so the envelope always
   describes the event even if a publisher's payload happens to carry a field

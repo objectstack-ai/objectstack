@@ -176,9 +176,13 @@ export type CustomAccessKey = (typeof CUSTOM_ACCESS_KEYS)[number];
  * [ADR-0168 D3.1] The values an object extension's `sharingModel` takes:
  * `controlled_by_parent` is not one of them (a detail's access follows its
  * master, and an object the app declares a detail takes no adjustment).
- * Ordered narrowest first, so a value's index reads how wide it is.
+ * Each is two answers, who reads and who changes, so a value's place in the
+ * list says nothing about how wide it is: `default-visibility.ts` splits and
+ * compares them.
  */
-export const CUSTOM_SHARING_MODELS = Object.freeze(['private', 'public_read', 'public_read_write'] as const);
+export const CUSTOM_SHARING_MODELS = Object.freeze([
+  'private', 'company_read', 'company_read_write', 'public_read', 'public_read_company_write', 'public_read_write',
+] as const);
 
 /** One of {@link CUSTOM_SHARING_MODELS}. */
 export type CustomSharingModel = (typeof CUSTOM_SHARING_MODELS)[number];

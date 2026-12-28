@@ -1879,6 +1879,14 @@ const zhHant = {
     cancelAttachmentUpload: '取消上傳 {{name}}',
     removeFailedUpload: '移除',
     attachmentTooLarge: '檔案超出大小限制。',
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: '版本 {{version}}',
+    attachmentVersionOpen: '{{name}} 的版本 {{version}}，檢視版本歷史',
+    uploadAttachmentVersion: '上傳新版本',
+    attachmentVersionHistory: '版本歷史',
+    attachmentVersionNow: '{{name}} 現在是版本 {{version}}',
+    attachmentNewVersionOf: '{{name}} 的新版本',
+    attachmentVersionChanged: '有人剛更新了這個附件',
     // Diff
     // Discussion
     discussion: '討論',
@@ -2096,6 +2104,14 @@ const zhHant = {
         targetLabel: '目標',
         secondLayerTableOnly: '這種圖只畫第一層分組，第二層在計算值裡。',
       },
+      readerFilters: {
+        label: '使用者篩選',
+        add: '新增篩選項',
+        remove: '去掉這個篩選項',
+        hint: '使用者看報表時可以按什麼篩選。這裡只列出指向記錄的分組。記錄有「樹形關係」欄位時，選中一條會包含它下面的全部。所選內容不會儲存。',
+        none: '這個資料來源沒有指向記錄的分組，所以沒有可以篩選的內容。',
+        cleared: '使用者篩選已清掉，因為它們屬於原來的資料來源。',
+      },
       missing: {
         source: '選一個數據來源',
         noMeasures: '這個資料來源沒有可用的指標',
@@ -2111,6 +2127,9 @@ const zhHant = {
     leaveConfirm: '不儲存就離開嗎？未儲存的修改將會丟失。',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: '單位不同，不合計',
+    notAddedCurrency: '幣種不同，不合計',
     total: '總計',
     noDataSourceFor: '沒有可用的資料來源：',
     drillTooMany: '與該值關聯的記錄過多，無法在此列出。請縮小儀表盤篩選範圍後重試。',
@@ -4664,6 +4683,7 @@ const zhHant = {
       productHome: '{{product}} 首頁',
       addApp: '新增應用',
       areasOf: '{{app}} 的模組',
+      lastPage: '上次在“{{page}}”',
     },
     systemNav: {
       systemSettings: '系統設定',

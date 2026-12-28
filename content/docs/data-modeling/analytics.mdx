@@ -41,7 +41,7 @@ export const SalesDataset = defineDataset({
   label: 'Sales',
   object: 'opportunity',
 
-  // Relationships to include BY NAME (lookup / master_detail field names).
+  // Relationships to include BY NAME (lookup, master_detail, user or tree field names).
   // Joins are COMPILED from these — you never write an ON clause.
   include: ['account'],
 
@@ -302,6 +302,52 @@ measures: [
 - Only a dataset query computes it. A query of the cube
   (`POST /analytics/query`) that names a balance measure is refused with
   `400 INVALID_FIELD`.
+
+### A sum with the opposite sign
+
+A stock ledger holds what goes out as a quantity below zero, and a report shows
+it above zero, under *Sold*. `reverseSign: true` turns the sign of a `sum`:
+
+```ts
+{ name: 'sold_qty', aggregate: 'sum', field: 'quantity', filter: { reason: 'sale' }, reverseSign: true },
+```
+
+- Records that add up to -9 are answered as 9, and records that add up to 9 as
+  -9.
+- Totals, order, a `compareTo` column and a `derived` measure all go by the number
+  shown. It works together with a measure `filter` and with `balance`.
+- A click opens the records of the sum. The list shows the stored values, so 9
+  opens records of -4 and -5. A `derived` measure that turns the sign opens none,
+  because a derived measure has no records of its own.
+- Only a `sum` takes it. Only a dataset query computes it: a query of the cube
+  (`POST /analytics/query`) that names such a measure is refused with
+  `400 INVALID_FIELD`.
+
+### Totals over different units or currencies
+
+A quantity whose unit is each record's own (`unitMode: 'record'`) is never added
+up over units, and an amount in each record's own currency
+(`currencyMode: 'record'`) is never added up over currencies. Put the unit or the
+currency among the dimensions, and each row has its number.
+
+A total of such a report or widget keeps the measures that can be added up. The
+others are empty there, and the cell says why:
+
+| Item | Unit | Quantity | Value |
+|---|---|---|---|
+| Bolt | kg | 10 | 300 |
+| Bolt | lb | 7 | 200 |
+| **Total** | | — | **500** |
+
+- A total that groups by the unit, such as one column of a matrix with the units
+  across, has its number.
+- The cell is empty even when all records happen to share one unit, so a report
+  does not change its shape with a filter.
+- A `derived` measure over such a measure has no total either.
+- In the answer the cell is `null`, and the entry of `totals` names the measure
+  with the reason: `notAdded: { quantity: 'unit' }`, or `'currency'`.
+- Without the unit or the currency among the dimensions, the rows themselves are
+  still refused with `400 INVALID_FIELD`.
 
 ### Creating one in Studio
 

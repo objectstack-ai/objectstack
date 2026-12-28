@@ -189,6 +189,7 @@ describe('objectui#8069 — FormPage refuses a faulted visibleWhen at submit', (
 
   it('a faulted readonlyWhen is NOT refused on the client either', async () => {
     renderForm(objectWith({ notes: { readonlyWhen: 'record.priority ==' } }), { edit: true });
+    await userEvent.type(await screen.findByLabelText('Title'), ' v2');
     await submit();
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0].method).toBe('PATCH');
@@ -203,6 +204,7 @@ describe('objectui#8069 — FormPage refuses a faulted visibleWhen at submit', (
 
   it('CONTROL — the same previous-reading visibleWhen submits on an EDIT form', async () => {
     renderForm(objectWith({ notes: { visibleWhen: "previous.status == 'open'" } }), { edit: true });
+    await userEvent.type(await screen.findByLabelText('Title'), ' v2');
     await submit();
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0].method).toBe('PATCH');

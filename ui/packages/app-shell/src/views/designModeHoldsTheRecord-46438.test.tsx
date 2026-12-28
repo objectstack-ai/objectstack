@@ -41,11 +41,13 @@ vi.mock('./MetadataInspector', () => ({
 
 import { I18nProvider } from '@object-ui/i18n';
 import { ComponentRegistry } from '@object-ui/core';
-import { DesignModeActions, MetadataCtx, SchemaRendererProvider, useRecordContext, useRelatedRecordActions, useSchemaContext, type RelatedRecordHandlers } from '@object-ui/react';
+import { AdapterCtx, DesignModeActions, MetadataCtx, SchemaRendererProvider, useRecordContext, useAdapter, useRelatedRecordActions, useSchemaContext, type RelatedRecordHandlers } from '@object-ui/react';
 import '@object-ui/components';
 import '@object-ui/plugin-grid';
 import '@object-ui/plugin-detail';
 import { FavoritesProvider } from '../context/FavoritesProvider';
+import { AuthorizedAssistantsSection } from '../console/connect/AuthorizedAccessList';
+import { DeveloperNamespaceGate } from '../console/connect/DeveloperNamespaceGate';
 import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
 import { RecordApprovalsPanel } from './RecordApprovalsPanel';
 import { RecordAttachmentsPanel } from './RecordAttachmentsPanel';
@@ -76,13 +78,17 @@ const TASK = {
 const OBJECTS = [LEAD, TASK];
 const PHONE: Record<string, string> = { crm_lead: '555-0100', crm_task: '555-0199' };
 
-/** A block of an authored record page: what it finds to write through, by either way a block asks. */
-const handed: { onRecord?: any; inContext?: any } = {};
+/** A block of an authored record page: what it finds to write through, by each way a block asks. */
+const handed: { onRecord?: any; inContext?: any; fromShell?: any } = {};
 ComponentRegistry.register('door-probe', (() => {
   handed.onRecord = useRecordContext()?.dataSource;
   handed.inContext = useSchemaContext().dataSource;
+  handed.fromShell = useAdapter();
   return <p>probe drawn</p>;
 }) as never);
+ComponentRegistry.register('assistants-probe', (() => (
+  <DeveloperNamespaceGate><AuthorizedAssistantsSection forUserId="u2" /></DeveloperNamespaceGate>
+)) as never);
 const PROBE_PAGE = {
   name: 'crm_lead_detail', label: 'Detail', type: 'record', object: 'crm_lead', kind: 'full', isDefault: true,
   regions: [{ name: 'main', width: 'full', components: [{ type: 'door-probe', properties: {} }] }],
@@ -139,11 +145,13 @@ function inApp(element: React.ReactNode, state?: unknown, pages: unknown[] = [])
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
       <MetadataCtx.Provider value={metadata as never}>
         <FavoritesProvider>
+          <AdapterCtx.Provider value={adapter as never}>
           <SchemaRendererProvider dataSource={adapter as never}>
             <MemoryRouter initialEntries={[{ pathname: '/apps/crm/crm_lead/record/L-1', state }]}>
               <Shell><Routes><Route path="/apps/:appName/:objectName/record/:recordId" element={element} /></Routes></Shell>
             </MemoryRouter>
           </SchemaRendererProvider>
+          </AdapterCtx.Provider>
         </FavoritesProvider>
       </MetadataCtx.Provider>
       <Toaster />
@@ -250,13 +258,38 @@ describe('the record header', () => {
 });
 
 describe('a block of an authored record page', () => {
-  it.each(['onRecord', 'inContext'] as const)('finds a data source (%s) that refuses a write in Design mode, and the page\'s own outside it', async (door) => {
+  it.each(['onRecord', 'inContext', 'fromShell'] as const)('finds a data source (%s) that refuses a write in Design mode, and the page\'s own outside it', async (door) => {
     inApp(page(), undefined, [PROBE_PAGE]);
     await screen.findByText('probe drawn', undefined, WAIT);
     expect(handed[door]).toBe(adapter);
     await press('Enter the mode');
     await expect(handed[door].update('crm_lead', 'L-1', {})).rejects.toMatchObject({ userMessage: RECORDS });
     expectNothingWritten();
+  });
+
+  // objectstack#46519 — an administrator's Revoke on a person's record page.
+  it('reads who a person let in, and revokes none of it in Design mode; outside it the revoke is sent', async () => {
+    const clients = {
+      listForUser: vi.fn(async () => ({ clients: [{ id: 'g1', clientId: 'c1', name: 'Cursor', scopes: [], organizationId: null, lastUsedAt: null }], truncated: false })),
+      withdrawForUser: vi.fn(async () => ({})),
+    };
+    adapter.getClient = vi.fn(() => ({ oauth: { authorizedClients: clients } }));
+    const revoke = async () => {
+      const row = () => screen.findByTestId('authorized-assistant', undefined, WAIT);
+      await click(within(await row()).getByRole('button', { name: 'Revoke' }));
+      await click(within(await row()).getByRole('button', { name: 'Revoke' }));
+    };
+    inApp(page(), undefined, [{ ...PROBE_PAGE, regions: [{ name: 'main', width: 'full', components: [{ type: 'assistants-probe', properties: {} }] }] }]);
+    await screen.findByTestId('authorized-assistant', undefined, WAIT);
+
+    await press('Enter the mode');
+    await revoke();
+    expect(await says(RECORDS)).toBeInTheDocument();
+    expect(clients.withdrawForUser).not.toHaveBeenCalled();
+
+    await press('Leave the mode');
+    await revoke();
+    await waitFor(() => expect(clients.withdrawForUser).toHaveBeenCalledWith('u2', 'g1'), WAIT);
   });
 });
 

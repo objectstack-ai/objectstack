@@ -431,3 +431,43 @@ The ruling, verbatim:
 - The surfaces this addendum describes are the engine read path and the
   hook-body title accessor. It makes no statement about any other consumer of
   a record's title.
+
+---
+
+## Addendum (2026-12-27, #46116) — a stored computed field reads its one hop with the platform's rights
+
+Records ruling
+[8116174726](https://github.com/objectstack-ai/objectstack/issues/46116#issuecomment-8116174726)
+on #46116. Items 1 to 4 of the addendum of 2026-10-18 keep governing
+`formula` fields; no section above is edited.
+
+1. A stored computed field (a field that is not a `formula` and declares an `expression`) reads its
+   one hop with the platform's rights on every write that computes it: create, update by id, update
+   by condition, import, flow, and `os migrate stored-expressions`. The stored value is a fact of the
+   record, as a roll-up is a fact of its parent. It does not depend on what the writer may read;
+   item 7 is the one limit.
+2. What a reader is served is decided on read. A reader who may not read a field the expression
+   reads, on the record or on the linked object, is not served the stored field, in a record, a
+   write response, a filter, a sort, a group or an aggregate. The field's own field-level security
+   applies beside that.
+3. A linked record that is not shared with a reader does not withhold the stored field from them:
+   the stored value is a copy this record holds. The build says so where it can see it, and the
+   control is field-level security on the stored field.
+4. No write is refused, and no stored value is replaced by blank, because the writer may not read an
+   input; item 7 is the one limit. A linked record that does not exist still computes blank.
+5. The acting user, the acting user's permissions and the clock in a stored expression remain those
+   of the write.
+6. A `formula` field is unchanged: computed on each read, under the reader's own permissions.
+7. Which linked records the hop may read follows the reference. A link the write itself sets
+   counts only when the writer's own read returns the linked record: the write's reference check
+   (#29029) decides which references the write sets, and the hop reads a record that read does not
+   return as one that does not exist, so the write answers as it does for a missing record. The
+   read asks for the record alone, so a field of it the writer may not read is still computed
+   (item 1). A `master_detail`, `lookup` or `user` link that already stands is read as it stands.
+   A `tree` parent is read only when the writer's own read returns it, also when it already
+   stands: a parent stored before the reference check held `tree` to the writer's read (#46423)
+   was not checked against what its writer may read. So a value read through a tree parent that
+   is not shared with the writer is stored blank. An update by condition stores a computed value
+   only when its patch moves that value (#24619), so a value it does not move stays as stored.
+   One plan can hold both kinds of hop; each reference decides for itself. A reference type added
+   later is read as `tree` is.

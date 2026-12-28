@@ -1514,6 +1514,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
             <LineItemsField
               value={rowState[entry.id]?.rows ?? []}
               storedRows={rowState[entry.id]?.original}
+              linesOf={{ parentObject: parentObjectName, childObject: d.childObject, relationshipField: d.relationshipField }}
               onChange={(rows) => setRows(entry.id, rows)}
               // The grid's own `disabled`: cells locked, and no add,
               // duplicate, remove or reorder while the save is in flight
@@ -2474,7 +2475,8 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   // / Total stack.
   const taxRateField = schema.taxRateField || 'tax_rate';
 
-  const openLines = (expanded && rowState[expanded.entryId]?.rows) || [];
+  const openEntryRows = expanded ? rowState[expanded.entryId]?.rows : undefined;
+  const openLines = openEntryRows || [];
   const expandedRow = expanded ? openLines[expanded.rowIdx] : undefined;
   const expandedEntry = expanded ? entries.find((e) => e.id === expanded.entryId) : undefined;
   const expandedDetail = expandedEntry?.config;
@@ -2501,9 +2503,10 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       columnCurrencies: () => followedColumnCurrencies(followed, header(), homeCurrency),
       columnFields: childSchema?.fields,
       storedRows: openStoredRows,
+      lines: openEntryRows,
       parent: () => header() ?? undefined,
     };
-  }, [expandedEntry, expandedDetail, childSchemas, perms, newRowValuesByChild, homeCurrency, openStoredRows]);
+  }, [expandedEntry, expandedDetail, childSchemas, perms, newRowValuesByChild, homeCurrency, openStoredRows, openEntryRows]);
 
   const defaultsFacts = useCreateDefaultsFacts();
   // The open row editor's answer to "did somebody empty this field".

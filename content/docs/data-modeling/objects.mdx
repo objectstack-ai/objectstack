@@ -361,7 +361,7 @@ indexes: [
 | `isSystem` | `boolean` | System object, protected from deletion (default: `false`) |
 | `managedBy` | `enum` | Lifecycle bucket that sets the default CRUD affordances and write policy — `'platform'` (default), `'config'`, `'system-data'`, `'engine-owned'`, `'append-only'`, `'synced'`, `'better-auth'`. See [Lifecycle bucket](#lifecycle-bucket-managedby) below. |
 | `userActions` | `object` | Per-object override of the CRUD affordances the `managedBy` default implies — `{ create?, edit?, delete?, import?, exportCsv? }`. This is what NARROWS a `system-data` object, opens CSV `import` on one, or opens a verb on an `engine-owned`/`append-only` one. `exportCsv: false` hides the Export entry that downloads the object's data (CSV, XLSX or JSON) on its grids, list views and dataset reports; a Gantt view's PNG / PDF export of its chart is not covered. It refuses no export request, since who may export is the permission set's `allowExport`. A `create` `visibleWhen` reads the parent record wherever a child is created under one: a related list's New and Add, New on its View All page, the Add and Duplicate of a line table, and Duplicate on the child's own record page. A create form that fills in a new parent together with its lines has no parent record yet, so there it is not read. `import` decides the Import entry of the object's own list page and of its related lists on a parent record, where the parent is filled in for every row and a `visibleWhen` / `disabledWhen` reads the parent record. See [Lifecycle bucket](#lifecycle-bucket-managedby). |
-| `sharingModel` | `enum` | Org-Wide Default record visibility. Canonical four only: `'private'`, `'public_read'`, `'public_read_write'`, `'controlled_by_parent'` (detail visibility derived from its master). The legacy aliases (`'read'`, `'read_write'`, `'full'`) were removed from the enum — authoring rejects them. Unset on a custom object resolves to `'private'`. `'private'` needs an owner the platform can read, so it is refused with every `ownership` but `'user'`, unless the object declares an `owner_id` field of its own; never with `'business_unit'` |
+| `sharingModel` | `enum` | Org-Wide Default record visibility. One of `'private'`, `'company_read'`, `'company_read_write'`, `'public_read'`, `'public_read_company_write'`, `'public_read_write'`, `'controlled_by_parent'` (detail visibility derived from its master). The legacy aliases (`'read'`, `'read_write'`, `'full'`) were removed from the enum — authoring rejects them. Unset on a custom object resolves to `'private'`. `'private'` needs an owner the platform can read, so it is refused with every `ownership` but `'user'`, unless the object declares an `owner_id` field of its own; never with `'business_unit'` |
 | `ownership` | `enum` | Record-ownership model: `'user'` (default — injects the reassignable `owner_id` lookup, engaging owner-scoped RLS, "My" views and owner reports, plus `owning_company_id` and `queue`), `'business_unit'` (owned by an org unit rather than a person — injects **no** `owner_id`, and no column for the unit: declare that field yourself if a row records one; declare it with a `sharingModel` other than `'private'`, see [Sharing rules](/docs/permissions/sharing-rules)), `'org'`, or `'none'` (no per-record owner of either kind — Dataverse-style catalog / junction tables; not with `'private'` either). An external member reads such a record only by a row rule, see [Sharing rules](/docs/permissions/sharing-rules#records-without-an-owner-open-a-catalogue-to-a-portal). Distinct from the package `own`/`extend` contribution kind. |
 | `owningCompany` | `object` | Which related records give a new record its company: `{ inheritFrom: ['sales_order', 'contract'] }`. See [The company a record belongs to](#the-company-a-record-belongs-to). |
 | `validations` | `ValidationRule[]` | Object-level validation rules (see [Validation](/docs/data-modeling/validation)) |
@@ -376,7 +376,8 @@ company a new record belongs to into `owning_company_id`, whoever creates it: a
 person, an API caller, an import, a flow, a hook or a seed. The first of these that
 gives an answer wins:
 
-1. the company the create itself names in `owning_company_id`;
+1. the company the create itself names in `owning_company_id`
+   ([which one a person may name](#which-company-a-person-may-name));
 2. the object's source documents, where it declares `owningCompany`: the first
    listed lookup that is filled and whose record has a company;
 3. for a `master_detail` detail that declares no list, the company of its master;
@@ -413,6 +414,36 @@ Only the companies of the organization the write is made in are asked: a record
 created for another organization gets no company, and naming one there is refused.
 Where the write has no organization at all, only units that have none are asked.
 
+#### Which company a person may name
+
+In an organization with several companies, a person names one they reach on the
+object:
+
+- those of the business units they are a member of: the company at or above the unit,
+  and every company below it;
+- those that a position with `writeScope: 'company'` on the object covers;
+- every company, with `writeScope: 'org'` or `modifyAllRecords` on the object.
+
+On a detail with `sharingModel: 'controlled_by_parent'` a record scope has no effect of
+its own, so the write scope on its master counts, and on the master of that one where
+it follows a master too. The scope on an order says it for the order's lines.
+
+A create that names another one is refused with `403 PERMISSION_DENIED`, before any
+uniqueness is judged and without saying which companies there are. That holds at
+every door a person creates through: the API and its batches, an upsert, a clone, a
+form, an MCP tool, each row of an import, and what an action's own code creates for
+the person who started it. A [move](/docs/api/data-api#post-dataobjectmove-company)
+asks the same of the company the record is in and of the one it goes to. A
+[default visibility](/docs/permissions/sharing-rules#own-company) that lets own company
+edit adds no move: who may edit a record by it alone does not move it.
+
+This limits what is chosen, not what the list above works out: a line under a master
+of another company still gets that company. A write the system makes, such as a
+seed or a flow or hook that runs as the system, names any. With one company, or none,
+nothing is limited.
+
+#### Source documents
+
 Declare the source documents on an object whose records are made from another
 document, so that an invoice belongs to the company of its order and not to that
 of the person who types it:
@@ -443,9 +474,11 @@ owningCompany: { inheritFrom: [{ field: 'quote', before: 'contract' }] }
 The company is read once, at create. A record created while the organization had no
 company, sample data loaded before the business units among them, stays empty until
 a system write names one. Changing the owner, the master or a source
-document later leaves it, and an ordinary edit cannot set it. Of the permissions
-only the record scope `company` reads it
-([the rule](/docs/permissions/permission-sets#one-company-of-a-group)). On these objects the name `owning_company_id`
+document later leaves it, and an ordinary edit cannot set it. The record scope
+`company` ([the rule](/docs/permissions/permission-sets#one-company-of-a-group)), a default
+visibility that says [own company](/docs/permissions/sharing-rules#own-company), a sharing rule that
+shares only within the record's company (`withinRecordCompany`, below), and a row rule or a
+sharing rule whose condition names the column decide access by it. On these objects the name `owning_company_id`
 is the platform's, so declaring a field of your own under it is refused, and an
 object extension may never add one.
 
@@ -461,12 +494,15 @@ lookup to `sys_business_unit` of your own. Its name may be
 objects with a user or business-unit owner and never wrote. An upgraded database keeps that column and
 any value in it, a field you declare under the name takes both over, and
 `os migrate plan` does not list the column while nothing declares it.
+After the upgrade, run [`os migrate meta --stored`](/docs/deployment/cli#os-migrate-meta---stored):
+it lists the stored row rules, views and flows that still name the column on an
+object that does not declare it.
 
-A [sharing rule](/docs/permissions/sharing-rules) can read `owning_company_id`:
-one that shares only within the record's company (`withinRecordCompany`) gives a
-record to those holders of its position who cover that company.
-A condition you write on the column yourself, in a sharing rule or a row policy,
-decides access by it too.
+A [sharing rule](/docs/permissions/sharing-rules) can read `owning_company_id` in two
+ways. One that shares only within the record's company (`withinRecordCompany`) gives a
+record to those holders of its position who cover that company. One with a condition
+you write on the column shares the records that meet it. A row policy with such a
+condition decides by the column too.
 
 ### Lifecycle bucket (`managedBy`)
 

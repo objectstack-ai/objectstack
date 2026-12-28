@@ -160,6 +160,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "初期非表示",
         helpText: "画面に出さず、グリッドの列選択に置いた状態で始めます。ユーザーは表示できます。必須項目の列は常に表示されます。"
       },
+      "fieldGroups.formColumns.visibleWhen": {
+        label: "表示条件",
+        helpText: "親レコードに対する CEL 述語（例：parent.has_shelves == true）。TRUE の間、またはいずれかの行がこの列に値を持つ間だけ、グリッドに列があります。未設定：常にあります。"
+      },
       "fieldGroups.inlineEdit": {
         label: "インライン編集",
         helpText: "親のフォームで子をどう編集するか: 編集可能なグリッド、または各行で子の完全なフォームを開くリスト。未設定: グリッド。「関連リスト」と一緒にのみ指定できます。",
@@ -3867,6 +3871,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "measures.balance": {
         label: "残高",
         helpText: "選択した期間内のレコードだけでなく、期間の開始前、または最終日までのすべてを集計します。月初や月末の在庫など、合計と件数に使います。"
+      },
+      "measures.reverseSign": {
+        label: "符号を反転",
+        helpText: "合計を反対の符号で表示します。負の値で保存されている販売数量などに使います。合計のみ。"
       },
       "measures.synonyms": {
         label: "同義語",

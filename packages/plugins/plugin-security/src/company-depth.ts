@@ -139,7 +139,7 @@ export class CompanyDepth implements CompanyDepthAsker {
   private async read(context: any, posts: readonly PostPlace[]): Promise<Coverage> {
     const ql = this.host.ql as PostCompaniesEngine;
     const userId = String(context.userId);
-    const organizationId = text(context.tenantId) ?? await this.onlyOrganization();
+    const organizationId = text(context.tenantId) ?? await onlyOrganizationOf(this.host.resolveKernelService);
     const covered = await resolvePostCompanies(ql, { userId, organizationId, posts });
     const accessible = this.host.tenancyPosture === 'group' && Array.isArray(context.accessible_org_ids) ? context.accessible_org_ids as unknown[] : [];
     const others = [...new Set(accessible.map(text))].filter((id): id is string => id !== null && id !== organizationId);
@@ -151,12 +151,12 @@ export class CompanyDepth implements CompanyDepthAsker {
     }
     return { posts: covered, every: whole.length === others.length + 1, several: { organization: organizationId, whole: whole.sort() } };
   }
+}
 
-  /** The one organization of an installation without a wall between organizations. */
-  private async onlyOrganization(): Promise<string | null> {
-    const tenancy = this.host.resolveKernelService?.('tenancy') as { defaultOrgId?: () => Promise<string | null> } | undefined | null;
-    return typeof tenancy?.defaultOrgId === 'function' ? text(await tenancy.defaultOrgId()) : null;
-  }
+/** The one organization of an installation without a wall between organizations. */
+export async function onlyOrganizationOf(resolveKernelService: CompanyDepthHost['resolveKernelService']): Promise<string | null> {
+  const tenancy = resolveKernelService?.('tenancy') as { defaultOrgId?: () => Promise<string | null> } | undefined | null;
+  return typeof tenancy?.defaultOrgId === 'function' ? text(await tenancy.defaultOrgId()) : null;
 }
 
 /**

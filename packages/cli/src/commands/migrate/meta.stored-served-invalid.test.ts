@@ -161,3 +161,31 @@ describe('os migrate meta --stored — a row the runtime serves invalid makes th
     expect(JSON.parse(written.join(''))).toMatchObject({ clean: true, servedInvalid: 0 });
   }, RUN_TIMEOUT);
 });
+
+describe('os migrate meta --stored — a row that names a field the platform no longer adds makes the run non-green', () => {
+  const place = {
+    id: 'r_9', type: 'permission', name: 'unit_reader', organizationId: null, packageId: null, state: 'active' as const,
+    field: 'owning_business_unit_id', path: 'rowLevelSecurity[0].using', object: 'crm_lead', status: 'missing' as const,
+  };
+  const withPlaces = (...retiredFieldReferences: unknown[]) => ({ ...reportOf(false), retiredFieldReferences });
+
+  it('exits 1, names the row and its place, and says why the run is red', async () => {
+    const { exit, text } = await run(['--stored'], withPlaces(place));
+
+    expect(exit).toBe(1);
+    expect(text).toContain('permission/unit_reader [env-wide] id=r_9 — rowLevelSecurity[0].using:');
+    expect(text).toContain('1 place(s) in stored row rules, views or flows name a field the platform no longer adds.');
+  }, RUN_TIMEOUT);
+
+  it('--json carries the list beside `clean: false`', async () => {
+    const { exit } = await run(['--stored', '--json'], withPlaces(place));
+
+    expect(exit).toBe(1);
+    expect(JSON.parse(written.join(''))).toMatchObject({ clean: false, retiredFieldReferences: [place] });
+  }, RUN_TIMEOUT);
+
+  it('CONTROL — an empty list, and a report from a release without one, stay green', async () => {
+    expect((await run(['--stored', '--json'], withPlaces())).exit).toBeUndefined();
+    expect((await run(['--stored', '--json'], reportOf(false))).exit).toBeUndefined();
+  }, RUN_TIMEOUT);
+});

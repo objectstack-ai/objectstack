@@ -20,7 +20,7 @@ import { isActingApprover } from '../utils/approvalDecisionFold.js';
 import { useAuth, createAuthenticatedFetch } from '@object-ui/auth';
 import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
-import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, usePreviewMode, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
+import { ActionProvider, AdapterCtx, useAdapter, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, usePreviewMode, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
 import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, ownRowDeleteOf, refusalToast, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
@@ -125,7 +125,7 @@ import { endedApprovalOutcome } from './endedApprovalOutcome.js';
 import { recordDeleteRefusedByLock } from './recordDeleteHeldByMaster.js';
 import { useRecordDuplicate } from './recordDuplicateHost.js';
 import { RecordAttachmentsPanel } from './RecordAttachmentsPanel.js';
-import { AttachmentLinkContext, ATTACHMENTS_TAB, dropAttachmentLinkParams, type AttachmentLink } from './attachmentLink.js';
+import { AttachmentLinkContext, ATTACHMENTS_TAB, dropAttachmentLinkParams, RecordNotEditableContext, recordRef, type AttachmentLink } from './attachmentLink.js';
 import { RecordApprovalsPanel, adminRescueTagParts, adminRescueTagText, stepDisplayText } from './RecordApprovalsPanel.js';
 import { ApprovalBandOnceScope, RecordStageMenu, RelatedListConditionsSlotContext } from '@object-ui/plugin-detail';
 import { renderRelatedListConditions } from './relatedListConditions.js';
@@ -159,6 +159,7 @@ import { useActionModal } from '../hooks/useActionModal.js';
 import { useDialogRunToasts } from '../hooks/useDialogRunToasts.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { BackToHomeButton, NotFoundState } from '../components/NotFoundState.js';
+import { RememberedPageFallback } from '../components/RememberedPageFallback.js';
 import { ownRowDeleteDoorOf, resolveCascadeDeleteLabels } from '../hooks/useObjectActions.js';
 import { useRecentItems } from '../hooks/useRecentItems.js';
 
@@ -666,6 +667,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // writes through this source, and no field opens for a value it would refuse.
   const designModeRefusal = useDesignModeRecordRefusal();
   const dataSource = designModeRecordSource(hostDataSource, designModeRefusal);
+  // objectstack#46519 — a block of the page may write through the shell's adapter.
+  const blockAdapter = designModeRecordSource(useAdapter(), designModeRefusal);
   const params = useParams<{
     appName?: string;
     objectName?: string;
@@ -4516,6 +4519,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     return withPhoneBar(
       <NotFoundState
         testId="object-not-found"
+        stays={embedded}
         icon={Database}
         title={t('empty.objectNotFound')}
         description={t('console.objectView.objectNotFoundDescription', { objectName })}
@@ -4533,17 +4537,19 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   }
   if (namedPageState === 'refused') {
     return withPhoneBar(
-      <div className="flex h-full items-center justify-center p-4">
-        <Empty data-testid="record-page-not-found">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-            <FileText className="h-6 w-6 text-muted-foreground" />
-          </div>
-          <EmptyTitle>{t('empty.pageNotFound')}</EmptyTitle>
-          <EmptyDescription>
-            {t('empty.pageNotFoundDescription', { name: requestedPageName })}
-          </EmptyDescription>
-        </Empty>
-      </div>
+      <RememberedPageFallback>
+        <div className="flex h-full items-center justify-center p-4">
+          <Empty data-testid="record-page-not-found">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+              <FileText className="h-6 w-6 text-muted-foreground" />
+            </div>
+            <EmptyTitle>{t('empty.pageNotFound')}</EmptyTitle>
+            <EmptyDescription>
+              {t('empty.pageNotFoundDescription', { name: requestedPageName })}
+            </EmptyDescription>
+          </Empty>
+        </div>
+      </RememberedPageFallback>
     );
   }
 
@@ -4554,11 +4560,15 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // A write deleted the record (`recordDeleted`): it is missing, and no body
   // is drawn, so none of its readers asks the server for it again.
   // Its way out is the object's own list, then Home.
+  // The answer stands on a page opened from memory too (`RememberedPageFallback`)
+  // for a record this view has shown, and in a drawer, which is not that page.
+  const answerStays = embedded || recordDeleted || pageRecordFor === routeRecordKey;
   if (pageRecordStatus === 'missing' || recordDeleted) {
     const listName = servedObjectPluralLabel(objectDef, language, objectPluralLabel);
     return withPhoneBar(
       <NotFoundState
         testId="record-not-found"
+        stays={answerStays}
         icon={Database}
         title={t('empty.recordNotFound', { defaultValue: 'Record not found' })}
         description={t('empty.recordNotFoundDescription', {
@@ -4621,25 +4631,27 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // reasoning as the app-level `appAccessDenied` screen in `AppContent`.
   if (pageRecordStatus === 'forbidden') {
     return withPhoneBar(
-      <div className="flex h-full items-center justify-center p-4">
-        <Empty data-testid="record-access-denied">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-            <Lock className="h-6 w-6 text-muted-foreground" />
-          </div>
-          <EmptyTitle>
-            {t('empty.recordAccessDenied', {
-              object: servedObjectLabel({ name: objectName!, label: objectDef?.label }, language, objectLabel, objectName!),
-              defaultValue: 'You don’t have access to {{object}} records',
-            })}
-          </EmptyTitle>
-          <EmptyDescription>
-            {t('empty.recordAccessDeniedDescription', {
-              defaultValue:
-                'You don’t have permission to view records of this type. Contact your administrator if you think you should have access.',
-            })}
-          </EmptyDescription>
-        </Empty>
-      </div>
+      <RememberedPageFallback stays={answerStays}>
+        <div className="flex h-full items-center justify-center p-4">
+          <Empty data-testid="record-access-denied">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+              <Lock className="h-6 w-6 text-muted-foreground" />
+            </div>
+            <EmptyTitle>
+              {t('empty.recordAccessDenied', {
+                object: servedObjectLabel({ name: objectName!, label: objectDef?.label }, language, objectLabel, objectName!),
+                defaultValue: 'You don’t have access to {{object}} records',
+              })}
+            </EmptyTitle>
+            <EmptyDescription>
+              {t('empty.recordAccessDeniedDescription', {
+                defaultValue:
+                  'You don’t have permission to view records of this type. Contact your administrator if you think you should have access.',
+              })}
+            </EmptyDescription>
+          </Empty>
+        </div>
+      </RememberedPageFallback>
     );
   }
 
@@ -5803,6 +5815,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     // answer. Mounted on every record page with no object named otherwise, so
     // the tree keeps its shape and the page's blocks are not remounted when
     // the read lands or is read again.
+    <AdapterCtx.Provider value={blockAdapter}>
     <DesignModeRecords refusal={designModeRefusal}>
     <ServerReadScope objects={serverReadsRecord && objectName ? [objectName] : NO_SERVER_READ_OBJECTS}>
     {/* objectstack#35892 — a related tab draws the list page's condition row. */}
@@ -5920,6 +5933,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         <InlineEditUploadGateProvider>
         <RecordFormOpenerContext.Provider value={recordFormOpener}>
         <AttachmentLinkContext.Provider value={attachmentLink}>
+        <RecordNotEditableContext.Provider value={recordWriteAllowed ? null : recordRef(objectName!, pureRecordId!)}>
         <RecordEditStateController
           active={recordEditState}
           onExit={exitRecordEditState}
@@ -6347,6 +6361,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         </DiscussionContextProvider>
         </HighlightFieldsProvider>
         </RecordEditStateController>
+        </RecordNotEditableContext.Provider>
         </AttachmentLinkContext.Provider>
         </RecordFormOpenerContext.Provider>
         </InlineEditUploadGateProvider>
@@ -6422,6 +6437,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     </RelatedListConditionsSlotContext.Provider>
     </ServerReadScope>
     </DesignModeRecords>
+    </AdapterCtx.Provider>
   );
   // A drawer draws this view embedded and is its own host. A page is the host
   // of the drawer its related rows and lookups open over it

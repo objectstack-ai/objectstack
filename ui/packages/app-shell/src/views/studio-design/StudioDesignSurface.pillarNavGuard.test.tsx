@@ -66,6 +66,7 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
         { type: 'object', label: 'Object', domain: 'data' },
         { type: 'flow', label: 'Flow', domain: 'automation' },
         { type: 'permission', label: 'Permission', domain: 'security', allowEnvironmentOverlay: true },
+        { type: 'position', label: 'Position', domain: 'security', allowEnvironmentOverlay: true },
       ],
     }),
   };
@@ -208,10 +209,10 @@ function SearchProbe() {
 
 const SET_ADDRESS = '/studio/app.a/access-sets?set=set_a';
 
-async function renderSurfaceAt(url: string) {
+async function renderSurfaceAt(url: string, basename?: string) {
   window.history.replaceState(null, '', url);
   render(
-    <MemoryRouter initialEntries={[url]}>
+    <MemoryRouter initialEntries={[url]} basename={basename}>
       <Routes>
         <Route path="/studio/:packageId/:tab" element={<StudioPillarRedirect><StudioDesignSurface /></StudioPillarRedirect>} />
         {/* objectstack#36899 — a menu type entry opens that type's area list. */}
@@ -405,5 +406,85 @@ describe('a dirty pillar registers with the shell seam (objectui#13253)', () => 
     confirmUnsavedLeave(go);
     expect(go).toHaveBeenCalledTimes(1);
     expect(confirmSpy).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * objectstack#46596 — the open set and the open position are only in the query,
+ * so leaving one for its list changes no path. `/_console` is where a server
+ * serves the Console: the router's path leaves that prefix out, a link's does not.
+ */
+describe.each(['', '/_console'])('an item open in the query, the Console served at "%s/"', (prefix) => {
+  const ITEMS = [
+    {
+      kind: 'set',
+      address: SET_ADDRESS,
+      otherTab: 'system',
+      entry: 'type:permission',
+      edit: () => fireEvent.click(screen.getByTestId('permission-set-flag-allowRead')),
+      ready: 'permission-set-object-row',
+    },
+    {
+      kind: 'position',
+      address: '/studio/app.a/access-positions?position=pos_a',
+      otherTab: 'what',
+      entry: 'type:position',
+      edit: () => fireEvent.change(screen.getByTestId('studio-access-position-label'), { target: { value: 'Renamed' } }),
+      ready: 'studio-access-position-label',
+    },
+  ];
+
+  describe.each(ITEMS)('the $kind page', ({ kind, address, otherTab, entry, edit, ready }) => {
+    const page = () => screen.queryByTestId(`studio-access-${kind}-page`);
+    const unsaved = () => screen.queryByTestId(`studio-access-${kind}-save`);
+    const click = (testId: string) => fireEvent.click(screen.getByTestId(testId));
+
+    beforeEach(async () => {
+      const server = freshServer();
+      const position = { name: 'pos_a', label: 'Position A', permissionSets: ['set_a'] };
+      const client = makeClient(server);
+      const list = client.list;
+      client.list = async (type: string) => (type === 'position' ? [position] : list(type));
+      server.byName.pos_a = position;
+      clientImpl = client;
+      await renderSurfaceAt(prefix + address, prefix || undefined);
+      await screen.findByTestId(ready, undefined, { timeout: 8000 });
+      await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+    });
+
+    it('its breadcrumb asks once: Cancel keeps the edit, OK opens the list', async () => {
+      edit();
+      await waitFor(() => expect(unsaved()).toBeInTheDocument());
+
+      confirmSpy.mockReturnValueOnce(false);
+      click(`studio-access-${kind}-crumb`);
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+      expect(unsaved()).toBeInTheDocument();
+
+      confirmSpy.mockReturnValueOnce(true);
+      click(`studio-access-${kind}-crumb`);
+      expect(confirmSpy).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(page()).not.toBeInTheDocument());
+    });
+
+    it('its own menu entry still asks once', async () => {
+      edit();
+      await waitFor(() => expect(unsaved()).toBeInTheDocument());
+
+      confirmSpy.mockReturnValue(true);
+      fireEvent.click(menuEntry(entry));
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(page()).not.toBeInTheDocument());
+    });
+
+    it('its tabs ask nothing and keep the edit', async () => {
+      edit();
+      await waitFor(() => expect(unsaved()).toBeInTheDocument());
+
+      click(`studio-access-${kind}-tab-${otherTab}`);
+      await waitFor(() => expect(screen.getByTestId('router-search')).toHaveTextContent(`tab=${otherTab}`));
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(unsaved()).toBeInTheDocument();
+    });
   });
 });

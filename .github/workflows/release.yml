@@ -2354,7 +2354,7 @@ jobs:
   # THE AUTOMATIC PUBLISH (ADR-0125, amendment of 2026-12-28). The maintainer's
   # words: 「给 next 单独建一个不需要批准、只允许主分支使用的发布环境，正式版照旧要人批准。」
   # The preflight's last step names the PUBLISH MODE, and `snapshot-next` reads
-  # it for its environment, its name and its token:
+  # it for its environment, its name and how it proves itself to npm:
   #   approval    the lane as the lines above describe it: held at `release`.
   #               Every dispatch, and every scheduled run while the repository
   #               variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` is not exactly
@@ -2364,19 +2364,22 @@ jobs:
   #   automatic   the FIRST attempt of a SCHEDULED run with the switch on, once the preflight has read
   #               the settings: `npm-next` exists and admits branch `main` alone,
   #               and `release` still has a required reviewer. The job runs in
-  #               `npm-next`, which has no reviewer, with that environment's own
-  #               `NPM_NEXT_TOKEN`. A setting that is missing, wrong or unread is
-  #               an UNEXPECTED refusal: red, the card, nothing published.
+  #               `npm-next`, which has no reviewer, and holds no npm token: npm
+  #               accepts GitHub's identity of this job for every package it is
+  #               registered for ("trusted publishing", amendment for #46481). A
+  #               setting that is missing, wrong or unread, or a package npm
+  #               refuses, is an UNEXPECTED refusal: red, the card, nothing
+  #               published.
   # A re-run is a person's act on an old run, so it is never automatic: "Re-run
   # all jobs" is held at `release`, and "Re-run failed jobs", which carries the
   # first attempt's mode, is refused by the guard step. That step reads the
   # switch again too, for a job that queued while somebody turned it off.
   # Lines 2 and 3 above describe the approval mode; everything else in this
-  # header holds in both. ⛔ An npm token cannot be held to one dist-tag, so what
-  # keeps this lane off `latest` is the guard, never the token. ⛔ No other job
-  # names `npm-next` or `NPM_NEXT_TOKEN`, and `publish` stays at the literal
-  # `environment: release`: `snapshot-next.mjs --self-test` reads every workflow
-  # of the repository for both.
+  # header holds in both. ⛔ npm holds neither a token nor a trusted publisher to
+  # one dist-tag, so what keeps this lane off `latest` is the guard. ⛔ No other
+  # job names `npm-next` or holds `id-token: write`, and `publish` stays at the
+  # literal `environment: release`: `snapshot-next.mjs --self-test` reads every
+  # workflow of the repository for all three.
   #
   # What it does, and what it never does:
   #   - snapshots the head of the newest green full-battery run on main, at
@@ -2722,6 +2725,10 @@ jobs:
       # Read only: this job pushes no tag and cuts no Release, so it holds no
       # credential that could.
       contents: read
+      # The automatic mode publishes with this job's identity and no npm token.
+      # Every step can ask for one, the build included; npm accepts it only from
+      # this file, in `npm-next`. ⛔ On no other job, and never on the workflow.
+      id-token: write
     env:
       # The tree the lane's tooling reads, versions and guards: this checkout of
       # the selected commit. The tooling runs from the workflow's commit (the
@@ -2768,8 +2775,6 @@ jobs:
         env:
           COMMIT: ${{ needs.snapshot-next-preflight.outputs.commit }}
           PUBLISH_MODE: ${{ needs.snapshot-next-preflight.outputs.publish-mode }}
-          # Only whether it is set; the token itself is read by the publish step.
-          NEXT_TOKEN_SET: ${{ secrets.NPM_NEXT_TOKEN != '' }}
           # Read again here: the mode was named before this job queued.
           AUTOPUBLISH_SWITCH: ${{ vars.OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -2794,10 +2799,6 @@ jobs:
             # and would otherwise end every day red with nobody told.
             if [ "${AUTOPUBLISH_SWITCH}" != 'true' ]; then
               echo "::error::OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED reads '${AUTOPUBLISH_SWITCH}' in this job and the preflight read 'true': the switch was turned off while this run waited, or a variable of that name exists in the npm-next environment, where it wins over the repository's (delete it there). Refusing; nothing was built or published."
-              exit 1
-            fi
-            if [ "${NEXT_TOKEN_SET}" != 'true' ]; then
-              echo "::error::the secret NPM_NEXT_TOKEN is not set in the npm-next environment. Refusing: this lane never falls back to the stable token."
               exit 1
             fi
           fi
@@ -2852,6 +2853,15 @@ jobs:
         env:
           COMMIT: ${{ needs.snapshot-next-preflight.outputs.commit }}
         run: node "${RUNNER_TEMP}/lane-tooling/scripts/ci/snapshot-next.mjs" preflight --main-ref refs/remotes/origin/main --commit "$COMMIT" --record "${RUNNER_TEMP}/snapshot-next-before.json"
+
+      # Automatic mode: ask npm, for every package, for the credential the publish
+      # will ask for. npm's own command says nothing when it is refused one, and a
+      # package that is not registered would leave the group half on npm. It also
+      # refuses an npm token anywhere in the job. Here, before the version step,
+      # so the card of a refusal names no version: nothing was published.
+      - name: Ask npm whether this job may publish every package (automatic mode)
+        if: needs.snapshot-next-preflight.outputs.publish-mode == 'automatic'
+        run: node "${RUNNER_TEMP}/lane-tooling/scripts/ci/snapshot-next.mjs" trusted-publishing
 
       # The version is `X.Y.Z-next.YYYYMMDD.N` (ADR-0125, amendment of 2026-12-28,
       # #46435): the stable version the pending changesets add up to, today's UTC
@@ -2927,13 +2937,18 @@ jobs:
       # created, and this job holds no credential that could push one.
       - name: Publish to npm under next (no git tag)
         env:
-          # One token per mode, never the other's: an automatic run is handed
-          # `npm-next`'s own, an approved one the token it always used. The
-          # guard above refused an automatic run with none.
-          NPM_TOKEN: ${{ needs.snapshot-next-preflight.outputs.publish-mode == 'automatic' && secrets.NPM_NEXT_TOKEN || needs.snapshot-next-preflight.outputs.publish-mode != 'automatic' && secrets.NPM_TOKEN || '' }}
+          PUBLISH_MODE: ${{ needs.snapshot-next-preflight.outputs.publish-mode }}
+          # Empty in the automatic mode: npm would fall back to a token without a
+          # word where it refuses the job's identity.
+          NPM_TOKEN: ${{ needs.snapshot-next-preflight.outputs.publish-mode != 'automatic' && secrets.NPM_TOKEN || '' }}
         run: |
           set -euo pipefail
-          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" >> "$HOME/.npmrc"
+          # An approved snapshot publishes with the token it always used, and
+          # leaves the identity alone: npm would try that first.
+          if [ "${PUBLISH_MODE}" != 'automatic' ]; then
+            unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" >> "$HOME/.npmrc"
+          fi
           bash scripts/release-snapshot-publish.sh
 
       # Every package of the group at the snapshot version on npm, with the

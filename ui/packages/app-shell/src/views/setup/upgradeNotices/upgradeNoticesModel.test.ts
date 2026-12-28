@@ -8,6 +8,7 @@
  */
 
 import { beforeAll, describe, expect, it } from 'vitest';
+import { CUSTOM_SHARING_MODELS } from '@objectstack/spec/data';
 // The server's rule itself, read from its source: the console has no dependency on this server package.
 import {
   ACCESS_ADJUSTMENT_CLASSES,
@@ -85,8 +86,8 @@ describe('[#41804] grouping and order: the fail-open classes are at the top of t
     };
     const groups = groupNotices(answer);
     expect(groups.map((g) => [g.kind, g.package ?? '', g.findings.map((x) => x.class)])).toEqual([
-      ['attention', '', ['orphan_tightening_lost', 'in_force_wider_than_app']],
-      ['app', CRM, ['unreadable', 'equal_to_app']],
+      ['attention', '', ['orphan_tightening_lost', 'in_force_wider_than_app', 'unreadable']],
+      ['app', CRM, ['equal_to_app']],
       ['app', SHOWCASE, ['vendor_added_set']],
     ]);
     expect(groupNotices({ apps: [], findings: [], planOnlyVendorAddedSets: [] })).toEqual([]);
@@ -165,6 +166,13 @@ describe('[#41804] each notice class says its sentence (zh, the design\'s words)
       .toBe('「客户」的默认可见范围：应用 4.1.0 的默认是「仅负责人」。你的设置是「所有人可查看」，仍在生效，比应用默认更宽。');
   });
 
+  it('every value of a default visibility is said in words, none as it is stored', () => {
+    for (const value of CUSTOM_SHARING_MODELS) {
+      const said = say(f({ class: 'in_force_wider_than_app', type: 'object_extension', name: 'crm_account', cell: 'sharingModel', value, appValue: 'private' }));
+      expect(said, value).not.toContain(value);
+    }
+  });
+
   it('S9: the app widened it; the customer\'s narrower value stays', () => {
     expect(say(f({ class: 'in_force_narrower_than_app', type: 'object_extension', name: 'crm_opportunity', cell: 'sharingModel', value: 'private', appValue: 'public_read' })))
       .toBe('「商机」的默认可见范围：应用的默认是「所有人可查看」。你的设置是「仅负责人」，仍在生效。');
@@ -194,6 +202,16 @@ describe('[#41804] each notice class says its sentence (zh, the design\'s words)
 
   it('an unreadable adjustment says why', () => {
     expect(say(f({ class: 'unreadable', type: 'permission_extension', name: 'crm_sales_user', reason: 'bad json' }))).toContain('（bad json）');
+  });
+
+  it.each([
+    ['permission_extension', 'crm_sales_user', '不授予任何权限'],
+    ['position_extension', 'crm_sales_rep', '不发任何权限集'],
+    ['object_extension', 'crm_account', '仅负责人'],
+  ] as const)('an unreadable %s says what follows from it, and until when', (type, name, consequence) => {
+    const said = say(f({ class: 'unreadable', type, name, reason: 'bad json' }));
+    expect(said).toContain(consequence);
+    expect(said).toContain('删除或修复');
   });
 
   it('[#44321] a class with no sentence names the setting and claims nothing about it; it offers no action', () => {
@@ -307,6 +325,13 @@ describe('[#44321] what a save on the installed version settles: values in force
           }
         }
       }
+    }
+  });
+
+  it('a set closed before the last upgrade still needs attention, whatever version its row is stamped with', () => {
+    for (const basedOn of [V, '4.0.0', undefined]) {
+      const closed = at('unreadable', { cell: undefined, ...(basedOn ? { basedOn } : {}) });
+      expect(groupNotices(answerOf([closed]))).toEqual([{ kind: 'attention', findings: [closed] }]);
     }
   });
 

@@ -504,7 +504,17 @@ describe('[#21418] a bound sentinel reaches no carrier at any site in this packa
             throw rawStatementFault(BOUND_DIALECT_TEXT);
         });
 
-        for (const results of [perProbe, deadSeam]) {
+        // Whether the organization column takes NULL, read before the two keys are described.
+        const keyForm = await collectRuntimeIndexPreflight(
+            async (sql: string) => {
+                if (sql.includes('is_nullable')) throw rawStatementFault(BOUND_DIALECT_TEXT);
+                return [];
+            },
+            { client: 'mysql2', migrations: ['ensureSysSettingIdentityIndex', 'ensureNotificationPreferenceIdentityIndex'] },
+        );
+        expect(keyForm).toHaveLength(2);
+
+        for (const results of [perProbe, deadSeam, keyForm]) {
             expect(results.length).toBeGreaterThan(0);
             expect(inspect(results, { depth: 8 })).not.toContain(SENTINEL);
             for (const probe of results) {

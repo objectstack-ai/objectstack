@@ -48,7 +48,7 @@
  */
 
 import { z } from 'zod';
-import { EXTENSION_FIELD_SUFFIX, ObjectExtensionSchema, extensionAccessKeys, isExtensionFieldName, objectDefaultVisibilityUnavailability, objectDefaultVisibilityUnavailableMessage } from '@objectstack/spec/data';
+import { EXTENSION_FIELD_SUFFIX, ObjectExtensionSchema, companyDefaultVisibilityRefusal, extensionAccessKeys, isExtensionFieldName, objectDefaultVisibilityUnavailability, objectDefaultVisibilityUnavailableMessage } from '@objectstack/spec/data';
 import { MetadataProtectionFields, ORGANIZATION_CUSTOMIZATION_PACKAGE_ID, customizationBasePackageId, isCustomerLayerPackage, isCustomizationPackage } from '@objectstack/spec/kernel';
 import { EXTENSIBLE_IDENTITY_OBJECTS, isExtensibleIdentityObject } from '@objectstack/spec/system';
 import { closureDependencyRemedy, narrowObjectsToPackageClosure } from '@objectstack/lint/runtime';
@@ -437,6 +437,9 @@ export function objectExtensionItemRefusal(
                 },
             ), 'sharingModel');
         }
+        // "Own company" needs records that name one; judged on the object itself.
+        const noCompany = companyDefaultVisibilityRefusal(ownerContributor?.definition ?? served, (item as { sharingModel?: unknown }).sharingModel);
+        if (noCompany !== undefined) return refusal(noCompany, 'sharingModel');
     }
 
     // 8b.

@@ -191,7 +191,7 @@
  */
 
 import { compileCelToFilter } from '@objectstack/formula';
-import { referenceCarrierOf, resolveInjectedSystemColumns } from '@objectstack/spec/data';
+import { defaultVisibilityOf, referenceCarrierOf, resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import { indexObjectGraph, objectsAsServed, objectsWithoutTiedFields, recordsOf, type ObjectGraph } from './object-graph.js';
 import {
   crossClassComparisons,
@@ -356,17 +356,15 @@ function crossClassFinding(
 }
 
 /**
- * The object's effective sharing model, as `SharingService` computes it.
+ * The object's effective sharing model, as `SharingService` computes it: the
+ * bucket of `defaultVisibilityOf` (`@objectstack/spec/data`), the one function
+ * that splits a default visibility, which `effectiveSharingModel` in
+ * `packages/plugins/plugin-sharing/src/sharing-service.ts` answers too. A value
+ * it does not know (a retired ADR-0090 D4 alias such as `read`) fails CLOSED to
+ * `private`: sharing IS enforced there, the rule is live, and the value itself
+ * is `security-owd-alias`' finding.
  *
- * A point-for-point mirror of `effectiveSharingModel` in
- * `packages/plugins/plugin-sharing/src/sharing-service.ts` — same four
- * recognised values, same `null` fall-through, same fail-CLOSED default. It is
- * copied rather than imported for the reason stated at the head of this file:
- * `@objectstack/lint` never depends on a runtime. The same discipline (and the
- * same justification) already governs `resolveCbpRelation` in
- * `validate-security-posture.ts`, which mirrors plugin-security's copy.
- *
- * ## Why the mirror cannot drift into a false positive
+ * ## Why this cannot drift into a false positive
  *
  * Every input this function reads is AUTHORED metadata, and none of it is
  * resolved, defaulted or injected between the authoring tier and the runtime:
@@ -389,19 +387,7 @@ function crossClassFinding(
  * the metadata — see the `## What this rule deliberately does NOT do` section.
  */
 export function effectiveSharingModelOf(obj: AnyRec): 'private' | 'read' | 'public' {
-  const m = obj.sharingModel;
-  if (m === 'private') return 'private';
-  if (m === 'public_read') return 'read';
-  if (m === 'public_read_write' || m === 'controlled_by_parent') return 'public';
-  if (m == null) {
-    const isSystem = obj.isSystem === true || str(obj.name).startsWith('sys_');
-    return isSystem ? 'public' : 'private';
-  }
-  // Fails CLOSED, like the runtime: an unrecognised value (a retired ADR-0090
-  // D4 alias such as `read`/`full`) resolves to `private`, which means sharing
-  // IS enforced there and the rule is live. Reporting it would be a false
-  // positive — and the value itself is already `security-owd-alias`' finding.
-  return 'private';
+  return defaultVisibilityOf(obj).bucket;
 }
 
 /** The master a `controlled_by_parent` detail derives its access from, if named. */
@@ -533,8 +519,8 @@ function anchorFindings(
   // fall-through for `isSystem` / `sys_*`; a CUSTOM object with no OWD fails
   // closed to `private`, so it is NOT reported here).
   const declared =
-    owd === 'public_read_write'
-      ? `declares sharingModel 'public_read_write'`
+    owd != null
+      ? `declares sharingModel '${str(owd)}'`
       : 'declares no sharingModel and is a system object, which resolves to public';
 
   // [#25549] Advice, not a refusal: the runtime admits this rule's grants for
