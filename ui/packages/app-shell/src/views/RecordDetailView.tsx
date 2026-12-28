@@ -125,7 +125,7 @@ import { endedApprovalOutcome } from './endedApprovalOutcome.js';
 import { recordDeleteRefusedByLock } from './recordDeleteHeldByMaster.js';
 import { useRecordDuplicate } from './recordDuplicateHost.js';
 import { RecordAttachmentsPanel } from './RecordAttachmentsPanel.js';
-import { AttachmentLinkContext, ATTACHMENTS_TAB, dropAttachmentLinkParams, type AttachmentLink } from './attachmentLink.js';
+import { AttachmentLinkContext, ATTACHMENTS_TAB, dropAttachmentLinkParams, RecordNotEditableContext, recordRef, type AttachmentLink } from './attachmentLink.js';
 import { RecordApprovalsPanel, adminRescueTagParts, adminRescueTagText, stepDisplayText } from './RecordApprovalsPanel.js';
 import { ApprovalBandOnceScope, RecordStageMenu, RelatedListConditionsSlotContext } from '@object-ui/plugin-detail';
 import { renderRelatedListConditions } from './relatedListConditions.js';
@@ -5920,6 +5920,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         <InlineEditUploadGateProvider>
         <RecordFormOpenerContext.Provider value={recordFormOpener}>
         <AttachmentLinkContext.Provider value={attachmentLink}>
+        <RecordNotEditableContext.Provider value={recordWriteAllowed ? null : recordRef(objectName!, pureRecordId!)}>
         <RecordEditStateController
           active={recordEditState}
           onExit={exitRecordEditState}
@@ -6347,6 +6348,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         </DiscussionContextProvider>
         </HighlightFieldsProvider>
         </RecordEditStateController>
+        </RecordNotEditableContext.Provider>
         </AttachmentLinkContext.Provider>
         </RecordFormOpenerContext.Provider>
         </InlineEditUploadGateProvider>

@@ -138,6 +138,10 @@ export interface FilePreviewDialogProps {
    * a phone. It is offered for every file, one the dialog cannot draw included.
    */
   panel?: FilePreviewPanel;
+  /** The host's own control for the file shown, beside its name, such as a menu of its versions. */
+  fileControl?: React.ReactNode;
+  /** The host's line about the file shown, over it, such as "this is not the latest version". */
+  fileNotice?: React.ReactNode;
   /**
    * The dialog is the page itself, a host's own page for one file: it fills the
    * window and offers no close and no new tab.
@@ -599,6 +603,8 @@ export function FilePreviewDialog({
   onDownload,
   fetchImpl,
   panel,
+  fileControl,
+  fileNotice,
   page = false,
 }: FilePreviewDialogProps) {
   const { t: translate } = useObjectTranslation();
@@ -1174,12 +1180,23 @@ export function FilePreviewDialog({
         <header className={cn('flex h-14 shrink-0 items-center gap-1 border-b ps-3 sm:h-11', page ? 'pe-3' : 'pe-13')}>
           <FileBadge name={file.name} mimeType={file.mimeType} />
           {/* One line on a computer; two on a phone, where one has no room for both. */}
-          <div className="min-w-0 flex-1 px-2 sm:flex sm:items-baseline sm:gap-2">
+          <div className={cn('min-w-0 px-2 sm:flex sm:items-baseline sm:gap-2', !(fileControl && !isMobile) && 'flex-1')}>
             <DialogTitle className="truncate text-sm font-semibold leading-5 sm:min-w-0" title={file.name}>
               {file.name || t('fields.filePreview.title')}
             </DialogTitle>
             {about && <p className="truncate text-xs text-muted-foreground sm:min-w-0 sm:shrink-[99]" title={about}>{about}</p>}
           </div>
+          {fileControl && (
+            // The control's arrow keys are its own, in a menu it opened too.
+            <div
+              className={isMobile ? 'shrink-0' : 'min-w-0 flex-1'}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.stopPropagation();
+              }}
+            >
+              {fileControl}
+            </div>
+          )}
           {!isMobile && count > 1 && (
             <>
               {previous}
@@ -1210,12 +1227,13 @@ export function FilePreviewDialog({
         )}
         <div className="flex min-h-0 flex-1">
           <div
-            className="min-w-0 flex-1 bg-muted"
+            className="flex min-w-0 flex-1 flex-col bg-muted"
             // No print and no "save as" for a person who may not download: the
             // print stylesheet takes a marked element off paper.
             {...(access === 'view' ? { 'data-print-hide': '', onContextMenu: (e: React.MouseEvent) => e.preventDefault() } : {})}
           >
-            {body}
+            {fileNotice}
+            <div className="min-h-0 flex-1">{body}</div>
           </div>
           {panel?.open && (
             <div
