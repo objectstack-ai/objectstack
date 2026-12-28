@@ -162,10 +162,10 @@ describe('the set page', () => {
     );
   });
 
-  it('[#42658] still offers all five record scopes: Studio saves a draft, which the server only warns on', async () => {
+  it('[#42658] still offers every record scope: Studio saves a draft, which the server only warns on', async () => {
     renderPage({}, `/studio/${PKG}/access-sets?set=crm_rep&tab=objects`);
     const select = (await screen.findByTestId('permission-set-read-scope')) as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toEqual(['', 'own', 'own_and_reports', 'unit', 'unit_and_below', 'org']);
+    expect([...select.options].map((o) => o.value)).toEqual(['', 'own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org']);
   });
 
   it('lists the using positions on 使用情况', async () => {

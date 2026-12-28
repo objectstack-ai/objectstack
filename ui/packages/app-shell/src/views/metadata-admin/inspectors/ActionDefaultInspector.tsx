@@ -1202,11 +1202,11 @@ export function ActionDefaultInspector({
                   <Button type="button" variant="ghost" size="icon" className="h-6 w-6" disabled={readOnly} aria-label={tr('engine.inspector.action.removeInput')} onClick={() => onPatch({ params: spliceArray(params, i, null) })}><Trash2 className="h-3.5 w-3.5" /></Button>
                 </div>
               </div>
-              {/* A bound input takes its object from the field. One chosen before the
-                  binding is dropped with it: this panel then hides the control, and
-                  the dialog ranks the param's `reference` over the field's. */}
+              {/* A bound input takes its type, options and object from the field. Those
+                  chosen before the binding are dropped with it: this panel then hides
+                  their controls, and the dialog ranks the param's own over the field's. */}
               {objectName ? (
-                <FieldPicker label={tr('engine.inspector.action.bindToField')} objectName={objectName} value={p.field} onCommit={(v) => patchParam(i, { field: v || undefined, ...(v && p.reference !== undefined ? { reference: undefined } : {}) })} disabled={readOnly} />
+                <FieldPicker label={tr('engine.inspector.action.bindToField')} objectName={objectName} value={p.field} onCommit={(v) => patchParam(i, v ? { field: v, type: undefined, options: undefined, reference: undefined } : { field: undefined })} disabled={readOnly} />
               ) : null}
               {!p.field && (
                 <InspectorTextField label={tr('engine.inspector.action.paramName')} value={p.name ?? ''} onCommit={(v) => patchParam(i, { name: v })} placeholder={tr('engine.inspector.action.paramNamePlaceholder')} disabled={readOnly} mono />

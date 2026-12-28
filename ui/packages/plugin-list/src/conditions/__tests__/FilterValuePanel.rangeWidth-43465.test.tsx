@@ -70,3 +70,32 @@ describe('FilterValuePanel — a custom range fits the panel (objectstack#43465)
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ value: ['2026-12-23', '2026-12-26'] }));
   });
 });
+
+/**
+ * objectstack#39768: beside a long field name the operator was cut to "is…",
+ * because the two shared the shortage. The operator's column grows to its words
+ * before the name's takes what is left, so the name gives way, down to its
+ * first letters. No share of the row caps the operator: a cap cut a long one
+ * ("is none of" in Japanese) beside a short name, with room to spare.
+ */
+describe('FilterValuePanel — the operator beside the field name (objectstack#39768)', () => {
+  it.each([
+    ['a long name', 'Expected close date agreed with the customer'],
+    ['a short name', '状態'],
+  ])('%s: the name gives way with its full text as title, the operator has no cap', (_what, label) => {
+    render(
+      <FilterValuePanel
+        field={{ value: 'close', label, type: 'text' }}
+        row={{ id: 'r', field: 'close', operator: 'equals', value: '' }}
+        onChange={() => {}}
+      />,
+    );
+    const name = screen.getByText(label);
+    expect(name.classList).toContain('truncate');
+    expect(name.getAttribute('title')).toBe(label);
+    const operator = screen.getByTestId('filter-values-operator');
+    expect(name.parentElement).toBe(operator.parentElement);
+    expect(name.parentElement!.classList).toContain('grid-cols-[minmax(2rem,1fr)_auto]');
+    expect(operator.className).not.toMatch(/(^|\s)max-w-/);
+  });
+});

@@ -87,6 +87,7 @@ const DECLARED_MEMBERS = {
   explainOperations: 'optional',
   describeDelegableScope: 'required',
   describeEffectiveAccess: 'optional',
+  describeCompanyCoverage: 'optional',
   listAudienceBindingSuggestions: 'required',
   confirmAudienceBindingSuggestion: 'required',
   dismissAudienceBindingSuggestion: 'required',

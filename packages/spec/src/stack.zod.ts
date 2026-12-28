@@ -68,7 +68,7 @@ import {
   homeAmountRateFromLookupError,
   homeAmountRateFromOf,
 } from './data/record-currency-path';
-import { AUDIT_FIELD_DEFS } from './data/injected-system-column-provenance';
+import { AUDIT_FIELD_DEFS, companyUniqueWithoutCompany } from './data/injected-system-column-provenance';
 import { pageComponentSlotPositions } from './ui/component.zod';
 import { SeedSchema } from './data/seed.zod';
 
@@ -3168,6 +3168,36 @@ function collectObjectNames(config: ObjectStackDefinition): Set<string> {
     }
   }
   return names;
+}
+
+/**
+ * [ADR-0120, note of 2026-12-27 under D1] The `unique: 'company'` an extension
+ * declares on an object that has no company column. The extension's own text
+ * does not say what that object is, so its parse cannot refuse it; here the
+ * object may be in the stack. One that is not is judged by the registry, which
+ * does not build the declaration and names it.
+ */
+function collectExtensionCompanyUniqueErrors(config: ObjectStackDefinition): string[] {
+  const bodies: Array<{ body: Record<string, unknown>; at: string }> = [
+    { body: config as unknown as Record<string, unknown>, at: '' },
+    ...(Array.isArray(config.packages) ? config.packages : []).map((entry, i) => ({
+      body: (isRecord(entry) && isRecord(entry.manifest) ? entry.manifest : {}) as Record<string, unknown>,
+      at: `packages[${i}].manifest.`,
+    })),
+  ];
+  const held = new Map<string, Record<string, unknown>>();
+  for (const { body } of bodies) {
+    for (const object of Array.isArray(body.objects) ? body.objects : []) {
+      if (isRecord(object) && typeof object.name === 'string' && !held.has(object.name)) held.set(object.name, object);
+    }
+  }
+  return bodies.flatMap(({ body, at }) =>
+    (Array.isArray(body.objectExtensions) ? body.objectExtensions : []).flatMap((extension: unknown, i: number) => {
+      const target = isRecord(extension) && typeof extension.extend === 'string' ? held.get(extension.extend) : undefined;
+      if (!target) return [];
+      return companyUniqueWithoutCompany(target, extension, `The extension of object \`${String(target.name)}\``)
+        .map(({ path, message }) => `${at}objectExtensions[${i}].${path.join('.')}: ${message}`);
+    }));
 }
 
 /**
@@ -6646,6 +6676,9 @@ function validateCrossReferences(
   // Same placement: an extension's `place` resolves against its own package
   // body's objects, whether or not the stack defines the extended object (#35901).
   errors.push(...collectExtensionPlacementErrors(config));
+  // Same placement: an extension's `unique: 'company'` is judged against the
+  // object it extends, where the stack or one of its bodies holds that object.
+  errors.push(...collectExtensionCompanyUniqueErrors(config));
 
   // Same placement: what a sourced mapping alone decides (a parameter named
   // twice, an upsertKey nothing writes) needs no object (ADR-0153 D1–D4).

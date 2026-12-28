@@ -567,5 +567,72 @@ describe('import-users: the business unit column', () => {
         });
       }
     });
+
+    it('[#46339] one in force answers before one that starts later, and that before one that has ended', async () => {
+      const ended = { valid_until: '2020-01-01T00:00:00.000Z' };
+      const later = { valid_from: '2999-01-01T00:00:00.000Z' };
+      const start = { cause: 'position_assignment_not_started' };
+      const end = { outcome: 'refused', cause: 'position_assignment_ended', businessUnit: east };
+      const inEast = { ...hold('p-1', 'buyer', 'bu-east'), ...ended };
+      const cases: Array<[Row[], string | undefined, Row]> = [
+        [[inEast, hold('p-2', 'buyer', null)], 'E-S', { outcome: 'already_assigned' }],
+        [[inEast, { ...hold('p-2', 'buyer', null), ...later }], 'E-S', { outcome: 'already_assigned', ...start }],
+        [[inEast, hold('p-2', 'buyer', 'bu-fin')], 'E-S', end],
+        [[inEast, hold('p-2', 'buyer', 'bu-fin')], undefined, { outcome: 'already_assigned', businessUnit: fin }],
+        [[inEast], undefined, end],
+        [[inEast], 'Nowhere', { outcome: 'refused', cause: 'business_unit_not_assigned' }],
+      ];
+      for (const [rows, business_unit, answer] of cases) {
+        const m = setup(rows);
+        expect((await importOld(m, 'buyer', business_unit)).positions).toEqual([{ position: 'buyer', ...answer }]);
+        expect(m.positionWrites()).toEqual([]);
+      }
+    });
+
+    it('[#46339] a failure is `assigned` only when the row\'s own assignment is there afterwards', async () => {
+      const failed = { outcome: 'assigned', cause: 'later_step_failed', code: 'PERMISSION_DENIED', businessUnit: east };
+      const denied = { outcome: 'refused', code: 'PERMISSION_DENIED' };
+      for (const [stored, answer] of [['bu-east', failed], [null, denied], [undefined, denied]] as const) {
+        const m = setup([hold('p-1', 'buyer', 'bu-fin')]);
+        const write = m.insert.getMockImplementation()!;
+        m.insert.mockImplementation(async (object, data, options) => {
+          if (object !== 'sys_user_position') return write(object, data, options);
+          if (stored !== undefined) m.tables.sys_user_position.push(hold('p-2', 'buyer', stored));
+          throw refusal('PERMISSION_DENIED', 403);
+        });
+        expect((await importOld(m, 'buyer', 'E-S')).positions).toEqual([{ position: 'buyer', ...answer }]);
+      }
+    });
+
+    it('[#46339] refused by the old key for one that ended with no unit names no other unit', async () => {
+      const m = setup([{ ...hold('p-1', 'buyer', null), valid_until: '2020-01-01T00:00:00.000Z' }], 'per-person');
+      const answer = await importOld(m, 'buyer', 'E-S');
+      expect(answer).toMatchObject({ positions: [{ position: 'buyer', outcome: 'held_elsewhere' }], counts: { refused: 1 } });
+      expect(answer.positions[0]).not.toHaveProperty('businessUnit');
+      expect(answer.error).toContain('with no business unit, which has ended');
+      expect(answer.error).toContain('os migrate apply');
+      expect(answer.error).not.toContain('another one');
+    });
+
+    it('[#46339] a failed read of what a user holds costs the row its positions, never the users or their passwords', async () => {
+      const m = setup([]);
+      const read = m.find.getMockImplementation()!;
+      m.find.mockImplementation(async (object, q) => {
+        if (object === 'sys_user_position') throw new Error('connect ECONNREFUSED 10.0.0.7');
+        return read(object, q);
+      });
+      const { rows, summary } = await m.run({
+        mode: 'upsert', passwordPolicy: 'temporary',
+        rows: [{ email: 'new@x.co', positions: 'buyer' }, { email: old.email, positions: 'buyer;clerk' }],
+      });
+      expect(rows[0]).toMatchObject({ ok: true, action: 'created', temporaryPassword: expect.any(String) });
+      expect(rows[1]).toMatchObject({ ok: true, action: 'updated' });
+      const refused = (position: string) => ({ position, outcome: 'refused', code: 'INTERNAL_ERROR' });
+      expect(rows.map((r: any) => r.positions)).toEqual([[refused('buyer')], [refused('buyer'), refused('clerk')]]);
+      expect(rows[1].error).not.toContain('ECONNREFUSED');
+      expect(summary).toMatchObject({ created: 1, updated: 1, errors: 0, positions: { assigned: 0, refused: 3 } });
+      expect(m.positionWrites()).toEqual([]);
+      expect(m.warn).toHaveBeenCalledWith(expect.stringContaining('ECONNREFUSED'));
+    });
   });
 });

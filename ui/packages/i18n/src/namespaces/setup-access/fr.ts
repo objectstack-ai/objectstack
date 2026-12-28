@@ -501,6 +501,19 @@ const fr = {
       },
     },
 
+    companies: {
+      title: "Sociétés couvertes",
+      hint: "Les sociétés couvertes par une attribution dépendent de son service. Elles sont seulement affichées ici ; les enregistrements que la personne peut voir dépendent de ses autorisations.",
+      covers: "Couvre {{companies}}",
+      none: "Ne couvre aucune société",
+      unnamed: "des sociétés dont vous ne pouvez pas voir le nom",
+      showAll: "Afficher toutes les sociétés",
+      followEach: "Les sociétés couvertes dépendent des services de chaque personne.",
+      failed: "Impossible de lire les sociétés couvertes.",
+      withoutPosition: "Autorisations accordées sans poste",
+      sep: ", ",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "L’ouverture de cette page nécessite l’autorisation {{capability}}, la même que pour App Studio.",
@@ -650,6 +663,7 @@ const fr = {
           own_and_reports: "les siens, ceux des personnes sous sa responsabilité et ceux visibles par défaut",
           unit: "ceux de son service et ceux visibles par défaut",
           unit_and_below: "ceux de son service et des services subordonnés, et ceux visibles par défaut",
+          company: "tous ceux de son entreprise et ceux visibles par défaut",
           org: "ceux de tous les propriétaires de l’organisation et ceux visibles par défaut",
           default: "selon la valeur par défaut (« {{owd}} »)",
           rowRule: "seulement ceux que les règles de ligne laissent voir (ensemble d’autorisations : {{sets}})",
@@ -966,6 +980,7 @@ const fr = {
         deleteTransfer: "supprimer, gérer la corbeille ou transférer sur « {{obj}} »",
         export: "exporter sur « {{obj}} »", guestWildcard: "accès à tous les objets",
         guestEdit: "modifier sur « {{obj}} »", guestDeleteOwn: "supprimer ses propres enregistrements sur « {{obj}} »",
+        guestCompanyScope: "la portée « Son entreprise » sur « {{obj}} »",
       },
       adj: {
         adjust: "Ajuster", done: "Terminer l’ajustement",

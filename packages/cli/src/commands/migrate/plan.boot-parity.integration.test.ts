@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
+import { ONE_UTC_DAY } from '../../utils/__tests__/utc-day.js';
 
 /**
  * [#22506] THE PIN THAT CLOSES THE FAMILY: per app shape, the set of objects
@@ -54,6 +55,10 @@ import Database from 'better-sqlite3';
  * one database. A development boot's `telemetry` sibling (ADR-0057 §3.6) — a
  * second database both boots provision — is
  * `plan.telemetry-sibling.integration.test.ts`'s (#22579).
+ *
+ * [#46405] Both sides also read one UTC day ({@link ONE_UTC_DAY}): `sys_activity`
+ * keeps one table per UTC day, so a midnight between the boot and the plan
+ * would leave the new day's table rightly pending.
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -91,6 +96,7 @@ function childEnv(dir: string, dbFile: string): NodeJS.ProcessEnv {
     OS_TELEMETRY_DISABLED: '1',
     OS_AUTH_SECRET: 'os22506-parity-secret-at-least-32-characters',
     OS_LOG_LEVEL: 'warn',
+    NODE_OPTIONS: [process.env.NODE_OPTIONS, ONE_UTC_DAY].filter(Boolean).join(' '),
   };
 }
 

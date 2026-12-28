@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it, vi } from 'vitest';
-import { resolvePostCompanies, type PostCompaniesRequest } from './post-companies.js';
+import { resolveCompanyCoverages, resolvePostCompanies, type PostCompaniesRequest } from './post-companies.js';
 import { isAuthzStoreUnavailableError } from './security/authz-store-unavailable.js';
 
 type Row = Record<string, any>;
@@ -71,6 +71,73 @@ describe('[ADR-0117 D6] the companies each post covers', () => {
     }
   });
 
+  describe('the records a `company` depth reaches, by their company', () => {
+    const reached = async (engine: any, places: Array<string | null>, extra: Partial<PostCompaniesRequest> = {}) => {
+      const answer = await resolvePostCompanies(engine, {
+        userId: 'zhang', organizationId: 'org_1', posts: places.map((at) => ({ unit: at })), nowMs: NOW, ...extra,
+      });
+      return { reach: places.map((at) => answer.reach({ unit: at })), at: (at: string) => answer.reach({ unit: at }) };
+    };
+    const NOTHING = { companies: [], withoutCompany: false };
+
+    it('a group\'s own records are every company\'s, and those without a company the group\'s', async () => {
+      const { reach } = await reached(engineOver(TREE), ['east_sales', 'south', 'group', 'group_finance']);
+      expect(reach).toEqual([
+        { companies: ['east', 'group'], withoutCompany: false },
+        { companies: ['group', 'south'], withoutCompany: false },
+        { companies: ['east', 'group', 'south', 'suzhou'], withoutCompany: true, countedUnits: ['east', 'group', 'south', 'suzhou'] },
+        // A department of the head office has no company above it and none below.
+        NOTHING,
+      ]);
+    });
+
+    it('a group\'s records are its own tree\'s; a tree without a company, a unit switched off and one that is gone reach nothing', async () => {
+      const units = [...TREE, unit('club', 'division'), unit('closed', 'department', 'east', { active: false }), unit('other', 'company'), unit('mill', 'company', 'other')];
+      const { reach } = await reached(engineOver(units), ['club', 'closed', 'gone', 'mill', 'south']);
+      expect(reach).toEqual([
+        NOTHING, NOTHING, NOTHING,
+        { companies: ['mill', 'other'], withoutCompany: false }, { companies: ['group', 'south'], withoutCompany: false },
+      ]);
+    });
+
+    it('a right without a unit is answered for the person\'s units together', async () => {
+      const units = [...TREE, unit('closed', 'department', 'east', { active: false })];
+      const answer = await reached(engineOver(units, [member('east_sales'), member('south_sales'), member('closed')]), [null]);
+      expect(answer.reach).toEqual([{ companies: ['east', 'group', 'south'], withoutCompany: false }]);
+    });
+
+    it('in no unit: nothing, not even the group\'s records', async () => {
+      expect(await reached(engineOver(TREE), [null])).toMatchObject({ reach: [NOTHING] });
+    });
+
+    it('without an organization, and for a post nobody asked about, nothing', async () => {
+      expect((await reached(engineOver(TREE), ['east', null], { organizationId: null })).reach).toEqual([NOTHING, NOTHING]);
+      expect((await reached(engineOver(TREE), ['east'])).at('south')).toEqual(NOTHING);
+    });
+  });
+
+  describe('fewer than two companies', () => {
+    const fewer = async (engine: any, extra: Partial<PostCompaniesRequest> = {}) => (await resolvePostCompanies(engine, {
+      userId: 'zhang', organizationId: 'org_1', posts: [{ unit: 'south' }], nowMs: NOW, ...extra,
+    })).fewerThanTwoCompanies;
+    const without = (...ids: string[]) => TREE.filter((row) => !ids.includes(String(row.id)));
+
+    it('none and one are fewer, whatever stands above; two are not, and a switched-off one counts', async () => {
+      expect(await fewer(engineOver([unit('south', 'department')]))).toBe(true);
+      expect(await fewer(engineOver(without('east', 'east_sales', 'suzhou')))).toBe(true);
+      // The top of a group is no company, also where it is of that kind.
+      expect(await fewer(engineOver([unit('head', 'company'), unit('south', 'company', 'head')]))).toBe(true);
+      expect(await fewer(engineOver(TREE))).toBe(false);
+      expect(await fewer(engineOver(without('suzhou').map((row) => (row.id === 'east' ? { ...row, active: false } : row))))).toBe(false);
+    });
+
+    it('is not said of a person who names no organization, and is so where units do not exist', async () => {
+      expect(await fewer(engineOver([]), { organizationId: null })).toBe(false);
+      expect(await fewer({ ...engineOver(TREE), getSchema: () => undefined })).toBe(true);
+      expect(await fewer({ find: vi.fn(async (object: string) => { throw new Error(`no such table: ${object}`); }) })).toBe(true);
+    });
+  });
+
   it('a membership counts within its dates', async () => {
     const rows = [
       member('east_sales', { effective_to: '2026-12-27T12:00:00Z' }),
@@ -132,5 +199,27 @@ describe('[ADR-0117 D6] the companies each post covers', () => {
     await ask(engine, [null, 'south_sales', 'group_finance']);
     // The memberships and the companies, the units asked about, and the top above them.
     expect(engine.find).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('[ADR-0117 D6] the companies many posts cover, asked at once', () => {
+  it('answers each unit and each person as `resolvePostCompanies` answers one, in as many reads as for one', async () => {
+    const members = [member('east_sales'), member('south', { user_id: 'chen' }), member('group', { user_id: 'li' }), member('group_finance', { user_id: 'wang' })];
+    const engine = engineOver(TREE, members);
+    const people = ['zhang', 'chen', 'li', 'wang', 'nobody'];
+    const units = ['group', 'group_finance', 'east_sales', 'gone'];
+    const answer = await resolveCompanyCoverages(engine, { organizationId: 'org_1', unitIds: units, userIds: people, nowMs: NOW });
+    const said = ({ companies }: { companies: ReadonlySet<string> }) => [...companies].sort();
+    expect(people.map((id) => said(answer.ofUser(id)))).toEqual([['east'], ['south'], ['east', 'south', 'suzhou'], [], []]);
+    expect(units.map((id) => said(answer.ofUnit(id)))).toEqual([['east', 'south', 'suzhou'], [], ['east'], []]);
+    // The memberships, the companies and the units asked about, whose tops the companies' own ways already read.
+    const reads = engine.find.mock.calls.length;
+
+    for (const id of people) {
+      engine.find.mockClear();
+      const one = await resolvePostCompanies(engine, { userId: id, organizationId: 'org_1', posts: [null, ...units].map((unit) => ({ unit })), nowMs: NOW });
+      expect(said(one.of({ unit: null }))).toEqual(said(answer.ofUser(id)));
+      expect(engine.find).toHaveBeenCalledTimes(reads);
+    }
   });
 });

@@ -200,6 +200,7 @@ const SCOPE_COPY: Record<RecordScope, PositionsCopyKey> = {
   own_and_reports: 'scope.own_and_reports',
   unit: 'scope.unit',
   unit_and_below: 'scope.unit_and_below',
+  company: 'scope.company',
   org: 'scope.org',
 };
 

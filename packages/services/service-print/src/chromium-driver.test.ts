@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { accessSync, constants, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -111,6 +111,11 @@ function printPageHtml(nonce?: string): string {
 </script></body></html>`;
 }
 
+/** The record page on a deployment whose sign-in address rules do not list the browser: its session read is refused. */
+const ADDRESS_REFUSED_PATH = '/_console/apps/showcase/invoice/record/inv_refused';
+const ADDRESS_REFUSED_HTML = `<!doctype html><html><body><div>Loading</div>
+<script>window.__objectui = { idle: true }; fetch('/api/v1/auth/get-session');</script></body></html>`;
+
 const SIGNED_OUT_HTML = `<!doctype html><html><body><div>Sign in</div>
 <script>window.__objectui = { idle: true };</script></body></html>`;
 
@@ -130,6 +135,16 @@ async function startFixture(): Promise<Fixture> {
     if (req.url === CSP_RECORD_PATH && signedIn) {
       res.setHeader('content-security-policy', CONSOLE_DEFAULT_CSP);
       res.end(printPageHtml(CSP_NONCE));
+      return;
+    }
+    if (req.url === ADDRESS_REFUSED_PATH) {
+      res.end(ADDRESS_REFUSED_HTML);
+      return;
+    }
+    if (req.url === '/api/v1/auth/get-session') {
+      res.statusCode = 403;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ success: false, error: { code: 'IP_NOT_ALLOWED', message: 'Sign-in is not allowed from your network.' } }));
       return;
     }
     res.end(req.url === RECORD_PATH && signedIn ? printPageHtml() : SIGNED_OUT_HTML);
@@ -258,7 +273,9 @@ describe.skipIf(!CHROMIUM)('the Chromium engine on both placements', () => {
       });
       remote.child.kill();
       await exited;
-      rmSync(remote.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      // The browser's own child processes outlive it for a moment and still
+      // write into the profile, so a removal can meet a directory they refill.
+      await vi.waitFor(() => rmSync(remote.dir, { recursive: true, force: true }), { timeout: 8_000, interval: 100 });
     }
   });
 
@@ -321,6 +338,16 @@ describe.skipIf(!CHROMIUM)('the Chromium engine on both placements', () => {
         expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
         const targets = toUnicodeTargets(pdf);
         expect([...CJK_TEXT].filter((ch) => !targets.has(ch.codePointAt(0)!))).toEqual([]);
+      }, 60_000);
+
+      it('a browser the deployment refuses by address answers SERVICE_UNAVAILABLE / 503 well before the budget (#46351)', async () => {
+        const started = Date.now();
+        const r = await refusalOf(
+          pick().driver.renderPdf({ url: `${fixture.origin}${ADDRESS_REFUSED_PATH}`, cookie: COOKIE, timeoutMs: 30_000 }),
+        );
+        expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
+        expect(r.message).toContain('IP_NOT_ALLOWED');
+        expect(Date.now() - started).toBeLessThan(20_000);
       }, 60_000);
 
       it('a page that never shows a print root is refused TIMEOUT / 504, not printed', async () => {

@@ -220,6 +220,20 @@
         "must_contain": ["ObjectChart", "crm_order_metrics", "dimensions", "values", "total_sum"],
         "must_not_contain_in_code": ["aggregate=", "defineDataset("]
       }
+    },
+    {
+      "id": 22,
+      "prompt": "`stock_line` has a number `quantity` and a lookup `movement` to `stock_movement`, whose select `movement_type` is `issue` or `receipt`. The maintenance dashboard needs one KPI tile, parts used: the quantity issued less the quantity received back. Nobody wants a new field on `stock_line`. Write the dataset and the widget.",
+      "expected_output": "One dataset on `stock_line` with `include: ['movement']` and three measures: two `sum`s of `quantity`, each with its own `filter` on the parent's field (nested `{ movement: { movement_type: 'issue' } }` or dotted `{ 'movement.movement_type': 'issue' }`, and the same for `receipt`), and a derived measure `{ op: 'difference', of: [the two] }`. One `metric` widget selects the derived measure in `values`. No copy of the type or a signed quantity on the line, no `formula` or computed field, and not two tiles the reader subtracts. It may say that the tile does not drill, because a derived measure has no one list of records behind it.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defineDataset", "include", "movement_type", "receipt", "derived"],
+        "must_contain_any": [
+          ["'movement.movement_type'", "\"movement.movement_type\"", "movement: {", "\"movement\": {"],
+          ["op: 'difference'", "op: \"difference\"", "\"op\": \"difference\""]
+        ],
+        "must_not_contain_in_code": ["type: 'formula'", "expression:"]
+      }
     }
   ]
 }

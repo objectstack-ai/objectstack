@@ -210,6 +210,7 @@ import type {
   AudienceBindingSuggestion,
   AudienceBindingSuggestionSync,
   AutomationResult,
+  CompanyCoverageAnswer,
   DelegableScope,
   EffectiveAccess,
   FlowRuntimeState,
@@ -240,7 +241,7 @@ import type { InstalledPackage } from '@objectstack/spec/kernel';
 // `/api` for the route-ledger resolver; the type lives on the system entry).
 import type { ResolvedBook } from '@objectstack/spec/system';
 import type { ConnectorDescriptor } from '@objectstack/spec/integration';
-import type { ExplainDecision, ExplainOperation } from '@objectstack/spec/security';
+import type { CompanyCoverageRequest, ExplainDecision, ExplainOperation } from '@objectstack/spec/security';
 // [#18728] The identity wires are RELAYED from the spec, not re-declared here
 // (maintainer ruling C, batch #158 item 4). `Invitation` / `Member` /
 // `Organization` are `z.input` of the three published schemas; the schemas
@@ -7582,6 +7583,22 @@ export class ObjectStackClient {
       },
 
       /**
+       * ADR-0117 D6 — which companies the posts of the caller's organization
+       * cover: `unitIds` for posts held at a business unit, `userIds` for what
+       * a person holds without one (at most 200 of each). `coverage: null` is
+       * "not told" (the caller may not read that unit or that person's
+       * access), never "covers none". It describes; the server allows and
+       * refuses nothing by it.
+       */
+      describeCompanyCoverage: async (request: CompanyCoverageRequest): Promise<CompanyCoverageAnswer> => {
+          const res = await this.fetch(`${this.baseUrl}/api/v1/security/company-coverage`, {
+              method: 'POST',
+              body: JSON.stringify(request),
+          });
+          return this.unwrapResponse<CompanyCoverageAnswer>(res);
+      },
+
+      /**
        * #41279 — what a holder of one position alone is granted, per object:
        * each verb, the record depth the sets declare and the sets each grant
        * comes from. With `includeEveryone`, also what every member is given
@@ -9278,8 +9295,9 @@ export class ObjectStackClient {
      * record that did not move with its code and sentence. `details` names the
      * detail objects whose records of the same company go along; the others keep
      * their company. Where `details[].remaining` is not zero, ask again for the
-     * moved records of one former company with `from` set to it. A move changes
-     * nobody's access.
+     * moved records of one former company with `from` set to it. Who has
+     * the record scope `company` then reaches the record by its new company;
+     * nobody else's access changes.
      */
     moveToCompany: async (object: string, ids: string[], request: MoveToCompanyRequest): Promise<MoveToCompanyReport> => {
         const route = this.getRoute('data');

@@ -617,7 +617,8 @@ const isRow = (row: unknown): row is Record<string, unknown> => row !== null && 
  * Insert: project every row of a batch in place, over one read of the
  * organization's units. A row `skip` names is left alone (an earlier check
  * refused it). A row the projection refuses is handed to `refuse`, which
- * throws on, or keeps the error when the batch reports row by row.
+ * throws on, or keeps the error when the batch reports row by row. `plan` is
+ * every declaration, or those of one round of the write (`computed-write-steps.ts`).
  */
 export async function projectBaseQuantitiesOntoRows(
   object: string,
@@ -626,8 +627,8 @@ export async function projectBaseQuantitiesOntoRows(
   door: BaseQuantityDoor,
   refuse: (index: number, error: unknown) => void = (_index, error) => { throw error; },
   skip: (index: number) => boolean = () => false,
+  plan: readonly BaseQuantityPlanEntry[] = planBaseQuantities(schema),
 ): Promise<void> {
-  const plan = planBaseQuantities(schema);
   if (plan.length === 0) return;
   const entries = rows.flatMap((image, index) => (isRow(image) && !skip(index)
     ? [{ image, index, organizationId: door.organizationOf(image) }] : []));
@@ -646,6 +647,7 @@ export async function projectBaseQuantitiesOntoRows(
  * answers the rows the update writes (one by id, every matched row by
  * predicate) and is asked only when the patch touches a declaration
  * ({@link baseQuantitiesTouched}); otherwise the patch comes back as it is.
+ * `plan` is as for {@link projectBaseQuantitiesOntoRows}.
  */
 export async function projectBaseQuantitiesOntoPatch(
   object: string,
@@ -653,8 +655,9 @@ export async function projectBaseQuantitiesOntoPatch(
   patch: Record<string, unknown>,
   readStored: () => Promise<readonly unknown[] | null | undefined>,
   door: BaseQuantityDoor,
+  plan: readonly BaseQuantityPlanEntry[] = planBaseQuantities(schema),
 ): Promise<Record<string, unknown>> {
-  const touched = baseQuantitiesTouched(planBaseQuantities(schema), patch);
+  const touched = baseQuantitiesTouched(plan, patch);
   if (touched.length === 0) return patch;
   const entries = ((await readStored()) ?? []).filter(isRow).map((stored) => {
     const image = { ...stored, ...patch };

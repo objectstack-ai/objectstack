@@ -1328,6 +1328,7 @@
     "ui/RecordRelatedListProps:limit",
     "ui/RecordRelatedListProps:objectName",
     "ui/RecordRelatedListProps:parentDataSource",
+    "ui/RecordRelatedListProps:recordLink",
     "ui/RecordRelatedListProps:redactFields",
     "ui/RecordRelatedListProps:relationshipField",
     "ui/RecordRelatedListProps:relationshipValueField",

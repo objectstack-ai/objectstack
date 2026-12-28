@@ -1435,3 +1435,429 @@ describe('[#40942] a skill\'s instructions reach only a caller who may author me
         });
     });
 });
+
+// ── [#46075] Handler source is served to authors ──────────────────────────────
+//
+// An action is withheld from a caller for what that caller would be served of
+// it, and its handler is not such a position (ADR-0106, amendment "an action's
+// handler"): a script action whose code names a field the caller may not read
+// is served to that caller and runs for them. The code itself (`body.source`)
+// is served only to a caller who may author metadata, by the test a skill's
+// `instructions` use; every other caller is served the action without it, on
+// every read door that serves an object document, an action list or an action
+// item. Driven through `RestServer`'s own route table, then through the two
+// shared chains the runtime dispatcher calls.
+
+describe('[#46075] handler source is served to authors', () => {
+    const SETTLE_SOURCE = 'const due = ctx.record.bill - ctx.record.total;\nreturn { overdue: due > 0 };';
+    const RERATE_SOURCE = 'const vendor = await ctx.api.object("vendor").findOne({ where: { rate: { $gt: 0 } } });\nreturn { ok: !!vendor };';
+    const FLAG_SOURCE = 'return { flagged: true };';
+    const scriptBody = (source: string) => ({ language: 'js', source, capabilities: ['data.read'], timeoutMs: 5000 });
+    const servedBody = (source: string) => { const { source: _withheld, ...rest } = scriptBody(source); return rest; };
+
+    const INVOICE = {
+        name: 'invoice',
+        label: 'Invoice',
+        fields: { name: { type: 'text', label: 'Name' }, total: { type: 'number', label: 'Total' }, bill: { type: 'number', label: 'Cost' } },
+        actions: [
+            // Its handler names a field of this object.
+            { name: 'settle', label: 'Settle', type: 'script', locations: ['record_header'], body: scriptBody(SETTLE_SOURCE) },
+            // Its handler names a field of ANOTHER object.
+            { name: 'rerate', label: 'Rerate', type: 'script', locations: ['record_header'], body: scriptBody(RERATE_SOURCE) },
+            // It names the field where the caller would be served it: still withheld.
+            { name: 'flag_due', label: 'Flag', type: 'script', visible: 'record.bill > 0', body: scriptBody(FLAG_SOURCE) },
+            { name: 'open_help', label: 'Help', type: 'url', target: '/help' },
+        ],
+        _packageId: 'crm',
+    };
+    const VENDOR = { name: 'vendor', label: 'Vendor', fields: { name: { type: 'text' }, rate: { type: 'number' } }, _packageId: 'crm' };
+    const SETTLE_NOW = { name: 'settle_now', label: 'Settle now', type: 'script', objectName: 'invoice', body: scriptBody(SETTLE_SOURCE), _packageId: 'crm' };
+    const FLAG_NOW = { name: 'flag_now', label: 'Flag now', type: 'script', objectName: 'invoice', visible: 'record.bill > 0', body: scriptBody(FLAG_SOURCE), _packageId: 'crm' };
+    // A hook and a job carry their handler the same way, and are served by the same rule.
+    const GUARD_SOURCE = 'if (ctx.input.total < 0) throw new Error("A total is never negative");';
+    const STAMP_SOURCE = 'record.total * 2';
+    const NIGHTLY_SOURCE = 'const open = await ctx.api.object("invoice").find({ where: { total: { $gt: 0 } } });\nreturn { swept: open.length };';
+    const GUARD_TOTAL = { name: 'guard_total', label: 'Guard total', object: 'invoice', events: ['beforeUpdate'], priority: 100, body: scriptBody(GUARD_SOURCE), _packageId: 'crm' };
+    // An expression body is a body: one rule for every `body.source`.
+    const STAMP_TOTAL = { name: 'stamp_total', label: 'Stamp total', object: 'invoice', events: ['beforeInsert'], body: { language: 'expression', source: STAMP_SOURCE }, _packageId: 'crm' };
+    // A hook that names its code and carries none: nothing to withhold.
+    const NAMED_HOOK = { name: 'named_hook', label: 'Named', object: 'invoice', events: ['afterInsert'], handler: 'registeredHandler', _packageId: 'crm' };
+    const NIGHTLY = { name: 'nightly_sweep', label: 'Nightly sweep', schedule: { type: 'cron', expression: '0 1 * * *' }, enabled: true, body: scriptBody(NIGHTLY_SOURCE), _packageId: 'crm' };
+    const SOURCE_STORE: Record<string, any[]> = {
+        object: [INVOICE, VENDOR], action: [SETTLE_NOW, FLAG_NOW], hook: [GUARD_TOTAL, STAMP_TOTAL, NAMED_HOOK], job: [NIGHTLY],
+    };
+    const findSourced = (type: unknown, name: unknown): any => (SOURCE_STORE[singular(type)] ?? []).find((i) => i.name === name);
+    const ALL_FIELDS: Record<string, string[]> = { invoice: ['name', 'total', 'bill'], vendor: ['name', 'rate'] };
+
+    const SOURCE_CALLERS = {
+        // Denied `invoice.bill` and `vendor.rate`.
+        member: { ctx: { userId: 'u_member', systemPermissions: [] as string[] }, readable: { invoice: ['name', 'total'], vendor: ['name'] } as Record<string, string[]> },
+        // Denied nothing, and no author.
+        'member (reads every field)': { ctx: { userId: 'u_open', systemPermissions: [] as string[] }, readable: ALL_FIELDS },
+        'setup-admin': { ctx: { userId: 'u_org_admin', systemPermissions: ['setup.access'] }, readable: ALL_FIELDS },
+        studio: { ctx: { userId: 'u_studio', systemPermissions: ['studio.access'] }, readable: ALL_FIELDS },
+        author: { ctx: { userId: 'u_author', systemPermissions: ['manage_metadata'] }, readable: ALL_FIELDS },
+    } as const;
+    type SourceCallerName = keyof typeof SOURCE_CALLERS;
+    const AUTHORS: readonly SourceCallerName[] = ['studio', 'author'];
+    const NON_AUTHORS: readonly SourceCallerName[] = ['member', 'member (reads every field)', 'setup-admin'];
+    const EVERY_ACTION = ['settle', 'rerate', 'flag_due', 'open_help'];
+    /** The object's actions each caller is shown: the one that reads `bill` in `visible` is withheld from the caller denied it. */
+    const shownActions = (who: SourceCallerName): string[] => (who === 'member' ? ['settle', 'rerate', 'open_help'] : EVERY_ACTION);
+
+    function setupSourced(first: SourceCallerName) {
+        const state = { who: first };
+        const protocol: any = {
+            getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '', ui: '', auth: '/auth' } }),
+            getMetaTypes: vi.fn().mockResolvedValue([]),
+            getMetaItems: vi.fn(async ({ type }: any) => ({ type: singular(type), items: clone(SOURCE_STORE[singular(type)] ?? []) })),
+            getMetaItem: vi.fn(async ({ type, name }: any) => {
+                const found = findSourced(type, name);
+                return { type: singular(type), name, item: found ? clone(found) : undefined, lock: 'none', editable: true, deletable: true, resettable: false };
+            }),
+            // The shared cache's read: it serves the UNGATED document.
+            getMetaItemCached: vi.fn(async ({ type, name }: any) => ({
+                data: clone(findSourced(type, name)),
+                etag: { value: `etag-${singular(type)}-${name}`, weak: false },
+            })),
+            getMetaItemLayered: vi.fn(async ({ type, name }: any) => {
+                const found = findSourced(type, name);
+                const layer = () => (found ? clone(found) : null);
+                return { type: singular(type), name, code: layer(), overlay: layer(), effective: layer() };
+            }),
+            resolveMetaItemAddress: vi.fn(({ segment }: any) => {
+                if (segment === '_env') return { kind: 'environment' };
+                if (segment === 'crm') return { kind: 'namespace', namespace: 'crm', packageId: 'crm' };
+                return undefined;
+            }),
+            findData: vi.fn().mockResolvedValue([]),
+        };
+        const rest: any = new RestServer(createMockServer() as any, protocol, {} as any);
+        rest.resolveExecCtx = async () => clone(SOURCE_CALLERS[state.who].ctx);
+        rest.securityServiceProvider = async () => ({
+            resolvePermissionSetNames: async () => [],
+            getMetadataReadableFields: async (object: string) => SOURCE_CALLERS[state.who].readable[object],
+        });
+        rest.serviceExistsProvider = () => true;
+        rest.metadataServiceProvider = async () => ({
+            getPublished: async (type: string, name: string) => clone(findSourced(type, name)),
+        });
+        rest.registerRoutes();
+        return { rest, protocol, as: (who: SourceCallerName) => { state.who = who; } };
+    }
+
+    async function driveItem(rest: any, type: string, name: string, suffix = '', query: Record<string, string> = {}, headers: Record<string, string> = {}) {
+        const path = `${META}/:type/:name${suffix}`;
+        const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === path);
+        if (!route) throw new Error(`GET ${path} is not registered`);
+        const res = makeRes();
+        await route.handler({ method: 'GET', path: `${META}/${type}/${name}${suffix}`, params: { type, name }, query, body: {}, headers }, res);
+        return res;
+    }
+
+    async function driveQualified(rest: any, type: string, ns: string, name: string) {
+        const path = `${META}/:type/:ns/:name`;
+        const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === path);
+        if (!route) throw new Error(`GET ${path} is not registered`);
+        const res = makeRes();
+        await route.handler({ method: 'GET', path: `${META}/${type}/${ns}/${name}`, params: { type, ns, name }, query: {}, body: {}, headers: {} }, res);
+        return res;
+    }
+
+    async function driveList(rest: any, type: string) {
+        const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === `${META}/:type`);
+        if (!route) throw new Error(`GET ${META}/:type is not registered`);
+        const res = makeRes();
+        await route.handler({ method: 'GET', path: `${META}/${type}`, params: { type }, query: {}, body: {}, headers: {} }, res);
+        return res;
+    }
+
+    /** Every document named `name` that a door's answer carries, wherever its shape puts it. */
+    function documentsNamed(body: any, name: string, marker: string): any[] {
+        if (!body || typeof body !== 'object') return [];
+        if (Array.isArray(body)) return body.flatMap((entry) => documentsNamed(entry, name, marker));
+        const out: any[] = [];
+        if (body.name === name && marker in body) out.push(body);
+        for (const value of Object.values(body)) if (value && typeof value === 'object') out.push(...documentsNamed(value, name, marker));
+        return out;
+    }
+
+    const SOURCES = [SETTLE_SOURCE, RERATE_SOURCE, FLAG_SOURCE, GUARD_SOURCE, STAMP_SOURCE, NIGHTLY_SOURCE];
+    function expectNoSource(res: any) {
+        for (const source of SOURCES) expect(text(res)).not.toContain(JSON.stringify(source).slice(1, -1));
+        expect(text(res)).not.toContain('"source"');
+    }
+
+    /** What an object door owes `who`: the actions they are shown, each with or without its source, the rest of each as stored. */
+    function expectObjectServed(res: any, who: SourceCallerName) {
+        expect(res.statusCode).toBe(200);
+        const documents = documentsNamed(res.body, 'invoice', 'fields');
+        expect(documents.length).toBeGreaterThan(0);
+        const author = AUTHORS.includes(who);
+        for (const document of documents) {
+            expect(document.actions.map((a: any) => a.name)).toEqual(shownActions(who));
+            for (const action of document.actions) {
+                const stored = INVOICE.actions.find((a) => a.name === action.name)!;
+                if (!('body' in stored)) { expect(action).toEqual(stored); continue; }
+                expect(action).toEqual(author ? stored : { ...stored, body: servedBody((stored as any).body.source) });
+            }
+        }
+        if (!author) expectNoSource(res);
+        // The caller denied the field is told nothing of it, in a handler or anywhere else.
+        if (who === 'member') expect(text(res)).not.toContain('bill');
+    }
+
+    /** What an action door owes `who` for `settle_now`, whose handler names the field. */
+    function expectActionServed(res: any, who: SourceCallerName) {
+        expect(res.statusCode).toBe(200);
+        const documents = documentsNamed(res.body, 'settle_now', 'objectName');
+        expect(documents.length).toBeGreaterThan(0);
+        const author = AUTHORS.includes(who);
+        for (const document of documents) {
+            expect(document).toMatchObject({ label: 'Settle now', type: 'script', objectName: 'invoice' });
+            expect(document.body).toEqual(author ? scriptBody(SETTLE_SOURCE) : servedBody(SETTLE_SOURCE));
+        }
+        if (!author) expectNoSource(res);
+        if (who === 'member') expect(text(res)).not.toContain('bill');
+    }
+
+    interface SourcedDoor { drive: (rest: any, type: string, name: string) => Promise<any> }
+    const SOURCED_DOORS: Record<string, SourcedDoor> = {
+        'plain (cached arm)': { drive: (rest, type, name) => driveItem(rest, type, name) },
+        'plain (uncached arm)': { drive: (rest, type, name) => driveItem(rest, type, name, '', { package: 'crm' }) },
+        'qualified, by namespace': { drive: (rest, type, name) => driveQualified(rest, type, 'crm', name) },
+        'qualified, _env': { drive: (rest, type, name) => driveQualified(rest, type, '_env', name) },
+        '/layers': { drive: (rest, type, name) => driveItem(rest, type, name, '/layers') },
+        '?layers=true': { drive: (rest, type, name) => driveItem(rest, type, name, '', { layers: 'true' }) },
+        '/published': { drive: (rest, type, name) => driveItem(rest, type, name, '/published') },
+    };
+    const EVERY_CALLER = [...NON_AUTHORS, ...AUTHORS];
+
+    describe('the object document', () => {
+        for (const who of EVERY_CALLER) {
+            it(`GET /meta/object (the list) — ${who}`, async () => {
+                expectObjectServed(await driveList(setupSourced(who).rest, 'object'), who);
+            });
+            for (const [doorName, door] of Object.entries(SOURCED_DOORS)) {
+                it(`GET /meta/object/invoice — ${doorName} — ${who}`, async () => {
+                    expectObjectServed(await door.drive(setupSourced(who).rest, 'object', 'invoice'), who);
+                });
+            }
+        }
+
+        it('?state=draft serves a draft reader who may not author (setup.access) the draft without the source', async () => {
+            const { rest, protocol } = setupSourced('setup-admin');
+            const res = await driveItem(rest, 'object', 'invoice', '', { state: 'draft' });
+            expect(protocol.getMetaItem).toHaveBeenCalledWith(expect.objectContaining({ state: 'draft' }));
+            expectObjectServed(res, 'setup-admin');
+        });
+
+        it('?state=draft serves the whole draft to an author, who saves back what it loads', async () => {
+            expectObjectServed(await driveItem(setupSourced('author').rest, 'object', 'invoice', '', { state: 'draft' }), 'author');
+        });
+    });
+
+    describe('the action list and the action item', () => {
+        for (const who of EVERY_CALLER) {
+            it(`GET /meta/action (the list) — ${who}`, async () => {
+                const res = await driveList(setupSourced(who).rest, 'action');
+                expectActionServed(res, who);
+                // The one that reads the field in `visible` is in the list of everyone but the caller denied it.
+                expect(documentsNamed(res.body, 'flag_now', 'objectName')).toHaveLength(who === 'member' ? 0 : 1);
+            });
+            for (const [doorName, door] of Object.entries(SOURCED_DOORS)) {
+                it(`GET /meta/action/settle_now — ${doorName} — ${who}`, async () => {
+                    expectActionServed(await door.drive(setupSourced(who).rest, 'action', 'settle_now'), who);
+                });
+            }
+        }
+
+        it('an action that reads the field in `visible` is still absent for the caller denied it, on both arms', async () => {
+            for (const query of [{}, { package: 'crm' }] as Array<Record<string, string>>) {
+                const res = await driveItem(setupSourced('member').rest, 'action', 'flag_now', '', query);
+                expect(res.statusCode).toBe(404);
+                expectNoSource(res);
+                const open = await driveItem(setupSourced('member (reads every field)').rest, 'action', 'flag_now', '', query);
+                expect(open.statusCode).toBe(200);
+                expectNoSource(open);
+            }
+        });
+    });
+
+    describe('one validator is never shared by a caller served the source and one served without it', () => {
+        for (const [type, name] of [['object', 'invoice'], ['action', 'settle_now'], ['hook', 'guard_total'], ['job', 'nightly_sweep']] as const) {
+            it(`${type}: the cached arm answers an author and a member who reads every field two validators, on one server`, async () => {
+                const server = setupSourced('author');
+                const author = await driveItem(server.rest, type, name);
+                expect(server.protocol.getMetaItemCached).toHaveBeenCalled();
+                expect(text(author)).toContain('"source"');
+                server.as('member (reads every field)');
+                const member = await driveItem(server.rest, type, name);
+                expect(author.headers.ETag).toBeDefined();
+                expect(member.headers.ETag).toBeDefined();
+                expect(member.headers.ETag).not.toBe(author.headers.ETag);
+
+                // The member revalidating with the author's validator is served a body without the source, never a 304 …
+                const memberAgain = await driveItem(server.rest, type, name, '', {}, { 'if-none-match': author.headers.ETag });
+                expect(memberAgain.statusCode).toBe(200);
+                expectNoSource(memberAgain);
+                // … and the author revalidating with the member's is served the source.
+                server.as('author');
+                const authorAgain = await driveItem(server.rest, type, name, '', {}, { 'if-none-match': member.headers.ETag });
+                expect(authorAgain.statusCode).toBe(200);
+                expect(text(authorAgain)).toContain('"source"');
+                // Each one's own validator still answers them a 304.
+                const authorOwn = await driveItem(server.rest, type, name, '', {}, { 'if-none-match': author.headers.ETag });
+                expect(authorOwn.statusCode).toBe(304);
+            });
+        }
+    });
+
+    function sourcedChainSources(who: SourceCallerName) {
+        return {
+            resolveCaller: async () => clone(SOURCE_CALLERS[who].ctx),
+            resolveSecurityService: async () => undefined,
+            serviceProbe: () => undefined,
+            listMetaItems: (type: string) => Promise.resolve({ items: clone(SOURCE_STORE[singular(type)] ?? []) }),
+            requestLocale: () => undefined,
+            translateList: async (_type: string, items: unknown) => items,
+            translateEnvelope: async (answer: any, document: unknown) => ({ ...answer, item: document }),
+            resolveEndpointMatcher: async () => undefined,
+            notifyMissingEndpointMatcher: () => undefined,
+            resolveObjectMasker: async () => async (object: string) => (AUTHORS.includes(who) || who === 'setup-admin'
+                ? { kind: 'passthrough', reason: 'exempt' }
+                : { kind: 'project', readable: new Set(SOURCE_CALLERS[who].readable[object] ?? []) }),
+        } as any;
+    }
+
+    describe('the shared chains the runtime dispatcher calls (both transports)', () => {
+        for (const type of ['object', 'action', 'hook', 'job'] as const) {
+            const name = { object: 'invoice', action: 'settle_now', hook: 'guard_total', job: 'nightly_sweep' }[type];
+            it(`createMetaListAnswer, ${type}: no source for a non-author, the source for an author`, async () => {
+                for (const who of EVERY_CALLER) {
+                    const answer: any = await createMetaListAnswer(sourcedChainSources(who), { metaType: type, query: {}, previewDrafts: false })(
+                        { type, items: clone(SOURCE_STORE[type]!) },
+                    );
+                    expect(answer.ok, who).toBe(true);
+                    const served = JSON.stringify(answer.data);
+                    expect(served.includes('"source"'), who).toBe(AUTHORS.includes(who));
+                    expect(served.includes(`"${name}"`), who).toBe(true);
+                }
+            });
+
+            it(`createMetaItemAnswer, ${type}: no source for a non-author, the source for an author`, async () => {
+                for (const who of EVERY_CALLER) {
+                    const maskPosture = await sourcedChainSources(who).resolveObjectMasker().then((mask: any) => mask('invoice'));
+                    const answer: any = await createMetaItemAnswer(sourcedChainSources(who), {
+                        metaType: type, name, policy: { arms: 'all', app: 'gate' } as const, maskPosture,
+                    })({ item: clone(findSourced(type, name)) });
+                    expect(answer.kind, who).toBe('serve');
+                    const served = JSON.stringify(answer.envelope);
+                    expect(served.includes('"source"'), who).toBe(AUTHORS.includes(who));
+                    if (who === 'member') expect(served).not.toContain('bill');
+                }
+            });
+        }
+
+        it('only handler source is touched: an action with no body is served as it came', async () => {
+            const help = INVOICE.actions[3]!;
+            const listed = await createMetaListReadGate(sourcedChainSources('member'), 'action')([help]);
+            expect(listed[0]).toBe(help);
+        });
+    });
+
+    /** What a hook or a job door owes `who` for `stored`: every key as stored, its body with or without its text. */
+    function expectHandlerServed(res: any, who: SourceCallerName, stored: any, marker: string) {
+        expect(res.statusCode).toBe(200);
+        const documents = documentsNamed(res.body, stored.name, marker);
+        expect(documents.length).toBeGreaterThan(0);
+        const author = AUTHORS.includes(who);
+        const { source: _withheld, ...bodyWithoutText } = stored.body;
+        for (const document of documents) {
+            const { body, ...rest } = document;
+            const { body: _storedBody, ...storedRest } = stored;
+            expect(rest).toMatchObject(storedRest);
+            expect(body).toEqual(author ? stored.body : bodyWithoutText);
+        }
+        if (!author) expectNoSource(res);
+    }
+
+    describe('a hook and a job: handler source is served to authors', () => {
+        const HANDLERS = [
+            ['hook', GUARD_TOTAL, 'events'],
+            ['hook', STAMP_TOTAL, 'events'],
+            ['job', NIGHTLY, 'schedule'],
+        ] as const;
+
+        for (const who of EVERY_CALLER) {
+            for (const [type, stored, marker] of HANDLERS) {
+                it(`GET /meta/${type} (the list), ${stored.name} — ${who}`, async () => {
+                    expectHandlerServed(await driveList(setupSourced(who).rest, type), who, stored, marker);
+                });
+                for (const [doorName, door] of Object.entries(SOURCED_DOORS)) {
+                    it(`GET /meta/${type}/${stored.name} — ${doorName} — ${who}`, async () => {
+                        expectHandlerServed(await door.drive(setupSourced(who).rest, type, stored.name), who, stored, marker);
+                    });
+                }
+            }
+
+            it(`a hook that names its code and carries none is served as stored — ${who}`, async () => {
+                const res = await driveItem(setupSourced(who).rest, 'hook', 'named_hook');
+                expect(res.statusCode).toBe(200);
+                expect(documentsNamed(res.body, 'named_hook', 'events')[0]).toMatchObject({ handler: 'registeredHandler', events: ['afterInsert'] });
+            });
+        }
+
+        for (const [type, stored, marker] of HANDLERS) {
+            it(`${type} ${stored.name}: ?state=draft serves a draft reader who may not author (setup.access) the draft without the source`, async () => {
+                const { rest, protocol } = setupSourced('setup-admin');
+                const res = await driveItem(rest, type, stored.name, '', { state: 'draft' });
+                expect(protocol.getMetaItem).toHaveBeenCalledWith(expect.objectContaining({ state: 'draft' }));
+                expectHandlerServed(res, 'setup-admin', stored, marker);
+            });
+
+            it(`${type} ${stored.name}: ?state=draft serves the whole draft to an author, who saves back what it loads`, async () => {
+                expectHandlerServed(await driveItem(setupSourced('author').rest, type, stored.name, '', { state: 'draft' }), 'author', stored, marker);
+            });
+        }
+
+        it('the list gate and the item gate serve the system the whole hook and the whole job, and never mutate what they were handed', async () => {
+            const system = { ...sourcedChainSources('member'), resolveCaller: async () => ({ isSystem: true }) };
+            for (const [type, stored] of HANDLERS) {
+                const items = [clone(stored)];
+                expect(await createMetaListReadGate(system, type)(items)).toBe(items);
+                const whole = await createMetaItemReadGate(system, type, stored.name, items, { arms: 'all', app: 'gate' })(items[0]);
+                expect(whole).toEqual({ kind: 'serve', document: items[0] });
+
+                const listed = await createMetaListReadGate(sourcedChainSources('member'), type)(items);
+                expect(JSON.stringify(listed)).not.toContain('"source"');
+                expect(items[0]).toEqual(stored);
+            }
+        });
+    });
+
+    describe('regression: the store and the in-process reader keep the whole action', () => {
+        it('a member read never mutates the stored document it was handed', async () => {
+            const stored = clone(INVOICE);
+            const verdict: any = await createMetaItemReadGate(sourcedChainSources('member'), 'object', 'invoice', [stored], { arms: 'all', app: 'gate' })(stored);
+            expect(verdict.kind).toBe('serve');
+            expect(JSON.stringify(verdict.document)).not.toContain('"source"');
+            expect(stored).toEqual(INVOICE);
+
+            const items = [clone(SETTLE_NOW)];
+            const listed = await createMetaListReadGate(sourcedChainSources('member'), 'action')(items);
+            expect(listed[0].body).toEqual(servedBody(SETTLE_SOURCE));
+            expect(items[0]).toEqual(SETTLE_NOW);
+        });
+
+        it('a system caller with no signed-in user (the in-process reader) is served the whole document', async () => {
+            const system = { ...sourcedChainSources('member'), resolveCaller: async () => ({ isSystem: true }) };
+            const objects = [clone(INVOICE)];
+            expect(await createMetaListReadGate(system, 'object')(objects)).toBe(objects);
+            const actions = [clone(SETTLE_NOW)];
+            expect(await createMetaListReadGate(system, 'action')(actions)).toBe(actions);
+            const verdict = await createMetaItemReadGate(system, 'action', 'settle_now', actions, { arms: 'all', app: 'gate' })(actions[0]);
+            expect(verdict).toEqual({ kind: 'serve', document: actions[0] });
+        });
+    });
+});

@@ -55,6 +55,7 @@ import * as React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import { InboxPopover } from '../layout/InboxPopover.js';
 import { useInboxBell } from '../hooks/useInboxBell.js';
+import { HeldInPreview } from '../console/blocks/HeldInPreview.js';
 import { useSharedActivityFeed } from '../hooks/sharedUserFeeds.js';
 
 /** Keep the designer's own data attributes on the wrapper, drop the rest. */
@@ -90,17 +91,19 @@ export const GlobalNotificationsRenderer: React.FC<GlobalNotificationsRendererPr
 
   return (
     <div className={className} data-block="global:notifications" {...splitDesigner(props)}>
-      <InboxPopover
-        notifications={notifications}
-        unreadCount={unreadCount}
-        pendingApprovalsCount={pendingApprovalsCount}
-        activity={activity}
-        onMarkAllRead={markAllRead}
-        onMarkRead={markRead}
-        onMarkManyRead={markManyRead}
-        pendingApprovals={pendingApprovals}
-        onApprovalDecided={refreshPendingApprovals}
-      />
+      <HeldInPreview>
+        <InboxPopover
+          notifications={notifications}
+          unreadCount={unreadCount}
+          pendingApprovalsCount={pendingApprovalsCount}
+          activity={activity}
+          onMarkAllRead={markAllRead}
+          onMarkRead={markRead}
+          onMarkManyRead={markManyRead}
+          pendingApprovals={pendingApprovals}
+          onApprovalDecided={refreshPendingApprovals}
+        />
+      </HeldInPreview>
     </div>
   );
 };

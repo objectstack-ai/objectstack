@@ -227,7 +227,7 @@ export interface BuildPageOptions {
    *
    * - `objectName` and `relationshipField` are required.
    * - `title` overrides the default child-object label.
-   * - `columns` / `limit` / `icon` / `sort` are forwarded to the renderer.
+   * - `columns` / `recordLink` / `limit` / `icon` / `sort` are forwarded to the renderer.
    * - `tableColumns` (objectstack#41414) replaces `columns` on the list's
    *   BODY TABLE only (the overview's and a field tab's); its tab keeps
    *   `columns`.
@@ -244,6 +244,12 @@ export interface BuildPageOptions {
      * body table reads `columns`, as its tab does.
      */
     tableColumns?: any[];
+    /**
+     * objectstack#46178 — the lookup whose record a row leads to, from the
+     * `relatedLists` entry's `recordLink`. The tab and the body table both
+     * read it: they are one list.
+     */
+    recordLink?: { recordId: string };
     limit?: number;
     icon?: string;
     /**
@@ -1178,6 +1184,7 @@ function synthTabs(
       objectName: rel.objectName,
       relationshipField: rel.relationshipField,
       ...(rel.columns ? { columns: rel.columns } : {}),
+      ...(rel.recordLink ? { recordLink: rel.recordLink } : {}),
       ...(rel.limit ? { limit: rel.limit } : defaultLimit ? { limit: defaultLimit } : {}),
       ...(rel.icon ? { icon: rel.icon } : {}),
       // objectui#5795. Emitted only when the host actually supplied one, for

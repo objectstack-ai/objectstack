@@ -21,6 +21,7 @@
  * | rule id | params |
  * |---|---|
  * | `security-private-no-readscope` | `permissionSet`, `object` |
+ * | `security-company-scope-no-company` | `permissionSet`, `object` |
  * | `security-master-detail-ungranted` | `object`, `master` (`''` when the runtime's parent names none) |
  * | `security-book-audience-unknown-set` | `book`, `permissionSet` |
  * | `security-controlled-by-parent-master-reference-hidden` | `permissionSet`, `field` |
@@ -50,6 +51,7 @@ import {
   SECURITY_BOOK_AUDIENCE_UNKNOWN_SET,
   SECURITY_CBP_MASTER_REFERENCE_HIDDEN,
   SECURITY_CBP_OWNER_POLICY_WITHOUT_OPT_IN,
+  SECURITY_COMPANY_SCOPE_NO_COMPANY,
   SECURITY_CROSS_SET_FIELD_REOPEN,
   SECURITY_MASTER_DETAIL_UNGRANTED,
   SECURITY_PRIVATE_NO_READSCOPE,
@@ -124,6 +126,47 @@ export const SECURITY_POSTURE_USER_TEXT: UserTextCatalog = Object.freeze({
       `권한 세트 "${p.permissionSet}"의 보유자는 자신이 소유하거나 공유받은 "${p.object}" 레코드만 볼 수 있습니다. ` +
       `"${p.object}"은(는) 비공개이고, 이 권한 세트는 읽기 범위 없이 읽기 권한을 부여합니다. 더 많은 레코드를 ` +
       `보아야 한다면 권한 세트에 읽기 범위(Read scope)를 지정하거나 개체의 공유 설정을 넓히세요.`,
+  },
+  [SECURITY_COMPANY_SCOPE_NO_COMPANY]: {
+    en: (p) =>
+      `The record scope "Own company" in permission set "${p.permissionSet}" has no effect on "${p.object}": its ` +
+      `records name no company. Remove it there. If the records have an owner, you can choose the whole organization or ` +
+      `a sharing rule instead.`,
+    'zh-Hans': (p) =>
+      `权限集“${p.permissionSet}”中的记录范围“本公司”对“${p.object}”不起作用：它的记录没有写公司。` +
+      `请去掉这个范围。如果这些记录有所有者，可以改选全组织，或改用共享规则。`,
+    'zh-Hant': (p) =>
+      `權限集「${p.permissionSet}」中的記錄範圍「本公司」對「${p.object}」不起作用：它的記錄沒有寫公司。` +
+      `請去掉這個範圍。如果這些記錄有擁有者，可以改選全組織，或改用共用規則。`,
+    es: (p) =>
+      `El alcance de registros "Empresa propia" del conjunto de permisos "${p.permissionSet}" no tiene efecto en ` +
+      `"${p.object}": sus registros no indican ninguna empresa. Quítelo ahí. Si los registros tienen propietario, puede ` +
+      `elegir toda la organización o una regla de uso compartido.`,
+    ar: (p) =>
+      `لا أثر لنطاق السجلات "شركته" في مجموعة الأذونات "${p.permissionSet}" على "${p.object}": سجلاته لا تذكر أي شركة. ` +
+      `أزِله هناك. وإذا كان للسجلات مالك، فيمكنك اختيار المؤسسة كلها أو قاعدة مشاركة بدلًا منه.`,
+    fr: (p) =>
+      `La portée « Son entreprise » de l’ensemble d’autorisations « ${p.permissionSet} » n’a aucun effet sur ` +
+      `« ${p.object} » : ses enregistrements n’indiquent aucune entreprise. Retirez-la à cet endroit. Si les ` +
+      `enregistrements ont un propriétaire, vous pouvez choisir toute l’organisation ou une règle de partage.`,
+    'pt-BR': (p) =>
+      `O escopo de registros "Própria empresa" do conjunto de permissões "${p.permissionSet}" não tem efeito em ` +
+      `"${p.object}": os registros não indicam nenhuma empresa. Remova-o ali. Se os registros têm proprietário, você ` +
+      `pode escolher toda a organização ou uma regra de compartilhamento.`,
+    ru: (p) =>
+      `Область записей «Своей компании» в наборе разрешений «${p.permissionSet}» не действует для «${p.object}»: в ` +
+      `его записях не указана компания. Уберите её там. Если у записей есть владелец, можно выбрать всю организацию ` +
+      `или правило общего доступа.`,
+    de: (p) =>
+      `Der Datensatzumfang „Eigenes Unternehmen“ im Berechtigungssatz „${p.permissionSet}“ hat keine Wirkung auf ` +
+      `„${p.object}“: Die Datensätze nennen kein Unternehmen. Entfernen Sie ihn dort. Haben die Datensätze einen ` +
+      `Besitzer, können Sie stattdessen die gesamte Organisation oder eine Freigaberegel wählen.`,
+    ja: (p) =>
+      `権限セット「${p.permissionSet}」のレコード範囲「自社」は「${p.object}」には効果がありません。レコードに会社が` +
+      `記録されていないためです。この範囲を外してください。レコードに所有者がいる場合は、代わりに組織全体か共有ルールを選べます。`,
+    ko: (p) =>
+      `권한 세트 "${p.permissionSet}"의 레코드 범위 "소속 회사"는 "${p.object}"에 효과가 없습니다. 이 레코드에는 회사가 ` +
+      `기록되어 있지 않습니다. 이 범위를 제거하세요. 레코드에 소유자가 있으면 대신 조직 전체나 공유 규칙을 선택할 수 있습니다.`,
   },
   [SECURITY_MASTER_DETAIL_UNGRANTED]: {
     en: (p) =>

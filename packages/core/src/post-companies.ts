@@ -22,9 +22,9 @@
  * its posts on the address of its permission set
  * (`ExecutionContext.permissionSetAddresses[].posts`), as a record depth does.
  *
- * It says which companies a post covers, and nothing about what a permission
- * reaches with them. That a record depth of an organization with fewer than two
- * companies takes in the whole organization is the depth's rule, not told here.
+ * {@link PostCompanies.of} says which companies a post covers, and nothing about
+ * what a permission reaches with them. {@link PostCompanies.reach} and
+ * {@link PostCompanies.fewerThanTwoCompanies} say that, for the `company` depth.
  *
  * ## Which units count
  *
@@ -48,16 +48,18 @@
  * right reach nothing, never everything.
  */
 
+import type { CompanyReach } from '@objectstack/spec/contracts';
 import { isMissingTableError } from '@objectstack/types';
 import {
   NO_COMPANY_COVERED,
   OWNING_COMPANY_UNIT_FIELDS,
-  resolveCoveredCompanies,
+  resolveGroupCoverage,
   type CompanyCoverage,
   type OwningCompanyReader,
   type OwningCompanyUnit,
 } from './owning-company.js';
 import { AuthzStoreUnavailableError } from './security/authz-store-unavailable.js';
+import { NO_COMPANY_REACHED, unitedCompanyReach } from './security/company-reach.js';
 import { isUnitMembershipActive, UNIT_MEMBERSHIP_DATE_COLUMNS } from './security/grant-validity.js';
 
 const UNIT_OBJECT = 'sys_business_unit';
@@ -66,6 +68,12 @@ const MEMBER_OBJECT = 'sys_business_unit_member';
 const IN_CHUNK = 500;
 
 type Row = Record<string, unknown>;
+
+function chunksOf(ids: readonly string[]): string[][] {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += IN_CHUNK) chunks.push(ids.slice(i, i + IN_CHUNK));
+  return chunks;
+}
 
 /** The engine, as far as the reads use it. */
 export interface PostCompaniesEngine {
@@ -93,10 +101,30 @@ export interface PostCompaniesRequest {
 export interface PostCompanies {
   /** What a post held there covers. A post that was not asked about covers nothing. */
   of(post: PostPlace): CompanyCoverage;
+  /**
+   * Which records a `company` depth of a post held there reaches, by their
+   * company mark: the companies it covers and, where it covers any, the group
+   * its unit stands in, since a record marked with a group is every company's of
+   * that tree. A record without a company is reached from the group's top unit
+   * alone. A department of the head office, with no company above or below it,
+   * has no company and reaches nothing.
+   *
+   * A right without a unit is held at each unit the person belongs to, and
+   * reaches nothing for a person in none.
+   */
+  reach(post: PostPlace): CompanyReach;
+  /**
+   * Does the organization keep fewer than two companies? The records of all of
+   * it are then one company's, whatever their mark, and a `company` depth is
+   * `org`. The top unit of a group is no company, and one that was switched off
+   * still is. `false` without an organization: nothing is known of it.
+   */
+  readonly fewerThanTwoCompanies: boolean;
 }
 
 /** The units of one organization, and which of them are switched off. */
 class OrganizationUnits implements OwningCompanyReader {
+  private readonly on = new Set<string>();
   private readonly off = new Set<string>();
   private companyRows: Promise<OwningCompanyUnit[]> | undefined;
 
@@ -112,9 +140,7 @@ class OrganizationUnits implements OwningCompanyReader {
   }
 
   async units(ids: ReadonlyArray<string>): Promise<OwningCompanyUnit[]> {
-    const chunks: Array<Promise<OwningCompanyUnit[]>> = [];
-    for (let i = 0; i < ids.length; i += IN_CHUNK) chunks.push(this.read({ id: { $in: ids.slice(i, i + IN_CHUNK) } }));
-    return (await Promise.all(chunks)).flat();
+    return (await Promise.all(chunksOf(ids).map((chunk) => this.read({ id: { $in: chunk } })))).flat();
   }
 
   /** Was this unit read, and is it switched off? */
@@ -122,11 +148,16 @@ class OrganizationUnits implements OwningCompanyReader {
     return this.off.has(id);
   }
 
+  /** Was this unit read, and is it switched on? */
+  isSwitchedOn(id: string): boolean {
+    return this.on.has(id);
+  }
+
   private async read(where: Row): Promise<OwningCompanyUnit[]> {
     const rows = await findIn(this.ql, this.organizationId, UNIT_OBJECT, where, [...OWNING_COMPANY_UNIT_FIELDS, 'active']);
     return rows.map((row) => {
       const id = String(row.id);
-      if (row.active === false || row.active === 0) this.off.add(id);
+      (row.active === false || row.active === 0 ? this.off : this.on).add(id);
       return { ...row, id };
     });
   }
@@ -147,13 +178,17 @@ async function findIn(ql: PostCompaniesEngine, organizationId: string, object: s
   }
 }
 
-/** The units `userId` is a member of now, whether or not such a unit exists or is switched on. */
-async function unitsOf(ql: PostCompaniesEngine, organizationId: string, userId: string, nowMs: number): Promise<string[]> {
-  const rows = await findIn(ql, organizationId, MEMBER_OBJECT, { user_id: userId }, ['business_unit_id', ...UNIT_MEMBERSHIP_DATE_COLUMNS]);
-  return [...new Set(rows
-    .filter((row) => isUnitMembershipActive(row, nowMs))
-    .map((row) => String(row.business_unit_id ?? ''))
-    .filter(Boolean))];
+/** Per user, the units they are a member of now, whether or not such a unit exists or is switched on. */
+async function unitsOf(ql: PostCompaniesEngine, organizationId: string, userIds: readonly string[], nowMs: number): Promise<Map<string, Set<string>>> {
+  const own = new Map<string, Set<string>>(userIds.map((id) => [id, new Set()]));
+  await Promise.all(chunksOf(userIds).map(async (chunk) => {
+    const who = chunk.length === 1 ? chunk[0] : { $in: chunk };
+    const rows = await findIn(ql, organizationId, MEMBER_OBJECT, { user_id: who }, ['user_id', 'business_unit_id', ...UNIT_MEMBERSHIP_DATE_COLUMNS]);
+    for (const row of rows) {
+      if (row.business_unit_id && isUnitMembershipActive(row, nowMs)) own.get(String(row.user_id))?.add(String(row.business_unit_id));
+    }
+  }));
+  return own;
 }
 
 /** What several units cover together. */
@@ -161,24 +196,104 @@ function together(coverages: readonly CompanyCoverage[]): CompanyCoverage {
   return { companies: new Set(coverages.flatMap(({ companies }) => [...companies])) };
 }
 
-/** The companies each of a person's posts covers. The module header is the rule. */
-export async function resolvePostCompanies(ql: PostCompaniesEngine, request: PostCompaniesRequest): Promise<PostCompanies> {
-  const { userId, organizationId } = request;
-  const places = new Set([...request.posts].map(({ unit }) => unit || null));
+/** What was asked about: units, and people for the rights they hold without a post's unit. */
+interface Asked {
+  readonly units: readonly string[];
+  readonly userIds: readonly string[];
+  readonly nowMs: number;
+}
+
+/** What units and people cover, and what a `company` depth held there reaches. */
+interface CoverageAndReach extends CompanyCoverages {
+  reachOfUnit(unitId: string): CompanyReach;
+  reachOfUser(userId: string): CompanyReach;
+  readonly fewerThanTwoCompanies: boolean;
+}
+
+const nothingCovered = (fewerThanTwoCompanies: boolean): CoverageAndReach => ({
+  ofUnit: () => NO_COMPANY_COVERED,
+  ofUser: () => NO_COMPANY_COVERED,
+  reachOfUnit: () => NO_COMPANY_REACHED,
+  reachOfUser: () => NO_COMPANY_REACHED,
+  fewerThanTwoCompanies,
+});
+
+/** The one computation behind every answer. The module header is the rule. */
+async function coverageIn(ql: PostCompaniesEngine, organizationId: string | null | undefined, asked: Asked): Promise<CoverageAndReach> {
   const composed = typeof ql.getSchema !== 'function' || Boolean(ql.getSchema(UNIT_OBJECT));
-  if (!organizationId || places.size === 0 || !composed) return { of: () => NO_COMPANY_COVERED };
+  if (!organizationId || !composed) return nothingCovered(!composed);
 
   const units = new OrganizationUnits(ql, organizationId);
   // Both first reads at once: one unit is enough for the walk to start with the companies.
-  const [own] = await Promise.all([
-    places.has(null) && userId ? unitsOf(ql, organizationId, userId, request.nowMs ?? Date.now()) : [],
-    units.companies(),
-  ]);
-  const named = [...places].filter((unit): unit is string => unit !== null);
-  const covered = await resolveCoveredCompanies([...named, ...own], units);
+  const [own, companies] = await Promise.all([unitsOf(ql, organizationId, asked.userIds, asked.nowMs), units.companies()]);
+  const everyCompany = companies.map(({ id }) => id);
+  const { covered, groupOf } = await resolveGroupCoverage(
+    [...asked.units, ...[...own.values()].flatMap((ids) => [...ids]), ...everyCompany], units);
   const heldAt = (unit: string): CompanyCoverage =>
     units.isSwitchedOff(unit) ? NO_COMPANY_COVERED : covered.get(unit) ?? NO_COMPANY_COVERED;
-  const answers = new Map<string | null, CompanyCoverage>(named.map((unit) => [unit, heldAt(unit)]));
-  if (places.has(null)) answers.set(null, together(own.map(heldAt)));
-  return { of: ({ unit }) => answers.get(unit || null) ?? NO_COMPANY_COVERED };
+
+  const countedUnits = [...new Set([...everyCompany, ...groupOf.values()])].sort();
+  const reachAt = (unit: string): CompanyReach => {
+    if (!units.isSwitchedOn(unit)) return NO_COMPANY_REACHED;
+    const held = heldAt(unit).companies;
+    if (held.size === 0) return NO_COMPANY_REACHED;
+    const group = groupOf.get(unit);
+    return {
+      companies: [...new Set(group === undefined ? held : [...held, group])].sort(),
+      ...(group === unit ? { withoutCompany: true, countedUnits } : { withoutCompany: false }),
+    };
+  };
+  const askedUnits = new Set(asked.units);
+  const unitsOfUser = (id: string): string[] => [...own.get(id) ?? []];
+  return {
+    ofUnit: (id) => (askedUnits.has(id) ? heldAt(id) : NO_COMPANY_COVERED),
+    ofUser: (id) => together(unitsOfUser(id).map(heldAt)),
+    reachOfUnit: (id) => (askedUnits.has(id) ? reachAt(id) : NO_COMPANY_REACHED),
+    reachOfUser: (id) => unitedCompanyReach(unitsOfUser(id).map(reachAt)),
+    // The top of a group covers the companies below it and is none itself.
+    fewerThanTwoCompanies: everyCompany.filter((id) => covered.get(id)!.companies.has(id)).length < 2,
+  };
+}
+
+/** The companies each of a person's posts covers. The module header is the rule. */
+export async function resolvePostCompanies(ql: PostCompaniesEngine, request: PostCompaniesRequest): Promise<PostCompanies> {
+  const { userId } = request;
+  const places = new Set([...request.posts].map(({ unit }) => unit || null));
+  const coverage = places.size === 0 ? nothingCovered(false) : await coverageIn(ql, request.organizationId, {
+    units: [...places].filter((unit): unit is string => unit !== null),
+    userIds: places.has(null) && userId ? [userId] : [],
+    nowMs: request.nowMs ?? Date.now(),
+  });
+  return {
+    of: ({ unit }) => (unit ? coverage.ofUnit(unit) : coverage.ofUser(userId)),
+    reach: ({ unit }) => (unit ? coverage.reachOfUnit(unit) : coverage.reachOfUser(userId)),
+    fewerThanTwoCompanies: coverage.fewerThanTwoCompanies,
+  };
+}
+
+/** Several units and several people of one organization, for a screen that shows many posts. */
+export interface CompanyCoveragesRequest {
+  /** Without one nothing is covered. */
+  readonly organizationId: string | null | undefined;
+  readonly unitIds: Iterable<string>;
+  readonly userIds: Iterable<string>;
+  /** The moment the memberships are judged at. Default: now. */
+  readonly nowMs?: number;
+}
+
+/** What was asked about, by id. An id that was not asked about covers nothing. */
+export interface CompanyCoverages {
+  /** What a post held at this unit covers. */
+  ofUnit(unitId: string): CompanyCoverage;
+  /** What a right covers that this person holds without a post's unit. */
+  ofUser(userId: string): CompanyCoverage;
+}
+
+/** {@link resolvePostCompanies} for many posts of many people, in as many reads as for one. */
+export async function resolveCompanyCoverages(ql: PostCompaniesEngine, request: CompanyCoveragesRequest): Promise<CompanyCoverages> {
+  const units = [...new Set(request.unitIds)];
+  const userIds = [...new Set(request.userIds)];
+  if (units.length === 0 && userIds.length === 0) return nothingCovered(false);
+  const { ofUnit, ofUser } = await coverageIn(ql, request.organizationId, { units, userIds, nowMs: request.nowMs ?? Date.now() });
+  return { ofUnit, ofUser };
 }

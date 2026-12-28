@@ -426,6 +426,71 @@ export function owningCompanyColumnReserved(subject: string): string {
   );
 }
 
+const WRITES_COMPANY_WHERE =
+  "It does so where a record has a user owner (`ownership: 'user'`, the default) and the platform stores the table.";
+
+/** One `unique: 'company'` that no key can enforce: where it stands, and what its refusal says. */
+export interface CompanyUniqueWithoutCompany {
+  /** `['fields', <name>, 'unique']` or `['indexes', <i>, 'unique']`, in the body that declares it. */
+  readonly path: readonly [('fields' | 'indexes'), string | number, 'unique'];
+  /** The whole refusal: {@link verdict}, why, then {@link remedy}. */
+  readonly message: string;
+  readonly verdict: string;
+  readonly remedy: string;
+}
+
+/**
+ * [ADR-0120, note of 2026-12-27 under D1] The `unique: 'company'` declarations
+ * of `declaring` on an object whose records the platform writes no company on.
+ * Empty where the object has the column `owning_company_id` with storage behind
+ * it: an `ownership: 'user'` object, which is the default, that is not managed,
+ * not `systemFields: false` and not `external`.
+ *
+ * `declaring` is the object's own body, or an extension's judged against the
+ * object it extends: an extension's text does not say what that object is.
+ *
+ * ⛔ Never a fallback to another scope. The organization part of a key falls
+ * away on an object without an organization; the company part does not, because
+ * the author asked for a comparison this object cannot make.
+ *
+ * Tolerant of an unparsed definition.
+ */
+export function companyUniqueWithoutCompany(
+  object: unknown,
+  declaring: unknown = object,
+  subject?: string,
+): CompanyUniqueWithoutCompany[] {
+  if (!object || typeof object !== 'object' || Array.isArray(object)) return [];
+  if (!declaring || typeof declaring !== 'object' || Array.isArray(declaring)) return [];
+  const { fields, indexes } = declaring as { fields?: unknown; indexes?: unknown };
+  const found: Array<{ path: CompanyUniqueWithoutCompany['path']; where: string }> = [];
+  const asksCompany = (entry: unknown): boolean =>
+    !!entry && typeof entry === 'object' && (entry as { unique?: unknown }).unique === 'company';
+  if (fields && typeof fields === 'object' && !Array.isArray(fields)) {
+    for (const [name, def] of Object.entries(fields)) {
+      if (asksCompany(def)) found.push({ path: ['fields', name, 'unique'], where: `field \`${name}\`` });
+    }
+  }
+  if (Array.isArray(indexes)) {
+    indexes.forEach((index: unknown, i) => {
+      if (!asksCompany(index)) return;
+      const listed = (index as { fields?: unknown }).fields;
+      const columns = Array.isArray(listed) ? listed.map(String).join(', ') : '';
+      found.push({ path: ['indexes', i, 'unique'], where: `the index on (${columns})` });
+    });
+  }
+  if (found.length === 0) return [];
+  if (resolveInjectedSystemColumns(object).owningCompany && platformProvisionsStorage(object)) return [];
+  const name = (object as { name?: unknown }).name;
+  const who = subject ?? `Object \`${typeof name === 'string' ? name : '<unnamed>'}\``;
+  const remedy = "Declare `unique: 'organization'` (one holder per organization), or make the records user-owned.";
+  return found.map(({ path, where }) => {
+    const verdict =
+      `${who} declares \`unique: 'company'\` on ${where}, but the platform writes no company on that object's records.`;
+    return { path, verdict, remedy, message: `${verdict} ${WRITES_COMPANY_WHERE} ${remedy}` };
+  });
+}
+
 /**
  * [#7865] Provenance verdict for one column on one object document — the
  * machine-readable marker the 2026-08-12 maintainer ruling ordered (direction

@@ -29,6 +29,7 @@ import {
 import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { Loader2 } from 'lucide-react';
 import { useMembersCopy } from './membersCopy.js';
+import { CoverageOfChoice } from '../../companies/CompanyCoverageLine.js';
 import { sentenceGap } from '../positionsCopy.js';
 import { dayOf, isPickableEndDay, matchesSearch } from './membersModel.js';
 import type { MemberCandidates, MemberUnit } from './membersReads.js';
@@ -307,6 +308,7 @@ export function AddMembersDialog({
               <p className="text-xs text-muted-foreground">
                 {c(unitRequired ? 'add.departmentHintDelegate' : 'add.departmentHint')}
               </p>
+              <CoverageOfChoice unitId={chosenUnit} />
               {unitRequired && units !== null && units.length === 0 && (
                 <p className="text-xs text-destructive" role="alert" data-testid="position-members-add-no-unit">
                   {c('add.departmentNoneDelegate')}

@@ -1719,16 +1719,16 @@ describe('[#34465] a predicate update judges each matched row against the parent
     const a = await engine.insert('inv_line', { inv: p.id, amount: 40, tag: 'gap' });
     const b = await engine.insert('inv_line', { inv: p.id, amount: 40, tag: 'gap' });
     expect(inv(p.id).head_gap).toBe(20);
-    // The recompute's write computes the stored fields twice: `head_gap` reads the `headroom` the first pass moved.
+    // The recompute's write computes `headroom` first, whatever the declaration order.
     await engine.update('inv_line', { id: a.id, amount: 70 });
     expect(inv(p.id).head_gap).toBe(-10);
     expectRuleRefusal(await refusalOf(engine.update('inv_line', { id: b.id, amount: 70 })), 'invoice head gap below 0');
   });
 
-  it('predicate update: the stored pass runs twice, as the write runs it, so the field declared first reads the moved field and the second row is refused', async () => {
+  it('predicate update: the stored fields are computed in the order of the write, so the field declared first reads the moved field and the second row is refused', async () => {
     const p = await engine.insert('inv', { name: 'P', budget: 100 });
     await engine.insert('inv_line', [{ inv: p.id, amount: 40, tag: 'gap' }, { inv: p.id, amount: 40, tag: 'gap' }]);
-    // Computed once in declaration order, `head_gap` would read the stored `headroom` (20) and the rule admit both rows.
+    // Computed in declaration order, `head_gap` would read the stored `headroom` (20) and the rule admit both rows.
     expectRuleRefusal(await refusalOf(engine.update('inv_line', { amount: 70 }, { where: { inv: p.id }, multi: true })), 'invoice head gap below 0');
     expect(inv(p.id).head_gap).toBe(20);
   });
@@ -1754,24 +1754,22 @@ describe('[#34465] a predicate update judges each matched row against the parent
     expect(inv(p.id).peak).toBe(100);
   });
 
-  it('one by one (the reference answer), three rows: a chain declared against its reading order moves one write behind, so the third line reads 150 and is refused', async () => {
+  it('one by one (the reference answer): a chain declared against its reading order holds the total of each write, so the second line reads 150 and is refused', async () => {
     const p = await engine.insert('inv', { name: 'P' });
-    const a = await engine.insert('inv_line', { inv: p.id, amount: 40, tag: 'x' });
-    const b = await engine.insert('inv_line', { inv: p.id, amount: 40, tag: 'x' });
-    const c = await engine.insert('inv_line', { inv: p.id, amount: 40, tag: 'chain' });
-    // Totals 120 -> 150 -> 180: `chain_x` holds the total from one write before.
-    await engine.update('inv_line', { id: a.id, amount: 70 });
+    const a = await engine.insert('inv_line', { inv: p.id, amount: 60, tag: 'x' });
+    const b = await engine.insert('inv_line', { inv: p.id, amount: 60, tag: 'chain' });
     expect(inv(p.id).chain_x).toBe(120);
-    await engine.update('inv_line', { id: b.id, amount: 70 });
+    // [#46355] Total 120 -> 150: in declaration order `chain_x` still held 120 after this write.
+    await engine.update('inv_line', { id: a.id, amount: 90 });
     expect(inv(p.id).chain_x).toBe(150);
-    expectRuleRefusal(await refusalOf(engine.update('inv_line', { id: c.id, amount: 70 })), 'invoice chain at 150 or more');
+    expectRuleRefusal(await refusalOf(engine.update('inv_line', { id: b.id, amount: 90 })), 'invoice chain at 150 or more');
   });
 
-  it('predicate update, three rows: the chain is carried forward as one by one moves it, so the third row reads 150 and is refused', async () => {
+  it('predicate update: the chain moves with the total as one by one moves it, so the second row reads 150 and is refused', async () => {
     const p = await engine.insert('inv', { name: 'P' });
-    await engine.insert('inv_line', [{ inv: p.id, amount: 40, tag: 'x' }, { inv: p.id, amount: 40, tag: 'x' }, { inv: p.id, amount: 40, tag: 'chain' }]);
-    // Restarted from the stored row at every row, `chain_x` would read 120 at the third row and the rule admit.
-    expectRuleRefusal(await refusalOf(engine.update('inv_line', { amount: 70 }, { where: { inv: p.id }, multi: true })), 'invoice chain at 150 or more');
+    await engine.insert('inv_line', [{ inv: p.id, amount: 60, tag: 'x' }, { inv: p.id, amount: 60, tag: 'chain' }]);
+    expectRuleRefusal(await refusalOf(engine.update('inv_line', { amount: 90 }, { where: { inv: p.id }, multi: true })), 'invoice chain at 150 or more');
+    expect(inv(p.id).chain_x).toBe(120);
   });
 
   it('predicate update that reparents: the header a parent. predicate reads counts the rows moved before', async () => {

@@ -130,6 +130,9 @@ const CRASH_SAMPLES: Readonly<Record<string, string>> = {
   // the compiler's sentence (`actionBodyCompileFailure`).
   actionName: 'mz_lock_decide',
   compilerError: 'SyntaxError: invalid redefinition of parameter name',
+  // A body that went over its memory limit: the engine's own words, and the limit.
+  OUT_OF_MEMORY: 'InternalError: out of memory',
+  'args.memoryMb': '32',
 };
 
 /**

@@ -51,7 +51,8 @@ import type {
 import type { FieldMaskingRule } from '@objectstack/spec/data';
 import { controlledByParentMasterOf, controlledByParentWriteRequiresMasterRead, isOwnerAnchorUnprovable } from '@objectstack/spec/data';
 import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
-import { describeDepthUnits, resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
+import { NO_COMPANY_DEPTH, type CompanyDepthAsker } from './company-depth.js';
+import { depthName, describeDepthCompanies, describeDepthUnits, resolveCeilingDepth, resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
 import type {
   AuthzPosture,
   ExplainDecision,
@@ -369,6 +370,8 @@ export interface ExplainEngineDeps {
   /** The middleware's own set resolution (baseline + everyone semantics included). */
   resolveSets: (context: any) => Promise<PermissionSet[]>;
   evaluator: PermissionEvaluator;
+  /** [ADR-0117 D6] The `company` depth the middleware asks with. Absent, it adds nothing. */
+  companyDepth?: CompanyDepthAsker;
   getObjectSecurityMeta: (object: string) => Promise<{
     isPrivate: boolean;
     /** [#44927] With `isPrivate`, the posture the doors skip a View All holder's row rules on (`posturePermits`). Absent reads as `false`: the rules stay. */
@@ -1207,7 +1210,8 @@ export function delegatedOrganizationRefusal(
     : undefined;
 }
 
-const SCOPE_ORDER = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'] as const;
+/** The names of a depth in one row, for a report that shows one. `company` goes by another key than its neighbours. */
+const SCOPE_ORDER = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org'] as const;
 
 /**
  * [ADR-0090 D10] The NARROWER of two access-depth scopes (min rank). Unknown
@@ -1272,6 +1276,9 @@ export function intersectDelegatedScope(
   if (ceilingScope === undefined) {
     return { agentLegScope: 'org', narrowedByCeiling: false };
   }
+  // [ADR-0117 D6] `company` goes by another key than an owner's depth, so it
+  // can leave out a record the person reaches by any of them, their own included.
+  if (ceilingScope === 'company') return { agentLegScope: 'company', narrowedByCeiling: true };
   return {
     agentLegScope: ceilingScope,
     narrowedByCeiling: narrowerScope(ceilingScope, delegatorScope) !== delegatorScope,
@@ -3840,30 +3847,28 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
 
   // ── 6. depth ───────────────────────────────────────────────────────────
   const opClass = dataOp === 'find' ? 'read' : 'write';
-  const agentDepth = await resolveRecordDepth(
-    { permissionEvaluator: deps.evaluator, ql: deps.ql }, opClass, object, context, sets, { isPrivate: secMeta.isPrivate },
+  const depthHost = { permissionEvaluator: deps.evaluator, ql: deps.ql, companyDepth: deps.companyDepth ?? NO_COMPANY_DEPTH };
+  const agentDepth = await (delegatorSets ? resolveCeilingDepth : resolveRecordDepth)(
+    depthHost, opClass, object, context, sets, { isPrivate: secMeta.isPrivate },
   );
   // [ADR-0090 D10 — ruling 2026-09-08] The delegated row set is the AND of the
   // two identity legs, so the depth a reader of this report cares about is the
   // narrower of them — and a ceiling that DECLARES no depth contributes no
   // narrowing at all (`intersectDelegatedScope`). The agent leg here is the
   // SAME value the middleware stashes as `__readScope` (`security-plugin.ts`
-  // step 2.6), computed by the SAME function from the SAME two evaluator calls,
+  // step 2.6), computed by the SAME function (`resolveCeilingDepth`),
   // so a report saying "narrowed to 'own'" can never sit beside a query that
   // was not narrowed.
   const delegatorDepth = delegatorSets
     ? await resolveRecordDepth(
-        { permissionEvaluator: deps.evaluator, ql: deps.ql }, opClass, object, delegatorContextForRls, delegatorSets, { isPrivate: secMeta.isPrivate },
+        depthHost, opClass, object, delegatorContextForRls, delegatorSets, { isPrivate: secMeta.isPrivate },
       )
     : null;
-  const delegatorScope = delegatorDepth?.scope ?? null;
+  const delegatorScope = delegatorDepth ? depthName(delegatorDepth) : null;
   const delegated = delegatorSets
-    ? intersectDelegatedScope(
-        deps.evaluator.getDeclaredScope(opClass, object, sets, { isPrivate: secMeta.isPrivate }),
-        delegatorScope!,
-      )
+    ? intersectDelegatedScope(depthName(agentDepth), delegatorScope!)
     : null;
-  const scope = delegated ? narrowerScope(delegated.agentLegScope, delegatorScope!) : agentDepth.scope;
+  const scope = delegated ? narrowerScope(delegated.agentLegScope, delegatorScope!) : depthName(agentDepth);
   const depthApplies = owd.effect !== 'public';
   // The scope as the `depth` layer's structured `scope` (ruling 「允许加只读字段」):
   // the same value `detail` names, published only as one of the canonical depths.
@@ -3884,7 +3889,8 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
         `${depthSupport === 'none' ? '' : "assignment BU anchors narrow which unit 'unit*' means, "}ADR-0090 Addendum).` +
         // The units of the person whose posts the depth comes from: the
         // delegator's on an on-behalf-of ask, whose own leg is a ceiling.
-        await describeDepthUnits(deps.ql, delegatorDepth ?? agentDepth, depthSupport),
+        await describeDepthUnits(deps.ql, delegatorDepth ?? agentDepth, depthSupport) +
+        await describeDepthCompanies(deps.ql, delegatorDepth ?? agentDepth),
     contributors: [],
     ...(depthApplies && reportedScope ? { scope: reportedScope } : {}),
   });

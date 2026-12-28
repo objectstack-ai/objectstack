@@ -65,7 +65,7 @@ import { selectedStoredColumns } from './declared-read-columns.js';
 import { isFederatedObject } from './federated-object.js';
 import { reachOf } from './predicate-write-rows.js';
 import { provisionedNoOperatorObjectColumn } from './no-operator-object-door.js';
-import { storedExpressionsReading } from './engine-top-level.js';
+import { fieldsMovedBy, planConversions } from './computed-write-steps.js';
 import type { FormulaPlanEntry } from './engine-top-level.js';
 import type { PendingSecretRow } from './engine-secret-internal-fields.js';
 import type { ObjectQL } from './engine.js';
@@ -74,14 +74,15 @@ type Row = Record<string, unknown>;
 
 /**
  * Whether writing `payload` stores a computed value: it names an input of a
- * stored expression, directly or through another one, or it carries a computed
- * field already (a value the first pass moved, or one the caller sent, which
- * the computed one replaces).
+ * stored expression, directly, through another one or [#46080] through a home
+ * amount or a base quantity of `schema`, or it carries a computed field
+ * already (a value the first pass moved, or one the caller sent, which the
+ * computed one replaces).
  */
-export function storesAnExpression(plan: FormulaPlanEntry[], payload: Readonly<Row>): boolean {
+export function storesAnExpression(plan: FormulaPlanEntry[], payload: Readonly<Row>, schema?: unknown): boolean {
   if (plan.length === 0) return false;
-  const written = new Set(Object.keys(payload));
-  return plan.some((entry) => written.has(entry.name)) || storedExpressionsReading(plan, written).length > 0;
+  const moved = fieldsMovedBy(Object.keys(payload), plan, planConversions(schema));
+  return plan.some((entry) => moved.has(entry.name));
 }
 
 export interface FreshRowWrite<Read = Row> {
@@ -236,10 +237,12 @@ export function expectingInputsAsRead(
   row: Readonly<Row>,
   schema: unknown,
 ): Row | undefined {
-  if (!storesAnExpression(plan, payload)) return precondition;
+  if (plan.length === 0) return precondition;
+  const conversions = planConversions(schema);
   const written = new Set(Object.keys(payload));
-  const stored = new Set(storedExpressionsReading(plan, written));
-  for (const entry of plan) if (written.has(entry.name)) stored.add(entry);
+  const moved = fieldsMovedBy(written, plan, conversions);
+  const stored = plan.filter((entry) => moved.has(entry.name));
+  if (stored.length === 0) return precondition;
   const computed = new Set(plan.map((entry) => entry.name));
   const fields = (schema as { fields?: Record<string, { type: string; multiple?: boolean } | undefined> } | undefined)?.fields;
   const inputs: Row = {};
@@ -249,7 +252,8 @@ export function expectingInputsAsRead(
     if (!field || !COMPARABLE_TYPES.has(field.type) || isMultiValueField(field)) continue;
     const value = row[name];
     if (value === undefined || (typeof value === 'object' && value !== null)) continue;
-    if (!storedExpressionsReading(plan, new Set([name])).some((entry) => stored.has(entry))) continue;
+    const moves = fieldsMovedBy([name], plan, conversions);
+    if (!stored.some((entry) => moves.has(entry.name))) continue;
     const ms = field.type === 'datetime' && value !== null ? Date.parse(String(value)) : NaN;
     inputs[name] = Number.isFinite(ms) ? { $gte: new Date(ms).toISOString(), $lt: new Date(ms + 1).toISOString() } : value;
   }

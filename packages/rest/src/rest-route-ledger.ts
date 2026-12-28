@@ -474,6 +474,8 @@ export const REST_ROUTE_LEDGER: readonly RestRouteLedgerEntry[] = [
   // ── effective access (ADR-0090 D6/D12) ────────────────────────────────────
   { route: 'GET /api/v1/security/users/:id/effective-access', family: 'security-explain', source: 'route-manager', disposition: 'sdk', client: 'security.describeEffectiveAccess',
     note: "one user's effective permission sets with their origins; explain's caller gate in the service, an unknown id refused as a forbidden one" },
+  { route: 'POST /api/v1/security/company-coverage', family: 'security-explain', source: 'route-manager', disposition: 'sdk', client: 'security.describeCompanyCoverage',
+    note: 'which companies the posts of the caller\'s organization cover, by unit and by person (ADR-0117 D6); a read, POST for its lists of ids. Who is told what is decided in the service, and what is not told answers null' },
 
   // ── position object access (#41279, #41282 ruling ①) ───────────────────────
   { route: 'GET /api/v1/security/positions/:name/object-access', family: 'security-explain', source: 'route-manager', disposition: 'sdk', client: 'security.describePositionObjectAccess',
