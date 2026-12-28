@@ -67,6 +67,7 @@ import {
   OBJECT_ACTION_LAYOUT_SCOPES,
   extensionAccessKeys,
   extensionArrangementKeys,
+  CUSTOM_SHARING_MODELS,
   isCustomSharingModel,
   objectDefaultVisibilityUnavailability,
   relatedListEntryHidden,
@@ -374,7 +375,7 @@ export function applyCustomArrangement(
  *    platform object, a `controlled_by_parent` detail, an object with no owner
  *    field) the key is not applied, whatever it holds, and is named: the
  *    object is served as declared (ADR-0168 D4.7, "Which targets").
- *  - The pair's value that is not one of the key's three values (a row
+ *  - The pair's value that is not one of the key's values (a row
  *    another version wrote, corrupt data) is an unreadable difference: the
  *    object is served `private` until the row is repaired or deleted, and the
  *    line names it (ADR-0168 D2's third consequence, D4.7). Never the app's
@@ -450,8 +451,9 @@ export function applyCustomSharingModel(
   const value = served.body.sharingModel;
   if (!isCustomSharingModel(value)) {
     note(served,
-      `declares \`sharingModel\` ${JSON.stringify(value)}, which is not one of 'private', 'public_read', ` +
-      '\'public_read_write\': the object is served `private` (owner-only) until the row is repaired or deleted, ' +
+      `declares \`sharingModel\` ${JSON.stringify(value)}, which is not one of ` +
+      `${CUSTOM_SHARING_MODELS.map((model) => `'${model}'`).join(', ')}: the object is served \`private\` ` +
+      '(owner-only) until the row is repaired or deleted, ' +
       'never the app\'s value, which could widen (ADR-0168 D4.7). Members read only the records they own or that ' +
       'are shared to them. Set the default visibility again in Setup, or delete the key from the row.');
     return { object: { ...(object as unknown as AnyRecord), sharingModel: 'private' } as unknown as ServiceObject, notes };

@@ -127,6 +127,7 @@
 
 import { parseCelToAst, sqlPredicateToCel, type CelAstNode } from '@objectstack/formula';
 import {
+  CUSTOM_SHARING_MODELS,
   controlledByParentMasterOf,
   controlledByParentOwnerMayEdit,
   controlledByParentWriteRequiresMasterRead,
@@ -208,7 +209,7 @@ export interface SecurityFinding {
 
 type AnyRec = Record<string, unknown>;
 
-const CANONICAL_OWD = ['private', 'public_read', 'public_read_write', 'controlled_by_parent'] as const;
+const CANONICAL_OWD = [...CUSTOM_SHARING_MODELS, 'controlled_by_parent'] as const;
 /**
  * [ADR-0090 D4] The legacy `sharingModel` spellings a shipped schema once
  * ACCEPTED, and the canonical value each becomes. D4 names exactly these

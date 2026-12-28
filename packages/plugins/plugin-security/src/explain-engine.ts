@@ -49,7 +49,11 @@ import type {
   ControlledByParentWriteUnresolvedReason,
 } from '@objectstack/spec/contracts';
 import type { FieldMaskingRule } from '@objectstack/spec/data';
-import { controlledByParentMasterOf, controlledByParentWriteRequiresMasterRead, isOwnerAnchorUnprovable } from '@objectstack/spec/data';
+import type { CustomSharingModel } from '@objectstack/spec/data';
+import {
+  controlledByParentMasterOf, controlledByParentWriteRequiresMasterRead, declaredSharingModel, defaultVisibilityOf,
+  isCustomSharingModel, isOwnerAnchorUnprovable,
+} from '@objectstack/spec/data';
 import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
 import { NO_COMPANY_DEPTH, type CompanyDepthAsker } from './company-depth.js';
 import { depthName, describeDepthCompanies, describeDepthUnits, resolveCeilingDepth, resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
@@ -95,7 +99,7 @@ import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js'
 import { isExternalAudienceContext, isUnownedBusinessObject, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
 import { externalGrantHolder } from './external-owd-grant-stamp.js';
 import { unitShareRule, withUnitShareSentences, type UnitShareAnswer, type UnitShareRow } from './explain-unit-shares.js';
-import { owdBaselineSentence, ROW_RULE_MISSING, rowRuleMissingReading, type OwdReading } from './explain-unowned-rows.js';
+import { ownCompanyAdmitsSentence, owdBaselineSentence, ROW_RULE_MISSING, rowRuleMissingReading, type OwdReading } from './explain-unowned-rows.js';
 // [ADR-0168, epic phase 2] Read-only provenance: an answer the organization's adjustment decides.
 import {
   deniedByAdjustment,
@@ -643,6 +647,14 @@ export interface ExplainEngineDeps {
    * bag wired without it attributes no approval, as before.
    */
   listApprovalReadGrants?: (object: string, recordId: string, context: any) => Promise<string[]>;
+  /**
+   * [ADR-0168 D3.1] Does the object's default visibility admit the principal to
+   * the record for the company it is marked with (`company`), or for everyone
+   * where the organization has fewer than two companies (`every`)?
+   * plugin-sharing's own answer (`SharingService.ownCompanyDefaultAdmits`), the
+   * arm its gates enforce. Optional: a deps object without it names no company.
+   */
+  ownCompanyDefaultAdmits?: (object: string, recordId: string, context: any, opClass: 'read' | 'write') => Promise<'company' | 'every' | null>;
   /** The sharing service's per-record UPDATE gate (`canEdit`) — the by-construction verdict for update operations. */
   canEditRecord?: (object: string, recordId: string, context: any) => Promise<boolean>;
   /**
@@ -1426,7 +1438,11 @@ function owdForPrincipal(
   if (owd.unowned && isExternalAudienceContext(context) && !grantSpeaks) return rowRuleMissingReading(owd);
   // A controlled_by_parent detail derives from its master (ADR-0055), whose
   // own model meets the floor — plugin-sharing does not floor the detail.
-  if (owd.effect === 'private' || owd.model === 'controlled_by_parent' || !isExternalAudienceContext(context) || grantSpeaks) return owd;
+  if (owd.model === 'controlled_by_parent' || !isExternalAudienceContext(context)) return owd;
+  // [ADR-0168 D3.1] "Own company" opens nothing to an external principal.
+  const { ownCompany, ...bucket } = owd;
+  if (owd.effect === 'private' && ownCompany) return { ...bucket, model: `${owd.model} → owner_only for an external principal` };
+  if (owd.effect === 'private' || grantSpeaks) return bucket;
   return {
     model: `${owd.model} → owner_only for an external principal (no held grant's RLS speaks for this object)`,
     declared: owd.declared,
@@ -1436,30 +1452,33 @@ function owdForPrincipal(
 
 /**
  * [Ruling 「允许加只读字段」] The object's declared org-wide default as the
- * `owd_baseline` layer's structured `owd.model`: one of the canonical four, or
- * `null` when it declares none of them. Read from the same key
+ * `owd_baseline` layer's structured `owd.model`: a known value, or
+ * `null` when it declares none. Read from the same key
  * {@link describeOwd} reads; it decides nothing.
  */
-function owdModelOf(schema: any): 'private' | 'public_read' | 'public_read_write' | 'controlled_by_parent' | null {
-  const m = schema?.sharingModel ?? schema?.security?.sharingModel;
-  return m === 'private' || m === 'public_read' || m === 'public_read_write' || m === 'controlled_by_parent' ? m : null;
+function owdModelOf(schema: any): CustomSharingModel | 'controlled_by_parent' | null {
+  const m = declaredSharingModel(schema);
+  return m === 'controlled_by_parent' || isCustomSharingModel(m) ? m : null;
 }
 
-/** D1-equivalent OWD reading (mirrors plugin-sharing's effectiveSharingModel). */
-export function describeOwd(schema: any): { model: string; declared: boolean; effect: 'private' | 'read' | 'public' } {
-  const m = schema?.sharingModel ?? schema?.security?.sharingModel;
-  if (m === 'private') return { model: 'private', declared: true, effect: 'private' };
-  if (m === 'public_read') return { model: 'public_read', declared: true, effect: 'read' };
-  if (m === 'public_read_write' || m === 'controlled_by_parent') {
-    return { model: String(m), declared: true, effect: 'public' };
+/**
+ * D1-equivalent OWD reading, from the split plugin-sharing enforces
+ * (`defaultVisibilityOf`, `@objectstack/spec/data`). `effect` is the bucket;
+ * what "own company" adds beside it is {@link OwdReading.ownCompany}.
+ */
+export function describeOwd(schema: any): OwdReading {
+  const m = declaredSharingModel(schema);
+  const { bucket: effect, companyReads, companyWrites } = defaultVisibilityOf(schema);
+  if (m === undefined) {
+    return effect === 'public'
+      ? { model: '(unset, system default: public)', declared: false, effect }
+      : { model: "(unset → 'private', ADR-0090 D1 fail-closed default)", declared: false, effect };
   }
-  if (m == null) {
-    const isSystem = schema?.isSystem === true || String(schema?.name ?? '').startsWith('sys_');
-    return isSystem
-      ? { model: '(unset, system default: public)', declared: false, effect: 'public' }
-      : { model: "(unset → 'private', ADR-0090 D1 fail-closed default)", declared: false, effect: 'private' };
-  }
-  return { model: `${String(m)} (unknown → private, fail-closed)`, declared: true, effect: 'private' };
+  if (owdModelOf(schema) === null) return { model: `${String(m)} (unknown → private, fail-closed)`, declared: true, effect };
+  return {
+    model: String(m), declared: true, effect,
+    ...(companyReads || companyWrites ? { ownCompany: { reads: companyReads, writes: companyWrites } } : {}),
+  };
 }
 
 /**
@@ -1475,15 +1494,15 @@ export function describeOwd(schema: any): { model: string; declared: boolean; ef
  * the owner for that delete, so the report keeps the declared baseline and
  * cannot claim a refusal the request would not meet.
  */
-function describeOwdFor(schema: any, rlsOp: string, sharingDecidesDelete: boolean): ReturnType<typeof describeOwd> {
+function describeOwdFor(schema: any, rlsOp: string, sharingDecidesDelete: boolean): OwdReading {
   const owd = describeOwd(schema);
   if (!sharingDecidesDelete) return owd;
-  const declared = schema?.sharingModel ?? schema?.security?.sharingModel;
+  const open = owd.declared && owd.effect === 'public' && owd.model !== 'controlled_by_parent';
   // A federated object whose `owner_id` is only the injected anchor carries no
   // owner column: plugin-sharing leaves its delete to the floor, so does this.
   const owned = Boolean(schema?.fields && 'owner_id' in schema.fields) && !isOwnerAnchorUnprovable(schema);
-  if (rlsOp !== 'delete' || declared !== 'public_read_write' || !owned) return owd;
-  return { model: 'public_read_write (delete follows the record owner)', declared: true, effect: 'read' };
+  if (rlsOp !== 'delete' || !open || !owned) return owd;
+  return { model: `${owd.model} (delete follows the record owner)`, declared: true, effect: 'read' };
 }
 
 /** [ADR-0055] What each refusing leg of the master-detail write check means, for the report's prose. */
@@ -2344,11 +2363,17 @@ async function applyRecordAttribution(
   const hasOwnerField = recordExists && OWNER_FIELD in (record as Record<string, unknown>);
   const ownerIsMe = ownerRaw != null && context?.userId != null && String(ownerRaw) === String(context.userId);
   const owdLayer = layers.find((l) => l.layer === 'owd_baseline');
+  // [ADR-0168 D3.1] The half of the default this operation asks: an update is
+  // opened to own company, a delete is not. A failure to tell names nothing.
+  const companyHalf = isRead ? owd.ownCompany?.reads : rlsOperationForVerb(engineOp) === 'update' && owd.ownCompany?.writes;
+  const viaOwnCompany = companyHalf && recordExists && deps.ownCompanyDefaultAdmits
+    ? await deps.ownCompanyDefaultAdmits(object, recordId, context, isRead ? 'read' : 'write').catch(() => null)
+    : null;
   if (owdLayer) {
     const owdRules: ExplainMatchedRule[] = [{
       kind: 'owd_baseline',
       name: owd.model,
-      effect: owd.effect === 'private' ? (ownerIsMe ? 'admits' : 'excludes') : 'admits',
+      effect: owd.effect === 'private' ? (ownerIsMe || viaOwnCompany ? 'admits' : 'excludes') : 'admits',
       via: `OWD ${owd.model}`,
     }];
     if (hasOwnerField) {
@@ -2362,13 +2387,18 @@ async function applyRecordAttribution(
     owdLayer.record = !recordExists
       ? { outcome: 'not_evaluated', rules: [], detail: 'Record not found; baseline not evaluated.' }
       : {
-          outcome: owd.effect === 'private' ? (ownerIsMe ? 'admitted' : 'excluded') : 'admitted',
-          matchesRecord: owd.effect === 'private' ? ownerIsMe : true,
+          outcome: owd.effect === 'private' ? (ownerIsMe || viaOwnCompany ? 'admitted' : 'excluded') : 'admitted',
+          matchesRecord: owd.effect === 'private' ? ownerIsMe || viaOwnCompany !== null : true,
           rules: owdRules,
-          detail: owd.effect === 'private'
+          detail: viaOwnCompany && !ownerIsMe
+            ? ownCompanyAdmitsSentence(owd.model, viaOwnCompany, isRead)
+            : owd.effect === 'private'
             ? (ownerIsMe
                 ? 'Caller owns the record — the private baseline admits it.'
                 : owd.rowRuleMissing ? ROW_RULE_MISSING.owd_baseline
+                : companyHalf
+                  ? `Baseline ${owd.model} admits the owner and the people of the record's company, and the caller is neither; a share ` +
+                    'or sharing rule may still widen access (see the sharing layer).'
                 : 'Private baseline admits only the owner; a share or sharing rule may still widen access (see the sharing layer).')
             : `Baseline ${owd.model} admits the record at the row level; capability and field layers still apply.`,
         };
@@ -2648,7 +2678,7 @@ async function applyRecordAttribution(
   const depthWidens = depthScope !== 'own';
   const depthAdmitsRow = isRead && recordExists && !sharingFaultDetail && owd.effect === 'private'
     && !delegatedRead && depthWidens
-    && sharingMatches === true && !ownerIsMe && !anyShareAdmits
+    && sharingMatches === true && !ownerIsMe && !anyShareAdmits && !viaOwnCompany
     && (depthScope === 'org' || sharingFilter !== null);
   let sharingOutcome: ExplainRecordAttribution['outcome'];
   if (!recordExists) {
@@ -2661,6 +2691,8 @@ async function applyRecordAttribution(
     sharingOutcome = 'not_evaluated'; // baseline already grants the rows sharing would add
   } else if (canEdit !== undefined) {
     sharingOutcome = canEdit ? 'admitted' : 'excluded';
+  } else if (viaOwnCompany && !ownerIsMe && !anyShareAdmits) {
+    sharingOutcome = 'not_evaluated'; // the baseline's own-company half already admits the row
   } else if (depthAdmitsRow) {
     sharingOutcome = 'not_evaluated'; // read depth already admits the row sharing would add
   } else if (ownerIsMe || anyShareAdmits || sharingMatches === true) {
@@ -2701,15 +2733,20 @@ async function applyRecordAttribution(
                 // ownership and shares, so "the sharing service grants write"
                 // would be a false attribution for a bypass holder — precisely
                 // the mis-reporting this issue was filed on, inverted.
-                ? (!ownerIsMe && !anyShareAdmits && vamaEffective
+                ? (!ownerIsMe && !anyShareAdmits && !viaOwnCompany && vamaEffective
                     ? `The write gate admits this record via the Modify All Data bypass [${vamaSets.join(', ')}], ` +
                       'not ownership or a share (see the vama_bypass layer).'
-                    : 'The sharing service grants write on this record (ownership or an edit/full share).')
+                    : viaOwnCompany && !ownerIsMe && !anyShareAdmits
+                      ? ownCompanyAdmitsSentence(owd.model, viaOwnCompany, false)
+                      : 'The sharing service grants write on this record (ownership or an edit/full share).')
                 : (owd.rowRuleMissing ? ROW_RULE_MISSING.sharing : 'No ownership and no edit/full share grants write on this record.') +
                   (authoredRowWriteAdmits
                     ? ` The by-id ${engineOp} does not stop at that refusal: an app-authored row-level ${authoredDeferralVerb} ` +
                       'policy admits this record, so the write gate defers to row-level security (see the rls layer).'
                     : ''))
+            : viaOwnCompany && !ownerIsMe && !anyShareAdmits
+              ? `${shareRules.length} share(s) attached; none grants the caller access to this record, and the default ` +
+                'visibility already admits it (see the owd_baseline layer).'
             : depthAdmitsRow
               ? `${shareRules.length} share(s) attached; none grants the caller access to this record — read depth ` +
                 `'${depthScope}' already admits it, so sharing adds nothing here (see the depth layer).`
@@ -2776,6 +2813,9 @@ async function applyRecordAttribution(
                     ? depthRecord('admitted',
                         `Caller owns the record — inside every read depth, including '${depthScope}'; the baseline ` +
                         'already admits it (see owd_baseline).')
+                    : viaOwnCompany
+                      ? depthRecord('not_evaluated',
+                          'The default visibility already admits this record, so read depth adds nothing to it (see owd_baseline).')
                     : depthAdmitsRow
                       ? depthRecord('admitted', depthScope === 'org'
                           ? "Effective read depth 'org' admits this record without a share: at org depth the sharing " +
@@ -2919,6 +2959,7 @@ async function applyRecordAttribution(
   // layer no longer claims, so the disjunction is the one it always was.
   const businessRowAdmits = isRead
     ? owd.effect !== 'private' || ownerIsMe || sharingOutcome === 'admitted' || depthAdmitsRow || vamaAdmitsRow
+      || (viaOwnCompany !== null && sharingMatches !== false)
     : canEdit !== undefined
       ? canEdit || authoredRowWriteAdmits
       : owd.effect === 'public' || ownerIsMe || sharingOutcome === 'admitted' || vamaAdmitsRow;
@@ -2927,7 +2968,7 @@ async function applyRecordAttribution(
   // shares would otherwise have excluded the row — an owner or a shared-to
   // principal is admitted with or without it, and reporting `vama_bypass` there
   // would over-credit the grant.
-  const baselineAdmitsRow = isRead ? owd.effect !== 'private' : owd.effect === 'public';
+  const baselineAdmitsRow = viaOwnCompany !== null || (isRead ? owd.effect !== 'private' : owd.effect === 'public');
   const bypassWasDecisive = vamaAdmitsRow && !baselineAdmitsRow && !ownerIsMe && !anyShareAdmits;
 
   let visible: boolean;
@@ -2965,6 +3006,8 @@ async function applyRecordAttribution(
     // read depth does, is the depth layer's admission.
     decidedBy = bypassWasDecisive
       ? 'vama_bypass'
+      : viaOwnCompany && !ownerIsMe && !anyShareAdmits
+        ? 'owd_baseline'
       : (owd.effect === 'private' && !ownerIsMe && sharingOutcome === 'admitted')
         ? 'sharing'
         : depthAdmitsRow

@@ -453,10 +453,10 @@ const addressOf = (set: PermissionSet): string =>
 /** Where a record depth decides anything on `schema`, for this audience: reads, writes, or neither. */
 function depthDecides(schema: any, external: boolean): { read: boolean; write: boolean } {
   const owned = isRow(schema?.fields) && OWNER_FIELD in schema.fields;
-  const { model, effect } = describeOwd(schema);
+  const { model, effect, declared } = describeOwd(schema);
   if (!owned || model === 'controlled_by_parent') return { read: false, write: false };
-  // `public_read_write` opens the edit, not the delete: that one follows the owner.
-  return { read: effect === 'private' || external, write: effect !== 'public' || external || model === 'public_read_write' };
+  // A declared open default opens the edit, not the delete: that one follows the owner.
+  return { read: effect === 'private' || external, write: effect !== 'public' || external || declared };
 }
 
 const listed = (units: readonly RecordReachUnit[]): string => units.map((unit) => `'${unit.name}'`).join(', ');

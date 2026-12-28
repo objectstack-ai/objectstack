@@ -67,7 +67,7 @@
  *
  * Nothing re-exports this module, so the published surface does not move.
  */
-import { isExternalAudienceContext, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
+import { isExternalAudienceContext, resolveUserAuthzGrants, vetOrganizationClaim, withOwnCompanyDefaultWithheld, withoutOperationPrivateKeys } from '@objectstack/core';
 import { fixedInnerReadOf } from '@objectstack/spec/data';
 import { OWNERSHIP_QUEUE_SERVICE, type AuthoredRowWriteOperation, type IOwnershipQueueService, type RecordDepth } from '@objectstack/spec/contracts';
 import { resolveCeilingDepth, resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
@@ -719,6 +719,10 @@ async function explainForCallerSettledOnce(
       ...(sharing && typeof sharing.listApprovalReadGrants === 'function'
         ? { listApprovalReadGrants: (o: string, rid: string, c: any) => sharing.listApprovalReadGrants(o, rid, c) }
         : {}),
+      // [ADR-0168 D3.1] Whether the default visibility admits the EXPLAINED principal for the record's company.
+      ...(sharing && typeof sharing.ownCompanyDefaultAdmits === 'function'
+        ? { ownCompanyDefaultAdmits: (o: string, rid: string, c: any, op: 'read' | 'write') => sharing.ownCompanyDefaultAdmits(o, rid, c, op) }
+        : {}),
       ...(sharing && typeof sharing.canEdit === 'function'
         ? { canEditRecord: delegatedWriteGate('update', (o, rid, c) => sharing.canEdit(o, rid, c)) }
         : {}),
@@ -762,7 +766,8 @@ async function explainForCallerSettledOnce(
       // access path's queue basis), and the tri-state sharing write verdict
       // the ownership gate's claim admission reads.
       ...(ownershipQueues ? { queueMember: (u: string, q: string, org: string | null) => ownershipQueues.isMember(u, q, org) } : {}),
-      claimVerdict: (o: string, rid: string, c: any) => this.resolveSharingWriteVerdict('update', o, rid, c),
+      // A default visibility opens no change of owner, so the claim is asked without it, as at the gate.
+      claimVerdict: (o: string, rid: string, c: any) => this.resolveSharingWriteVerdict('update', o, rid, withOwnCompanyDefaultWithheld(c ?? {})),
     };
   };
 

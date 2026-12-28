@@ -90,11 +90,12 @@ import {
   recordNotFoundError,
   isExternalAudienceContext,
   withoutOperationPrivateKeys,
+  withOwnCompanyDefaultWithheld,
 } from '@objectstack/core';
 import { type PermissionSet, PUBLIC_FORM_SERVER_MANAGED_FIELDS } from '@objectstack/spec/security';
 // [#8220] The read-scope provenance mark: this middleware is one of the two
 // merge boundaries that stamp it (see the RLS injection below).
-import { markFilterSubtreeProvenance } from '@objectstack/spec/data';
+import { defaultVisibilityOf, markFilterSubtreeProvenance } from '@objectstack/spec/data';
 // [#7414] The SHARED operation-message catalog #7307 built for the data path's
 // operation-level refusals. Second consumer, same mechanism — a second remedy
 // for one defect class is what that module exists to prevent.
@@ -2588,15 +2589,19 @@ export function registerAuthzMiddleware(
             // [ADR-0142 D4] The claim's sharing verdict: the one step 2.7 asked
             // for this row where it asked one, else asked here. Under
             // delegation both principals must be positively admitted.
+            // [ADR-0168 D3.1] A default visibility that lets own company change
+            // a record opens no change of owner, so the claim is asked without it.
             const claimAdmitted = async (): Promise<boolean> => {
               const recordId = String(targetId);
-              const own = preImageSharingVerdict && preImageSharingVerdict.id === recordId
+              const byDefault = defaultVisibilityOf(ql?.getSchema?.(opCtx.object)).companyWrites;
+              const asked = <T extends object>(context: T): T => (byDefault ? withOwnCompanyDefaultWithheld(context) : context);
+              const own = !byDefault && preImageSharingVerdict && preImageSharingVerdict.id === recordId
                 ? preImageSharingVerdict.verdict
-                : await this.resolveSharingWriteVerdict('update', opCtx.object, recordId, opCtx.context, permissionSets);
+                : await this.resolveSharingWriteVerdict('update', opCtx.object, recordId, asked(opCtx.context!), permissionSets);
               if (own !== 'allow') return false;
               if (!delegatorSets) return true;
               return (
-                await this.resolveSharingWriteVerdict('update', opCtx.object, recordId, delegatorContext, delegatorSets)
+                await this.resolveSharingWriteVerdict('update', opCtx.object, recordId, asked(delegatorContext), delegatorSets)
               ) === 'allow';
             };
             for (const row of rows) {

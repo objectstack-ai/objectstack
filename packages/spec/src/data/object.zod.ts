@@ -10,6 +10,7 @@ import {
   type BaseFieldDisplayProperty,
   type BaseFieldOptionDisplayProperty,
 } from './field-customization';
+import { refuseCompanyDefaultVisibilityWithoutCompany } from './default-visibility';
 import { fieldSchemaAliases, SELECT_OPTION_ALIASES } from './field-key-aliases';
 import { ValidationRuleSchema } from './validation.zod';
 import { ActionSchema, type ActionParam } from '../ui/action.zod';
@@ -5528,8 +5529,11 @@ const ObjectSchemaBase = strictObject(
    * and §2 as amended); the security layer auto-injects `masterFK IN (accessible master
    * ids)` on reads and requires master edit-access on by-id writes. No RLS policy
    * is authored — the inheritance is derived from the relationship.
+   *
+   * [ADR-0168 D3.1] Every other value is two answers, who reads and who
+   * changes; `default-visibility.ts` is the one place that splits a value.
    */
-  sharingModel: z.enum(['private', 'public_read', 'public_read_write', 'controlled_by_parent']).optional().describe('Org-Wide Default record visibility (OWD) for INTERNAL users. Canonical four only (legacy aliases removed, ADR-0090 D4): private (owner-only) | public_read (everyone reads, owner writes) | public_read_write (everyone reads+writes) | controlled_by_parent (derived from the master record). A CUSTOM object that omits this resolves to private at runtime (ADR-0090 D1).'),
+  sharingModel: z.enum([...CUSTOM_SHARING_MODELS, 'controlled_by_parent']).optional().describe('Org-Wide Default record visibility (OWD) for INTERNAL users: who reads a record and who changes it. private (owner-only) | company_read (the people of the record\'s company read, owner writes) | company_read_write (the people of the record\'s company read+write) | public_read (everyone reads, owner writes) | public_read_company_write (everyone reads, the people of the record\'s company write) | public_read_write (everyone reads+writes) | controlled_by_parent (derived from the master record). The three company values need records that name a company (ownership: user on a table the platform stores) and read as everyone while the organization has fewer than two companies. Legacy aliases removed (ADR-0090 D4). A CUSTOM object that omits this resolves to private at runtime (ADR-0090 D1).'),
 
   /**
    * Per-object sharing opt-ins that REFINE the org-wide default
@@ -5930,6 +5934,9 @@ const ObjectSchemaBase = strictObject(
   // [ADR-0120, note of 2026-12-27] …and `unique: 'company'` asks for that
   // column, on a field or on a declared index.
   refuseCompanyUniqueWithoutCompany(object, ctx);
+  // [ADR-0168 D3.1, note of 2026-12-27] …and so does a default visibility that
+  // opens records to "own company".
+  refuseCompanyDefaultVisibilityWithoutCompany(object, ctx);
   // [cloud#3652 ruling D3] Each `renamedFrom` entry names one earlier key of
   // its field — not its own, not a live sibling's, not one another field
   // claims, once — the same door: only the object holds the field map.
@@ -7471,14 +7478,16 @@ export function detailMasterOf(definition: unknown): string | undefined {
 function objectExtensionSharingModelDescription(): string {
   return (
     'The default record visibility (OWD) of the extended object for internal members, as the customer sets ' +
-    'it: `private` (owner-only), `public_read` (everyone reads, the owner writes) or `public_read_write`. ' +
+    'it: `private` (owner-only), `public_read` (everyone reads, the owner writes) or `public_read_write`, or one ' +
+    'that opens records to the people of each record\'s own company: `company_read` (they read, the owner writes), ' +
+    '`company_read_write` (they read and write) or `public_read_company_write` (everyone reads, they write). ' +
     'Tighter or wider than the app\'s value alike, it wins and is never compared with the app\'s (ADR-0168 ' +
     'D2). Written only by the object extension of the paired `.custom` package of the App the object belongs ' +
     'to, normally through Setup, which writes this key alone (with its `basedOn`, the app\'s version at the write) and drops a value equal to the app\'s. Any other ' +
     'package is refused at publish, by `os validate` / `os build` and at install, and what reaches the ' +
     'registry past those doors is not applied and is named in the boot log. Refused, and never applied, on a ' +
     'platform object, on an object the app declares `controlled_by_parent`, and on an object with no owner ' +
-    'field. `controlled_by_parent` is not a value of it. A stored value that is not one of the three serves ' +
+    'field. `controlled_by_parent` is not a value of it. The three company values are refused on an object whose records name no company. A stored value that is not one of the six serves ' +
     'the object `private` until the row is repaired or deleted (ADR-0168 D4.7). Removing the key, or ' +
     'disabling the package, serves the app\'s value again.'
   );
