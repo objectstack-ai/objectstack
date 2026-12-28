@@ -71,6 +71,73 @@ describe('[ADR-0117 D6] the companies each post covers', () => {
     }
   });
 
+  describe('the records a `company` depth reaches, by their company', () => {
+    const reached = async (engine: any, places: Array<string | null>, extra: Partial<PostCompaniesRequest> = {}) => {
+      const answer = await resolvePostCompanies(engine, {
+        userId: 'zhang', organizationId: 'org_1', posts: places.map((at) => ({ unit: at })), nowMs: NOW, ...extra,
+      });
+      return { reach: places.map((at) => answer.reach({ unit: at })), at: (at: string) => answer.reach({ unit: at }) };
+    };
+    const NOTHING = { companies: [], withoutCompany: false };
+
+    it('a group\'s own records are every company\'s, and those without a company the group\'s', async () => {
+      const { reach } = await reached(engineOver(TREE), ['east_sales', 'south', 'group', 'group_finance']);
+      expect(reach).toEqual([
+        { companies: ['east', 'group'], withoutCompany: false },
+        { companies: ['group', 'south'], withoutCompany: false },
+        { companies: ['east', 'group', 'south', 'suzhou'], withoutCompany: true, countedUnits: ['east', 'group', 'south', 'suzhou'] },
+        // A department of the head office has no company above it and none below.
+        NOTHING,
+      ]);
+    });
+
+    it('a group\'s records are its own tree\'s; a tree without a company, a unit switched off and one that is gone reach nothing', async () => {
+      const units = [...TREE, unit('club', 'division'), unit('closed', 'department', 'east', { active: false }), unit('other', 'company'), unit('mill', 'company', 'other')];
+      const { reach } = await reached(engineOver(units), ['club', 'closed', 'gone', 'mill', 'south']);
+      expect(reach).toEqual([
+        NOTHING, NOTHING, NOTHING,
+        { companies: ['mill', 'other'], withoutCompany: false }, { companies: ['group', 'south'], withoutCompany: false },
+      ]);
+    });
+
+    it('a right without a unit is answered for the person\'s units together', async () => {
+      const units = [...TREE, unit('closed', 'department', 'east', { active: false })];
+      const answer = await reached(engineOver(units, [member('east_sales'), member('south_sales'), member('closed')]), [null]);
+      expect(answer.reach).toEqual([{ companies: ['east', 'group', 'south'], withoutCompany: false }]);
+    });
+
+    it('in no unit: nothing, not even the group\'s records', async () => {
+      expect(await reached(engineOver(TREE), [null])).toMatchObject({ reach: [NOTHING] });
+    });
+
+    it('without an organization, and for a post nobody asked about, nothing', async () => {
+      expect((await reached(engineOver(TREE), ['east', null], { organizationId: null })).reach).toEqual([NOTHING, NOTHING]);
+      expect((await reached(engineOver(TREE), ['east'])).at('south')).toEqual(NOTHING);
+    });
+  });
+
+  describe('fewer than two companies', () => {
+    const fewer = async (engine: any, extra: Partial<PostCompaniesRequest> = {}) => (await resolvePostCompanies(engine, {
+      userId: 'zhang', organizationId: 'org_1', posts: [{ unit: 'south' }], nowMs: NOW, ...extra,
+    })).fewerThanTwoCompanies;
+    const without = (...ids: string[]) => TREE.filter((row) => !ids.includes(String(row.id)));
+
+    it('none and one are fewer, whatever stands above; two are not, and a switched-off one counts', async () => {
+      expect(await fewer(engineOver([unit('south', 'department')]))).toBe(true);
+      expect(await fewer(engineOver(without('east', 'east_sales', 'suzhou')))).toBe(true);
+      // The top of a group is no company, also where it is of that kind.
+      expect(await fewer(engineOver([unit('head', 'company'), unit('south', 'company', 'head')]))).toBe(true);
+      expect(await fewer(engineOver(TREE))).toBe(false);
+      expect(await fewer(engineOver(without('suzhou').map((row) => (row.id === 'east' ? { ...row, active: false } : row))))).toBe(false);
+    });
+
+    it('is not said of a person who names no organization, and is so where units do not exist', async () => {
+      expect(await fewer(engineOver([]), { organizationId: null })).toBe(false);
+      expect(await fewer({ ...engineOver(TREE), getSchema: () => undefined })).toBe(true);
+      expect(await fewer({ find: vi.fn(async (object: string) => { throw new Error(`no such table: ${object}`); }) })).toBe(true);
+    });
+  });
+
   it('a membership counts within its dates', async () => {
     const rows = [
       member('east_sales', { effective_to: '2026-12-27T12:00:00Z' }),

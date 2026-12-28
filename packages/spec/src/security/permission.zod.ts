@@ -14,8 +14,12 @@ import { strictObject } from '../shared/strict-object';
 /**
  * [ADR-0057 D1] Object access DEPTH — the Dataverse "access level" axis,
  * layered on top of OWD. Widens the owner-match for owner-scoped objects.
+ *
+ * [ADR-0117 D6] `company` goes by the record instead of its owner: the records
+ * marked with a company (`owning_company_id`) that the post covers. In an
+ * organization with fewer than two companies it is `org`.
  */
-export const ObjectAccessScopeSchema = z.enum(['own', 'own_and_reports', 'unit', 'unit_and_below', 'org']);
+export const ObjectAccessScopeSchema = z.enum(['own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org']);
 export type ObjectAccessScope = z.input<typeof ObjectAccessScopeSchema>;
 
 /**
@@ -626,12 +630,14 @@ const ObjectPermissionBaseSchema = lazySchema(() => strictObject(
    * top of OWD. For owner-scoped (`private`) objects it widens the owner-match:
    * `own` (owner only) | `own_and_reports` (me + my sys_user.manager_id
    * report chain) | `unit` (my business unit) | `unit_and_below` (my BU +
-   * descendants) | `org` (whole tenant). Unset = `own` baseline. Resolved into
-   * an `owner_id IN (…)` set at request time; sharing rules still widen on top.
+   * descendants) | `company` (every record of the companies the post covers,
+   * whoever owns it) | `org` (whole tenant). Unset = `own` baseline. Resolved at
+   * request time: `company` into a condition on `owning_company_id`, the four
+   * before it into an `owner_id IN (…)` set. Sharing rules still widen on top.
    */
-  readScope: ObjectAccessScopeSchema.optional().describe('[ADR-0057 D1] Read depth: own|unit|unit_and_below|org'),
+  readScope: ObjectAccessScopeSchema.optional().describe('[ADR-0057 D1] Read depth: own|own_and_reports|unit|unit_and_below|company|org'),
   /** [ADR-0057 D1] Write (edit/delete) access DEPTH — same enum as readScope. */
-  writeScope: ObjectAccessScopeSchema.optional().describe('[ADR-0057 D1] Write depth: own|unit|unit_and_below|org'),
+  writeScope: ObjectAccessScopeSchema.optional().describe('[ADR-0057 D1] Write depth: own|own_and_reports|unit|unit_and_below|company|org'),
 }));
 
 /**

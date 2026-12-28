@@ -1853,6 +1853,9 @@ export interface ISecurityService {
    * caller of this method must treat `org` as authoritative ONLY when paired
    * with an explicit {@link hasWriteBypass} check, never on its own.
    *
+   * It never answers `company`: that depth stands beside this scope, and
+   * {@link resolveWriteDepth} says which companies it reaches.
+   *
    * **Fails CLOSED** to `own` (the narrowest scope) on a resolution error, a
    * principal-less context, or an on-behalf-of context (no D10 delegator
    * intersection on this path). A system context resolves to `org`.
@@ -1860,13 +1863,14 @@ export interface ISecurityService {
   resolveWriteScope(
     object: string,
     context?: SecurityContext,
-  ): Promise<ObjectAccessScope>;
+  ): Promise<RecordDepth['scope']>;
 
   /**
    * [ADR-0111 D1 DEPTH, ADR-0057 D1] The whole write depth
    * {@link resolveWriteScope} names the scope of: the same scope, plus the
-   * legs of a `unit` / `unit_and_below` depth ({@link RecordDepth.legs}), as
-   * the CRUD write path carries them. A caller that turns the depth into an
+   * legs of a `unit` / `unit_and_below` depth ({@link RecordDepth.legs}) and
+   * the companies of a `company` depth ({@link RecordDepth.companies}), as the
+   * CRUD write path carries them. A caller that turns the depth into an
    * owner set asks this one, so the set is the one the write path uses.
    *
    * **Fails CLOSED** to `{ scope: 'own' }` where `resolveWriteScope` answers

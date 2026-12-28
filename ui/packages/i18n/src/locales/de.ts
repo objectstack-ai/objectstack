@@ -3042,7 +3042,7 @@ const de = {
     },
     moveCompany: {
       title: 'In anderes Unternehmen verschieben',
-      access: 'Das ändert nur, zu welchem Unternehmen die Datensätze gehören. Wer sie sehen kann, bleibt gleich.',
+      access: 'Das ändert, zu welchem Unternehmen die Datensätze gehören. Für Personen mit dem Datensatzumfang „Eigenes Unternehmen“ zählt danach das neue Unternehmen. Für alle anderen ändert sich nichts.',
       selected: '{{count}} Datensätze ausgewählt.',
       selected_one: '{{count}} Datensatz ausgewählt.',
       selected_other: '{{count}} Datensätze ausgewählt.',

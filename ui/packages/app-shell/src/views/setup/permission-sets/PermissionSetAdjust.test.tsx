@@ -293,7 +293,7 @@ describe('[#41801] each tab in 「调整」 mode', () => {
   it('objects: a scope the app sets offers no 「按对象默认」, and only enforced depths (R12)', () => {
     adjust('/crm_sales_user/objects');
     const select = within(rowOf('crm_account')).getByTestId('permission-set-read-scope') as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toEqual(['own', 'org']);
+    expect([...select.options].map((o) => o.value)).toEqual(['own', 'company', 'org']);
   });
 
   it('objects: 添加对象 searches by label, offers no platform object, and says the S17 hint', () => {
@@ -397,7 +397,7 @@ describe('[#41801] each tab in 「调整」 mode', () => {
 });
 
 describe('[#42274 · R12] the scope selects offer the hierarchy depths once discovery says they are enforced', () => {
-  const ALL = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'];
+  const ALL = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org'];
   const enforced = (enabled: boolean) => async () => ({ capabilities: { hierarchyScopes: { enabled } } });
 
   /** The page over an adapter whose discovery answers `discovery`; `adjust` enters 「调整」. */
@@ -463,8 +463,8 @@ describe('[#42274 · R12] the scope selects offer the hierarchy depths once disc
     for (const answer of answers) {
       const getDiscovery = mountWith(answer);
       await settled(getDiscovery);
-      expect(choicesOf('crm_account')).toEqual(['own', 'org']);
-      expect(choicesOf('crm_lead')).toEqual(['', 'own', 'org']);
+      expect(choicesOf('crm_account')).toEqual(['own', 'company', 'org']);
+      expect(choicesOf('crm_lead')).toEqual(['', 'own', 'company', 'org']);
       cleanup();
     }
   });

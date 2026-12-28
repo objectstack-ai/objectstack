@@ -115,6 +115,7 @@
     "CheckNamespaceResult": "src/contracts/package-service.ts#CheckNamespaceResult (interface)",
     "ClusterCallContext": "src/contracts/cluster-service.ts#ClusterCallContext (interface)",
     "CompanyCoverageAnswer": "src/contracts/security-service.ts#CompanyCoverageAnswer (interface)",
+    "CompanyReach": "src/contracts/sharing-service.ts#CompanyReach (interface)",
     "ConnectorConnectionBegin": "src/contracts/automation-service.ts#ConnectorConnectionBegin (interface)",
     "ConnectorConnectionCallbackQuery": "src/contracts/automation-service.ts#ConnectorConnectionCallbackQuery (interface)",
     "ConnectorConnectionCallbackRequest": "src/contracts/automation-service.ts#ConnectorConnectionCallbackRequest (interface)",

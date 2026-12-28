@@ -100,6 +100,10 @@ read post by post, and what the posts bring adds up:
   answers every `unit` depth.
 - **`own_and_reports` follows the manager chain** (`sys_user.manager_id`),
   whatever the unit. It stands beside the unit depth another post brings.
+- **`company` applies in the companies the post covers**: the company of its unit
+  and those below it. It goes by the record's company and stands beside every
+  other depth
+  ([the rule](/docs/permissions/permission-sets#one-company-of-a-group)).
 - **A post's write depth counts when the person may write there by that post, by
   a direct grant or by the `everyone` baseline**: one of those permission sets
   lets them edit or delete records of the object, for example, or holds Modify

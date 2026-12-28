@@ -3112,7 +3112,7 @@ const es = {
     },
     moveCompany: {
       title: 'Mover a otra empresa',
-      access: 'Solo cambia la empresa a la que pertenecen los registros. Quién puede verlos no cambia.',
+      access: 'Cambia la empresa a la que pertenecen los registros. Para quien tiene el alcance de registros «Empresa propia», cuenta desde entonces la nueva empresa. Para los demás no cambia nada.',
       selected: '{{count}} registros seleccionados.',
       selected_one: '{{count}} registro seleccionado.',
       selected_many: '{{count}} registros seleccionados.',

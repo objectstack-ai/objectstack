@@ -115,6 +115,7 @@
     "CheckNamespaceResult (interface)",
     "ClusterCallContext (interface)",
     "CompanyCoverageAnswer (interface)",
+    "CompanyReach (interface)",
     "ConnectorConnectionBegin (interface)",
     "ConnectorConnectionCallbackQuery (interface)",
     "ConnectorConnectionCallbackRequest (interface)",

@@ -3198,7 +3198,7 @@ const zh = {
     },
     moveCompany: {
       title: '转到其他公司',
-      access: '只改记录归哪家公司，谁能看到它们不变。',
+      access: '改的是记录归哪家公司。记录范围是「本公司」的人，之后按新的公司算；其他人不受影响。',
       selected: '已选 {{count}} 条记录。',
       selected_one: '已选 {{count}} 条记录。',
       selected_other: '已选 {{count}} 条记录。',
