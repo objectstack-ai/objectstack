@@ -3345,8 +3345,11 @@ const secretIdsOf = (row: Record<string, unknown>): string[] =>
  *    every delivery naming it stay its own (the deliveries' tail already names
  *    the clone's row id) — and the declaration is switched off.
  *
+ * Each copy leaves its declared name LAST, after every other write it owes: a
+ * run stopped at any write finds it again under that name and finishes it.
+ *
  * The `sys_secret` rows a deleted copy's credential columns referenced are
- * deleted with it, once no other webhook row references them. A seeded row
+ * deleted just before it, once no other webhook row references them. A seeded row
  * whose name no package declares any more is an ordinary webhook — it
  * dispatches as itself, as it did in 18.0 — and stays, reported.
  *
@@ -3424,6 +3427,28 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     }
     return n;
   };
+  // The ciphers a leaving copy references go before it, once no OTHER row
+  // references them: the row is what a re-run finds them by.
+  const [secrets] = presentTables(run, SECRETS);
+  const credentialCols = ['headers_secret', 'signing_secret'].filter((c) => cols.has(c));
+  const deleteSecretsOf = async (row: Record<string, unknown>): Promise<void> => {
+    if (!secrets || credentialCols.length === 0) return;
+    const { sql: ssql } = databaseFor(run, secrets);
+    for (const secretId of [...new Set(secretIdsOf(row))].sort()) {
+      const ref = `${SECRET_REF_PREFIX}${secretId}`;
+      const still = await sql.count(
+        table,
+        `SELECT COUNT(*) AS n FROM ${q(table)} WHERE ${q('id')} <> ? AND (${credentialCols.map((c) => `${q(c)} = ?`).join(' OR ')})`,
+        [row.id, ...credentialCols.map(() => ref)],
+      );
+      if (still > 0) continue;
+      const where = `${ssql.q('id', secrets)} = ?`;
+      const before = await ssql.count(secrets, `SELECT COUNT(*) AS n FROM ${ssql.q(secrets, secrets)} WHERE ${where}`, [secretId]);
+      if (before === 0) continue;
+      await execute(run, secrets, `DELETE FROM ${ssql.q(secrets, secrets)} WHERE ${where}`, [secretId]);
+      summary.secretsDeleted += before;
+    }
+  };
   const deleteCopy = async (row: Record<string, unknown>): Promise<void> => {
     const where = `${q('id')} = ? AND (${seeded.text})`;
     await execute(run, table, `DELETE FROM ${q(table)} WHERE ${where}`, [row.id, ...seeded.params]);
@@ -3432,7 +3457,6 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     }
   };
 
-  const orphaned: string[] = [];
   const taken = new Set(declared.keys());
   for (const row of held) {
     const name = String(row.name);
@@ -3474,11 +3498,14 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     if (!truthy(row.customized) || isSwitchOnlyEdit(row)) {
       if (truthy(row.customized) && !ambiguous && (await setActivation(run, 'webhook', name, packageId, truthy(row.active)))) summary.activationRows++;
       summary.deliveriesResourced += await resource(id, `${DECLARED_WEBHOOK_REF_PREFIX}${name}`);
+      await deleteSecretsOf(row);
       await deleteCopy(row);
-      orphaned.push(...secretIdsOf(row));
       summary.mirrorsDeleted++;
       continue;
     }
+    // The switch first, the rename last: the row under the declared name is
+    // what a re-run finds this copy by, so it leaves only once nothing is owed.
+    if (!ambiguous && (await setActivation(run, 'webhook', name, packageId, false))) summary.activationRows++;
     const clone = await freeName(run, table, name, taken);
     const { _provenance: _p, _packageId: _k, _packageVersion: _v, ...own } = def ?? {};
     const sets: Array<[string, unknown]> = [
@@ -3495,32 +3522,12 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     );
     const [landed] = await sql.read(table, `SELECT ${q('name')} AS ${q('name')} FROM ${q(table)} WHERE ${q('id')} = ?`, [row.id]);
     if (text(landed?.name) !== clone) throw new Error(`The clone of the declared webhook ${name} (${id}) did not read back as ${clone}.`);
-    if (!ambiguous && (await setActivation(run, 'webhook', name, packageId, false))) summary.activationRows++;
     summary.clones++;
     notes.push(
       `${table} ${id}: customized beyond its switch, so it is now the administrator's own webhook ${clone} (its ` +
         `credentials and deliveries with it), and the declared ${name} is ` +
         `${ambiguous ? 'not switched (see the note naming its holders)' : 'switched off'}.`,
     );
-  }
-
-  // The ciphers the deleted copies referenced, once nothing else does.
-  const [secrets] = presentTables(run, SECRETS);
-  if (secrets && orphaned.length > 0) {
-    const { sql: ssql } = databaseFor(run, secrets);
-    for (const secretId of [...new Set(orphaned)].sort()) {
-      const ref = `${SECRET_REF_PREFIX}${secretId}`;
-      const credentialCols = ['headers_secret', 'signing_secret'].filter((c) => cols.has(c));
-      const still = credentialCols.length === 0
-        ? 0
-        : await sql.count(table, `SELECT COUNT(*) AS n FROM ${q(table)} WHERE ${credentialCols.map((c) => `${q(c)} = ?`).join(' OR ')}`, credentialCols.map(() => ref));
-      if (still > 0) continue;
-      const where = `${ssql.q('id', secrets)} = ?`;
-      const before = await ssql.count(secrets, `SELECT COUNT(*) AS n FROM ${ssql.q(secrets, secrets)} WHERE ${where}`, [secretId]);
-      if (before === 0) continue;
-      await execute(run, secrets, `DELETE FROM ${ssql.q(secrets, secrets)} WHERE ${where}`, [secretId]);
-      summary.secretsDeleted += before;
-    }
   }
 
   // Verified: no seeded row holds a declared name any more.
@@ -3784,7 +3791,8 @@ async function repointActivity(run: Run, from: string, to: string, ids: readonly
  * switch is deployment-wide (ruling A item 1: no per-organization switch-off),
  * so the copies block, named, instead of switching a rule off for every
  * organization on the operator's behalf. Idempotent: a second run finds no
- * row under a declared name.
+ * row under a declared name. The renames come last, so a run stopped at any
+ * write finds the copies again under their declared names and finishes them.
  */
 async function runDeclaredRuleCopies(run: Run): Promise<StepReport> {
   const step: CeremonyStep = 'declared-rule-copies';
@@ -3857,6 +3865,22 @@ async function runDeclaredRuleCopies(run: Run): Promise<StepReport> {
     if (cols?.has('source') && cols.has('source_id')) shares.push(physical);
   }
   const taken = new Set(names);
+  // Every declaration's switch and grants first, the renames last: a row under
+  // a declared name is what a re-run finds this work by, so it leaves only once
+  // nothing else is owed.
+  for (const name of [...new Set(copies.map((c) => c.name))].sort()) {
+    if (await setActivation(run, 'sharing_rule', name, packageOf.get(name) ?? null, false)) summary.activationRows++;
+    for (const physical of shares) {
+      const { sql } = databaseFor(run, physical);
+      const where = `${sql.q('source', physical)} = ? AND ${sql.q('source_id', physical)} = ?`;
+      const count = (): Promise<number> => sql.count(physical, `SELECT COUNT(*) AS n FROM ${sql.q(physical, physical)} WHERE ${where}`, ['rule', name]);
+      const before = await count();
+      if (before === 0) continue;
+      await execute(run, physical, `DELETE FROM ${sql.q(physical, physical)} WHERE ${where}`, ['rule', name]);
+      if ((await count()) !== 0) throw new Error(`Grants of the switched-off declared rule ${name} were left on ${physical}.`);
+      summary.grantsRemoved += before;
+    }
+  }
   for (const copy of copies) {
     const { sql } = databaseFor(run, copy.physical);
     const q = (c: string): string => sql.q(c, copy.physical);
@@ -3876,19 +3900,6 @@ async function runDeclaredRuleCopies(run: Run): Promise<StepReport> {
     if (text(landed?.name) !== clone) throw new Error(`The clone of the declared sharing rule ${copy.name} (${copy.id}) did not read back as ${clone}.`);
     summary.clones++;
     notes.push(`${SHARING_RULES} ${copy.id}: now the rule ${clone}, its grants with it; the declared ${copy.name} is switched off.`);
-  }
-  for (const name of [...new Set(copies.map((c) => c.name))].sort()) {
-    if (await setActivation(run, 'sharing_rule', name, packageOf.get(name) ?? null, false)) summary.activationRows++;
-    for (const physical of shares) {
-      const { sql } = databaseFor(run, physical);
-      const where = `${sql.q('source', physical)} = ? AND ${sql.q('source_id', physical)} = ?`;
-      const count = (): Promise<number> => sql.count(physical, `SELECT COUNT(*) AS n FROM ${sql.q(physical, physical)} WHERE ${where}`, ['rule', name]);
-      const before = await count();
-      if (before === 0) continue;
-      await execute(run, physical, `DELETE FROM ${sql.q(physical, physical)} WHERE ${where}`, ['rule', name]);
-      if ((await count()) !== 0) throw new Error(`Grants of the switched-off declared rule ${name} were left on ${physical}.`);
-      summary.grantsRemoved += before;
-    }
   }
   run.opts.onProgress?.(`declared sharing rules: ${summary.clones} stored copy(ies) now clones, their declarations switched off`);
   return { step, status: 'done', summary, blockers: [], notes };
