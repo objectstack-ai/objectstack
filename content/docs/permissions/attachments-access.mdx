@@ -377,6 +377,31 @@ another user's row it offers Rename to a holder of the edit grant on
 `sys_attachment`, and Delete, through the data API, to a holder of the delete
 grant.
 
+### Versions in the Attachments panel
+
+An attachment that has more than one version shows its number beside its name,
+such as **Version 3**. Press the number, or choose **Version history** in the
+row's menu, to see every version with its note, who uploaded it, when, and its
+size, and to download an old one. Restoring one is in its row's menu.
+
+**Upload new version** in the same menu asks for a file and an optional note on
+what changed. The row stays where it is, with its comments, and keeps the date
+and the uploader of the first upload; the history says who uploaded each version.
+
+- **Who sees what.** Everyone who sees the attachment sees its history. Uploading
+  a new version and restoring one are offered where **Upload** is, and the server
+  decides. A person who may only view a file gets no download for its versions
+  either.
+- **Somebody was faster.** If another person changed the attachment while a file
+  was uploading, nothing is replaced. The panel says who added which version and
+  offers to cancel, to look at that version, or to upload as the next one, which
+  does not send the file again.
+- **Same name.** Files added with **Upload** or by dropping them that have the
+  name of an attachment are asked about first: keep both, which is preselected, or
+  upload as a new version. The panel compares the names with the attachments it
+  shows, so on a record with a very long list a file with the name of an
+  attachment that is not shown is added without a question.
+
 ## Comments on an attachment
 
 An attachment has its own discussion, apart from its record's: the comment
