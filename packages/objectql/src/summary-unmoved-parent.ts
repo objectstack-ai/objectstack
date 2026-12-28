@@ -25,6 +25,18 @@
  * its own and let go: whoever writes the parent after that reads the lines
  * again after its own write, and this save's lines are committed.
  *
+ * ## The records above it
+ *
+ * The write did a second thing: its own recompute went on to the record above.
+ * After `ERR_SUMMARY_RECOMPUTE` a parent can hold its total while the record
+ * above refused its own, and the request is sent again to repair that. So the
+ * totals above a parent left alone are computed and compared too, up to the
+ * last level, and one that is wrong is written.
+ *
+ * That check takes no lock and no second look. This save changed no row those
+ * totals sum. A save that did recomputes them after its own write, so there is
+ * no total that only this one could still bring up to date.
+ *
  * What cannot be known for certain is written, as before ({@link proofFor},
  * {@link isStoredAs}). A write too many is harmless and a missing one is not.
  */
@@ -45,6 +57,8 @@ export interface ComputedParent {
   readonly parentObject: string;
   readonly parentId: string;
   readonly fields: Readonly<Row>;
+  /** Its links to the records whose roll-ups read one of `fields`: they are read with it, and checked when it is left alone. */
+  readonly links: readonly string[];
 }
 
 /**
@@ -79,15 +93,15 @@ function proofFor(engine: ObjectQL, object: string, context: ExecutionContext): 
  * still to be asked with {@link heldUnmoved} when its turn to be written comes,
  * so parents are locked one by one, in the order they are written. A single
  * parent in an open transaction is handed on unread: the locked read is the
- * only one it needs.
+ * only one it needs. With `above` this read decides, and each has its row.
  */
-export async function seemUnmoved<P extends ComputedParent>(engine: ObjectQL, parents: readonly P[], context: ExecutionContext): Promise<Map<P, Row | undefined>> {
+export async function seemUnmoved<P extends ComputedParent>(engine: ObjectQL, parents: readonly P[], context: ExecutionContext, above: boolean): Promise<Map<P, Row | undefined>> {
   const unmoved = new Map<P, Row | undefined>();
   for (const object of new Set(parents.map((parent) => parent.parentObject))) {
     const proof = proofFor(engine, object, context);
     if (!proof) continue;
     const own = parents.filter((parent) => parent.parentObject === object);
-    if (own.length === 1 && proof.how === 'open') {
+    if (own.length === 1 && proof.how === 'open' && !above) {
       unmoved.set(own[0]!, undefined);
       continue;
     }
@@ -97,7 +111,7 @@ export async function seemUnmoved<P extends ComputedParent>(engine: ObjectQL, pa
       const byId = new Map(rows.map((row) => [String(row.id), row]));
       for (const parent of chunk) {
         const row = byId.get(parent.parentId);
-        if (stores(row, parent)) unmoved.set(parent, proof.how === 'plain' ? row : undefined);
+        if (stores(row, parent)) unmoved.set(parent, above || proof.how === 'plain' ? row : undefined);
       }
     }
   }
@@ -129,7 +143,7 @@ export async function heldUnmoved(engine: ObjectQL, parent: ComputedParent, cont
 /** The driver's own read, as the update's: the hooks of a read are for the reads of an app. */
 async function readParents(proof: Proof, object: string, parents: readonly ComputedParent[], options: DriverOptions | undefined): Promise<Row[]> {
   const ids = parents.map((parent) => parent.parentId);
-  const fields = ['id', ...new Set(parents.flatMap((parent) => Object.keys(parent.fields)))];
+  const fields = [...new Set(['id', ...parents.flatMap((parent) => [...Object.keys(parent.fields), ...parent.links])])];
   const query = { object, where: { id: ids.length === 1 ? ids[0] : { $in: ids } }, fields } as QueryAST;
   return ((await proof.driver.find(object, query, options)) ?? []) as Row[];
 }

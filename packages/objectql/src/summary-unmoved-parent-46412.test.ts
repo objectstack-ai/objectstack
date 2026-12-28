@@ -20,7 +20,9 @@ import { isStoredAs } from './summary-unmoved-parent.js';
 type Row = Record<string, any>;
 
 const OBJECTS = [
-  { name: 'grp', fields: { name: { type: 'text' }, total: { type: 'summary', summaryOperations: { object: 'customer', field: 'total', function: 'sum' } } } },
+  { name: 'region', fields: { total: { type: 'summary', summaryOperations: { object: 'grp', field: 'total', function: 'sum' } } } },
+  { name: 'grp', fields: { name: { type: 'text' }, cap: { type: 'number' }, region: { type: 'lookup', reference: 'region' }, total: { type: 'summary', summaryOperations: { object: 'customer', field: 'total', function: 'sum' } } } },
+  { name: 'node', fields: { up: { type: 'lookup', reference: 'node' }, own: { type: 'number' }, below: { type: 'summary', summaryOperations: { object: 'node', field: 'sum', function: 'sum' } }, sum: { type: 'number', expression: 'coalesce(record.own, 0) + coalesce(record.below, 0)' } } },
   {
     name: 'customer',
     fields: {
@@ -99,12 +101,12 @@ function makeDatabase(capability: Capability) {
   return { driver, rowsOf, log, failing };
 }
 
-async function scene(capability: Capability = 'row locks', rules: unknown[] = []) {
+async function scene(capability: Capability = 'row locks', rules: unknown[] = [], groupRules: unknown[] = []) {
   const db = makeDatabase(capability);
   const engine = new ObjectQL();
   engine.registerDriver(db.driver, true);
   await engine.init();
-  for (const object of OBJECTS) engine.registry.registerObject({ ...structuredClone(object), ...(object.name === 'customer' && { validations: rules }) } as any);
+  for (const object of OBJECTS) engine.registry.registerObject({ ...structuredClone(object), ...(object.name === 'customer' && { validations: rules }), ...(object.name === 'grp' && { validations: groupRules }) } as any);
   (engine as any).summaryRetryOptions = { sleep: async () => {}, backoffBaseMs: 0 };
   await engine.insert('grp', { id: 'g' } as any);
   for (const id of ['c', 'd']) await engine.insert('customer', { id, grp: 'g' } as any);
@@ -122,7 +124,7 @@ async function scene(capability: Capability = 'row locks', rules: unknown[] = []
   const cost = async (save: () => Promise<unknown>): Promise<[number, number]> => {
     hooks.length = db.log.length = 0;
     await save();
-    expect(db.log.filter((entry) => entry.startsWith('write') && entry !== 'write line')).toHaveLength(ran('customer') + ran('grp'));
+    expect(db.log.filter((entry) => entry.startsWith('write') && entry !== 'write line' && entry !== 'write region')).toHaveLength(ran('customer') + ran('grp'));
     return [ran('customer'), ran('grp')];
   };
   const line = (data: Row, options?: unknown) => engine.update('line', data as any, options as any);
@@ -159,7 +161,7 @@ describe('[#46412] a parent whose totals have not moved', () => {
     expect(s.customer('d')).toMatchObject({ total: 8 });
   });
 
-  it('a chain stops at the first record where nothing moved, and only there', async () => {
+  it('the updates of a chain stop at the first record where nothing moved, and only there', async () => {
     // The lowest line of `c` moves, its total does not: `c` is written, and the group over the totals is not.
     expect(await s.cost(() => s.engine.update('line', { amount: 7.5 } as any, { where: { customer: 'c' }, multi: true } as any))).toEqual([1, 0]);
     expect(s.customer()).toMatchObject({ total: 15, lowest: 7.5 });
@@ -209,6 +211,85 @@ describe('[#46412] a parent whose totals have not moved', () => {
   });
 });
 
+describe('[#46412] the records above a parent that is left alone', () => {
+  const GROUP_CAP = { type: 'script', name: 'group_cap', severity: 'error', message: 'Over the cap.', condition: 'record.cap != null && record.total != null && record.total > record.cap' };
+  let s: Awaited<ReturnType<typeof scene>>;
+  const totals = () => [s.customer().total, s.rowsOf('grp').get('g')!.total, s.rowsOf('region').get('r')?.total];
+  beforeEach(async () => {
+    s = await scene('row locks', [], [GROUP_CAP]);
+    await s.engine.insert('region', { id: 'r' } as any);
+    await s.engine.update('grp', { id: 'g', region: 'r' } as any);
+    expect(totals()).toEqual([15, 22, 22]);
+  });
+
+  it.each<[string, (x: typeof s, save: (options?: unknown) => Promise<unknown>) => Promise<unknown>]>([
+    ['on its own', (_x, save) => save()],
+    ['in a transaction', (x, save) => x.engine.transaction((context: any) => save({ context }))],
+    ['in a batch', (x, save) => x.engine.deferSummaryRecompute(async () => { await save(); })],
+  ])('a save sent again after ERR_SUMMARY_RECOMPUTE repairs the group that refused, and the region above it: %s', async (_name, again) => {
+    await s.engine.update('grp', { id: 'g', cap: 30 } as any);
+    const save = (options?: unknown) => s.line({ id: 'l1', amount: 30 }, options);
+    await expect(save()).rejects.toMatchObject({ code: 'ERR_SUMMARY_RECOMPUTE' });
+    expect(totals()).toEqual([35, 22, 22]);
+    // Not raised yet: the customer has its total now, and the save is still told that the group has not.
+    const told = await again(s, save).then(() => undefined, (error: unknown) => error as Row);
+    // A transaction that fails says that nothing of it is stored, and names the refusal as its cause.
+    expect(told?.code === 'ERR_SUMMARY_RECOMPUTE' ? told : told?.cause).toMatchObject({
+      code: 'ERR_SUMMARY_RECOMPUTE',
+      failures: ['total', 'lowest'].map((field) => ({
+        parentObject: 'customer', parentId: 'c', field, error: { code: 'ERR_SUMMARY_RECOMPUTE', failures: [{ parentObject: 'grp', parentId: 'g', field: 'total' }] },
+      })),
+    });
+    s.rowsOf('grp').get('g')!.cap = 100;
+    expect(await s.cost(() => again(s, save))).toEqual([0, 1]);
+    expect(totals()).toEqual([35, 42, 42]);
+    expect(await s.cost(() => again(s, save))).toEqual([0, 0]);
+  });
+
+  it.each([0, 1, 2])('a total that is wrong at level %s alone is put right by a save that moves none', async (level) => {
+    const row = [s.customer(), s.rowsOf('grp').get('g')!, s.rowsOf('region').get('r')!][level]!;
+    row.total = 1;
+    await s.line({ id: 'l1', status: 'open' });
+    expect(totals()).toEqual([15, 22, 22]);
+  });
+
+  it('they are read without a lock, once for all the parents of a batch', async () => {
+    s.log.length = 0;
+    await s.engine.update('line', { status: 'shipped' } as any, { where: { customer: { $in: ['c', 'd'] } }, multi: true } as any);
+    const above = s.log.slice(s.log.map((entry) => entry.startsWith('commit')).lastIndexOf(true) + 1);
+    // The sum of the customers, what the group stores, the sum of the groups.
+    expect(above).toEqual(['read customer', 'read grp', 'read grp']);
+  });
+
+  it('a failure above is told of the parents under it, and of no other', async () => {
+    await s.engine.insert('grp', { id: 'h', cap: 1 } as any);
+    await s.engine.insert('customer', { id: 'e', grp: 'h' } as any);
+    s.rowsOf('line').set('l4', { id: 'l4', customer: 'e', amount: 9, status: 'open' });
+    Object.assign(s.customer('e'), { total: 9, lowest: 9 });
+    await expect(s.engine.update('line', { status: 'shipped' } as any, { where: { customer: { $in: ['c', 'e'] } }, multi: true } as any)).rejects.toMatchObject({
+      failures: [{ parentId: 'e', field: 'total' }, { parentId: 'e', field: 'lowest' }],
+    });
+  });
+
+  it('nothing is read above a parent where no roll-up reads the figure', async () => {
+    const reader = await scene('no transactions');
+    reader.engine.registry.registerObject({ name: 'visit', fields: { customer: { type: 'lookup', reference: 'customer' } } } as any);
+    reader.engine.registry.registerObject({ ...structuredClone(OBJECTS.find((object) => object.name === 'customer')!), fields: { ...OBJECTS.find((object) => object.name === 'customer')!.fields, visits: { type: 'summary', summaryOperations: { object: 'visit', function: 'count' } } } } as any);
+    await reader.engine.insert('visit', { id: 'v', customer: 'c' } as any);
+    reader.log.length = 0;
+    await reader.engine.update('visit', { id: 'v', customer: 'c' } as any);
+    expect(reader.log.filter((entry) => entry.includes('grp'))).toEqual([]);
+  });
+
+  it('records that lead back to themselves end', async () => {
+    for (const id of ['a', 'b']) await s.engine.insert('node', { id, own: 0 } as any);
+    s.rowsOf('node').get('a')!.up = 'b';
+    s.rowsOf('node').get('b')!.up = 'a';
+    await s.engine.update('node', { id: 'a', own: 0 } as any);
+    expect(s.rowsOf('node').get('b')).toMatchObject({ below: 0 });
+  });
+});
+
 describe('[#46412] how the parent is read before it is left alone', () => {
   const save = (s: Awaited<ReturnType<typeof scene>>, context?: unknown) => s.line({ id: 'l1', status: 'open' }, { context });
   /** The statements of the save, its units numbered from 1. */
@@ -217,10 +298,13 @@ describe('[#46412] how the parent is read before it is left alone', () => {
     return s.log.filter((entry) => entry !== 'write line').map((entry) => entry.replace(/unit \d+/, (unit) => `unit ${units.indexOf(unit) + 1}`));
   };
 
+  /** The check of the group above: the sum of its customers, and what it stores. */
+  const ABOVE = ['read customer', 'read grp'];
+
   it('outside a transaction: as it is, then under its lock in a unit of its own that ends at once', async () => {
     const s = await scene('row locks');
     await save(s);
-    expect(seen(s)).toEqual(['read customer', 'begin unit 1 read_committed', 'read customer locked in unit 1', 'commit unit 1']);
+    expect(seen(s)).toEqual(['read customer', 'begin unit 1 read_committed', 'read customer locked in unit 1', 'commit unit 1', ...ABOVE]);
   });
 
   it('in a transaction: once, under its lock, in that one', async () => {
@@ -231,7 +315,7 @@ describe('[#46412] how the parent is read before it is left alone', () => {
     expect(reads.at(-1)).toBe('commit unit 1');
     expect(reads.filter((entry) => entry.startsWith('begin'))).toHaveLength(1);
     expect(reads.slice(1, -1).every((entry) => entry.endsWith('in unit 1'))).toBe(true);
-    expect(reads.at(-2)).toBe('read customer locked in unit 1');
+    expect(reads.slice(-4, -1)).toEqual(['read customer locked in unit 1', ...ABOVE.map((entry) => `${entry} in unit 1`)]);
   });
 
   it('a total that is another by the time the lock is held is written', async () => {
@@ -253,7 +337,7 @@ describe('[#46412] how the parent is read before it is left alone', () => {
   it('a driver without transactions: one plain read', async () => {
     const s = await scene('no transactions');
     await save(s);
-    expect(seen(s)).toEqual(['read customer']);
+    expect(seen(s)).toEqual(['read customer', ...ABOVE]);
   });
 
   it.each<Capability>(['no row locks', 'short transactions'])('a driver with %s cannot tell, so the parent is written', async (capability) => {

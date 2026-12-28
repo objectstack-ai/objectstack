@@ -189,6 +189,26 @@ for (const cell of CELLS) for (const where of ['default', 'second'] as const) {
         }
       });
 
+      it('[#46412] a save sent again after ERR_SUMMARY_RECOMPUTE repairs the record above, whose total is wrong beside a right one', async () => {
+        const engine = engines[0]!;
+        const { ids: [id], updates } = await parents(engine, 1);
+        const region = `r${round}`;
+        let cap = 5;
+        engine.registerHook('beforeUpdate', async (ctx: any) => { if (ctx.input.id === region && Number(ctx.input.data.grand) > cap) throw new Error('over the cap'); }, { object: REGION });
+        const stored = async () => [
+          Number((await engine.findOne(SHELF, { where: { id } } as never) as any).total),
+          Number((await engine.findOne(REGION, { where: { id: region } } as never) as any).grand),
+        ];
+        const save = (context?: unknown) => engine.update(LINE, { id: `a${id}`, qty: 30 }, { context } as never);
+        await expect(save()).rejects.toMatchObject({ code: 'ERR_SUMMARY_RECOMPUTE' });
+        await expect(save()).rejects.toMatchObject({ code: 'ERR_SUMMARY_RECOMPUTE' });
+        expect(await stored()).toEqual([31, 2]);
+        cap = 100;
+        await save();
+        expect(await stored()).toEqual([31, 31]);
+        expect(updates.count).toBe(1);
+      });
+
       // One engine holds the one connection of SQLite, so nothing can overlap there.
       if (cell.id === 'sqlite') return;
 
@@ -201,6 +221,17 @@ for (const cell of CELLS) for (const where of ['default', 'second'] as const) {
         expect(updates.count).toBe(0);
         const shelves = await one.find(SHELF, { where: { id: { $in: ids } } } as never) as Array<Record<string, any>>;
         expect(shelves.map((shelf) => [Number(shelf.total), Number(shelf.lines)])).toEqual(ids.map(() => [2, 2]));
+      });
+
+      it('[#46412] the check of the record above does not wait for a save that holds it, and leaves that save its total', async () => {
+        const [one, two] = engines as [ObjectQL, ObjectQL];
+        const { ids: [left, moved] } = await parents(one, 2);
+        const region = `r${round}`;
+        await one.transaction(async (context: any) => {
+          await one.update(LINE, { id: `a${moved}`, qty: 9 }, { context } as never);
+          await two.update(LINE, { id: `a${left}`, qty: 1 }, {} as never);
+        });
+        expect(Number((await one.findOne(REGION, { where: { id: region } } as never) as any).grand)).toBe(12);
       });
 
       const RAISE: ReadonlyArray<[string, (engine: ObjectQL, id: string, context: unknown) => Promise<unknown>]> = [
