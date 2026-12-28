@@ -27,7 +27,9 @@ import { UnpublishedAppBar } from '../preview/UnpublishedAppBar.js';
 import { usePreviewDrafts } from '../preview/PreviewModeContext.js';
 import { ConsoleNotificationBanners } from './ConsoleNotificationBanners.js';
 import { UnifiedSidebar } from './UnifiedSidebar.js';
-import { PhoneAppNavBar, isPhoneTabRoute, phoneTabOf } from './PhoneAppNavBar.js';
+import { PhoneAppNavBar } from './PhoneAppNavBar.js';
+import { useRecordPhoneHomeReturn } from './phoneHomeReturn.js';
+import { isPhoneTabRoute, phoneTabOf } from './phoneTabs.js';
 import { PhoneAppHomeSlotProvider } from './PhoneAppHome.js';
 import { OpenAppAreasProvider } from './OpenAppAreasContext.js';
 import { PhonePageBarProvider } from './PhonePageBar.js';
@@ -236,15 +238,16 @@ export function ConsoleLayout({
   const phone = usePhoneViewport();
   const recordPageOwnsTopBar = phone && isRecordPagePath(location.pathname);
   // objectstack#35882 — on a phone the bottom bar (Home, Notifications,
-  // Approvals, search) is drawn on the three pages it opens and on no page
-  // below them: a list, a record or a form has the page to itself, and 「‹」 at
+  // Approvals, search) is drawn on the three pages it opens, on an app's menu
+  // page, and on no page below them: a list, a record or a form has the page to itself, and 「‹」 at
   // the top left goes back. The route slot leaves the bar's height free at its
   // end.
   const phoneNavBar = phone && isPhoneTabRoute(location.pathname);
+  useRecordPhoneHomeReturn();
   // objectstack#36792 — the inset's end padding only scrolls when it follows
   // in-flow content: a page taller than an `h-full` route slot overflows the
   // slot, and the scroll ends at the page's bottom, under the bar. So on the
-  // bar's home and approvals pages the slot grows with its page (at least the
+  // bar's home, menu and approvals pages the slot grows with its page (at least the
   // height the banners leave, so a short page or an empty state still fills it)
   // and the padding ends the scroll above the bar. The inbox list keeps the fixed slot:
   // it is an object list page, which bounds itself and scrolls its rows in its

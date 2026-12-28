@@ -69,6 +69,7 @@ import { WORKBENCH_APP_PACKAGE_ID } from '../workbenchApp.js';
 import { useWorkbenchTasks, type WorkbenchTasksReading } from './WorkbenchTaskColumn.js';
 import { overdueTaskCount } from './workbenchAskSuggestions.js';
 import { CustomizeHomeButton } from './CustomizeHomeButton.js';
+import { HomeMenuBlock } from './HomeMenuBlock.js';
 import {
   workbenchHomeBlock,
   workbenchHomeHasTasks,
@@ -152,7 +153,8 @@ export function WorkbenchHomePage() {
     return <RouteMetadataSkeleton kind="workbench-home" testId="workbench-home-loading" />;
   }
 
-  if (!page) {
+  // A phone's home draws the apps and the menu even so: there is no other way to them there.
+  if (!page && !phone) {
     return (
       <div className="h-full flex items-center justify-center p-8" data-testid="workbench-home-page-missing">
         <Empty>
@@ -260,6 +262,7 @@ export function WorkbenchHomePage() {
  * (fail closed, as `SchemaRenderer` gates a page component).
  */
 function WorkbenchHomeBlockSlot({ entry, data }: { entry: WorkbenchHomeBlockEntry; data: WorkbenchHomeData }) {
+  if (entry.menu) return <HomeMenuBlock />;
   if (entry.node) return <WorkbenchHomePageComponent node={entry.node} />;
   return <WorkbenchBlock entry={entry} data={data} />;
 }

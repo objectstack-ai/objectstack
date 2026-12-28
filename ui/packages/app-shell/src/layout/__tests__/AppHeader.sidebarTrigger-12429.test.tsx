@@ -164,7 +164,10 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 // An app owned by a package — so the bridge has a target.
 vi.mock('../../providers/MetadataProvider', () => ({
   useMetadata: () => ({
-    apps: [{ name: 'cloud_control', label: 'Cloud', _packageId: 'com.objectstack.cloud' }],
+    apps: [
+      { name: 'cloud_control', label: 'Cloud', _packageId: 'com.objectstack.cloud' },
+      { name: 'workbench', label: 'Workbench', _packageId: 'com.objectstack.workbench' },
+    ],
     dashboards: [],
     pages: [{ name: 'welcome', label: 'Welcome' }],
     reports: [],
@@ -204,11 +207,11 @@ const AUTHOR: MePermissionsAuthenticatedResponse = {
   fields: {},
 };
 
-function mountApp() {
+function mountApp(activeAppName = 'cloud_control') {
   return render(
     <MePermissionsProvider initialPermissions={AUTHOR}>
       <CommandPaletteProvider>
-        <AppHeader variant="app" appName="Cloud" activeAppName="cloud_control" onAppChange={vi.fn()} objects={[]} />
+        <AppHeader variant="app" appName="Cloud" activeAppName={activeAppName} onAppChange={vi.fn()} objects={[]} />
       </CommandPaletteProvider>
     </MePermissionsProvider>,
   );
@@ -286,6 +289,22 @@ describe('on a phone the left slot goes back to the app\'s home (objectstack#358
       expect(screen.queryByTestId('inbox-bell-intent'), path).not.toBeInTheDocument();
       unmount();
     }
+  });
+
+  it('at 375 px on the home: the product\'s name, no app pill, no 「‹」, search or bell; its other pages keep the 「‹」 alone (objectstack#46639)', () => {
+    setWidth(375);
+    route.pathname = '/apps/com.objectstack.workbench/component/workbench/home';
+    const { unmount } = mountApp('workbench');
+    expect(screen.getByTestId('app-bar-phone-product')).toBeInTheDocument();
+    for (const absent of ['app-switcher-stub', 'app-bar-phone-home', 'action:command-palette:open-mobile', 'inbox-bell-intent']) {
+      expect(screen.queryByTestId(absent), absent).not.toBeInTheDocument();
+    }
+    unmount();
+    route.pathname = '/apps/com.objectstack.workbench/component/workbench/people';
+    mountApp('workbench');
+    expect(screen.getByTestId('app-bar-phone-home')).toBeInTheDocument();
+    expect(screen.queryByTestId('app-switcher-stub')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('app-bar-phone-product')).not.toBeInTheDocument();
   });
 
   it('CONTROL — at 768 px the app\'s home keeps the sidebar trigger, the search and the bell', () => {
