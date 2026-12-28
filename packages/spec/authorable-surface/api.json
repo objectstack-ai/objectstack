@@ -621,6 +621,7 @@
     "api/CompleteUploadRequest:attachTo",
     "api/CompleteUploadRequest:eTag",
     "api/CompleteUploadRequest:fileId",
+    "api/CompleteUploadRequest:newVersionOf",
     "api/ConceptListResponse:data",
     "api/ConceptListResponse:error",
     "api/ConceptListResponse:meta",

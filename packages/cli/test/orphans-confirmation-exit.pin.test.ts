@@ -3,7 +3,7 @@
 /**
  * PIN — every command outside `os migrate` whose writing mode waits for a
  * `--yes` confirmation (`os db orphans --delete`, `os secret orphans --delete`,
- * `os secret rewrap --apply`, and `os pull` where it writes to a server that is
+ * `os secret rewrap --apply`, and `os pull` and `os push` where they write to a server that is
  * not on this machine), run without it, writes nothing, exits 1 and names
  * `--yes`.
  *
@@ -36,7 +36,7 @@
  * delete or write is observed), the orphan-detail plan's audit read, the
  * secret reference union for `secret orphans` (`secret rewrap` runs the real
  * one over the fake engine, with its real planner, executor and local crypto
- * provider), the server `os pull` talks to (a fake `fetch`), and the prompt's
+ * provider), the server the sync commands talk to (a fake `fetch`), and the prompt's
  * readline. `isTTY` of stdin and stdout is set by each
  * run, never inherited from the runner.
  *
@@ -48,11 +48,12 @@
 
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createCipheriv, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Config } from '@oclif/core';
+import { newPackageFolder } from '../src/sync/write-source.js';
 import { isExitSignal } from '../src/utils/format.js';
 
 // Pay the first load of what the commands `import()` at the point of use,
@@ -315,12 +316,19 @@ function arrangeSecretRewrap(): void {
   });
 }
 
-/** `os pull`: a package made in a remote server's Studio, whose first pull marks it `syncable: true` there. */
-function arrangePull(): void {
+/**
+ * A package made in a remote server's Studio. `os pull` marks it `syncable: true`
+ * there the first time; `os push` does, from a folder that says the same.
+ */
+function arrangeSync(withFolder: boolean): void {
   const id = 'com.acme.pin';
   const project = mkdtempSync(join(SCRATCH, 'project-'));
   vi.spyOn(process, 'cwd').mockReturnValue(project);
   const manifest = { id, namespace: 'pin', version: '1.0.0', type: 'app', name: 'Pin' };
+  if (withFolder) for (const [rel, text] of newPackageFolder(manifest)) {
+    mkdirSync(dirname(join(project, 'packages', id, rel)), { recursive: true });
+    writeFileSync(join(project, 'packages', id, rel), text);
+  }
   vi.stubGlobal('fetch', async (url: string, init?: { method?: string }) => {
     const path = new URL(url).pathname.replace('/api/v1', '');
     if (init?.method && init.method !== 'GET') seams.written.push(`${init.method} ${path}`);
@@ -346,7 +354,8 @@ interface Member {
 }
 
 const ROSTER: Record<string, Member> = {
-  pull: { argv: ['com.acme.pin', '--url', 'https://pin.example.com', '--token', 'pin-key'], exports: false, textOnly: true, arrange: arrangePull },
+  pull: { argv: ['com.acme.pin', '--url', 'https://pin.example.com', '--token', 'pin-key'], exports: false, textOnly: true, arrange: () => arrangeSync(false) },
+  push: { argv: ['com.acme.pin', '--url', 'https://pin.example.com', '--token', 'pin-key'], exports: false, textOnly: true, arrange: () => arrangeSync(true) },
   'db orphans': { argv: ['--delete'], exports: true, arrange: arrangeDbOrphans },
   'secret orphans': { argv: ['--delete', '--no-declared-datasources'], exports: true, arrange: arrangeSecretOrphans },
   'secret rewrap': { argv: ['--apply', '--no-declared-datasources'], exports: false, arrange: arrangeSecretRewrap },
@@ -435,8 +444,13 @@ describe('the population: every non-migrate command that declares --yes', () => 
     expect(POPULATION, 'discovered from the command classes\' flags').toEqual(Object.keys(ROSTER).sort());
   });
 
-  it('the census today: four commands outside migrate declare --yes', () => {
-    expect(POPULATION).toEqual(['db orphans', 'pull', 'secret orphans', 'secret rewrap']);
+  it('a row skips the --json face exactly when its command has none', () => {
+    const without = POPULATION.filter((id) => COMMANDS.get(id)!.flags?.json === undefined);
+    expect(Object.entries(ROSTER).filter(([, member]) => member.textOnly).map(([id]) => id).sort()).toEqual(without);
+  });
+
+  it('the census today: five commands outside migrate declare --yes', () => {
+    expect(POPULATION).toEqual(['db orphans', 'pull', 'push', 'secret orphans', 'secret rewrap']);
   });
 });
 

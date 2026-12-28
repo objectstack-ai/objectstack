@@ -196,7 +196,8 @@ export interface PlatformCapabilityProvider {
  *
  * A drift test (`serve-capability-vocabulary.test.ts`) asserts this map and the
  * vocabulary stay in 1:1 sync, and that every `open`-edition entry agrees with
- * the package the serve resolver actually loads — so the two can't diverge.
+ * the package the serve resolver actually loads — so the two can't diverge. One
+ * entry has no resolver row, by rule: `hierarchy-security`, which mounts nothing.
  *
  * One population is structurally OUTSIDE this map's key space: an out-of-repo
  * runtime wired in via `plugins[]` that backs no `requires` token has no token

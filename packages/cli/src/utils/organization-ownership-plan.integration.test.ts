@@ -500,6 +500,21 @@ describe('[#46141] a stored file only an attachment version names', () => {
     });
   });
 
+  it('a stamped version row whose attachment is gone still gives its file an organization, unlike the sys_file backfill', async () => {
+    seedFiles();
+    db.exec(`
+      CREATE TABLE sys_attachment_version (id TEXT PRIMARY KEY, organization_id TEXT, attachment_id TEXT, file_id TEXT);
+      INSERT INTO sys_attachment_version VALUES ('ver_1', 'org_b', 'att_gone', 'file_old'), ('ver_2', NULL, 'att_gone', 'file_free');
+    `);
+    const p = await plan('isolated');
+    expect(table(p, 'sys_file').attribution).toMatchObject({ 'holder:sys_attachment_version.file_id': 1 });
+    const open = table(p, 'sys_file').unattributable.map((row) => row.id);
+    expect(open).not.toContain('file_old');
+    // An unstamped one gives nothing, and is itself listed.
+    expect(open).toContain('file_free');
+    expect(table(p, 'sys_attachment_version').unattributable.map((row) => row.id)).toEqual(['ver_2']);
+  });
+
   it('a database from before attachment versions plans as it did, and lists the table as absent', async () => {
     seedFiles();
     const p = await plan('isolated');

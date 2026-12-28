@@ -16,6 +16,7 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { render, screen, act } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { ActionRunner } from '@object-ui/core';
 import { useNotifications, type NotificationItem } from '@object-ui/react';
@@ -67,6 +68,7 @@ function renderConsole() {
       <ConsoleNotificationBanners />
       <Raiser />
     </ConsoleShell>,
+    { wrapper: MemoryRouter },
   );
 }
 
@@ -153,7 +155,7 @@ describe('a refused action`s toast and the signed-in person (objectstack#46050)'
       signedIn.id = id;
       return <ConsoleShell>{body}</ConsoleShell>;
     };
-    const { rerender } = render(shell('ada', 'one'));
+    const { rerender } = render(shell('ada', 'one'), { wrapper: MemoryRouter });
     const close = vi.fn();
     const runner = new ActionRunner({ objectName: 'receipt', record: { id: 'r1' } });
     runner.setToastHandler(() => close);

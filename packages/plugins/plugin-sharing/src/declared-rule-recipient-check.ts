@@ -134,6 +134,35 @@ export async function readHoldersOfDeclaredRules(
 }
 
 /**
+ * Which of the rules `names` hold any grant, in one grouped read per
+ * {@link RULES_PAGE} rules. `null` when the database answers a name that was not
+ * asked for, or when two of the names differ only by case or trailing spaces: a
+ * column that folds those answers one group for two rules.
+ */
+export async function readRulesHoldingGrants(
+  aggregate: DeclaredRuleRecipientCheckPort['aggregate'],
+  names: readonly string[],
+): Promise<ReadonlySet<string> | null> {
+  const asked = new Set(names);
+  if (new Set([...asked].map((name) => name.trimEnd().toLowerCase())).size < asked.size) return null;
+  const holding = new Set<string>();
+  for (let i = 0; i < names.length; i += RULES_PAGE) {
+    const rows = await aggregate({
+      where: { source: 'rule', source_id: { $in: names.slice(i, i + RULES_PAGE) } },
+      groupBy: ['source_id'],
+      aggregations: [{ function: 'count', field: 'id', alias: 'grants' }],
+    });
+    if (!Array.isArray(rows)) return null;
+    for (const row of rows as Array<{ source_id?: unknown }>) {
+      const name = String(row.source_id);
+      if (!asked.has(name)) return null;
+      holding.add(name);
+    }
+  }
+  return holding;
+}
+
+/**
  * Check one declared rule, given as its projections (one per organization it
  * is served in, or the one deployment-wide projection). Answers how many
  * recipients lost the rule's grants.

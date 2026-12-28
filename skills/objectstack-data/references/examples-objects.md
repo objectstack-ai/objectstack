@@ -19,7 +19,7 @@ On an `ownership: 'user'` object the platform writes a new record's company (a
 business unit of kind `company`) into its column `owning_company_id` (a field
 of that name is refused), once, at create, unless the create names one: a
 `master_detail` detail takes its master's, one a flow or hook creates as the
-system its triggering record's, any other its owner's. Only the permission
+system its triggering record's, any other its owner's. No permission but
 depth `company` reads it.
 
 A document made from another declares its sources:

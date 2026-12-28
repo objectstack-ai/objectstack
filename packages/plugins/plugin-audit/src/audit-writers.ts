@@ -396,6 +396,11 @@ const SKIP_OBJECTS = new Set<string>([
   // settles. Audited, one recompute of a large rule would write a ledger and an
   // activity row per page. The grants it writes stay audited.
   'sys_sharing_rule_pass',       // a recompute's place (1 write per group)
+  // Which version of each declared sharing rule has had its grants built (one
+  // row per rule, `managedBy: 'engine-owned'`, no data API), written ONLY by
+  // plugin-sharing under the system context. Switching an app off or on writes
+  // one per rule the app declares; the grants themselves stay audited.
+  'sys_sharing_rule_backfill',   // a recompute's version (1 write per rule)
   // [ADR-0161] Each knowledge source's sync state (one row per source,
   // `managedBy: 'engine-owned'`, `apiMethods: ['get','list']`), written ONLY
   // by `@objectstack/service-knowledge` under the system context: its row at

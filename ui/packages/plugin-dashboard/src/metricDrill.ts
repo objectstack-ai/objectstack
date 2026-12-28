@@ -22,13 +22,14 @@
  */
 
 import {
+  balanceDrillPeriod,
   buildDatasetDrillFilter,
   composeDrillFilter,
   FilterOperatorError,
   fromDisplayWallClock,
   getDisplayTimeZone,
 } from '@object-ui/core';
-import type { DatasetDrillRange } from '@object-ui/core';
+import type { DatasetBalanceRange, DatasetBalanceRanges, DatasetDrillRange } from '@object-ui/core';
 
 export interface MetricDrillInput {
   /** The dataset's base object, from the answer (`object`). */
@@ -42,6 +43,8 @@ export interface MetricDrillInput {
   runtimeFilter: unknown;
   /** The answer's date windows for the tile's single row (`drillRanges[0]`). */
   ranges?: Record<string, DatasetDrillRange>;
+  /** The tile measure's own ranges when it is a balance (`sharedBalanceRanges`). */
+  balance?: DatasetBalanceRanges | null;
 }
 
 /** A calendar day with no time part, the bound a dashboard date range writes. */
@@ -69,7 +72,8 @@ function startsDay(bound: string, wallClock: number): boolean {
  * ({@link startsDay}), and a bare-day `$lte` is the whole day, `$lt` the next
  * one. Anything else is not provably the same window and answers `false`.
  */
-function isRangeWindow(condition: unknown, range: DatasetDrillRange): boolean {
+function isRangeWindow(condition: unknown, range: DatasetDrillRange | DatasetBalanceRange): boolean {
+  if (!('gte' in range)) return false;
   if (!condition || typeof condition !== 'object' || Array.isArray(condition)) return false;
   const { $gte: from, $lte: to } = condition as { $gte?: unknown; $lte?: unknown };
   const { gte, lt } = range;
@@ -96,7 +100,7 @@ function isRangeWindow(condition: unknown, range: DatasetDrillRange): boolean {
  * another field, a different window on the same one, and a window under `$or`
  * or `$not` all stay. A filter that restates nothing comes back as it was.
  */
-export function withoutRangeWindows(filter: unknown, ranges: Record<string, DatasetDrillRange> | undefined): unknown {
+export function withoutRangeWindows(filter: unknown, ranges: Record<string, DatasetDrillRange | DatasetBalanceRange> | undefined): unknown {
   const stated = Object.values(ranges ?? {}).filter((range) => range?.field);
   if (stated.length === 0) return filter;
   const strip = (node: unknown): unknown => {
@@ -127,9 +131,10 @@ export function withoutRangeWindows(filter: unknown, ranges: Record<string, Data
  * instead of a click that does nothing.
  */
 export function metricDrillFilter(input: MetricDrillInput): Record<string, unknown> | null {
-  const { object, measureScope, ranges } = input;
+  const { object, measureScope, balance } = input;
   if (!object || measureScope === undefined) return null;
-  const runtimeFilter = withoutRangeWindows(input.runtimeFilter, ranges);
+  const { ranges, runtimeFilter: periodFilter } = balanceDrillPeriod(balance ?? null, input.ranges, input.runtimeFilter);
+  const runtimeFilter = withoutRangeWindows(periodFilter, ranges);
   try {
     const hasScope = Object.keys(measureScope).length > 0;
     const scoped = hasScope ? composeDrillFilter(runtimeFilter, measureScope) : runtimeFilter;

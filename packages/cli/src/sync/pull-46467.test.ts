@@ -273,6 +273,17 @@ describe('a pull with no sync recorded', () => {
     expect(result.files).toEqual(folderWith());
   });
 
+  it('gives two items whose names make one export name a name each', async () => {
+    const items = storedFrom(folderWith());
+    const type = items.get('object/leave_type')!;
+    for (const name of ['leave_type1', 'leave_type_1']) items.set(`object/${name}`, stored({ type: 'object', name, body: { ...type.body, name } }));
+    const { files, unpulled } = await pull({ folder: null, items });
+    expect(unpulled).toEqual([]);
+    const names = [...files.get('objects/index.ts')!.matchAll(/export \{ (\w+) \}/g)].map((m) => m[1]);
+    expect(new Set(names).size).toBe(4);
+    expect(await clean(files)).toEqual([]);
+  });
+
   it('writes the folder of a package made in Studio, which reads back as what the environment holds', async () => {
     const items = storedFrom(folderWith());
     const { syncable: _syncable, ...made } = MANIFEST;
