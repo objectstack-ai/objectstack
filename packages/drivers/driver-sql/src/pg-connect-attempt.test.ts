@@ -116,14 +116,15 @@ describe('the rules hold whatever the connection settings say', () => {
     it.each([
       ['ssl', 'false'], ['ssl', 'require'], ['ssl', 1], ['ssl', { highWaterMark: 'x' }],
       ['user', 7], ['database', 7], ['application_name', 7], ['fallback_application_name', 7], ['options', ['x']],
-      ['password', 7],
+      ['password', { toString: 'x' }],
       ['replication', { toString: 'x' }], ['statement_timeout', { toString: 'x' }], ['lock_timeout', { toString: 'x' }],
       ['idle_in_transaction_session_timeout', { toString: 'x' }],
-    ])('`%s` as %j is refused by name before a connection opens, and only the attempt reports it', async (name, value) => {
+      ['replication', Symbol('x')], ['statement_timeout', Symbol('x')], ['keepAliveInitialDelayMillis', { toString: 'x' }],
+    ])('`%s` as %s is refused by name before a connection opens, and only the attempt reports it', async (name, value) => {
       let opened = 0;
       const count = () => { opened += 1; };
       server.on('connection', count);
-      const failure = await connectFailure('pg', { ...at, [name]: value });
+      const failure = await connectFailure('pg', { ...at, keepAlive: true, [name]: value });
       server.off('connection', count);
       expect(unhandled).toEqual([]);
       expect(failure?.message).toContain(`setting \`${name}\` must be`);
@@ -135,6 +136,38 @@ describe('the rules hold whatever the connection settings say', () => {
       expect(unhandled).toEqual([]);
       expect(failure?.message).toContain('`sslmode=disable`');
       expect(failure?.message).not.toContain('hunter2');
+    });
+
+    it('a password written as a number is sent as its text, whichever way the server asks', async () => {
+      const answers: Buffer[] = [];
+      const listen = (request: number[]) => net.createServer((socket) => {
+        socket.on('error', () => {});
+        socket.once('data', () => {
+          socket.write(Buffer.from(request));
+          socket.once('data', (data) => { answers.push(Buffer.from(data)); socket.destroy(); });
+        });
+      });
+      for (const request of [[0x52, 0, 0, 0, 8, 0, 0, 0, 3], [0x52, 0, 0, 0, 12, 0, 0, 0, 5, 1, 2, 3, 4]]) {
+        const asking = listen(request);
+        await new Promise<void>((resolve) => asking.listen(0, '127.0.0.1', resolve));
+        const { port } = asking.address() as net.AddressInfo;
+        for (const password of [12345, '12345']) await connectFailure('pg', { ...AT, port, password });
+        await new Promise((resolve) => asking.close(resolve));
+      }
+      expect(answers).toHaveLength(4);
+      expect(answers[0].toString()).toContain('12345');
+      expect(answers[0]).toEqual(answers[1]);
+      expect(answers[2]).toEqual(answers[3]);
+      expect(unhandled).toEqual([]);
+    });
+
+    it('a second `connect()` of a client in use fails and leaves its connection open', async () => {
+      const { driver, connectionSettings } = (new SqlDriver({ client: 'pg', connection: at } as never) as any).knex.client;
+      const client = new driver.Client({ ...connectionSettings, connectionTimeoutMillis: TIMEOUT_MS });
+      void client.connect(); // `pg` hands this attempt's outcome to the second call
+      await expect(client.connect()).rejects.toThrow(/already been connected/);
+      expect(client.connection.stream.destroyed).toBe(false);
+      client.connection.stream.destroy();
     });
 
     it('CONTROL: a number where `pg` reads one, and a password function, start the attempt', async () => {
