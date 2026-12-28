@@ -56,7 +56,7 @@ function twoHolderRefusal(): PackageScopedNameRefusedError {
     return new PackageScopedNameRefusedError({ ...base, message: packageScopedRefusalMessage(base) });
 }
 
-function boot(options: { refuse?: boolean; real?: boolean } = {}) {
+function boot(options: { refuse?: boolean; real?: boolean; caller?: Record<string, unknown> } = {}) {
     const answer = (value: unknown) => vi.fn(() => (options.refuse ? Promise.reject(twoHolderRefusal()) : Promise.resolve(value)));
     const protocol: any = {
         getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '', ui: '', auth: '/auth' } }),
@@ -78,8 +78,9 @@ function boot(options: { refuse?: boolean; real?: boolean } = {}) {
         listen: vi.fn().mockResolvedValue(undefined), close: vi.fn().mockResolvedValue(undefined),
     };
     const rest = new RestServer(server as any, served, { api: { requireAuth: false }, metadata: { enableCache: false } } as any);
-    // `isSystem` clears the capability and authoring gates that run before the query is read.
-    (rest as any).resolveExecCtx = async () => ({ isSystem: true, userId: 'u1' });
+    // `isSystem` clears the capability and authoring gates that run before the query is read;
+    // `caller` stands in an authoring caller the per-caller read gate judges.
+    (rest as any).resolveExecCtx = async () => ({ ...(options.caller ?? { isSystem: true, userId: 'u1' }) });
     rest.registerRoutes();
     const drive = async (method: string, path: string, query: Record<string, unknown>, body: unknown = {}, params: Record<string, string> = PARAMS) => {
         const found = (rest as any).getRoutes().find((r: any) => r.method === method && r.path === path);
@@ -353,6 +354,46 @@ describe('a named-package current read that refuses `not-held-by-qualifier` re-r
                 () => Promise.reject(currentReadRefusal('ambiguous-in-environment', 'dashboard', 'shared_item'))));
             const answer = await drive('GET', path, { package: NAMED }, {}, { type: 'dashboard', name: 'shared_item' });
             expect(answer.status, JSON.stringify(answer.body)).toBe(409);
+        });
+    }
+
+    // The by-name re-read FINDS a document, and the per-caller gate judges it:
+    // an author who lacks the dashboard's own `requiredPermissions` is refused
+    // the item whole, so neither door serves a version. The re-read
+    // hands the gate a document; it never hands the caller past the gate.
+    function gatedDashboardBoot(systemPermissions: string[]) {
+        const booted = boot({ caller: { userId: 'u_author', systemPermissions } });
+        booted.protocol.getMetaItem.mockImplementation(currentReadByName('dashboard', 'shared_item', () => Promise.resolve({
+            type: 'dashboard', name: 'shared_item', lock: 'none',
+            item: { name: 'shared_item', requiredPermissions: ['finance.access'] },
+        })));
+        return booted;
+    }
+    for (const { door, path, call } of [
+        { door: 'history', path: `${ITEM}/history`, call: 'historyMetaItem' },
+        { door: 'diff', path: `${ITEM}/diff`, call: 'diffMetaItem' },
+    ] as const) {
+        it(`GET /${door}: when the by-name re-read finds a dashboard the caller lacks the permission for, the door refuses and serves no versions`, async () => {
+            const { protocol, drive } = gatedDashboardBoot(['manage_metadata']);
+            const answer = await drive('GET', path, { package: NAMED }, {}, { type: 'dashboard', name: 'shared_item' });
+            // The dashboard gate's refusal (an author is admitted to the door, so it is not the authoring one).
+            expect(answer.status, JSON.stringify(answer.body)).toBe(403);
+            expect(answer.body?.error?.code, JSON.stringify(answer.body)).toBe('PERMISSION_DENIED');
+            // The refusal came from the re-read's document: the by-name read ran.
+            expect(protocol.getMetaItem.mock.calls.some((c: any[]) => !('packageId' in (c[0] ?? {})))).toBe(true);
+            // History gates before its versions read; diff compares first and
+            // judges the sides after, so it is held to serving none of them.
+            if (call === 'historyMetaItem') expect(protocol[call]).not.toHaveBeenCalled();
+            for (const key of ['events', 'fromVersion', 'toVersion', 'added', 'removed', 'changed']) {
+                expect(answer.body, key).not.toHaveProperty(key);
+            }
+        });
+
+        it(`CONTROL — GET /${door}: the same author holding the dashboard's permission is served`, async () => {
+            const { protocol, drive } = gatedDashboardBoot(['manage_metadata', 'finance.access']);
+            const answer = await drive('GET', path, { package: NAMED }, {}, { type: 'dashboard', name: 'shared_item' });
+            expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+            expect(protocol[call]).toHaveBeenCalledTimes(1);
         });
     }
 
