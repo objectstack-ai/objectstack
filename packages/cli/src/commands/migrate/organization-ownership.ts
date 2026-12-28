@@ -49,7 +49,6 @@ import {
   protocolCustomizationPairs,
   MetadataChoiceRefusal,
   ORGANIZATION_OWNERSHIP_MIGRATION_ID,
-  judgeDeclaredSharingRules,
   UNATTRIBUTABLE_REMEDY,
   ReviewedPlanRefusal,
   reviewedPlanFromFile,
@@ -60,6 +59,7 @@ import {
   type OrganizationOwnershipApplyReport,
   type ReviewedPlan,
 } from '../../utils/organization-ownership-apply.js';
+import { declaredPortsOf } from '../../utils/organization-ownership-declared-ports.js';
 
 /** Who the ceremony's metadata saves name as their actor. */
 const CEREMONY_ACTOR = 'os migrate organization-ownership';
@@ -826,48 +826,7 @@ export default class OrganizationOwnershipCeremony extends Command {
         posture,
         database: stack.dbLabel,
         catalog,
-        declaredSharingRules: {
-          // [ADR-0131 C3 stage 9] What plugin-sharing's enforcement reads: the
-          // registry's declared rules, else the metadata service's — each
-          // judged by the plugin's own translation, so a name it refuses to
-          // serve is never one a mirror's grants are renamed onto.
-          rules: async () => {
-            const registry = engine.registry as { listItems?(type: string): unknown[] | undefined } | undefined;
-            let items: unknown[] = registry?.listItems?.('sharing_rule') ?? [];
-            if (items.length === 0) {
-              const metadata = kernel.getService('metadata') as { list?(type: string): unknown } | undefined;
-              const listed = await metadata?.list?.('sharing_rule');
-              items = Array.isArray(listed) ? listed : [];
-            }
-            return judgeDeclaredSharingRules(items);
-          },
-        },
-        declaredWebhooks: {
-          // [18.x step 5a] What plugin-webhooks serves: the registry's declared
-          // webhooks, else the metadata service's, each parsed by the spec's
-          // own schema — an item the plugin cannot parse is not served, so a
-          // copy is never settled onto it.
-          list: async () => {
-            const { WebhookSchema } = await import('@objectstack/spec/automation');
-            const registry = (engine.registry ?? (engine as { _registry?: unknown })._registry) as
-              | { listItems?(type: string): unknown[] | undefined }
-              | undefined;
-            let items: unknown[] = registry?.listItems?.('webhook') ?? [];
-            if (items.length === 0) {
-              const metadata = kernel.getService('metadata') as { list?(type: string): unknown } | undefined;
-              const listed = await metadata?.list?.('webhook');
-              items = Array.isArray(listed) ? listed : [];
-            }
-            const out = new Map<string, string | null>();
-            for (const item of items) {
-              const parsed = WebhookSchema.safeParse(item);
-              if (!parsed.success || out.has(parsed.data.name)) continue;
-              const packageId = (item as { _packageId?: unknown })._packageId;
-              out.set(parsed.data.name, typeof packageId === 'string' && packageId ? packageId : null);
-            }
-            return [...out].map(([name, packageId]) => ({ name, packageId }));
-          },
-        },
+        ...declaredPortsOf(kernel),
         notNull: {
           // [18.x step 5d] NOT NULL through the drift apply door of the driver
           // that holds the table, for a table this composition declares.

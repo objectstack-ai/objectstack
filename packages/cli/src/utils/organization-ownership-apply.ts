@@ -3767,6 +3767,22 @@ async function repointActivity(run: Run, from: string, to: string, ids: readonly
 
 // ── Step 2f: the declared sharing rules' stored copies (18.x step 5c, 9c) ───
 
+/** Remove every grant that names the declared rule `name` itself (`source_id` = NAME); how many went. */
+async function removeDeclaredRuleGrants(run: Run, name: string): Promise<number> {
+  let removed = 0;
+  for (const physical of presentTables(run, RECORD_SHARES)) {
+    const cols = await columnsOf(run, physical);
+    if (!cols?.has('source') || !cols.has('source_id')) continue;
+    const before = await countRuleGrants(run, [physical], name);
+    if (before === 0) continue;
+    const { sql } = databaseFor(run, physical);
+    await execute(run, physical, `DELETE FROM ${sql.q(physical, physical)} WHERE ${sql.q('source', physical)} = ? AND ${sql.q('source_id', physical)} = ?`, ['rule', name]);
+    if ((await countRuleGrants(run, [physical], name)) !== 0) throw new Error(`Grants of the switched-off declared rule ${name} were left on ${physical}.`);
+    removed += before;
+  }
+  return removed;
+}
+
 /**
  * [ADR-0131 C3 stage 9c; ruling A on the sharing-rule regime card, item 3]
  * Every `sys_sharing_rule` row that holds the name of a rule a package
@@ -3859,27 +3875,13 @@ async function runDeclaredRuleCopies(run: Run): Promise<StepReport> {
     ]);
   }
 
-  const shares: string[] = [];
-  for (const physical of presentTables(run, RECORD_SHARES)) {
-    const cols = await columnsOf(run, physical);
-    if (cols?.has('source') && cols.has('source_id')) shares.push(physical);
-  }
   const taken = new Set(names);
   // Every declaration's switch and grants first, the renames last: a row under
   // a declared name is what a re-run finds this work by, so it leaves only once
   // nothing else is owed.
   for (const name of [...new Set(copies.map((c) => c.name))].sort()) {
     if (await setActivation(run, 'sharing_rule', name, packageOf.get(name) ?? null, false)) summary.activationRows++;
-    for (const physical of shares) {
-      const { sql } = databaseFor(run, physical);
-      const where = `${sql.q('source', physical)} = ? AND ${sql.q('source_id', physical)} = ?`;
-      const count = (): Promise<number> => sql.count(physical, `SELECT COUNT(*) AS n FROM ${sql.q(physical, physical)} WHERE ${where}`, ['rule', name]);
-      const before = await count();
-      if (before === 0) continue;
-      await execute(run, physical, `DELETE FROM ${sql.q(physical, physical)} WHERE ${where}`, ['rule', name]);
-      if ((await count()) !== 0) throw new Error(`Grants of the switched-off declared rule ${name} were left on ${physical}.`);
-      summary.grantsRemoved += before;
-    }
+    summary.grantsRemoved += await removeDeclaredRuleGrants(run, name);
   }
   for (const copy of copies) {
     const { sql } = databaseFor(run, copy.physical);
