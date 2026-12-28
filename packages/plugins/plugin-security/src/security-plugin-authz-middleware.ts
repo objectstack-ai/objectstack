@@ -2435,9 +2435,9 @@ export function registerAuthzMiddleware(
     //     grant, and a guest is refused it. [#46272] Both companies have to be
     //     ones the caller reaches, and so has one an insert names
     //     (`company-naming-gate.ts`). The record scope `company`, a default
-    //     visibility that says "own company", and a condition that names the
-    //     column decide who reaches the record; a default opens no move to a
-    //     colleague (step 2.7b). An update that names the column and
+    //     visibility that says "own company", a sharing rule within the record's
+    //     company, and a condition that names the column decide who reaches the
+    //     record; a default opens no move to a colleague (step 2.7b). An update that names the column and
     //     does not ask loses it in the engine's read-only strip.
     //
     // System/boot writes carry `isSystem` and short-circuited the whole

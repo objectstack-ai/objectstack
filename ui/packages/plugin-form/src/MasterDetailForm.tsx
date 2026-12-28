@@ -1514,6 +1514,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
             <LineItemsField
               value={rowState[entry.id]?.rows ?? []}
               storedRows={rowState[entry.id]?.original}
+              linesOf={{ parentObject: parentObjectName, childObject: d.childObject, relationshipField: d.relationshipField }}
               onChange={(rows) => setRows(entry.id, rows)}
               // The grid's own `disabled`: cells locked, and no add,
               // duplicate, remove or reorder while the save is in flight

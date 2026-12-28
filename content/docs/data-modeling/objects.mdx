@@ -476,7 +476,8 @@ company, sample data loaded before the business units among them, stays empty un
 a system write names one. Changing the owner, the master or a source
 document later leaves it, and an ordinary edit cannot set it. The record scope
 `company` ([the rule](/docs/permissions/permission-sets#one-company-of-a-group)), a default
-visibility that says [own company](/docs/permissions/sharing-rules#own-company), and a row rule or a
+visibility that says [own company](/docs/permissions/sharing-rules#own-company), a sharing rule that
+shares only within the record's company (`withinRecordCompany`, below), and a row rule or a
 sharing rule whose condition names the column decide access by it. On these objects the name `owning_company_id`
 is the platform's, so declaring a field of your own under it is refused, and an
 object extension may never add one.
@@ -496,6 +497,12 @@ any value in it, a field you declare under the name takes both over, and
 After the upgrade, run [`os migrate meta --stored`](/docs/deployment/cli#os-migrate-meta---stored):
 it lists the stored row rules, views and flows that still name the column on an
 object that does not declare it.
+
+A [sharing rule](/docs/permissions/sharing-rules) can read `owning_company_id` in two
+ways. One that shares only within the record's company (`withinRecordCompany`) gives a
+record to those holders of its position who cover that company. One with a condition
+you write on the column shares the records that meet it. A row policy with such a
+condition decides by the column too.
 
 ### Lifecycle bucket (`managedBy`)
 

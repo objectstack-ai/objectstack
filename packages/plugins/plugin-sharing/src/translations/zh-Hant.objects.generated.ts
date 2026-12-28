@@ -155,6 +155,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "接收方",
         help: "取得存取權的特定使用者、團隊、業務單位、職位或佇列；接收方類型為「欄位」時，則為保存要共用之使用者的記錄欄位名稱。"
       },
+      within_record_company: {
+        label: "只給記錄所屬公司的人",
+        help: "僅用於接收方類型「職位」。每筆記錄只共用給任職範圍涵蓋該記錄所屬公司的職位人員：在這家公司任職，或在它的上級任職。沒有所屬公司的記錄只給集團頂層的職位人員。公司不足兩家時不起作用。"
+      },
       recipient_expand_as: {
         label: "業務單位範圍",
         help: "用於依記錄某個欄位所填的業務單位來共用的規則：是否包含該單位的下級單位。目前尚無法使用。"

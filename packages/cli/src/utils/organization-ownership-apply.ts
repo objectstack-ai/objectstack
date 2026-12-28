@@ -406,6 +406,8 @@ function describeDeclaredRuleSkip(skip: DeclaredSharingRuleSkip): string {
       return 'the declaration names no object';
     case 'unmappable-recipient':
       return `its recipient (sharedWith type ${JSON.stringify(skip.sharedWith ?? null)}) maps to no recipient the runtime grants to`;
+    case 'company-without-position':
+      return `its sharedWith.withinRecordCompany is not true or false, or stands beside a recipient that is not a "position" (its recipient type: ${JSON.stringify(skip.sharedWith ?? null)})`;
     case 'owner-rule':
       return 'it is an owner-based rule, a retired authoring shape (use a criteria rule)';
     case 'condition':

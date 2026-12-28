@@ -1838,6 +1838,7 @@ export function ObjectFieldInspector({
                   placeholder={tr('designer.field.objectNamePlaceholder')}
                   locale={locale}
                   objectsOnly
+                  fieldTarget
                 />
               </DisplayPatchLock>
               {heldNeed === 'target' && <HeldHint>{tr('designer.field.hint.pickTarget')}</HeldHint>}
@@ -3640,6 +3641,7 @@ function SummaryConfigFields({
         placeholder={tr('designer.field.objectNamePlaceholder')}
         locale={locale}
         objectsOnly
+        fieldTarget
       />
       <InspectorSelectField
         label={tr('designer.field.summary.function')}
