@@ -15,10 +15,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
-// Pay the drivers' first load at collection, not inside a clocked `it()`
+// Pay the SQL driver's first load at collection, not inside a clocked `it()`
 // (`check:test-source-alias`).
 import '@objectstack/driver-sql';
-import '@objectstack/driver-mongodb';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import { registerDatasourceAdminRoutes } from '../admin-routes.js';
 import {
