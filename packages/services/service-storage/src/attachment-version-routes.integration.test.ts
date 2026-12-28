@@ -138,6 +138,16 @@ describe.each([
     expect(one).toEqual({ ...before.body.data.versions[0], current: false });
   });
 
+  it('version 1 keeps the time of the attachment, not of the upload that made it an old version', async () => {
+    const { id } = await atVersion(1);
+    const attachedAt = '2026-01-05T08:00:00.000Z';
+    await stack.engine.getDriverForObject('sys_attachment')!.update('sys_attachment', id, { created_at: attachedAt });
+    await upload(BOB, id, await seed('later', { owner: BOB }));
+    const [two, one] = (await list(id, ALICE)).body.data.versions;
+    expect(one).toMatchObject({ versionNumber: 1, uploadedAt: attachedAt });
+    expect(Date.parse(two.uploadedAt)).toBeGreaterThan(Date.parse(attachedAt));
+  });
+
   it('a rename shows on the current version, and the old versions keep their names', async () => {
     const { id, files } = await atVersion(2);
     await service().handleAttachmentDoor(new Request(`http://tenant.example/api/v1/attachments/${id}`, {

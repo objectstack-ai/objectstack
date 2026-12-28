@@ -238,7 +238,8 @@ export async function writeNewVersion(write: NewVersionWrite): Promise<UploadedN
             uploaded_by: attachment.uploaded_by,
             created_at: attachment.created_at,
           },
-          context,
+          // The engine stamps the time of the insert unless told to keep the row's own.
+          { ...context, preserveAudit: true },
         );
         // A direct write of `file_id` may have moved the attachment off this
         // file before the row was there to hold it, and released it. The row
