@@ -42,6 +42,18 @@
  * the probe declares the ones the caller hands it, as the flow declares them,
  * and the gate's own warning comes back. Handed none, the probe declares none
  * and that warning cannot fire, exactly as before this key.
+ *
+ * [#46630] The walk is one entry of the save's rule registry. The save runs
+ * every other entry that declares the written type beside it, and some of
+ * those judge the expression too: a choice field compared with an option's
+ * label (`validation-condition-option-label`, `flow-condition-option-label`),
+ * a date-equality start condition (`flow-time-relative-antipattern`). They
+ * are asked here from the same registry, by the same selection the gate makes
+ * (`runtimeAuthoringRulesFor`), over the same probe, never by name: a rule
+ * added to either door is carried by construction. A finding is the
+ * expression's own when the probe with a constant in its place does not have
+ * it, the gate's own differential, so what a rule says about the probe itself
+ * (its one-edge flow, an object it is not handed) never comes back.
  */
 
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
@@ -49,7 +61,9 @@ import { stripInjectedSystemColumns } from '@objectstack/metadata-core';
 import type { FlowTriggerKind } from '@objectstack/spec/automation';
 import { referenceTargetOf } from '@objectstack/spec/data';
 
+import type { AuthoringFinding, AuthoringRuleContext } from './authoring-rules.js';
 import { recordsOf } from './object-graph.js';
+import { runtimeAuthoringRulesFor } from './runtime-gate.js';
 import { runStackExpressionPasses, type ExprIssue } from './validate-expressions.js';
 
 type AnyRec = Record<string, unknown>;
@@ -96,7 +110,12 @@ export interface AuthoredSiteExpression {
    * judged condition is an edge or a `decision` branch after it. The gate
    * presumes what the start condition proves at every condition downstream,
    * so a guard written there holds here. Absent: the judged condition is the
-   * start condition itself, or follows none (the gate answers both alike).
+   * start condition itself, or follows none. The walk answers both alike;
+   * [#46630] two of the save's other rules do not, so both positions are
+   * judged and what either refuses is refused: a label on a time-relative
+   * flow is refused past the start condition only, and one a bare read
+   * compares on a record-change flow whose variable shares the field's name
+   * is refused at the start condition only.
    */
   startCondition?: string;
   /**
@@ -146,6 +165,18 @@ export const AUTHORED_FORMULA_FIELD_NAME = '__validate_expression__';
  */
 export const AUTHORED_FLOW_NAME = 'this flow';
 export const AUTHORED_CONDITION_ID = 'this condition';
+
+/**
+ * [#46630] The name the probe flow carries for the save's other rules: one
+ * `FlowSchema` takes, so a rule that parses the flow first can judge it.
+ */
+const REGISTRY_FLOW_NAME = 'this_flow';
+
+/** [#46630] The registry entry this module runs itself, without the shared validator the caller already ran. */
+const EXPRESSION_WALK_ENTRY = 'validateStackExpressions';
+
+/** [#46630] What stands in the judged slot for the control run: a CEL source that reads nothing. */
+const CONTROL_EXPRESSION = 'true';
 
 /** [#33147] Where the probe flow's one edge sits, as the gate's findings spell its key path. */
 const AUTHORED_CONDITION_PATH = 'flows[0].edges[0].condition';
@@ -202,13 +233,14 @@ export function authoredFlowProbe({
       {
         id: 'start',
         type: 'start',
+        label: 'start',
         config: {
           objectName,
           ...trigger.config,
           ...(startCondition !== undefined ? { condition: startCondition } : {}),
         },
       },
-      { id: 'end', type: 'end' },
+      { id: 'end', type: 'end', label: 'end' },
     ],
     edges: [{ id: AUTHORED_CONDITION_ID, source: 'start', target: 'end', condition: expression }],
   };
@@ -234,9 +266,53 @@ export function authoredExpressionHopTargets(subject: AnyRec, expression: string
 }
 
 /**
+ * [#46630] What the save's other rules for `writeType` say because of
+ * `expression`: every registry entry the gate runs on that write but the walk
+ * this module runs itself, over the stack `stackWith` builds around the
+ * expression, less whatever the same rules say with a constant in its place.
+ * Each finding keeps its rule id and its message, the remedy line after it.
+ *
+ * The host inputs a rule may read (`AuthoringRuleContext`) are not in hand
+ * here; each such rule judges a node, a name or a stored neighbour, never
+ * this expression, and stays silent or cancels against the control.
+ */
+function saveRuleFindings(
+  writeType: 'object' | 'flow',
+  expression: string,
+  stackWith: (expression: string) => AnyRec,
+): ExprIssue[] {
+  const rules = runtimeAuthoringRulesFor(writeType).filter((rule) => rule.name !== EXPRESSION_WALK_ENTRY);
+  const ctx: AuthoringRuleContext = { runtimeWriteType: writeType };
+  const judge = (source: string): AuthoringFinding[] => {
+    const stack = stackWith(source);
+    return rules.flatMap((rule) => {
+      // As at the gate, a rule that throws refuses nothing.
+      try {
+        return [...rule.run(stack, ctx)];
+      } catch {
+        return [];
+      }
+    });
+  };
+  const keyOf = (f: AuthoringFinding) => JSON.stringify([f.rule, f.severity, f.where, f.path, f.message]);
+  const ofTheProbe = new Set(judge(CONTROL_EXPRESSION).map(keyOf));
+  return judge(expression)
+    .filter((f) => !ofTheProbe.has(keyOf(f)))
+    .map((f) => ({
+      where: f.where,
+      path: f.path,
+      message: `${f.message.replace(/\.$/, '')}. ${f.hint}`,
+      source: expression,
+      severity: f.severity === 'error' ? 'error' : 'warning',
+      rule: f.rule,
+    }));
+}
+
+/**
  * The gate's findings on the one rule, formula field or flow condition
  * described, beyond the shared validator's: each the gate's own pass, in the
- * gate's words, at the gate's severity. Empty when `objects` carries no
+ * gate's words, at the gate's severity, then [#46630] each finding of the
+ * save's other rules, carrying its rule id. Empty when `objects` carries no
  * definition of `objectName`.
  */
 export function judgeAuthoredSiteExpression({
@@ -257,47 +333,69 @@ export function judgeAuthoredSiteExpression({
   const others = authored.filter((o) => o !== served && o?.name !== objectName);
   const { validations: _servedRules, ...body } = served;
   const fieldName = field ?? AUTHORED_FORMULA_FIELD_NAME;
-  // The stack the gate would judge, the write type of the door that judges
-  // it, and which of its findings are on the judged slot.
-  let stack: AnyRec;
-  let runtimeWriteType: 'object' | 'flow';
-  let onSlot: (issue: ExprIssue) => boolean;
+  const walk = (
+    stack: AnyRec,
+    runtimeWriteType: 'object' | 'flow',
+    onSlot: (issue: ExprIssue) => boolean,
+  ): ExprIssue[] => runStackExpressionPasses(stack, { runtimeWriteType, sharedValidatorRunByCaller: true }).filter(onSlot);
+
   if (site === 'flow_condition') {
-    // [#33147] A flow write at the runtime publish gate: the walk judges the
-    // flow against the objects beside it, the subject among them, whose own
-    // rules are not what is judged here (left out, as at a validation site).
-    stack = {
+    // [#33147] A flow write at the runtime publish gate: the flow is judged
+    // against the objects beside it, the subject among them, whose own rules
+    // are not what is judged here (left out, as at a validation site).
+    const flowStack = (source: string, start: string | undefined, name = AUTHORED_FLOW_NAME): AnyRec => ({
       objects: [body, ...others],
-      flows: [authoredFlowProbe({ objectName, expression, triggerKind, sweepObject, startCondition, variables })],
-    };
-    runtimeWriteType = 'flow';
-    // Every finding on the probe's one edge carries that edge's key path.
-    onSlot = (issue) => issue.path === AUTHORED_CONDITION_PATH;
-  } else if (site === 'validation') {
-    const subject = {
+      flows: [{
+        ...authoredFlowProbe({ objectName, expression: source, triggerKind, sweepObject, startCondition: start, variables }),
+        name,
+      }],
+    });
+    const added = saveRuleFindings('flow', expression, (source) => flowStack(source, startCondition, REGISTRY_FLOW_NAME));
+    if (startCondition === undefined) {
+      // [#46630] …and as the start condition itself, the position the caller
+      // did not rule out. A finding both positions give is one finding.
+      const said = new Set(added.map((issue) => issue.message));
+      added.push(
+        ...saveRuleFindings('flow', expression, (source) => flowStack(CONTROL_EXPRESSION, source, REGISTRY_FLOW_NAME))
+          .filter((issue) => !said.has(issue.message)),
+      );
+    }
+    return [
+      // Every finding of the walk on the probe's one edge carries that edge's key path.
+      ...walk(flowStack(expression, startCondition), 'flow', (issue) => issue.path === AUTHORED_CONDITION_PATH),
+      ...added,
+    ];
+  }
+
+  // The subject carrying the one rule or formula field, and which of the
+  // walk's findings are on that slot.
+  let subjectWith: (source: string) => AnyRec;
+  let onSlot: (issue: ExprIssue) => boolean;
+  if (site === 'validation') {
+    subjectWith = (source) => ({
       ...body,
       validations: [{
         name: AUTHORED_RULE_NAME,
         type: 'script',
-        condition: expression,
+        condition: source,
         message: AUTHORED_RULE_NAME,
         ...(severity ? { severity } : {}),
       }],
-    };
-    stack = { objects: [subject, ...others] };
-    runtimeWriteType = 'object';
+    });
     // Every finding of the validation-rule pass carries the judged slot's key path.
     onSlot = (issue) => issue.path?.startsWith('objects[0].validations[0].') === true;
   } else {
-    const subject = { ...body, fields: withAuthoredFormulaField(body.fields, fieldName, expression) };
-    stack = { objects: [subject, ...others] };
-    runtimeWriteType = 'object';
+    subjectWith = (source) => ({ ...body, fields: withAuthoredFormulaField(body.fields, fieldName, source) });
     // The field-formula pass (and the formula-cycle pass after it) locate
     // their findings on the field's key.
     const formulaWhere = `object '${objectName}' · field '${fieldName}' expression`;
     onSlot = (issue) => issue.where === formulaWhere;
   }
-  return runStackExpressionPasses(stack, { runtimeWriteType, sharedValidatorRunByCaller: true }).filter(onSlot);
+  const objectStack = (source: string): AnyRec => ({ objects: [subjectWith(source), ...others] });
+  return [
+    ...walk(objectStack(expression), 'object', onSlot),
+    ...saveRuleFindings('object', expression, objectStack),
+  ];
 }
 
 /**
