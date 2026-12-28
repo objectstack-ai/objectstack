@@ -59,7 +59,7 @@ per file, and each folder has an `index.ts` with one export line per definition:
 | File | Holds |
 |:---|:---|
 | `index.ts` | the manifest and the folders, as above |
-| `objects/ticket.object.ts` | `export const Ticket = ObjectSchema.create({ … });` — an object with its fields. The file has the object's name |
+| `objects/ticket.object.ts` | `export const Ticket = ObjectSchema.create({ … });` — an object with its fields |
 | `views/ticket.view.ts` | `export const TicketViews: UI.View = { … };` — `object`, `list` and `listViews`, the list views of one object |
 | `datasets/ticket_numbers.dataset.ts` | `export const TicketNumbersDataset: UI.Dataset = { … };` — the dimensions and measures of one object, which reports and dashboards read |
 | `reports/tickets_by_status.report.ts` | `export const TicketsByStatusReport: UI.Report = { … };` |
@@ -67,8 +67,10 @@ per file, and each folder has an `index.ts` with one export line per definition:
 | `apps/desk.app.ts` | `export const DeskApp: UI.App = { … };` — the app and its menu. A package has one at most |
 | `translations/fr.translation.ts` | `export const Fr = defineTranslationBundle({ 'fr': { … } });` — one language |
 
-A folder that a package has no use for is left out, here and in `index.ts`. The
-types `UI.…` come from `import * as UI from '@objectstack/spec/ui';`.
+A file has the name of what it holds: the object, the dataset, the report, the
+dashboard or the app, the object of the list views, or the language. A folder that
+a package has no use for is left out, here and in `index.ts`. The types `UI.…`
+come from `import * as UI from '@objectstack/spec/ui';`.
 
 ```ts
 // packages/com.acme.leave/objects/index.ts
@@ -98,10 +100,12 @@ export const LeaveRequest = ObjectSchema.create({
 ```
 
 A lookup may point at another package's object, and a menu entry may open one
-when it carries `requiresObject`. A list view and a dataset read the package's
-own objects, a report and a dashboard its own datasets, and the menu opens its
-own reports and dashboards. The package cannot extend or change another package's
-object.
+when it carries `requiresObject`. A list view and a dataset are built on an object
+of the package, and a dataset may read the columns of another object through a
+lookup. A report and a dashboard read the package's own datasets, and the menu
+opens its own reports and dashboards. A dashboard filter may take its choices from
+an object of the package or from one of the platform's, such as `sys_user`. The
+package cannot extend or change another package's object.
 
 Both commands read these files without running them. They check them before they
 change anything, and print the file and line of each thing that cannot be synced.

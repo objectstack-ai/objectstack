@@ -238,8 +238,28 @@ it('refuses a name that stands for nothing in the package, at its line', async (
     .toEqual(["reports/leave_by_type.report.ts:8 It reads the dataset 'sales', which is not in this package."]);
   expect(await refused('dashboards/leave_overview.dashboard.ts', "type: 'bar', dataset: 'leave_numbers'", "type: 'bar', dataset: 'sales'"))
     .toEqual(["dashboards/leave_overview.dashboard.ts:9 It reads the dataset 'sales', which is not in this package."]);
+  const filters = (...objects: string[]): string => `label: 'Leave overview',\n  globalFilters: [\n${objects.map((object) => `    ${object}\n`).join('')}  ],`;
+  expect(await refused('dashboards/leave_overview.dashboard.ts', "label: 'Leave overview',", filters(
+    "{ field: 'account', object: 'sales_order', type: 'lookup' },",
+    "{ field: 'region', type: 'lookup', optionsFrom: { object: 'sales_region', valueField: 'id', labelField: 'name' } },",
+  ))).toEqual([
+    "dashboards/leave_overview.dashboard.ts:7 It reads the object 'sales_order', which is neither in this package nor one of the platform's.",
+    "dashboards/leave_overview.dashboard.ts:8 It reads the object 'sales_region', which is neither in this package nor one of the platform's.",
+  ]);
+  expect(await refused('dashboards/leave_overview.dashboard.ts', "label: 'Leave overview',", filters(
+    "{ field: 'leave_type', object: 'leave_request', type: 'lookup', optionsFrom: { object: 'leave_type', valueField: 'id', labelField: 'name' } },",
+    "{ field: 'owner_id', type: 'lookup', optionsFrom: { object: 'sys_user', valueField: 'id', labelField: 'name' } },",
+  ))).toEqual([]);
   const entry = "label: 'Requests' },";
   expect(await refused('apps/leave_app.app.ts', entry, `${entry}\n    { id: 'nav_sales', type: 'dashboard', dashboardName: 'sales', label: 'Sales' },\n    { id: 'nav_more', type: 'report', reportName: 'more', label: 'More' },`)).toEqual([
+    "apps/leave_app.app.ts:8 The menu entry opens the dashboard 'sales', which is not in this package.",
+    "apps/leave_app.app.ts:9 The menu entry opens the report 'more', which is not in this package.",
+  ]);
+  // `requiresObject` lets an entry open another package's object, and no other thing of it.
+  const without = [...FOLDER.keys()].filter((file) => file.startsWith('dashboards/') || file.startsWith('reports/')).reduce((files, file) => { files.delete(file); return files; }, new Map(FOLDER));
+  without.set('index.ts', FOLDER.get('index.ts')!.replace(/^.*(reports|dashboards).*\n/gm, ''));
+  without.set('apps/leave_app.app.ts', FOLDER.get('apps/leave_app.app.ts')!.replace(entry, `${entry}\n    { id: 'nav_sales', type: 'dashboard', dashboardName: 'sales', requiresObject: 'sales_order', label: 'Sales' },\n    { id: 'nav_more', type: 'report', reportName: 'more', requiresObject: 'sales_order', label: 'More' },\n    { id: 'nav_orders', type: 'object', objectName: 'sales_order', requiresObject: 'sales_order', label: 'Orders' },`));
+  expect((await checkPackageSource(readPackageSource(reader, ID, without))).map(({ file, line, message }) => `${file}:${line} ${message}`)).toEqual([
     "apps/leave_app.app.ts:8 The menu entry opens the dashboard 'sales', which is not in this package.",
     "apps/leave_app.app.ts:9 The menu entry opens the report 'more', which is not in this package.",
   ]);

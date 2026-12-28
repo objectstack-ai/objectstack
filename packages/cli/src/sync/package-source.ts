@@ -184,6 +184,7 @@ export async function checkDocuments(manifest: Record<string, unknown>, docs: re
   const out: Array<{ doc?: Document; path: Array<string | number>; message: string }> = [];
   const own = new Set(docs.filter((d) => d.type === 'object').map((d) => d.name));
   const held = new Set(docs.map(documentKey));
+  const { hasPlatformObjectPrefix } = await import('@objectstack/spec/system');
   for (const doc of docs) {
     const refuse = (path: Array<string | number>, message: string): void => void out.push({ doc, path, message });
     if (doc.type === 'object' && (doc.value.extend !== undefined || doc.value.extends !== undefined)) {
@@ -192,7 +193,9 @@ export async function checkDocuments(manifest: Record<string, unknown>, docs: re
     else if (doc.type === 'app') menuRefusals(doc.value, [], held, refuse);
     for (const [at, type] of Object.entries(rowOf(doc.type).names ?? {})) {
       for (const [path, name] of namesAt(doc.value, at.split('.'))) {
-        if (!held.has(documentKey({ type, name }))) refuse(path, `It reads the ${type} '${name}', which is not in this package.`);
+        if (type === 'platform') {
+          if (!own.has(name) && !hasPlatformObjectPrefix(name)) refuse(path, `It reads the object '${name}', which is neither in this package nor one of the platform's.`);
+        } else if (!held.has(documentKey({ type, name }))) refuse(path, `It reads the ${type} '${name}', which is not in this package.`);
       }
     }
   }
@@ -263,7 +266,8 @@ function menuRefusals(node: unknown, path: Array<string | number>, held: Readonl
   if (!isRecord(node)) return;
   for (const [type, key] of Object.entries(MENU_OPENS) as Array<[keyof typeof MENU_OPENS, string]>) {
     const name = node[key];
-    if (node.type !== type || typeof name !== 'string' || held.has(documentKey({ type, name })) || node.requiresObject !== undefined) continue;
+    if (node.type !== type || typeof name !== 'string' || held.has(documentKey({ type, name }))) continue;
+    if (type === 'object' && node.requiresObject !== undefined) continue;
     refuse(path, type === 'object'
       ? `The menu entry opens '${name}' of another package: add \`requiresObject: '${name}'\`, so it is left out where that object is absent.`
       : `The menu entry opens the ${type} '${name}', which is not in this package.`);

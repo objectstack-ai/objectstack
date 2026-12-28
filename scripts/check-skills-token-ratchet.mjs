@@ -3787,7 +3787,8 @@ export const CEILINGS = new Map([
   // datasets, the menu its reports and dashboards. Without it the list of types is false and
   // the first push of such a file is refused. NO DELETION PAYS FOR IT: the file was read whole
   // and no sentence restates another. 18814 -> 19209 bytes (+395, all added), the measured
-  // +99, pinned AT the measurement.
+  // +99, pinned AT the measurement, by the standing ruling 「A:先削重复,余额按实测提高」
+  // (record 6513306068).
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(19209 / 4)
   ['skills/objectstack-platform/references/operations.md', 4803],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two

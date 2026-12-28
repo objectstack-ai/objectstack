@@ -27,8 +27,13 @@ export interface SyncedTypeRow {
   written: { from: string; call: string } | { from: string; as: string };
   /** The export of a file nobody has written yet, from its name in PascalCase. */
   exportName(name: string): string;
-  /** The places that name an item of this same package, `*` for each element of a list, and the type each names. */
-  names?: Readonly<Record<string, 'object' | 'dataset'>>;
+  /**
+   * The places that name an item of this same package, `*` for each element of
+   * a list, and the type each names; `platform` also takes an object of the
+   * platform, such as `sys_user`. A place that may name another package's item
+   * is left out, and says so in its row.
+   */
+  names?: Readonly<Record<string, 'object' | 'dataset' | 'platform'>>;
 }
 
 const endingIn = (suffix: string) => (name: string): string => (name.endsWith(suffix) ? name : `${name}${suffix}`);
@@ -52,6 +57,7 @@ export const SYNCED_TYPES = [
     describe: (name) => `dataset '${name}'`,
     written: { from: '@objectstack/spec/ui', as: 'UI.Dataset' },
     exportName: endingIn('Dataset'),
+    // Not `include`: it follows a lookup, which may point at another package's object.
     names: { object: 'object' },
   },
   {
@@ -66,7 +72,8 @@ export const SYNCED_TYPES = [
     describe: (name) => `dashboard '${name}'`,
     written: { from: '@objectstack/spec/ui', as: 'UI.Dashboard' },
     exportName: endingIn('Dashboard'),
-    names: { 'widgets.*.dataset': 'dataset' },
+    // Not a widget's `requiresObject`: it leaves the widget out where that object is absent.
+    names: { 'widgets.*.dataset': 'dataset', 'globalFilters.*.object': 'platform', 'globalFilters.*.optionsFrom.object': 'platform' },
   },
   {
     type: 'app', folder: 'apps', ending: '.app.ts', words: 'apps',
