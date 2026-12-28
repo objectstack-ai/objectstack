@@ -11,7 +11,8 @@ find, etc.). The construct is `Hook`, imported from `@objectstack/spec/data`.
 A hook targets one or more `object`s and subscribes to one or more lifecycle
 `events`. Each event is a combined timing+action enum value, e.g.
 `beforeInsert`, `beforeUpdate`, `afterUpdate`, `afterDelete` (read-side events
-such as `beforeFind`/`afterFind` are also available).
+such as `beforeFind`/`afterFind` are also available, and `beforeRestore` /
+`afterRestore` for [a restore from the recycle bin](#a-restore-from-the-recycle-bin--beforerestore-and-afterrestore)).
 
 ## Hooks vs flows
 
@@ -771,6 +772,83 @@ own; a `ctx.api.transaction(...)` it opens is its own unit. An `async`
 `afterFind` hook does not wait: a rollback does not undo a read, so it starts
 when the read is dispatched, outside any unit, whatever the unit does next.
 
+## A restore from the recycle bin — `beforeRestore` and `afterRestore`
+
+Restoring an entry of the recycle bin writes its records back as they stood. No
+insert hook runs, so a rule that lives in `beforeInsert` alone is not asked, and
+a record that breaks it comes back. Put a rule about a restored record on these
+two events. An app that lists neither has its records restored without being
+asked.
+
+One body may list `beforeInsert` and `beforeRestore`, because a restore hook is
+handed what an insert hook is handed:
+
+```ts
+import { defineHook } from '@objectstack/spec/data';
+
+export default defineHook({
+  name: 'one_reading_per_day',
+  object: 'reading',
+  events: ['beforeInsert', 'beforeRestore'],
+  body: {
+    language: 'js',
+    capabilities: ['api.read'],
+    source: `
+      if (await ctx.api.object('reading').count({ where: { day: ctx.input.day } }) > 0)
+        throw new Error('There is already a reading for this day.');
+    `,
+  },
+});
+```
+
+- **When they run.** Each event runs once for every record of the entry, each
+  on its own object: the deleted record first, then the records its delete took
+  along, such as the lines of a document. `beforeRestore` runs for all of them
+  after the platform's own checks (an id or a unique value that is in use, a
+  parent that is gone, a closed document) and before the first write.
+  `afterRestore` runs for all of them once the records and the references to
+  them are written, before the parents' roll-up fields are recomputed and before
+  `data.record.restored` is announced, as `afterInsert` runs on an insert.
+- **`beforeRestore` can refuse.** A throw refuses the whole restore, every
+  record of the entry, and is answered as an insert hook's refusal is: a
+  [declared refusal](#refusing-in-the-users-language--refusals) keeps its code,
+  its status and its sentence in the caller's language. Nothing is written, and
+  the entry stays in the recycle bin.
+- **`beforeRestore` cannot change the record.** A restore writes a record back
+  as it was deleted. A hook that leaves another value on `ctx.input` refuses the
+  restore with `ERR_HOOK_CHANGED_RESTORED_ROW`, which names the fields. The hook
+  needs the fix, not the caller, so a request is answered `500` and the reason
+  is in the server's log. A body shared with `beforeInsert` makes its change
+  only when `ctx.event` is `'beforeInsert'`. To change a restored record, write
+  it through `ctx.api` from `afterRestore`.
+- **`afterRestore` can undo.** A throw undoes the restore, and the entry stays.
+  Use the event to put back what `afterDelete` removed. A change to
+  `ctx.result` there reaches nobody: a restore answers ids, not records.
+- **What `ctx` holds.** `ctx.input` is the whole record as it will be written,
+  with the record's own `created_at` and `created_by`. A `secret` field is
+  empty, because the delete released it. `ctx.previous` holds no record, and a
+  [`condition`](#the-condition-gate) reads `previous` as `null`, as on an
+  insert. `ctx.result` is the stored record on `afterRestore`. `ctx.user` is the
+  person who restores. `ctx.notice` is absent, so a shared body calls it as
+  `ctx.notice?.(…)`.
+- **Where the record's id is.** In a `body`, `ctx.input` has no `id` on these
+  two events, as on an insert. `afterRestore` reads it as `ctx.result.id`; a
+  `beforeRestore` body cannot read it. An in-process `handler` reads it on both
+  events as `ctx.input.data.id`.
+- **What a throw takes back.** The restore runs in one transaction when all its
+  objects are on the recycle bin's datasource and that datasource has
+  transactions. `ctx.api` reads and writes in it, and a throw rolls back what
+  the hooks wrote too. An `async: true` `afterRestore` hook then starts once the
+  restore has committed, and never for a restore that was refused. Over two
+  datasources, or on one without transactions, there is no transaction: a throw
+  takes back each record and each reference the restore wrote, one by one, and
+  what a hook itself wrote through `ctx.api` stays. An `async: true`
+  `afterRestore` hook starts at once there, and may have run for a restore that
+  a later hook undid.
+
+[`runAs`](#elevation--runas) and `onError: 'log'` work as on the other write
+events: a logged throw lets the restore go on.
+
 ## Refusing in the user's language — `refusals`
 
 A hook that says "no" to a write throws. A sentence written into the throw
@@ -984,7 +1062,9 @@ Each line is there for a reason:
 Known limits — the hook does not cover these, so do not assume it does:
 
 - It reads, then the write happens: two saves at the same moment can both pass.
-- A recycle-bin restore runs no insert hook.
+- A recycle-bin restore runs no insert hook. List `beforeRestore` beside the two
+  events, and the hook checks
+  [a restored record](#a-restore-from-the-recycle-bin--beforerestore-and-afterrestore) too.
 - An import run with automations off skips hooks.
 - Rows of one bulk insert or bulk update do not see each other. For an insert, a
   hook with [`batch: true`](#all-records-of-one-insert-in-one-run--batch-true)
