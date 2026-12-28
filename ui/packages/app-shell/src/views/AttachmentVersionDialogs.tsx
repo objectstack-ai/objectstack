@@ -356,7 +356,7 @@ function PreviewVersionNoticeContent({
 }) {
   return (
     <div
-      className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-2 border-b bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+      className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-2 border-b bg-warning-subtle px-4 py-2 text-sm text-warning-subtle-foreground"
       data-preview-old-version={version.versionNumber}
     >
       <p role="status">
