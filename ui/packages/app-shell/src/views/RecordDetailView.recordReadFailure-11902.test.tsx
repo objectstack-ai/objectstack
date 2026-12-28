@@ -143,7 +143,7 @@ const NOT_FOUND_DESCRIPTION_EN = 'The record you are looking for does not exist,
 const NOT_FOUND_ZH = '未找到记录';
 
 /** Open the record page; returns the adapter's two record reads, spied, to count the page's reads. */
-async function openRecordPage(config: I18nConfig = EN, state?: object) {
+async function openRecordPage(config: I18nConfig = EN, state?: object, { embedded = false, known = true } = {}) {
   // The definition as the server serves it in the session's language: a `zh`
   // session holds the `zh` label (objectstack#30390).
   const def = config === ZH ? { ...objectDef, label: '发票' } : objectDef;
@@ -173,7 +173,8 @@ async function openRecordPage(config: I18nConfig = EN, state?: object) {
               element={
                 <RecordDetailView
                   dataSource={ds as never}
-                  objects={[def] as never}
+                  objects={(known ? [def] : []) as never}
+                  embedded={embedded}
                   onEdit={() => {}}
                   objectNameOverride={OBJECT}
                   recordIdOverride={REC}
@@ -360,6 +361,17 @@ describe('a record opened because it was the last page of its app (objectstack#4
     await openRecordPage(EN, remembered);
     expect(await screen.findByRole('heading', { name: 'Landing' }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByTestId(face)).toBeNull();
+  });
+
+  it.each([
+    ['is gone', 'notFound', 'record-not-found', true],
+    ['is closed to the person', 'forbidden', 'record-access-denied', true],
+    ['is of an object nobody knows', 'ok', 'object-not-found', false],
+  ] as const)('a drawer over it whose record %s says so, and the page stays', async (_what, served, face, known) => {
+    answer = served;
+    await openRecordPage(EN, remembered, { embedded: true, known });
+    expect(await screen.findByTestId(face, undefined, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Landing' })).toBeNull();
   });
 
   it.each([

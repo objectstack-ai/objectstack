@@ -56,13 +56,13 @@ export interface NotFoundStateProps {
   testId?: string;
   /** Classes for the centring wrapper (its height differs by where the state is drawn). */
   className?: string;
-  /** Whether the page drew what is missing now since it was opened (`RememberedPageFallback`). */
-  shown?: boolean;
+  /** Whether this state stands on a page opened from memory too (`RememberedPageFallback`). */
+  stays?: boolean;
 }
 
-export function NotFoundState({ title, description, actions, icon: Icon, testId, className, shown }: NotFoundStateProps) {
+export function NotFoundState({ title, description, actions, icon: Icon, testId, className, stays }: NotFoundStateProps) {
   return (
-    <RememberedPageFallback shown={shown}>
+    <RememberedPageFallback stays={stays}>
       <div className={cn('flex h-full w-full items-center justify-center p-4', className)}>
         <Empty data-testid={testId}>
           {Icon ? (

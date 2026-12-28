@@ -23,6 +23,7 @@ import type { NavigationArea, NavigationItem } from '@object-ui/types';
 import { withoutUnreadableObjectEntries, type ObjectReadCheck } from '../utils/navObjectReadGate.js';
 import { isSameApp, navigationOnAppAddress } from '../utils/appRoute.js';
 import { withoutAccountMenuGroup } from './accountMenuNav.js';
+import { areaForRoute } from './sidebarAreaElection.js';
 import { resolveDeclaredLandingRoute, type LandingVisibilityEvaluator } from '../console/appDeclaredLanding.js';
 
 /** The member's gates an area is judged by: the entry guards and the object-read verdict. */
@@ -199,6 +200,18 @@ export function areaPageEntry(view: AppAreasView, areaId: string, path: string):
 /** Whether an entry of the area this member sees addresses `path`. */
 export function areaHoldsPage(view: AppAreasView, areaId: string, path: string): boolean {
   return areaPageEntry(view, areaId, path) !== null;
+}
+
+/** The area whose entry addresses `path` best, over the areas this member sees, or `null`. */
+export function pageAreaId(view: AppAreasView, path: string): string | null {
+  const [pathname = '', search] = path.split(/(?=\?)/, 2);
+  const { basePath, templateContext } = view;
+  try {
+    decodeURIComponent(path);
+    return areaForRoute(areasAsDrawn(view.areas, view.gates), { pathname, search: search ?? '', basePath, templateContext });
+  } catch {
+    return null;
+  }
 }
 
 /** The area holding the entry the app's declared `landing` names for this member, or `null`. */

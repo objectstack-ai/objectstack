@@ -26,7 +26,7 @@ import { useNavMemberGates } from '../hooks/useNavMemberGates.js';
 import { useNavTargetLabel } from '../hooks/useNavTargetLabel.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { appAddressSegment, appIdentityKey, isSameApp } from '../utils/appRoute.js';
-import { areaPageEntry, firstAreaPage, menuAreasOnAppAddress, visibleAppAreas, type AppAreasView } from './appAreas.js';
+import { areaHoldsPage, areaPageEntry, firstAreaPage, menuAreasOnAppAddress, pageAreaId, visibleAppAreas, type AppAreasView } from './appAreas.js';
 import { readAreaMemory } from './areaPages.js';
 import { SIDEBAR_AREA_STATE } from './sidebarAreaElection.js';
 import { useAreaPageScope } from './useAreaNavigation.js';
@@ -114,16 +114,14 @@ export function useAppOpenings(): (app: any) => AppOpening {
     // An area picked and left without a page of its own opens on its first entry.
     const page = memory.page === undefined ? firstAreaPage(view, memory.areaId) : `${basePath}${memory.page}`;
     if (page === null) return landing;
-    // The remembered area first, then the others: an entry may have moved to one of them.
-    for (const areaId of new Set([memory.areaId, ...view.areas.map((area) => area.id)])) {
-      const entry = areaPageEntry(view, areaId, page);
-      if (entry === null) continue;
-      return {
-        to: page,
-        state: { [SIDEBAR_AREA_STATE]: areaId, [REMEMBERED_PAGE_STATE]: basePath },
-        lastPage: entryName(entry, t, targetLabel, language),
-      };
-    }
-    return landing;
+    // The remembered area while it still holds the page, else the one its entry moved to.
+    const areaId = areaHoldsPage(view, memory.areaId, page) ? memory.areaId : pageAreaId(view, page);
+    const entry = areaId === null ? null : areaPageEntry(view, areaId, page);
+    if (areaId === null || entry === null) return landing;
+    return {
+      to: page,
+      state: { [SIDEBAR_AREA_STATE]: areaId, [REMEMBERED_PAGE_STATE]: basePath },
+      lastPage: entryName(entry, t, targetLabel, language),
+    };
   };
 }

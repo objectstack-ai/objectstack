@@ -19,7 +19,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { MetadataCtx } from '@object-ui/react';
 
 const metadata = vi.hoisted(() => ({
-  apps: [], objects: [], dashboards: [], reports: [], pages: [], loading: false, error: null,
+  apps: [], objects: [], dashboards: [] as object[], reports: [], pages: [], loading: false, error: null,
   refresh: async () => {}, invalidate: () => {},
   ensureType: async () => [], getItem: async () => null, getItemsByType: () => [], getTypeStatus: () => 'ready',
 }));
@@ -41,8 +41,7 @@ import { PageView } from '../../views/PageView';
 import { ReportView } from '../../views/ReportView';
 import { REMEMBERED_PAGE_STATE } from '../RememberedPageFallback';
 
-function mount(pathname: string, state?: object) {
-  render(
+const tree = (pathname: string, state?: object) => (
     <MetadataCtx.Provider value={metadata as never}>
       <MemoryRouter initialEntries={[{ pathname, state }]}>
         <Routes>
@@ -52,9 +51,9 @@ function mount(pathname: string, state?: object) {
           <Route path="/apps/crm/page/:pageName" element={<PageView />} />
         </Routes>
       </MemoryRouter>
-    </MetadataCtx.Provider>,
-  );
-}
+    </MetadataCtx.Provider>
+);
+const mount = (pathname: string, state?: object) => render(tree(pathname, state));
 
 beforeEach(() => {
   adapter.value = {};
@@ -80,4 +79,16 @@ describe.each([
     mount(pathname);
     expect(await screen.findByText(answer)).toBeInTheDocument();
   });
+});
+
+it('a dashboard withdrawn while it was open says so in its place', async () => {
+  adapter.value = { probeMetaItemAccess: async () => ({ verdict: 'not_found' }) };
+  metadata.dashboards = [{ name: 'sales', label: 'Sales figures', widgets: [] }];
+  const at = ['/apps/crm/dashboard/sales', { [REMEMBERED_PAGE_STATE]: '/apps/crm' }] as const;
+  const view = mount(...at);
+  expect((await screen.findAllByText('Sales figures')).length).toBeGreaterThan(0);
+  metadata.dashboards = [];
+  view.rerender(tree(...at));
+  expect(await screen.findByText('empty.dashboardNotFound')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Landing' })).not.toBeInTheDocument();
 });

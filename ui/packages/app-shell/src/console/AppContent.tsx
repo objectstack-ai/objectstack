@@ -1646,6 +1646,8 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     return (
       <NotFoundState
         testId={verdictScreen.testId}
+        // The app has not answered: the page's address is kept for Retry.
+        stays
         className={cn(CONSOLE_FULL_HEIGHT.screen, 'p-0')}
         title={verdictScreen.title}
         description={verdictScreen.description}

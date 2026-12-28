@@ -383,6 +383,16 @@ describe('a page whose entry moved', () => {
     expect(page.state).toMatchObject({ [SIDEBAR_AREA_STATE]: 'stock' });
   });
 
+  it('opens in the area with the entry of that very page, not the first that lists its object', () => {
+    const urgent = { ...entry('urgent', 'order'), viewName: 'urgent' };
+    const [sales, stock] = erp.areas;
+    rememberArea(ada, 'crm', 'retired', '/order/view/urgent');
+    open('/apps/expenses/trip', [{ ...erp, areas: [sales, { ...stock, navigation: [...stock!.navigation, urgent] }] }, expenses]);
+    switchTo('Northwind');
+    expect(page.path).toBe('/apps/crm/order/view/urgent');
+    expect(page.state).toMatchObject({ [SIDEBAR_AREA_STATE]: 'stock' });
+  });
+
   it('opens in an app that got areas since', () => {
     const view = open('/apps/expenses/trip');
     view.unmount();
