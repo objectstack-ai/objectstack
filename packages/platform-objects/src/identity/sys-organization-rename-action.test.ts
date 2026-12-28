@@ -50,6 +50,7 @@ interface DeclaredAction {
   order?: number;
   locations?: string[];
   visible?: { source?: string };
+  ai?: { exposed?: boolean; requiresConfirmation?: boolean };
   params?: DeclaredParam[];
 }
 
@@ -151,5 +152,14 @@ describe('sys_organization: the open-source slug door is unchanged (control)', (
     expect(update.locations).toEqual(['record_row']);
     expect(update.target).toBe(UPDATE_TARGET);
     expect(paramKeys(update)).toEqual(['name', 'slug', 'logo']);
+  });
+});
+
+describe('sys_organization: an agent changes the organization only after the person confirms', () => {
+  // Both actions reach the same endpoint, so a flag on one alone would leave
+  // the other as the way around it.
+  it.each(['rename_organization', 'update_organization'])('%s', (name) => {
+    expect(action(name).target).toBe(UPDATE_TARGET);
+    expect(action(name).ai).toMatchObject({ exposed: true, requiresConfirmation: true });
   });
 });

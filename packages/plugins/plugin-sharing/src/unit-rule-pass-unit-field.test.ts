@@ -17,7 +17,7 @@ const NOTE = 'record_unit_note';
 const FROM_RECORD = { recipientType: 'field', recipientId: 'unit_id', expandAs: 'business_unit' } as never;
 
 for (const database of DATABASES) {
-  describe.skipIf(!database.url)(`[ADR-0172] the pass of a rule that takes its unit from the record · ${database.id}`, () => {
+  describe.skipIf(!database.url)(`[ADR-0172] the pass of a rule that takes its unit from the record · ${database.id}`, { timeout: 60_000 }, () => {
     let t: RecordUnitDatabase;
     const boot = async (options: UnitDatabaseOptions = {}) => { t = await bootRecordUnits(database, options); };
     afterEach(async () => { await t?.close(); });

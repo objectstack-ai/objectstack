@@ -289,6 +289,40 @@ a parent's code field, while the finding answers a metadata save that changes wh
 > [ADR-0007](./0007-settings-manifest-and-kv-store.md)'s note of 2026-12-20 and in the header of
 > `packages/services/service-settings/src/localization-currency-record.ts`, which also states when a record ends. In
 > [Consequences](#consequences), "keeps today's behaviour" holds only while no record stands.
+>
+> **Amended (2026-12-28, #46460) — with no record, stored data locks it, not a declaration.** Maintainer ruling,
+> recorded in [`8142681234`](https://github.com/objectstack-ai/objectstack/issues/46460#issuecomment-8142681234); the
+> maintainer's words, verbatim and untranslated: 「管理员确认，首笔金额后锁定」. The second bullet's "a home-amount
+> declaration exists" is read as follows while the database holds no record of the organization's home currency:
+>
+> - A change of `localization.currency` is accepted while the organization has no exchange rate and no stored row
+>   in any object that declares a home amount. An installed app that declares one locks nothing until its first row.
+>   A boot writes a record only where such a row or a rate exists.
+> - Any stored row holds the lock, an empty amount included, and so does a row in the recycle bin: both can come to
+>   carry an amount without a new insert. The rows read are the organization's own and those of no organization.
+> - A table that cannot be read is not "no rows": the change is refused, and the refusal says which objects could not
+>   be read (`constraint.lockedBy: 'unread'`, the same `SETTINGS_VALIDATION` error).
+> - The first row and the record are one unit of work where the driver has transactions: the row is converted into
+>   the code that is recorded with it, and a record is written only with a stored row, so none is ever taken back.
+>   A save that meets a first writer's open unit waits, and is refused whole once that unit has committed: no
+>   setting named in that save is stored.
+> - **The lock row.** A save and a first writer exclude each other on one row per organization, and one for the
+>   deployment, in `sys_platform_setting` under the internal namespace `internal:home-currency-hold` (key as the
+>   record's, value `"hold"`). It is the row a unit of work locks; it records nothing and decides nothing. A boot
+>   and a new organization make it, a unit that finds none makes its own, and it is never deleted, a deleted
+>   organization's included, as that organization's record is not. Deleting one by hand loses nothing: the next unit
+>   makes it again. No settings page or settings API lists it (the namespace has no manifest); the diagnostic grid
+>   over `sys_platform_setting` shows it beside the record's row.
+> - **Known limit, accepted by the zone.** Where no unit can cover the write (a driver without transactions, as the
+>   remote Turso transport, or an object on another datasource), the record is written after the row as before, and
+>   a save of the currency made at the very moment of the first amount is not held apart: the row keeps the code it
+>   was converted into, and the record may name the saved one. Before this amendment that save was refused, because
+>   the declaration alone locked.
+>
+> Unchanged, by the condition in
+> [`8142698182`](https://github.com/objectstack-ai/objectstack/issues/46460#issuecomment-8142698182): while a record
+> stands, the change is refused as the note above says, declaration or not, and the record's two automatic ends
+> judge as they did. A database that already holds a record is not released by this amendment.
 
 ### D5 — Q3: the conversion runs at write and is stored with its rate (letter A)
 
@@ -579,6 +613,8 @@ D8 already excludes a switch, injected columns, fixed field names and a setting 
   row and no home-amount declaration keeps today's behaviour.
   *Amended (2026-12-22, #42881):* that last sentence holds only while the database holds no record of the
   organization's home currency; while a record stands, the change is refused (D4).
+  *Amended (2026-12-28, #46460):* and with no record, a home-amount declaration alone no longer locks: the lock
+  holds from the first exchange rate or the first stored row of a declaring object (D4).
 - *Amended (2026-11-09, #31743):* **a child can follow its parent's currency, and the parent's code then locks.** The
   amendment admits two declarations that D2 and D6 refused: the two-segment `currencyField` and a `summary` through
   that `master_detail`. Both are additive, and nothing an author wrote before changes meaning. Its one new refusal is

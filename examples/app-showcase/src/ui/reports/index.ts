@@ -86,9 +86,31 @@ export const HoursByStatusChartReport = defineReport({
   },
 });
 
+/** 6 ── Summary its reader can filter. `userFilters` names dimensions of the
+ *  dataset; each one is a record picker above the report, and none of them has
+ *  to be a row. Categories form a tree, so choosing `Goods` also counts the
+ *  widgets and the gadgets below it. */
+export const QuantityByProductReport = defineReport({
+  name: 'showcase_quantity_by_product',
+  label: 'Quantity by Product (Filters)',
+  description: 'Quantity and invoice lines per product, filtered by whoever reads it.',
+  type: 'summary',
+  drilldown: true,
+  dataset: 'showcase_invoice_line_metrics',
+  rows: ['product'],
+  values: ['quantity', 'line_count'],
+  userFilters: { dimensions: ['category', 'product', 'account'] },
+  chart: {
+    type: 'bar',
+    xAxis: 'product',
+    yAxis: 'quantity',
+  },
+});
+
 export const allReports = [
   HoursByStatusReport,
   StatusPriorityMatrixReport,
   TaskOverviewReport,
   HoursByStatusChartReport,
+  QuantityByProductReport,
 ];

@@ -21,6 +21,8 @@
  *   2. the DATASET binding (drives the measure/dimension catalogs), and
  *   3. the VALUES / ROWS lists — add / remove / reorder from the bound
  *      dataset's measures and dimensions.
+ *   4. the READER FILTERS (`userFilters.dimensions`) — the same list, offering
+ *      the dimensions that point to records (objectstack#46446).
  * Those fields are pruned from the spec form to avoid double-editing.
  *
  * Unlike a View (a nested document with a variant BODY), a Report is FLAT:
@@ -42,6 +44,7 @@ import {
 import { AddFieldPopover, FieldListRow } from '../previews/ViewColumnPanes.js';
 import { toFieldNameLoose, toFieldNameOrEmpty } from '../previews/object-fields-io.js';
 import { romanizeHan, useWhenRomanizerLands } from '../romanizeHan.js';
+import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 import type { MetadataDefaultInspectorProps } from '../default-inspector-registry.js';
 import { SchemaForm } from '../SchemaForm.js';
 import { fallbackFormPatch } from './fallbackFormPatch.js';
@@ -80,6 +83,7 @@ const REPORT_CURATED_FIELDS = new Set([
   'rows',
   'columns', // matrix across-dimensions — dedicated list below
   'chart', // dedicated Chart panel below (type + dataset-aware X/Y pickers)
+  'userFilters', // reader filters — dedicated list below, over the dataset's dimensions
 ]);
 
 /**
@@ -267,6 +271,17 @@ export function datasetDimensionOptions(dimensions: DatasetDimensionInfo[]): Obj
     type: d.type ?? 'text',
     hidden: false,
   }));
+}
+
+/**
+ * The dimensions a reader filter can name: the ones that read a field pointing
+ * to records, which is what `@objectstack/lint` asks of the key. A dimension
+ * whose field type is not known (the object's fields have not answered, or do
+ * not list it) stays on offer; the record's own `id` points to no other record.
+ */
+export function readerFilterDimensions(dimensions: DatasetDimensionInfo[]): DatasetDimensionInfo[] {
+  return dimensions.filter((d) =>
+    d.fieldType ? REFERENCE_VALUE_TYPES.has(d.fieldType) : d.field?.split('.').pop() !== 'id');
 }
 
 /**
@@ -494,6 +509,13 @@ export function ReportDefaultInspector({
     () => datasetDimensionOptions(semantics.dimensions),
     [semantics.dimensions],
   );
+
+  const filterOptions: ObjectFieldInfo[] = React.useMemo(
+    () => datasetDimensionOptions(readerFilterDimensions(semantics.dimensions)),
+    [semantics.dimensions],
+  );
+  const userFilters = draft.userFilters as { dimensions?: unknown } | undefined;
+  const filterNames = React.useMemo(() => readNames(userFilters?.dimensions), [userFilters?.dimensions]);
 
   // Embedded chart (ADR-0021) — edited via the dedicated panel below so authors
   // pick the X dimension / Y measure from dropdowns sourced from the bound
@@ -727,6 +749,23 @@ export function ReportDefaultInspector({
             />
           )}
 
+          <div className="space-y-1">
+            <DatasetNamesEditor
+              label={tr('engine.inspector.report.userFilters')}
+              emptyText={tr('engine.inspector.report.userFiltersEmpty')}
+              names={filterNames}
+              options={filterOptions}
+              loading={semantics.loading}
+              error={semantics.error}
+              readOnly={readOnly}
+              // No filter left is no key, as a report that never had one stores.
+              onCommit={(next) => onPatch({ userFilters: next.length > 0 ? { ...userFilters, dimensions: next } : undefined })}
+            />
+            <p className="text-3xs leading-snug text-muted-foreground" data-testid="report-user-filters-hint">
+              {tr('engine.inspector.report.userFiltersHint')}
+            </p>
+          </div>
+
           <div className="border-t pt-3 space-y-2">
             <Label className="text-xs text-muted-foreground">
               {tr('engine.inspector.report.chart')}
@@ -795,7 +834,7 @@ export function ReportDefaultInspector({
             schema={schema}
             form={form}
             value={draft}
-            hiddenFields={['type', 'label', 'name', 'dataset', 'values', 'rows', 'columns', 'chart']}
+            hiddenFields={['type', 'label', 'name', 'dataset', 'values', 'rows', 'columns', 'chart', 'userFilters']}
             readOnly={readOnly}
             widgetContext={widgetContext}
             issues={issues}

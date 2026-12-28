@@ -1648,6 +1648,14 @@ const ko = {
     cancelAttachmentUpload: "{{name}} 업로드 취소",
     removeFailedUpload: "제거",
     attachmentTooLarge: "이 파일은 크기 제한을 초과합니다.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "버전 {{version}}",
+    attachmentVersionOpen: "{{name}}의 버전 {{version}}: 버전 기록 보기",
+    uploadAttachmentVersion: "새 버전 업로드",
+    attachmentVersionHistory: "버전 기록",
+    attachmentVersionNow: "{{name}}: 이제 버전 {{version}}입니다",
+    attachmentNewVersionOf: "{{name}}의 새 버전",
+    attachmentVersionChanged: "방금 다른 사람이 이 첨부파일을 업데이트했습니다",
     discussion: "토론",
     showDiscussion: "토론 보기 ({{count}})",
     hideDiscussion: "토론 숨기기",
@@ -1971,6 +1979,9 @@ const ko = {
     leaveConfirm: '저장하지 않고 나가시겠습니까? 저장하지 않은 변경 사항이 사라집니다.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "단위가 달라 합산하지 않음",
+    notAddedCurrency: "통화가 달라 합산하지 않음",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
