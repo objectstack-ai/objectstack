@@ -231,6 +231,27 @@ describe('[#44086] POST /data/:object/move-company/preview', () => {
     const older = await buildServer(mockEngine(), { security: {} }).call('preview', 'invoice', { ids: ['i1'], companyId: SOUTH });
     expect(older.body.data.duplicates).toBeUndefined();
   });
+
+  it('[#44085] names none on a delegated call: the move asks the person behind it too', async () => {
+    const security = { getEffectiveObjectPermissions: vi.fn(async () => ({ invoice: { modifyAllRecords: true } })) };
+    const engine = mockEngine();
+    const caller = { ...CALLER, onBehalfOf: { userId: 'u_other' } };
+    const res = await buildServer(engine, { security, caller }).call('preview', 'invoice', { ids: ['i1'], companyId: SOUTH });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toMatchObject({ records: [{ companyId: EAST, count: 1 }] });
+    expect('duplicates' in res.body.data).toBe(false);
+    expect(engine.find.mock.calls.filter(([, q]) => q.context?.isSystem === true)).toEqual([]);
+  });
+
+  it('[#44085] answers a guest nothing, whatever it is granted: 401 before any read', async () => {
+    const security = { getEffectiveObjectPermissions: vi.fn(async () => ({ invoice: { modifyAllRecords: true } })) };
+    const engine = mockEngine();
+    const caller = { principalKind: 'guest', positions: ['guest'], tenantId: 'org_1' };
+    const res = await buildServer(engine, { security, caller }).call('preview', 'invoice', { ids: ['i1'], companyId: SOUTH });
+    expect(res.statusCode).toBe(401);
+    expect(JSON.stringify(res.body)).not.toContain('i1');
+    expect(engine.find).not.toHaveBeenCalled();
+  });
 });
 
 describe('[#44086] POST /data/:object/move-company/default', () => {

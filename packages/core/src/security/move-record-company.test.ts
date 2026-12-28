@@ -55,6 +55,8 @@ function fakeEngine(tables: Record<string, Row[]>, opts: {
   /** Thrown once the write is stored. */
   throwAfter?: (object: string, id: string) => unknown;
   refuseRead?: (object: string) => unknown;
+  /** Thrown by the system's own read. */
+  failSystemRead?: (object: string) => unknown;
   disabled?: string[];
 } = {}) {
   const updates: Array<{ object: string; data: Row; options: Row }> = [];
@@ -73,6 +75,8 @@ function fakeEngine(tables: Record<string, Row[]>, opts: {
     // Only the question whether a company holds a number is the system's, and it serves no field.
     if (q?.context?.isSystem === true) {
       systemReads.push({ object, where: q.where, fields: q.fields });
+      const failure = opts.failSystemRead?.(object);
+      if (failure) throw failure;
     } else {
       expect(q?.context, 'every other read runs as the caller').toBe(CALLER);
       const refusal = opts.refuseRead?.(object);
@@ -375,6 +379,22 @@ describe('[#44085] a number that is unique inside a company', () => {
     expect(partly.details.map((d) => [d.object, 'duplicates' in d])).toEqual([['invoice', false], ['parcel', true]]);
     const lines = await previewMoveToCompany(reader.engine, 'order', ALL, CALLER, { companyId: SOUTH, mayMove: (o) => o !== 'invoice_line' });
     expect(lines.details[0]!.duplicates).toEqual([{ object: 'invoice', id: 'i2' }]);
+  });
+
+  it('an error while comparing is thrown at every level, never answered as "none"; a detail the caller may not read is left out', async () => {
+    const preview = (opts: Parameters<typeof fakeEngine>[1]) =>
+      previewMoveToCompany(fakeEngine(orders(), opts).engine, 'order', ALL, CALLER, { companyId: SOUTH });
+    const down = () => Object.assign(new Error('the store is gone'), { code: 'DRIVER_UNAVAILABLE' });
+    for (const level of ['order', 'invoice', 'invoice_line']) {
+      // Refused or broken, the system's read has no answer.
+      for (const failure of [down(), denied()]) {
+        expect(await refusalOf(preview({ failSystemRead: (o) => (o === level ? failure : undefined) })), level).toBe(failure);
+      }
+    }
+    // The walk's own read under the invoices, broken: no answer. Refused to the caller: the rest is.
+    const lines = (failure: unknown) => preview({ refuseRead: (o) => (o === 'invoice_line' ? failure : undefined) });
+    expect((await refusalOf(lines(down()))).code).toBe('DRIVER_UNAVAILABLE');
+    expect((await lines(denied())).details[0]).toMatchObject({ object: 'invoice', duplicates: [{ object: 'invoice', id: 'i2' }] });
   });
 
   it('says how many details it did not compare', async () => {

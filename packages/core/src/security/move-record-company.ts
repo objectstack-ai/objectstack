@@ -377,6 +377,8 @@ class DetailMove {
     private budget: number,
     private readonly place: PlaceRows,
     private readonly describe?: UserWorkFailureDescriber,
+    /** Asked about a read that failed, before it is reported as the outcome's `readFailure`; may throw to end the walk. */
+    private readonly unread?: (err: unknown) => void,
   ) {}
 
   /** Move the rows of each of `details` that point at one of `masters` and carry the company it had. */
@@ -388,6 +390,7 @@ class DetailMove {
         try {
           await this.moveRows(detail, outcome, { [detail.field]: idsIn(ids), [COMPANY_FIELD]: from }, from, true);
         } catch (err) {
+          this.unread?.(err);
           const { code, message } = failureOf(ids[0], err, detail.object, this.describe);
           outcome.readFailure ??= { code, message };
         }
@@ -444,6 +447,7 @@ class DetailMove {
       try {
         await this.moveRows(below, outcome, where, from, false);
       } catch (err) {
+        this.unread?.(err);
         const { code, message } = failureOf(masters[0], err, below.object, this.describe);
         outcome.readFailure ??= { code, message };
       }
@@ -566,16 +570,25 @@ class DuplicateForecast {
     return new Set([...await judge.refusedOf(placed)].map((at) => placed[at]!.id));
   }
 
-  /** The same for the rows of `detail` that go along with `masters`, and for what is under them. */
+  /**
+   * The same for the rows of `detail` that go along with `masters`, and for what
+   * is under them. Rows the caller is refused to read are not compared; any other
+   * failure is thrown, so that it never reads as "no duplicate".
+   */
   async ofDetail(detail: CompanyDetail, below: ReadonlyArray<{ object: string }>, masters: ByFormerCompany): Promise<Pick<MoveCompanyDetailPreview, 'duplicates' | 'notCompared'>> {
     if (!this.mayMove(detail.object)) return {};
     if (![detail, ...below].some(({ object }) => this.judgeOf(object).judges)) return { duplicates: [], notCompared: 0 };
     const duplicates: Array<{ object: string; id: string }> = [];
+    let comparing = false;
     const walk = new DetailMove(this.engine, this.companyId, this.context, this.rowCap, async (object, ids) => {
+      comparing = true;
       const refused = await this.duplicatesOf(object, ids);
+      comparing = false;
       for (const id of refused ?? []) duplicates.push({ object, id });
       // Rows the caller may not move stay for another reason, and what is under them stays too.
       return new Map([...refused ?? ids].map((id) => [id, undefined]));
+    }, undefined, (err) => {
+      if (comparing || !isReadRefusal(err)) throw err;
     });
     await walk.run([detail], masters);
     return { duplicates, notCompared: walk.outcomes[0]?.remaining ?? 0 };
@@ -635,6 +648,7 @@ export async function previewMoveToCompany(
   const details: MoveCompanyDetailPreview[] = [];
   for (const detail of rows.size > 0 ? companyDetailsOf(engine, object) : []) {
     const count = (where: AnyRec) => engine.count(detail.object, { where, context });
+    let counted: MoveCompanyDetailPreview;
     try {
       const total = await count({ [detail.field]: idsIn([...rows.keys()]) });
       if (total === 0) continue;
@@ -646,14 +660,12 @@ export async function previewMoveToCompany(
         if (companyId !== null) none += await count({ ...under, [COMPANY_FIELD]: null });
       }
       const same = byCompany.reduce((sum, entry) => sum + entry.count, 0);
-      const below = companyDetailsBelow(engine, detail.object);
-      details.push({
-        ...detail, byCompany, none, other: Math.max(0, total - same - none), below,
-        ...(forecast && duplicates ? await forecast.ofDetail(detail, below, going) : {}),
-      });
+      counted = { ...detail, byCompany, none, other: Math.max(0, total - same - none), below: companyDetailsBelow(engine, detail.object) };
     } catch (err) {
       if (!isReadRefusal(err)) throw err;
+      continue;
     }
+    details.push({ ...counted, ...(forecast && duplicates ? await forecast.ofDetail(detail, counted.below, going) : {}) });
   }
   return {
     object, companies,
