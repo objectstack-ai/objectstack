@@ -194,6 +194,23 @@ describe('os user set-password', () => {
     expect({ sessionRevoked: after.sessionRevoked, keyRevoked: after.keyRevoked }).toEqual({ sessionRevoked: true, keyRevoked: true });
   }, CASE_TIMEOUT_MS);
 
+  it('says that a running server may still accept the ended sessions, and that a restart ends them', async () => {
+    const dbFile = prepareCase();
+    const argv = [EMAIL, '--password-stdin', '--database-url', `file:${dbFile}`];
+    const ended = await run(argv, `${NEW_PASSWORD}\n`);
+    expect(ended.exitCode, ended.out).toBe(0);
+    for (const text of [ended.out, UserSetPassword.description]) {
+      expect(text).toMatch(/server that is running may go on accepting the ended sessions for up to an hour by default/);
+      expect(text).toContain('OS_AUTH_SESSION_READ_CACHE_TTL_MS');
+      expect(text).toMatch(/restart it to end them at once/i);
+    }
+    // The second run finds no live session, so there is nothing to warn about.
+    const none = await run(argv, `${NEW_PASSWORD}-2\n`);
+    expect(none.exitCode, none.out).toBe(0);
+    expect(none.out).toContain('0 session(s) ended');
+    expect(none.out).not.toContain('OS_AUTH_SESSION_READ_CACHE_TTL_MS');
+  }, CASE_TIMEOUT_MS);
+
   it('refuses the development seed password and writes nothing', async () => {
     const dbFile = prepareCase();
     const before = await readAccount(dbFile);

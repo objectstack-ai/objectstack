@@ -1018,7 +1018,10 @@ What one run does:
   held under the old password do not outlive it. An application another account registered
   and a credential another administrator minted are not touched; the account's single
   sign-on providers and two-factor enrolment are kept. It prints how many of each it ended,
-  and asks for no password change at the next sign-in.
+  and asks for no password change at the next sign-in. **A server that is running may go on
+  accepting the ended sessions** for up to an hour by default
+  ([`OS_AUTH_SESSION_READ_CACHE_TTL_MS`](/docs/deployment/environment-variables)), because
+  it holds the sessions it has read. Restart it to end them at once.
 - **It writes the project database only**, which is where the platform's auth service
   keeps every session and reset link: it accepts no host-supplied session store.
   A host-supplied `authInstance` is outside the platform's session contract, and its
