@@ -1879,6 +1879,14 @@ const zh = {
     cancelAttachmentUpload: '取消上传 {{name}}',
     removeFailedUpload: '移除',
     attachmentTooLarge: '文件超出大小限制。',
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: '版本 {{version}}',
+    attachmentVersionOpen: '{{name}} 的版本 {{version}}，查看版本历史',
+    uploadAttachmentVersion: '上传新版本',
+    attachmentVersionHistory: '版本历史',
+    attachmentVersionNow: '{{name}} 现在是版本 {{version}}',
+    attachmentNewVersionOf: '{{name}} 的新版本',
+    attachmentVersionChanged: '有人刚更新了这个附件',
     // Diff
     // Discussion
     discussion: '讨论',

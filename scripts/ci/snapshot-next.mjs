@@ -263,7 +263,7 @@
 // the tree back; `supersede` cancels one kind of waiting run and writes nothing
 // else; `stable-lane` reads and cannot write (its client refuses every non-GET).
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -411,6 +411,7 @@ const PRE_JSON = '.changeset/pre.json';
 
 const DEFAULT_REGISTRY = 'https://registry.npmjs.org';
 const REQUEST_TIMEOUT_MS = 15_000;
+const REGISTRY_ATTEMPTS = 3;
 const DEP_FIELDS = Object.freeze(['dependencies', 'peerDependencies', 'optionalDependencies']);
 const ALL_DEP_FIELDS = Object.freeze([...DEP_FIELDS, 'devDependencies']);
 
@@ -720,23 +721,36 @@ export function packedManifestProblems(manifest, { name, version, fixedNames, co
 // ---------------------------------------------------------------------------
 
 /**
+ * One GET of the registry. A request that got no answer at all is sent again,
+ * twice at most. The dry run needs it (#46544, the first run of the #46435
+ * format): it reads npm, holds the event loop for minutes in the version step,
+ * and reads again, and the first request on each pooled connection npm has
+ * closed meanwhile fails with `fetch failed`. ⛔ An HTTP status is an answer
+ * and is never asked twice; a request that ran out of time is not repeated.
+ */
+async function registryGet(url, accept, { fetchImpl, timeoutMs, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fetchImpl(url, { headers: { Accept: accept, 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(timeoutMs) });
+    } catch (err) {
+      if (attempt === REGISTRY_ATTEMPTS || err?.name === 'TimeoutError') {
+        throw new RegistryUnreadable(`GET ${url} -- ${err.message}${err.cause?.code ? ` (${err.cause.code})` : ''}, attempt ${attempt} of ${REGISTRY_ATTEMPTS}`);
+      }
+      await sleep(attempt * 500);
+    }
+  }
+}
+
+/**
  * One package's registry state: `{ distTags, versions, versionList }`, `null` when the
  * package has never been published (the abbreviated packument answers 404),
  * and a `RegistryUnreadable` throw when the registry did not answer. The
  * dist-tags endpoint is not used: for a scoped package that was never
  * published it answers 401, which cannot be told from a refusal to read.
  */
-export async function readRegistryState(name, { registry = DEFAULT_REGISTRY, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+export async function readRegistryState(name, { registry = DEFAULT_REGISTRY, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS, sleep } = {}) {
   const url = `${registry.replace(/\/$/, '')}/${name.replace('/', '%2F')}`;
-  let res;
-  try {
-    res = await fetchImpl(url, {
-      headers: { Accept: 'application/vnd.npm.install-v1+json', 'Cache-Control': 'no-cache' },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (err) {
-    throw new RegistryUnreadable(`GET ${url} -- ${err.message}`);
-  }
+  const res = await registryGet(url, 'application/vnd.npm.install-v1+json', { fetchImpl, timeoutMs, sleep });
   if (res.status === 404) return null;
   if (!res.ok) throw new RegistryUnreadable(`GET ${url} -> HTTP ${res.status}`);
   let body;
@@ -759,14 +773,9 @@ export async function readRegistryState(name, { registry = DEFAULT_REGISTRY, fet
  * answer, or answered something other than that version's document -- a
  * version the dist-tags name but the registry will not serve is not an answer.
  */
-export async function readPublishedCommit(name, version, { registry = DEFAULT_REGISTRY, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+export async function readPublishedCommit(name, version, { registry = DEFAULT_REGISTRY, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS, sleep } = {}) {
   const url = `${registry.replace(/\/$/, '')}/${name.replace('/', '%2F')}/${encodeURIComponent(String(version))}`;
-  let res;
-  try {
-    res = await fetchImpl(url, { headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(timeoutMs) });
-  } catch (err) {
-    throw new RegistryUnreadable(`GET ${url} -- ${err.message}`);
-  }
+  const res = await registryGet(url, 'application/json', { fetchImpl, timeoutMs, sleep });
   if (!res.ok) throw new RegistryUnreadable(`GET ${url} -> HTTP ${res.status}`);
   let body;
   try {
@@ -1906,7 +1915,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the tag overrides: publishConfig, .npmrc and the environment': 6,
   'the plan: exactly the group at the snapshot, no git tag': 5,
   'the packed manifests: no workspace range, every intra-group range satisfied': 7,
-  'the registry read: 404 is never published, anything unread is never guessed': 5,
+  'the registry read: 404 is never published, anything unread is never guessed': 8,
   'verify: next names the snapshot, latest never moves to it': 4,
   'the same-commit check: next records the commit it was cut from, read back from npm': 10,
   'the stable lane: a waiting stable prompt or a running stable publish refuses, read as the sweep reads': 16,
@@ -2175,6 +2184,43 @@ export async function selfTest() {
       },
     });
     return unread.length === 1 && unread[0].startsWith('b:') && !Object.hasOwn(states, 'b') && states.c === null;
+  });
+
+  const failing = (times, err, calls) => async () => {
+    calls.push(1);
+    if (calls.length <= times) throw err;
+    return { status: 200, ok: true, json: async () => ({ 'dist-tags': {}, versions: { [V]: {} } }) };
+  };
+  await t('a request with no answer is sent again, three in all, and then unreadable', async () => {
+    const twice = [];
+    const s = await readRegistryState('@o/a', { fetchImpl: failing(2, new TypeError('fetch failed'), twice), sleep: async () => {} });
+    const always = [];
+    const err = await readRegistryState('@o/a', { fetchImpl: failing(9, new TypeError('fetch failed'), always), sleep: async () => {} }).catch((e) => e);
+    return s.versionList.join() === V && twice.length === 3 && err instanceof RegistryUnreadable && always.length === 3;
+  });
+  await t('⛔ an HTTP status and a timeout are asked once', async () => {
+    let asked = 0;
+    const status = await readRegistryState('@o/a', { fetchImpl: async () => { asked += 1; return { status: 503, ok: false }; }, sleep: async () => {} }).catch((e) => e);
+    const late = [];
+    const timeout = await readRegistryState('@o/a', { fetchImpl: failing(9, new DOMException('late', 'TimeoutError'), late), sleep: async () => {} }).catch((e) => e);
+    return status instanceof RegistryUnreadable && asked === 1 && timeout instanceof RegistryUnreadable && late.length === 1;
+  });
+  await t('⭐ a group read after a long version step answers, although the registry closed the idle connections meanwhile (#46544)', async () => {
+    // Out of this process, because the wait below holds this one's event loop.
+    // Raw sockets: node's http server announces its timeout and npm does not.
+    const body = JSON.stringify({ 'dist-tags': {}, versions: { [V]: {} } });
+    const server = spawn(process.execPath, ['-e', `require('node:net').createServer((s) => { let idle; s.on('error', () => {}); s.on('data', () => { clearTimeout(idle); s.write(${JSON.stringify(`HTTP/1.1 200 OK\r\ncontent-length: ${body.length}\r\nconnection: keep-alive\r\n\r\n${body}`)}); idle = setTimeout(() => s.destroy(), 300); }); }).listen(0, '127.0.0.1', function () { console.log(this.address().port); });`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+      const port = String(await new Promise((ok, no) => { server.stdout.once('data', ok); server.once('exit', () => no(new Error('the server did not start'))); })).trim();
+      const names = Array.from({ length: 12 }, (_, i) => `p${i}`);
+      const read = (n) => readRegistryState(n, { registry: `http://127.0.0.1:${port}` });
+      const first = await readGroupStates(names, { read });
+      spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 1000)']);
+      const second = await readGroupStates(names, { read });
+      return first.unread.length === 0 && second.unread.length === 0;
+    } finally {
+      server.kill();
+    }
   });
 
   battery('verify: next names the snapshot, latest never moves to it');

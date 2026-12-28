@@ -355,6 +355,7 @@ const WIDE_SITES: Array<[file: string, tags: string[]]> = [
   ['packages/app-shell/src/console/RecordFormOpening.tsx', ['MobileDialogContent']],
   ['packages/app-shell/src/hooks/useActionModal.tsx', ['DialogContent']],
   ['packages/app-shell/src/views/ActionParamDialog.tsx', ['DialogContent']],
+  ['packages/app-shell/src/views/AttachmentVersionDialogs.tsx', ['MobileDialogContent']],
   ['packages/app-shell/src/views/FlowRunner.tsx', ['DialogContent']],
   ['packages/app-shell/src/views/metadata-admin/CelTestRunDialog.tsx', ['DialogContent']],
   ['packages/app-shell/src/views/setup/permission-sets/permissionSetAdjustmentUi.tsx', ['DialogContent']],

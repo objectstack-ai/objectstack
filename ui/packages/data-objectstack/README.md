@@ -1208,6 +1208,15 @@ spec's upload-scope vocabulary (`API.UploadScope` from `@object-ui/types`;
 `attachments` is the scope of files joined to records). Leave it out and the
 request carries no scope, so the server applies its default.
 
+`newVersionOf` makes an upload the next version of an attachment: name its
+`attachmentId`, with an optional `note` and the `expectedFileId` the user last
+saw as its current file. `meta.versionNumber` says which version it became. When
+somebody else changed the attachment first, the upload is refused with
+`ATTACHMENT_VERSION_CHANGED`; the error carries the `fileId` that is already with
+the server, and `completeAttachmentVersion(options, fileId, newVersionOf)` makes
+it a version later without sending the file again. The server refuses
+`newVersionOf` together with `attachTo`.
+
 ## API Reference
 
 ### ObjectStackAdapter
