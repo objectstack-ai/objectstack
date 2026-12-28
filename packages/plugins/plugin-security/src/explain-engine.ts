@@ -98,6 +98,7 @@ import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-end
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
 import { askedByAWrite, isAskedByAWrite, isExternalAudienceContext, isUnownedBusinessObject, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
 import { externalGrantHolder } from './external-owd-grant-stamp.js';
+import { openingShares, type ExplainCompanies, type RecordStory } from './explain-company.js';
 import { unitShareRule, withUnitShareSentences, type UnitShareAnswer, type UnitShareRow } from './explain-unit-shares.js';
 import { OWN_COMPANY_NO_TRANSFER, ownCompanyAdmitsSentence, owdBaselineSentence, ROW_RULE_MISSING, rowRuleMissingReading, type OwdReading } from './explain-unowned-rows.js';
 // [ADR-0168, epic phase 2] Read-only provenance: an answer the organization's adjustment decides.
@@ -647,6 +648,12 @@ export interface ExplainEngineDeps {
    * bag wired without it attributes no approval, as before.
    */
   listApprovalReadGrants?: (object: string, recordId: string, context: any) => Promise<string[]>;
+  /**
+   * [ADR-0117 D7] The companies behind the answer for one record, from what the
+   * record pass found (`explain-company.ts`). Handed over only for a person who
+   * explains another person and one record; without it the report names none.
+   */
+  explainCompanies?: (story: RecordStory) => Promise<ExplainCompanies | undefined>;
   /**
    * [ADR-0168 D3.1] Does the object's default visibility admit the principal to
    * the record for the company it is marked with (`company`), or for everyone
@@ -2137,6 +2144,9 @@ function refuseWhatTheMatcherRefuses(
   matchUnderDeclaredColumns({}, filter, object, declaredColumns);
 }
 
+/** What a record pass itself finds; the object-level pass knows the rest of a {@link RecordStory}. */
+type RowStory = Omit<RecordStory, 'object' | 'opClass' | 'context' | 'sets' | 'isPrivate'>;
+
 /**
  * [C2 / ADR-0095] Inputs the record-grained augmentation needs from the already
  * computed object-level pass — the row story is decomposed FROM the same facts,
@@ -2254,7 +2264,7 @@ async function delegatorRecordWriteFilter(
  */
 async function applyRecordAttribution(
   ra: RecordAttributionContext,
-): Promise<{ record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture }> {
+): Promise<{ record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture; story?: RowStory }> {
   const {
     deps, object, recordId, engineOp, rlsOp, context, sets, layers, owd, capsDeny, crudAllowed, vamaEffective, vamaSets,
     declaredColumns, depthScope, delegator, delegatedUnitScope, pendingApproverScope,
@@ -3030,9 +3040,22 @@ async function applyRecordAttribution(
                 : 'object_crud';
   }
 
+  const rowRefused = !visible && !sharingFaultDetail && (decidedBy === 'sharing' || decidedBy === 'owd_baseline');
+  const followsParent = owd.model === 'controlled_by_parent';
   return {
     record: { recordId, visible, ...(decidedBy ? { decidedBy } : {}) },
     posture,
+    ...(recordExists ? { story: {
+      record: record as Record<string, unknown>,
+      visible,
+      decided: rowRefused && masterLegRefusal ? 'parent' : rowRefused || (visible && !authoredRowWriteAdmits) ? 'row' : 'other',
+      followsParent: followsParent && nullMasterReferenceOf(deps, object, record as Record<string, unknown>) === undefined,
+      owns: ownerIsMe,
+      byDefault: viaOwnCompany === 'company' ? 'own_company' : baselineAdmitsRow && !followsParent ? 'everyone' : null,
+      shares: openingShares(shareRules, shares ?? [], isRead ? 'read' : writeClass),
+      bypassSets: vamaEffective ? vamaSets : [],
+      depthReached: isRead ? depthAdmitsRow : canEdit === true && hasOwnerField,
+    } } : {}),
   };
 }
 
@@ -3350,6 +3373,7 @@ interface ObjectPass {
   crudAllowed: boolean;
   vamaEffective: boolean;
   vamaSets: string[];
+  isPrivate: boolean;
   declaredColumns: MatchesFilterOptions | undefined;
   scope: string;
   delegatorSets: PermissionSet[] | null;
@@ -4107,7 +4131,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
 
   return {
     object, operation, context, dataOp, rlsOp, layers, sets, setNames, positions, owd, capsDeny, crudAllowed,
-    vamaEffective, vamaSets, declaredColumns, scope, delegatorSets, delegatorContextForRls, readFilter, allowed,
+    vamaEffective, vamaSets, isPrivate: secMeta.isPrivate, declaredColumns, scope, delegatorSets, delegatorContextForRls, readFilter, allowed,
     delegatedUnitScope, pendingApproverScope, ownDelete, allowedPastGrant,
   };
 }
@@ -4122,7 +4146,7 @@ async function explainRecordOnPass(
   pass: ObjectPass,
   recordId: string,
   asker: ExplainAsker | undefined,
-): Promise<{ record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture; admittedByOwnDelete: boolean }> {
+): Promise<{ record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture; admittedByOwnDelete: boolean; companies?: ExplainCompanies }> {
   const {
     object, operation, context, dataOp, rlsOp, layers, sets, owd, capsDeny, vamaEffective, vamaSets,
     declaredColumns, scope, delegatorSets, delegatorContextForRls, delegatedUnitScope, pendingApproverScope,
@@ -4227,12 +4251,16 @@ async function explainRecordOnPass(
     ...(pendingApproverScope ? { pendingApproverScope } : {}),
   });
   recordVerdict = out.record;
+  let companies = out.story && await deps.explainCompanies?.({
+    ...out.story, object, opClass: dataOp === 'find' ? 'read' : 'write', context, sets, isPrivate: pass.isPrivate,
+  });
   if (principalCannotRead || readsForItself) {
     const readPass = { object, operation: 'read', context, recordId } as const;
     const read = readsForItself
       ? await askedByAWrite(() => explainOnce({ ...deps, recordAbsentToCaller: writeQuestion }, readPass, asker))
       : await explainOnce(deps, readPass, asker);
     attributeThePrincipalsRead(layers, read, operation, readsForItself);
+    companies = read.companies;
     // A read story that reaches no refusal names no decider: the door's
     // answer stands, `visible: false`, and no layer is credited with it.
     const readDecider = read.record && read.record.visible === false ? read.record.decidedBy : undefined;
@@ -4254,13 +4282,13 @@ async function explainRecordOnPass(
     attributeTheRefusedRead(layers, readDecider);
     recordVerdict = { recordId, visible: false, ...(readDecider ? { decidedBy: readDecider } : {}) };
   }
-  return { record: recordVerdict, posture: out.posture, admittedByOwnDelete };
+  return { record: recordVerdict, posture: out.posture, admittedByOwnDelete, ...(companies ? { companies } : {}) };
 }
 
 /** [#29112] The decision {@link explainOnce} answers: the object-level pass, with its record part when one was asked. */
 function decisionOf(
   pass: ObjectPass,
-  recordPart: { record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture } | undefined,
+  recordPart: { record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture; companies?: ExplainCompanies } | undefined,
 ): ExplainDecision {
   const { allowed, object, operation, context, positions, setNames, layers, readFilter } = pass;
   const recordVerdict = recordPart?.record;
@@ -4290,6 +4318,7 @@ function decisionOf(
     // skipped. They agree now because the row verdict comes from the write gate
     // that consults the same bypass `allowed`'s RLS composition short-circuits.
     ...(recordVerdict ? { record: recordVerdict } : {}),
+    ...(recordPart?.companies ? { companies: recordPart.companies } : {}),
   };
   return decision;
 }
