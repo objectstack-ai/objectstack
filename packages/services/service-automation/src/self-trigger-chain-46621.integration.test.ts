@@ -85,7 +85,7 @@ async function boot(step: Step) {
     const [a, b] = await ql.insert('task', [{ title: 'a' }, { title: 'b' }], sys) as Task[];
     const save = (id: string, note: string) => ql.update('task', { id, note }, sys);
     const loops = () => warnings.filter((w) => w.includes('re-entered for the same record')).length;
-    const crowded = () => warnings.filter((w) => w.includes('runs going for the same record')).length;
+    const crowded = () => warnings.filter((w) => w.includes('no more are started until all of them have ended')).length;
     return { a: a!, b: b!, ran, save, loops, crowded };
 }
 
@@ -190,6 +190,21 @@ describe('#46621 — a loop still ends', () => {
         expect(h.crowded()).toBe(1);
         // The runs have ended, so the next save starts its own.
         await h.save(h.b.id, 'saved');
+        expect(h.ran).toHaveLength(2 * LIMIT);
+    });
+
+    it.each([
+        ['one after another', async (write: () => Promise<unknown>) => { await write(); await write(); }],
+        ['at once', async (write: () => Promise<unknown>) => { await Promise.all([write(), write()]); }],
+    ])('and does not branch when each of its runs writes twice, %s', async (_how, twice) => {
+        const outside = new AsyncResource('another-request');
+        const h = await boot(async (record, ql) => {
+            await twice(() => outside.runInAsyncScope(() => ql.update('task', { id: record.id, note: 'again' }, sys)));
+        });
+        await h.save(h.a.id, 'saved');
+        expect(h.ran).toHaveLength(LIMIT);
+        // Full only until the last of them has ended.
+        await h.save(h.a.id, 'saved');
         expect(h.ran).toHaveLength(2 * LIMIT);
     });
 });

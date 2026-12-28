@@ -166,9 +166,11 @@ export class RunModule {
      * back (a flow that calls this server over HTTP): such a run descends from
      * nothing here. This counts the runs going for each key, however they
      * started, and one more than the record-change chain limit allows is
-     * skipped too, so that loop ends as well.
+     * skipped too. From then on the key is `full` until none of its runs is
+     * going: a loop whose run writes twice would otherwise start a new branch
+     * in every place an ended run leaves, and grow in place of ending.
      */
-    private readonly activeRecordFlows = new Map<string, number>();
+    private readonly activeRecordFlows = new Map<string, { going: number; full: boolean }>();
     /** The run the current calls are made in, and through it the runs that one descends from. */
     private readonly recordFlowFrames = new AsyncLocalStorage<RecordFlowFrame>();
     /**
@@ -561,7 +563,7 @@ export class RunModule {
             // something — the condition was evaluated and returned true — which is
             // why the message can state that as fact.
             const looped = reentryKey !== undefined && runningFrame(frame, reentryKey) !== undefined;
-            const running = reentryKey === undefined ? 0 : this.activeRecordFlows.get(reentryKey) ?? 0;
+            const active = reentryKey === undefined ? undefined : this.activeRecordFlows.get(reentryKey);
             if (looped) {
                 // #6654 — the record id is CALLER data (nothing schema-constrains
                 // it against newlines), so it rides the logger's structured slot,
@@ -578,13 +580,14 @@ export class RunModule {
                 );
                 return { success: true, output: { skipped: true, reason: 'reentrancy_loop_guard' }, flowLabel: flow.label };
             }
-            if (running >= this.collaborators.maxRecordChangeChainDepth) {
+            if (active && (active.full || active.going >= this.collaborators.maxRecordChangeChainDepth)) {
+                active.full = true;
                 // [#46621] No run it descends from is in this process, so either a
                 // loop leaves the process and comes back, or that many writes of
                 // one record are under way at once. The first would never end.
                 this.logger.warn(
-                    `[automation] flow '${flowName}' already has ${running} runs going for the same record, and no more ` +
-                        `are started beside them — this run is skipped; the triggering record's id is in this record's ` +
+                    `[automation] flow '${flowName}' had ${this.collaborators.maxRecordChangeChainDepth} runs going for the same record, ` +
+                        `and no more are started until all of them have ended — this run is skipped; the triggering record's id is in this record's ` +
                         `meta. If a step of the flow calls this server over HTTP and that call writes the record again, ` +
                         `give the flow a start condition that is false once its work is done.`,
                     { recordId: String(guardRecordId) },
@@ -592,7 +595,8 @@ export class RunModule {
                 return { success: true, output: { skipped: true, reason: 'reentrancy_loop_guard' }, flowLabel: flow.label };
             }
             if (reentryKey) {
-                this.activeRecordFlows.set(reentryKey, running + 1);
+                if (active) active.going++;
+                else this.activeRecordFlows.set(reentryKey, { going: 1, full: false });
                 frame.key = reentryKey;
                 reentryHeld = true;
             }
@@ -1077,9 +1081,8 @@ export class RunModule {
             // the OUTER run's key and disarm the breaker mid-cascade.
             if (reentryHeld && reentryKey) {
                 frame.key = undefined;
-                const others = (this.activeRecordFlows.get(reentryKey) ?? 1) - 1;
-                if (others > 0) this.activeRecordFlows.set(reentryKey, others);
-                else this.activeRecordFlows.delete(reentryKey);
+                const active = this.activeRecordFlows.get(reentryKey);
+                if (active && --active.going === 0) this.activeRecordFlows.delete(reentryKey);
             }
             await firstRunEnded;
         }
