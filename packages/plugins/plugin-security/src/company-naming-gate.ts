@@ -165,14 +165,15 @@ export async function assertActionCreatesInReachedCompanies(
 
 /**
  * Refuse to move a record to a company the person does not reach, or out of one
- * they do not. `id` is the record's; `readAsCaller` reads it as the caller.
+ * they do not. `addressed` is the record's id; `readAsCaller` reads it as the caller.
  */
 export async function assertMovedBetweenReachedCompanies(
-  host: NamingHost, ctx: PluginContext, write: CompanyNamingWrite, change: Row, id: string | number | null,
+  host: NamingHost, ctx: PluginContext, write: CompanyNamingWrite, change: Row, addressed: string | number | bigint | null,
   readAsCaller: () => Promise<unknown>,
 ): Promise<void> {
   // A move is by id. The engine takes the column out of any other update.
-  if (id === null || !carriesCompany(host, write.object)) return;
+  if (addressed === null || !carriesCompany(host, write.object)) return;
+  const id = typeof addressed === 'bigint' ? String(addressed) : addressed;
   const nameable = new NameableByOrganization(host, write);
   if (text(write.context?.tenantId) !== null && (await nameable.in(undefined)).every) return;
   const ql = host.ql as { findOne(object: string, query: Row): Promise<Row | null>; getSchema(name: string): unknown };

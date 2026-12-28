@@ -56,7 +56,7 @@ const left = async (engine: any, depth?: NamingDepth) => {
 /** A `company` depth held at one unit. */
 const companyDepthAt = async (engine: any, at: string): Promise<NamingDepth> => {
   const posts = await resolvePostCompanies(engine, { userId: 'zhang', organizationId: 'org_1', posts: [{ unit: at }] });
-  return { scope: 'company', companies: posts.reach({ unit: at }) as CompanyReach };
+  return { scope: 'own', companies: posts.reach({ unit: at }) as CompanyReach };
 };
 /** What is in no company: left by whoever may change the record. */
 const IN_NONE = [null, 'finance', 'nowhere'];
