@@ -22,6 +22,12 @@ vi.mock('./GanttView', () => ({
       <div>
         {tasks.map((t: any) => <div key={t.id} data-testid="gantt-task">{t.title}</div>)}
         <output data-testid="links-of-T">{JSON.stringify(by('T')?.dependencies ?? [])}</output>
+        {['A', 'B'].map((id) => (
+          <React.Fragment key={id}>
+            <button data-testid={`link-${id}`} onClick={() => onDependencyCreate(by(id), by('T'), 'fs')} />
+            <button data-testid={`unlink-${id}`} onClick={() => onDependencyDelete(by(id), by('T'))} />
+          </React.Fragment>
+        ))}
         <button data-testid="link-C" onClick={() => onDependencyCreate(by('C'), by('T'), 'fs')} />
         <button data-testid="link-C-ss" onClick={() => onDependencyCreate(by('C'), by('T'), 'ss')} />
         <button data-testid="unlink-C" onClick={() => onDependencyDelete(by('C'), by('T'))} />
@@ -41,7 +47,7 @@ const row = (id: string, deps: unknown, updated_at: string | undefined = 'v1') =
 });
 
 /** `beforeWrite(n)` runs before the n-th write is judged: the colleague's turn. */
-function makeStore(deps: unknown, beforeWrite: (n: number, target: any) => void = () => {}) {
+function makeStore(deps: unknown, beforeWrite: (n: number, target: any) => void = () => {}, fields: any = {}) {
   const rows: Record<string, any> = { A: row('A', []), B: row('B', []), C: row('C', []), T: row('T', deps) };
   let writes = 0;
   const update = vi.fn(async (_o: string, id: string, patch: any, opts?: { ifMatch?: string }) => {
@@ -61,7 +67,7 @@ function makeStore(deps: unknown, beforeWrite: (n: number, target: any) => void 
   const ds = {
     find: vi.fn(async () => ({ data: Object.values(rows).map((r) => ({ ...r })) })),
     findOne: vi.fn(), create: vi.fn(), delete: vi.fn(), update,
-    getObjectSchema: vi.fn().mockResolvedValue({ fields: {} }),
+    getObjectSchema: vi.fn().mockResolvedValue({ fields }),
   } as unknown as DataSource;
   return { ds, rows, update };
 }
@@ -179,5 +185,76 @@ describe('ObjectGantt link write against a record somebody else changed', () => 
     fireEvent.click(screen.getByTestId('link-C'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes nothing more when the refusal names no version', async () => {
+    const { ds, update } = makeStore([]);
+    update.mockRejectedValueOnce(Object.assign(new Error('stale'), {
+      code: 'CONCURRENT_UPDATE', currentVersion: null, currentRecord: row('T', ['A'], 'v2'),
+    }));
+    await draw(ds);
+    fireEvent.click(screen.getByTestId('link-C'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes nothing more when the record as it is now is locked by hand', async () => {
+    const locked = { deps: { type: 'text', uiReadonlyWhen: { dialect: 'cel', source: 'record.name == "Closed"' } } };
+    const { ds, rows, update } = makeStore([], (n, t) => {
+      if (n === 1) Object.assign(t, { name: 'Closed', updated_at: 'v2' });
+    }, locked);
+    await draw(ds);
+    fireEvent.click(screen.getByTestId('link-C'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(rows.T.deps).toEqual([]);
+  });
+
+  it("draws the colleague's link when the second write fails for another reason", async () => {
+    const { ds, rows, update } = makeStore([], (n, t) => {
+      if (n === 1) Object.assign(t, { deps: ['A'], updated_at: 'v2' });
+      if (n === 2) throw new Error('403');
+    });
+    await draw(ds);
+    fireEvent.click(screen.getByTestId('link-C'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(rows.T.deps).toEqual(['A']);
+    await waitFor(() => expect(drawnLinks()).toHaveLength(1));
+  });
+
+  describe('edits made before the first answer', () => {
+    it.each([
+      ['link A, B, C', [], ['link-A', 'link-B', 'link-C'], ['A', 'B', 'C']],
+      ['unlink A, unlink B, link C', ['A', 'B'], ['unlink-A', 'unlink-B', 'link-C'], ['C']],
+    ])('%s: all three are drawn at once and stored, without a message', async (_name, start, presses, end) => {
+      let answer!: () => void;
+      const held = new Promise<void>((resolve) => { answer = resolve; });
+      const { ds, rows, update } = makeStore(start);
+      const judge = update.getMockImplementation()!;
+      update.mockImplementation(async (...args) => { await held; return judge(...args); });
+      await draw(ds);
+      for (const id of presses) fireEvent.click(screen.getByTestId(id));
+      expect(drawnLinks()).toHaveLength(end.length);
+      answer();
+      await waitFor(() => expect(rows.T.deps).toEqual(end));
+      await waitFor(() => expect(ds.find).toHaveBeenCalledTimes(2));
+      expect(update).toHaveBeenCalledTimes(3);
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('a refused edit goes back alone and is not written by the next one', async () => {
+      const { ds, rows, update } = makeStore([], (n) => {
+        if (n === 1) throw new Error('500');
+      });
+      await draw(ds);
+      fireEvent.click(screen.getByTestId('link-A'));
+      fireEvent.click(screen.getByTestId('link-B'));
+      expect(drawnLinks()).toHaveLength(2);
+      await waitFor(() => expect(rows.T.deps).toEqual(['B']));
+      await waitFor(() => expect(drawnLinks()).toHaveLength(1));
+      expect(update).toHaveBeenCalledTimes(2);
+      expect(toast.error).toHaveBeenCalledTimes(1);
+    });
   });
 });

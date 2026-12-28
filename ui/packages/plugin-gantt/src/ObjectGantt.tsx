@@ -315,6 +315,51 @@ export function normalizeDependencies(raw: unknown): GanttDependency[] {
   return out;
 }
 
+// Re-serialize a normalized dependency list back onto a record field,
+// preserving the field's original shape where possible: a CSV string stays
+// CSV *as long as* no link carries a non-default (non-FS) type — types can't
+// round-trip through CSV, so the moment one appears we promote to the object
+// array form (`[{ id, type }, …]`). Plain FS links serialize as bare ids.
+function serializeDependencies(raw: unknown, deps: GanttDependency[]): unknown {
+  const hasTypes = deps.some((d) => typeof d === 'object' && d.type && d.type !== 'fs');
+  if (!hasTypes && typeof raw === 'string') {
+    return deps.map((d) => String(typeof d === 'object' ? d.id : d)).join(',');
+  }
+  if (!hasTypes) {
+    return deps.map((d) => (typeof d === 'object' ? d.id : d));
+  }
+  return deps.map((d) =>
+    typeof d === 'object'
+      ? (d.type && d.type !== 'fs' ? { id: d.id, type: d.type } : d.id)
+      : d,
+  );
+}
+
+/** One edit of one link: the type the target should hold for the source, or null for no link. */
+interface LinkEdit {
+  targetId: string;
+  sourceId: string | number;
+  wanted: GanttLinkType | null;
+}
+
+const linkSourceId = (d: GanttDependency) => String(typeof d === 'object' ? d.id : d);
+
+/** The type of the link from `sourceId` in a stored dependencies value, or null when it holds none. */
+function linkTypeIn(raw: unknown, sourceId: string | number): GanttLinkType | null {
+  const link = normalizeDependencies(raw).find((d) => linkSourceId(d) === String(sourceId));
+  if (link === undefined) return null;
+  return typeof link === 'object' ? (link.type ?? 'fs') : 'fs';
+}
+
+/** A stored dependencies value with one edit made to it and every other link kept. */
+function withLinkEdit(raw: unknown, { sourceId, wanted }: LinkEdit): unknown {
+  const deps = normalizeDependencies(raw);
+  const same = (d: GanttDependency) => linkSourceId(d) === String(sourceId);
+  if (wanted === null) return serializeDependencies(raw, deps.filter((d) => !same(d)));
+  const entry: GanttDependency = wanted === 'fs' ? sourceId : { id: sourceId, type: wanted };
+  return serializeDependencies(raw, deps.some(same) ? deps.map((d) => (same(d) ? entry : d)) : [...deps, entry]);
+}
+
 /**
  * A task's parent id, read from the value under the configured `parentField`.
  *
@@ -2232,33 +2277,22 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     [ganttConfig, chartZone, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite],
   );
 
-  // Re-serialize a normalized dependency list back onto a record field,
-  // preserving the field's original shape where possible: a CSV string stays
-  // CSV *as long as* no link carries a non-default (non-FS) type — types can't
-  // round-trip through CSV, so the moment one appears we promote to the object
-  // array form (`[{ id, type }, …]`). Plain FS links serialize as bare ids.
-  const serializeDependencies = (raw: unknown, deps: GanttDependency[]): unknown => {
-    const hasTypes = deps.some((d) => typeof d === 'object' && d.type && d.type !== 'fs');
-    if (!hasTypes && typeof raw === 'string') {
-      return deps.map((d) => String(typeof d === 'object' ? d.id : d)).join(',');
-    }
-    if (!hasTypes) {
-      return deps.map((d) => (typeof d === 'object' ? d.id : d));
-    }
-    return deps.map((d) =>
-      typeof d === 'object'
-        ? (d.type && d.type !== 'fs' ? { id: d.id, type: d.type } : d.id)
-        : d,
-    );
-  };
+  // One edit of links at a time (objectstack#46692). `pending` holds the edits
+  // not yet answered, in order, and `stored` each target's record as the server
+  // is last known to hold it: a write is built from that, never from what the
+  // chart draws ahead of an answer.
+  const linkWrites = useRef({
+    tail: Promise.resolve(),
+    pending: [] as LinkEdit[],
+    stored: new Map<string, Record<string, unknown>>(),
+  });
 
   // Persist one link: `wanted` is its type, or null to remove it. The field
-  // holds the whole list, and the chart's copy may be older than the stored one,
-  // so the write carries the version the chart read (objectstack#46692). Refused
-  // `409`, the same one change is made to the record as it is now and sent once
-  // more, which keeps every link somebody else added or removed meanwhile. Where
-  // they changed this very link, or the second write is stale too, nothing is
-  // written and the toast says why.
+  // holds the whole list, and the known copy may be older than the stored one,
+  // so the write carries its version. Refused `409`, the same one change is made
+  // to the record as it is now and sent once more, which keeps every link
+  // somebody else added or removed meanwhile. Where they changed this very link,
+  // or the second write is stale too, nothing is written and the toast says why.
   const persistLink = useCallback(
     async (source: GanttTask, target: GanttTask, wanted: GanttLinkType | null) => {
       const sourceId = (source as any).data?.id ?? (source as any).data?._id ?? source.id;
@@ -2268,79 +2302,84 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       if (!depField) return;
       if (!effectiveDataSource || typeof effectiveDataSource.update !== 'function') return;
 
-      const idOf = (d: GanttDependency) => String(typeof d === 'object' ? d.id : d);
-      const typeIn = (record: Record<string, unknown>): GanttLinkType | null => {
-        const link = normalizeDependencies(record[depField]).find((d) => idOf(d) === String(sourceId));
-        if (link === undefined) return null;
-        return typeof link === 'object' ? (link.type ?? 'fs') : 'fs';
-      };
-      const valueFor = (record: Record<string, unknown>): unknown => {
-        const raw = record[depField];
-        const deps = normalizeDependencies(raw);
-        if (wanted === null) return serializeDependencies(raw, deps.filter((d) => idOf(d) !== String(sourceId)));
-        const entry: GanttDependency = wanted === 'fs' ? sourceId : { id: sourceId, type: wanted };
-        return serializeDependencies(
-          raw,
-          typeIn(record) === null ? [...deps, entry] : deps.map((d) => (idOf(d) === String(sourceId) ? entry : d)),
-        );
-      };
+      const edit: LinkEdit = { targetId: String(targetId), sourceId, wanted };
       // A link is an edit by hand of the TARGET's dependencies field: its
       // hand lock over that record refuses it (`ganttPatchByHand`).
       const lockedOver = (record: Record<string, unknown>) =>
-        ganttPatchByHand({ [depField]: valueFor(record) }, record, objectSchema?.fields as GanttLockDefs, objectSchema, predicateScope).kind === 'refused';
+        ganttPatchByHand({ [depField]: withLinkEdit(record[depField], edit) }, record, objectSchema?.fields as GanttLockDefs, objectSchema, predicateScope).kind === 'refused';
 
-      const shown: Record<string, unknown> = data.find((r) => String(r.id ?? r._id) === String(targetId)) ?? {};
-      if (typeIn(shown) === wanted) return; // already so — nothing to write
+      const shown: Record<string, unknown> = data.find((r) => String(r.id ?? r._id) === edit.targetId) ?? {};
+      const before = linkTypeIn(shown[depField], sourceId);
+      if (before === wanted) return; // already so — nothing to write
       if (lockedOver(shown)) {
         refuseLockedWrite();
         return;
       }
 
-      const prevSnapshot = data;
-      const nextValue = valueFor(shown);
-      setData((prev) =>
-        prev.map((r) =>
-          String(r.id ?? r._id) === String(targetId) ? { ...r, [depField]: nextValue } : r,
-        ),
-      );
-      const write = (value: unknown, version: unknown) =>
-        effectiveDataSource.update(
+      const writes = linkWrites.current;
+      const known = () => writes.stored.get(edit.targetId) ?? shown;
+      if (!writes.stored.has(edit.targetId)) writes.stored.set(edit.targetId, shown);
+      writes.pending.push(edit);
+      // What is stored, with the edits still waiting for their answer.
+      const draw = () => {
+        const value = writes.pending
+          .filter((e) => e.targetId === edit.targetId)
+          .reduce<unknown>(withLinkEdit, known()[depField]);
+        setData((prev) => prev.map((r) => (String(r.id ?? r._id) === edit.targetId ? { ...r, [depField]: value } : r)));
+      };
+      draw();
+
+      const write = async () => {
+        const record = known();
+        const value = withLinkEdit(record[depField], edit);
+        const version = record.updated_at;
+        const saved: unknown = await effectiveDataSource.update(
           resource,
-          String(targetId),
+          edit.targetId,
           { [depField]: value },
           ...(typeof version === 'string' && version ? [{ ifMatch: version }] : []),
         );
-      try {
+        const answered = saved != null && typeof saved === 'object' && depField in saved && 'updated_at' in saved;
+        writes.stored.set(edit.targetId, answered ? (saved as Record<string, unknown>) : { ...record, [depField]: value });
+      };
+      const run = async () => {
         try {
-          await write(nextValue, shown.updated_at);
-        } catch (err) {
-          const current = isConcurrentUpdateError(err) ? err.currentRecord : null;
-          // Without the record as it is now, or its version, there is nothing
-          // to make the change to.
-          if (!isConcurrentUpdateError(err) || !err.currentVersion || !current || !(depField in current)) throw err;
-          const now = typeIn(current);
-          if (now !== wanted) {
-            if (now !== typeIn(shown)) throw err;
+          if (linkTypeIn(known()[depField], sourceId) === wanted) return;
+          try {
+            await write();
+          } catch (err) {
+            const current = isConcurrentUpdateError(err) ? err.currentRecord : null;
+            // Without the record as it is now, or its version, there is nothing
+            // to make the change to.
+            if (!isConcurrentUpdateError(err) || !err.currentVersion || !current || !(depField in current)) throw err;
+            writes.stored.set(edit.targetId, { ...current, updated_at: err.currentVersion });
+            const now = linkTypeIn(current[depField], sourceId);
+            if (now === wanted) return; // they made the same change
+            if (now !== before) throw err;
             if (lockedOver(current)) {
-              setData(prevSnapshot);
               refuseLockedWrite();
-              void reload({ silent: true });
               return;
             }
-            await write(valueFor(current), err.currentVersion);
+            await write();
+          }
+        } catch (err) {
+          console.error('[ObjectGantt] Failed to persist dependency:', err);
+          if (isConcurrentUpdateError(err)) {
+            toast.error(t('gantt.writeFailed'), { description: t('detail.concurrentUpdateTitle') });
+          } else {
+            notifyWriteError(err);
+          }
+        } finally {
+          writes.pending.splice(writes.pending.indexOf(edit), 1);
+          draw(); // a refused edit goes back, the ones behind it stay drawn
+          if (writes.pending.length === 0) {
+            writes.stored.clear();
+            void reload({ silent: true }); // write-readback — see handleTaskUpdateDefault
           }
         }
-        void reload({ silent: true }); // write-readback — see handleTaskUpdateDefault
-      } catch (err) {
-        console.error('[ObjectGantt] Failed to persist dependency:', err);
-        setData(prevSnapshot); // revert
-        if (isConcurrentUpdateError(err)) {
-          toast.error(t('gantt.writeFailed'), { description: t('detail.concurrentUpdateTitle') });
-          void reload({ silent: true }); // draw what they saved
-        } else {
-          notifyWriteError(err);
-        }
-      }
+      };
+      writes.tail = writes.tail.then(run);
+      await writes.tail;
     },
     [ganttConfig, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, t],
   );
