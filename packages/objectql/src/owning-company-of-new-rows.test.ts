@@ -21,8 +21,11 @@ const name = { type: 'text', label: 'Name' };
 /** Equality and `$in` over rows held in memory: all these reads ask. */
 function memoryDriver(stores: Record<string, Row[]>) {
   const holds = (value: unknown, wanted: any) => (wanted?.$in ? wanted.$in.includes(value) : (value ?? null) === (wanted ?? null));
-  const matches = (row: Row, where: any): boolean => Object.entries(where ?? {}).every(([k, v]) =>
-    (k === '$and' ? (v as any[]).every((part) => matches(row, part)) : holds(row[k], v)));
+  const matches = (row: Row, where: any): boolean => Object.entries(where ?? {}).every(([k, v]) => {
+    if (k === '$and') return (v as any[]).every((part) => matches(row, part));
+    if (k.startsWith('$')) throw new Error(`driver double: ${k} is not implemented`);
+    return holds(row[k], v);
+  });
   const driver: any = {
     name: 'memory', version: '0.0.0', supports: {},
     connect: async () => {}, disconnect: async () => {}, checkHealth: async () => true, execute: async () => null,

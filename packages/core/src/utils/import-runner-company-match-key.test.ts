@@ -30,8 +30,10 @@ const own = (stored: Row[]) => (row: Row): string | null =>
 
 function store(records: Row[], declaration: Row = { fields: { no: { unique: 'company' } } }, over: Partial<ImportProtocolLike> = {}) {
   const stored = records.map((r) => ({ ...r }));
-  const holds = (r: Row, where: Row) => Object.entries(where).every(([f, v]) =>
-    (v && typeof v === 'object' && '$empty' in v ? r[f] === undefined || r[f] === null || r[f] === '' : r[f] === v));
+  const holds = (r: Row, where: Row) => Object.entries(where).every(([f, v]) => {
+    if (f.startsWith('$')) throw new Error(`store double: ${f} is not implemented`);
+    return v && typeof v === 'object' && '$empty' in v ? r[f] === undefined || r[f] === null || r[f] === '' : r[f] === v;
+  });
   const p: ImportProtocolLike = {
     findData: vi.fn(async ({ query }) => stored.filter((r) => holds(r, (query?.where ?? {}) as Row))),
     getMetaItem: vi.fn(async ({ name }) => ({ type: 'object', name, item: { name, ...declaration } })),
