@@ -360,7 +360,7 @@ Three details are this record's own proposals, not the requester's words, and ar
 ### How the earlier text reads with it
 
 - "No `schedule` can publish" reads "no `schedule` can publish a **stable** version".
-- D6 and Prime Directive #15 keep every prohibition and gain one: ⛔ no seat turns the switch on, edits either environment, or points another job at `npm-next` or its token.
+- D6 and Prime Directive #15 keep every prohibition and gain one: ⛔ no seat turns the switch on, edits either environment, or points another job at `npm-next` or its token. The directive names the first two; the check over the workflows holds the third.
 - A snapshot with neither the scheduled run in the automatic mode nor an approval behind it is an incident. One the automatic mode published is not.
 - The supersede still runs. In the automatic mode it clears a scheduled prompt left from before the switch was turned on.
 
