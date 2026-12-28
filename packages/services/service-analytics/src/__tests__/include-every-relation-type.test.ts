@@ -187,3 +187,91 @@ for (const { label, config, live } of CELLS) {
     });
   });
 }
+
+/**
+ * The object an `include` joins is asked its own exposure (ADR-0049), whatever the
+ * type of the field that reaches it: a `user` or `tree` field opens no way into an
+ * object its author closed to the API.
+ */
+describe('an include whose joined object is closed to the API is refused, whatever the field type', () => {
+  const OPEN = 'os46553_open';
+  const CLOSED = 'os46553_closed';
+  const NO_AGGREGATE = 'os46553_no_aggregate';
+  const CLOSED_TREE = 'os46553_closed_tree';
+  const engines: ObjectQL[] = [];
+  afterAll(async () => { for (const engine of engines) await engine.destroy(); });
+
+  describe.each([
+    ['native', {}],
+    ['engine', { queryCapabilities: () => ({ nativeSql: false, objectqlAggregate: true, inMemory: false }) }],
+  ])('%s path', (_path, options) => {
+    let service: AnalyticsService;
+    const reads: string[] = [];
+
+    beforeAll(async () => {
+      const engine = new ObjectQL({ logger: quiet } as any);
+      engines.push(engine);
+      engine.registerDriver(new SqlDriver(CELLS[0].config as never) as never, true);
+      await engine.init();
+      const name = { type: 'text' };
+      const fields = (target: string) => Object.fromEntries(
+        ['lookup', 'tree'].map((type) => [`by_${type}`, { type, reference: target }]),
+      );
+      const register = (object: Record<string, unknown>) => engine.registry.registerObject({ label: 'X', ...object } as never);
+      register({ name: CLOSED, enable: { apiEnabled: false }, fields: { name } });
+      register({ name: NO_AGGREGATE, enable: { apiMethods: ['get'] }, fields: { name } });
+      register({ name: CLOSED_TREE, enable: { apiEnabled: false }, fields: { name, above: { type: 'tree' } } });
+      register({ name: 'sys_user', managedBy: 'better-auth', enable: { apiEnabled: false }, fields: { name } });
+      register({ name: OPEN, fields: { name, ...fields(CLOSED), person: { type: 'user' }, link: { type: 'lookup', reference: 'sys_user' } } });
+      register({ name: `${OPEN}_2`, fields: { name, ...fields(NO_AGGREGATE) } });
+      await engine.syncSchemas();
+
+      const registered: Record<string, unknown> = {};
+      await new AnalyticsServicePlugin(options as any).init({
+        getService: (key: string) => (key === 'data' ? engine : registered[key]),
+        registerService: (key: string, svc: unknown) => { registered[key] = svc; },
+        replaceService: (key: string, svc: unknown) => { registered[key] = svc; },
+        hook: () => {},
+        logger: quiet,
+      } as never);
+      service = registered.analytics as AnalyticsService;
+      for (const door of ['execute', 'aggregate', 'find'] as const) {
+        const real = (engine as any)[door].bind(engine);
+        (engine as any)[door] = (...args: unknown[]) => { reads.push(door); return real(...args); };
+      }
+    });
+
+    const ask = (object: string, via: string, selection: Record<string, unknown>) => service.queryDataset(DatasetSchema.parse({
+      name: 'closed_target', label: 'Closed target', object, include: [via],
+      dimensions: [{ name: 'joined', field: `${via}.name`, type: 'string' }],
+      measures: [
+        { name: 'records', aggregate: 'count' },
+        { name: 'matched', aggregate: 'count', filter: { [`${via}.name`]: 'x' } },
+      ],
+    }) as any, selection as any).then(
+      ({ rows }) => ({ rows }),
+      (e: { code?: string; status?: number; object?: string }) => ({ code: e.code, status: e.status, object: e.object }),
+    );
+
+    const disabled = { code: 'OBJECT_API_DISABLED', status: 404 };
+    const noAggregate = { code: 'OBJECT_API_METHOD_NOT_ALLOWED', status: 405 };
+    it.each([
+      ...['by_lookup', 'by_tree'].flatMap((via) => [
+        { object: OPEN, via, refusal: { ...disabled, object: CLOSED } },
+        { object: `${OPEN}_2`, via, refusal: { ...noAggregate, object: NO_AGGREGATE } },
+      ]),
+      // A user field always points at the users; next to it, the lookup that names them.
+      ...['link', 'person'].map((via) => ({ object: OPEN, via, refusal: { ...disabled, object: 'sys_user' } })),
+      // A tree that names no object points at the object that declares it.
+      { object: CLOSED_TREE, via: 'above', refusal: { ...disabled, object: CLOSED_TREE } },
+    ])('$object through $via', async ({ object, via, refusal }) => {
+      reads.length = 0;
+      for (const selection of [
+        { dimensions: ['joined'], measures: ['records'] },
+        { measures: ['matched'] },
+        { measures: ['records'], runtimeFilter: { joined: 'x' } },
+      ]) expect(await ask(object, via, selection), JSON.stringify(selection)).toEqual(refusal);
+      expect(reads, 'nothing was read').toEqual([]);
+    });
+  });
+});
