@@ -143,7 +143,7 @@ import { FLOW_TRIGGER_KINDS, type FlowTriggerKind } from '@objectstack/spec/auto
 // `validate_expression`'s `variables` takes at a flow condition, so a flow's
 // own `variables` array is handed over as it stands and judged by the spec's
 // own refusals, never a second hand-written shape.
-import { FlowVariableSchema } from '@objectstack/spec/automation';
+import { FlowRefusedWritesSchema, FlowVariableSchema } from '@objectstack/spec/automation';
 import {
   METADATA_UNAVAILABLE_CODE,
   metadataPartialListingSentence,
@@ -1703,6 +1703,43 @@ function flowFailureRelaySentence(details: unknown, userMessage: string | undefi
   return usable(run.errorMessage)
     ?? usable(userMessage)
     ?? (inner && typeof inner === 'object' && typeof inner.code === 'string' ? usable(inner.message) : undefined);
+}
+
+/**
+ * The lead of the plain sentence a flow run's answer carries when the run
+ * succeeded and records its steps were given were refused. Exported for the
+ * pin; not on the package entry.
+ */
+export const REFUSED_WRITES_RELAY_LEAD =
+  'Tell the user this: the action ran, but not every record was saved. ';
+
+/**
+ * `run_action`'s and `resume_run`'s answer: the bridge's value as JSON, and,
+ * where the flow run in it reports refused records
+ * (`AutomationResult.refusedWrites`), a second text block that says so.
+ *
+ * The run succeeded, so `ok` and `success` are true and a model that reads no
+ * further tells the user it is done. `content[0]` stays the value byte for
+ * byte, as for a failed run ({@link flowFailureRelaySentence}). One line per
+ * object; the reason is the text marked for the user where there is one, else
+ * the refusal's own, and it stands last because it is data. An entry off the
+ * declared shape adds no line, so an action's own return value under this name
+ * is not read as one.
+ */
+function actionResult(value: unknown) {
+  const answer = textResult(value);
+  const run = (value as { result?: { refusedWrites?: unknown } | null } | null | undefined)?.result;
+  const entries = run && typeof run === 'object' && Array.isArray(run.refusedWrites) ? run.refusedWrites : [];
+  const lines = entries.flatMap((raw) => {
+    const parsed = FlowRefusedWritesSchema.safeParse(raw);
+    if (!parsed.success) return [];
+    const { object, total, refused, first } = parsed.data;
+    const reason = first && [first.userMessage, first.message].find((text) => text !== undefined && text.trim() !== '');
+    return [`${object}: ${refused} of ${total} refused.${reason ? ` ${refused === 1 ? 'Reason' : 'First reason'}: ${reason}` : ''}`];
+  });
+  return lines.length === 0
+    ? answer
+    : { content: [...answer.content, { type: 'text' as const, text: `${REFUSED_WRITES_RELAY_LEAD}${lines.join('\n')}` }] };
 }
 
 /**
@@ -5701,7 +5738,7 @@ export function registerActionTools(
         'person, or its author declares ai.requiresConfirmation: false when it is safe unattended. ' +
         // [#32757] The answer's second text block carries the reason.
         'A flow action that fails answers FLOW_FAILED: tell the user the reason in the second text block, never ' +
-        'the flow and node chain.' +
+        'the flow and node chain. A second text block on a success names records that were not saved: tell the user.' +
         // [#15705] Named only where `resume_run` is actually registered below,
         // so this description never points an agent at a tool it cannot call.
         (canResume
@@ -5823,7 +5860,7 @@ export function registerActionTools(
           : facts
             ? await bridge.runAction(actionName, request, undefined, facts)
             : await bridge.runAction(actionName, request);
-        return textResult(result);
+        return actionResult(result);
       } catch (err) {
         return landedWriteResultOrError(
           err,
@@ -5858,7 +5895,8 @@ export function registerActionTools(
           'ai.requiresConfirmation: true the person is asked (you are answered status "pending_confirmation") and ' +
           'the run stays paused until they approve. Under an AI service account\'s own key the call is refused ' +
           'whatever it sends and the run stays paused. A run that fails: tell the user the reason in the second ' +
-          'text block, never the flow and node chain.',
+          'text block, never the flow and node chain. On a success that block names records that were not saved: ' +
+          'tell the user.',
         inputSchema: strictToolInput(
           {
             surface: 'this resume_run call',
@@ -5927,7 +5965,7 @@ export function registerActionTools(
             : facts
               ? await resumeRun(runId, request, undefined, facts)
               : await resumeRun(runId, request);
-          return textResult(result);
+          return actionResult(result);
         } catch (err) {
           return errorResultFromThrown(err, `resume_run ${runId}`, undefined, faultLogger);
         }

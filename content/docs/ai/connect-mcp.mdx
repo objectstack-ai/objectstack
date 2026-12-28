@@ -288,7 +288,7 @@ is installed:
 | `aggregate_records` | Grouped aggregation (registered when the active driver supports it) |
 | `create_record` / `update_record` / `delete_record` | Write data |
 | `delete_records` | Delete many records of one object, by a filter or an id list, at most 200 per call (an OAuth token needs both `data:read` and `data:write`) |
-| `list_actions` / `run_action` | Discover and invoke your business actions by name |
+| `list_actions` / `run_action` | Discover and invoke your business actions by name. When a flow action succeeds but records it was given were refused, the answer carries them under `result.refusedWrites`, and a second text block tells the assistant to say so, with the reason |
 | `resume_run` | Finish a flow action that paused on a screen, by submitting the screen's values |
 | `read_file` | Read a file a record carries: its text (text files, PDF, Word `.docx`) or the image itself, with its size, the byte cap and a short-lived download link |
 | `create_upload_link` | Hand the user a single-use link that uploads a file onto a record's file field or its attachments (up to 10 files, sent together, for a multi-file field) |

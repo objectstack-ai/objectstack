@@ -206,3 +206,36 @@ describe('#24914 — every flow door carries the inner refusal in its 400 FLOW_F
         expect(body.error.details.summary).toEqual(SUMMARY);
     });
 });
+
+/**
+ * `AutomationResult.refusedWrites`: a run that succeeds with records its steps
+ * were given refused. Every door serves a success whole, so the member reaches
+ * the caller beside `success`; and it is no part of a failure's details.
+ */
+describe('every flow door relays refusedWrites on a success, and none on a failure', () => {
+    const refusedWrites: AutomationResult['refusedWrites'] = [
+        { object: 'crm_account', total: 2, written: 0, refused: 2, first: { ...INNER, userMessage: USER_TEXT } },
+    ];
+
+    it.each(DOORS.filter(([door]) => door !== 'resume'))('%s: the answer names them, beside an unchanged success', async (_door, via) => {
+        const { status, body } = await via({ success: true, output: {}, refusedWrites });
+        expect(status).toBe(200);
+        expect(body.data).toEqual({ success: true, output: {}, refusedWrites });
+    });
+
+    it('resume: the same', async () => {
+        const { dispatcher, automation } = makeDispatcher({ success: true });
+        automation.resume.mockImplementation(async () => ({ success: true, refusedWrites }) as never);
+        const res: any = await dispatcher.handleAutomation(`/${FLOW}/runs/run_1/resume`, 'POST', {}, CTX);
+        expect(res.response.status).toBe(200);
+        expect(res.response.body.data).toMatchObject({ success: true, refusedWrites });
+    });
+
+    it.each(DOORS)('%s: a failure keeps its declared details, whatever the result carries', async (_door, via) => {
+        const { status, body } = await via({ ...FAILED_MARKED, errorMessage: 'E', refusedWrites });
+        expect(status).toBe(400);
+        expect(body.error.details).toMatchObject({ errorMessage: 'E', summary: SUMMARY, innerRefusal: INNER });
+        expect(Object.keys(body.error.details.innerRefusal)).toEqual(['code', 'message']);
+        expect(JSON.stringify(body)).not.toContain('refusedWrites');
+    });
+});
