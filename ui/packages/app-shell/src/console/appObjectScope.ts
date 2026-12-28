@@ -1025,15 +1025,18 @@ function readObjectRouteNames(
   // object only). objectstack#41809 — the wait is for the presence read's
   // answer, then for the served names it answered (no request of their own)
   // to be in the scope this route hands the view. objectstack#46443 — each
-  // name is judged on what the presence read last answered of it, so a page
-  // already drawn never falls back to its skeleton: a metadata refresh asks
-  // every name again and keeps the last answer while it does, and the open
-  // palette puts its entries' names among the route's own (`names`), where one
-  // this runtime does not register is asked by name.
+  // name is judged on what the presence read last answered of it, so this wait
+  // does not take a page already drawn away: a refresh asks every name again
+  // and keeps the last answer while it does, and the open palette puts its
+  // entries' names among the route's own (`names`), where one this runtime does
+  // not register is asked by name. It speaks for this wait alone: a refresh
+  // that empties the app bundle too (a publish) still sends the route to its
+  // skeleton, in `readObjectsReferencing`.
   const waited = waitedCandidates.filter((name) => name !== objectName && !relatedNames.includes(name));
   const { presence, held } = readObjectPresence(readObjectScope, undefined, waited);
   const holds = (objects: readonly unknown[], name: string) => objects.some((o: any) => o?.name === name);
-  // A failed read the server answered keeps that answer until the next one.
+  // A failed read keeps what the server said, where `failedReadAnswer` records
+  // it (not a 401 or a 403, nor an answer without a code), until the next one.
   const failures = (presence as Partial<ScopeReadOutcomes>).answers ?? {};
   const decided =
     held !== null &&

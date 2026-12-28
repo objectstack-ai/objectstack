@@ -251,8 +251,10 @@ const server = {
   holdNames: null as Promise<void> | null,
   /** objectstack#46443 — while set, a by-name object read answers once it resolves. */
   holdItems: null as Promise<void> | null,
-  /** objectstack#46443 — while set, a `?names=` read fails with this server answer. */
-  failNames: null as { httpStatus: number; code: string } | null,
+  /** objectstack#46443 — while set, a `?names=` read fails with this answer (`{}`: no server answered). */
+  failNames: null as { httpStatus?: number; code?: string } | null,
+  /** objectstack#46443 — the by-name read of this object fails with this server answer. */
+  failItem: null as { name: string; httpStatus: number; code: string } | null,
 };
 
 function makeAdapter() {
@@ -271,7 +273,7 @@ function makeAdapter() {
           // holds and leaves an absent one out, as the list door does.
           if (options?.names) {
             server.calls.push(`${type}?names=${options.names.join(',')}`);
-            if (server.failNames) return Promise.reject(Object.assign(new Error(server.failNames.code), server.failNames));
+            if (server.failNames) return Promise.reject(Object.assign(new Error('names read failed'), server.failNames));
             // objectstack#41809 — and leaves out a name the caller is refused, as it leaves out an absent one.
             const named: any[] =
               type === 'object' ? server.objects.filter((o: any) => options.names!.includes(o.name) && !server.refuse[o.name]) : [];
@@ -297,7 +299,8 @@ function makeAdapter() {
             server.holdItems = null;
             return held.then(() => getItem(type, name));
           }
-          const refusal = type === 'object' ? server.refuse[name] : undefined;
+          const { failItem } = server;
+          const refusal = type !== 'object' ? undefined : failItem?.name === name ? { httpStatus: failItem.httpStatus, code: failItem.code } : server.refuse[name];
           if (refusal) return Promise.reject(Object.assign(new Error(refusal.code), refusal));
           const item = (type === 'object' ? server.objects : []).find((o) => o.name === name);
           return item
@@ -374,6 +377,7 @@ beforeEach(() => {
   server.refuse = {};
   server.holdNames = null;
   server.failNames = null;
+  server.failItem = null;
   server.holdItems = null;
   recordViewRenders.length = 0;
   pageDrawer.on = false;
@@ -1094,11 +1098,43 @@ describe('a record route with a slotted page reads the objects its slots list (o
     });
   });
 
-  it('opened with the palette in its address, it is drawn without the list of an object this install does not register', async () => {
-    const app: Doc = { ...CRM_APP, navigation: [...CRM_APP.navigation, objectEntry('crm_retired')] };
-    server.apps = [app];
-    await open(slotted('crm_retired'), app, '/apps/crm/crm_account/record/r1?palette=1');
-    expect(recordViewRenders[0]).not.toContain('crm_retired');
+  it('a presence read that fails with no answer from the server does not hold the page', async () => {
+    server.failNames = {};
+    await open(slotted('crm_campaign'));
+    expect(recordViewRenders[0]).not.toContain('crm_campaign');
+  });
+
+  describe('opened with the palette in its address, which asks for a listed object by name', () => {
+    const paletteOver = (objectName: string) => {
+      const app: Doc = { ...CRM_APP, navigation: [...CRM_APP.navigation, objectEntry(objectName)] };
+      server.apps = [app];
+      return () => open(slotted(objectName), app, '/apps/crm/crm_account/record/r1?palette=1');
+    };
+
+    it('it is drawn without the list of an object this install does not register', async () => {
+      await paletteOver('crm_retired')();
+      expect(recordViewRenders[0]).not.toContain('crm_retired');
+    });
+
+    it('a by-name read that fails does not hold it', async () => {
+      server.failItem = { name: 'crm_campaign', httpStatus: 503, code: 'SERVICE_UNAVAILABLE' };
+      await paletteOver('crm_campaign')();
+      expect(server.calls).toContain('object/crm_campaign');
+      expect(screen.getByTestId('record-view')).toBeInTheDocument();
+    });
+
+    it('it is not drawn before the object it lists is there', async () => {
+      let land!: () => void;
+      server.holdItems = new Promise<void>((resolve) => { land = resolve; });
+      const opened = paletteOver('crm_campaign')();
+      await waitFor(() => expect(objectCalls().some((c) => c.startsWith('object?names='))).toBe(true));
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing is drawn before the read answers
+      await act(async () => { await settle(); });
+      expect(screen.queryByTestId('record-view')).toBeNull();
+      land();
+      await opened;
+      expect(recordViewRenders[0]).toContain('crm_campaign');
+    });
   });
 
   it('CONTROL: a slotted page that lists only what points at the record asks nothing more', async () => {
