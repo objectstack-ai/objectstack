@@ -74,7 +74,7 @@ function harness(boot: () => Promise<VerifyStack>) {
 }
 
 describe('#44077: a bulk user import and the department column', () => {
-  const h = harness(() => bootStack(crmStack as never));
+  const h = harness(() => bootStack(crmStack as never, { companies: 'any-number' }));
   const units: Record<string, string> = {};
 
   beforeAll(async () => {
@@ -309,7 +309,7 @@ const harborDelegate = delegateOf('Harbor Ltd', 'crm_harbor_delegate');
 
 describe('#45334: a position in a second department, where the administrator or the database does not allow it', () => {
   const app = crmStack as unknown as { permissions: unknown[] };
-  const h = harness(() => bootStack({ ...app, permissions: [...app.permissions, northDelegate, harborDelegate] } as never));
+  const h = harness(() => bootStack({ ...app, permissions: [...app.permissions, northDelegate, harborDelegate] } as never, { companies: 'any-number' }));
   const position = 'crm_sales_manager';
   const units: Record<string, string> = {};
 

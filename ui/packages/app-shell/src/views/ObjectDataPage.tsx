@@ -109,6 +109,7 @@ import {
   PREVIEW_QUERY_VALUE,
 } from '../preview/PreviewModeContext.js';
 import { usePreviewListDataSource } from '../preview/unpublishedObjectReads.js';
+import { DesignModeRecords, designModeRecordSource, useDesignModeRecordRefusal, useHeldInDesignMode } from './designModeRecords.js';
 import { useTenancyPosture } from '../hooks/useTenancyPosture.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import { useToolbarFocusAfterReset } from './ListDraftActions.js';
@@ -344,6 +345,8 @@ function addressPanelFilterConditionCount(searchParams: URLSearchParams): number
  */
 export const TRAIL_NEW_PARENT_READ_TIMEOUT_MS = 5000;
 
+const callNow = (go: () => void): void => go();
+
 export function ObjectDataPage({ dataSource, objects }: any) {
   const exportGrantLink = useExportGrantLink();
   const { appName, objectName } = useParams();
@@ -386,7 +389,9 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   // objectstack#34807 — in the draft preview the list reads its object
   // definition with the draft-only fields marked, so a column on one is drawn
   // empty instead of refusing the whole list query; outside it, the adapter.
-  const listDataSource = usePreviewListDataSource(dataSource, objectDef);
+  // objectstack#46438 — in the app's Design mode this list changes no record either.
+  const designModeRefusal = useDesignModeRecordRefusal();
+  const listDataSource = designModeRecordSource(usePreviewListDataSource(dataSource, objectDef), designModeRefusal);
 
   // ADR-0047 filter persistence — same wiring as InterfaceListPage: the
   // `uf_*` chips are restored with the list's seed (below), once per object
@@ -646,6 +651,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   // object) has no record surface: its rows open nothing.
   const recordServed = servesRecordRead(objectName, perms);
   const openRecordForm = useRecordFormOpener();
+  const startNew = useHeldInDesignMode(callNow);
   const phone = usePhoneViewport();
   const recordUrl = React.useCallback(
     (id: string | number) =>
@@ -834,6 +840,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
         rowHeight: true,
         group: true,
         hideFields: true,
+        ...(designModeRefusal === null ? {} : { editInline: false }),
       },
       showRecordCount: true,
       // Deliberately NO `onSortChange` / `onFilterChange` persistence hooks in
@@ -841,7 +848,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
       // The list's own changes go to the ADDRESS only, through `ListView`'s
       // host callbacks below (objectstack#36408).
     };
-  }, [objectDef, columns, urlFilters, listSeed, kanban, calendar, gallery, userFilters, allowedVisualizations]);
+  }, [objectDef, columns, urlFilters, listSeed, kanban, calendar, gallery, userFilters, allowedVisualizations, designModeRefusal]);
 
   // "Save as view" — the one exit into the workspace: materialize the current
   // URL conditions as a new saved view, then navigate to it. Resolves whether
@@ -1031,7 +1038,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   const newButton = objectCanCreate && createVisible ? (
     <Button
       size="sm"
-      onClick={() => {
+      onClick={() => startNew(() => {
         // objectstack#35601 — under a source, New is that record's child:
         // the record form overlay, linked to it (as the related list's New).
         if (source && sourceField) {
@@ -1077,7 +1084,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
           return;
         }
         navigate('../new', { relative: 'path' });
-      }}
+      })}
       disabled={createDisabled || newPending}
       aria-busy={newPending || undefined}
       className="shadow-none gap-1.5 h-8 sm:h-9"
@@ -1267,6 +1274,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
       <div className="flex-1 min-h-0 overflow-auto">
         {schema && (
           <RelatedRecordActionsProvider value={recordLinks}>
+            <DesignModeRecords refusal={designModeRefusal}>
             <ListView
               // objectstack#36577 — one list per seed: a new object or a
               // 「Reset」 remounts it on the address it was seeded from.
@@ -1305,7 +1313,9 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               // 「Filtered by」 tags; the list filters on them and draws no
               // second, locked chip for them.
               hostDrawnConditionFields={urlFilters.map(([field]) => field)}
+              editingHeld={designModeRefusal === null ? undefined : 'designMode'}
             />
+            </DesignModeRecords>
           </RelatedRecordActionsProvider>
         )}
       </div>

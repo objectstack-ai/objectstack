@@ -62,6 +62,7 @@ import { AttachmentLinkContext } from './attachmentLink.js';
 import { ActionConfirmDialog, type ConfirmDialogState } from './ActionConfirmDialog.js';
 import { AttachmentDropHint, AttachmentUploadRow, useAttachmentUploads } from './AttachmentUploadRows.js';
 import { RECORD_PAGE_ATTACHMENT_ROWS, recordAttachmentsCountField } from './recordPagePayload.js';
+import { useDesignModeActive } from '../layout/designMode.js';
 
 /** A file's comments, with the comment surfaces they are drawn with: loaded when first opened. */
 const AttachmentComments = React.lazy(() => import('./AttachmentComments.js'));
@@ -328,7 +329,9 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
    * so the panel offers none of its writes there, nor a file's comments (a
    * place to write one): it lists the files.
    */
-  const previewing = usePreviewMode();
+  // Nor in the app's Design mode, where nothing on the page is saved (objectstack#46438).
+  const inDesignMode = useDesignModeActive();
+  const previewing = usePreviewMode() || inDesignMode;
   const canUpload = !previewing && resolveAffordance('attachmentUpload', { objectName: 'sys_attachment', perms }).allowed;
   const canDelete = resolveAffordance('attachmentDelete', { objectName: 'sys_attachment', perms }).allowed;
   /**

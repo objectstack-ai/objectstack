@@ -62,7 +62,7 @@ describe('[#44093] the companies each post covers', () => {
   };
 
   beforeAll(async () => {
-    stack = await bootStack(app);
+    stack = await bootStack(app, { companies: 'any-number' });
     admin = await stack.signIn();
     ql = await stack.kernel.getServiceAsync('objectql');
     await stack.signUp('pco-zhang@verify.test');
