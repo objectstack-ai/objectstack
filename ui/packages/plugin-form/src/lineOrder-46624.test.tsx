@@ -17,7 +17,7 @@
  */
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { MetadataCtx, RecordContextProvider, SchemaRendererProvider } from '@object-ui/react';
 import { registerAllFields } from '@object-ui/fields';
 import { LineItemsPanel } from './LineItemsPanel';
@@ -103,6 +103,53 @@ describe('lines whose default list view has a sort', () => {
       else expect(orders.at(-1)).toEqual([['position', 'asc'], ['id', 'asc']]);
       cleanup();
     }
+  });
+});
+
+describe('the record:line_items panel', () => {
+  /** The panel over a registry in `status`, and what it asked the lines in. */
+  async function panel(status: 'loading' | 'ready', child: object, listed: object[] = []) {
+    let landed = false;
+    const find = vi.fn(async (_object: string, _query: { $orderby?: Record<string, string> }) => {
+      return { data: [{ id: 'l1', invoice: 'i1', item: 'Bolt' }] };
+    });
+    const ds = { find, findOne: vi.fn(async () => ({ id: 'i1' })), getObjectSchema: vi.fn(async () => child), onMutation: () => () => {} };
+    const tree = (now: typeof status) => {
+      landed ||= now === 'ready';
+      return (
+        <MetadataCtx.Provider value={{
+          apps: [], objects: landed ? listed : [], dashboards: [], reports: [], pages: [], loading: false, error: null,
+          refresh: async () => {}, invalidate: () => {}, ensureType: async () => [], getItem: async () => null, getItemsByType: () => [],
+          getTypeStatus: () => now,
+        } as never}>
+          {surfaces['the record:line_items panel'](ds as never)}
+        </MetadataCtx.Provider>
+      );
+    };
+    const view = render(tree(status));
+    return {
+      asked: () => find.mock.calls.map(([, { $orderby }]) => Object.entries($orderby ?? {})),
+      becomes: (next: typeof status) => act(async () => { view.rerender(tree(next)); }),
+    };
+  }
+
+  it('waits for the list views on the wire, so the lines come once and keep their order', async () => {
+    const child = line(true);
+    const { asked, becomes } = await panel('loading', child, [{ ...child, list: { sort: [{ field: 'item', order: 'desc' }] } }]);
+    await act(async () => {});
+    expect(asked()).toEqual([]);
+    await becomes('ready');
+    await waitFor(() => expect(asked()).toEqual([[['item', 'desc']]]));
+    // Read again later, the registry still answers with what it holds.
+    await becomes('loading');
+    await becomes('ready');
+    expect(asked()).toHaveLength(1);
+  });
+
+  it('loads the lines by their creation when the server refuses to sort by the position field', async () => {
+    const child = line(true);
+    const { asked } = await panel('ready', { ...child, fields: { ...child.fields, position: { type: 'formula', label: 'Position' } } });
+    await waitFor(() => expect(asked()).toEqual([[['created_at', 'asc'], ['id', 'asc']]]));
   });
 });
 

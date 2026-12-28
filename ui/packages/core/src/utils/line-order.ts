@@ -7,7 +7,9 @@
  */
 
 import { deriveInlineGridSortField } from '@objectstack/spec/browser-safe';
+import { isPlatformSortableField, readObjectSortability } from './column-sortability.js';
 import { convertSortToQueryParams, type QuerySortEntry } from './sort-query.js';
+import { isUnmaterializedFieldType } from './unmaterialized-fields.js';
 
 /** One entry of a sort, the array spelling of `$orderby`. */
 export interface LineOrderEntry {
@@ -28,20 +30,36 @@ export interface LineOrderEntry {
  * 3. Else the order the lines were created in.
  *
  * In the last two the record id breaks ties. `childDef` is the child's
- * definition as served: a field left out of it (the reader may not see it) is
- * not asked for, because the server refuses the whole read for one.
+ * definition as served: a field left out of it (the reader may not see it), or
+ * one the server does not sort by, is not asked for, because the server refuses
+ * the whole read for one.
  */
 export function documentLineOrder(
   childDef: { fields?: unknown } | null | undefined,
   declared?: readonly LineOrderEntry[],
 ): LineOrderEntry[] {
-  const fields = childDef?.fields;
-  const serves = (field: string) => !!fields && typeof fields === 'object' && Object.prototype.hasOwnProperty.call(fields, field);
-  const inherited = (declared ?? []).filter(({ field }) => field === 'id' || serves(field));
+  const sorts = (field: string) => sortsBy(childDef, field);
+  const inherited = (declared ?? []).filter(({ field }) => field === 'id' || sorts(field));
   if (inherited.length > 0) return inherited;
   const position = deriveInlineGridSortField(childDef);
-  if (position) return byField(position);
-  return serves('created_at') ? byField('created_at') : [{ field: 'id', order: 'asc' }];
+  if (position && sorts(position)) return byField(position);
+  return sorts('created_at') ? byField('created_at') : [{ field: 'id', order: 'asc' }];
+}
+
+/**
+ * Whether the server orders `childDef`'s records by `field`. Its own answer
+ * where the definition carries one (`readObjectSortability`: an object read by
+ * name does); a definition out of a list carries none, and is judged by the two
+ * facts that answer is made of, a type with no stored column and the author's
+ * `sortable: false`.
+ */
+function sortsBy(childDef: { fields?: unknown } | null | undefined, field: string): boolean {
+  const fields = childDef?.fields;
+  if (!fields || typeof fields !== 'object' || !Object.prototype.hasOwnProperty.call(fields, field)) return false;
+  const served = readObjectSortability(childDef);
+  if (served) return isPlatformSortableField(served, field);
+  const def = (fields as Record<string, { sortable?: unknown } | null | undefined>)[field];
+  return !isUnmaterializedFieldType(def) && def?.sortable !== false;
 }
 
 const byField = (field: string): LineOrderEntry[] => [{ field, order: 'asc' }, { field: 'id', order: 'asc' }];

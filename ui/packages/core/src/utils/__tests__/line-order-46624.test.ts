@@ -9,6 +9,7 @@
 /** objectstack#46624 — the one rule for the order a document's lines are read in. */
 
 import { describe, expect, it } from 'vitest';
+import { attachObjectSortability } from '../column-sortability';
 import { defaultListViewSort, documentLineOrder, relatedLineOrder } from '../line-order';
 
 const ID = { field: 'id', order: 'asc' };
@@ -40,6 +41,27 @@ describe('documentLineOrder', () => {
     expect(documentLineOrder(def('created_at'))).toEqual([{ field: 'created_at', order: 'asc' }, ID]);
     expect(documentLineOrder(def('created_at'), [])).toEqual([{ field: 'created_at', order: 'asc' }, ID]);
     for (const none of [def('amount'), {}, { fields: null }, null, undefined]) expect(documentLineOrder(none)).toEqual([ID]);
+  });
+});
+
+describe('a field the server does not sort by', () => {
+  const lines = (position: object) => ({ fields: { ...def('created_at', 'item').fields, position } });
+  const byCreation = [{ field: 'created_at', order: 'asc' }, ID];
+
+  it('is not asked for: a formula, or one that declares `sortable: false`', () => {
+    for (const position of [{ type: 'formula' }, { type: 'number', sortable: false }]) {
+      expect(documentLineOrder(lines(position))).toEqual(byCreation);
+      expect(documentLineOrder(lines(position), [{ field: 'position', order: 'desc' }, { field: 'item', order: 'asc' }])).toEqual([{ field: 'item', order: 'asc' }]);
+    }
+    expect(documentLineOrder(lines({ type: 'number', sortable: true }))).toEqual([{ field: 'position', order: 'asc' }, ID]);
+  });
+
+  it('is told by the server\'s own answer where the definition carries one', () => {
+    const served = (position: object | undefined) => attachObjectSortability(lines({ type: 'number' }), {
+      fields: { id: { sortable: true }, created_at: { sortable: true }, item: { sortable: true }, ...(position ? { position } : {}) },
+    });
+    expect(documentLineOrder(served({ sortable: true }))).toEqual([{ field: 'position', order: 'asc' }, ID]);
+    for (const refused of [{ sortable: false, reason: 'virtual-type' }, undefined]) expect(documentLineOrder(served(refused))).toEqual(byCreation);
   });
 });
 

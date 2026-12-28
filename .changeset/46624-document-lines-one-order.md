@@ -1,5 +1,6 @@
 ---
 '@object-ui/core': patch
+'@object-ui/react': patch
 '@object-ui/plugin-form': patch
 '@object-ui/plugin-detail': patch
 '@object-ui/app-shell': patch
@@ -18,6 +19,8 @@ The lines of an invoice could show as 3, 1, 0, 2: the record page asked for them
 3. Else the lines' position field, the one the line grid stamps (`position`, `sort_order`, `sequence`, `line_no`, `line_number` or `sort`).
 4. Else the order they were created in.
 
-A field the reader may not see is left out of steps 2 to 4. A `lookup` child keeps the order it had.
+A field the reader may not see, or one the server does not sort by (a formula, or `sortable: false`), is left out of steps 2 to 4. A `lookup` child keeps the order it had, and so do the short lists of a `record:reference_rail`, which ask for no order.
+
+The two blocks read the default list view off the objects the page around them was handed (`useListedObject`), so they ask in the right order from their first read on, and the lines do not move when something else on the page loads the object registry.
 
 The grids people drag lines in, in the edit form and in a record page's edit state, go by the position field, else by the order of creation, and never by the list view's sort. Lines saved together carry the same time, so without a position field their order is fixed, but it is not the order they were typed in. Give the child a `position` number field to keep that.

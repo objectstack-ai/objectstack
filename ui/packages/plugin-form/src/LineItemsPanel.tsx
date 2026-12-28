@@ -41,7 +41,7 @@ import { useRepeatableSave } from './useRepeatableSave';
 import { fieldWriteGate, lineFieldAccess } from './fieldWriteGate';
 import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
-import { sameRelatedRows, useMetadataSelector, useRelatedReader } from '@object-ui/react';
+import { sameRelatedRows, useListedObject, useRelatedReader } from '@object-ui/react';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { totalsToCorrect } from './storedTotals';
 import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, offGridDependentColumns, parentHandLockHolds } from './deriveMasterDetail';
@@ -515,14 +515,18 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   const scopeFilter = useResolvedFilter(schema.filter, filterScope);
   const filterKey = JSON.stringify(scopeFilter ?? null);
   // objectstack#46624 — a panel with no usable `sort` reads the lines in the order
-  // every surface reads a document's lines in.
-  // The object registry holds the child's list views; ⛔ reading
-  // `metadata.objects` starts that whole read, so only once it is there.
-  const listedChild = useMetadataSelector((metadata) =>
-    ((metadata.getTypeStatus?.('object') ?? 'ready') === 'ready'
-      ? (metadata.objects.find((object: any) => object?.name === schema.childObject) as ObjectWithListViews | undefined)
-      : undefined));
-  const order = convertSortToQueryParams(schema.sort)
+  // every surface reads a document's lines in. The page lists the child with its
+  // list views, which the schema loaded above leaves out.
+  const { object: listedChild, pending: listedChildPending } = useListedObject<ObjectWithListViews>(schema.childObject);
+  const ownOrder = convertSortToQueryParams(schema.sort);
+  // While the registry that may list the child is on the wire, the FIRST read
+  // waits for it: read before, the lines would change their order when it lands.
+  // Settled once per child, so a later load of the registry holds no re-read.
+  const [orderSettledFor, setOrderSettledFor] = useState<string | undefined>(undefined);
+  if (schemaLoadedFor === schema.childObject && orderSettledFor !== schemaLoadedFor && (ownOrder || !listedChildPending)) {
+    setOrderSettledFor(schemaLoadedFor);
+  }
+  const order = ownOrder
     ?? convertSortToQueryParams(documentLineOrder(childSchema ?? listedChild, defaultListViewSort(listedChild ?? childSchema)));
   const sortKey = JSON.stringify(order);
   const listFilterResult = useMemo(
@@ -657,7 +661,8 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     // object has settled, so a withheld relationship field or filter clause is
     // known before the read. Stay in the loading state meanwhile (not the
     // empty grid), and re-run when it settles.
-    if (schema.childObject && schemaLoadedFor !== schema.childObject) {
+    // objectstack#46624 — and until the lines' order is known, the same way.
+    if (schema.childObject && (schemaLoadedFor !== schema.childObject || orderSettledFor !== schema.childObject)) {
       // This wait issued no read, so it is NOT a run: restore the last run's
       // shape, or the next load (once the schema settles) would read a child
       // object change as "same rows as the last run" and HOLD a dirty reload
@@ -804,6 +809,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     schema.limit,
     filterRefusal,
     schemaLoadedFor,
+    orderSettledFor,
     relationshipFieldWithheld,
     withheldKey,
     listFilterNode,

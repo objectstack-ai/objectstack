@@ -17,8 +17,8 @@ import {
   ElementDataSourceGate,
   useActionTextLocalizer,
   useFilterScope,
+  useListedObject,
   useMetadataItem,
-  useMetadataSelector,
   useRecordContext,
   useResolvedFilter,
   usePreviewMode,
@@ -270,14 +270,9 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
   // lines: they take the body-table look wherever the page puts them, a tab or
   // a section of an authored page included, with nothing to declare. The
   // relationship says so in the child's own definition, the one read above.
-  // An object registry another reader has already loaded answers on the first
-  // paint. ⛔ Reading `metadata.objects` starts that whole read, so it is
-  // read only once it is there: a related list never asks for it.
+  // The page's own objects answer on the first paint (`useListedObject`).
   const relationshipField = schema.relationshipField;
-  const listedObjectDef = useMetadataSelector((metadata) =>
-    ((metadata.getTypeStatus?.('object') ?? 'ready') === 'ready'
-      ? (metadata.objects.find((object: any) => object?.name === objectName) as { fields?: Record<string, RelationshipFieldDef | undefined> } | undefined)
-      : undefined));
+  const { object: listedObjectDef } = useListedObject<{ fields?: Record<string, RelationshipFieldDef | undefined> }>(objectName);
   const relationship = (relatedObjectDef ?? listedObjectDef)?.fields?.[relationshipField ?? '']
     ?? listedObjectDef?.fields?.[relationshipField ?? ''];
   // objectstack#46624 — a list of the document's lines that declares no order
