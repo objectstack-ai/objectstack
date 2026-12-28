@@ -11,6 +11,7 @@
 import * as React from 'react';
 import { useLocation, type NavigateFunction } from 'react-router-dom';
 import type { StudioPaletteSurface } from '../../chrome/CommandPalette.js';
+import { confirmUnsavedLeaveTo } from '../../chrome/unsavedEdits.js';
 import { useCommandPaletteProviderMounted } from '../../context/CommandPaletteProvider.js';
 import { StudioPaletteGroups } from './StudioPaletteGroups.js';
 import { openStudioPaletteAddress } from './studioPaletteModel.js';
@@ -124,11 +125,23 @@ export function useStudioSurfaceNavigation({
   );
   // objectstack#36899 — a menu entry or a palette pick that is the page
   // already shown, on another query, asks about unsaved work first: the
-  // shell's link guard lets a link to the page already shown through.
+  // shell's link guard lets such a link through unless the page says its open
+  // item is in the query (objectstack#46596). There the guard has asked, and
+  // the menu's link is not asked about again.
   // objectstack#36909 — it used to remount the open pillar too, so the pillar
   // read the new deep link at mount; no pillar draws a page any more, and the
   // area's pages read their own query.
-  const reenterPillar = React.useCallback((_search: string): boolean => confirmLeavePillar(), [confirmLeavePillar]);
+  const reenterPillar = React.useCallback(
+    (_search: string, href?: string): boolean => {
+      if (href === undefined) return confirmLeavePillar();
+      let agreed = false;
+      confirmUnsavedLeaveTo(href, () => {
+        agreed = true;
+      });
+      return agreed;
+    },
+    [confirmLeavePillar],
+  );
   // objectstack#26708 — a package that is not there has no menu.
   const showMenu = !pkgMissing;
 

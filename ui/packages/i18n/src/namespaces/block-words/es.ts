@@ -86,6 +86,8 @@ const es = {
     changedAt: "Mientras subía su archivo, se añadió la versión {{version}} ({{time}}). Su archivo está subido, pero aún no se usa.",
     view: "Ver la versión {{version}}",
     uploadAs: "Subir como versión {{version}}",
+    notLatest: "Está viendo la versión {{version}}, que no es la más reciente.",
+    viewLatest: "Ver la más reciente",
     keepBoth: "Conservar ambos",
     keepBothHint: "Se guarda como un adjunto aparte",
     asVersion: "Subir como nueva versión",

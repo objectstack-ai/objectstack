@@ -53,6 +53,10 @@
  * write asks for a move to another company (`move-record-company.ts` in
  * `@objectstack/core`, [#44086]); so a system write and a move are judged here.
  *
+ * Whether a person REACHES the company they name is not asked here: the
+ * authorization step has refused that before ([#46272], `company-naming-gate.ts`
+ * in `@objectstack/plugin-security`).
+ *
  * ⛔ A unit is looked up inside the write's organization only, by a system write
  * too ({@link organizationOf}): the organization the context names, and where it
  * names none, the record's. Where neither names one (an object without the
@@ -68,7 +72,7 @@
  * meanwhile is refused as a missing unit. A company derived here is not held,
  * nor is one a system write names, as with any link the platform fills. Where its unit is
  * deleted between the read and the commit, the mark names a unit that is gone:
- * it answers nothing for the next record, and only the record scope `company` reads it.
+ * it answers nothing for the next record, and no company is reached by it.
  *
  * ## On which objects
  *
@@ -84,7 +88,9 @@
  * The system's, pinned to the write's organization and inside the write's
  * transaction. The mark is a fact about the record, not something handed to the
  * caller: a source or a master the caller cannot read refuses the insert in the
- * reference check, before anything is stored. Only the record scope `company` reads the mark.
+ * reference check, before anything is stored. The record scope `company`, a default
+ * visibility that says "own company", and a row rule or a sharing rule whose
+ * condition names the column decide access by the mark.
  */
 
 import {
@@ -158,9 +164,10 @@ export function carriesOwningCompany(schema: unknown): boolean {
 }
 
 /**
- * May this caller name the company of a record it creates? Anyone who may create
- * it, but the guest (ADR-0138 D1): an anonymous caller assigns nobody, a company
- * no more than an owner, so the create-side read-only strip keeps the column.
+ * May this caller name a company on a record it creates at all? Anyone who may
+ * create it, but the guest (ADR-0138 D1): an anonymous caller assigns nobody, a
+ * company no more than an owner, so the create-side read-only strip keeps the
+ * column. WHICH company is the authorization step's (module header).
  */
 export function callerMayNameOwningCompany(schema: unknown, context: ExecutionContext | undefined): boolean {
   const guest = context?.principalKind === 'guest' && !context.userId;

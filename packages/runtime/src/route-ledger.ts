@@ -500,7 +500,7 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'visibility is then its own declaration). Same authority, query set and caller as the row above' },
   { route: 'PUT /security/object-default-visibility/:object', domain: '/security', disposition: 'server-only',
     note: 'ADR-0168 D3.1 — set an installed app\'s object\'s default visibility. Body `{ sharingModel, confirmWidening? }`, '
-      + '`sharingModel` one of `private` / `public_read` / `public_read_write`, or `null` to restore the app\'s value. Writes ONE key, '
+      + '`sharingModel` one of `CUSTOM_SHARING_MODELS`, or `null` to restore the app\'s value. Writes ONE key, '
       + '`sharingModel`, of the object extension row of the app\'s paired `.custom` package through the metadata protocol\'s '
       + '`saveMetaItem` (the pending draft too, when one exists; ⛔ never publishes it); a value equal to the app\'s takes the key '
       + 'off. A value wider than the app\'s without `confirmWidening: true` is 400 `VALIDATION_FAILED` on `confirmWidening`, nothing '
@@ -549,7 +549,8 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + '`sharingModel: { object, sharingModel }`, and the page `limit` (default 50, at most 200) / `offset`. Answer '
       + '`AccessImpactAnswerSchema`: `total` people changed, `counts`, the page of `people` (lost, gained, remaining sources), '
       + '`truncated`, `holdersComplete`, `notices`, `rowLevelRules`. READ-ONLY: POST only because the proposal is a body; it writes '
-      + 'no metadata row, history row or cache entry. 400 `VALIDATION_ERROR` with `reason` for a proposal no saving door would take; '
+      + 'no metadata row, history row or cache entry. 400 `VALIDATION_ERROR` with `reason` for a proposal no saving door would take, '
+      + 'and for a default visibility that says "own company"; '
       + '404 for an unknown position, set or object. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and the walled catalog '
       + 'refusal, both 403; the anonymous floor answers 401 first. The query set is closed and empty. NOT JS-SDK surface: its caller '
       + 'is Setup\'s save dialogs. Pinned over HTTP in `access-impact-door.http.pin.test.ts`' },

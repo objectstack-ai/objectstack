@@ -9,10 +9,14 @@
  * which says each finding in the reader's language. The unique-scope and
  * access families are drawn one finding per line in the door's own sentence
  * (`describe`), the sentence the CLI prints for the same refusal.
+ *
+ * Beside an upgrade's findings: the permission sets it would leave granting
+ * nothing (`ClosedSetsNote`), which nothing here confirms.
  */
 
 import { AlertTriangle } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { ClosedSetsNote } from './ClosedSetsNote.js';
 import { SchemaUpgradeFindings } from './SchemaUpgradeFindings.js';
 import type { InstallConfirmDoor, InstallConfirmRefusal } from './installConfirmations.js';
 
@@ -23,7 +27,12 @@ export function InstallConfirmFindings({ refusal, door = 'runtime' }: {
 }) {
   const { t } = useObjectTranslation();
   if (refusal.family === 'schemaUpgrade') {
-    return <SchemaUpgradeFindings plan={refusal.plan} refused door={door} />;
+    return (
+      <>
+        <SchemaUpgradeFindings plan={refusal.plan} refused door={door} />
+        <ClosedSetsNote sets={refusal.closedSets} pending />
+      </>
+    );
   }
   const prefix = refusal.family === 'uniqueScope' ? 'marketplace.install.uniqueScope' : 'marketplace.install.accessUpgrade';
   const testId = refusal.family === 'uniqueScope' ? 'unique-scope' : 'access-upgrade';
@@ -50,6 +59,7 @@ export function InstallConfirmFindings({ refusal, door = 'runtime' }: {
           </li>
         ))}
       </ul>
+      {refusal.family === 'accessUpgrade' ? <ClosedSetsNote sets={refusal.closedSets} pending /> : null}
     </div>
   );
 }

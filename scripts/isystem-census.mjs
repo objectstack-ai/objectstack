@@ -102,18 +102,6 @@ export const NON_ELEVATION_READS = [
     why: 'linting an object definition: a system OBJECT, not an elevated operation',
   },
   {
-    file: 'packages/lint/src/validate-sharing-rule-enforceability.ts',
-    receiver: 'obj',
-    field: 'Object.isSystem',
-    why: 'same object-definition lint, sharing-rule side',
-  },
-  {
-    file: 'packages/plugins/plugin-security/src/explain-engine.ts',
-    receiver: 'schema',
-    field: 'Object.isSystem',
-    why: 'object schema under explain(), paired with the `sys_` name-prefix test',
-  },
-  {
     file: 'packages/runtime/src/system-environment-plugin.ts',
     receiver: 'result.project',
     field: 'Environment.isSystem',

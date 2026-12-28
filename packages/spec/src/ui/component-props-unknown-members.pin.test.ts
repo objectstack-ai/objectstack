@@ -263,8 +263,8 @@ on(['record:alert', 'action:group', 'action:menu'], ['visible.ast'], EXPRESSION_
 // rows' own `visible` / `disabled` predicate.
 on(['action:group', 'action:menu'], ['actions[].visible.ast', 'actions[].disabled.ast'], EXPRESSION_AST);
 on(['action:button', 'action:icon'], ['visible.ast', 'disabled.ast'], EXPRESSION_AST);
-on(['record:line_items'], ['columns[].readonlyWhen.ast', 'columns[].requiredWhen.ast'], EXPRESSION_AST);
-on(['object-master-detail-form'], ['details[].columns[].readonlyWhen.ast', 'details[].columns[].requiredWhen.ast'], EXPRESSION_AST);
+on(['record:line_items'], ['columns[].visibleWhen.ast', 'columns[].readonlyWhen.ast', 'columns[].requiredWhen.ast'], EXPRESSION_AST);
+on(['object-master-detail-form'], ['details[].columns[].visibleWhen.ast', 'details[].columns[].readonlyWhen.ast', 'details[].columns[].requiredWhen.ast'], EXPRESSION_AST);
 // [#24798] A bulk def's `confirmText` is a `template` slot, so its envelope
 // carries the same engine AST beside `source`.
 on(['object-grid', 'list-view'], ['conditionalFormatting[].condition.ast', 'bulkActionDefs[].visible.ast', 'bulkActionDefs[].confirmText.ast'], EXPRESSION_AST);
@@ -277,11 +277,11 @@ on(['action:button', 'action:icon'], ACTION_COPY_AST, EXPRESSION_AST);
 on(['action:group', 'action:menu'], ACTION_COPY_AST.map((path) => `actions[].${path}`), EXPRESSION_AST);
 // The S-forms stage: an inline form field (`customFields[]`, and a section's
 // inline entry) and the form view's `{ field }` entry carry the three `*When`
-// predicates, an option's `visibleWhen` and a grid column's two rules; a
+// predicates, an option's `visibleWhen` and a grid column's three rules; a
 // section carries its own `visibleWhen`.
 const FORM_FIELD_AST_PATHS = [
   'visibleWhen.ast', 'readonlyWhen.ast', 'requiredWhen.ast', 'options[].visibleWhen.ast',
-  'columns[].readonlyWhen.ast', 'columns[].requiredWhen.ast',
+  'columns[].visibleWhen.ast', 'columns[].readonlyWhen.ast', 'columns[].requiredWhen.ast',
 ];
 on(['object-form'], FORM_FIELD_AST_PATHS.map((p) => `customFields[].${p}`), EXPRESSION_AST);
 on(['object-form', 'object-master-detail-form'], [

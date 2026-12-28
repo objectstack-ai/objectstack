@@ -1979,6 +1979,9 @@ const de = {
     leaveConfirm: 'Ohne Speichern verlassen? Nicht gespeicherte Änderungen gehen verloren.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "Nicht summiert: unterschiedliche Einheiten",
+    notAddedCurrency: "Nicht summiert: unterschiedliche Währungen",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -4902,6 +4905,14 @@ const de = {
         targetLine: "Ziellinie",
         targetLabel: "Ziel",
         secondLayerTableOnly: "Dieses Diagramm zeigt die erste Gruppierung; die zweite steht in den berechneten Werten.",
+      },
+      readerFilters: {
+        label: "Filter für Leser",
+        add: "Filter hinzufügen",
+        remove: "Diesen Filter entfernen",
+        hint: "Wonach Personen diesen Bericht beim Lesen filtern können. Es werden nur Gruppierungen aufgeführt, die auf Datensätze verweisen. Haben die Datensätze ein Baumfeld, umfasst eine Auswahl alles darunter. Die Auswahl wird nicht gespeichert.",
+        none: "Diese Datenquelle hat keine Gruppierung, die auf Datensätze verweist. Es gibt also nichts zum Filtern.",
+        cleared: "Die Filter für Leser wurden entfernt, weil sie zur vorherigen Datenquelle gehörten.",
       },
       missing: {
         source: "Wählen Sie eine Datenquelle",

@@ -160,6 +160,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "مخفي افتراضيًا",
         helpText: "يبدأ العمود في منتقي أعمدة الشبكة بدل الظهور على الشاشة؛ ويمكن للمستخدم إظهاره. عمود الحقل المطلوب يظهر دائمًا."
       },
+      "fieldGroups.formColumns.visibleWhen": {
+        label: "مرئي عندما",
+        helpText: "شرط CEL على السجل الأصل (مثل parent.has_shelves == true). يوجد العمود في الشبكة فقط ما دام الشرط صحيحًا (TRUE) أو ما دام في أحد البنود قيمة فيه. إن لم يُحدَّد: موجود دائمًا."
+      },
       "fieldGroups.inlineEdit": {
         label: "التحرير المضمّن",
         helpText: "كيف تعدّل نماذج السجل الأصل الكائن الفرعي: شبكة قابلة للتحرير، أو قائمة تفتح كل صف منها النموذج الكامل للكائن الفرعي. إن لم يُحدَّد: الشبكة. مسموح فقط مع القائمة المرتبطة.",
@@ -3867,6 +3871,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "measures.balance": {
         label: "الرصيد",
         helpText: "يحسب كل ما قبل الفترة المختارة، أو حتى آخر يوم فيها، بدلاً مما يقع داخلها فقط. للمجاميع والأعداد، مثل المخزون في بداية الشهر ونهايته."
+      },
+      "measures.reverseSign": {
+        label: "إشارة معاكسة",
+        helpText: "يعرض المجموع بالإشارة المعاكسة، مثل البضائع المبيعة المخزنة بقيم سالبة. للمجاميع فقط."
       },
       "measures.synonyms": {
         label: "المرادفات",

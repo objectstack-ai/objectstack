@@ -302,6 +302,39 @@ describe('[#44086] POST /data/:object/move-company/default', () => {
     expect(res.body.data.companyId).toBeNull();
   });
 
+  it('[#46272] names the company the record gets where the caller could not choose it', async () => {
+    const engine = mockEngine();
+    engine.defaultOwningCompany.mockResolvedValue('bu_hk');
+    Object.assign(engine.tables, { sys_business_unit: [{ id: 'bu_hk', name: 'Hong Kong' }] });
+    const ask = async () => (await buildServer(engine).call('default', 'account', { record: {} })).body.data;
+    expect(await ask()).toMatchObject({ companyId: 'bu_hk', companyName: 'Hong Kong' });
+    // One they cannot read stays an id.
+    Object.assign(engine.tables, { sys_business_unit: [] });
+    expect(await ask()).not.toHaveProperty('companyName');
+  });
+
+  it('[#46272] says that the caller belongs to no company, where there are several and none can be told', async () => {
+    const engine = mockEngine();
+    engine.defaultOwningCompany.mockResolvedValue(null);
+    engine.getSchema.mockImplementation((name) => SCHEMAS[name] ?? { name, fields: {} });
+    const unit = (id: string) => ({ id, name: id, kind: 'company', parent_business_unit_id: null, organization_id: 'org_1', active: true });
+    const ask = async (units: unknown[], members: unknown[] = []) => {
+      Object.assign(engine.tables, { sys_business_unit: units, sys_business_unit_member: members });
+      return (await buildServer(engine).call('default', 'account', { record: {} })).body.data;
+    };
+    expect(await ask([unit(EAST), unit(SOUTH)])).toMatchObject({ companyId: null, noOwnCompany: true });
+    expect(await ask([unit(EAST), unit(SOUTH)], [{ user_id: 'u_manager', business_unit_id: EAST, organization_id: 'org_1' }])).not.toHaveProperty('noOwnCompany');
+    expect(await ask([unit(EAST)])).not.toHaveProperty('noOwnCompany');
+
+    // One whose positions cover some companies on the object chooses, though they belong to none.
+    const nameableOwningCompanies = vi.fn(async (_object: string, _options: unknown) => ({ every: false }));
+    Object.assign(engine, { nameableOwningCompanies });
+    expect(await ask([unit(EAST), unit(SOUTH)])).not.toHaveProperty('noOwnCompany');
+    expect(nameableOwningCompanies.mock.calls[0]).toEqual(['account', { context: CALLER }]);
+    nameableOwningCompanies.mockResolvedValue({ every: true });
+    expect(await ask([unit(EAST), unit(SOUTH)])).toMatchObject({ noOwnCompany: true });
+  });
+
   it.each([[undefined], [{}], [{ record: [] }], [{ record: {}, ids: [] }]])('refuses %j', async (body) => {
     expect((await buildServer(mockEngine()).call('default', 'account', body)).statusCode).toBe(400);
   });

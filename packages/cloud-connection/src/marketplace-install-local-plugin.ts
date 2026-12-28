@@ -251,6 +251,7 @@
 import type { Plugin, PluginContext } from '@objectstack/core';
 import {
     resolveAuthzContext,
+    assembleExecutionContext,
     isAuthzStoreUnavailableError,
     // ADR-0069 — the authentication-policy gate's ONE decision, asked of the
     // posture `resolveInstallPrincipal`'s shared resolver decided (see
@@ -376,6 +377,7 @@ import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
+import { closedSetAdvisories, logClosedSets, withClosedSets, type InstallClosedSetAdvisory } from './marketplace-install-local-closed-sets.js';
 import { listOpenAddresses, openAddressesAtInstall, recordOpenAddresses } from './marketplace-install-local-open-addresses.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
@@ -437,7 +439,7 @@ import {
 } from './marketplace-install-rename-planner.js';
 import type {
     AudienceBindingSuggestion, AuthSessionApi, ConnectorCredentialRef, IAuthService, IAutomationService, IHttpServer,
-    IFieldFileService, IMetadataService, IObjectQLEngine, ISecurityService,
+    IFieldFileService, IMetadataService, IObjectQLEngine, ISecurityService, SecurityContext,
 } from '@objectstack/spec/contracts';
 import { FIELD_FILE_SERVICE } from '@objectstack/spec/contracts';
 import { preferredLocaleFromHeader } from '@objectstack/spec/system';
@@ -2068,6 +2070,8 @@ interface InstallPrincipal {
      * `account`-scope posture. `refuseHeldSession` refuses on it.
      */
     authGate?: AuthGate;
+    /** The caller's own execution context, for a read this door makes as them (`closedSetAdvisories`). */
+    context?: SecurityContext;
 }
 
 /**
@@ -2194,6 +2198,8 @@ interface InstallAdmission {
     callerPosture: unknown;
     /** The EFFECTIVE tenancy posture; `undefined` when no `tenancy` service is registered. */
     tenancyPosture: TenancyPosture | undefined;
+    /** The caller's own execution context ({@link InstallPrincipal.context}). */
+    context: SecurityContext | undefined;
 }
 
 /** The sample-data doors that seed or purge under the caller's active organization. */
@@ -4371,15 +4377,17 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     above); under `single`, a `manage_metadata` holder.
         let accessUpgradeConfirmation: InstalledEntry['accessUpgradeConfirmation'];
         let accessAdjustments: AccessFinding[] | null | undefined;
+        let closedSets: InstallClosedSetAdvisory[] = [];
         if (upgrade) {
             // [#42711] The findings are read by the person confirming, so they
             // are said in the language their console asks in; a caller that
             // names none (the CLI) reads English.
             const readerLocale = preferredLocaleFromHeader(c.req?.raw?.headers?.get?.('accept-language'));
-            const access = await this.evaluateAccessUpgradeGate(ctx, manifestId, converted, previousEntry, body, userId, readerLocale);
-            if (access.refusal) return c.json(access.refusal.body, access.refusal.status);
+            const access = await this.evaluateAccessUpgradeGate(ctx, manifestId, converted, previousEntry, body, userId, readerLocale, admission.context);
+            if (access.refusal) return c.json(withClosedSets(access.refusal.body, access.closedSets), access.refusal.status);
             accessUpgradeConfirmation = access.confirmation;
             accessAdjustments = access.adjustments;
+            closedSets = access.closedSets ?? [];
         }
 
         // 2c″. [epic cloud#3652 D3 「写进清单 renamedFrom」, #30885] ⭐ A DECLARED
@@ -4419,7 +4427,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         let schemaUpgradeConfirmation: InstalledEntry['schemaUpgradeConfirmation'];
         if (upgrade) {
             const schema = await this.evaluateSchemaUpgradeGate(ctx, manifestId, converted, previousLookup, body, userId);
-            if (schema.refusal) return c.json(schema.refusal.body, schema.refusal.status);
+            if (schema.refusal) return c.json(withClosedSets(schema.refusal.body, closedSets), schema.refusal.status);
             schemaUpgradeConfirmation = schema.confirmation;
         }
 
@@ -4790,7 +4798,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'managed', withheldMaps));
 
         // 7b. [ADR-0078 · ADR-0164 D4] The delivered agents nothing here runs.
+        logClosedSets(ctx, manifestId, closedSets);
         const advisories = [
+            ...closedSets,
             ...storedExpressionAdvisories,
             ...await this.warnAgentsWithoutAiService(ctx, manifestId, converted),
         ];
@@ -4851,7 +4861,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // [#35390] Each stored computed field whose existing rows step
                 // 4d filled, or did not finish filling — the metadata doors'
                 // `advisories`, same rule ids and element shape — and one more
-                // when the package's agents will not run here (step 7b).
+                // when the package's agents will not run here (step 7b). First,
+                // each permission set this upgrade leaves granting nothing
+                // (step 2c, `closedSetAdvisories`).
                 // Omitted when there is none, so that answer's key set is
                 // unchanged.
                 ...(advisories.length > 0 ? { advisories } : {}),
@@ -5796,6 +5808,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * are unchanged and so need no acknowledgement. Every other adjustment is
      * listed only.
      *
+     * [ADR-0168 D4.7] A permission set this upgrade leaves granting nothing
+     * refuses nothing either, and is said: `closedSets`, which the install's
+     * answer carries in `advisories`, and an upgrade stopped here or at the
+     * schema gate in the refusal ({@link withClosedSets}).
+     *
      * [#42711] `readerLocale`, the request's `Accept-Language`, is the language
      * the check says each finding and adjustment in; the token does not depend
      * on it.
@@ -5808,11 +5825,14 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         body: any,
         userId: string,
         readerLocale: string | undefined,
+        caller: SecurityContext | undefined,
     ): Promise<{
         refusal?: { body: Record<string, unknown>; status: 409 | 503 };
         confirmation?: InstalledEntry['accessUpgradeConfirmation'];
         /** The access adjustments the check listed; absent when no check ran or it lists none. */
         adjustments?: AccessFinding[] | null;
+        /** The permission sets this upgrade leaves granting nothing, each a warning; absent when no check ran. */
+        closedSets?: InstallClosedSetAdvisory[];
     }> => {
         let checker: AccessUpgradeCheckService | undefined;
         try { checker = ctx.getService<AccessUpgradeCheckService>(ACCESS_UPGRADE_CHECK_SERVICE); } catch { /* not composed */ }
@@ -5839,7 +5859,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const listed = answer.outcome !== 'stopped' && answer.adjustments !== undefined
             && (answer.adjustments === null || answer.adjustments.length > 0)
             ? { adjustments: answer.adjustments } : {};
-        if (answer.outcome === 'clean') return listed;
+        // [ADR-0168 D4.7] The sets this upgrade leaves granting nothing: warned
+        // about, never refused on (ruling 7882563871).
+        const closedSets = answer.outcome === 'stopped'
+            ? [] : await closedSetAdvisories(ctx, manifestId, converted, answer.adjustments, caller);
+        const installs = { ...listed, closedSets };
+        if (answer.outcome === 'clean') return installs;
         if (answer.outcome === 'stopped') {
             ctx.logger?.warn?.(
                 `[MarketplaceInstallLocal] upgrade of ${manifestId} refused: the access upgrade check could not read `
@@ -5871,7 +5896,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 `[MarketplaceInstallLocal] upgrade of ${manifestId} confirmed by ${userId} over its access findings `
                 + `(${findingSet}); the boot report raises whatever still stands`,
             );
-            return { confirmation: { findingSet, confirmedBy: userId, confirmedAt }, ...listed };
+            return { confirmation: { findingSet, confirmedBy: userId, confirmedAt }, ...installs };
         }
         const findings = describeAccessFindings(answer.findings);
         const adjustments = 'adjustments' in listed ? listed.adjustments : undefined;
@@ -5900,6 +5925,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             + `(${findingSet})`,
         );
         return {
+            closedSets,
             refusal: {
                 status: ACCESS_UPGRADE_CONFIRMATION_STATUS,
                 body: {
@@ -10154,6 +10180,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 posture: authz.posture,
                 tenancyPosture,
                 ...(authGate ? { authGate } : {}),
+                context: assembleExecutionContext({
+                    authz, oauth: undefined, localization: undefined, requestLocale: undefined, accessToken: undefined, authGate: undefined,
+                }),
             };
         } catch (err) {
             // [commit 6a180e42d] `null` here means "nobody is authenticated", which is
@@ -10233,6 +10262,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             userId: principal.userId,
             callerPosture: principal.posture,
             tenancyPosture: principal.tenancyPosture,
+            context: principal.context,
         };
     };
 

@@ -11,11 +11,11 @@
  * SQLite.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ObjectKernel } from '@objectstack/core';
+import { admittedSessionOf, ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
@@ -2172,6 +2172,27 @@ describe('an approval does not open a further request once a newer approval was 
       expect(wakes[0]).toMatchObject({ resumedBy: 'ann', onBehalfOf: { userId: 'ann' }, performedBy: { clientId: 'client' }, permissions: ['scope_ceiling'] });
       expect(await statuses(two)).toEqual(['pending']);
     });
+
+    it.each([['the door of the decision, with its session', 'decider'], ['the reconciler, with none', undefined]] as const)(
+      'of an item of a batch wakes the batch from %s', async (_from, session) => {
+        const [one, two] = [await record(object), await record(object)];
+        await automation.execute('batch_slow_between', {
+          userId: 'ann', params: { items: [await recordOf(object, one), await recordOf(object, two)] },
+        } as any);
+        meanwhile = async () => { meanwhile = async () => undefined; await new Promise((r) => setTimeout(r, 3)); await newerDecided(one)(); };
+        const request = await requestOf(one, 'pending');
+        const caller = { ...as('ann'), [Symbol.for('objectstack.core.admittedSession')]: { sessionId: 'decider', userId: 'ann' } };
+        const decided = async () => { await svc.decide(request.id, { decision: 'approve', actorId: 'ann' }, caller); };
+        const resume = vi.spyOn(automation, 'resume');
+        try {
+          if (session) await decided();
+          else { await withoutDoorOf(decided); await svc.reconcileMarkedApprovals(); }
+          const wakes = resume.mock.calls.filter(([, signal]) => String(signal?.correlation ?? '').startsWith('map:'));
+          expect(wakes.map(([, signal]) => admittedSessionOf(signal)?.sessionId)).toEqual([session]);
+        } finally { resume.mockRestore(); }
+        expect(JSON.stringify(await requestsOn(one))).not.toContain('decider');
+        expect(await statuses(two)).toEqual(['pending']);
+      });
 
     it('opens no request where what stands beside it cannot be read, and the flow does not go on', async () => {
       const id = await record(object);

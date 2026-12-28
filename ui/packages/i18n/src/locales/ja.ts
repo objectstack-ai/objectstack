@@ -1979,6 +1979,9 @@ const ja = {
     leaveConfirm: '保存せずに移動しますか？保存していない変更は失われます。',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "単位が異なるため合計していません",
+    notAddedCurrency: "通貨が異なるため合計していません",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -4904,6 +4907,14 @@ const ja = {
         targetLine: "目標線",
         targetLabel: "目標",
         secondLayerTableOnly: "このグラフは最初のグループ化のみを描画します。2 つ目は計算値にあります。",
+      },
+      readerFilters: {
+        label: "閲覧者フィルター",
+        add: "フィルターを追加",
+        remove: "このフィルターを削除",
+        hint: "閲覧者がレポートを見るときに絞り込める項目です。レコードを参照するグループ化項目だけが表示されます。レコードにツリー項目がある場合、選択するとその下にあるものもすべて含まれます。選択した内容は保存されません。",
+        none: "このデータソースにはレコードを参照するグループ化項目がないため、絞り込めるものがありません。",
+        cleared: "閲覧者フィルターは以前のデータソースのものだったため、削除されました。",
       },
       missing: {
         source: "データソースを選択してください",

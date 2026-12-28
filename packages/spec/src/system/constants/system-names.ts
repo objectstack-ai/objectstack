@@ -213,8 +213,9 @@ export const SystemFieldName = {
    * registration. The engine writes it when a record is created
    * (`packages/objectql/src/owning-company-stamp.ts`); a caller may name it on
    * a create and never on an update, and it is on the public-form denylist with
-   * the other anchors. Of the permissions only the record scope `company`
-   * reads it.
+   * the other anchors. The record scope `company`, a `sharingModel` that says
+   * "own company", and a row rule or a sharing rule whose condition names the
+   * column decide access by it.
    */
   OWNING_COMPANY_ID: 'owning_company_id',
   /**

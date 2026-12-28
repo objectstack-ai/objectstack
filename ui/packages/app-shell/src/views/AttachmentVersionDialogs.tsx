@@ -25,6 +25,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   FileTypeIcon,
   Label,
@@ -41,7 +44,7 @@ import {
   cn,
   useIsMobile,
 } from '@object-ui/components';
-import { ArrowUpToLine, ChevronLeft, Download, Loader2, MoreVertical, RefreshCw, Undo2 } from 'lucide-react';
+import { ArrowUpToLine, ChevronDown, ChevronLeft, Download, Loader2, MoreVertical, RefreshCw, Undo2 } from 'lucide-react';
 import { formatDateTime, type ConfirmationHandler } from '@object-ui/core';
 import { useDisplayLocale, type TranslateFn } from '@object-ui/i18n';
 import { useBlockWordsNamespace } from '@object-ui/i18n/namespaces/block-words';
@@ -180,6 +183,206 @@ function useVersionFacts(formatBytes: FormatBytes) {
   });
 }
 
+type Restore = (version: AttachmentVersion, current: AttachmentVersion | undefined, note: string) => Promise<void>;
+
+/** The version the server gives next: above every number seen. */
+const nextVersion = (versions: AttachmentVersion[], seen = 0): number =>
+  Math.max(seen, ...versions.map((version) => version.versionNumber)) + 1;
+
+/**
+ * The question before a restore, then the restore. Answers what went wrong, in
+ * words; `undefined` when the version is restored.
+ */
+async function askAndRestore({
+  version,
+  versions,
+  seen,
+  confirm,
+  restore,
+  describeError,
+  onConfirmed,
+  t,
+}: {
+  version: AttachmentVersion;
+  versions: AttachmentVersion[];
+  /** The attachment's version number where it was opened. */
+  seen: number;
+  confirm: ConfirmationHandler;
+  restore: Restore;
+  describeError: (err: unknown) => string;
+  onConfirmed: () => void;
+  t: TranslateFn;
+}): Promise<'cancelled' | { message: string } | undefined> {
+  const number = version.versionNumber;
+  const current = versions.find((v) => v.current);
+  const confirmed = await confirm(
+    t('attachmentVersions.restoreConfirm', {
+      defaultValue:
+        'The content of version {{version}} becomes the new version {{next}}, which is what people see when they open the attachment. Version {{current}} stays in the history.',
+      version: number,
+      next: nextVersion(versions, seen),
+      current: current?.versionNumber ?? seen,
+    }),
+    {
+      title: t('attachmentVersions.restoreTitle', { defaultValue: 'Restore version {{version}}?', version: number }),
+      confirmText: t('attachmentVersions.restore', { defaultValue: 'Restore' }),
+    },
+  );
+  if (!confirmed) return 'cancelled';
+  onConfirmed();
+  try {
+    await restore(
+      version,
+      current,
+      t('attachmentVersions.restoredNote', { defaultValue: 'Restored from version {{version}}', version: number }),
+    );
+    return undefined;
+  } catch (err) {
+    return {
+      message:
+        (err as { code?: unknown } | null)?.code === 'ATTACHMENT_VERSION_CHANGED'
+          ? t('attachmentVersions.moved', {
+              defaultValue: 'Someone updated this attachment first, so nothing was restored. The list now shows the latest versions.',
+            })
+          : describeError(err),
+    };
+  }
+}
+
+/** "Version 3", with a badge on the current one. */
+function VersionNumber({ version, t }: { version: AttachmentVersion; t: TranslateFn }) {
+  return (
+    <span className="inline-flex items-center gap-2 whitespace-nowrap font-medium">
+      {t('detail.attachmentVersion', { defaultValue: 'Version {{version}}', version: version.versionNumber })}
+      {version.current && <Badge>{t('attachmentVersions.current', { defaultValue: 'Current' })}</Badge>}
+    </span>
+  );
+}
+
+/** The file preview's version menu: which version is shown, the others, and below them restoring an old one shown. */
+function PreviewVersionMenuContent({
+  versions,
+  shown,
+  onShow,
+  restore,
+  canChange,
+  confirm,
+  onRestored,
+  onProblem,
+  describeError,
+  t,
+}: {
+  versions: AttachmentVersion[];
+  /** The version the preview shows. */
+  shown: AttachmentVersion;
+  onShow: (version: AttachmentVersion) => void;
+  restore: Restore;
+  canChange: boolean;
+  confirm: ConfirmationHandler;
+  onRestored: () => void;
+  onProblem: (message: string) => void;
+  describeError: (err: unknown) => string;
+  t: TranslateFn;
+}) {
+  const factsOf = useVersionFacts(() => '');
+  const [restoring, setRestoring] = React.useState(false);
+  const askRestore = async () => {
+    const answer = await askAndRestore({
+      version: shown,
+      versions,
+      seen: shown.versionNumber,
+      confirm,
+      restore,
+      describeError,
+      onConfirmed: () => setRestoring(true),
+      t,
+    });
+    if (answer === 'cancelled') return;
+    setRestoring(false);
+    if (answer) onProblem(answer.message);
+    else onRestored();
+  };
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="secondary" size="sm" className="h-11 shrink-0 gap-1 px-2 sm:h-8" data-preview-versions="">
+          {t('detail.attachmentVersion', { defaultValue: 'Version {{version}}', version: shown.versionNumber })}
+          <ChevronDown className="size-4" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-[60dvh] min-w-56 overflow-y-auto">
+        <DropdownMenuRadioGroup
+          value={String(shown.versionNumber)}
+          onValueChange={(value) => {
+            const version = versions.find((v) => String(v.versionNumber) === value);
+            if (version) onShow(version);
+          }}
+        >
+          {versions.map((version) => {
+            const { who, when } = factsOf(version);
+            return (
+              <DropdownMenuRadioItem key={version.versionNumber} value={String(version.versionNumber)} className="max-sm:min-h-11">
+                <span className="grid gap-0.5">
+                  <VersionNumber version={version} t={t} />
+                  <Facts parts={[who, when]} />
+                </span>
+              </DropdownMenuRadioItem>
+            );
+          })}
+        </DropdownMenuRadioGroup>
+        {canChange && !shown.current && (
+          <>
+            <DropdownMenuSeparator />
+            <RestoreItem version={shown} disabled={restoring} onSelect={() => void askRestore()} t={t} />
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** The line over an old version in the file preview, and what a refused restore said. */
+function PreviewVersionNoticeContent({
+  version,
+  problem,
+  onShowLatest,
+  t,
+}: {
+  /** The old version shown. */
+  version: AttachmentVersion;
+  problem?: string;
+  onShowLatest: () => void;
+  t: TranslateFn;
+}) {
+  return (
+    <div
+      className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-2 border-b bg-warning-subtle px-4 py-2 text-sm text-warning-subtle-foreground"
+      data-preview-old-version={version.versionNumber}
+    >
+      <p role="status">
+        {t('attachmentVersions.notLatest', {
+          defaultValue: 'You are viewing version {{version}}, not the latest.',
+          version: version.versionNumber,
+        })}
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-auto min-h-8 whitespace-normal bg-background py-1 text-foreground max-sm:min-h-11"
+        onClick={onShowLatest}
+      >
+        {t('attachmentVersions.viewLatest', { defaultValue: 'View the latest' })}
+      </Button>
+      {problem && (
+        <p role="alert" className="w-full text-destructive">
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Restoring is rare, so it is offered in a menu and never as a button of its own. */
 function RestoreItem({
   version,
@@ -197,6 +400,20 @@ function RestoreItem({
       <Undo2 className="me-2 size-4" aria-hidden="true" />
       {t('attachmentVersions.restoreLabel', { defaultValue: 'Restore version {{version}}', version: version.versionNumber })}
     </DropdownMenuItem>
+  );
+}
+
+/** Who, when and how large. Each part keeps its own direction, so a date does not run into a name written the other way. */
+function Facts({ parts }: { parts: string[] }) {
+  return (
+    <span className="text-xs text-muted-foreground">
+      {parts.filter(Boolean).map((part, index) => (
+        <React.Fragment key={index}>
+          {index > 0 && ' · '}
+          <bdi>{part}</bdi>
+        </React.Fragment>
+      ))}
+    </span>
   );
 }
 
@@ -221,7 +438,7 @@ function VersionHistoryContent({
   attachment: VersionedAttachment;
   loadVersions: (attachmentId: string) => Promise<AttachmentVersion[]>;
   /** Make `version` the current one again, over `current`, the one the user saw. */
-  restore: (version: AttachmentVersion, current: AttachmentVersion | undefined, note: string) => Promise<void>;
+  restore: Restore;
   download: (version: AttachmentVersion) => Promise<void>;
   /** Which of these versions the reader may download. */
   mayDownload: (versions: AttachmentVersion[]) => Promise<(version: AttachmentVersion) => boolean>;
@@ -271,42 +488,23 @@ function VersionHistoryContent({
 
   const versions = shown?.versions ?? [];
   const current = versions.find((version) => version.current);
-  // The one the server gives next: above every number the list shows.
-  const next = Math.max(attachment.versionNumber, ...versions.map((version) => version.versionNumber)) + 1;
 
   const askRestore = async (version: AttachmentVersion) => {
-    const number = version.versionNumber;
-    const confirmed = await confirm(
-      t('attachmentVersions.restoreConfirm', {
-        defaultValue:
-          'The content of version {{version}} becomes the new version {{next}}, which is what people see when they open the attachment. Version {{current}} stays in the history.',
-        version: number,
-        next,
-        current: current?.versionNumber ?? attachment.versionNumber,
-      }),
-      {
-        title: t('attachmentVersions.restoreTitle', { defaultValue: 'Restore version {{version}}?', version: number }),
-        confirmText: t('attachmentVersions.restore', { defaultValue: 'Restore' }),
+    const problem = await askAndRestore({
+      version,
+      versions,
+      seen: attachment.versionNumber,
+      confirm,
+      restore,
+      describeError,
+      onConfirmed: () => {
+        setNotice(null);
+        setRestoring(true);
       },
-    );
-    if (!confirmed) return;
-    setNotice(null);
-    setRestoring(true);
-    try {
-      await restore(
-        version,
-        current,
-        t('attachmentVersions.restoredNote', { defaultValue: 'Restored from version {{version}}', version: number }),
-      );
-    } catch (err) {
-      setNotice(
-        (err as { code?: unknown } | null)?.code === 'ATTACHMENT_VERSION_CHANGED'
-          ? t('attachmentVersions.moved', {
-              defaultValue: 'Someone updated this attachment first, so nothing was restored. The list now shows the latest versions.',
-            })
-          : describeError(err),
-      );
-    }
+      t,
+    });
+    if (problem === 'cancelled') return;
+    setNotice(problem?.message ?? null);
     await read();
     setRestoring(false);
   };
@@ -325,12 +523,6 @@ function VersionHistoryContent({
   const name =
     current && current.versionNumber !== attachment.versionNumber ? (current.fileName ?? attachment.name) : attachment.name;
   const title = t('detail.attachmentVersionHistory', { defaultValue: 'Version history' });
-  const numberOf = (version: AttachmentVersion) => (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap font-medium">
-      {t('detail.attachmentVersion', { defaultValue: 'Version {{version}}', version: version.versionNumber })}
-      {version.current && <Badge>{t('attachmentVersions.current', { defaultValue: 'Current' })}</Badge>}
-    </span>
-  );
   const noteOf = (version: AttachmentVersion) =>
     version.note ? (
       <span className="whitespace-pre-wrap break-words">{version.note}</span>
@@ -347,7 +539,7 @@ function VersionHistoryContent({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-11 shrink-0 text-muted-foreground sm:size-8"
+          className="size-11 shrink-0 text-muted-foreground md:size-8"
           aria-label={t('detail.attachmentActions', {
             defaultValue: 'More for {{name}}',
             name: t('detail.attachmentVersion', { defaultValue: 'Version {{version}}', version: version.versionNumber }),
@@ -374,17 +566,9 @@ function VersionHistoryContent({
         const { who, when, size } = factsOf(version);
         return (
           <li key={version.versionNumber} className="grid gap-1 rounded-lg border p-3.5" data-attachment-version={version.versionNumber}>
-            {numberOf(version)}
+            <VersionNumber version={version} t={t} />
             <p className="text-sm">{noteOf(version)}</p>
-            <p className="text-xs text-muted-foreground">
-              {/* Each part keeps its own direction, so a date does not run into a name written the other way. */}
-              {[who, when, size].filter(Boolean).map((part, index) => (
-                <React.Fragment key={index}>
-                  {index > 0 && ' · '}
-                  <bdi>{part}</bdi>
-                </React.Fragment>
-              ))}
-            </p>
+            <Facts parts={[who, when, size]} />
             {(shown?.downloadable(version) || canRestore(version)) && (
               <div className="mt-2 flex justify-end gap-2">
                 {shown?.downloadable(version) && (
@@ -418,7 +602,7 @@ function VersionHistoryContent({
           const { who, when, size } = factsOf(version);
           return (
             <TableRow key={version.versionNumber} className="hover:bg-transparent" data-attachment-version={version.versionNumber}>
-              <TableCell>{numberOf(version)}</TableCell>
+              <TableCell><VersionNumber version={version} t={t} /></TableCell>
               <TableCell className="min-w-40 max-w-0">{noteOf(version)}</TableCell>
               <TableCell className="max-w-32 truncate" title={who || undefined}>{who}</TableCell>
               <TableCell className="whitespace-nowrap tabular-nums">{when}</TableCell>
@@ -708,3 +892,5 @@ export const UploadVersionDialog = withWords(UploadVersionContent);
 export const VersionHistoryDialog = withWords(VersionHistoryContent);
 export const VersionChangedDialog = withWords(VersionChangedContent);
 export const SameNameDialog = withWords(SameNameContent);
+export const PreviewVersionMenu = withWords(PreviewVersionMenuContent);
+export const PreviewVersionNotice = withWords(PreviewVersionNoticeContent);

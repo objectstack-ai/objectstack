@@ -33,8 +33,8 @@
 
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { isInstalledOrganizationCustomizationPackage, organizationCustomizationRefusalError } from '@objectstack/metadata-core';
-import { declaredUserMessage } from '@objectstack/types';
-import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import { declaredUserMessage, isMissingTableError } from '@objectstack/types';
+import { customizationPackageId, isCustomizationPackage } from '@objectstack/spec/kernel';
 import { asObjectDefaultVisibilityWrite } from './protocol-object-default-visibility-judge.js';
 import { asPermissionSetAdjustmentWrite } from './protocol-permission-set-adjustment-judge.js';
 import { asPositionAdjustmentWrite } from './protocol-position-adjustment-judge.js';
@@ -93,8 +93,19 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
         }
     }
 
-    // [#31232] THE PRE-UNINSTALL GUARDS, ASKED BEFORE ANYTHING IS READ OR
-    // MOVED. A plugin that owns a verdict this package must not know
+    // [#46620] A package can be stored and not loaded: `POST /packages/publish`
+    // writes the `sys_packages` row and leaves the running registry alone until
+    // the next boot. The registry alone took such an id for "not a package", so
+    // the verb deleted its row past the guards below and recorded nothing. So
+    // the stored rows this uninstall turns on are read where the registry holds
+    // none: the package's own, and its paired customization package's.
+    const engineRegistry = (this.engine as any)?.registry;
+    const packageStore = this.getServicesRegistry?.()?.get('package') as StoredPackages | undefined;
+    const stored = await readUnloadedPackages(engineRegistry, packageStore, request.packageId);
+    const packageRegistry = withUnloadedPackages(engineRegistry, stored);
+
+    // [#31232] THE PRE-UNINSTALL GUARDS, ASKED BEFORE ANY METADATA IS READ OR
+    // ANYTHING MOVED. A plugin that owns a verdict this package must not know
     // registers it as a guard (`registerUninstallGuard`); the runtime
     // registers its dependent-rule scan, so an uninstall that would withdraw
     // a field an active validation rule of another enabled package reads is
@@ -109,7 +120,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
     // guard's own throw propagates as is — an uninstall a guard could not
     // judge does not proceed. With no guard registered nothing is asked, and
     // the verb behaves exactly as it did before guards existed.
-    await runUninstallGuards(this, request);
+    await runUninstallGuards({ uninstallGuards: this.uninstallGuards, engine: { registry: packageRegistry } as any }, request);
 
     const where: Record<string, unknown> = { package_id: request.packageId };
     // [#8136] This read is the uninstall's FIRST database touch, and until
@@ -169,7 +180,9 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
     // registry that does not carry the method (an engine double, a host on
     // a registry without it) is not asked, and this verb behaves as it did
     // before the method existed: the refusal surfaces at the withdrawal.
-    const packageRegistry = (this.engine as any)?.registry;
+    //
+    // [#46620] Asked of the registry WITH the unloaded rows read above, so a
+    // pair that is only stored refuses the base's uninstall as a loaded one does.
     if (typeof packageRegistry?.assertPackageUninstallable === 'function') {
         packageRegistry.assertPackageUninstallable(request.packageId);
     }
@@ -270,9 +283,6 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
     // ⛔ No undo: nothing durable has happened yet, so there is nothing to
     // put back. Without a `package` service there is no stored row to
     // delete (the install's in-memory-only path), and this step is skipped.
-    const packageStore = this.getServicesRegistry?.()?.get('package') as
-        | { delete?: (id: string) => Promise<unknown> }
-        | undefined;
     if (typeof packageStore?.delete === 'function') {
         let refusal: { cause: unknown } | undefined;
         try {
@@ -414,12 +424,16 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
     // ({@link recordPackageUninstall}), which an uninstall door that cannot
     // delegate to this verb calls too (install-local's, #31283). A
     // refusal above threw before this line, so it writes none. An id the
-    // registry did not hold and the store bound no metadata to was not a
-    // package, so it writes none either: the `DELETE` door answers that `404`.
-    if (installed.held || deleted.length > 0 || failed.length > 0) {
+    // registry did not hold, with no stored package row and no metadata bound
+    // to it, was not a package, so it writes none either: the `DELETE` door
+    // answers that `404`. [#46620] A package that was only stored is recorded
+    // with its stored version.
+    const unloaded = stored.get(request.packageId);
+    const version = installed.version ?? unloaded?.version;
+    if (installed.held || unloaded !== undefined || deleted.length > 0 || failed.length > 0) {
         await recordPackageUninstall(this, {
             packageId: request.packageId,
-            ...(installed.version ? { version: installed.version } : {}),
+            ...(version ? { version } : {}),
             ...(request.actor ? { actor: request.actor } : {}),
             ...(request.keepData === true ? { keepData: true } : {}),
             itemsRemoved: deleted.length,
@@ -437,6 +451,67 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
         cleanups,
         ...(advisories.length > 0 ? { advisories } : {}),
     };
+}
+
+/**
+ * [#46620] The brand `@objectstack/service-package` puts on its refusal to read
+ * through a driver that runs no SQL. Such a host never stored a package. Read
+ * through the global symbol registry: that package is not a dependency of this one.
+ */
+const PACKAGE_SEAM_UNREADABLE = Symbol.for('objectstack.service-package.seam-unreadable');
+
+/** The `package` slot members the uninstall calls (`PackageService`, `@objectstack/service-package`). */
+interface StoredPackages {
+    get?(id: string): Promise<{ version?: unknown; manifest?: unknown } | null>;
+    delete?(id: string): Promise<unknown>;
+}
+
+/** One stored package the running registry does not hold: a registry row as far as the uninstall refusals read one. */
+interface UnloadedPackage {
+    readonly manifest: unknown;
+    readonly version?: string;
+}
+
+/**
+ * [#46620] The stored rows of `packageId` and of its paired customization
+ * package, each only where `registry` holds no package of that id. A failed read
+ * refuses the uninstall ({@link metadataReadFailureError}): read as "not
+ * stored", it would let the delete past a guard. Nothing is stored on a host
+ * with no `package` service, with a table that was never created, or whose
+ * driver runs no SQL ({@link PACKAGE_SEAM_UNREADABLE}).
+ */
+async function readUnloadedPackages(
+    registry: { getPackage?(id: string): unknown } | undefined,
+    store: StoredPackages | undefined,
+    packageId: string,
+): Promise<ReadonlyMap<string, UnloadedPackage>> {
+    const unloaded = new Map<string, UnloadedPackage>();
+    if (typeof registry?.getPackage !== 'function' || typeof store?.get !== 'function') return unloaded;
+    const pair = customizationPackageId(packageId);
+    for (const id of [packageId, ...(pair.ok ? [pair.value] : [])]) {
+        if (registry.getPackage(id) !== undefined) continue;
+        let row: Awaited<ReturnType<NonNullable<StoredPackages['get']>>>;
+        try {
+            row = await store.get(id);
+        } catch (e) {
+            if ((e as any)?.[PACKAGE_SEAM_UNREADABLE] === true || isMissingTableError(e, 'sys_packages')) return unloaded;
+            throw metadataReadFailureError(e);
+        }
+        if (!row) continue;
+        unloaded.set(id, {
+            manifest: row.manifest,
+            ...(typeof row.version === 'string' && row.version !== '' ? { version: row.version } : {}),
+        });
+    }
+    return unloaded;
+}
+
+/** `registry`, also answering `getPackage` for the packages in `unloaded`. The registry itself is not written. */
+function withUnloadedPackages(registry: any, unloaded: ReadonlyMap<string, UnloadedPackage>): any {
+    if (unloaded.size === 0) return registry;
+    return Object.create(registry, {
+        getPackage: { value: (id: string) => registry.getPackage(id) ?? unloaded.get(id) },
+    });
 }
 
 /**

@@ -2030,6 +2030,9 @@ const pt = {
     leaveConfirm: 'Sair sem salvar? As alterações não salvas serão perdidas.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "Não somado: unidades diferentes",
+    notAddedCurrency: "Não somado: moedas diferentes",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -5013,6 +5016,14 @@ const pt = {
         targetLine: "Linha de meta",
         targetLabel: "Meta",
         secondLayerTableOnly: "Este gráfico desenha o primeiro agrupamento; o segundo está nos valores calculados.",
+      },
+      readerFilters: {
+        label: "Filtros do leitor",
+        add: "Adicionar um filtro",
+        remove: "Remover este filtro",
+        hint: "Pelo que quem lê este relatório pode filtrá-lo. Só aparecem os agrupamentos que apontam para registros. Se os registros tiverem um campo de árvore, uma escolha inclui tudo o que está abaixo. O que é escolhido não é salvo.",
+        none: "Esta fonte de dados não tem nenhum agrupamento que aponte para registros, então não há o que filtrar.",
+        cleared: "Os filtros do leitor foram removidos porque pertenciam à fonte de dados anterior.",
       },
       missing: {
         source: "Escolha uma fonte de dados",

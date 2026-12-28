@@ -48,6 +48,7 @@
  * it would hand authors a switch that turns their own policy off.
  */
 
+import { declaredSharingModel } from '@objectstack/spec/data';
 import type { RowLevelSecurityPolicy } from '@objectstack/spec/security';
 
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
@@ -251,6 +252,12 @@ export function platformOwnershipFloorPolicyCount(): number {
  *
  * So the test is EXPLICIT equality with the one canonical spelling. An
  * unresolvable schema yields `false` and the floor stays (fail closed).
+ *
+ * [ADR-0168 D3.1] A value that lets a record's own company change it opens no
+ * row by declaration, since which row depends on the record's company. The floor stays, and
+ * record sharing's `allow` for a row of the caller's company replaces it for
+ * that row, as an `edit` share's does (`plugin-sharing`'s
+ * `own-company-default.ts`).
  */
 export const OWD_OPENING_ROW_WRITES = 'public_read_write';
 
@@ -260,9 +267,7 @@ export const OWD_OPENING_ROW_WRITES = 'public_read_write';
  * in the platform does.
  */
 export function owdDeclaresOpenRowWrites(schema: unknown): boolean {
-  const s = schema as { sharingModel?: unknown; security?: { sharingModel?: unknown } } | null;
-  const model = s?.sharingModel ?? s?.security?.sharingModel;
-  return model === OWD_OPENING_ROW_WRITES;
+  return declaredSharingModel(schema) === OWD_OPENING_ROW_WRITES;
 }
 
 /**

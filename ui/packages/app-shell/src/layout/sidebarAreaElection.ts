@@ -3,8 +3,10 @@
  *
  * "The entry the current route addresses" is the entry
  * `resolveActiveNavItem` elects, the same match `NavigationRenderer` uses to
- * highlight a row, so the elected area and the highlighted entry always agree.
- * No second route matcher lives here.
+ * highlight a row, so on a page that an entry addresses the elected area and
+ * the highlighted entry always agree. A page of an object that no entry
+ * addresses is the one exception: it highlights no row, and takes an area with
+ * an entry of that object, by a match of its own ({@link areaListsRouteObject}).
  *
  * @module
  */
@@ -55,6 +57,22 @@ export function areaForRoute(areas: NavigationArea[], route: SidebarAreaRoute): 
   return areas.find((area) => holds(area.navigation))?.id ?? null;
 }
 
+/**
+ * Whether an entry of `area` is of the object whose page the route is: its
+ * list, one of its views, or a record of it, whatever the entry itself opens
+ * (objectstack#46253). It marks no row, so it is asked only for a page that no
+ * entry addresses.
+ */
+function areaListsRouteObject(area: NavigationArea, route: SidebarAreaRoute): boolean {
+  const lists = (items: NavigationItem[] | undefined): boolean =>
+    !!items?.some((item) =>
+      item.type === 'object' && item.objectName
+        ? `${route.pathname}/`.startsWith(`${route.basePath}/${item.objectName}/`)
+        : lists(item.children),
+    );
+  return lists(area.navigation);
+}
+
 /** The history-state key of a page opened by pressing an area: the area it was opened for. */
 export const SIDEBAR_AREA_STATE = 'sidebarArea';
 
@@ -79,7 +97,9 @@ export interface SidebarAreaHints {
  * entries addresses the route, also after a reload. The current area stays
  * while one of its entries does, so a reader's own area pick is not overridden
  * on a page that area holds. Otherwise the area holding the entry the route
- * addresses is elected. With none, the app's root takes the first visible of
+ * addresses is elected. With none, a page of an object (a view without an entry
+ * of its own, a record) takes an area with an entry of that object, the current
+ * one before the others. With none, the app's root takes the first visible of
  * `hints.home`; it outranks the current area, which there is only what stood
  * before the hints could be read (an address about to be redirected, access
  * not known yet). Everything else keeps the current area, else takes the first
@@ -100,6 +120,8 @@ export function electSidebarArea(
     if (current && areaAddressesRoute(current, route)) return current.id;
     const routed = areaForRoute(visibleAreas, route);
     if (routed) return routed;
+    const ofObject = [current, ...visibleAreas].find((area) => area && areaListsRouteObject(area, route));
+    if (ofObject) return ofObject.id;
   }
   if (route && isAppRoot(route)) {
     const home = hints.home?.find((id) => visible(id));

@@ -17,6 +17,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { AutomationEngine, registerScreenNodes } from '@objectstack/service-automation';
 import { APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
+import { admittedSessionOf } from '@objectstack/core';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import { bindApprovalLockHook, APPROVALS_HOOK_PACKAGE } from './lifecycle-hooks.js';
@@ -251,6 +252,28 @@ describe('Send back for revision (ADR-0044)', () => {
     expect(await actionsOf(round2.id)).toEqual(['submit', 'revise', 'reject']);
     const acts = await fake.find('sys_approval_action', { where: { request_id: round2.id, action: 'reject' } });
     expect(acts[0].comment).toMatch(/revision limit \(1\) exceeded/i);
+  });
+
+  it('every act that continues the run hands over the session that admitted its caller', async () => {
+    const resume = vi.spyOn(automation, 'resume');
+    const by = (userId: string, sessionId: string) =>
+      ({ ...asUser(userId), [Symbol.for('objectstack.core.admittedSession')]: { sessionId, userId } });
+    const round = async (act: (id: string) => Promise<unknown>) => act((await pendingReq()).id);
+
+    registerReviseFlow({ maxRevisions: 1 });
+    const { req } = await startFlow();
+    await round((id) => service.sendBack(id, { actorId: 'u1' }, by('u1', 'send back')));
+    await service.resubmit(req.id, { actorId: 'submitter' }, by('submitter', 'resubmit'));
+    await round((id) => service.sendBack(id, { actorId: 'u1' }, by('u1', 'send back past the limit')));
+    await startFlow();
+    await round((id) => service.decide(id, { decision: 'approve', actorId: 'u1' }, by('u1', 'approve')));
+    await startFlow();
+    await round((id) => service.recall(id, { actorId: 'submitter' }, by('submitter', 'recall')));
+    await startFlow();
+    await round((id) => service.decide(id, { decision: 'approve', actorId: 'u1' }, asUser('u1')));
+
+    expect(resume.mock.calls.map(([, signal]) => admittedSessionOf(signal)?.sessionId))
+      .toEqual(['send back', 'resubmit', 'send back past the limit', 'approve', 'recall', undefined]);
   });
 
   it('maxRevisions 0 disables send-back (immediate auto-reject)', async () => {

@@ -36,7 +36,9 @@ import { AuditPlugin } from '@objectstack/plugin-audit';
 import type { VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
 
-const MOST_STATEMENTS = { submit: 67, recall: 64 } as const;
+// `submit` counts the organization's companies once: a position's approvers are
+// found by the company of the record where there are several (ADR-0117 D6).
+const MOST_STATEMENTS = { submit: 68, recall: 64 } as const;
 
 const SYSTEM = { context: { isSystem: true } } as const;
 const REPORT = 'showcase_expense_report';

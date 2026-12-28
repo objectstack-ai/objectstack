@@ -2104,6 +2104,14 @@ const zh = {
         targetLabel: '目标',
         secondLayerTableOnly: '这种图只画第一层分组，第二层在计算值里。',
       },
+      readerFilters: {
+        label: '使用者筛选',
+        add: '添加筛选项',
+        remove: '去掉这个筛选项',
+        hint: '使用者看报表时可以按什么筛选。这里只列出指向记录的分组。记录有「树形关系」字段时，选中一条会包含它下面的全部。所选内容不会保存。',
+        none: '这个数据来源没有指向记录的分组，所以没有可以筛选的内容。',
+        cleared: '使用者筛选已清掉，因为它们属于原来的数据来源。',
+      },
       missing: {
         source: '选一个数据来源',
         noMeasures: '这个数据来源没有可用的指标',
@@ -2119,6 +2127,9 @@ const zh = {
     leaveConfirm: '不保存就离开吗？未保存的修改将会丢失。',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: '单位不同，不合计',
+    notAddedCurrency: '币种不同，不合计',
     total: '总计',
     noDataSourceFor: '没有可用的数据源：',
     drillTooMany: '与该值关联的记录过多，无法在此列出。请缩小仪表盘筛选范围后重试。',

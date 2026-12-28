@@ -123,6 +123,8 @@
  * branch is the same reference.
  */
 
+import { celRootMemberReads, proseRootMemberReads, UNNAMED_MEMBER } from './cel-root-member-reads.js';
+
 /** A scrubber's answer meaning "delete this key / drop this entry". */
 const REMOVE: unique symbol = Symbol('remove');
 type Scrubbed = unknown | typeof REMOVE;
@@ -678,7 +680,8 @@ const option = block({ label: keep, value: keep, description: keep, color: keep,
  * [ADR-0106 D1] Every `InlineGridColumnSchema` key, classified. A column's
  * `name` is a field of THIS object (the child the grid edits); its lookup
  * `reference` / `displayField` / `idField` name the referenced object and its
- * fields; its `readonlyWhen` / `requiredWhen` read the row as `record`.
+ * fields; its `readonlyWhen` / `requiredWhen` read the row as `record`, and its
+ * `visibleWhen` (#46538) reads the header alone.
  * Pinned against the live schema shape by `object-schema-fls-references.test.ts`.
  */
 export const INLINE_COLUMN_POSITIONS: Readonly<Record<string, Scrub>> = {
@@ -689,6 +692,7 @@ export const INLINE_COLUMN_POSITIONS: Readonly<Record<string, Scrub>> = {
     max: keep,
     // Judged by `inlineColumn` before the table runs: a denied one drops the column.
     expr: keep,
+    visibleWhen: expression,
     readonlyWhen: expression,
     requiredWhen: expression,
 };
@@ -712,11 +716,11 @@ const inlineColumn: Scrub = (value, denied) => {
 /** The table keys a placing field group carries that name fields of the child it places. */
 const PLACED_TABLE_KEYS = ['tableColumns', 'formColumns', 'amountField'] as const;
 
-/** A row reference in a `formColumns` predicate: `record.qty` — a field of the child. */
-const ROW_REFERENCE = /\brecord\.([A-Za-z_][A-Za-z0-9_]*)/g;
+/** The roots a `formColumns` predicate reads the row through (`record.qty`): fields of the child. */
+const ROW_ROOTS: ReadonlySet<string> = new Set(['record', 'previous']);
 
-/** A header reference in a `formColumns` predicate: `parent.status` — a field of THIS object. */
-const HEADER_REFERENCE = /\bparent\.([A-Za-z_][A-Za-z0-9_]*)/g;
+/** The root a `formColumns` predicate reads the header through (`parent.status`): fields of THIS object. */
+const HEADER_ROOTS: ReadonlySet<string> = new Set(['parent']);
 
 /** The child object a group's `relatedList` places (`child` or `child.field`), or `undefined`. */
 function placedChild(relatedList: unknown): string | undefined {
@@ -724,35 +728,38 @@ function placedChild(relatedList: unknown): string | undefined {
     return relatedList.split('.', 1)[0]!;
 }
 
-/** Every string inside a predicate value (a bare string or a `{ dialect, source }` envelope). */
-function predicateSources(value: unknown): string[] {
-    if (typeof value === 'string') return [value];
+/**
+ * The members of `roots` a predicate value reads (a bare string or a
+ * `{ dialect, source }` envelope), whichever way each read is written, with
+ * {@link UNNAMED_MEMBER} for a use of a root that names no field
+ * ({@link celRootMemberReads}). A field named in the text around the reads
+ * counts too: a comment, a quoted string, an envelope's `meta`, which is
+ * `prose` throughout. An envelope may carry an `ast` beside its `source`: a
+ * root's name in it is a use that names no field, since this reader knows no
+ * tree.
+ */
+function predicateReads(value: unknown, roots: ReadonlySet<string>, prose = false): string[] {
+    if (typeof value === 'string') return [...(prose ? [] : celRootMemberReads(value, roots)), ...proseRootMemberReads(value, roots)];
     if (!value || typeof value !== 'object') return [];
-    if (Array.isArray(value)) return value.flatMap(predicateSources);
+    if (Array.isArray(value)) return value.flatMap((inner) => predicateReads(inner, roots, prose));
     return Object.entries(value as Record<string, unknown>)
         .filter(([key]) => !VOCABULARY_KEYS.has(key))
-        .flatMap(([, inner]) => predicateSources(inner));
+        .flatMap(([key, inner]) => predicateReads(inner, roots, prose || key === 'meta'));
 }
 
-/** The child fields a `formColumns` predicate reads on the row (`record.x`). */
-function predicateRowFields(value: unknown): string[] {
-    return predicateSources(value).flatMap((text) => [...text.matchAll(ROW_REFERENCE)].map((m) => m[1]!));
-}
-
-/** The fields of THIS object a `formColumns` predicate reads on the header (`parent.x`). */
-function predicateHeaderFields(value: unknown): string[] {
-    return predicateSources(value).flatMap((text) => [...text.matchAll(HEADER_REFERENCE)].map((m) => m[1]!));
-}
+/** The predicates a `formColumns` entry carries, over the row (`record`) and the header (`parent`). */
+const COLUMN_PREDICATES = ['visibleWhen', 'readonlyWhen', 'requiredWhen'] as const;
 
 /**
  * A `formColumns` entry's facets other than its child reads, against THIS
- * object: {@link INLINE_COLUMN_POSITIONS}, except that the two predicates are
- * read by scope in {@link placedFormColumn} — `record.*` on the child,
- * `parent.*` here — so a row read sharing a denied name of this object is not
- * taken for one.
+ * object: {@link INLINE_COLUMN_POSITIONS}, except that the predicates are
+ * read by scope in {@link placedFormColumn} — the row on the child, the header
+ * here — so a row read sharing a denied name of this object is not taken for
+ * one.
  */
 const PLACED_FORM_COLUMN_POSITIONS: Readonly<Record<string, Scrub>> = {
     ...INLINE_COLUMN_POSITIONS,
+    visibleWhen: keep,
     readonlyWhen: keep,
     requiredWhen: keep,
 };
@@ -769,7 +776,7 @@ const fieldRoot = (name: string): string => name.split('.', 1)[0]!;
 /**
  * [#41414] Every child field a placing group's table keys read: the
  * `tableColumns` names, each `formColumns` entry's `name`, the fields its
- * `expr` computes from and its `readonlyWhen` / `requiredWhen` read on the row,
+ * `expr` computes from and its `visibleWhen` / `readonlyWhen` / `requiredWhen` read on the row,
  * and `amountField`. Root segments; duplicates kept.
  */
 export function placedTableFields(group: Record<string, unknown>): string[] {
@@ -782,7 +789,7 @@ export function placedTableFields(group: Record<string, unknown>): string[] {
             if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
             const rec = entry as Record<string, unknown>;
             if (typeof rec.name === 'string') out.push(fieldRoot(rec.name));
-            out.push(...exprFields(rec.expr), ...predicateRowFields(rec.readonlyWhen), ...predicateRowFields(rec.requiredWhen));
+            out.push(...exprFields(rec.expr), ...COLUMN_PREDICATES.flatMap((key) => predicateReads(rec[key], ROW_ROOTS)));
         }
     }
     if (typeof group.amountField === 'string') out.push(fieldRoot(group.amountField));
@@ -792,10 +799,12 @@ export function placedTableFields(group: Record<string, unknown>): string[] {
 /**
  * [#41414] One `formColumns` entry, judged on the child: dropped when its
  * `name` is not readable there or its `expr` computes from a field that is not
- * (serving it would show a different number); a `readonlyWhen` /
- * `requiredWhen` reading an unreadable row field (`record.*`), or a denied
- * field of THIS object on the header (`parent.*`), is deleted. Its other
- * facets are scrubbed against THIS object ({@link PLACED_FORM_COLUMN_POSITIONS}).
+ * (serving it would show a different number); a `visibleWhen` /
+ * `readonlyWhen` / `requiredWhen` that reads an unreadable field of the row, or
+ * a denied field of THIS object on the header, is deleted, whichever way it is
+ * written, and a column without its `visibleWhen` stays in the grid. A
+ * predicate that uses the row or the header without naming a field is deleted
+ * too. Its other facets are scrubbed against THIS object ({@link PLACED_FORM_COLUMN_POSITIONS}).
  */
 function placedFormColumn(readable: (field: string) => boolean): Scrub {
     return (value, denied) => {
@@ -803,10 +812,11 @@ function placedFormColumn(readable: (field: string) => boolean): Scrub {
         const rec = value as Record<string, unknown>;
         if (typeof rec.name !== 'string' || !readable(fieldRoot(rec.name))) return REMOVE;
         if (!exprFields(rec.expr).every(readable)) return REMOVE;
+        const readableHere = notDenied(denied);
         let entry = rec;
-        for (const key of ['readonlyWhen', 'requiredWhen'] as const) {
+        for (const key of COLUMN_PREDICATES) {
             if (entry[key] === undefined) continue;
-            if (!predicateRowFields(entry[key]).every(readable) || predicateHeaderFields(entry[key]).some((field) => denied.has(field))) {
+            if (!predicateReads(entry[key], ROW_ROOTS).every(readable) || !predicateReads(entry[key], HEADER_ROOTS).every(readableHere)) {
                 const { [key]: _dropped, ...rest } = entry;
                 entry = rest;
             }
@@ -856,6 +866,11 @@ function scrubPlacedTableKeys(group: Record<string, unknown>, denied: ReadonlySe
     return changed ? out : group;
 }
 
+/** Whether the caller reads a field of THIS object. A read that names none is readable only while nothing is denied. */
+function notDenied(denied: ReadonlySet<string>): (field: string) => boolean {
+    return (field) => (field === UNNAMED_MEMBER ? denied.size === 0 : !denied.has(field));
+}
+
 /**
  * Whether the caller reads a field of `child`, the object a list or a placing
  * group names: a child that is this object reads the denied set; any other
@@ -864,7 +879,7 @@ function scrubPlacedTableKeys(group: Record<string, unknown>, denied: ReadonlySe
  * nothing: fail closed.
  */
 function childReadable(child: string | undefined, denied: ReadonlySet<string>, scope: MaskScope): (field: string) => boolean {
-    if (child !== undefined && child === scope.objectName) return (field) => !denied.has(field);
+    if (child !== undefined && child === scope.objectName) return notDenied(denied);
     const set = child === undefined ? undefined : scope.related.get(child);
     return (field) => set?.has(field) === true;
 }

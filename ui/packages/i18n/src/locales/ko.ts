@@ -1979,6 +1979,9 @@ const ko = {
     leaveConfirm: '저장하지 않고 나가시겠습니까? 저장하지 않은 변경 사항이 사라집니다.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "단위가 달라 합산하지 않음",
+    notAddedCurrency: "통화가 달라 합산하지 않음",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -4901,6 +4904,14 @@ const ko = {
         targetLine: "목표선",
         targetLabel: "목표",
         secondLayerTableOnly: "이 차트는 첫 번째 그룹화만 그립니다. 두 번째는 계산 값에 있습니다.",
+      },
+      readerFilters: {
+        label: "열람자 필터",
+        add: "필터 추가",
+        remove: "이 필터 제거",
+        hint: "보고서를 보는 사람이 필터링할 수 있는 항목입니다. 레코드를 가리키는 그룹화 항목만 표시됩니다. 레코드에 트리 필드가 있으면 선택한 항목 아래의 모든 항목이 포함됩니다. 선택한 내용은 저장되지 않습니다.",
+        none: "이 데이터 소스에는 레코드를 가리키는 그룹화 항목이 없어 필터링할 항목이 없습니다.",
+        cleared: "열람자 필터는 이전 데이터 소스의 것이어서 제거되었습니다.",
       },
       missing: {
         source: "데이터 소스를 선택하세요",

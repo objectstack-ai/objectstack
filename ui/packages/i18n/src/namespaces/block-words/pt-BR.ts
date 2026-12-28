@@ -86,6 +86,8 @@ const pt = {
     changedAt: "Enquanto você enviava o arquivo, a versão {{version}} foi adicionada ({{time}}). Seu arquivo foi enviado, mas ainda não está em uso.",
     view: "Ver a versão {{version}}",
     uploadAs: "Enviar como versão {{version}}",
+    notLatest: "Você está vendo a versão {{version}}, que não é a mais recente.",
+    viewLatest: "Ver a mais recente",
     keepBoth: "Manter ambos",
     keepBothHint: "Salvo como um anexo separado",
     asVersion: "Enviar como nova versão",

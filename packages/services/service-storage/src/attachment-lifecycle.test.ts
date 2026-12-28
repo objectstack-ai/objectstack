@@ -904,6 +904,34 @@ describe('createUploadSessionReapGuard', () => {
     expect(confirmed).toEqual(['u5']);
   });
 
+  it('does not ask an adapter about a completed session unless it says it keeps the chunks', async () => {
+    const other = { abortChunkedUpload: vi.fn(async () => {}) } as any;
+    const logger = silentLogger();
+    const guard = createUploadSessionReapGuard(() => other, logger);
+
+    const confirmed = await guard('sys_upload_session', [
+      { id: 'u8', backend_upload_id: 'other-8', key: 'attachments/u8.bin', status: 'completed' },
+    ]);
+
+    expect(other.abortChunkedUpload).not.toHaveBeenCalled();
+    expect(confirmed).toEqual(['u8']);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('asks an adapter that keeps the chunks itself to remove those of a completed session, and a refusal is no veto', async () => {
+    const local = { keepsUploadChunks: true, abortChunkedUpload: vi.fn(async () => { throw new Error('EACCES'); }) } as any;
+    const logger = silentLogger();
+    const guard = createUploadSessionReapGuard(() => local, logger);
+
+    const confirmed = await guard('sys_upload_session', [
+      { id: 'u7', backend_upload_id: 'local-7', key: 'attachments/u7.bin', status: 'completed' },
+    ]);
+
+    expect(local.abortChunkedUpload).toHaveBeenCalledWith('local-7');
+    expect(confirmed).toEqual(['u7']);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+
   it('reaps the row when the adapter cannot abort at all', async () => {
     const noAbort = {} as any;
     const guard = createUploadSessionReapGuard(() => noAbort, silentLogger());

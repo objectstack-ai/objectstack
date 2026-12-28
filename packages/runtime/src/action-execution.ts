@@ -56,7 +56,7 @@ import { MCP_OAUTH_SCOPE_ACTIONS, MCP_OAUTH_SCOPE_DATA_READ, MCP_OAUTH_SCOPE_DAT
 import { appAuthoredSystemContext } from '@objectstack/core';
 // Managing API keys is a signed-in-session act: the one rule this door's
 // per-object gate asks beside the exposure decision, shared with `RestServer`.
-import { apiKeyManagementCredentialRefusal } from '@objectstack/core';
+import { apiKeyManagementCredentialRefusal, carryAdmittedSession } from '@objectstack/core';
 import { operationUserMessage, type UserMessageCaller } from '@objectstack/core';
 import {
     PackageScopedNameRefusedError,
@@ -3107,7 +3107,7 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
     );
     // Pass a proper AutomationContext (the engine never read the former
     // `triggerData` envelope).
-    const result: any = await automation.execute(action.target, {
+    const result: any = await automation.execute(action.target, carryAdmittedSession(ec, {
         record,
         // [#15168] The caller-scope load's verdict, a SIBLING of `record` —
         // never a key on it, and spread so it is ABSENT rather than `false`
@@ -3158,7 +3158,9 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
         // [#19846] Which of those keys the CALLER supplied, stated here where it
         // is known rather than inferred downstream from the merged bag.
         callerParamKeys: flowActionCallerParamKeys(action, objectName, params),
-    });
+        // The session that admitted the caller is carried beside these, for the
+        // hooks of the run's own writes (`admitted-session.ts`, `@objectstack/core`).
+    }));
     // [#9446] Rows 2-4, read off the PRODUCER's classification through the one
     // shared table. What stood here mapped every `success: false` to
     // `400 FLOW_FAILED` under a comment claiming "the flow RAN and rejected" —
