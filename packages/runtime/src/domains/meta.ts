@@ -653,6 +653,10 @@ export function metaItemReadGateSources(
             const t = i18n.t as (key: string, locale: string, params?: Record<string, unknown>) => string;
             return (key, locale, params) => t.call(i18n, key, locale, params);
         },
+        // [#45077] The language a refusal is worded in, an anonymous reader's
+        // included (the guest context carries no locale). A door that parses
+        // `?locale=` itself hands its own reading over this one.
+        requestLocale: (i18n) => metaRequestLocale({ headers: context.request?.headers, query: context.request?.query }, i18n),
     };
 }
 
@@ -1556,7 +1560,7 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
     // anonymous reader of a `public` book — the reader the route exists for.
     // The whole answer is `createMetaBookTreeAnswer` in `@objectstack/rest`, the
     // one `RestServer`'s handler calls: the book and doc reads (`?package=`
-    // scopes both, ADR-0048), THE `DocsAudience`, the §6.7 gate on the book's
+    // picks the book and scopes neither, ADR-0048), THE `DocsAudience`, the §6.7 gate on the book's
     // own audience, the doc locale collapse and the tree narrowed per caller.
     // This branch supplies I/O and writes the answer on this transport's wire.
     // The anonymous gate above lets an anonymous GET reach it
@@ -1567,8 +1571,8 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
         if (!protocol || typeof protocol.getMetaItems !== 'function') {
             return { handled: true, response: deps.error('Not found', 404) };
         }
-        // [#23214] One package scopes the book and doc reads: a repeat would read
-        // as no package at all, so the tree would span every package.
+        // [#23214] One package picks the book: a repeat would read as no package
+        // at all, so a name two packages share would answer either one's book.
         const arity = metaQueryArityRefusal('book-tree', query);
         if (arity) return queryRefusalAnswer(deps, arity);
         // [#22188] `RestServer`'s reading: `all` names no package.

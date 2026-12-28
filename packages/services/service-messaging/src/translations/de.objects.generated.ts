@@ -141,6 +141,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Empfangender Benutzer",
         help: "Der Benutzer, für den die Zustellung bestimmt ist. Leer, wenn der Empfänger eine E-Mail-Adresse oder Telefonnummer ist, die keinem Benutzer gehört."
       },
+      recipient_address: {
+        label: "Empfängeradresse",
+        help: "Die E-Mail-Adresse oder Telefonnummer, an die die Zustellung geht. Leer, wenn der Empfänger ein Benutzer ist (beim Lesen berechnet)."
+      },
       channel: {
         label: "Kanal"
       },
@@ -174,7 +178,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Beansprucht von",
-        help: "Knoten-ID während in_flight"
+        help: "Knoten-ID, solange der Status \"in Zustellung\" ist"
       },
       claimed_at: {
         label: "Beansprucht am (ms)"
@@ -347,7 +351,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Quelle",
-        help: "Herkunftsdomäne, z. B. 'webhook' | 'flow'. UNIQUE(source, dedup_key)."
+        help: "Was die Anfrage gesendet hat, zum Beispiel ein Webhook oder ein Flow."
       },
       ref_id: {
         label: "Referenz-ID",
@@ -355,7 +359,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "Deduplizierungsschlüssel",
-        help: "UNIQUE(source, dedup_key) für höchstens einmaliges Einreihen"
+        help: "Sorgt dafür, dass dieselbe Anfrage nur einmal in die Warteschlange kommt. Eindeutig je „Quelle“."
       },
       label: {
         label: "Bezeichnung",
@@ -397,7 +401,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "Partition",
-        help: "hash(ref_id) mod partitionCount — vorberechnet für ein günstiges WHERE"
+        help: "Der Teil der Warteschlange, zu dem diese Zustellung gehört. Er wird vorab berechnet, damit jeder Worker seine Zustellungen schnell findet."
       },
       status: {
         label: "Status",

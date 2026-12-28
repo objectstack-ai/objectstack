@@ -35,7 +35,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       role: {
         label: "Função na plataforma",
-        help: "Escalar de função legado do better-auth (admin, user, …). O ObjectStack não o grava mais. Para conceder o status de administrador da plataforma, inclua o e-mail verificado do usuário em `OS_PLATFORM_OWNER_EMAIL`; na postura de locação `single`, uma atribuição `admin_full_access` sem escopo em `sys_user_permission_set` também o concede."
+        help: "O texto de função de uma versão anterior. O ObjectStack não o grava mais. Para tornar um usuário administrador da plataforma, adicione o e-mail verificado dele a `OS_PLATFORM_OWNER_EMAIL`. No modo de locatário único, atribuir a ele sem escopo o conjunto de permissões “Administrador — Acesso total” tem o mesmo efeito."
       },
       banned: {
         label: "Banido",
@@ -69,7 +69,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       password_changed_at: {
         label: "Senha alterada em",
-        help: "Data e hora da última alteração de senha. Base de password_expiry_days; gerenciado pelo sistema."
+        help: "Quando a senha foi alterada pela última vez. A configuração “Expiração da senha (dias)” conta a partir desse momento. Gerenciado pelo sistema."
       },
       phone_number: {
         label: "Número de telefone",
@@ -89,7 +89,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       mfa_required_at: {
         label: "MFA exigida desde",
-        help: "Quando a MFA obrigatória passou a valer para este usuário (relógio do período de carência). Base de mfa_required; gerenciado pelo sistema."
+        help: "Quando a configuração “Exigir autenticação multifator” passou a valer para este usuário. O período de carência conta a partir desse momento. Gerenciado pelo sistema."
       },
       last_login_at: {
         label: "Último login em",
@@ -101,7 +101,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       ai_access: {
         label: "Acesso à IA",
-        help: "Indica se este usuário ocupa uma licença de IA. A licença concede a capacidade `ai_seat`, que abre os assistentes de IA no app (criar e perguntar). Quantos usuários podem ter uma é limitado pelas licenças incluídas no seu plano."
+        help: "Indica se este usuário ocupa uma licença de IA. A licença concede a capacidade que abre os assistentes de IA no app, para criar e para perguntar. Quantos usuários podem ter uma é limitado pelas licenças incluídas no seu plano."
       },
       principal_kind: {
         label: "Tipo de principal",
@@ -128,11 +128,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       primary_business_unit_id: {
         label: "Unidade de negócios principal",
-        help: "A unidade de negócios principal do usuário — uma projeção desnormalizada de sys_business_unit_member.is_primary, mantida pelo plugin-sharing. Permite que um lookup de usuário filtre candidatos por unidade de negócios sem percorrer a junção de associação. Não edite diretamente; defina-a pela associação à unidade de negócios."
+        help: "A unidade de negócios principal do usuário, copiada da associação marcada como “Atribuição principal”, para filtrar pessoas por unidade de negócios. Não edite aqui; defina-a na associação."
       },
       source: {
         label: "Origem da identidade",
-        help: "Como esta identidade foi criada — idp_provisioned (SSO federado JIT) ou env_native (cadastro local / usuário final do app). Gerenciado pelo sistema; não edite.",
+        help: "Como esta identidade foi criada: “Provisionado pelo IdP” (SSO federado JIT ou um diretório SCIM), “Conta local” (cadastro local, uma senha local ou um usuário final do app) ou “Aguardando o primeiro login via SSO” (adicionada em um ambiente gerenciado, à espera do primeiro login pelo provedor de identidade da organização hospedeira). Gerenciado pelo sistema; não edite.",
         options: {
           idp_provisioned: "Provisionado pelo IdP",
           env_native: "Conta local",
@@ -191,11 +191,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidade de negócio",
-            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Você pode deixar os cargos vazios. Só são listadas as unidades onde você pode alocar pessoas."
           },
           positions: {
             label: "Cargos",
-            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Os cargos também precisam de uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -573,7 +573,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motivo da revogação",
-        help: "Por que a sessão foi revogada (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
+        help: "Por que a sessão terminou antes: inativa por muito tempo (`idle_timeout`), duração máxima atingida (`absolute_max`), sessões demais (`concurrent_cap`), endereço não permitido (`ip_not_allowed`), encerrada pelo usuário (`user_revoked`) ou por um administrador (`admin`), fim da associação à organização (`organization_membership_ended`), senha redefinida pelo usuário (`password_reset`) ou por um administrador (`admin_password_reset`), senha de desenvolvimento desativada (`dev_seed_retired`), provedor de login único excluído (`sso_provider_deleted`) ou novo login necessário porque a sessão não registrou como o login foi feito (`sso_sign_in_renewal`)."
       },
       sso_provider_id: {
         label: "Provedor de SSO",
@@ -698,7 +698,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       previous_password_hashes: {
         label: "Hashes de senhas anteriores",
-        help: "Array JSON de hashes de senhas anteriores (limitado por password_history_count); usado apenas para impedir reutilização. Gerenciado pelo sistema."
+        help: "Hashes de senhas anteriores, em JSON. Servem apenas para impedir a reutilização; a configuração “Histórico de senhas (sem reutilização)” limita quantos são guardados. Gerenciado pelo sistema."
       }
     },
     _views: {
@@ -830,11 +830,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidade de negócio",
-            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Você pode deixar os cargos vazios. Só são listadas as unidades onde você pode alocar pessoas."
           },
           positions: {
             label: "Cargos",
-            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Os cargos também precisam de uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -861,7 +861,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Sair da organização",
-        confirmText: "Sair desta organização? Você perderá o acesso ao sistema e aos membros dela.",
+        confirmText: "Sair desta organização? Você perderá o acesso ao sistema e aos membros dela. Suas chaves de API, seus links de calendário e seus aplicativos conectados nesta organização param de funcionar definitivamente: se entrar de novo, você precisará configurá-los novamente.",
         successMessage: "Você saiu da organização"
       }
     },
@@ -950,11 +950,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidade de negócio",
-            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Você pode deixar os cargos vazios. Só são listadas as unidades onde você pode alocar pessoas."
           },
           positions: {
             label: "Cargos",
-            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Os cargos também precisam de uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -982,7 +982,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Remover membro",
-        confirmText: "Remover este membro da organização? Ele perderá o acesso a todos os recursos da organização.",
+        confirmText: "Remover este membro da organização? Ele perderá o acesso a todos os recursos da organização. As chaves de API, os links de calendário e os aplicativos conectados dele nesta organização param de funcionar definitivamente: se for adicionado de novo, ele precisará configurá-los novamente.",
         successMessage: "Membro removido"
       },
       transfer_ownership: {
@@ -1130,11 +1130,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidade de negócio",
-            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Você pode deixar os cargos vazios. Só são listadas as unidades onde você pode alocar pessoas."
           },
           positions: {
             label: "Cargos",
-            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Os cargos também precisam de uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -1281,7 +1281,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_business_unit: {
     label: "Unidade de negócios",
     pluralLabel: "Unidades de negócios",
-    description: "A estrutura da sua empresa — divisões, departamentos, regiões e escritórios. Regras de compartilhamento podem compartilhar registros com uma unidade, ou com uma unidade e as unidades abaixo dela: os membros recebem esse acesso e o perdem quando saem. Permitir que um conjunto de permissões leia todos os registros de uma unidade (escopo de leitura 'unit') exige a edição enterprise.",
+    description: "A estrutura da sua empresa — divisões, departamentos, regiões e escritórios. Regras de compartilhamento podem compartilhar registros com uma unidade, ou com uma unidade e as unidades abaixo dela: os membros recebem esse acesso e o perdem quando saem. Um conjunto de permissões também pode permitir que as pessoas leiam todos os registros da própria unidade (escopo de leitura 'unit').",
     fields: {
       name: {
         label: "Nome"
@@ -1292,7 +1292,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Tipo",
-        help: "Apenas para agrupamento e relatórios; não muda onde a unidade fica na organização nem quem ela abrange.",
+        help: "Um registro novo pertence a uma unidade do tipo Empresa, normalmente a mais próxima acima do proprietário; uma unidade de topo que tem empresas abaixo dela nunca é usada. Em uma unidade do tipo “Empresa”, o formulário inclui também o perfil da empresa: razão social, número fiscal, endereço, conta bancária e logotipo. Os outros tipos servem para agrupamento e relatórios. O tipo não muda onde a unidade fica na organização nem quem ela abrange.",
         options: {
           company: "Empresa",
           division: "Divisão",
@@ -1304,6 +1304,30 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "Localização",
         help: "Estado/província e cidade onde esta unidade fica, por exemplo 浙江省绍兴市. O assistente de IA usa esse valor para responder a políticas que variam conforme o local, como diárias de viagem diferentes dentro e fora do estado. Deixe em branco para usar a da unidade superior. O valor é lido uma vez por conversa, então uma alteração vale a partir da próxima conversa."
+      },
+      legal_name: {
+        label: "Razão social",
+        help: "Nome completo registrado da empresa, como é impresso em contratos e faturas."
+      },
+      tax_id: {
+        label: "Número fiscal",
+        help: "Número fiscal da empresa, como é impresso nas faturas."
+      },
+      registered_address: {
+        label: "Endereço registrado",
+        help: "Endereço registrado da empresa, escrito como deve ser impresso."
+      },
+      bank_name: {
+        label: "Banco",
+        help: "Banco e agência que mantêm a conta de recebimento da empresa."
+      },
+      bank_account: {
+        label: "Conta bancária",
+        help: "Conta em que os clientes pagam. Por padrão, todos os membros internos podem vê-la e somente administradores podem alterá-la."
+      },
+      logo: {
+        label: "Logotipo",
+        help: "Logotipo impresso nos documentos da empresa."
       },
       parent_business_unit_id: {
         label: "Unidade de negócios pai",
@@ -1323,7 +1347,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Ativa",
-        help: "Desative para aposentar a unidade: o compartilhamento e outros acessos dados a esta unidade, ou a uma unidade acima dela, deixam de alcançar seus membros e as unidades abaixo dela. As pessoas das unidades acima que têm acesso a registros por unidade continuam vendo os dos membros dela."
+        help: "Desative para aposentar a unidade: o compartilhamento e outros acessos dados a esta unidade, ou a uma unidade acima dela, deixam de alcançar seus membros e as unidades abaixo dela. As pessoas das unidades acima que têm acesso a registros por unidade continuam vendo os dos membros dela. As pessoas atribuídas a um cargo nesta unidade mantêm as permissões desse cargo: para encerrá-las, defina “Válido até” na atribuição ou remova-a."
       },
       effective_from: {
         label: "Vigente desde",
@@ -1398,7 +1422,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Atribuição principal",
-        help: "Quando o usuário está em várias unidades de negócios, isto marca a unidade canônica para relatórios."
+        help: "A unidade de negócios principal da pessoa; cada pessoa tem no máximo uma por organização. A primeira unidade de negócios em que a pessoa entra na organização é a principal. A próxima em que ela entra depois que a principal terminou também passa a ser a principal. Ao ativar aqui, ela é desativada nas outras unidades de negócios da pessoa nessa organização."
       },
       effective_from: {
         label: "Vigente desde",
@@ -1715,7 +1739,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Chave",
-        help: "Chave da preferência (por exemplo, theme, locale, plugin.ai.auto_save)"
+        help: "Qual é a preferência, por exemplo o tema ou o idioma."
       },
       value: {
         label: "Valor",
@@ -1889,7 +1913,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       client_discovery_id: {
         label: "ID de descoberta do cliente",
-        help: "Identificador opaco que o provedor usa para localizar este cliente no caminho de descoberta, mantido separado do `client_id` público"
+        help: "Identificador que o provedor usa para encontrar este cliente na descoberta. Não é o “ID do cliente” público."
       },
       client_secret: {
         label: "Segredo do cliente",
@@ -1919,7 +1943,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       token_endpoint_auth_method: {
         label: "Método de autenticação do endpoint de token",
-        help: "por exemplo client_secret_basic, client_secret_post, none"
+        help: "Como o cliente prova quem é ao pedir um token, por exemplo com o segredo no cabeçalho da solicitação (`client_secret_basic`), com o segredo no corpo (`client_secret_post`) ou sem prova (`none`)."
       },
       grant_types: {
         label: "Tipos de concessão",
@@ -1935,7 +1959,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       client_credentials_scopes: {
         label: "Escopos de credenciais do cliente",
-        help: "Lista serializada em JSON dos escopos que o cliente pode solicitar na concessão client_credentials, em que não há usuário para consentir — mantida separada de `scopes`, que rege as concessões delegadas pelo usuário"
+        help: "Escopos que o cliente pode solicitar quando entra em nome próprio, sem um usuário para consentir, como lista JSON. Os que ele pode solicitar em nome de um usuário estão em “Escopos permitidos”."
       },
       subject_type: {
         label: "Tipo de sujeito",
@@ -1943,11 +1967,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       jwks: {
         label: "JWKS",
-        help: "JSON Web Key Set do cliente (para private_key_jwt / verificação de solicitações assinadas)"
+        help: "As chaves públicas do cliente (JWKS), usadas para verificar o que o cliente assina: suas solicitações e sua prova de identidade."
       },
       jwks_uri: {
         label: "JWKS URI",
-        help: "URL do JSON Web Key Set do cliente"
+        help: "Endereço web onde o cliente publica suas chaves públicas (JWKS)."
       },
       dpop_bound_access_tokens: {
         label: "Tokens de acesso vinculados a DPoP",
@@ -2447,7 +2471,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       skip_user_info: {
         label: "Ler declarações apenas do token de ID",
-        help: "Somente OIDC. Lê o e-mail, o nome e os grupos do token de ID verificado do provedor de identidade e não chama o endpoint userinfo dele. Ative para o Microsoft Entra ID, cuja resposta de userinfo não traz grupos nem preferred_username. Desativado por padrão: um provedor com endpoint userinfo lê suas declarações dessa resposta. Altere em “Editar opções de login”."
+        help: "Somente OIDC. Lê o e-mail, o nome e os grupos do token de ID verificado do provedor de identidade e não chama o endpoint userinfo dele. Ative para o Microsoft Entra ID, cuja resposta de userinfo não traz grupos nem nome de usuário. Desativado por padrão: um provedor com endpoint userinfo lê suas declarações dessa resposta. Altere em “Editar opções de login”."
       },
       sign_out_of_idp: {
         label: "Sair também do login da empresa",
@@ -3166,7 +3190,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       profile_source_id: {
         label: "Origem do perfil",
-        help: "A projeção sys_scim_user que fornece atualmente o perfil deste usuário"
+        help: "O usuário SCIM de onde vem atualmente o perfil deste usuário."
       },
       revision: {
         label: "Revisão",
@@ -3426,7 +3450,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       suppressed_channels: {
         label: "Canais suprimidos",
-        help: "Canais ignorados na distribuição por estarem indisponíveis para este locatário, como [{channel, reason}]; reason pertence ao conjunto fechado: transport_not_configured"
+        help: "Canais pelos quais esta notificação não foi enviada, em JSON, cada um com o motivo. Hoje há um único motivo: o envio por esse canal não está configurado."
       },
       dedup_key: {
         label: "Chave de deduplicação",
@@ -3438,7 +3462,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "Registro de origem",
-        help: "ID do registro dentro de source_object"
+        help: "ID do registro relacionado. O objeto dele é o indicado em “Objeto de origem”."
       },
       actor_id: {
         label: "Autor",
@@ -3507,17 +3531,21 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "Arquivo",
-        help: "A entrada de armazenamento sys_file que está sendo anexada"
+        help: "O arquivo armazenado para o qual este anexo aponta."
       },
       file_name: {
         label: "Nome do arquivo",
-        help: "Cópia desnormalizada de sys_file.name para exibir listas rapidamente"
+        help: "O nome do arquivo armazenado, copiado aqui para que as listas carreguem rápido."
       },
       mime_type: {
         label: "Tipo MIME"
       },
       size: {
         label: "Tamanho (bytes)"
+      },
+      version_number: {
+        label: "Versão",
+        help: "Qual versão é o arquivo atual. Vazio até que uma segunda versão seja enviada."
       },
       uploaded_by: {
         label: "Enviado por"
@@ -3576,7 +3604,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "Anexos (JSON)",
-        help: "Anexos como um array JSON de { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. O conteúdo até o limite do plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 KiB brutos no total — ~350 KB de base64 no pior caso) fica em base64 em `inline`; conteúdo maior vai para a capacidade de armazenamento de arquivos e o elemento traz `storageKey` em seu lugar, de modo que a linha permanece limitada de qualquer forma. filename/contentType/size/hash são evidência de auditoria PERMANENTE; o conteúdo fora da linha é um artefato de entrega e é excluído após um período de carência depois que a linha atinge um estado terminal, quando `storageKey` é substituído por `contentReclaimedAt`."
+        help: "Os anexos, em JSON: nome, tipo, tamanho e hash de cada um, e o conteúdo ou onde ele está guardado. Até 256 KB no total ficam aqui; conteúdo maior vai para o armazenamento de arquivos e é excluído algum tempo depois do fim do envio. O nome, o tipo, o tamanho e o hash são mantidos como prova de auditoria."
       },
       status: {
         label: "Status",
@@ -3606,7 +3634,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "Registro relacionado",
-        help: "ID do registro dentro de related_object"
+        help: "ID do registro relacionado. O objeto dele é o indicado em “Objeto relacionado”."
       },
       sent_by: {
         label: "Enviado por"
@@ -3662,7 +3690,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "Anexos (JSON)",
-        help: "Anexos como um array JSON de { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. O conteúdo até o limite do plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 KiB brutos no total — ~350 KB de base64 no pior caso) fica em base64 em `inline`; conteúdo maior vai para a capacidade de armazenamento de arquivos e o elemento traz `storageKey` em seu lugar, de modo que a linha permanece limitada de qualquer forma. filename/contentType/size/hash são evidência de auditoria PERMANENTE; o conteúdo fora da linha é um artefato de entrega e é excluído após um período de carência depois que a linha atinge um estado terminal, quando `storageKey` é substituído por `contentReclaimedAt`."
+        help: "Os anexos, em JSON: nome, tipo, tamanho e hash de cada um, e o conteúdo ou onde ele está guardado. Até 256 KB no total ficam aqui; conteúdo maior vai para o armazenamento de arquivos e é excluído algum tempo depois do fim do envio. O nome, o tipo, o tamanho e o hash são mantidos como prova de auditoria."
       },
       status: {
         label: "Status",
@@ -3692,7 +3720,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "Registro relacionado",
-        help: "ID do registro dentro de related_object"
+        help: "ID do registro relacionado. O objeto dele é o indicado em “Objeto relacionado”."
       },
       sent_by: {
         label: "Enviado por"
@@ -3715,7 +3743,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Nome",
-        help: "Identificador snake_case com pontos (por exemplo auth.password_reset)"
+        help: "O nome usado para enviar este modelo: palavras em minúsculas unidas por pontos e sublinhados, como `auth.password_reset`."
       },
       package_id: {
         label: "Pacote",
@@ -3772,11 +3800,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       variables_json: {
         label: "Variáveis (JSON)",
-        help: "Array JSON de {name,type,required,description}"
+        help: "As variáveis que o modelo usa, como lista JSON: nome, tipo e descrição de cada uma, e se é obrigatória."
       },
       managed_by: {
         label: "Gerenciado por",
-        help: "Procedência do registro: platform = interno do framework / package = declarado por app/pacote (semeado na inicialização a partir dos metadados email_template declarados) / admin = criado no App Studio.",
+        help: "De onde vem o modelo: “plataforma” é integrado, “pacote” é declarado por um app ou pacote e adicionado quando o servidor inicia, “administrador” é criado no App Studio.",
         options: {
           platform: "plataforma",
           package: "pacote",
@@ -3805,7 +3833,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Nome da tarefa",
-        help: "Identificador único da tarefa (snake_case), único em toda a instalação — o catálogo de tarefas é uma propriedade da implantação, não de uma organização"
+        help: "O nome da tarefa, único em toda a instalação. As tarefas pertencem à implantação, não a uma organização."
       },
       schedule_type: {
         label: "Tipo de agendamento",
@@ -3848,11 +3876,30 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Número de falhas"
       },
+      failures_in_a_row: {
+        label: "Falhas seguidas",
+        help: "Execuções com falha desde a última bem-sucedida. Uma execução com novas tentativas conta uma única vez."
+      },
+      failing_since: {
+        label: "Falhando desde",
+        help: "Início da primeira execução com falha após a última bem-sucedida. Vazio enquanto a tarefa funciona."
+      },
+      failure_notice_at: {
+        label: "Último aviso de falha em",
+        help: "Quando os administradores foram avisados pela última vez de que esta tarefa continua falhando"
+      },
       created_at: {
         label: "Criado em"
       },
       updated_at: {
         label: "Atualizado em"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Executar novamente",
+        confirmText: "Executar {{ record.name }} novamente agora? A última execução, de {{ record.last_run_at | datetime }}, não fez todo o trabalho. Ela usa a data de agora, não a do dia daquela execução. Um fluxo que percorre registros por data deixa de fora os que já processou. Qualquer outra tarefa começa do início, então pode repetir o que fez antes de falhar.",
+        successMessage: "{{ result.job }} foi iniciada. A nova execução está nesta lista."
       }
     }
   },
@@ -3904,6 +3951,22 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "Criado em"
       }
+    },
+    _views: {
+      recent: {
+        label: "Recentes",
+        emptyState: {
+          title: "Nenhuma execução de tarefa",
+          message: "Nenhuma tarefa em segundo plano foi executada ainda."
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Executar novamente",
+        confirmText: "Executar {{ record.job_name }} novamente agora? A execução de {{ record.started_at | datetime }} não fez todo o trabalho. Ela usa a data de agora, não a do dia daquela execução. Um fluxo que percorre registros por data deixa de fora os que já processou. Qualquer outra tarefa começa do início, então pode repetir o que fez antes de falhar.",
+        successMessage: "{{ result.job }} foi iniciada. A nova execução está nesta lista."
+      }
     }
   },
   sys_job_queue: {
@@ -3916,7 +3979,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       queue: {
         label: "Fila",
-        help: "Nome lógico da fila (snake_case)"
+        help: "A fila em que esta mensagem está."
       },
       idempotency_key: {
         label: "Chave de idempotência",
@@ -3928,7 +3991,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_json: {
         label: "Metadados (JSON)",
-        help: "Conjunto de metadados serializado (tenant_id, source_record, ...)"
+        help: "Dados adicionais da mensagem, em JSON, como a organização e o registro de origem."
       },
       status: {
         label: "Status",
@@ -4030,6 +4093,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "Erros"
       },
+      document_counts: {
+        label: "Documentos e linhas",
+        help: "Preenchido quando termina uma importação de documentos com suas linhas: quantos documentos e quantas linhas. Uma importação interrompida pode deixá-lo vazio. As contagens acima são linhas do arquivo"
+      },
       write_mode: {
         label: "Modo de gravação",
         options: {
@@ -4049,6 +4116,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Motivo da falha"
+      },
+      error_code: {
+        label: "Código da falha",
+        help: "Código ao lado do motivo da falha, definido quando a importação foi interrompida (IMPORT_JOB_INTERRUPTED)"
       },
       results: {
         label: "Resultados por linha (amostra)",
@@ -4095,7 +4166,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "ID do pacote",
-        help: "String legada de ID do manifesto do pacote. Use package_version_id em novos registros."
+        help: "ID do pacote ao qual este item pertence. Vazio quando ele não pertence a nenhum pacote."
       },
       package_version_id: {
         label: "Versão do pacote",
@@ -4283,6 +4354,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       name: {
         label: "Nome"
       },
+      package_id: {
+        label: "ID do pacote"
+      },
       operation: {
         label: "Operação",
         options: {
@@ -4357,7 +4431,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "Itens",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — o plano de reversão."
+        help: "O que este commit alterou, em JSON: tipo e nome de cada item, se ele já existia e a versão anterior. Usado para desfazer o commit."
       },
       item_count: {
         label: "Número de itens"
@@ -4387,7 +4461,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Chave",
-        help: "Chave especificadora dentro do namespace (snake_case)."
+        help: "O nome da configuração dentro do seu namespace."
       },
       scope: {
         label: "Escopo",
@@ -4403,11 +4477,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       value: {
         label: "Valor",
-        help: "Valor codificado em JSON. Nulo quando encrypted=true (veja value_enc)."
+        help: "O valor da configuração, em JSON. Vazio quando “Criptografada” está ativado; nesse caso, o valor está em “Valor criptografado”."
       },
       encrypted: {
         label: "Criptografada",
-        help: "Quando true, o valor é armazenado criptografado em repouso em value_enc; a coluna value fica nula."
+        help: "Quando ativado, o valor é guardado criptografado em “Valor criptografado” e “Valor” fica vazio."
       },
       locked: {
         label: "Bloqueada",
@@ -4461,15 +4535,15 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Chave",
-        help: "Chave especificadora dentro do namespace (snake_case)."
+        help: "O nome da configuração dentro do seu namespace."
       },
       value: {
         label: "Valor",
-        help: "Valor codificado em JSON. Nulo quando encrypted=true (veja value_enc)."
+        help: "O valor da configuração, em JSON. Vazio quando “Criptografada” está ativado; nesse caso, o valor está em “Valor criptografado”."
       },
       encrypted: {
         label: "Criptografada",
-        help: "Quando true, o valor é armazenado criptografado em repouso em value_enc; a coluna value fica nula."
+        help: "Quando ativado, o valor é guardado criptografado em “Valor criptografado” e “Valor” fica vazio."
       },
       locked: {
         label: "Bloqueada",
@@ -4481,7 +4555,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       value_enc: {
         label: "Valor criptografado",
-        help: "Identificador da linha sys_secret que guarda o texto cifrado. Definido apenas quando encrypted=true."
+        help: "Aponta para o segredo que guarda o valor criptografado. Preenchido somente quando “Criptografada” está ativado."
       },
       updated_by: {
         label: "Atualizado por",
@@ -4496,7 +4570,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Identificador opaco. A referência fica na coluna própria do produtor que gravou — `sys_setting.value_enc`, uma referência `secret:` em uma linha de negócio ou um `credentialsRef` de fonte de dados —, portanto uma linha sem referência em `sys_setting` não fica, por isso, sem referência."
+        help: "Identificador do segredo. Quem usa o segredo guarda este identificador: uma configuração, um registro de negócio, uma fonte de dados ou os selos do log de auditoria. Por isso, um segredo para o qual nenhuma configuração aponta ainda pode estar em uso."
       },
       created_at: {
         label: "Criado em",
@@ -4607,7 +4681,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "ID da solicitação",
-        help: "Correlaciona com sys_audit_log / rastreamento."
+        help: "ID da solicitação que fez a alteração. Vazio quando nenhum foi registrado."
       }
     },
     _views: {
@@ -4729,15 +4803,15 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "Desvio observado em",
-        help: "Quando esta implantação ADMITIU pela última vez um valor que seu próprio contrato verificado rejeita, por meio de uma válvula de escape OS_ALLOW_LAX_*. Deliberadamente NÃO limpa verified_at: retira apenas a metade irreversível do que o certificado autoriza — a exclusão de bytes para, a validação e a marcação de exclusão continuam. Limpo pela próxima execução no modo de aplicação."
+        help: "Quando esta implantação aceitou pela primeira vez, desde a última execução que gravou alterações, um valor que suas próprias regras verificadas rejeitam, porque uma exceção (`OS_ALLOW_LAX_*`) estava ativada. Desde então, o conteúdo dos arquivos não é mais excluído em definitivo; as verificações e as marcas de exclusão continuam, e “Verificado em” é mantido. A próxima execução que gravar alterações limpa este campo."
       },
       deviation_detail: {
         label: "Detalhe do desvio (JSON)",
-        help: "Primeiro contraexemplo, codificado em JSON, por trás de deviation_observed_at (objeto, campo, tipo, problema de análise), para que um operador possa encontrar o valor que fechou o portão irreversível."
+        help: "O primeiro valor que deu origem a “Desvio observado em”, em JSON: o objeto, o campo, o tipo e o que estava errado. Use-o para encontrar o valor que interrompeu a exclusão definitiva."
       },
       columns_moved_at: {
         label: "Colunas movidas em",
-        help: "Quando esta implantação concluiu pela última vez a MOVIMENTAÇÃO DE COLUNAS desta migração — a etapa que altera o tipo das colunas migradas e regrava os valores que elas contêm na nova codificação. É uma evidência separada de applied_at e verified_at, que atestam apenas o preenchimento retroativo e sua autoverificação: uma implantação pode ter os dois e ainda armazenar a codificação legada. Nulo diz exatamente isso, e é um estado estável esperado, não um erro — é o que um consumidor que não consegue ler este campo deve presumir."
+        help: "Quando esta implantação terminou pela última vez de mover as colunas desta migração: dar a elas o novo tipo e regravar os valores no novo formato. “Aplicado em” e “Verificado em” não incluem esta etapa; os dois podem estar preenchidos com os valores ainda no formato antigo. Vazio significa exatamente isso. É um estado normal, não um erro."
       },
       created_at: {
         label: "Criado em"
@@ -4757,11 +4831,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       run_id: {
         label: "ID da execução",
-        help: "Identifica uma execução de um plano. Cada linha é única por (run_id, seq)."
+        help: "Identifica uma execução de um plano. “Nº de sequência” numera as entradas dentro da execução."
       },
       seq: {
         label: "Nº de sequência",
-        help: "Número crescente dentro de cada execução, a partir de 0. É ele que define a ordem: created_at pode coincidir quando o relógio é pouco preciso e pode se desviar, por isso a recuperação nunca ordena por ele."
+        help: "O número da entrada dentro da execução, a partir de 0. A ordem é definida por este número, não por “Criado em”: duas entradas podem ter o mesmo horário e os relógios podem estar desajustados."
       },
       kind: {
         label: "Tipo",
@@ -4777,7 +4851,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       migration_id: {
         label: "ID da migração",
-        help: "A migração nomeada à qual esta execução pertence, quando houver; vincula-se a sys_migration.id."
+        help: "A migração nomeada à qual esta execução pertence, se houver."
       },
       plan_hash: {
         label: "Hash do plano",
@@ -4816,7 +4890,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_type: {
         label: "Tipo de metadado",
-        help: "Tipo de registro do item ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+        help: "Que tipo de item esta linha ativa ou desativa, por exemplo um fluxo, uma ação, um conjunto de permissões ou um webhook."
       },
       name: {
         label: "Nome",
@@ -4854,7 +4928,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Origem",
-        help: "Origem da chave. `local`: adicionada neste host com `os plugin trust add`. `platform` e `cloud` são reservados para chaves armazenadas em cache a partir da cadeia de assinatura do marketplace; nada as grava ainda.",
+        help: "De onde veio a chave. “Local”: adicionada neste host com `os plugin trust add`. “Plataforma” e “Nuvem” estão reservados para as chaves das assinaturas do marketplace; nenhuma chave os usa ainda.",
         options: {
           local: "Local",
           platform: "Plataforma",
@@ -4871,7 +4945,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       added_by: {
         label: "Adicionada por",
-        help: "Quem adicionou a chave: para uma chave `local`, a conta do sistema operacional que executou `os plugin trust add`."
+        help: "Quem adicionou a chave. Se a origem é “Local”, é a conta do sistema operacional que executou `os plugin trust add`."
       },
       added_at: {
         label: "Adicionada em",
@@ -4897,11 +4971,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID do relógio",
-        help: "ID de relógio definido. `lifecycle` é a limpeza do ciclo de vida do ObjectQL e `sharing_passed_dates`, o processo que aplica as datas das participações em unidades e das atribuições de cargo quando elas passam. Uma linha por relógio."
+        help: "Qual relógio esta linha guarda: o da limpeza de dados antigos ou o do processo que aplica as datas das associações a unidades de negócios e das atribuições de cargo conforme elas passam. Uma linha por relógio."
       },
       last_swept_at: {
         label: "Última limpeza",
-        help: "`lifecycle`: quando a limpeza foi concluída pela última vez sem erro de política neste armazenamento de dados; em um armazenamento que o processo criou vazio, o momento em que ele foi encontrado vazio, já que nenhuma linha nele pode ser mais antiga. `sharing_passed_dates`: o instante até o qual toda data passada foi aplicada."
+        help: "Para a limpeza de dados antigos: quando ela terminou pela última vez neste armazenamento sem erro de política ou, se o servidor criou o armazenamento do zero, quando ele foi encontrado vazio. Para as datas de associações e atribuições: o momento até o qual todas as datas passadas foram aplicadas."
       },
       created_at: {
         label: "Criado em"
@@ -4934,7 +5008,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       snapshot: {
         label: "Instantâneo",
-        help: "O conjunto em cascata como estava no momento da exclusão: primeiro o registro principal, depois seus detalhes na ordem da cascata, mais as referências set_null que a exclusão esvaziou. As referências do canal de segredos são omitidas."
+        help: "Os registros excluídos como estavam na exclusão: primeiro o registro principal, depois seus registros de detalhe e, por fim, os vínculos com eles que a exclusão esvaziou. Segredos não são incluídos."
       },
       deleted_by: {
         label: "Excluído por",
@@ -4950,7 +5024,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "Expurgar após",
-        help: "O prazo de expurgo, definido na exclusão como deleted_at mais retention_days. Nenhuma entrada é expurgada antes dele."
+        help: "Quando a entrada pode ser removida em definitivo: “Excluído em” mais “Retenção (dias)”, definido na exclusão. Antes disso ela não é removida automaticamente; quem gerencia a lixeira pode removê-la mais cedo."
       },
       organization_id: {
         label: "Organização",
@@ -4981,6 +5055,37 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "Carregada em",
         help: "Quando o carregador de seed registrou esta chave pela primeira vez nesta organização."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "Recibo de gravação",
+    pluralLabel: "Recibos de gravação",
+    description: "Indica se uma gravação foi armazenada, uma linha por gravação: se for enviada de novo com a mesma chave, a resposta vem daqui e nada é armazenado duas vezes. O usuário na chave é aquele cujas permissões autorizam a escrita: o dono de uma chave de API ou a pessoa por quem um agente atua.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Com uma chave do solicitante: hash da organização, do usuário e dessa chave. Caso contrário, um ID aleatório."
+      },
+      state: {
+        label: "Situação",
+        help: "Indica se a gravação foi armazenada.",
+        options: {
+          done: "Armazenada",
+          void: "Não armazenada"
+        }
+      },
+      fingerprint: {
+        label: "Impressão digital",
+        help: "Hash do que foi enviado. A mesma chave com outro conteúdo é recusada."
+      },
+      result: {
+        label: "Resultado",
+        help: "Os registros gravados, por objeto, ID e ação, em JSON. Sem valores de campos."
+      },
+      created_at: {
+        label: "Criado em",
+        help: "Quando esta linha foi gravada."
       }
     }
   },
@@ -5269,6 +5374,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Fonte",
         help: "A fonte como os chamadores a nomeiam: NAMESPACE-NAME para a fonte de um pacote; caso contrário, o nome simples."
+      },
+      source_label: {
+        label: "Nome da fonte",
+        help: "O rótulo da própria fonte, como o autor o escreveu. Gravado de novo sempre que a fonte é registrada com outro."
       },
       package_id: {
         label: "Pacote",

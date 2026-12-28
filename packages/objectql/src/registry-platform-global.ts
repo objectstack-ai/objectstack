@@ -47,6 +47,9 @@ import { TENANT_SCOPE_FIELD_DEF, isCodeArtifactBody } from '@objectstack/metadat
 import { DEFAULT_EXTENDER_PRIORITY, applyFieldPatches, ownFieldNamesOf, packagedAddedFields, stableStringify, withoutField } from './registry-top-level.js';
 import type { ObjectContributor, ObjectExtensionBody, ObjectExtensionFoldOptions } from './registry-top-level.js';
 import { TENANT_SCOPE_INDEX, extendContributionRefusal, provisionTenantScopeIndex } from './registry.js';
+import { rollUpRefusal, type RollUpDeclaration, type RollUpRefusal } from './roll-up-refusal.js';
+import { evaluateValidationRules } from './validation/rule-validator.js';
+import { validateInsertValues } from './validation/record-validator.js';
 import { applyExtensionPlacements, fieldAdderOf, fieldGroupKeysOf, placementContributorsOf } from './registry-extension-placement.js';
 import type { SchemaRegistry } from './registry.js';
 
@@ -600,6 +603,30 @@ export class PlatformGlobalFacet {
     return extendContributionRefusal(schema, packageId);
   }
 
+  /**
+   * [#44447] The body and the contract of `SchemaRegistry#newRowRefusal`: what an
+   * insert of `row` would be refused for. The insert path's own rule check when
+   * `schema` carries `validations`, its value check otherwise. `undefined` when
+   * the row would be accepted. Nothing is written, no hook runs.
+   *
+   * The metadata doors ask it of the new row an object extension would leave the
+   * sign-in library to write.
+   */
+  static newRowRefusal(schema: { fields: Record<string, any>; validations?: unknown[] }, row: Record<string, unknown>): Error | undefined {
+    try {
+      if (schema.validations === undefined) validateInsertValues(schema, row);
+      else evaluateValidationRules(schema, row, 'insert');
+      return undefined;
+    } catch (err) {
+      return err instanceof Error ? err : new Error(String(err));
+    }
+  }
+
+  /** [#44447] The body of `SchemaRegistry#rollUpRefusal`; its contract is `roll-up-refusal.ts`. */
+  static rollUpRefusal(rollUp: RollUpDeclaration, schemaOf: (name: string) => unknown): RollUpRefusal | undefined {
+    return rollUpRefusal(rollUp, schemaOf);
+  }
+
   /** The body of `SchemaRegistry#registerObjectExtension`; the method's docblock there is its contract. */
   static registerObjectExtension(this: Pick<PlatformGlobalHost, 'registerObject'>, extension: { extend: string; priority?: number } & Record<string, unknown>, packageId: string): string {
     const { extend, priority, ...contribution } = extension;
@@ -646,8 +673,12 @@ export class PlatformGlobalFacet {
   }
 
   /** The body of `SchemaRegistry#withdrawObjectExtension`; the method's docblock there is its contract. */
-  static withdrawObjectExtension(this: Pick<PlatformGlobalHost, '_objectRevision' | 'closeObjectEntry' | 'log' | 'mergedObjectCache' | 'noteObjectEntry' | 'objectContributors' | 'resolveObjectKey'>, name: string, packageId: string): boolean {
-    const fqn = this.resolveObjectKey(name) ?? name;
+  static withdrawObjectExtension(this: Pick<PlatformGlobalHost, '_objectRevision' | 'closeObjectEntry' | 'extensionSpellingWarned' | 'log' | 'mergedObjectCache' | 'noteObjectEntry' | 'objectContributors' | 'resolveObjectKey'>, name: string, packageId: string): boolean {
+    // The key the contribution was FILED under at registration (`extensionTargetKey`),
+    // so withdrawal reads the one key registration wrote — never `resolveObjectKey`'s
+    // `matches[0]`, which names another key when `name` is itself a key AND an
+    // ambiguous short name of an earlier-registered one (ADR-0168 D4.7).
+    const fqn = PlatformGlobalFacet.extensionTargetKey.call(this, name, packageId);
     const contributors = this.objectContributors.get(fqn);
     if (!contributors) return false;
     const idx = contributors.findIndex(c => c.ownership === 'extend' && c.packageId === packageId);
@@ -661,6 +692,34 @@ export class PlatformGlobalFacet {
     this.mergedObjectCache.delete(fqn);
     this._objectRevision += 1;
     this.log(`[Registry] Withdrew extend contribution to ${fqn} from ${packageId}`);
+    return true;
+  }
+
+  /** The body of `SchemaRegistry#markObjectExtensionUnread`; the method's docblock there is its contract. */
+  static markObjectExtensionUnread(this: Pick<PlatformGlobalHost, '_objectRevision' | 'extensionSpellingWarned' | 'log' | 'mergedObjectCache' | 'noteObjectEntry' | 'objectContributors' | 'resolveObjectKey'>, name: string, packageId: string): boolean {
+    // The key the row is filed under at registration (`judgeRegistrationDoors`), so
+    // the mark and the registration read the one key, never two (ADR-0168 D4.7).
+    const fqn = PlatformGlobalFacet.extensionTargetKey.call(this, name, packageId);
+    const list = this.objectContributors.get(fqn);
+    const idx = list?.findIndex(c => c.ownership === 'extend' && c.packageId === packageId) ?? -1;
+    if (!list || idx === -1) return false;
+    const standing = list[idx];
+    if ((standing.definition as Record<string, unknown>)._unreadableBody === true) return true;
+    // [#35609] Recorded for an open registration run BEFORE the write, so a refusal
+    // later in the run puts the original (unmarked) body back (no-op outside a run).
+    // `noteObjectEntry` holds each contributor's `definition` reference beside it, so
+    // the restore swaps this marked copy back for the one the layer carried.
+    this.noteObjectEntry(fqn);
+    // Mark the layer WHERE IT STANDS: the same contributor keeps its slot and its
+    // identity (two readers tell a layer by it — `replacingPackageBody`'s per-body
+    // withdrawal and the run-end record-currency check), and only its `definition`
+    // is swapped for a shallow copy carrying the mark; the old definition object is
+    // left untouched for the restore to put back. Priority and PLACE in the fold (a
+    // tie's winner is registration order, `reportRedeclaredFields`) do not move.
+    standing.definition = { ...(standing.definition as Record<string, unknown>), _unreadableBody: true } as unknown as typeof standing.definition;
+    this.mergedObjectCache.delete(fqn);
+    this._objectRevision += 1;
+    this.log(`[Registry] Marked extend contribution to ${fqn} from ${packageId} as not read`);
     return true;
   }
 

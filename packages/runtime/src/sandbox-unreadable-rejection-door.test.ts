@@ -160,10 +160,10 @@ describe('[#23723] CONTROL — the door\'s other answers stand', () => {
     it('a body that never settles still ends at the ceiling: 500, naming no refusal', async () => {
         const response = await postAction('never_settles');
         expect(response.status, JSON.stringify(response.body)).toBe(500);
-        expect(response.body?.error?.code).toBe('INTERNAL_ERROR');
+        expect(response.body?.error?.code).toBe('ACTION_TIMED_OUT');
         // The timeout names the action and its limit, never a refusal.
         expect(response.body?.error?.message).toBe(
-            `Action 'never_settles' timed out: it exceeded its ${CEILING_MS} ms time limit while waiting on platform calls, and was stopped.`,
+            `Action 'never_settles' timed out: it exceeded its ${CEILING_MS} ms time limit while waiting on platform calls, and was stopped. Nothing it wrote was saved.`,
         );
     });
 });

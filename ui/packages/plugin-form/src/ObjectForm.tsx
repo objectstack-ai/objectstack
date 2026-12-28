@@ -22,7 +22,7 @@ import { useRecordInvalidation } from './recordInvalidation';
 import { useReportedDirtyChange } from './formDirtyReport';
 import { mapFieldTypeToFormType, buildValidationRules, formatFileSize, fieldHelpText, withFollowedParentObject, withFormObject, PERMISSION_SET_GRANT_COLUMNS } from '@object-ui/fields';
 import { effectiveUiReadonlyWhen, fieldStaticallyReadOnlyByHand, isExpressionComputedField, type FieldRulePredicate } from '@object-ui/core';
-import { useIsMobile, toast, FormSectionNavContext } from '@object-ui/components';
+import { useIsMobile, toast, ComputedDefaultsContext, FormSectionNavContext } from '@object-ui/components';
 import { resolveSuccessNavigate } from './successBehavior';
 import { resolveSubmitRedirect, submitRedirectScope } from './submitRedirect';
 import {
@@ -30,6 +30,8 @@ import {
   type PendingSubmitRedirect,
 } from './submitRedirectNavigation';
 import { usePermissions } from '@object-ui/permissions';
+import { useComputedDefaultsSource } from './useComputedDefaultsSource';
+import { useFormCompanyField } from './formCompanyField';
 import { sectionPredicateUnsupportedWarning } from './sectionPredicateDiagnostic';
 import {
   warnUnresolvedTopLevelField,
@@ -52,6 +54,7 @@ import {
 } from './autoLayout';
 import { deriveFieldGroupSections, projectSectionDivider, resolveSectionCollapse, type FormFieldWithGroup } from './fieldGroups';
 import { formSlotGroup, formSlotRow, placeFormSlots, type FormSlotHandoff } from './formSlots';
+import { underLineHeader, type LineHeaderHandoff } from './lineHeader';
 import { FormSectionNav, useFormSectionNav } from './FormSectionNav';
 import { mergeCustomFields } from './customFieldsMerge';
 import { hasSectionGroupReference, resolveSectionGroupReferences } from './sectionGroups';
@@ -627,10 +630,14 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // defaults folded in below: `previous` must be the row as the server last
   // stored it, not "the row plus what a blank column would default to". It is
   // also the from-state a `state_machine` select narrows by (#25933).
+  // A form that edits one line is handed the stored line by its host: it has no
+  // `recordId`, so it reads and saves nothing itself (objectstack#46430).
   const previousValues =
-    schema.mode === 'edit' && schema.recordId && initialData && typeof initialData === 'object'
-      ? (initialData as Record<string, any>)
-      : undefined;
+    schema.mode !== 'edit'
+      ? undefined
+      : schema.recordId && initialData && typeof initialData === 'object'
+        ? (initialData as Record<string, any>)
+        : (schema as LineHeaderHandoff).storedLine;
   // objectui#11000 — why `gateFields` locked every field, when the lock is the
   // form-wide one: the affordance for the mode is closed. Rendered above the
   // fields by `ClosedAffordanceNotice`.
@@ -1253,12 +1260,20 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // (objectui#12359), so both readers spell it through `formOpeningValues`.
   const finalDefaultValues = formOpeningValues(schemaDefaults, initialData, isCreateForm ? schema.objectName : null);
 
+  // The expression defaults a create shows while it is open (objectstack#44589).
+  const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
+  // The company of a new record, as the last field (objectstack#44086).
+  const withCompany = useFormCompanyField(schema, objectSchema);
+
   // The ONE field-gate step every layout draws through (objectui#10612):
   // field-level security plus the ADR-0092 D4 managed-object lock, which this
   // arm's field generator used to stamp on its own — see `gateFormFields`.
+  // A form that edits one line reads the header it is entered under
+  // (objectstack#45389), handed over by the host of the lines.
+  const { lineHeader, linePicks, formId: lineFormId } = schema as LineHeaderHandoff;
   const gateFields = useCallback(
     (fields: FormField[]): FormField[] =>
-      gateFormFields(fields, {
+      underLineHeader(gateFormFields(linePicks ? fields.map((f) => linePicks.line.stamp(f, linePicks.host)) : fields, {
         perms,
         objectName: schema.objectName,
         mode: schema.mode,
@@ -1267,8 +1282,8 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
         previousValues,
         // What the form opens with stays offered on a create (#27763).
         openingValues: finalDefaultValues,
-      }) as FormField[],
-    [perms, schema.objectName, schema.mode, objectSchema, deniedDescription, previousValues, finalDefaultValues],
+      }) as FormField[], lineHeader),
+    [perms, schema.objectName, schema.mode, objectSchema, deniedDescription, previousValues, finalDefaultValues, lineHeader, linePicks],
   );
 
   // Handle form submission
@@ -1895,11 +1910,13 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
           {createdLine}
           {/* Sticky, so the sections stay one click away down a long page. */}
           <FormSectionNav items={sectionNav.items} className="sticky top-0 z-10 mb-4 bg-background" />
+          <ComputedDefaultsContext.Provider value={computedDefaults}>
           <SchemaRenderer
             schema={{
               type: 'form',
+              ...(lineFormId ? { id: lineFormId } : {}),
               objectName: schema.objectName,
-              fields: laidOutFields,
+              fields: withCompany(laidOutFields),
               layout: formLayout,
               columns: formColumns,
               ...(fieldContainerClass ? { fieldContainerClass } : {}),
@@ -1922,6 +1939,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
               onDirtyChange: handleDirtyChange,
             } as FormSchema}
           />
+          </ComputedDefaultsContext.Provider>
           <UploadInFlightNotice gate={uploadGate} />
           {conflictDialog}
         </div>
@@ -2057,8 +2075,9 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // Default flat form (no sections)
   const formSchema: FormSchema = {
     type: 'form',
+    ...(lineFormId ? { id: lineFormId } : {}),
     objectName: schema.objectName,
-    fields: fieldsWithMobile,
+    fields: withCompany(fieldsWithMobile),
     layout: formLayout,
     columns: autoLayoutResult.columns,
     // See the sections path above: the label is the affordance's own
@@ -2102,7 +2121,9 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
             objectSchema={objectSchema}
           />
         {createdLine}
-        <SchemaRenderer schema={formSchema} />
+        <ComputedDefaultsContext.Provider value={computedDefaults}>
+          <SchemaRenderer schema={formSchema} />
+        </ComputedDefaultsContext.Provider>
         <UploadInFlightNotice gate={uploadGate} />
         {conflictDialog}
       </div>

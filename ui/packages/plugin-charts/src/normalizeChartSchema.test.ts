@@ -13,6 +13,7 @@ import { describe, it, expect } from 'vitest';
 import {
   normalizeChartSchema,
   formatterFor,
+  measureTickFormatter,
   domainFor,
   ticksFor,
   effectiveChartFamily,
@@ -223,6 +224,38 @@ describe('formatterFor', () => {
 
   it('passes non-numeric values through instead of printing NaN', () => {
     expect(formatterFor('$0,0.00', 'en')!('n/a')).toBe('n/a');
+  });
+});
+
+describe('axis ticks — decimals in brackets (objectstack#44681)', () => {
+  it('formatterFor prints them only where the tick has them', () => {
+    const tick = formatterFor('0,0.[000]', 'en-US')!;
+    expect(tick(12)).toBe('12');
+    expect(tick(1234.5)).toBe('1,234.5');
+    expect(tick(10.7856)).toBe('10.786');
+    expect(formatterFor('0,0.[000]', 'de-DE')!(1234.5)).toBe('1.234,5');
+    expect(formatterFor('0.0[0]%', 'en-US')!(0.5)).toBe('50.0%');
+    expect(formatterFor('0.0[0]%', 'en-US')!(0.12345)).toBe('12.35%');
+    // Recognized without a thousands separator, a percent or a symbol too.
+    expect(formatterFor('0.[00]', 'en-US')!(1.5)).toBe('1.5');
+  });
+
+  it('a step finer than the pattern still tells two ticks apart', () => {
+    const tick = formatterFor('0.[0]%', 'en-US', -4)!;
+    expect([0, 0.0025, 0.005].map(tick)).toEqual(['0%', '0.25%', '0.5%']);
+  });
+
+  it('a percent measure prints its ticks and labels as its cells do', () => {
+    const fraction = measureTickFormatter({ format: '0.[00]%' }, 'en-US')!;
+    expect([0, 0.05, 0.125, 0.12345].map(fraction)).toEqual(['0%', '5%', '12.5%', '12.35%']);
+    const whole = measureTickFormatter({ format: '0.0[0]%', percentScale: 'whole' }, 'en-US', -3)!;
+    expect([0, 0.025, 33.3].map(whole)).toEqual(['0.0%', '0.025%', '33.3%']);
+  });
+
+  it('a pattern without brackets keeps every zero, at the step too', () => {
+    expect(formatterFor('0.00%', 'en-US')!(0.5)).toBe('50.00%');
+    expect(measureTickFormatter({ format: '0.0%' }, 'en-US')!(0.5)).toBe('50.0%');
+    expect(measureTickFormatter({ format: '0%' }, 'en-US', -4)!(0.5)).toBe('50.00%');
   });
 });
 

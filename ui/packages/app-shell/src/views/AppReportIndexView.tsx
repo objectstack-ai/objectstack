@@ -315,7 +315,7 @@ function ReportSectionView({
           aria-expanded={!collapsed}
           aria-controls={listId}
           onClick={onToggle}
-          className="flex w-full items-center gap-2 bg-muted/40 px-4 sm:px-6 py-2 text-left text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:bg-muted"
+          className="flex w-full items-center gap-2 bg-muted/40 px-4 sm:px-6 py-2 text-start text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:bg-muted"
         >
           <Chevron className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0 truncate">{label}</span>
@@ -375,7 +375,7 @@ function ReportRow({
         </span>
       )}
       <span
-        className="hidden sm:block w-48 shrink-0 truncate text-right text-xs text-muted-foreground"
+        className="hidden sm:block w-48 shrink-0 truncate text-end text-xs text-muted-foreground"
         data-testid={`report-index-opened-${entry.name}`}
         title={openedText || undefined}
       >

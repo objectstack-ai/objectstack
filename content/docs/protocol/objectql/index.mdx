@@ -136,7 +136,7 @@ const query: QueryAST = {
     annual_revenue: { $gt: 1000000 }
   },
   // `fields` names the object's OWN columns — a dotted path ('owner.name') is
-  // refused by the ingress (400 INVALID_FIELD, #7532). Related data comes from
+  // refused by the ingress (400 INVALID_FIELD). Related data comes from
   // `expand`, which resolves THROUGH the foreign key, so `owner_id` has to stay
   // in the projection.
   fields: ['company_name', 'industry', 'owner_id'],
@@ -268,8 +268,8 @@ os package publish
   implemented** — there is no `offline_sync` capability in the object schema, and
   there is no offline/sync vocabulary in `@objectstack/spec` either: the config
   schemas that used to sit there (`OfflineConfigSchema` / `SyncConfigSchema`)
-  had no carrier key and no consumer, and were retired in v17 (#4988, ADR-0049
-  enforce-or-remove). When offline sync is built, its vocabulary arrives with
+  had no carrier key and no consumer, and were retired in v17.
+  When offline sync is built, its vocabulary arrives with
   the sync engine that owns the queue, the conflict policy and the cache. The
   example below illustrates the intended direction, not a shipping feature.
 </Callout>

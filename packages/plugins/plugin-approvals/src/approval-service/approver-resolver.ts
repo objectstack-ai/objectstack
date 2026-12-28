@@ -49,10 +49,25 @@ import {
   type OooSubstitution,
   PERSON_APPROVER_TYPES,
 } from './approver-directory.js';
+import type { ApprovalSubject } from './approver-company-levels.js';
 import type { ApproverHolders } from './approver-holders.js';
 import type { SlateMembership } from './current-members.js';
 import { organizationNamed } from './ids.js';
 import { csvSplit } from './rows.js';
+
+/**
+ * An approver entry that cannot be answered as it is written: its `expression`
+ * does not parse, reads what is not bound, cannot be evaluated or yields
+ * something that is no id, or the resolver refuses what the entry declares
+ * (`resolveAs`, `organization`).
+ *
+ * The class says where the failure comes from, so nobody has to read the
+ * message: a failed read of an approver's people is never one of these. A step
+ * that opens fails on both alike. The second look-up of an open step
+ * (`approver-reresolution.ts`) asks the other entries after this one, and nobody
+ * after a failed read.
+ */
+export class UnanswerableApproverError extends Error {}
 
 /** What `ApprovalService` hands its one {@link ApproverResolver}. */
 export interface ApproverResolverDeps {
@@ -117,13 +132,19 @@ export class ApproverResolver {
    */
   async directoryOrgFor(a: any, requestOrgId: string | null | undefined): Promise<string | null | undefined> {
     const rawType = String(a?.type ?? '');
-    return resolveApproverDirectoryOrg(
-      this.orgScopeDeps,
-      a?.organization,
-      requestOrgId,
-      rawType,
-      approverTypeIsOrgScoped(rawType),
-    );
+    try {
+      return await resolveApproverDirectoryOrg(
+        this.orgScopeDeps,
+        a?.organization,
+        requestOrgId,
+        rawType,
+        approverTypeIsOrgScoped(rawType),
+      );
+    } catch (err) {
+      // It throws only to refuse the declaration. A read of the organizations that fails there is
+      // answered as an organization that does not exist, and is refused in the same words.
+      throw new UnanswerableApproverError(err instanceof Error ? err.message : String(err));
+    }
   }
 
   /** One warning for an approver entry whose resolution reached the platform administrators' slot. */
@@ -166,10 +187,12 @@ export class ApproverResolver {
    * Resolve an `expression` approver (#3447 P2): evaluate its CEL source at
    * node entry against the three explicit roots — `current` (live record),
    * `trigger` (submit snapshot), `vars` (flow variables) — then expand the
-   * result into people per `resolveAs`.
+   * result into people per `resolveAs`. `today()` is the day in the run's zone
+   * ({@link ApproverExpressionContext.timezone}).
    *
    * Every failure here THROWS (config/parse errors as `VALIDATION_FAILED`,
-   * evaluation faults as `EXPRESSION_FAILED`) so the approval node fails
+   * evaluation faults as `EXPRESSION_FAILED`, both as
+   * {@link UnanswerableApproverError}) so the approval node fails
    * loudly instead of opening a request routed to nobody — an approver
    * expression that cannot run is a routing bug, never "condition not met".
    * Error messages carry the correct spelling because their primary reader is
@@ -186,10 +209,12 @@ export class ApproverResolver {
     substitutions?: OooSubstitution[],
     exprCtx?: ApproverExpressionContext,
     onDirectoryFailure: 'refuse' | 'literal' = 'refuse',
+    slotsFollowDelegation = true,
+    subject?: ApprovalSubject,
   ): Promise<{ slots: Array<{ id: string; subGroup?: string }>; raw: string[] }> {
     const source = String(a.value ?? '').trim();
     if (!source) {
-      throw new Error('VALIDATION_FAILED: expression approver has an empty expression');
+      throw new UnanswerableApproverError('VALIDATION_FAILED: expression approver has an empty expression');
     }
 
     // Closed-root pre-check. The runtime env resolves ANY unknown root as dyn →
@@ -197,7 +222,7 @@ export class ApproverResolver {
     // reject it here with the correct spelling instead.
     const parsed = collectCelRootIdentifiers(source);
     if (!parsed.ok) {
-      throw new Error(`VALIDATION_FAILED: expression approver does not parse: ${parsed.error} — source: \`${source}\``);
+      throw new UnanswerableApproverError(`VALIDATION_FAILED: expression approver does not parse: ${parsed.error} — source: \`${source}\``);
     }
     const illegal = parsed.roots.filter(r => !APPROVER_EXPRESSION_ROOTS.has(r));
     if (illegal.length) {
@@ -205,7 +230,7 @@ export class ApproverResolver {
         ? `\`record\`/\`previous\` are not bound here — write \`current.<field>\` for the record's live state `
           + `at node entry, or \`trigger.<field>\` for the submit-time snapshot (\`vars.previous\` carries the pre-update row)`
         : `did you mean \`current.<field>\` (live record), \`trigger.<field>\` (submit snapshot), or \`vars.<name>\` (flow variable)?`;
-      throw new Error(
+      throw new UnanswerableApproverError(
         `VALIDATION_FAILED: expression approver references \`${illegal.join('`, `')}\` — `
         + `only \`current.*\`, \`trigger.*\` and \`vars.*\` are available; ${hint}. Source: \`${source}\``,
       );
@@ -213,10 +238,13 @@ export class ApproverResolver {
 
     const result = ExpressionEngine.evaluate(
       { dialect: 'cel', source },
-      { extra: { current: liveRecord ?? {}, trigger: exprCtx?.trigger ?? {}, vars: exprCtx?.vars ?? {} } },
+      {
+        extra: { current: liveRecord ?? {}, trigger: exprCtx?.trigger ?? {}, vars: exprCtx?.vars ?? {} },
+        ...(exprCtx?.timezone ? { timezone: exprCtx.timezone } : {}),
+      },
     );
     if (!result.ok) {
-      throw new Error(
+      throw new UnanswerableApproverError(
         `EXPRESSION_FAILED: expression approver failed to evaluate (${result.error.kind}): `
         + `${result.error.message} — source: \`${source}\``,
       );
@@ -234,14 +262,14 @@ export class ApproverResolver {
     } else if (Array.isArray(value)) {
       const bad = value.find(v => v != null && typeof v !== 'string' && typeof v !== 'number');
       if (bad !== undefined) {
-        throw new Error(
+        throw new UnanswerableApproverError(
           `EXPRESSION_FAILED: expression approver must yield ids (string / CSV / string array), `
           + `got an array containing ${typeof bad} — source: \`${source}\``,
         );
       }
       raw = value.map(v => String(v ?? '').trim()).filter(Boolean);
     } else {
-      throw new Error(
+      throw new UnanswerableApproverError(
         `EXPRESSION_FAILED: expression approver must yield ids (string / CSV / string array), `
         + `got ${typeof value} — source: \`${source}\``,
       );
@@ -264,7 +292,9 @@ export class ApproverResolver {
       const slots: Array<{ id: string }> = [];
       const membership = await this.membershipOf(raw, organizationId);
       for (const id of raw) {
-        const routed = await this.applyOooDelegation(id, now, organizationId, substitutions, membership);
+        const routed = await this.applyOooDelegation(
+          id, now, organizationId, substitutions, membership, slotsFollowDelegation,
+        );
         if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
           this.logger?.warn?.(
             `[approvals] approver 'expression' id '${id}' expanded to nobody — the slot names no one, so no `
@@ -292,7 +322,9 @@ export class ApproverResolver {
       let users: string[] = [];
       try {
         if (resolveAs === 'department') users = await this.holders.expandBusinessUnitUsers(key, directoryOrg, memberOf, now);
-        else if (resolveAs === 'position') users = await this.holders.expandPositionUsers(key, directoryOrg, memberOf);
+        else if (resolveAs === 'position') {
+          users = await this.holders.expandPositionUsers(key, directoryOrg, memberOf, crossOrg ? undefined : subject);
+        }
         // #10230: `directoryOrg` and NOT the request org, the opposite of the
         // static `team` branch — and deliberately so. `expression` IS org-scoped
         // (APPROVER_ORG_SCOPED), so a declaration here resolves to a legitimately
@@ -302,7 +334,7 @@ export class ApproverResolver {
         // already does for the other `resolveAs` kinds.
         else if (resolveAs === 'team') users = await this.holders.expandTeamUsers(key, directoryOrg, memberOf);
         else {
-          throw new Error(
+          throw new UnanswerableApproverError(
             `VALIDATION_FAILED: expression approver has unknown resolveAs '${resolveAs}' — `
             + `use 'user', 'department', 'position', or 'team'`,
           );
@@ -373,6 +405,9 @@ export class ApproverResolver {
    * `membership` is the slate's one reading (`current-members.ts`), which says
    * when nobody is judged; a caller that resolves several people primes it with
    * all of them first ({@link ApproverResolver.membershipOf}).
+   *
+   * `slotsFollowDelegation: false` (`expandApprovers`' option of that name)
+   * reads no delegation: a member's slot is their own.
    */
   async applyOooDelegation(
     userId: string,
@@ -380,6 +415,7 @@ export class ApproverResolver {
     organizationId?: string | null,
     collector?: OooSubstitution[],
     membership: SlateMembership = this.holders.slateMembership(organizationId),
+    slotsFollowDelegation = true,
   ): Promise<string[]> {
     const start = String(userId ?? '').trim();
     if (!start) return [];
@@ -393,6 +429,7 @@ export class ApproverResolver {
       );
       return [];
     }
+    if (!slotsFollowDelegation) return [start];
     const mark = collector?.length ?? 0;
     let current = start;
     const visited = new Set<string>([current]);
@@ -583,7 +620,9 @@ export class ApproverResolver {
    *   - `team`       → flat members of `sys_team` (better-auth; no BFS)
    *   - `department` → recursive BFS of `sys_business_unit.parent_business_unit_id`
    *                    → members of every descendant via `sys_business_unit_member`
-   *   - `position`   → holders via `sys_user_position` ∪ `sys_member.role`
+   *   - `position`   → holders at the nearest company level of `opts.subject`'s
+   *                    record where the organization has several companies, else
+   *                    every holder: `sys_user_position` ∪ `sys_member.role`
    *                    transition source (ADR-0090 D3 / ADR-0057 D4)
    *   - `org_membership_level`
    *                  → users with `sys_member.role = value` in tenant — the
@@ -608,6 +647,9 @@ export class ApproverResolver {
    * left untouched: a group still has its other members, and position-routed
    * leave is already covered by ADR-0091 job delegation. Pass an `opts.now` /
    * `opts.substitutions` collector to record the hops for audit + notification.
+   * `opts.slotsFollowDelegation: false` is for a slate addressed to a role
+   * whose holders the caller expanded itself (the organization's
+   * administrators), which keeps its whole membership as a group type does.
    */
   async expandApprovers(
     step: any,
@@ -624,7 +666,7 @@ export class ApproverResolver {
       origins?: Record<string, string[]>;
       /** Collector: the label each queue origin resolved to for the step (`approver-origins.ts`). */
       originLabels?: Record<string, string | null>;
-      /** #3447 P2: `trigger`/`vars` roots for `expression` approvers. */
+      /** #3447 P2: `trigger`/`vars` roots, and the run's zone, for `expression` approvers. */
       exprCtx?: ApproverExpressionContext;
       /**
        * #3447 P2 audit collector: what each dynamic spec resolved FROM (the
@@ -647,11 +689,23 @@ export class ApproverResolver {
        * from. `null` / omitted: environment-wide, as before.
        */
       callerPackageId?: string | null;
+      /**
+       * Does a slot naming a person follow that person's out-of-office
+       * delegation? `true` when omitted.
+       */
+      slotsFollowDelegation?: boolean;
+      /**
+       * The record the approval is about, by whose company a position's holders
+       * are looked up (`ApproverHolders.expandPositionUsers`). Omitted: every
+       * holder in the organization.
+       */
+      subject?: ApprovalSubject;
     },
   ): Promise<string[]> {
     if (!step || !Array.isArray(step.approvers)) return [];
     const onDirectoryFailure = opts?.onDirectoryFailure ?? 'refuse';
     const now = opts?.now ?? this.clock().now().getTime();
+    const slotsFollowDelegation = opts?.slotsFollowDelegation ?? true;
     const out: string[] = [];
     // A person is a member of a per_group group once (#28684): the tally sizes
     // each group and counts each approval by these tags, so a repeated tag let
@@ -684,7 +738,8 @@ export class ApproverResolver {
       // contract of resolveApproverSpec cannot carry.
       if (canonicalApproverType(String(a.type)) === 'expression') {
         const resolved = await this.resolveExpressionApprovers(
-          a, record, organizationId, now, opts?.substitutions, opts?.exprCtx, onDirectoryFailure,
+          a, record, organizationId, now, opts?.substitutions, opts?.exprCtx, onDirectoryFailure, slotsFollowDelegation,
+          opts?.subject,
         );
         if (opts?.resolvedFrom) opts.resolvedFrom[`expression#${idx}`] = resolved.raw;
         const kept = resolved.slots.filter((entry) => !!entry.id);
@@ -707,6 +762,7 @@ export class ApproverResolver {
       }
       const resolvedIds = await this.resolveApproverSpec(
         a, record, organizationId, now, opts?.substitutions, onDirectoryFailure, opts?.callerPackageId ?? null,
+        slotsFollowDelegation, opts?.subject,
       );
       // The platform administrators' slot is opened by the approver type that
       // names them, and by nothing else: the slot is judged on the slate as
@@ -754,6 +810,8 @@ export class ApproverResolver {
     substitutions?: OooSubstitution[],
     onDirectoryFailure: 'refuse' | 'literal' = 'refuse',
     callerPackageId: string | null = null,
+    slotsFollowDelegation = true,
+    subject?: ApprovalSubject,
   ): Promise<string[]> {
     // ADR-0090 D3: `role` is the deprecated spelling of `org_membership_level`.
     // Resolve on the canonical type, and write the canonical type in the
@@ -819,7 +877,9 @@ export class ApproverResolver {
       // id (no delegation, or one that routes back) keeps the value as written.
       const value = String(a.value);
       const delegator = (await this.accountIdForEmail(value)) ?? value;
-      const routed = (await this.applyOooDelegation(delegator, now, organizationId, substitutions))
+      const routed = (await this.applyOooDelegation(
+        delegator, now, organizationId, substitutions, undefined, slotsFollowDelegation,
+      ))
         .map((id) => (id === delegator ? value : id));
       // No route: the person is not a member here, so the value names no one
       // who could decide, as one no account carries.
@@ -842,7 +902,7 @@ export class ApproverResolver {
       const ids = csvSplit((record as any)[a.value]);
       const membership = await this.membershipOf(ids, organizationId);
       for (const id of ids) {
-        const routed = await this.applyOooDelegation(id, now, organizationId, substitutions, membership);
+        const routed = await this.applyOooDelegation(id, now, organizationId, substitutions, membership, slotsFollowDelegation);
         if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
           this.logger?.warn?.(
             `[approvals] approver 'field:${a.value}' id '${id}' expanded to nobody — the slot names no one, so no `
@@ -898,7 +958,9 @@ export class ApproverResolver {
         const users = await bounded(await this.holders.expandBusinessUnitUsers(String(a.value), directoryOrg, memberOf, now));
         if (users.length) return users;
       } else if (type === 'position') {
-        const users = await bounded(await this.holders.expandPositionUsers(String(a.value), directoryOrg, memberOf));
+        const users = await bounded(await this.holders.expandPositionUsers(
+          String(a.value), directoryOrg, memberOf, crossOrg ? undefined : subject,
+        ));
         if (users.length) return users;
       } else if (type === 'org_membership_level') {
         const users = await bounded(await this.holders.expandMembershipTierUsers(String(a.value), directoryOrg));
@@ -920,7 +982,9 @@ export class ApproverResolver {
           // org says what the screen asserts: tenancy of the request, never an
           // ADR-0105 D9 retarget this type does not have.
           const mgr = await this.holders.lookupManager(String(subject), organizationId);
-          if (mgr) return this.applyOooDelegation(mgr, now, organizationId, substitutions);
+          if (mgr) return this.applyOooDelegation(
+            mgr, now, organizationId, substitutions, undefined, slotsFollowDelegation,
+          );
         }
       }
     } catch (err) {

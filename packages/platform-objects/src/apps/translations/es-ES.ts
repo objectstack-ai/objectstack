@@ -20,6 +20,7 @@ export const esES: TranslationData = {
         nav_workbench_tasks: { label: 'Tareas' },
         nav_workbench_notes: { label: 'Notas' },
         nav_workbench_approvals: { label: 'Aprobaciones' },
+        nav_workbench_people: { label: 'Personas' },
       },
     },
     account: {
@@ -127,6 +128,8 @@ export const esES: TranslationData = {
         nav_search_terms: { label: 'Términos de búsqueda' },
         nav_settings_lifecycle: { label: 'Retención de datos', keywords: ['Ciclo de vida de los datos'] },
         nav_recycle_bin: { label: 'Papelera' },
+        nav_job_runs: { label: 'Ejecuciones de tarea' },
+        nav_settings_failing_jobs: { label: 'Tareas que fallan' },
         nav_public_forms: { label: 'Formularios públicos' },
         nav_notification_preferences: { label: 'Preferencias de Notificación' },
         nav_notification_templates: { label: 'Plantillas de Notificación' },
@@ -195,6 +198,11 @@ export const esES: TranslationData = {
     'com.objectstack.organization-customization': { name: 'Personalizaciones de la organización' },
   },
 
+  books: {
+    setup_manual: { label: 'Manual de configuración', groups: { all: { label: 'Documentación' } } },
+    studio_manual: { label: 'Manual de App Studio', groups: { all: { label: 'Documentación' } } },
+  },
+
   dashboards: {
     system_overview: {
       label: 'Resumen del Sistema',
@@ -221,6 +229,7 @@ export const esES: TranslationData = {
 
   datasets: {
     sys_user_metrics: {
+      label: 'Métricas de usuarios',
       measures: {
         user_count: {
           label: 'Usuarios',
@@ -229,6 +238,7 @@ export const esES: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: 'Métricas de organizaciones',
       measures: {
         org_count: {
           label: 'Organizaciones',
@@ -237,6 +247,7 @@ export const esES: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: 'Métricas de sesiones',
       measures: {
         session_count: {
           label: 'Sesiones',
@@ -245,6 +256,7 @@ export const esES: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: 'Métricas de instalaciones de paquetes',
       measures: {
         package_count: {
           label: 'Instalaciones',
@@ -253,6 +265,7 @@ export const esES: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: 'Métricas del registro de auditoría',
       dimensions: {
         action: {
           label: 'Acción',

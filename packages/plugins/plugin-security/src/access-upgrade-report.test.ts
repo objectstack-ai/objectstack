@@ -823,6 +823,61 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     expect(rowsOf(upgraded)).toBe(before);
   });
 
+  it('a cell on a field a customer added is judged against the object as it is served: in force after an unrelated upgrade, as the plan said', async () => {
+    const added = {
+      ...PAIR_BODY, positionExtensions: [], objectExtensions: [{ extend: 'crm_account', fields: { region__c: text, stage__c: text } }],
+      permissionExtensions: [{
+        extend: 'crm_sales_user', package: CRM, objects: { crm_account: { allowEdit: true } },
+        fields: {
+          'crm_account.region__c': { readable: false, editable: false }, 'crm_account.stage__c': { readable: true, editable: false },
+          'crm_account.owner_id': { readable: false }, 'crm_account.phone': { readable: false }, 'crm_account.legacy': { readable: false },
+        },
+      }],
+    };
+    const v400 = { ...V400, objects: (V400 as any).objects.map((o: any) => (o.name === 'crm_account' ? { ...o, fields: { ...o.fields, legacy: text } } : o)) };
+    const reportOf = async (version: Record<string, unknown>) => {
+      const ql = new ObjectQL();
+      (ql.registry as { logLevel?: string }).logLevel = 'silent';
+      ql.registerApp(version as any);
+      ql.registerApp(added as any);
+      const d = deployment({});
+      (d.engine as any).registry = ql.registry;
+      return (await collectAccessUpgradeFindings(d.engine, d)).adjustments.map(shape);
+    };
+    const standing = [
+      ['in_force_narrower_than_app', 'permission_extension', 'crm_sales_user', 'fields.crm_account.region__c.readable'],
+      ['in_force_narrower_than_app', 'permission_extension', 'crm_sales_user', 'fields.crm_account.region__c.editable'],
+      ['in_force_narrower_than_app', 'permission_extension', 'crm_sales_user', 'fields.crm_account.stage__c.editable'],
+      ['in_force_narrower_than_app', 'permission_extension', 'crm_sales_user', 'fields.crm_account.owner_id.readable'],
+    ];
+    const before = await reportOf(v400);
+    expect(before).toEqual(expect.arrayContaining(standing));
+    expect(before.filter(([cls]) => String(cls).startsWith('orphan'))).toEqual([]);
+
+    // The plan, asked of the installed version's `manifest` service.
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false } as any);
+    await kernel.use(new ObjectQLPlugin({ registerProtocol: false } as any));
+    await kernel.bootstrap();
+    let plan: AccessAdjustmentFinding[];
+    try {
+      const engine = kernel.getService<ObjectQL>('objectql');
+      (engine.registry as { logLevel?: string }).logLevel = 'silent';
+      engine.registerApp(v400 as any);
+      engine.registerApp(added as any);
+      const manifest = kernel.getService<{ planUpgrade(a: unknown, b: unknown): Promise<{ environment: { accessAdjustments: AccessAdjustmentFinding[] } }> }>('manifest');
+      plan = (await manifest.planUpgrade(v400, V410)).environment.accessAdjustments;
+    } finally {
+      await kernel.shutdown();
+    }
+    const found = await reportOf(V410);
+    expect(found).toEqual(plan.map(shape));
+    expect(found).toEqual(expect.arrayContaining(standing));
+    expect(found.filter(([cls]) => String(cls).startsWith('orphan'))).toEqual([
+      ['orphan_tightening_lost', 'permission_extension', 'crm_sales_user', 'fields.crm_account.phone.readable'],
+      ['orphan_harmless', 'permission_extension', 'crm_sales_user', 'fields.crm_account.legacy.readable'],
+    ]);
+  });
+
   it('S35 case 3 at boot: the app dropped the row the patch composes over, so the whole set is named unreadable', async () => {
     const v420 = { ...V410, version: '4.2.0', permissions: [{ name: 'crm_sales_user', objects: {} }, ...((V410 as any).permissions as any[]).slice(1)] };
     const pair = structuredClone(PAIR_BODY);

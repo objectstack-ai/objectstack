@@ -14,6 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 import knex, { type Knex } from 'knex';
+import { LONG_LIST_MEMBERS } from '@objectstack/core';
 import { ReadableIds, type FilterCondition } from '@objectstack/spec/data';
 import { SqlDriver, type SqlDriverConfig } from './sql-driver.js';
 import { emitInList, emitNotInValueTest, MSSQL_MAX_REQUEST_PARAMETERS, ORACLE_IN_LIST_MAX_ITEMS } from './sql-driver-in-list-ceiling.js';
@@ -121,7 +122,8 @@ describe('[#39312] every other dialect, and every list within the ceiling, compi
     return sql;
   };
   const cases: Array<[string, Record<string, unknown>, number]> = [
-    ['sqlite', SQLITE, 2_500], ['postgres', PG, 2_500], ['mysql', MYSQL, 2_500],
+    ['sqlite within the long-list size', SQLITE, LONG_LIST_MEMBERS], ['postgres within the long-list size', PG, LONG_LIST_MEMBERS],
+    ['mysql', MYSQL, 2_500],
     ['mssql', MSSQL, 2_100], ['oracle within the list ceiling', ORACLE, 1_000],
   ];
   for (const [name, config, n] of cases) {

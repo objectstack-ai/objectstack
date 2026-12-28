@@ -42,7 +42,6 @@ import {
   type RlsProbeDescriptor,
   type RlsPositionPersonaInput,
 } from '@objectstack/verify';
-import { authoringRulesFor } from '@objectstack/lint';
 import { loadConfig, resolveConfigPath } from '../utils/config.js';
 import { loadProjectEnvFiles } from '../utils/schema-migrate.js';
 import { judgeAuthorTimeRules, VERIFY_RULE_COMMAND } from '../utils/author-time-rules.js';
@@ -190,7 +189,7 @@ export default class Verify extends Command {
       default: false,
     }),
     'unique-scopes': Flags.boolean({
-      description: "Also prove every field declared unique collides as its scope says (true / 'organization': within one organization only; 'global': across the installation), through the REST door and the system door; the cross-organization half needs --multi-tenant and is reported not run without it (ADR-0120 unique scopes)",
+      description: "Also prove every field declared unique collides as its scope says (true / 'organization': within one organization only; 'company': within one company, proven for records without a company; 'global': across the installation), through the REST door and the system door; the cross-organization half needs --multi-tenant and is reported not run without it (ADR-0120 unique scopes)",
       default: false,
     }),
     'dashboard-windows': Flags.boolean({
@@ -601,9 +600,8 @@ export default class Verify extends Command {
    * reported as ADVISORIES.
    *
    * `os verify` used to run none of it, so a stack declaring a capability no
-   * provider here enforces passed green: `requires: ['hierarchy-security']`
-   * with no enterprise provider (the hierarchy scopes then run owner-only,
-   * silently), and every cloud-only token `os validate` refuses. Each finding
+   * provider here enforces passed green: every cloud-only token `os validate`
+   * refuses. Each finding
    * is the sentence `os validate` prints for it, with `validate` naming that
    * door's verdict (`error`: it refuses the stack; `warning`: it reports it).
    * Advisory here by decision: this stage never changes `verify`'s exit code,
@@ -662,13 +660,12 @@ export default class Verify extends Command {
     absolutePath: string,
     json: boolean,
   ): Promise<void> {
-    const ruleCount = authoringRulesFor(VERIFY_RULE_COMMAND).length;
-    if (!json) printStep(`Running author-time rules (${ruleCount})...`);
+    if (!json) printStep('Running author-time rules...');
     const { refusal, advisories } = judgeAuthorTimeRules(VERIFY_RULE_COMMAND, config, dirname(absolutePath));
 
     if (refusal === null) {
       if (!json) {
-        printSuccess(`Author-time rules passed (${ruleCount} rules)`);
+        printSuccess('Author-time rules passed');
         if (advisories.length > 0) {
           this.log(chalk.dim(`    ${advisories.length} advisory finding(s) — \`os validate\` prints them`));
         }

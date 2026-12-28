@@ -11,7 +11,8 @@ find, etc.). The construct is `Hook`, imported from `@objectstack/spec/data`.
 A hook targets one or more `object`s and subscribes to one or more lifecycle
 `events`. Each event is a combined timing+action enum value, e.g.
 `beforeInsert`, `beforeUpdate`, `afterUpdate`, `afterDelete` (read-side events
-such as `beforeFind`/`afterFind` are also available).
+such as `beforeFind`/`afterFind` are also available, and `beforeRestore` /
+`afterRestore` for [a restore from the recycle bin](#a-restore-from-the-recycle-bin--beforerestore-and-afterrestore)).
 
 ## Hooks vs flows
 
@@ -58,6 +59,14 @@ Logic that genuinely needs code still doesn't have to be a hook: a flow
 keeps the orchestration in checked metadata and the code in one named,
 testable unit.
 
+Both stop with their package: while a package is switched off, none of its
+hooks run, on its own objects or another package's, whoever reads or writes the
+record. That includes read hooks: a query that a `beforeFind` hook narrows is
+served as asked, and a result that an `afterFind` hook reshapes is served as
+stored, so a hook that hides or masks data does not do so in that time. Hooks
+run again from the first read or write after the package is switched on, and
+what was written in between is not run through them.
+
 ## Targeting objects
 
 `object` takes three forms, and the third one carries a review cost the other
@@ -77,7 +86,7 @@ listed, with no diagnostic. (`['']` failed the other way — an object name
 nothing matches, a hook that could never fire.) All three are now a parse
 error naming the two spellings that work. A wildcard hook stays entirely
 legitimate; it just has to be **spelled** `'*'`, so it is a choice a reviewer
-sees in the diff rather than a default someone fell into ([#4001](https://github.com/objectstack-ai/objectstack/issues/4001)).
+sees in the diff rather than a default someone fell into.
 </Callout>
 
 ### Wildcard hooks earn a higher review bar
@@ -118,11 +127,168 @@ await ctx.api.object('stock').update(
 );
 ```
 
+When the write also stores a computed value, `ctx.previous` in an `after*` hook
+is the record as the write replaced it, with what other people stored since the
+`before*` hooks ran.
+
 One limit: when a write matches several records and another writer takes some of
 them first, the platform needs row locks to tell which are left. PostgreSQL,
 MySQL and a local SQLite database have them. On remote Turso / libSQL, MongoDB
 and the memory driver, and on an external object, `after*` hooks then run for
 every record that matched. Write one record per call there when it matters.
+
+## All records of one insert in one run — `batch: true`
+
+An insert can create many records at once: a quote saved with its lines, an
+import, `createMany`, a list handed to `ctx.api.object('x').insert([...])`. A
+hook runs once for each of them, so a hook that reads a price for its line asks
+the database once per line.
+
+A hook with `batch: true` runs **once** for all the records of the insert. They
+are in `ctx.records`, in order:
+
+```typescript
+import type { BatchHookContext } from '@objectstack/spec/data';
+
+export async function priceLines(ctx: BatchHookContext<'quote_line', 'beforeInsert'>) {
+  // One read for all lines, before the loop.
+  const ids = [...new Set(ctx.records.map((record) => record.input.product))];
+  const products = await ctx.api.object('product').find({ where: { id: { $in: ids } } });
+
+  for (const record of ctx.records) {
+    const product = products.find((each) => each.id === record.input.product);
+    record.input.unit_price ??= product?.list_price;
+  }
+}
+```
+
+```typescript
+export default defineHook({
+  name: 'quote_line_price',
+  object: 'quote_line',
+  events: ['beforeInsert'],
+  batch: true,
+  capabilities: ['api.read'],
+  handler: priceLines,
+});
+```
+
+One record is a batch of one, so the same code serves a single new line. Without
+`batch` a hook runs as it always did; nothing asks you to move it.
+
+### What the hook is handed
+
+Each entry of `ctx.records` is one record:
+
+| Member | What it is |
+| :--- | :--- |
+| `record.input` | The record's fields, as `ctx.input` of a hook without `batch`. Set them one by one in `beforeInsert`; read-only in `afterInsert` |
+| `record.result` | The stored record, read-only. In `afterInsert` only |
+| `record.index` | Its place in the insert, from 0 |
+| `record.title(field?)` | The record's title, or the title of the record a reference field points at |
+| `record.notice(message)` | Tells the person who saves what the save did with this record |
+
+`ctx.api`, `ctx.user`, `ctx.session`, `ctx.object`, `ctx.event`, `ctx.log`,
+`ctx.text` and the others about the call stay on `ctx`. `ctx.input`,
+`ctx.result`, `ctx.previous`, `ctx.dispatch`, `ctx.title` and `ctx.notice` are
+not there: reading one throws an error that names `ctx.records`, and code that
+names one literally is refused at save.
+
+- **The records are never split up**, but they may belong to **different
+  parents**: an import can bring the lines of ten quotes in one insert. Group
+  them by the parent when the rule is about one.
+- **The [`condition`](#the-condition-gate) is judged for each record.** One it
+  rejects is not in `ctx.records` (`index` then has a gap). When none is left
+  the hook does not run.
+- **`runAs`, `priority` and `timeoutMs` apply to the run**, not to a record. The
+  time limit is the same for one record and for two hundred.
+- **The records count towards the body's [memory limit](/docs/automation/hook-bodies).**
+  The default of 32 MB has room for 5,000 records of twenty short fields; a hook
+  handed 10,000 ends with an out-of-memory error. Raise `memoryMb`, or send fewer
+  records in one insert. The time limit is separate, and at its default it may
+  end such a hook earlier: raise `timeoutMs` as well.
+- **Inserts only.** `batch: true` is refused with any event but `beforeInsert`
+  and `afterInsert`, and with `async: true`, a `retryPolicy`, `onError: 'log'`
+  or an `expression` body.
+
+### Order beside other hooks
+
+`priority` still orders the hooks. The hooks before a batch hook run for every
+record, record by record; then the batch hook runs once; then the hooks after it
+run for every record. An object without a batch hook keeps the order it had:
+all hooks for the first record, then all for the second.
+
+A batch hook declared for several objects, or for `'*'`, does this to each object
+it matches, those of other packages included, and so does the effect on
+[a parent's rule](#lines-saved-with-their-document). Name the objects it is for.
+
+### Rules that count, number or compare
+
+In `beforeInsert` **no record of the batch is stored yet**. A hook without
+`batch` that looks for the line before, by reading the stored lines, may have
+found it; a batch hook never does. Look at both, the stored records and
+`ctx.records`:
+
+```typescript
+export async function numberLines(ctx: BatchHookContext<'quote_line', 'beforeInsert'>) {
+  const quotes = [...new Set(ctx.records.map((record) => record.input.quote))];
+  const stored = await ctx.api.object('quote_line').find({
+    where: { quote: { $in: quotes } },
+    fields: ['quote', 'line_number'],
+  });
+  const last = new Map<unknown, number>();
+  for (const line of stored) last.set(line.quote, Math.max(last.get(line.quote) ?? 0, line.line_number));
+
+  for (const { input } of ctx.records) {
+    const next = (last.get(input.quote) ?? 0) + 1;
+    input.line_number = next;
+    last.set(input.quote, next);
+  }
+}
+```
+
+A check for duplicates is the same: compare with the stored records **and** with
+the other entries of `ctx.records`. Or make it in `afterInsert`, where all of
+them are stored and one read finds both. Two saves at the same moment can still
+both pass; a unique index refuses the second one either way.
+
+**A refusal refuses the whole insert.** Throw as in any hook. A document saved
+with its lines (`POST /batch`) is then not stored at all, even when each line
+would have passed by itself. To say which line was refused, the platform rolls
+the save back and runs it again line by line, so your hook may run again, with
+one record at a time. What it wrote through `ctx.api`, and what it appended with
+`ctx.activity`, in the first run is rolled back. A hook stopped at its time limit
+has refused nothing, so the second run decides. A hook that ran out of memory
+counts as a refusal. An import, or a flow step that creates a list, tries the records again one by one after a refusal, as it does for every hook:
+each is then a batch of one, so only a check that reads the stored records too
+finds the duplicate there.
+
+### Lines saved with their document
+
+`POST /batch` stores the lines of a document with one insert where no hook can
+tell the difference. A hook that can read other records makes it store them one
+by one, because it may look for the line before. A batch hook does not. Any
+other hook of your app on the object still does, so the gain comes when every
+such hook on it has `batch: true`.
+
+One thing changes for the object with the first batch hook on it: **a rule of
+the parent that reads a total of its lines judges the last total only**. A quote
+whose rule refuses a total above 1,000 is refused when the lines together exceed
+it, not when the first three do and a discount line brings it back. A rule or a
+computed field of the line that reads the parent's total still makes the lines
+go one by one.
+
+### Moving an existing hook
+
+1. Add `batch: true`. When the hook also runs on an update, leave the update in
+   a hook of its own without `batch`, and let both call one shared function.
+2. Collect what the loop needs from `ctx.records`, and read it with **one**
+   `find` before the loop.
+3. Replace `ctx.input` with `record.input` inside `for (const record of ctx.records)`.
+   A `return` that skipped the record becomes `continue`.
+4. When the hook counts, numbers or compares lines, look at `ctx.records` too
+   (above).
+5. Test it with one record and with several.
 
 ## The `condition` gate
 
@@ -130,7 +296,7 @@ A declarative hook can carry a CEL `condition`, evaluated **before** the handler
 the hook fires only when it is true. Three things about it changed in protocol 17,
 and the first is breaking.
 
-**An unevaluable condition aborts the operation (#4775).** A condition the platform
+**An unevaluable condition aborts the operation.** A condition the platform
 could not work out used to emit a `logger.warn` and `return false` — the hook simply
 did not fire. "The condition said no" and "the platform could not evaluate the
 condition" carry *opposite* risks depending on the hook: swallowed into a `before*`
@@ -142,7 +308,7 @@ find out they were never enforcing anything. Over the API the refused write answ
 never the condition's source — the same status a validation rule that cannot be
 evaluated answers.
 
-**The condition reads the record, not the payload (#4770).** It used to evaluate
+**The condition reads the record, not the payload.** It used to evaluate
 against `ctx.input.data` — only the fields the current write happened to carry — so
 `condition: "record.done == true"` did **not** run on the most ordinary updates there
 are (change the status, change the assignee), because `done` was not in the payload.
@@ -151,7 +317,7 @@ write's data, total over the object's declared fields (`null` for a declared fie
 neither), with the payload winning for the fields it carries. Undeclared or typo'd
 keys stay unresolvable — `record.stauts` is an error, not a silent `false`.
 
-**`previous` is bound, so a condition can express a transition (#4784).** The scope
+**`previous` is bound, so a condition can express a transition.** The scope
 was a single `{ record }` root, which made the published `previous` form
 (`previous.status != 'escalated' && record.status == 'escalated'`, and the legacy
 `OLD.x` / `ISCHANGED(x)` mappings) abort with `No such key: previous`. It is now
@@ -182,16 +348,18 @@ optional, not a value to compare.
 rest** — CEL has no ordering or arithmetic over `null`, so the condition faults and
 the write fails. `os build` and the publish gate refuse the unguarded form. That
 holds for the columns the platform adds as well: `owner_id`, `created_by`,
-`updated_by`, `owning_business_unit_id`, `queue` and `organization_id` are `null` on
+`updated_by`, `owning_company_id`, `queue` and `organization_id` are `null` on
 a row a system write, a seed or a guest left them empty in, and a `synced` object's
 `_sync_` columns can be `null` too (`_sync_deleted_at` always is, for now), so write
 `record.owner_id != null && record.owner_id > 'a'`. `created_at` and `updated_at`
-are stamped on every stored row, so comparing them with `<`, `>` and the rest needs no
+are stamped on every stored row, so comparing them with `<`, `>` and the rest, or
+measuring from them (`now() - record.created_at > duration('1h')`), needs no
 guard, except in a `beforeInsert` hook with a `priority` below 10 (the default is
 100): it runs before the stamp and reads them as `null`, so `os build` and the publish
-gate ask for the guard there. Arithmetic on either column, and any `previous.` read
-(`previous` is `null` on an insert), still need the guard, at `os build` and the publish
-gate alike.
+gate ask for the guard there. Any `previous.` read (`previous` is `null` on an insert)
+still needs the guard, at `os build` and the publish gate alike. Both columns are held as
+text, so subtracting one from the other is refused, guard or none: convert first,
+`datetime(record.updated_at) - datetime(record.created_at) > duration('1h')`.
 
 **On `beforeFind` / `afterFind` the condition reads the request, not a record.** A
 read event carries no row: `record` is the read's request, of which `record.ast` (the
@@ -205,6 +373,29 @@ object that declares neither they are refused as unknown fields.
 Decide in the hook body instead, which reads the request (`ctx.input`) and the reader
 (`ctx.user`), or move the read event into a hook of its own and keep the condition on
 the write events.
+
+**Guard every optional step of the request with its own `has(...)`.** Every read sets
+`record.ast` and `record.ast.object`. Every other member of `record.ast` (`where`,
+`fields`, `limit` and the rest), `record.options` itself and anything nested in either
+is absent, not `null`, on a read that did not set it; a read made with no options has
+no `record.options` at all. Reading an absent member faults and rejects the read, and a
+`!= null` test reads it too, so it does not help. `has(...)` proves the last step it
+names and no step before it. `os validate`, `os build` and the publish gate refuse a
+condition that reads an optional step with no `has(...)` for it:
+
+```ts
+// Refused: `limit` is absent on a read that set no limit, and `!= null` reads it
+condition: P`record.ast.limit != null && record.ast.limit > 1000`
+// Refused: nothing proves `record.options` is there
+condition: P`has(record.options.limit) && record.options.limit > 1000`
+
+// Accepted: one `has(...)` for each optional step
+condition: P`has(record.ast.limit) && record.ast.limit > 1000`
+condition: P`has(record.options) && has(record.options.limit) && record.options.limit > 1000`
+```
+
+A guarded condition is `false` on a read that left the member out, so the hook is
+skipped there. To run it on those reads too, write `!has(record.ast.limit) || …`.
 
 ## Elevation — `runAs`
 
@@ -270,8 +461,7 @@ handler: async (ctx) => {
 
 This applies to every read of these names through `ctx.input` — direct
 access, `Object.keys`/`for-in`, spread, and `Object.entries` all agree on the
-envelope's value for a reserved name (`packages/objectql/src/hook-wrappers.ts`,
-#12601).
+envelope's value for a reserved name.
 </Callout>
 
 <Callout type="warn" title="A symbol key is refused, not stored">
@@ -289,8 +479,7 @@ handler: async (ctx) => {
 
 This most often happens by accident — spreading an object that carries a
 symbol-keyed cache entry onto the payload. Use a string key, or keep the value
-off the payload entirely if it is not meant to be stored (`packages/objectql/src/hook-wrappers.ts`,
-#12603).
+off the payload entirely if it is not meant to be stored.
 </Callout>
 
 ```typescript
@@ -348,6 +537,13 @@ export const OpportunityAfterUpdate: Hook = {
 };
 ```
 
+An after hook may also change what the write returns, by changing `ctx.result`:
+the later hooks read it and the caller receives it. The stored record stays as
+written, and the platform's own steps after the write, such as the parent's
+roll-up totals and the [realtime event](/docs/protocol/kernel/realtime-protocol),
+work from that stored record. To change what is stored, set the field in a before
+hook.
+
 ## After hooks run inside the unit of work
 
 An `after*` hook does **not** mean "the write happened". It means **the write
@@ -359,14 +555,16 @@ hook, the default. An `async: true` hook is dispatched there too, but does not
 run there: see [`async: true` after hooks run after the
 commit](#async-true-after-hooks-run-after-the-commit).
 
-Five ordinary operations put a write inside such a unit:
+Six ordinary operations put a write inside such a unit:
 
 | Operation | What is inside the transaction |
 | :--- | :--- |
-| Any write to an object with an `after*` hook that can abort it: a blocking one whose `onError` is `abort` (the default), or one carrying a `condition`, whatever its `onError` and `async` (a condition that cannot be evaluated aborts the write) | The write and every `after*` hook it dispatches, so that hook's abort rolls the row back. Not opened on an object outside the default datasource, or on a driver with no transactions: there the row stays stored after an abort |
-| Any write to an object with a `before*` hook on the same verb (`beforeInsert` for an insert, `beforeUpdate` for an update, `beforeDelete` for a delete), declared in metadata, whatever its `onError` | The write, its `before*` hooks and every `ctx.api` write they make, so a refusal later in the same write (a declared validation, a later `before*` hook, a driver constraint) rolls those writes back with it. Not opened on an object outside the default datasource, or on a driver with no transactions: there a `before*` hook's writes stay stored after a refusal. A hook registered in code with `registerHook` opens no unit |
+| Any write to an object with an `after*` hook that can abort it: a blocking one whose `onError` is `abort` (the default), or one carrying a `condition`, whatever its `onError` and `async` (a condition that cannot be evaluated aborts the write) | The write and every `after*` hook it dispatches, so that hook's abort rolls the row back. Not opened on an object outside the default datasource, or on a driver with no transactions: there the row stays stored after an abort. A hook registered in code with `registerHook` opens no unit unless it asks for one (below), so where nothing else opens one its abort leaves the row stored too |
+| Any write to an object with a `before*` hook on the same verb (`beforeInsert` for an insert, `beforeUpdate` for an update, `beforeDelete` for a delete), declared in metadata, whatever its `onError` | The write, its `before*` hooks and every `ctx.api` write they make, so a refusal later in the same write (a declared validation, a later `before*` hook, a driver constraint) rolls those writes back with it. Not opened on an object outside the default datasource, or on a driver with no transactions: there a `before*` hook's writes stay stored after a refusal. A hook registered in code with `registerHook` opens no unit unless it asks for one (next row) |
+| Any write to an object with a hook registered in code on the same verb that asks for it with [`requireTransaction`](/docs/kernel/events#running-in-the-transaction-of-the-write) | The write, all its hooks and every `ctx.api` write they make. Where no transaction can cover the write, it is refused before anything is written. A hook that asks with `'savepoint'` also has its write undone alone [inside a transaction that is already open](/docs/kernel/events#undoing-one-write-inside-an-open-transaction) |
 | A by-id `delete()` that cascades to dependent records | Each **cascaded child's** `afterDelete`. The parent's own `afterDelete` runs after that unit closes, unless the row above opened one around the whole delete |
 | `batchData` / `deleteManyData` with `atomic: true` | Every member's `after*` — the batch aborts and rolls back on the first failure |
+| A flow step that [creates a list of records](/docs/automation/flows#create-record-list) | The records of one group, with every hook of theirs. When one of them is refused, the group rolls back and its records are created one by one, so a hook can run **twice** for a record that is created once. Not opened on an object outside the default datasource, or on a store without savepoints: there the records are created one by one from the start |
 | Any write you wrapped yourself in `ctx.api.transaction(...)` or `engine.transaction(...)` | Everything in the callback |
 
 What this means when you write a blocking handler:
@@ -423,8 +621,13 @@ swallowed failure lets the write through and a retry can succeed. Check the
 condition before writing, or make that write from an `after*` hook with
 `async: true`.
 
+The unit opened for a code hook's `requireTransaction` is the exception on
+PostgreSQL. There every hook of the write, a metadata hook included, runs in a
+savepoint, so a hook that catches or swallows a failed statement lets the write
+through. What that hook itself wrote is undone, and the server logs it.
+
 <Callout type="info">
-For a blocking hook this is a deliberate, ruled semantics ([#7477](https://github.com/objectstack-ai/objectstack/issues/7477)),
+For a blocking hook this is a deliberate, ruled semantics,
 not an implementation detail awaiting a fix. Deferring a blocking `after*` to
 commit time would move its own `ctx.api` writes *outside* the transaction the
 write ran in, which is a worse guarantee than the one documented here. An
@@ -463,6 +666,81 @@ open, join it and roll back with it. Its bounds:
   `ctx.api.transaction(fn, { require: true })` is refused with
   `ERR_TRANSACTION_UNSUPPORTED` before `fn` runs. Joining an open unit satisfies
   it.
+- **Turso's remote transport with `shortTransactions: true`** opens a short unit
+  that ends by itself after 5 seconds, because every other write to the database
+  waits meanwhile. Collect what the callback needs before it, and call no other
+  service inside. A refused unit stored nothing and can be run again:
+  `409 ERR_TRANSACTION_BUSY` (it did not get its turn),
+  `409 ERR_TRANSACTION_TIME_LIMIT` or `409 ERR_TRANSACTION_ENDED`.
+  When the answer to the commit is lost, the platform asks the database whether
+  the unit was stored and answers with that. `500 ERR_TRANSACTION_OUTCOME_UNKNOWN`
+  means that it could not find out: look for the records before you save them
+  again.
+
+### Holding a record without changing it
+
+A rule often reads one record to decide about another: a line may be added only
+while its order is a draft, or a shipment may not take more than is left. Two
+people can save at the same moment, and each reads the record before the other
+has stored a change. To rule that out, hold the record when you read it:
+
+```js
+const order = await ctx.api.object('sale_order').findOne({
+  where: { id: ctx.input.order },
+  lockRows: true,
+});
+if (!order || order.state !== 'draft') {
+  throw new Error('Lines can only be added to a draft order.');
+}
+```
+
+`lockRows: true` works on `find` and `findOne`. The read waits for a transaction
+that is changing the record, then answers what it stored. From then until the
+transaction ends, every other change or delete of the record waits. Nothing is
+written: no update hook runs, `updated_at` does not move, and the history shows
+no entry. People who only read the record do not wait.
+
+- **It needs a transaction.** A `before*` write hook has the transaction of its
+  write, and so has a blocking `after*` hook that can abort the write
+  ([the table above](#after-hooks-run-inside-the-unit-of-work)). Every other body
+  opens one itself: make the read and the writes that depend on it inside one
+  `ctx.api.transaction`, which needs the `api.transaction` grant. That is an
+  action body, a find hook, a blocking `after*` hook with `onError: 'log'` and no
+  `condition`, and an `async: true` hook, which runs after the commit. Without a
+  transaction the read is refused (`428 PRECONDITION_REQUIRED`).
+- **The object must be on the default datasource.** No transaction covers another
+  one, so a held read there is refused (`501 NOT_IMPLEMENTED`), with or without
+  `ctx.api.transaction`.
+- **It needs the right to edit.** The body needs `api.write` beside `api.read`,
+  and the user it runs for must be allowed to edit the record. For a record they
+  can read and not edit, the read is refused (`403 PERMISSION_DENIED`) and no
+  record is held. A hook with `runAs: 'system'` and an action body are not asked
+  about the user. They are refused only where they could not change the record
+  either, such as a record of an append-only object.
+- **Several records** are held in the order of their ids, whatever `orderBy`
+  says, so two bodies that hold the same records wait for each other and do not
+  deadlock. The answer keeps your order. This covers one call. Two calls that
+  hold different records can still deadlock with a body that makes them in the
+  other order, so hold all records of one object in one call.
+- **The query is asked first, then the records are held.** A record that stopped
+  matching while the read waited is left out. One that came to match meanwhile
+  is not added, so `lockRows` does not stop new records from being created. One
+  call holds at most 500 records. When the query does not name its records by
+  `id`, it is read twice, so `beforeFind` and `afterFind` hooks of the object run
+  twice.
+- **Take values from the held read.** On MySQL a later read without `lockRows`
+  in the same transaction can answer an older state.
+- **Related records are not held**, whether `expand` or a formula reads them.
+- **The database decides how others wait.** PostgreSQL and MySQL lock the
+  records. SQLite has no record locks, and the same body runs there unchanged:
+  one server's transactions take turns. If another process writes to the same
+  file in between, the next write of your transaction fails, so a change is
+  never overlooked. MongoDB, the in-memory driver and Turso's remote transport cannot
+  hold a record, and the read is refused (`501 NOT_IMPLEMENTED`).
+
+Keep the time short: whoever saves one of the records waits until your body and
+its write are done. To change the record on a condition, you need no lock; an
+`update` with the condition in `where` does it in one step.
 
 ### `async: true` after hooks run after the commit
 
@@ -475,6 +753,13 @@ abort the write nor have its writes rolled back with it. Inside a unit of work
   committed, so its `ctx.api` reads see the triggering write. A
   `transaction()` opened inside the unit joins it, so its return is no commit
   ([above](#what-ctxapitransaction-joins-and-where-it-stops)).
+  When a commit releases several of these runs, they start in the order of
+  their writes, one after the other, and other requests are served in between.
+  A run does not wait for the one before it to finish, and a later one can start
+  after the write has answered. A document saved with
+  ten lines can release a run for each line, so give the hook a
+  [`condition`](#the-condition-gate): it then runs only for the writes that
+  concern it.
 - **The unit rolls back:** the hook **never runs**. It does not announce a
   write that did not survive, so an `async` hook is the one to give an effect
   outside the engine. To react to a write that was refused, use a blocking
@@ -486,6 +771,85 @@ Either way its own `ctx.api` writes run outside the triggering unit, on their
 own; a `ctx.api.transaction(...)` it opens is its own unit. An `async`
 `afterFind` hook does not wait: a rollback does not undo a read, so it starts
 when the read is dispatched, outside any unit, whatever the unit does next.
+
+## A restore from the recycle bin — `beforeRestore` and `afterRestore`
+
+Restoring an entry of the recycle bin writes its records back as they stood. No
+insert hook runs, so a rule that lives in `beforeInsert` alone is not asked, and
+a record that breaks it comes back. Put a rule about a restored record on these
+two events. An app that lists neither has its records restored without being
+asked.
+
+One body may list `beforeInsert` and `beforeRestore`, because a restore hook is
+handed what an insert hook is handed:
+
+```ts
+import { defineHook } from '@objectstack/spec/data';
+
+export default defineHook({
+  name: 'one_reading_per_day',
+  object: 'reading',
+  events: ['beforeInsert', 'beforeRestore'],
+  runAs: 'system', // count the readings the person cannot read too
+  body: {
+    language: 'js',
+    capabilities: ['api.read'],
+    source: `
+      if (!ctx.input.day) return; // a reading with no day is not this rule's to judge
+      if (await ctx.api.object('reading').count({ where: { day: ctx.input.day } }) > 0)
+        throw new Error('There is already a reading for this day.');
+    `,
+  },
+});
+```
+
+- **When they run.** Each event runs once for every record of the entry, each
+  on its own object: the deleted record first, then the records its delete took
+  along, such as the lines of a document. `beforeRestore` runs for all of them
+  after the platform's own checks (an id or a unique value that is in use, a
+  parent that is gone, a closed document) and before the first write.
+  `afterRestore` runs for all of them once the records and the references to
+  them are written, before the parents' roll-up fields are recomputed and before
+  `data.record.restored` is announced, as `afterInsert` runs on an insert.
+- **`beforeRestore` can refuse.** A throw refuses the whole restore, every
+  record of the entry, and is answered as an insert hook's refusal is: a
+  [declared refusal](#refusing-in-the-users-language--refusals) keeps its code,
+  its status and its sentence in the caller's language. Nothing is written, and
+  the entry stays in the recycle bin.
+- **`beforeRestore` cannot change the record.** A restore writes a record back
+  as it was deleted. A hook that leaves another value on `ctx.input` refuses the
+  restore with `ERR_HOOK_CHANGED_RESTORED_ROW`, which names the fields. The hook
+  needs the fix, not the caller, so a request is answered `500` and the reason
+  is in the server's log. A body shared with `beforeInsert` makes its change
+  only when `ctx.event` is `'beforeInsert'`. To change a restored record, write
+  it through `ctx.api` from `afterRestore`.
+- **`afterRestore` can undo.** A throw undoes the restore, and the entry stays.
+  Use the event to put back what `afterDelete` removed. A change to
+  `ctx.result` there reaches nobody: a restore answers ids, not records.
+- **What `ctx` holds.** `ctx.input` is the whole record as it will be written,
+  with the record's own `created_at` and `created_by`. A `secret` field is
+  empty, because the delete released it. `ctx.previous` holds no record, and a
+  [`condition`](#the-condition-gate) reads `previous` as `null`, as on an
+  insert. `ctx.result` is the stored record on `afterRestore`. `ctx.user` is the
+  person who restores. `ctx.notice` is absent, so a shared body calls it as
+  `ctx.notice?.(…)`.
+- **Where the record's id is.** In a `body`, `ctx.input` has no `id` on these
+  two events, as on an insert. `afterRestore` reads it as `ctx.result.id`; a
+  `beforeRestore` body cannot read it. An in-process `handler` reads it on both
+  events as `ctx.input.data.id`.
+- **What a throw takes back.** The restore runs in one transaction when all its
+  objects are on the recycle bin's datasource and that datasource has
+  transactions. `ctx.api` reads and writes in it, and a throw rolls back what
+  the hooks wrote too. An `async: true` `afterRestore` hook then starts once the
+  restore has committed, and never for a restore that was refused. Over two
+  datasources, or on one without transactions, there is no transaction: a throw
+  takes back each record and each reference the restore wrote, one by one, and
+  what a hook itself wrote through `ctx.api` stays. An `async: true`
+  `afterRestore` hook starts at once there, and may have run for a restore that
+  a later hook undid.
+
+[`runAs`](#elevation--runas) and `onError: 'log'` work as on the other write
+events: a logged throw lets the restore go on.
 
 ## Refusing in the user's language — `refusals`
 
@@ -536,6 +900,17 @@ export const planGate = {
   each reason. Throw the values as `params: { name: value }`. A hole over any
   other name is refused when the hook is saved. An entry that declares no
   `params` is plain text, and every `{{ }}` hole in it is refused.
+- **A unit of measure is named, not coded.** `{{ unit | unit }}` prints the
+  name of the unit whose code the param holds. Pass a list of codes,
+  `params: { units: ['H87', 'KGM'] }`, and `{{ units | unit }}` prints each
+  name: "piece, kilogram". A standard unit takes its name in the caller's
+  language, else in English. The organization's own unit takes its label, read
+  with the caller's own access even when the hook runs as the system. A
+  retired unit, an unknown code and a unit the caller may not read print as
+  the code. So does the organization's own unit when no user made the write or
+  called the action. The refusal waits for the labels one second at most, and
+  never past the hook's `timeoutMs`; then it prints those codes too. `unit`
+  takes no argument, and only `refusals` and their translations may use it.
 - **It works whichever way the hook is written.** A TypeScript `handler` (run
   in-process on a source boot such as `bootStack(config)`, and lowered to a
   `js` body by `os build`) and a sandboxed `js` body answer the same envelope.
@@ -592,6 +967,8 @@ export const leadFollowUp = {
   is saved. A hole over another name is refused at save; logic, an unknown
   formatter, an empty hole and `{{ amount | currency }}` with no code are
   refused by `os validate`, `compile` and the publish gate.
+- **A text names no unit.** The `unit` formatter of `refusals` is refused here
+  by the same three checks.
 - **A missing translation never fails the hook.** With no translation, or no
   language to pick, the declared `message` is written. A translation whose
   holes do not render is dropped for the declared `message`, filled.
@@ -687,9 +1064,13 @@ Each line is there for a reason:
 Known limits — the hook does not cover these, so do not assume it does:
 
 - It reads, then the write happens: two saves at the same moment can both pass.
-- A recycle-bin restore runs no insert hook.
+- A recycle-bin restore runs no insert hook. List `beforeRestore` beside the two
+  events, and the hook checks
+  [a restored record](#a-restore-from-the-recycle-bin--beforerestore-and-afterrestore) too.
 - An import run with automations off skips hooks.
-- Rows of one bulk insert or bulk update do not see each other.
+- Rows of one bulk insert or bulk update do not see each other. For an insert, a
+  hook with [`batch: true`](#all-records-of-one-insert-in-one-run--batch-true)
+  is handed all of them and can compare them.
 - A row with no start or no end is neither checked nor counted.
 
 ## Hook Context
@@ -713,6 +1094,9 @@ ctx = {
 }
 ```
 
+A hook with [`batch: true`](#all-records-of-one-insert-in-one-run--batch-true)
+has `records` instead of `input`, `result` and `previous`.
+
 ## Best Practices
 
 ✅ **DO:**
@@ -726,7 +1110,8 @@ ctx = {
   [Hook & Action Bodies](/docs/automation/hook-bodies#write-set-checking))
 
 ❌ **DON'T:**
-- Query in loops
+- Query in loops. For records created together, one read serves them all in a
+  hook with [`batch: true`](#all-records-of-one-insert-in-one-run--batch-true)
 - Trigger unbounded cascades of writes
 - Perform heavy/long-running work inline in a hook
 - Mutate `ctx.result` in before hooks (it is only populated for after hooks)

@@ -10,6 +10,7 @@ import {
   type BaseFieldDisplayProperty,
   type BaseFieldOptionDisplayProperty,
 } from './field-customization';
+import { refuseCompanyDefaultVisibilityWithoutCompany } from './default-visibility';
 import { fieldSchemaAliases, SELECT_OPTION_ALIASES } from './field-key-aliases';
 import { ValidationRuleSchema } from './validation.zod';
 import { ActionSchema, type ActionParam } from '../ui/action.zod';
@@ -32,9 +33,21 @@ import { FIELD_GROUP_KEY_PATTERN } from './field-group-layout';
 import { RECORD_PAGE_BUILTIN_TABS, RELATED_LISTS_REMAINDER, isRelatedListsRemainder, relatedListEntryHidden, relatedListEntryName, relatedListNameCovers } from './related-list-entry';
 // [#23809] The stage-field option-kind rule, in its own module so the AI
 // blueprint object (`ai/solution-blueprint.zod.ts`) runs this same refinement.
+import { RELATED_LIST_RECORD_LINK_DESCRIPTION, RelatedListRecordLinkSchema } from './related-list-record-link.zod';
 import { refuseStageFieldWithoutKinds } from './stage-field-kinds';
 import { refuseDishonestClosedStates } from './closed-states';
+import {
+  EXTENSION_OWNING_COMPANY_SCHEMA,
+  OBJECT_OWNING_COMPANY_SCHEMA,
+  refuseCompanyUniqueWithoutCompany,
+  refuseDishonestExtensionInheritFrom,
+  refuseDishonestInheritFrom,
+  refuseOwnOwningCompanyColumn,
+} from './owning-company';
 import { refuseDishonestSuggestFrom } from './field-suggest-from';
+import { refuseDishonestBaseQuantity } from './base-quantity';
+import { resultNotAdded } from './extension-result';
+import { homeAmountRateFromAmountError, homeAmountRateFromLookupError, homeAmountRateFromOf } from './record-currency-path';
 // [#32763] The `icon` leaf, shared with the AI blueprint object.
 import { OBJECT_COLOR_SCHEMA, OBJECT_ICON_SCHEMA } from './object-icon';
 // [#36366] The action arrangement per scope (pinned, more), shared with the object extension.
@@ -604,7 +617,8 @@ const declaredIndexUniqueScopeError: z.core.$ZodErrorMap = (issue) => {
   return (
     `Invalid unique scope ${spelled}. Allowed: false, 'organization' ` +
     `(one holder per organization — the driver prepends the NULL-safe ` +
-    `organization key part to \`fields\` at registration), or 'global' ` +
+    `organization key part to \`fields\` at registration), 'company' ` +
+    `(one holder per company, by the company the record itself names), or 'global' ` +
     `(one holder across the whole installation — materialized over exactly ` +
     `\`fields\`). Bare true is not accepted on a declared index: state the ` +
     `scope.${nearMiss}`
@@ -624,7 +638,7 @@ const declaredIndexUniqueScopeError: z.core.$ZodErrorMap = (issue) => {
  * is the key's default.
  */
 const DeclaredIndexUniqueScopeSchema = lazySchema(() =>
-  z.union([z.literal(false), z.literal('global'), z.literal('organization')], {
+  z.union([z.literal(false), z.literal('global'), z.literal('organization'), z.literal('company')], {
     error: declaredIndexUniqueScopeError,
   }),
 );
@@ -665,6 +679,12 @@ export const IndexSchema = lazySchema(() => strictObject({
   //     Materialization lands with #5030's driver PR. On an object with no
   //     organization column it degrades to the listed columns alone,
   //     mirroring field-level behavior.
+  //   - `'company'` — one holder per company, by the company the record names
+  //     (`owning_company_id`): the driver prepends the organization key part
+  //     and `COALESCE(owning_company_id, '__none__')`. An index that lists
+  //     `owning_company_id` itself keeps its place in the key, folded the same
+  //     way. Never degrades: refused on an object the platform writes no
+  //     company on.
   //   - bare `true` — REFUSED since protocol 18 (#5082, ADR-0120 D7). It
   //     was the positional spelling of `'global'`, the one spelling whose
   //     meaning was encoded by position (the #4986 trap): 17.x warned
@@ -679,7 +699,7 @@ export const IndexSchema = lazySchema(() => strictObject({
   // `fields: ['organization_id', 'code']`" survives as valid legacy input,
   // but new code says `unique: 'organization'` — the hand-written composite
   // is NOT NULL-safe (#5030).
-  unique: DeclaredIndexUniqueScopeSchema.optional().default(false).describe("Whether the index enforces uniqueness, and at which scope (ADR-0120). 'global' = materialized over exactly `fields`, no organization column injected — one holder across the whole installation; 'organization' = the driver prepends the NULL-safe organization key part (COALESCE(organization_id, '__global__')) at registration — one holder per organization; false/omitted = not unique. Bare true is refused (retired at protocol 18 — it was the positional spelling of 'global'): state the scope. 'tenant'/'org' are rejected — the word is 'organization'").meta({ title: 'Unique' }),
+  unique: DeclaredIndexUniqueScopeSchema.optional().default(false).describe("Whether the index enforces uniqueness, and at which scope (ADR-0120). 'global' = materialized over exactly `fields`, no organization column injected — one holder across the whole installation; 'organization' = the driver prepends the NULL-safe organization key part (COALESCE(organization_id, '__global__')) at registration — one holder per organization; 'company' = one holder per company, by the company the record itself names: the driver also prepends COALESCE(owning_company_id, '__none__'), so records without a company are one group (refused on an object the platform writes no company on); false/omitted = not unique. Bare true is refused (retired at protocol 18 — it was the positional spelling of 'global'): state the scope. 'tenant'/'org' are rejected — the word is 'organization'").meta({ title: 'Unique' }),
 
 }));
 
@@ -1331,6 +1351,9 @@ function relatedListNameError(message: string) {
  *    refused where the child's fields are known
  *    (`@objectstack/lint` `validate-related-list-refs`, the CLI and the runtime
  *    metadata write door).
+ *  - `recordLink` — [#46178] the child lookup whose record a row leads to, in
+ *    place of the row's own (`RelatedListRecordLinkSchema`). It holds for the
+ *    tab and for the body table alike, and is judged with `columns`.
  *
  * The record page's three built-in tabs (`sys_attachment`,
  * `sys_approval_request`, `sys_activity`, `RECORD_PAGE_BUILTIN_TABS`) are
@@ -1370,7 +1393,7 @@ export const RelatedListEntryObjectSchema = lazySchema(() => strictObject({
     .regex(RELATED_LIST_OBJECT_ENTRY_NAME_PATTERN, {
       message:
         `${RECORD_PAGE_BUILTIN_TABS.map((n) => `'${n}'`).join(', ')} are built-in record-page tabs, drawn by their own ` +
-        'renderers: write one as its bare name (e.g. \'sys_attachment\'), never as { list }. A built-in tab takes no label or columns.',
+        'renderers: write one as its bare name (e.g. \'sys_attachment\'), never as { list }. A built-in tab takes no label, columns or recordLink.',
     })
     .describe('The relationship this entry names: a child object name (e.g. "quote_line"), or object.field when that child has more than one relationship to this object.'),
   label: z.string().min(1).optional()
@@ -1381,6 +1404,8 @@ export const RelatedListEntryObjectSchema = lazySchema(() => strictObject({
       : undefined,
   }).min(1)).min(1).optional()
     .describe("This list's columns, as field names of the child object (e.g. ['product', 'quantity', 'amount']). Absent = the child object's derived columns (the child FK's relatedListColumns retired in 19.1 and converts to this key). Used wherever this list is drawn: its tab, and the body table a field group places unless that group declares its own tableColumns. A name that is no field of the child is refused where the child is known."),
+  // [#46178] Where a row leads: its own record (absent), or the one a lookup of the row holds.
+  recordLink: RelatedListRecordLinkSchema.optional().describe(`${RELATED_LIST_RECORD_LINK_DESCRIPTION} Used wherever this list is drawn: its tab, and the body table a field group places.`),
 }));
 
 /**
@@ -2909,9 +2934,14 @@ const HOME_AMOUNT_RATE_SCALE = 12;
  *    currency), or is already another amount's home field (one column, two
  *    writers);
  *  - `rateDate` is not a declared `date` / `datetime` field;
+ *  - `rateFrom`, when written, does not start at a single-value `lookup`
+ *    declaring `deleteBehavior: 'restrict'`, or, where that lookup references
+ *    this object, names no amount with its own `homeAmount`. An amount on
+ *    another object is judged where both are held (`defineStack` and the
+ *    engine registry), in the same words (`record-currency-path.ts`);
  *  - `rateField` is not a declared `number` field, or is shared with an amount
- *    that names another code field or another document date (the two would
- *    store two different rates into one column), or declares a `scale` below
+ *    that names another code field, another document date or another `rateFrom`
+ *    lookup (the two would store two different rates into one column), or declares a `scale` below
  *    the rate's twelve decimals ({@link HOME_AMOUNT_RATE_SCALE}; an undeclared
  *    `scale` is accepted, since it shows every stored digit);
  *  - the home field or the rate field is not marked platform-written. The
@@ -2921,17 +2951,22 @@ const HOME_AMOUNT_RATE_SCALE = 12;
  *    value in the same column.
  *
  * Judged against the AUTHORED (parsed) field map, so a field an extension or
- * the registry adds is not a candidate. Not judged on `ObjectExtensionSchema`,
- * for the reason {@link refuseDishonestRecordCurrencyField} gives.
+ * the registry adds is not a candidate. `ObjectExtensionSchema` calls it too,
+ * with `extension`: `field` and `rateField` are results, which the extension
+ * adds itself (one column, one writer), so both are judged in full there.
+ * `rateDate` is only read and may name a field of the extended object, which
+ * the extension does not hold: one it does not add is left to the engine. So
+ * is the lookup of `rateFrom`, to the engine registry.
  */
 function refuseDishonestHomeAmount(
   ownName: unknown,
   fields: unknown,
   ctx: z.RefinementCtx,
+  { extension = false }: { extension?: boolean } = {},
 ): void {
   if (fields === null || typeof fields !== 'object') return;
   const objectName = typeof ownName === 'string' ? ownName : '<unnamed>';
-  type HomeAmount = { field?: unknown; rateDate?: unknown; rateField?: unknown };
+  type HomeAmount = { field?: unknown; rateDate?: unknown; rateField?: unknown; rateFrom?: unknown };
   type CurrencyConfigView = { currencyMode?: unknown; currencyField?: unknown; homeAmount?: HomeAmount };
   type FieldView = { type?: unknown; readonly?: unknown; expression?: unknown; scale?: unknown; currencyConfig?: CurrencyConfigView } | null;
   const map = fields as Record<string, FieldView>;
@@ -2947,7 +2982,7 @@ function refuseDishonestHomeAmount(
     return config?.currencyMode === 'record' && config.homeAmount !== null && typeof config.homeAmount === 'object';
   });
   const homeOwner = new Map<string, string>();
-  const rateOwner = new Map<string, { amount: string; currencyField: unknown; rateDate: unknown }>();
+  const rateOwner = new Map<string, { amount: string; currencyField: unknown; rateDate: unknown; rateFromVia: unknown }>();
 
   for (const [name, f] of declaring) {
     const config = f!.currencyConfig!;
@@ -2990,8 +3025,19 @@ function refuseDishonestHomeAmount(
       });
     };
 
+    // On an extension, a result it does not add: refused here, and the pointer is not judged further.
+    const refuseNotAdded = (key: 'field' | 'rateField', target: string, example: string): boolean => {
+      if (!extension || target === name || has(target)) return false;
+      ctx.addIssue({
+        code: 'custom',
+        path: [...base, key],
+        message: `${at}.${key}\` names \`${target}\`, ${resultNotAdded(objectName, name, target, 'an amount', example)}`,
+      });
+      return true;
+    };
+
     // `field` — a stored `dynamic`-mode `currency` sibling, claimed by this amount alone.
-    if (typeof home.field === 'string') {
+    if (typeof home.field === 'string' && !refuseNotAdded('field', home.field, `${name}_home: Field.currency({ readonly: true })`)) {
       const target = home.field;
       const candidates = Object.keys(map).filter((k) => k !== name && isHomeCandidate(map[k]!) && !homeOwner.has(k));
       const remedy = `\`homeAmount.field\` must name a stored \`currency\` field of this object in \`dynamic\` mode — `
@@ -3033,7 +3079,7 @@ function refuseDishonestHomeAmount(
     }
 
     // `rateDate` — a declared `date` / `datetime` sibling.
-    if (typeof home.rateDate === 'string') {
+    if (typeof home.rateDate === 'string' && (!extension || has(home.rateDate))) {
       const target = home.rateDate;
       const t = map[target];
       if (!has(target) || typeof t?.type !== 'string' || !HOME_AMOUNT_RATE_DATE_TYPES.has(t.type)) {
@@ -3052,6 +3098,17 @@ function refuseDishonestHomeAmount(
       }
     }
 
+    // `rateFrom` — optional; its spelling is the schema's, so an unreadable one is refused already.
+    const rateFrom = homeAmountRateFromOf(f);
+    if (rateFrom !== undefined && (!extension || has(rateFrom.via))) {
+      const pointer = { object: objectName, field: name, ...rateFrom };
+      const refusal = homeAmountRateFromLookupError(pointer, map)
+        ?? (!extension && (map[rateFrom.via] as { reference?: unknown }).reference === ownName
+          ? homeAmountRateFromAmountError(pointer, map, objectName, map)
+          : undefined);
+      if (refusal !== undefined) ctx.addIssue({ code: 'custom', path: [...base, 'rateFrom'], message: refusal });
+    }
+
     // `rateField` — a declared `number` sibling, shared only by amounts that store the same rate.
     // Two amounts store the same rate when they convert from the same code on the same date, and a
     // `currencyField` names its code by its spelling: a path `PARENT_FIELD.CODE_FIELD` (ADR-0144 D2,
@@ -3059,7 +3116,7 @@ function refuseDishonestHomeAmount(
     // another pointer exactly when the spellings are equal. A path and a one-segment sibling never
     // share (the child's own code and its parent's are two values), nor do two paths through two
     // different `master_detail` fields (two parent rows).
-    if (typeof home.rateField === 'string') {
+    if (typeof home.rateField === 'string' && !refuseNotAdded('rateField', home.rateField, `${name}_rate: Field.number({ readonly: true })`)) {
       const target = home.rateField;
       const t = map[target];
       const holder = rateOwner.get(target);
@@ -3075,19 +3132,21 @@ function refuseDishonestHomeAmount(
             + ' `homeAmount.rateField` must name the field that stores the exchange rate the conversion used — '
             + list(candidates, `declare one, conventionally \`${name}_rate: Field.number({ readonly: true })\``),
         });
-      } else if (holder !== undefined && (holder.currencyField !== config.currencyField || holder.rateDate !== home.rateDate)) {
+      } else if (holder !== undefined && (
+        holder.currencyField !== config.currencyField || holder.rateDate !== home.rateDate || holder.rateFromVia !== rateFrom?.via
+      )) {
         ctx.addIssue({
           code: 'custom',
           path: [...base, 'rateField'],
           message: `${at}.rateField\` names \`${target}\`, which already stores the rate of \`${holder.amount}\`, an `
-            + 'amount with another code field or another document date, so the two rates can differ and one column '
-            + `cannot store both. Give \`${name}\` its own \`number\` rate field, or the same \`currencyField\` and `
-            + '`rateDate` as the amount it shares with.',
+            + 'amount with another code field, another document date or another `rateFrom` lookup, so the two rates can '
+            + `differ and one column cannot store both. Give \`${name}\` its own \`number\` rate field, or the same `
+            + '`currencyField`, `rateDate` and `rateFrom` lookup as the amount it shares with.',
         });
       } else if (holder === undefined) {
         // The first holder is judged for the platform-written mark; a consistent
         // sharer stores the same rate into the same, already judged, column.
-        rateOwner.set(target, { amount: name, currencyField: config.currencyField, rateDate: home.rateDate });
+        rateOwner.set(target, { amount: name, currencyField: config.currencyField, rateDate: home.rateDate, rateFromVia: rateFrom?.via });
         refuseUnlessPlatformWritten('rateField', target, 'the rate field');
         // The rate is stored at twelve decimals whatever the field declares, so
         // a narrower `scale` only rounds the rate a reader is shown (ruling
@@ -4551,14 +4610,19 @@ const ObjectSchemaBase = strictObject(
    *
    *   - `user` (default) — per-record owner: injects the reassignable `owner_id`
    *     lookup, engaging owner-scoped RLS, "My" views, owner reports and
-   *     first-admin bootstrap. Also carries `owning_business_unit_id`.
+   *     first-admin bootstrap. Also carries `owning_company_id` and `queue`.
    *   - `business_unit` — owned by an org UNIT, not by a person (inventory,
    *     equipment ledgers, departmental budgets): `owner_id` is NOT injected,
-   *     `owning_business_unit_id` IS. [ADR-0117 D1] Not with `sharingModel:
+   *     and nothing is in its place. An object that records which unit owns a
+   *     row declares that field itself. [ADR-0117] Not with `sharingModel:
    *     'private'`: a private object needs an owner the platform can read, so
    *     a save or publish refuses the pair (`private-object-owner.ts`).
    *   - `org` / `none` — no per-record owner of EITHER kind (Dataverse-style
-   *     catalog / junction tables); neither anchor is injected. (Platform-managed
+   *     catalog / junction tables); no `owner_id` is injected. Not with
+   *     `sharingModel: 'private'` either, unless the object declares an
+   *     `owner_id` field of its own. An external member (a portal customer, a
+   *     partner) reads a record without an owner only by a row rule in a
+   *     permission set they hold. (Platform-managed
    *     tables — `managedBy` set, or the `sys_` namespace — skip ownership
    *     injection regardless.)
    *
@@ -4577,7 +4641,36 @@ const ObjectSchemaBase = strictObject(
       "`ownership` is the record-ownership model — one of 'user' (default) | 'business_unit' | 'org' | 'none'. " +
       "The package-contribution kind 'own'/'extend' is set via registerObject, not on the object schema.",
   }).optional().describe(
-    "Record-ownership model: user (default — injects reassignable owner_id plus owning_business_unit_id) | business_unit (unit-owned: owning_business_unit_id only, no owner_id) | org | none (no per-record owner, neither anchor). Distinct from the package own/extend contribution kind.",
+    "Record-ownership model: user (default — injects reassignable owner_id plus owning_company_id and queue) | business_unit (owned by an org unit, not a person: no owner_id) | org | none (no per-record owner, no owner_id). Distinct from the package own/extend contribution kind.",
+  ),
+
+  /**
+   * [ADR-0117] Which related records give a NEW record of this object its
+   * company, the value of the platform's `owning_company_id` column:
+   * `owningCompany: { inheritFrom: ['sales_order', 'contract'] }`. At
+   * insert the listed lookups are asked in order, and the first one that is
+   * filled and whose record has a company answers; where none does, the company
+   * of the record's owner is taken. An object that declares the list never takes
+   * the company of its `master_detail` master; a detail that declares none does.
+   * With or without the list, a record that a flow or hook creates as the system
+   * takes the company of the record that set it off before that of its owner.
+   * A company the write names itself always wins.
+   *
+   * Read once, at insert: changing a listed lookup afterwards leaves the
+   * record's company as it is. The record scope `company`, a `sharingModel` that
+   * says "own company", and a row rule or a sharing rule whose condition names the
+   * column decide access by the company. Each name is a single-value `lookup` of this object (`refuseDishonestInheritFrom`,
+   * `./owning-company.ts`); an object extension adds lookups of its own
+   * through its own `owningCompany`.
+   */
+  owningCompany: OBJECT_OWNING_COMPANY_SCHEMA.optional().describe(
+    'Which related records give a new record its company (the platform column `owning_company_id`): '
+    + '{ inheritFrom: [\'sales_order\', \'contract\'] } asks these lookups of this object in order, and the first one '
+    + 'that is filled and whose record has a company answers; else the company of the record\'s owner is taken. '
+    + 'For documents made from another document (an invoice from an order). Without it, a master_detail detail '
+    + 'takes its master\'s company and any other record its owner\'s; an object that declares it never asks its master. '
+    + 'With or without it, a record that a flow or hook creates as the system takes the company of the record that set it off before that of its owner. '
+    + 'A company the write names wins. Read once, at create. The record scope company, a sharingModel that says own company, and a row rule or a sharing rule whose condition names the column decide access by the company.',
   ),
 
   /**
@@ -4684,7 +4777,7 @@ const ObjectSchemaBase = strictObject(
     delete: z.union([z.boolean(), RowCrudActionOverrideSchema]).optional().describe(
       'Show row-level delete + bulk delete. Boolean, or an object adding per-record visibleWhen/disabledWhen CEL predicates.',
     ),
-    exportCsv: z.boolean().optional().describe(
+    exportCsv: z.boolean().optional().meta({ default: true }).describe(
       "Show the Export entry that downloads this object's data as CSV, XLSX or JSON: the grid's Export menu and its table CSV button, the list view's Export, and a dataset report's Export over this object; false hides it. A view's export of the picture it draws (the Gantt chart's PNG / PDF) is not covered. Omitted: shown, in every managedBy bucket. It hides the entry and refuses no export request: who may export is the permission set's allowExport.",
     ),
     transfer: z.union([z.boolean(), RowCrudActionOverrideSchema]).optional().describe(
@@ -4714,18 +4807,11 @@ const ObjectSchemaBase = strictObject(
    *     (`'user' | 'business_unit' | 'org' | 'none'`), NOT by `owner` below.
    *     Injected under `'user'` and when `ownership` is omitted; withheld under
    *     `'business_unit' | 'org' | 'none'`.
-   *   - `owning_business_unit_id` — `lookup → sys_business_unit`, the
-   *     record-level ORG-UNIT ownership tier between `owner_id` (a person) and
-   *     `organization_id` (the tenant wall). [ADR-0117 D1, landed in #5677]
-   *     Governed by the same `ownership` property, but over a WIDER set of
-   *     tiers than `owner_id`: injected under `'user'`, when `ownership` is
-   *     omitted, and under `'business_unit'` (the tier that carries this anchor
-   *     and deliberately no `owner_id`); withheld under `'org' | 'none'`.
-   *     Shaped after `organization_id` (`readonly` + `hidden` + `system`), not
-   *     after `owner_id` — it is a server-stamped scope anchor. Provisioned but
-   *     **inert**: the stamping middleware (ADR-0117 D2/D4) has not landed, so
-   *     nothing writes a value yet — including on `'business_unit'` objects,
-   *     where the declaration is authorable (#5678) while the stamp is not.
+   *   - `owning_company_id` — `lookup → sys_business_unit`, the company the
+   *     record belongs to. [ADR-0117] Injected exactly where `owner_id` is.
+   *     The engine writes it when a record is created (see the `owningCompany`
+   *     key); a create may name one, an update by a caller may not. An author's
+   *     own field under this name is refused on such an object.
    *
    * The authority on which of these an object actually carries is
    * `resolveInjectedSystemColumns` (`@objectstack/spec/data`): `applySystemFields`
@@ -4733,7 +4819,8 @@ const ObjectSchemaBase = strictObject(
    * re-deriving the conditions from this prose.
    *
    * Author-declared fields with the same name always win over injection
-   * (no overwrite). Objects with `managedBy` set (and the `sys_*` namespace)
+   * (no overwrite), except `queue` and `owning_company_id`, which an author
+   * cannot declare where the platform adds them. Objects with `managedBy` set (and the `sys_*` namespace)
    * are skipped for ownership; `managedBy: 'better-auth'` is skipped entirely —
    * better-auth's own migrations own that column layout.
    *
@@ -4770,14 +4857,13 @@ const ObjectSchemaBase = strictObject(
             "`'org'` and `'none'` BOTH skip it and no `owner_id` is injected at all — " +
             "`'org'` for an org-wide catalog (Dataverse-style), `'none'` for a junction/link " +
             "table. `'business_unit'` skips it too, for a different reason: that tier is " +
-            'owned by an org UNIT rather than a person, so it carries ' +
-            '`owning_business_unit_id` and deliberately no `owner_id` (ADR-0117 D1). ' +
+            'owned by an org UNIT rather than a person (ADR-0117 D1). ' +
             '`systemFields` controls only `tenant` (organization_id) and `audit` ' +
             '(created_at/created_by/updated_at/updated_by).',
           ownership:
             '`ownership` is a TOP-LEVEL object key, not a `systemFields` key — write it ' +
-            'beside `systemFields`. It, not this block, decides whether the ownership ' +
-            'anchors (`owner_id` and `owning_business_unit_id`) are injected.',
+            'beside `systemFields`. It, not this block, decides whether `owner_id`, ' +
+            '`owning_company_id` and `queue` are injected.',
         },
       }, {
         tenant: z.boolean().optional().describe('Inject the organization_id column. Default true (the column is always provisioned; the multi-tenant flag governs only its index).'),
@@ -5184,14 +5270,14 @@ const ObjectSchemaBase = strictObject(
    * [ADR-0085] Semantic role: the object's most important fields, in priority
    * order (the first entry wins wherever only one field fits, e.g. child-record
    * previews). Cross-surface by definition — drives default list/grid columns,
-   * cards, hover/lookup previews, a related list's default columns and the
-   * record picker's columns. The default record page draws no key-field strip
-   * from it and leaves these fields in their groups; a page that places a
-   * `record:highlights` block draws them there. Renamed from `compactLayout`
-   * (the value is an ordered field list, not a layout); Salesforce
-   * compact-layout semantics.
+   * the cards of a list or board that names no fields of its own, hover/lookup
+   * previews, a related list's default columns and the record picker's columns.
+   * The default record page draws no key-field strip from it and leaves these
+   * fields in their groups; a page that places a `record:highlights` block draws
+   * them there. Renamed from `compactLayout` (the value is an ordered field
+   * list, not a layout); Salesforce compact-layout semantics.
    */
-  highlightFields: z.array(z.string()).optional().describe('[ADR-0085] Ordered most-important fields; first entry wins where only one fits. Drives default list and related-list columns, cards, hover cards, previews and the record picker; the default record page draws no strip from it. Renamed from compactLayout.'),
+  highlightFields: z.array(z.string()).optional().describe('[ADR-0085] Ordered most-important fields; first entry wins where only one fits. Drives default list and related-list columns, the phone cards of a list that declares no columns (a list that declares columns draws its card from those) and of a related list whose relationship names none, the cards of a board whose view names neither card fields nor columns, hover cards, previews and the record picker; the default record page draws no strip from it. Renamed from compactLayout.'),
   // `compactLayout` (the pre-ADR-0085 spelling of `highlightFields`) was an
   // accepted parse-time alias for one deprecation window and is now RETIRED
   // (framework#2536): authoring it is rejected by `create()` like any unknown
@@ -5243,7 +5329,7 @@ const ObjectSchemaBase = strictObject(
    * `@objectstack/lint` warns on them and prescribes `'sys_activity'`.
    *
    * An entry is the bare name, or the object form
-   * {@link RelatedListEntryObjectSchema} (`{ list, label?, columns? }`) giving
+   * {@link RelatedListEntryObjectSchema} (`{ list, label?, columns?, recordLink? }`) giving
    * that list its own title and columns on the parent; the two forms mix. A
    * built-in takes only the bare name.
    *
@@ -5301,7 +5387,7 @@ const ObjectSchemaBase = strictObject(
    * (`ui/packages/app-shell/src/utils/deriveRelatedLists.ts`) and the
    * synthesized page's tab list (`buildDefaultTabs`).
    */
-  relatedLists: z.array(RelatedListEntrySchema).optional().describe('The record page\'s tabs beside the overview, in order. Absent: every related list shows, the ones a field group of this object places first, then the rest, each part in registration order (the child objects in stack package order, then each package\'s objects order, an object created at runtime after the packaged ones; then each child\'s lookup / master_detail fields in field order, whatever their type), then attachments, approvals and the activity stream. Declared: only the lists named here show, in this order; leaving one out hides its tab, unless the list holds the bare entry "*" (written once): every list the absent key would show that no other entry names is drawn at "*", in the order and the way it is drawn with the key absent, and an unnamed built-in tab keeps its absent-key place, so ["*"] draws the page an absent key draws (except a list another package places with its object extension place entry: placement applies only to a declared relatedLists, so under ["*"] that list is placed, before "*" when it has no anchor, with the entry label and columns) and [{ list: "a", label: "X" }, "*"] puts a first, titled X, without hiding any other list (a record pointer list still needs its own entry). A child list another package brings is not hidden by it: that package places the list with its object extension\'s place entry (an { list, after | before } entry), and an unplaced one shows at "*" when the list holds it, else at the end of the tabs, before approvals and the activity stream; this object may also name it, which a build accepts only when that package is in the stack, and then its own position wins, as do its own label and columns: where its entry names that list by the same name, a label or columns the entry leaves out come from that package\'s place entry (an entry that only covers it, the bare child for child.field or one relationship for the bare child, keeps its display as written). Each entry is a child object name (e.g. "task"), object.field when that child has more than one relationship to this object (e.g. "event.related_to"), or a built-in tab: "sys_attachment" (attachments, still only when enable.files is on; not shown when unlisted), "sys_approval_request" (approvals, still only when the record has requests; when unlisted it follows the listed tabs), "sys_activity" (the activity stream of activities, discussion and changes; when unlisted it comes last). An entry may instead be { list, label?, columns? } to give that list its own title and child-field columns (the title and the columns are the list\'s only authored title and columns; used wherever the list is drawn); a built-in tab is written only as its bare name. A child\'s record pointer (a text field declaring referenceVia, as on sys_task and sys_note) is an inbound relationship of every object: naming the child (or child.field) lists its rows whose pointer names this record, with the child\'s own columns and default sort, and New prefills the pointer to this record; such a list shows only where an entry names it, never when relatedLists is absent; a bare name of a child that also has a lookup / master_detail field to this object still names only those FK lists, so name its pointer as child.field. relatedList: false on the FK still hides a list; body tables placed by fieldGroups are not hidden by this list. A name whose child is in the stack but has no inbound lookup / master_detail field to this object and no record pointer is refused everywhere; one whose child exists nowhere is refused by os validate / os build (which leave a sys_ / cloud_ / ai_ name to the runtime) and by a metadata write that names no package; a write into a package stores it and the record page places nothing for it. A columns name that resolves to no field of the child (a dotted name is walked through the child\'s relationships) is refused.'),
+  relatedLists: z.array(RelatedListEntrySchema).optional().describe('The record page\'s tabs beside the overview, in order. Absent: every related list shows, the ones a field group of this object places first, then the rest, each part in registration order (the child objects in stack package order, then each package\'s objects order, an object created at runtime after the packaged ones; then each child\'s lookup / master_detail fields in field order, whatever their type), then attachments, approvals and the activity stream. Declared: only the lists named here show, in this order; leaving one out hides its tab, unless the list holds the bare entry "*" (written once): every list the absent key would show that no other entry names is drawn at "*", in the order and the way it is drawn with the key absent, and an unnamed built-in tab keeps its absent-key place, so ["*"] draws the page an absent key draws (except a list another package places with its object extension place entry: placement applies only to a declared relatedLists, so under ["*"] that list is placed, before "*" when it has no anchor, with the entry label and columns) and [{ list: "a", label: "X" }, "*"] puts a first, titled X, without hiding any other list (a record pointer list still needs its own entry). A child list another package brings is not hidden by it: that package places the list with its object extension\'s place entry (an { list, after | before } entry), and an unplaced one shows at "*" when the list holds it, else at the end of the tabs, before approvals and the activity stream; this object may also name it, which a build accepts only when that package is in the stack, and then its own position wins, as do its own label and columns: where its entry names that list by the same name, a label or columns the entry leaves out come from that package\'s place entry (an entry that only covers it, the bare child for child.field or one relationship for the bare child, keeps its display as written). Each entry is a child object name (e.g. "task"), object.field when that child has more than one relationship to this object (e.g. "event.related_to"), or a built-in tab: "sys_attachment" (attachments, still only when enable.files is on; not shown when unlisted), "sys_approval_request" (approvals, still only when the record has requests; when unlisted it follows the listed tabs), "sys_activity" (the activity stream of activities, discussion and changes; when unlisted it comes last). An entry may instead be { list, label?, columns?, recordLink? } to give that list its own title and child-field columns, and with recordLink the record its rows lead to: { recordId: "<lookup field of the child>" } opens the record that lookup holds in place of the row\'s own (the title and the columns are the list\'s only authored title and columns; used wherever the list is drawn); a built-in tab is written only as its bare name. A child\'s record pointer (a text field declaring referenceVia, as on sys_task and sys_note) is an inbound relationship of every object: naming the child (or child.field) lists its rows whose pointer names this record, with the child\'s own columns and default sort, and New prefills the pointer to this record; such a list shows only where an entry names it, never when relatedLists is absent; a bare name of a child that also has a lookup / master_detail field to this object still names only those FK lists, so name its pointer as child.field. relatedList: false on the FK still hides a list; body tables placed by fieldGroups are not hidden by this list. A name whose child is in the stack but has no inbound lookup / master_detail field to this object and no record pointer is refused everywhere; one whose child exists nowhere is refused by os validate / os build (which leave a sys_ / cloud_ / ai_ name to the runtime) and by a metadata write that names no package; a write into a package stores it and the record page places nothing for it. A columns name that resolves to no field of the child (a dotted name is walked through the child\'s relationships) is refused.'),
   /**
    * [ADR-0085, Note of 2026-11-27, a ruled exception] Whether the desktop
    * full standard record page pins the overview (the 概览 tab: the record's
@@ -5322,7 +5408,7 @@ const ObjectSchemaBase = strictObject(
    * `kind: 'full' | 'html' | 'react'` pages do not read it. Not an object-extension key: on an installed
    * object it is the base package's to write.
    */
-  pinOverview: z.boolean().optional().describe('Whether the desktop full standard record page pins the overview (the record\'s own fields) to a left column beside its other tabs. Absent or true: derived as before (a full page wide enough for both columns, with another tab and no related table among the fields, pins). false: the desktop full page never pins, at any width; the overview is its first tab, open by default, and its fields lay out by width in up to three columns, also when the overview holds a related table. Read by the desktop full standard record page alone: the side preview and a phone draw the same either way, and print pages and authored kind: full | html | react pages do not read it. Not accepted on an object extension.'),
+  pinOverview: z.boolean().optional().meta({ default: true }).describe('Whether the desktop full standard record page pins the overview (the record\'s own fields) to a left column beside its other tabs. Absent or true: derived as before (a full page wide enough for both columns, with another tab and no related table among the fields, pins). false: the desktop full page never pins, at any width; the overview is its first tab, open by default, and its fields lay out by width in up to three columns, also when the overview holds a related table. Read by the desktop full standard record page alone: the side preview and a phone draw the same either way, and print pages and authored kind: full | html | react pages do not read it. Not accepted on an object extension.'),
   /**
    * [ADR-0085, Note of 2026-11-27, a ruled exception] Field groups the
    * standard record page draws as tabs of their own instead of in the
@@ -5444,8 +5530,11 @@ const ObjectSchemaBase = strictObject(
    * and §2 as amended); the security layer auto-injects `masterFK IN (accessible master
    * ids)` on reads and requires master edit-access on by-id writes. No RLS policy
    * is authored — the inheritance is derived from the relationship.
+   *
+   * [ADR-0168 D3.1] Every other value is two answers, who reads and who
+   * changes; `default-visibility.ts` is the one place that splits a value.
    */
-  sharingModel: z.enum(['private', 'public_read', 'public_read_write', 'controlled_by_parent']).optional().describe('Org-Wide Default record visibility (OWD) for INTERNAL users. Canonical four only (legacy aliases removed, ADR-0090 D4): private (owner-only) | public_read (everyone reads, owner writes) | public_read_write (everyone reads+writes) | controlled_by_parent (derived from the master record). A CUSTOM object that omits this resolves to private at runtime (ADR-0090 D1).'),
+  sharingModel: z.enum([...CUSTOM_SHARING_MODELS, 'controlled_by_parent']).optional().describe('Org-Wide Default record visibility (OWD) for INTERNAL users: who reads a record and who changes it. private (owner-only) | company_read (the people of the record\'s company read, owner writes) | company_read_write (the people of the record\'s company read+write) | public_read (everyone reads, owner writes) | public_read_company_write (everyone reads, the people of the record\'s company write) | public_read_write (everyone reads+writes) | controlled_by_parent (derived from the master record). The three company values need records that name a company (ownership: user on a table the platform stores) and read as everyone while the organization has fewer than two companies. Legacy aliases removed (ADR-0090 D4). A CUSTOM object that omits this resolves to private at runtime (ADR-0090 D1).'),
 
   /**
    * Per-object sharing opt-ins that REFINE the org-wide default
@@ -5810,6 +5899,10 @@ const ObjectSchemaBase = strictObject(
   // `text` sibling with no marker of its own — the same door: only the object
   // holds the map.
   refuseDishonestRecordUnitField(object.name, object.fields, ctx);
+  // [ADR-0158 U7 R2] Its `baseQuantity` names a readonly base quantity field
+  // with a unit and a scale, a readonly factor field and an optional app
+  // factor — the same door: only the object holds the map.
+  refuseDishonestBaseQuantity(object.name, object.fields, ctx);
   // [ADR-0144 D6, amended] A `summary` carries a currency only where one is
   // admitted; the half its own object can see — same door.
   refuseUnadmittedSummaryCurrency(object.name, object.fields, ctx);
@@ -5834,6 +5927,17 @@ const ObjectSchemaBase = strictObject(
   // THIS object with inline options, and each listed value one of them — the
   // same door: only the object holds the field map. See the helper's docblock.
   refuseDishonestClosedStates(object.name, object.closedStates, object.fields, ctx);
+  // [ADR-0117] Each `owningCompany.inheritFrom` name is a single-value
+  // lookup of THIS object, and no field of its own takes the name of the
+  // column the platform writes the company in.
+  refuseDishonestInheritFrom(object, ctx);
+  refuseOwnOwningCompanyColumn(object, ctx);
+  // [ADR-0120, note of 2026-12-27] …and `unique: 'company'` asks for that
+  // column, on a field or on a declared index.
+  refuseCompanyUniqueWithoutCompany(object, ctx);
+  // [ADR-0168 D3.1, note of 2026-12-27] …and so does a default visibility that
+  // opens records to "own company".
+  refuseCompanyDefaultVisibilityWithoutCompany(object, ctx);
   // [cloud#3652 ruling D3] Each `renamedFrom` entry names one earlier key of
   // its field — not its own, not a live sibling's, not one another field
   // claims, once — the same door: only the object holds the field map.
@@ -6825,7 +6929,8 @@ export const ObjectExtensionGroupPlacementSchema = lazySchema(() => strictObject
  * name, its entry's own position, label and columns win, and a key it leaves
  * out comes from here (#41412); an entry that only covers it (the bare child
  * for `child.field`, or one relationship for the bare child) keeps its
- * position and display, and this label and these columns are not applied;
+ * position and display, and this label, these columns and this `recordLink`
+ * are not applied;
  * where it declares no `relatedLists`, none of it applies.
  */
 export const ObjectExtensionListPlacementSchema = lazySchema(() => strictObject({
@@ -6849,6 +6954,8 @@ export const ObjectExtensionListPlacementSchema = lazySchema(() => strictObject(
   label: z.string().min(1).optional().describe("This list's title on the record page, as a relatedLists entry's label. Where the extended object's relatedLists names the list itself, by the same name, its entry's own label wins; an entry that only covers it (the bare child for child.field, or one relationship for the bare child) keeps its own display and this label is not applied."),
   columns: z.array(z.string().min(1)).min(1).optional()
     .describe("This list's columns, as field names of the child object, as a relatedLists entry's columns. Where the extended object's relatedLists names the list itself, by the same name, its entry's own columns win; an entry that only covers it (the bare child for child.field, or one relationship for the bare child) keeps its own display and these columns are not applied."),
+  recordLink: RelatedListRecordLinkSchema.optional()
+    .describe(`As a relatedLists entry's recordLink. ${RELATED_LIST_RECORD_LINK_DESCRIPTION} Applied under the same rule as this placement's label and columns: the extended object's own entry of the same name wins, and takes this one where it writes none.`),
 }));
 
 /**
@@ -7058,7 +7165,7 @@ function refuseForeignPlacements(fields: unknown, place: unknown, ctx: z.Refinem
 /**
  * [ADR-0146 D10] The OBJECT form of one entry of the paired `.custom`
  * package's `ObjectExtensionSchema.relatedLists`: an object's own entry
- * ({@link RelatedListEntryObjectSchema}: `list`, `label`, `columns`) plus
+ * ({@link RelatedListEntryObjectSchema}: `list`, `label`, `columns`, `recordLink`) plus
  * `hidden`. The environment's tab list shows a tab it does not name (after
  * the listed ones), so hiding one is written: `{ list: 'task', hidden: true }`.
  * `hidden` is accepted here and nowhere else: an object's own `relatedLists`
@@ -7302,8 +7409,8 @@ function objectExtensionRelatedListsDescription(): string {
  *  - `controlled_by_parent` — the app declares the object a detail, whose
  *    access follows its master;
  *  - `no_owner_field` — the object carries no `owner_id` column, declared or
- *    injected (`ownership: 'org' | 'none'`), so the sharing service's read and
- *    write filters pass it through and a stored value would change nothing.
+ *    injected (`ownership: 'org' | 'none'`), so the sharing service scopes no
+ *    member of the organization on it and a stored value would change nothing.
  */
 export type ObjectDefaultVisibilityUnavailability = 'platform_object' | 'controlled_by_parent' | 'no_owner_field';
 
@@ -7372,14 +7479,16 @@ export function detailMasterOf(definition: unknown): string | undefined {
 function objectExtensionSharingModelDescription(): string {
   return (
     'The default record visibility (OWD) of the extended object for internal members, as the customer sets ' +
-    'it: `private` (owner-only), `public_read` (everyone reads, the owner writes) or `public_read_write`. ' +
+    'it: `private` (owner-only), `public_read` (everyone reads, the owner writes) or `public_read_write`, or one ' +
+    'that opens records to the people of each record\'s own company: `company_read` (they read, the owner writes), ' +
+    '`company_read_write` (they read and write) or `public_read_company_write` (everyone reads, they write). ' +
     'Tighter or wider than the app\'s value alike, it wins and is never compared with the app\'s (ADR-0168 ' +
     'D2). Written only by the object extension of the paired `.custom` package of the App the object belongs ' +
     'to, normally through Setup, which writes this key alone (with its `basedOn`, the app\'s version at the write) and drops a value equal to the app\'s. Any other ' +
     'package is refused at publish, by `os validate` / `os build` and at install, and what reaches the ' +
     'registry past those doors is not applied and is named in the boot log. Refused, and never applied, on a ' +
     'platform object, on an object the app declares `controlled_by_parent`, and on an object with no owner ' +
-    'field. `controlled_by_parent` is not a value of it. A stored value that is not one of the three serves ' +
+    'field. `controlled_by_parent` is not a value of it. The three company values are refused on an object whose records name no company. A stored value that is not one of the six serves ' +
     'the object `private` until the row is repaired or deleted (ADR-0168 D4.7). Removing the key, or ' +
     'disabling the package, serves the app\'s value again.'
   );
@@ -7589,6 +7698,22 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
   place: z.array(ObjectExtensionPlacementSchema).optional().describe(objectExtensionPlaceDescription()),
 
   /**
+   * [ADR-0117] Lookups this extension adds to the extended object's
+   * `owningCompany.inheritFrom`, each at a place in the order, in `place`'s
+   * words: `{ inheritFrom: [{ field: 'quote', before: 'contract' }] }`. Applied
+   * by the registry merge; on an object that declares no list, the entries start
+   * one. An anchor nobody lists puts the entry last, and the log names it.
+   */
+  owningCompany: EXTENSION_OWNING_COMPANY_SCHEMA.optional().describe(
+    'Lookups this extension adds to the extended object\'s `owningCompany.inheritFrom` (which related records '
+    + 'give a new record its company), each at a place in the order: '
+    + '{ inheritFrom: [{ field: \'quote\', before: \'contract\' }] }. `field` is a single-value lookup of this extension\'s own '
+    + '`fields`; write `after` or `before` (a lookup of the list), or neither to be asked last. On an object that '
+    + 'declares no list, the entries start one, and the object then no longer takes its master\'s company. An anchor '
+    + 'nobody lists puts the entry last, named in the boot log.',
+  ),
+
+  /**
    * [ADR-0146 D10] The whole field arrangement of the extended object, written
    * by the object extension of the base's paired `.custom` package and by no
    * other: an object's `fieldGroups` ({@link ObjectFieldGroupSchema}), in the
@@ -7654,12 +7779,19 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
   // [#14892] The same rule as on `ObjectSchema`: the fields merge into
   // `extend`, so that is the object a `tree` field's `reference` must name.
   refuseForeignTreeReference(extension.extend, extension.fields, ctx);
+  // [ADR-0158 U7 R2] The object's rule, over the fields this extension adds:
+  // a base quantity and its factor are stored in fields of its own.
+  refuseDishonestBaseQuantity(extension.extend, extension.fields, ctx, { extension: true });
+  // [ADR-0144 D5] …and so are a home amount and its rate.
+  refuseDishonestHomeAmount(extension.extend, extension.fields, ctx, { extension: true });
   // [ADR-0146 D10] A `__c` name is the customer's own field, not a patch target…
   refuseExtensionFieldPatchKeys(extension.fieldPatches, ctx);
   // …and a field the extension takes over in `fields` is not one either.
   refuseFieldPatchOfReplacedField(extension.fields, extension.fieldPatches, ctx);
   // [#35901] An extension places only what it brings, each item once, with one anchor.
   refuseForeignPlacements(extension.fields, extension.place, ctx);
+  // [ADR-0117] …and adds only its own lookups to the list a new record's company is read from.
+  refuseDishonestExtensionInheritFrom(extension, ctx);
   // [ADR-0146 D10] The `.custom` arrangement: the object's own two membership
   // rules, over the fields this extension adds (a base field's `group` is
   // not in this body; the registry fold lets the list win over it)…

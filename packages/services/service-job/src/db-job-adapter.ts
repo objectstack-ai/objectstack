@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
 import type {
   IJobService,
   JobSchedule,
@@ -10,9 +10,13 @@ import type {
   JobRunTrigger,
   JobScheduleOptions,
   JobReplayOptions,
+  JobRunAgainResult,
+  JobRunAgainTarget,
 } from '@objectstack/spec/contracts';
 import { IntervalJobAdapter } from './interval-job-adapter.js';
 import { runWithPolicy } from './run-with-policy.js';
+import { abandonReplay, runJobAgain, type StartedRun } from './run-again.js';
+import type { RunHoldAnswer } from './scheduled-fire.js';
 
 const JOB_TABLE = 'sys_job';
 const RUN_TABLE = 'sys_job_run';
@@ -32,6 +36,11 @@ type RunRowTrigger = JobRunTrigger | 'replay';
 interface ReplayClaim {
   readonly wrapper: JobHandler;
   taken: boolean;
+  /**
+   * Set for a run nobody waits for ({@link DbJobAdapter.runAgain}): told the id
+   * of the run's first row, or that the run could not start.
+   */
+  readonly start?: { recorded(id: string | undefined): void; failed(err: unknown): void };
 }
 
 /**
@@ -92,6 +101,13 @@ export interface DbJobAdapterOptions {
   shutdownDrainMs?: number;
 }
 
+/**
+ * Told of a job's failing run once it is counted on the job's `sys_job` row.
+ * Awaited inside the run, so a shutdown waits for it; what it throws is logged
+ * and never fails the run.
+ */
+export type FailedRunListener = (row: Record<string, unknown>) => Promise<void>;
+
 /** Terminal statuses a finished run can land in — everything except `running`. */
 type TerminalStatus = 'success' | 'failed' | 'degraded' | 'timeout';
 
@@ -115,7 +131,7 @@ interface OpenScheduledRun {
  * is what that status already says — no status of its own is minted for it.
  */
 const INTERRUPTED_BY_SHUTDOWN =
-  'interrupted by shutdown: the job service shut down while this scheduled run was in flight, ' +
+  'interrupted by shutdown: the job service shut down while this run was in flight, ' +
   'and the run had not finished when the shutdown drain ended. It may have done part of its work.';
 
 /**
@@ -125,7 +141,7 @@ const INTERRUPTED_BY_SHUTDOWN =
  */
 function shutdownBeforeAttempt(name: string, attempt: number): Error {
   return new Error(
-    `Job "${name}": attempt ${attempt} of its scheduled run was not started because the job service is shutting down.`,
+    `Job "${name}": attempt ${attempt} of its run was not started because the job service is shutting down.`,
   );
 }
 
@@ -151,7 +167,11 @@ function withoutPolicy(options?: JobScheduleOptions): JobScheduleOptions | undef
  * {@link IJobService.replay}'s TSDoc, landed by #14766).
  */
 export type ReplayGuardDecision =
-  | { readonly allow: true }
+  | {
+      readonly allow: true;
+      /** Take back what the guard armed; called when the run did not start after all. */
+      abandon?(): void;
+    }
   | {
       readonly allow: false;
       /** Human-readable identity of the window that was already delivered. */
@@ -174,8 +194,8 @@ export type ReplayGuardDecision =
  *
  * A guard is asked once per replay and it also PREPARES: `{ allow: true }`
  * means the guard has already armed whatever its owner needs to let the
- * replayed run past its own idempotency gate. So this adapter never calls a
- * guard for a replay it then abandons.
+ * replayed run past its own idempotency gate. When the run then does not start,
+ * this adapter calls the answer's `abandon()`, so nothing stays armed.
  */
 export type ReplayGuard = (options: { readonly force: boolean }) => Promise<ReplayGuardDecision>;
 
@@ -267,7 +287,8 @@ function uid(prefix: string): string {
  * {@link DbJobAdapter.schedule} for the routing and its no-cron fallbacks.
  *
  * Persisted side effects:
- *   - `schedule(name, …)` upserts a `sys_job` row (active=true)
+ *   - `schedule(name, …)` upserts a `sys_job` row (active=true); scheduling
+ *     again what this adapter already armed, unchanged, writes nothing
  *   - `cancel(name)` marks the row inactive
  *   - every execution writes a `sys_job_run` row per attempt, its `trigger`
  *     the call that ran it: `schedule` for a scheduled fire, `manual` for
@@ -277,6 +298,8 @@ function uid(prefix: string): string {
  *   - every execution updates `sys_job.last_run_at / last_status / run_count /
  *     failure_count` — unconditionally: `recordRuns` gates the per-attempt rows
  *     above, never these counters.
+ *   - every failing run, its retries included, counts once in
+ *     `sys_job.failures_in_a_row / failing_since`; a success clears both.
  *
  * The persistence is best-effort: a DB failure is logged but does not
  * break job execution. This keeps a healthy job system resilient to
@@ -288,9 +311,21 @@ export class DbJobAdapter implements IJobService {
   private readonly engine: JobEngineLike;
   private readonly logger?: JobLoggerLike;
   private readonly recordRuns: boolean;
+  private readonly onRunFailed?: FailedRunListener;
   /** job name → its `replay()` pre-flight (#14501). See {@link ReplayGuard}. */
   private readonly replayGuards = new Map<string, ReplayGuard>();
-  /** Scheduled runs whose row may still need settling — see {@link DbJobAdapter.destroy}. */
+  /**
+   * job name → its latest `schedule()` here since its last `cancel()`, and
+   * whether that call's row write landed. See {@link DbJobAdapter.upsertJobRow}.
+   */
+  private readonly armings = new Map<string, { recorded: boolean }>();
+  /**
+   * The async context this adapter was built in. A run that outlives the
+   * request that asked for it starts there, so it inherits nothing the request
+   * keeps for its own duration, such as rights it has already read.
+   */
+  private readonly ownContext = new AsyncResource('DbJobAdapter');
+  /** Scheduled runs, and those {@link runAgain} started, whose row may still need settling — see {@link DbJobAdapter.destroy}. */
   private readonly openScheduledRuns = new Set<OpenScheduledRun>();
   /** Set when `destroy()` begins: no scheduled run starts another attempt after it. */
   private shuttingDown = false;
@@ -300,8 +335,10 @@ export class DbJobAdapter implements IJobService {
     logger?: JobLoggerLike;
     options?: DbJobAdapterOptions;
     cron?: IJobService;
+    onRunFailed?: FailedRunListener;
   }) {
     this.engine = args.engine;
+    this.onRunFailed = args.onRunFailed;
     this.logger = args.logger;
     this.recordRuns = args.options?.recordRuns ?? true;
     // The logger reaches `inner` so its skipped-tick line (#31811) is heard on
@@ -384,6 +421,9 @@ export class DbJobAdapter implements IJobService {
    * the way to make everyone skim `warn` is to write one on a hot path.
    */
   async schedule(name: string, schedule: JobSchedule, handler: JobHandler, options?: JobScheduleOptions): Promise<void> {
+    const armedHere = this.armings.get(name)?.recorded === true;
+    const arming = { recorded: false };
+    this.armings.set(name, arming);
     const wrapped = this.wrap(name, handler, options);
     // The wrapper OWNS `retryPolicy`/`timeoutMs` from here down — see withoutPolicy.
     const downstream = withoutPolicy(options);
@@ -408,10 +448,11 @@ export class DbJobAdapter implements IJobService {
       await this.inner.schedule(name, schedule, wrapped, downstream);
     }
 
-    await this.upsertJobRow(name, schedule, true);
+    arming.recorded = await this.upsertJobRow(name, schedule, armedHere);
   }
 
   async cancel(name: string): Promise<void> {
+    this.armings.delete(name);
     this.replayGuards.delete(name);
     await this.inner.cancel(name);
     if (this.cron && typeof this.cron.cancel === 'function') {
@@ -520,21 +561,8 @@ export class DbJobAdapter implements IJobService {
     // Same execution path as trigger, with the run tagged 'replay'.
     if (!this.innerRegistration(name)) throw new Error(`Job "${name}" not found`);
 
-    const guard = this.replayGuards.get(name);
-    if (guard) {
-      const force = options?.force === true;
-      let decision: ReplayGuardDecision | undefined;
-      try {
-        decision = await guard({ force });
-      } catch (err) {
-        this.logger?.warn(
-          `DbJobAdapter: replay pre-flight for job "${name}" failed — replaying anyway ` +
-            '(availability over strict-once: a refusal is a positive reading, never the absence of one)',
-          err as any,
-        );
-      }
-      if (decision && decision.allow === false) throw replayConflict(name, decision);
-    }
+    const decision = await this.replayDecision(name, options?.force === true);
+    if (decision && decision.allow === false) throw replayConflict(name, decision);
     // No row of its own: a second, synthetic row beside the wrapper's is what
     // made one replay read as two runs, the wrapper's tagged `schedule`. The
     // wrapper's row IS the replay's, written and settled by the same code as
@@ -544,9 +572,62 @@ export class DbJobAdapter implements IJobService {
     // between replaces it, and `inner.trigger()` reads the registration in this
     // same tick, so the claim names the wrapper that call will run.
     const registration = this.innerRegistration(name);
-    if (!registration) throw new Error(`Job "${name}" not found`);
+    if (!registration) {
+      abandonReplay(name, decision, this.logger);
+      throw new Error(`Job "${name}" not found`);
+    }
     const claim: ReplayClaim = { wrapper: registration.handler, taken: false };
     await replayScope.run(claim, () => this.inner.trigger(name, data));
+  }
+
+  /** What the job's {@link ReplayGuard} says; `undefined` with none, or with one that threw. */
+  private async replayDecision(name: string, force: boolean): Promise<ReplayGuardDecision | undefined> {
+    try {
+      return await this.replayGuards.get(name)?.({ force });
+    } catch (err) {
+      this.logger?.warn(
+        `DbJobAdapter: replay pre-flight for job "${name}" failed — replaying anyway ` +
+          '(availability over strict-once: a refusal is a positive reading, never the absence of one)',
+        err as any,
+      );
+      return undefined;
+    }
+  }
+
+  /**
+   * Run a job once more because its last run failed (#45722); see
+   * `run-again.ts`. Unlike {@link replay} it keeps the job to this one run and
+   * answers once the run is on record.
+   */
+  async runAgain(target: JobRunAgainTarget): Promise<JobRunAgainResult> {
+    return runJobAgain({
+      engine: this.engine,
+      logger: this.logger,
+      isLoaded: (name) => this.innerRegistration(name) !== undefined,
+      hold: async (name) => {
+        if (this.shuttingDown) return 'unavailable';
+        // Whoever fires the job's timer keeps its latch; `inner` only when no
+        // `cron` adapter was assembled.
+        const timer = (this.cron ?? this.inner) as { holdRun?(name: string): Promise<RunHoldAnswer> };
+        return timer.holdRun?.(name);
+      },
+      askGuard: (name) => this.replayDecision(name, false),
+      start: (name) => this.startReplay(name),
+    }, target);
+  }
+
+  /** Start a replay of `name` that nobody waits for. */
+  private startReplay(name: string): StartedRun | undefined {
+    const registration = this.innerRegistration(name);
+    if (!registration) return undefined;
+    let ended!: Promise<void>;
+    const onRecord = new Promise<string | undefined>((recorded, failed) => {
+      const claim: ReplayClaim = { wrapper: registration.handler, taken: false, start: { recorded, failed } };
+      ended = this.ownContext
+        .runInAsyncScope(() => replayScope.run(claim, () => this.inner.trigger(name)))
+        .catch(failed);
+    });
+    return { onRecord, ended };
   }
 
   /** `inner`'s registration of `name` — the wrapper `trigger()` and `replay()` run. */
@@ -601,8 +682,9 @@ export class DbJobAdapter implements IJobService {
    * shutdown (and `sys_job` mirrors it like any failed run) — so no row is left
    * `running`, and when the abandoned handler does finish, its settle finds
    * the row already terminal and writes nothing. No scheduled run starts
-   * another attempt once this has begun. Manual `trigger()` / `replay()` runs
-   * are untouched: their caller awaits them.
+   * another attempt once this has begun. A run {@link runAgain} started is
+   * treated the same. Manual `trigger()` / `replay()` runs are untouched: their
+   * caller awaits them.
    */
   async destroy(): Promise<void> {
     this.shuttingDown = true;
@@ -710,6 +792,12 @@ export class DbJobAdapter implements IJobService {
    * adapter, which can be any `IJobService` — and this class never calls that
    * adapter's `trigger()`, so a call arriving through it is its scheduled fire.
    * `inner`, which serves every manual call, always states it.
+   *
+   * **A run counts once in `sys_job.failures_in_a_row`** (#45484), whatever its
+   * retry policy: a run whose last attempt failed or timed out adds one, a
+   * successful one sets it back to 0. A `degraded` run and a run a shutdown
+   * ended do neither: the first is not a failure, and the second says nothing
+   * about the job.
    */
   private wrap(
     name: string,
@@ -718,11 +806,17 @@ export class DbJobAdapter implements IJobService {
   ): JobHandler {
     const wrapped: JobHandler = async (ctx) => {
       const trigger = runTriggerOf(wrapped, ctx);
-      const scheduled = trigger === 'schedule';
+      const start = trigger === 'replay' ? replayScope.getStore()?.start : undefined;
+      /** Nobody waits for this run, so a shutdown has to: a timer's, or one {@link runAgain} started. */
+      const unattended = trigger === 'schedule' || start !== undefined;
+      const runStartedAt = new Date();
+      /** A shutdown ended this run, or it never started, so it says nothing about the job. */
+      let uncounted = false;
       // Per-FIRE state: one of these closures exists per invocation, so two
       // overlapping fires of the same job never share a run row.
       const fire: OpenScheduledRun = {
         interrupt: async () => {
+          uncounted = true;
           const startedMs = fire.current?.startedMs;
           await settle('failed', INTERRUPTED_BY_SHUTDOWN, startedMs === undefined ? undefined : Date.now() - startedMs);
           // Already settled by its own path? Then that terminal write may still
@@ -749,23 +843,32 @@ export class DbJobAdapter implements IJobService {
         })());
       };
 
-      if (scheduled) this.openScheduledRuns.add(fire);
+      if (unattended) this.openScheduledRuns.add(fire);
       try {
         // [ADR-0153 D7] The handler is told this attempt's `sys_job_run` row:
         // `current` is set by `onAttemptStart`, which runs before each attempt.
         return await runWithPolicy<void | JobRunOutcome>(name, () => handler(fire.current?.id ? { ...ctx, runId: fire.current.id } : ctx), options, {
           onAttemptStart: async (attempt) => {
-            if (scheduled && this.shuttingDown) throw shutdownBeforeAttempt(name, attempt);
+            if (unattended && this.shuttingDown) {
+              uncounted = true;
+              throw shutdownBeforeAttempt(name, attempt);
+            }
             const startedMs = Date.now();
             const id = this.recordRuns ? await tracked(this.startRun(name, trigger, attempt)) : undefined;
+            // A person was promised the run they can look at: without it, no run.
+            if (start && attempt === 1 && this.recordRuns && !id) {
+              uncounted = true;
+              throw new Error(`Job "${name}" was not run again: the run could not be put on record.`);
+            }
             fire.current = { id, settled: false, startedMs };
             // Shutdown began while the row was being written: settle the row
             // now, while `destroy()` is still holding the driver for this run,
             // and never start the attempt itself.
-            if (scheduled && this.shuttingDown) {
+            if (unattended && this.shuttingDown) {
               await fire.interrupt();
               throw shutdownBeforeAttempt(name, attempt);
             }
+            start?.recorded(id);
           },
           onAttemptSettled: async (_attempt, result) => {
             if (result.ok) {
@@ -787,6 +890,12 @@ export class DbJobAdapter implements IJobService {
             await settle(result.timedOut ? 'timeout' : 'failed', msg, result.durationMs);
           },
         });
+      } catch (err) {
+        // Too late for a run that did start: only the first call counts.
+        start?.failed(err);
+        // Every attempt the policy allows has failed.
+        if (!uncounted) await tracked(this.countFailedRun(name, runStartedAt));
+        throw err;
       } finally {
         this.openScheduledRuns.delete(fire);
       }
@@ -839,10 +948,22 @@ export class DbJobAdapter implements IJobService {
     }
   }
 
-  private async upsertJobRow(name: string, schedule: JobSchedule, active: boolean): Promise<void> {
+  /**
+   * Record that `name` is armed with `schedule`; `true` once the row says so.
+   *
+   * `armedHere`: this adapter armed the job before, that write landed, and
+   * nothing cancelled it here since. Only then is a row that already holds the
+   * same schedule, active, left unwritten. A row left active by an EARLIER
+   * kernel reads the same and is written anyway: {@link readArming} answers the
+   * row's last write as the last instant the job was looked after, so without
+   * this kernel's write the next one would count the silence before this start
+   * a second time.
+   */
+  private async upsertJobRow(name: string, schedule: JobSchedule, armedHere: boolean): Promise<boolean> {
     const now = new Date().toISOString();
     const expression =
-      schedule.expression ?? (schedule.intervalMs != null ? String(schedule.intervalMs) : schedule.at);
+      schedule.expression ?? (schedule.intervalMs != null ? String(schedule.intervalMs) : schedule.at) ?? null;
+    const timezone = schedule.timezone ?? null;
     try {
       const existing = await this.engine.find(JOB_TABLE, {
         where: { name },
@@ -851,12 +972,21 @@ export class DbJobAdapter implements IJobService {
       });
       const row = existing?.[0];
       if (row) {
+        if (
+          armedHere &&
+          (row.active === true || row.active === 1) &&
+          row.schedule_type === schedule.type &&
+          (row.schedule_expression ?? null) === expression &&
+          (row.timezone ?? null) === timezone
+        ) {
+          return true;
+        }
         await this.engine.update(JOB_TABLE, {
           id: row.id,
           schedule_type: schedule.type,
-          schedule_expression: expression ?? null,
-          timezone: schedule.timezone ?? null,
-          active,
+          schedule_expression: expression,
+          timezone,
+          active: true,
           updated_at: now,
         }, { context: SYSTEM_CTX });
       } else {
@@ -864,9 +994,9 @@ export class DbJobAdapter implements IJobService {
           id: uid('job'),
           name,
           schedule_type: schedule.type,
-          schedule_expression: expression ?? null,
-          timezone: schedule.timezone ?? null,
-          active,
+          schedule_expression: expression,
+          timezone,
+          active: true,
           run_count: 0,
           failure_count: 0,
           created_at: now,
@@ -875,7 +1005,9 @@ export class DbJobAdapter implements IJobService {
       }
     } catch (err) {
       this.logger?.warn?.('DbJobAdapter: failed to upsert sys_job', err as any);
+      return false;
     }
+    return true;
   }
 
   private async setActive(name: string, active: boolean): Promise<void> {
@@ -937,10 +1069,32 @@ export class DbJobAdapter implements IJobService {
         run_count: (row.run_count ?? 0) + 1,
         failure_count:
           (row.failure_count ?? 0) + (last_status === 'failed' || last_status === 'timeout' ? 1 : 0),
+        ...(last_status === 'success' ? { failures_in_a_row: 0, failing_since: null } : {}),
         updated_at: now,
       }, { context: SYSTEM_CTX });
     } catch (err) {
       this.logger?.warn?.('DbJobAdapter: bumpJob failed', err as any);
+    }
+  }
+
+  /** Count one failing run of `name`, started at `startedAt`, and tell the listener. */
+  private async countFailedRun(name: string, startedAt: Date): Promise<void> {
+    try {
+      const existing = await this.engine.find(JOB_TABLE, {
+        where: { name },
+        limit: 1,
+        context: SYSTEM_CTX,
+      });
+      const row = existing?.[0];
+      if (!row) return;
+      const counted = {
+        failures_in_a_row: (row.failures_in_a_row ?? 0) + 1,
+        ...(row.failing_since == null ? { failing_since: startedAt.toISOString() } : {}),
+      };
+      await this.engine.update(JOB_TABLE, { id: row.id, ...counted }, { context: SYSTEM_CTX });
+      await this.onRunFailed?.({ ...row, ...counted });
+    } catch (err) {
+      this.logger?.warn?.(`DbJobAdapter: the failing run of "${name}" could not be counted or told`, err as any);
     }
   }
 }

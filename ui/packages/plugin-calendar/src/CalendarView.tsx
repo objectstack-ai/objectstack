@@ -32,6 +32,7 @@ import {
 } from "@object-ui/core"
 import { createSafeTranslation, firstDayOfWeek, useDisplayLocale, type WeekdayIndex } from "@object-ui/i18n"
 import { DAY_MS, getMonthDays, getWeekStart, gridDayWall, instantOnGrid, moveByCalendarDays, wallDay } from "./visibleDays"
+import { DEFAULT_EVENT_MS } from "./quickCreateSpan"
 import { isTailwindColorToken } from "./eventColorToken"
 
 const DEFAULT_EVENT_COLOR = "bg-blue-100 text-blue-900 border border-blue-200"
@@ -342,7 +343,9 @@ function CalendarView({
     touchStart.current = e.touches[0].clientX
   }
   const handleTouchEnd = (e: React.TouchEvent) => {
-    const diff = touchStart.current - e.changedTouches[0].clientX
+    // A swipe toward the start brings the next page: to the left, or to the right in a right-to-left page.
+    const onward = e.currentTarget.closest('[dir]')?.getAttribute('dir') === 'rtl' ? -1 : 1
+    const diff = onward * (touchStart.current - e.changedTouches[0].clientX)
     if (Math.abs(diff) > 50) {
       const newDate = new Date(selectedDate)
       if (selectedView === "day") newDate.setDate(newDate.getDate() + (diff > 0 ? 1 : -1))
@@ -1230,12 +1233,15 @@ function TimeGridView({
         if (current.kind === "select" && onTimeRangeSelect) {
           const a = Math.min(current.anchorMinutes, current.headMinutes)
           const b = Math.max(current.anchorMinutes, current.headMinutes)
-          // Treat zero-length as a single-slot create
-          const startMin = a
-          const endMin = b === a ? Math.min(1440, a + slotMinutes) : b
           const d = days[current.dayIndex] ?? days[0]
-          const start = atGridMinutes(d, Math.round(startMin), timeZone)
-          const end = atGridMinutes(d, Math.round(endMin), timeZone)
+          // A click drags over nothing: it names a start only, a row of this
+          // day, and the event gets the default length from there. That length
+          // is elapsed time, so a daylight-saving change never makes it zero.
+          const clicked = a === b
+          const start = atGridMinutes(d, Math.round(clicked ? Math.min(a, 1440 - slotMinutes) : a), timeZone)
+          const end = clicked
+            ? new Date(start.getTime() + Math.max(DEFAULT_EVENT_MS, slotMinutes * 60_000))
+            : atGridMinutes(d, Math.round(b), timeZone)
           suppressNextClickRef.current = true
           onTimeRangeSelect(start, end)
         } else if (current.kind === "move" && onEventDrop) {

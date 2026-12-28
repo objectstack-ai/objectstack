@@ -24,7 +24,8 @@ export const entry: SemanticMigration = {
     + 'only that the field exists. The same rule now also refuses a number filter whose effective field has a '
     + 'declared type outside the numeric class: `os validate` and `os build` report it, and publish answers '
     + '`422 INVALID_METADATA` (a draft still saves and its `_diagnostics` report the same verdict). A `formula` '
-    + 'field and a field with no declared type are not judged. There is no mechanical rewrite: a conversion cannot '
+    + 'field is refused under its own entry, `dataset-filter-on-formula-field-refused`, and a field with no declared '
+    + 'type is not judged. There is no mechanical rewrite: a conversion cannot '
     + 'know which field the author meant, and re-typing the filter or opting the widget out on their behalf would '
     + 'silently change what it counts. A stored dashboard still loads and renders as before; a draft of it still '
     + 'saves, and its next publish is refused until the binding is fixed.',

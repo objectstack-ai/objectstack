@@ -9,9 +9,9 @@
 // The other direction (#44311): an object this package registers and the extract
 // config leaves out reads in English in every language, and the bundle cannot
 // show that, because it only lists what was extracted. So every object the
-// package registers is either in the bundle or named in `NOT_TRANSLATED` with the
-// reason nobody reads it. Studio's object pickers and the permission matrix list
-// every registered object by its label, so "no page of its own" is no reason.
+// package registers must be in the bundle. Studio's object pickers and the
+// permission matrix list every registered object by its label, so an object with
+// no page of its own is read too.
 
 import { describe, it, expect } from 'vitest';
 import { enObjects } from './en.objects.generated.js';
@@ -28,15 +28,11 @@ import { zhHantObjects } from './zh-Hant.objects.generated.js';
 import { AutomationServicePlugin, type AutomationServicePluginOptions } from '../plugin.js';
 
 // Objects the extract config (scripts/i18n-extract.config.ts) imports —
-// keep the two lists in sync when adding/moving objects.
-const OWNED_OBJECTS = new Set(['sys_connector_connection', 'sys_connector_credential', 'sys_flow_credential']);
-
-/** Objects this package registers that its bundles leave out, each with the reason. */
-const NOT_TRANSLATED: Readonly<Record<string, string>> = {
-  sys_automation_run: 'translated in a later part of #44311 (all six at once would pass the size limit of one pull request)',
-  sys_flow_dispatch: 'translated in a later part of #44311 (all six at once would pass the size limit of one pull request)',
-  sys_sync_run: 'translated in a later part of #44311 (all six at once would pass the size limit of one pull request)',
-};
+// keep the two lists in sync when adding/moving objects. The run objects are
+// not registered under `suspendedRunStore: 'memory'`; the others always are.
+const ALWAYS_REGISTERED = ['sys_connector_connection', 'sys_connector_credential', 'sys_flow_credential', 'sys_sync_run'];
+const RUN_OBJECTS = ['sys_automation_run', 'sys_flow_dispatch'];
+const OWNED_OBJECTS = new Set([...ALWAYS_REGISTERED, ...RUN_OBJECTS]);
 
 /** What `init()` really registers: run against a `manifest` service that records. */
 async function registeredObjects(options?: AutomationServicePluginOptions): Promise<string[]> {
@@ -80,25 +76,18 @@ describe('objects translation bundle ownership (ADR-0029 D8)', () => {
     expect(new Set(Object.keys(enObjects))).toEqual(OWNED_OBJECTS);
   });
 
-  it('both compositions register the three owned objects', () => {
-    for (const composition of [FULL, MEMORY]) expect(composition).toEqual(expect.arrayContaining([...OWNED_OBJECTS]));
+  it('the full composition registers every owned object, the memory one all but the run objects', () => {
+    expect(FULL).toEqual(expect.arrayContaining([...OWNED_OBJECTS]));
+    expect(MEMORY.filter((o) => OWNED_OBJECTS.has(o)).sort()).toEqual(ALWAYS_REGISTERED);
   });
 
-  it('every object this package registers is translated, or named as left out with a reason', () => {
-    const forgotten = REGISTERED.filter((o) => !(o in enObjects) && !(o in NOT_TRANSLATED));
+  it('every object this package registers is translated', () => {
+    const forgotten = REGISTERED.filter((o) => !(o in enObjects));
     expect(
       forgotten,
       `objects with no translation entry in any language: ${forgotten.join(', ')} — ` +
-        'add them to scripts/i18n-extract.config.ts and OWNED_OBJECTS, or to NOT_TRANSLATED with the reason nobody reads them.',
+        'add them to scripts/i18n-extract.config.ts and OWNED_OBJECTS, and translate them.',
     ).toEqual([]);
-  });
-
-  it('the left-out list names only objects that exist and are not translated', () => {
-    for (const [name, reason] of Object.entries(NOT_TRANSLATED)) {
-      expect(REGISTERED, `${name} is no longer registered here — drop its row`).toContain(name);
-      expect(name in enObjects, `${name} is translated — drop its row`).toBe(false);
-      expect(reason.length, `${name} gives no reason`).toBeGreaterThan(40);
-    }
   });
 });
 
@@ -107,6 +96,13 @@ const SAME: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>
   sys_connector_connection: { de: ['fields/status/label', 'fields/revision/label'], 'pt-BR': ['fields/status/label'] },
   sys_connector_credential: { de: ['fields/revision/label', 'fields/status/label'], 'pt-BR': ['fields/status/label'] },
   sys_flow_credential: { de: ['fields/flow_name/label'] },
+  sys_automation_run: {
+    de: ['fields/flow_name/label', 'fields/status/label'],
+    'es-ES': ['fields/variables_json/label', 'fields/error/label'],
+    fr: ['fields/variables_json/label'],
+    'pt-BR': ['fields/status/label'],
+  },
+  sys_sync_run: { de: ['fields/status/label'], fr: ['fields/source/label'], 'pt-BR': ['fields/status/label'] },
 };
 
 describe.each([...OWNED_OBJECTS])('%s reads in every translated locale', (object) => {

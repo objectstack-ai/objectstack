@@ -28,6 +28,7 @@
  */
 
 import type { Knex } from 'knex';
+import { nullSafeKeyPartSql } from './schema-drift.js';
 
 /**
  * PostgreSQL's `lock_not_available`. A statement cancelled by `lock_timeout`
@@ -181,10 +182,8 @@ export interface ConcurrentIndexSpec {
   name: string;
   columns: readonly string[];
   unique: boolean;
-  /** Key parts written `COALESCE(column, '<global tenant>')` (ADR-0120 D3). */
+  /** Key parts written `COALESCE(column, <literal>)` (ADR-0120, `nullSafeKeyPartSql`). */
   nullSafe: ReadonlySet<string>;
-  /** The literal the NULL-safe key parts coalesce to. */
-  globalTenant: string;
 }
 
 /**
@@ -197,7 +196,7 @@ export interface ConcurrentIndexSpec {
  */
 export function concurrentIndexSql(knex: Knex, spec: ConcurrentIndexSpec): string {
   const q = (id: string) => knex.ref(id).toQuery();
-  const parts = spec.columns.map((c) => (spec.nullSafe.has(c) ? `COALESCE(${q(c)}, '${spec.globalTenant}')` : q(c)));
+  const parts = spec.columns.map((c) => (spec.nullSafe.has(c) ? nullSafeKeyPartSql(c, q(c)) : q(c)));
   return (
     `CREATE ${spec.unique ? 'UNIQUE ' : ''}INDEX CONCURRENTLY IF NOT EXISTS ${q(spec.name)} ` +
     `ON ${q(spec.table)} (${parts.join(', ')})`

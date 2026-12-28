@@ -38,10 +38,13 @@ import React from 'react';
 import { render, cleanup, waitFor, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
-// AppContent reaches the console's dynamic `@objectstack/lint` imports; their
+// AppContent reaches the console's dynamic `@objectstack/*` imports; their
 // first load is paid here, at collection, never inside a case's clock
 // (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { RECORD_SURFACE_PAGE_THRESHOLD } from '@object-ui/plugin-view';
 
 /** The part of the modal's schema this file reads. */
@@ -49,7 +52,7 @@ interface ModalSchemaProbe {
   objectName?: string;
   open?: boolean;
   createMore?: boolean;
-  onSuccess: (saved: { id: string }, outcome?: { createMore?: boolean }) => Promise<void> | void;
+  onSuccess: (saved: { id: string }, outcome?: { createMore?: boolean; openSaved?: boolean }) => Promise<void> | void;
 }
 const { modalSchemas } = vi.hoisted(() => ({ modalSchemas: [] as ModalSchemaProbe[] }));
 
@@ -122,6 +125,8 @@ const OBJECTS = {
   en: [
     { name: 'showcase_project', label: 'Project', pluralLabel: 'Projects', fields: PAGE_FIELDS },
     { name: 'showcase_note', label: 'Note', fields: PAGE_FIELDS },
+    // Few fields: a new one opens in a drawer over the list.
+    { name: 'showcase_tag', label: 'Tag', pluralLabel: 'Tags', fields: { name: { type: 'text', label: 'Name' } } },
   ],
   'zh-CN': [
     { name: 'showcase_project', label: '项目', pluralLabel: '项目清单', fields: PAGE_FIELDS },
@@ -172,7 +177,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 /** Create a record of `objectName` from its list; the way-back label its page receives. */
-async function originAfterCreate(lang: Lang, objectName: string): Promise<string> {
+async function originAfterCreate(lang: Lang, objectName: string, outcome?: { openSaved: boolean }): Promise<string> {
   session.lang = lang;
   const i18n = createI18n({ defaultLanguage: lang, detectBrowserLanguage: false });
   // The instance really booted in the language under test.
@@ -194,7 +199,7 @@ async function originAfterCreate(lang: Lang, objectName: string): Promise<string
   // before the test timeout (measured while writing this file), while the
   // save itself settles at once. The record route is awaited below instead;
   // `findByTestId` polls inside `act` on its own.
-  await schema.onSuccess({ id: 'r9' });
+  await schema.onSuccess({ id: 'r9' }, outcome);
   return (await screen.findByTestId('origin-label', undefined, { timeout: 5000 })).textContent ?? '';
 }
 
@@ -209,6 +214,11 @@ describe('AppContent — a create that lands on the record page names the way ba
 
   it('control: an object that declares no plural is named by its label', async () => {
     expect(await originAfterCreate('en', 'showcase_note')).toBe('Note');
+  });
+
+  // objectstack#44545 — an earlier attempt had stored the document.
+  it('"Open saved version" opens the record page, also where a new one would open in a drawer', async () => {
+    expect(await originAfterCreate('en', 'showcase_tag', { openSaved: true })).toBe('Tags');
   });
 });
 

@@ -24,6 +24,7 @@ import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createI18n, I18nProvider } from '@object-ui/i18n';
 import { MemoryRouter, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 
 const PKG = 'com.acme.app';
@@ -110,6 +111,9 @@ import '@objectstack/lint';
 // fields); it is paid at collection as well (`check:test-source-alias`).
 import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
+// And the evaluator and the formula reader, both loaded on first use.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 
 const dataSource = createEmptyDataSource();
 failOnAbsorbedFetchError();
@@ -157,8 +161,9 @@ function FlowAt({ readOnly }: { readOnly: boolean }) {
 /**
  * `entrySet`: the set the console's Studio entry gate loaded, provided the way
  * the console mounts `/studio/*` (no session permission provider around it).
+ * `i18n`: the console's language and catalogs; without one, authored text.
  */
-function renderPillar(readOnly: boolean, entrySet?: readonly string[]) {
+function renderPillar(readOnly: boolean, entrySet?: readonly string[], i18n?: ReturnType<typeof createI18n>) {
   const tree = (
     <MemoryRouter initialEntries={[`/studio/${PKG}/metadata/flow/${FLOW.name}`]}>
       <Routes>
@@ -166,9 +171,12 @@ function renderPillar(readOnly: boolean, entrySet?: readonly string[]) {
       </Routes>
     </MemoryRouter>
   );
-  return render(
-    entrySet ? <StudioEntryPermissionsProvider value={entrySet}>{tree}</StudioEntryPermissionsProvider> : tree,
+  const gated = entrySet ? (
+    <StudioEntryPermissionsProvider value={entrySet}>{tree}</StudioEntryPermissionsProvider>
+  ) : (
+    tree
   );
+  return render(i18n ? <I18nProvider instance={i18n}>{gated}</I18nProvider> : gated);
 }
 
 /** The control just before `el` in the document's tab order. */
@@ -301,6 +309,19 @@ describe('Automations pillar on a read-only package (objectui#11124)', () => {
 
     expect(await screen.findByTestId('auto-config-aside')).toBeInTheDocument();
     expect(screen.queryByText(DRAFT_FOOTER)).toBeNull();
+  });
+
+  it('names the read-only settings by the flow’s translated name (objectstack#45051)', async () => {
+    const flowName = '通知负责人';
+    const i18n = createI18n({
+      defaultLanguage: 'zh',
+      detectBrowserLanguage: false,
+      resources: { zh: { app: { flows: { [FLOW.name]: { label: flowName } } } } },
+    });
+    renderPillar(true, undefined, i18n);
+
+    const settings = await screen.findByTestId('flow-settings-readonly', undefined, { timeout: 8000 });
+    expect(settings).toHaveAccessibleName(flowName);
   });
 });
 

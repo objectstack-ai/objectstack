@@ -176,7 +176,7 @@ export interface StoredExpressionBackfillReport {
   /** Objects walked — those declaring a stored computed field in scope. */
   scannedObjects: string[];
   scannedRecords: number;
-  /** Every field walked, in declaration order per object. */
+  /** Every field walked: per object in declaration order, but each after the walked fields it reads. */
   fields: StoredExpressionBackfillFieldOutcome[];
   nullRows: number;
   staleRows: number;
@@ -812,8 +812,8 @@ function storedExpressionSignatures(schema: { fields?: Record<string, unknown> }
  * [#32527] The stored computed fields of `after` that compute something new
  * relative to `before`: each one `before` did not have as a stored computed
  * field (added, or turned from a `formula` or from a plain field into one),
- * and each one whose expression, stored type or scale changed. In `after`'s
- * declaration order.
+ * and each one whose expression, stored type or scale changed. In the order a
+ * write computes them.
  */
 function changedSince(before: ReadonlyMap<string, string>, after: { fields?: Record<string, unknown> } | undefined): string[] {
   return [...storedExpressionSignatures(after)].filter(([name, signature]) => before.get(name) !== signature).map(([name]) => name);

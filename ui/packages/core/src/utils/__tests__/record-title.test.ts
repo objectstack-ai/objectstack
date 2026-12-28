@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { injectedSystemColumnDefs } from '@objectstack/spec/data';
 import {
   getRecordDisplayName,
   deriveTitleField,
@@ -291,6 +292,34 @@ describe('getRecordDisplayName — the undeclared object-level `titleField` (obj
     expect(
       getRecordDisplayName(withFormat, { id: '1', code: 'ACC-1', legacy_title: 'Undeclared Alias' }),
     ).toBe('ACC-1');
+  });
+});
+
+describe('deriveTitleField — the platform\'s injected columns are never a title', () => {
+  // The platform's own definitions, in the order it serves them: injected first.
+  const served = (managedBy: string | undefined, own: Record<string, unknown>) => ({
+    fields: { ...injectedSystemColumnDefs({ name: 'shipment', managedBy }), ...own },
+  });
+  const record = { id: 'r1', code: 'SH-1', weight: 3, queue: 'intake', _sync_source: 'shipments_sync' };
+
+  it('reads a synced object by its own first text field', () => {
+    const obj = served('synced', { code: { type: 'text' }, weight: { type: 'number' } });
+    expect(obj.fields).toHaveProperty('_sync_source');
+    expect(deriveTitleField(obj)).toBe('code');
+    expect(getRecordDisplayName(obj, record)).toBe('SH-1');
+  });
+
+  it('floors to `Record #<id>` on a synced object with no text field of its own', () => {
+    const obj = served('synced', { weight: { type: 'number' } });
+    expect(deriveTitleField(obj)).toBeUndefined();
+    expect(getRecordDisplayName(obj, record)).toBe('Record #r1');
+  });
+
+  it('skips the ownership `queue` the same way, and keeps an author\'s own `queue` field', () => {
+    const owned = served(undefined, { weight: { type: 'number' } });
+    expect(owned.fields).toHaveProperty('queue');
+    expect(getRecordDisplayName(owned, record)).toBe('Record #r1');
+    expect(deriveTitleField({ fields: { queue: { type: 'text' } } })).toBe('queue');
   });
 });
 

@@ -20,6 +20,9 @@
  *  6. A refused publish says why, and nothing goes live.
  *  7. The draft write's advisory findings wait for the publish's answer
  *     (objectstack#42980): told once when it lands, never when it is refused.
+ *  8. A save or create that went live says so in one toast, the object
+ *     designer's words (objectstack#42846); one that landed with findings has
+ *     said it in theirs, and a refused one says nothing of the kind.
  *
  * The REAL page over a REAL `MetadataClient`, whose transport is an in-memory
  * server answering as the framework's `/meta` doors do (draft and published
@@ -190,7 +193,7 @@ vi.mock('./useMetadata', async (importOriginal) => {
 import { MetadataResourceEditPage } from './ResourceEditPage';
 import { registerDefaultMetadataSchemas } from './default-schemas';
 import { registerBuiltinPreviews } from './previews';
-import { t } from './i18n';
+import { t, tFormat } from './i18n';
 import { emitSaveAdvisories, type TranslateFn } from '../../providers/saveAdvisoryToast';
 
 const DOC_JSON_SCHEMA = z.toJSONSchema(DocSchema as unknown as z.ZodType) as Record<string, unknown>;
@@ -348,39 +351,39 @@ describe('Save takes effect at once (objectstack#36902 item 1)', () => {
   });
 });
 
-describe('a create publishes after its save (objectstack#36902 item 2)', () => {
-  function renderCreate() {
-    // objectstack#38149 — the create's address names its package (else it asks first).
-    window.history.replaceState(null, '', '/?package=app.test');
-    render(
-      <MemoryRouter initialEntries={['/metadata/doc/new']}>
-        <Routes>
-          <Route
-            path="/metadata/doc/new"
-            element={
-              <>
-                <MetadataResourceEditPage type="doc" name="" createMode />
-                <Where />
-              </>
-            }
-          />
-          <Route path="/metadata/doc/:name" element={<Where />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-  }
-  async function fillAndSave() {
-    const label = await waitFor(() => {
-      const el = document.getElementById('mdf-label') as HTMLInputElement | null;
-      expect(el).not.toBeNull();
-      return el!;
-    }, { timeout: 8000 });
-    fireEvent.change(label, { target: { value: 'New Guide' } });
-    await waitFor(() => expect((document.getElementById('mdf-name') as HTMLInputElement).value).toBe('new_guide'));
-    fireEvent.change(await source(), { target: { value: '# New' } });
-    fireEvent.click(saveButton());
-  }
+function renderCreate() {
+  // objectstack#38149 — the create's address names its package (else it asks first).
+  window.history.replaceState(null, '', '/?package=app.test');
+  render(
+    <MemoryRouter initialEntries={['/metadata/doc/new']}>
+      <Routes>
+        <Route
+          path="/metadata/doc/new"
+          element={
+            <>
+              <MetadataResourceEditPage type="doc" name="" createMode />
+              <Where />
+            </>
+          }
+        />
+        <Route path="/metadata/doc/:name" element={<Where />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+async function fillAndSave() {
+  const label = await waitFor(() => {
+    const el = document.getElementById('mdf-label') as HTMLInputElement | null;
+    expect(el).not.toBeNull();
+    return el!;
+  }, { timeout: 8000 });
+  fireEvent.change(label, { target: { value: 'New Guide' } });
+  await waitFor(() => expect((document.getElementById('mdf-name') as HTMLInputElement).value).toBe('new_guide'));
+  fireEvent.change(await source(), { target: { value: '# New' } });
+  fireEvent.click(saveButton());
+}
 
+describe('a create publishes after its save (objectstack#36902 item 2)', () => {
   it('the create lands live: first-write draft, then its publish, then the item opens', async () => {
     renderCreate();
     await fillAndSave();
@@ -402,6 +405,53 @@ describe('a create publishes after its save (objectstack#36902 item 2)', () => {
     expect(server.drafts.has('doc/new_guide')).toBe(false);
     expect(server.active.has('doc/new_guide')).toBe(false);
     expect(screen.getByTestId('where')).toHaveTextContent('/metadata/doc/new');
+  });
+});
+
+describe('a save that went live says so once (objectstack#42846 line 5)', () => {
+  const FINDING = { severity: 'warning', rule: 'doc-link', path: 'content', where: 'doc "guide"', message: 'a link has no target', hint: 'Point it at a page.' };
+  const REFUSAL = { status: 422, body: { error: 'Publish refused.', code: 'INVALID_METADATA' } };
+  const liveNow = (items: string) => tFormat('engine.studio.save.done', 'en-US', { items });
+
+  it('Save: one toast, naming the item by its label', async () => {
+    await openGuide();
+    await editSource();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(screen.getByTestId('save-status')).toHaveAttribute('data-state', 'saved'), { timeout: 8000 });
+    expect(toasts.success.mock.calls.map(([text]) => text)).toEqual([liveNow('Guide')]);
+    expect(toasts.warning).not.toHaveBeenCalled();
+  });
+
+  it('Create: one toast, naming the new item', async () => {
+    renderCreate();
+    await fillAndSave();
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/metadata/doc/new_guide'), { timeout: 8000 });
+    expect(toasts.success.mock.calls.map(([text]) => text)).toEqual([liveNow('New Guide')]);
+  });
+
+  it.each(['save', 'publish'] as const)('a save landing with findings from the %s door toasts those alone', async (door) => {
+    server.advise[door] = [FINDING];
+    await openGuide();
+    await editSource();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(screen.getByTestId('save-status')).toHaveAttribute('data-state', 'saved'), { timeout: 8000 });
+    expect(toasts.warning).toHaveBeenCalledTimes(1);
+    expect(toasts.success).not.toHaveBeenCalled();
+  });
+
+  it('a refused save and a refused create show no success', async () => {
+    server.refusePublish = REFUSAL;
+    await openGuide();
+    await editSource();
+    fireEvent.click(saveButton());
+    expect(await screen.findByTestId('studio-refusal-message', {}, { timeout: 8000 })).toBeInTheDocument();
+    cleanup();
+
+    server.refusePublish = REFUSAL;
+    renderCreate();
+    await fillAndSave();
+    expect(await screen.findByTestId('studio-refusal-message', {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(toasts.success).not.toHaveBeenCalled();
   });
 });
 

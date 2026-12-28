@@ -11,7 +11,23 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
 | `color` | `gray` | Tile colour behind the white `icon`: `gray` `blue` `teal` `green` `amber` `orange` `red` `pink` `purple` (no hex). Group the app's objects into a few business families, one name each, as the platform's own objects do: people `blue`, security `purple`, approvals and work `orange`, messaging `pink`, integrations `teal`, reference data and finance `green`, audit and settings `amber`. `red` only for an alert object; one nobody opens gets none |
 | `highlightFields` | derived | Ordered field keys used as a record's compact face: the columns a **related list** renders on the parent's detail page, and what a lookup picker shows. Declare it on the CHILD object (see [Relationships](../rules/relationships.md)) |
 | `nameField` | derived (e.g. `'name'`/`'title'`) | The stored field used as the record's display name. Use a single text/email field; a composite title to import, sort or search by is a stored computed field (a non-`formula` field with an `expression`); a text formula is display-only |
-| `ownership` | `'user'` | Whether `owner_id` exists at all, a different axis from `sharingModel` |
+| `ownership` | `'user'` | Whether `owner_id` exists. `'org'`, `'none'`, `'business_unit'`: it does not, and `sharingModel: 'private'` is refused |
+
+### A record's company (`owningCompany`)
+
+On an `ownership: 'user'` object the platform writes a new record's company (a
+business unit of kind `company`) into its column `owning_company_id` (a field
+of that name is refused), once, at create, unless the create names one: a
+`master_detail` detail takes its master's, one a flow or hook creates as the
+system its triggering record's, any other its owner's. No permission but
+depth `company` reads it.
+
+A document made from another declares its sources:
+`owningCompany: { inheritFrom: ['sales_order', 'contract'] }`, each a
+single-value `lookup` of the object, never a `master_detail`. The first one
+filled whose record has a company answers, and the master is not asked. An
+extension adds its own:
+`owningCompany: { inheritFrom: [{ field: 'quote', before: 'contract' }] }` (or `after`).
 
 ### Object Capabilities (`enable`)
 
@@ -131,31 +147,7 @@ export const SupportCase = ObjectSchema.create({
 });
 ```
 
-Declared `indexes`: [Index Strategy](../rules/indexing.md).
-
-### Lifecycle Hooks
-
-<!-- os:check -->
-```ts
-import { defineHook } from '@objectstack/spec/data';
-
-export default defineHook({
-  name: 'crm_account_defaults',
-  object: 'account',
-  events: ['beforeInsert'],
-  body: {
-    language: 'js',
-    source: `if (!ctx.input.industry) ctx.input.industry = 'Other';`,
-  },
-});
-```
-
-`body` is the metadata-native form: `source` is a function body run against
-`ctx` in an isolated VM (`capabilities` gates `ctx.api`, `ctx.log`, …), the
-shape AI/Studio-authored hooks and every build artifact carry. The inline
-`handler` function is deprecated. See [data-hooks.md](./data-hooks.md) for each
-lifecycle event, both registration forms, the **sandboxed `body` ctx + capability
-contract**, and canonical patterns.
+Declared `indexes`: [Index Strategy](../rules/indexing.md). Hooks: [data-hooks.md](./data-hooks.md).
 
 ## Metadata Protection (`protection`)
 
@@ -213,9 +205,8 @@ default, never removes a field the type default scans. Views may narrow it, neve
 
 ### ⛔ Searching by a related record's title — mirror the value, always
 
-`$search` scans **the queried object's own columns**: unlike `fields` / `sort` / `filters`,
-it resolves no dotted path, and `project_id.name` in `searchableFields` (or in a
-`$searchFields` override) is **refused** (`os validate`
+`$search` scans **the queried object's own columns**: `project_id.name` in
+`searchableFields` (or in a `$searchFields` override) is **refused** (`os validate`
 `searchable-field-unknown`; a request, `400 INVALID_FIELD`).
 
 **The one prescription** (`SKILL.md` trap 2), for a task list searched by project name:
@@ -236,9 +227,6 @@ export const Task = ObjectSchema.create({
   searchableFields: ['name', 'project_name'],
 });
 ```
-
-`?search=apollo` expands to `name $contains 'apollo' OR project_name $contains
-'apollo'` — one single-table scan, every driver.
 
 ❌ **Never mirror onto a `formula` field.** It is *virtual* (no column to scan)
 and CEL reads only this record's own fields, so it cannot hold the related title;
@@ -285,19 +273,19 @@ serves the patch text.
 **An object an installed package ships** is extended from the
 base's paired `.custom` package (`hotcrm.custom`; **objectstack-platform**
 § Customizing an installed package), never replaced: it takes no `overrides`
-declaration. Every field the pair adds ends in `__c` (`region__c`). A `__c` field in
+declaration. Every field the pair adds ends in `__c`. A `__c` field in
 any other package, or an unsuffixed field in a `.custom` extension, is refused at save, publish and install and by
 `os validate` / `os build`.
-Only the pair's extension also writes `fieldGroups`, `relatedLists` and `actionLayout`
+Only the pair also writes `fieldGroups`, `relatedLists` and `actionLayout`
 (**objectstack-ui**), shaped as on an object. A written key replaces that arrangement
 whole (the owner's and every `place`; `actionLayout`, each arm it writes): an unlisted
 field shows after the last group, an unnamed tab after the listed ones, and
 `{ list: 'crm_note', hidden: true }` hides a tab. Outside a `.custom` package they are
 refused at those doors: use `place`, or for an action its own `locations` and `order`.
-Studio's **Add field** on a base object writes the same extension, as an
-`object_extension` item of the pair.
-Only code extends `sys_user` and `sys_organization`, no other kernel object: optional fields.
-Organizations share a user's value; the user can edit it unless field permissions lock it.
+Studio's **Add field** writes `object_extension`.
+At runtime only two kernel objects are extended, `sys_user` and `sys_organization`, from
+`com.objectstack.organization-customization` with `__c` names. Stopping sign-up is refused:
+`required` needs a default. Users edit their own value unless permissions lock it. In code:
 
 <!-- os:check -->
 ```ts

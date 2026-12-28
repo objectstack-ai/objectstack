@@ -20,6 +20,7 @@
  *    the frozen name column or past the right edge; it is scrolled into view
  *    ({@link revealColumn}).
  */
+import { isRightToLeft } from '../../layout/consoleSidebarRail.js';
 
 /**
  * On the Records tab's body: the grid's scroll box draws its scrollbar at
@@ -31,8 +32,8 @@ export const RECORDS_SCROLLBAR_VISIBLE =
 
 /**
  * Scrolls the grid's box sideways, the least that brings `header`'s column
- * whole into the part of the box no pinned column covers: right of the frozen
- * columns before it, left of the pinned columns after it (the row actions).
+ * whole into the part of the box no pinned column covers: past the frozen
+ * columns before it, short of the pinned columns after it (the row actions).
  * Vertical scroll is never touched. Returns the new `scrollLeft`, or `null`
  * when the column was already in view or the header is not in a scroll box.
  */
@@ -45,6 +46,7 @@ export function revealColumn(header: Element): number | null {
   const boxRect = box.getBoundingClientRect();
   let left = boxRect.left;
   let right = boxRect.left + box.clientWidth;
+  const rightToLeft = isRightToLeft(box);
   let after = false;
   for (const cell of Array.from(row.children)) {
     if (cell === header) {
@@ -53,14 +55,21 @@ export function revealColumn(header: Element): number | null {
     }
     if (getComputedStyle(cell).position !== 'sticky') continue;
     const r = cell.getBoundingClientRect();
-    if (after) right = Math.min(right, r.left);
+    // A pinned cell covers the side it stands on, whichever way the page reads.
+    if (after !== rightToLeft) right = Math.min(right, r.left);
     else left = Math.max(left, r.right);
   }
   const h = header.getBoundingClientRect();
   let delta = 0;
-  if (h.left < left) delta = h.left - left;
+  // A column wider than the room shows its start.
+  if (rightToLeft) {
+    if (h.right > right) delta = h.right - right;
+    else if (h.left < left) delta = Math.max(h.left - left, h.right - right);
+  } else if (h.left < left) delta = h.left - left;
   else if (h.right > right) delta = Math.min(h.right - right, h.left - left);
   if (delta === 0) return null;
-  box.scrollLeft = Math.max(0, box.scrollLeft + delta);
+  // Right to left, `scrollLeft` counts down from 0.
+  const target = box.scrollLeft + delta;
+  box.scrollLeft = rightToLeft ? Math.min(0, target) : Math.max(0, target);
   return box.scrollLeft;
 }

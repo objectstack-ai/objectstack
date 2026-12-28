@@ -96,7 +96,7 @@ export const STUDIO_PILLARS_HOST = 'group/studio-pillars @container/studio-pilla
 /** On the rail: 52 px while the narrow form applies (floating or not). */
 export const STUDIO_RAIL_NARROW_WIDTH = 'group-data-[studio-slot=open]/studio-pillars:@max-[900px]/studio-pillars:w-[52px]';
 /** The rail's contents while they float over the content column. */
-export const STUDIO_RAIL_FLOATING = 'absolute inset-y-0 left-0 z-30 w-60 border-r bg-sidebar shadow-lg';
+export const STUDIO_RAIL_FLOATING = 'absolute inset-y-0 start-0 z-30 w-60 border-e bg-sidebar shadow-lg';
 /** The 「»」 bar: drawn only while the narrow form applies. */
 export const STUDIO_RAIL_FLOAT_BAR =
   'hidden h-10 shrink-0 items-center justify-center border-b group-data-[studio-slot=open]/studio-pillars:@max-[900px]/studio-pillars:flex';
@@ -133,14 +133,14 @@ export const STUDIO_RAIL_GROUP_NARROW =
   'group-data-[studio-slot=open]/studio-pillars:group-data-[rail-peek=off]/studio-rail:@max-[900px]/studio-pillars:border-t ' +
   'group-data-[studio-slot=open]/studio-pillars:group-data-[rail-peek=off]/studio-rail:@max-[900px]/studio-pillars:pt-1 ' +
   'group-data-[studio-slot=open]/studio-pillars:group-data-[rail-peek=off]/studio-rail:@max-[900px]/studio-pillars:[&>:not([data-studio-rail-item])]:hidden';
-export const STUDIO_RAIL_HEADER = 'flex h-11 shrink-0 items-center gap-2 pl-4 pr-3';
+export const STUDIO_RAIL_HEADER = 'flex h-11 shrink-0 items-center gap-2 ps-4 pe-3';
 export const STUDIO_RAIL_HEADING = 'text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground';
 export const STUDIO_RAIL_COUNT = 'inline-flex h-[18px] min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground';
-export const STUDIO_RAIL_SEARCH = 'h-8 w-full rounded-md border bg-background pl-8 pr-2.5 text-[13px] outline-none placeholder:text-muted-foreground/70 focus:ring-1 focus:ring-primary';
-export const STUDIO_RAIL_ROW = 'flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px]';
+export const STUDIO_RAIL_SEARCH = 'h-8 w-full rounded-md border bg-background ps-8 pe-2.5 text-[13px] outline-none placeholder:text-muted-foreground/70 focus:ring-1 focus:ring-primary';
+export const STUDIO_RAIL_ROW = 'flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-[13px]';
 export const STUDIO_RAIL_ROW_ACTIVE = 'bg-primary/10 font-medium text-primary';
 export const STUDIO_RAIL_ROW_IDLE = 'text-foreground/90 hover:bg-muted/60 hover:text-foreground';
-export const STUDIO_RAIL_ROW_INDENT = 'pl-[22px]';
+export const STUDIO_RAIL_ROW_INDENT = 'ps-[22px]';
 export const STUDIO_RAIL_GROUP = 'mt-1.5 flex h-7 items-center gap-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground';
 
 /** Content column: the item header row, its tab row and the body under them. */
@@ -157,9 +157,18 @@ export const STUDIO_ITEM_HEADER = 'shrink-0 border-b px-6 pt-[18px]';
  * left (`basis-0 grow`): it never puts the row short, so the title never
  * gives a pixel to it. (A heavy `shrink` weight is not enough: the title's
  * fraction-of-a-pixel share still draws its ellipsis.)
+ *
+ * objectstack#42846 — except for one item a pillar marks
+ * `data-studio-meta-keep` (a flow's run status): the slot is then never
+ * narrower than its content's min-content, which the pillar holds to that item,
+ * and `StudioItemHeader`'s fold counts its width before the title's.
+ *
+ * objectstack#45504 — and such a slot is not folded below 640 px: it shows
+ * that item at every row width, beside the title or, once the actions have a
+ * line of their own (`STUDIO_ITEM_ROW_LINES`), at the start of that line.
  */
 export const STUDIO_ITEM_ROW = 'flex min-w-0 items-center gap-3 @container';
-export const STUDIO_ITEM_META_FOLD = 'hidden basis-0 grow @min-[640px]:block';
+export const STUDIO_ITEM_META_FOLD = 'hidden basis-0 grow @min-[640px]:block has-[[data-studio-meta-keep]]:block has-[[data-studio-meta-keep]]:min-w-min';
 export const STUDIO_STATUS_TEXT_FOLD = 'sr-only @min-[480px]:not-sr-only';
 /**
  * objectui#12791 — the title and the api-name chip share the room the row has
@@ -216,6 +225,8 @@ export const STUDIO_TAB_ROW =
   '-mb-px mt-3 flex gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ' +
   'data-[fade=end]:[mask-image:linear-gradient(to_right,#000_calc(100%_-_24px),transparent)] ' +
   'data-[fade=start]:[mask-image:linear-gradient(to_left,#000_calc(100%_-_24px),transparent)] ' +
+  'rtl:data-[fade=end]:[mask-image:linear-gradient(to_left,#000_calc(100%_-_24px),transparent)] ' +
+  'rtl:data-[fade=start]:[mask-image:linear-gradient(to_right,#000_calc(100%_-_24px),transparent)] ' +
   'data-[fade=both]:[mask-image:linear-gradient(to_right,transparent,#000_24px,#000_calc(100%_-_24px),transparent)]';
 export const STUDIO_TAB = 'inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 text-[13px] transition-colors';
 export const STUDIO_TAB_ACTIVE = 'border-primary font-medium text-foreground';

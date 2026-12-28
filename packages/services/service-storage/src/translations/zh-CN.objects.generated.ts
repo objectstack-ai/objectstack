@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const zhCNObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "附件版本",
+    pluralLabel: "附件版本",
+    description: "一个附件用过的文件，每个版本一行",
+    fields: {
+      id: {
+        label: "附件版本 ID"
+      },
+      attachment_id: {
+        label: "附件",
+        help: "这个版本所属的附件。"
+      },
+      version_number: {
+        label: "版本",
+        help: "在一个附件内从 1 开始递增"
+      },
+      file_id: {
+        label: "文件",
+        help: "存放这个版本内容的文件。"
+      },
+      file_name: {
+        label: "文件名"
+      },
+      mime_type: {
+        label: "MIME 类型"
+      },
+      size: {
+        label: "大小（字节）"
+      },
+      uploaded_by: {
+        label: "上传人"
+      },
+      note: {
+        label: "说明",
+        help: "这个版本改了什么，由上传的人填写"
+      },
+      created_at: {
+        label: "创建时间"
+      }
+    }
+  },
   sys_file: {
     label: "系统文件",
     pluralLabel: "系统文件",
@@ -105,7 +146,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "删除时间",
-        help: "墓碑时间戳——当附件作用域文件的最后一个 sys_attachment 引用被移除时设置;宽限期过后生命周期 TTL 回收该行(并经 sys_file 回收守卫回收其存储字节)。存活行为 NULL。"
+        help: "文件被标记为待删除的时间：最后一个使用它的附件被移除时、记录中的文件字段不再使用它时，或者通过链接上传后还没有加入任何记录时。宽限期过后，文件及其内容会被删除。有记录开始使用该文件时清空。"
       }
     }
   },

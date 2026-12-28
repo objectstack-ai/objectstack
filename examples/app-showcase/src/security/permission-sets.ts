@@ -9,8 +9,7 @@
  *
  *   • object CRUD + field-level security (FLS) + row-level security (RLS)
  *     — `showcase_contributor`
- *   • scope DEPTH (`readScope`/`writeScope`, ADR-0057 D1; the open-edition
- *     dials `own`/`org` — hierarchy depths are enterprise) —
+ *   • scope DEPTH (`readScope`/`writeScope`, ADR-0057 D1; `own` and `org`) —
  *     `showcase_manager`, `showcase_executive`
  *   • View/Modify-All bypass (VAMA) — `showcase_auditor`, `showcase_ops`
  *   • system permissions (platform capabilities) — `showcase_ops`
@@ -161,12 +160,9 @@ export const ContributorPermissionSet = definePermissionSet({
  * (`readScope: 'org'`, `writeScope: 'own'`).
  *
  * The intermediate HIERARCHY depths (`own_and_reports` / `unit` /
- * `unit_and_below`) are an enterprise capability (`requires:
- * ['hierarchy-security']`, shipped by @objectstack/security-enterprise) —
- * the open edition fails closed to owner-only, so this open example does not
- * author them (declared ≠ enforced is the one thing a showcase must never
- * do). BUSINESS-UNIT-shaped visibility in the open edition is instead
- * demonstrated by the `showcase_share_new_inquiries_with_field_ops` sharing rule
+ * `unit_and_below`) are not authored in this example. BUSINESS-UNIT-shaped
+ * visibility is instead demonstrated by the
+ * `showcase_share_new_inquiries_with_field_ops` sharing rule
  * (BU-subtree recipient — see sharing-rules.ts).
  */
 export const ManagerPermissionSet = definePermissionSet({

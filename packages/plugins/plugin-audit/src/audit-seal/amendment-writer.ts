@@ -22,9 +22,9 @@ import { anchoredPublicKeyOf, readAll, SigningKeyTrust } from './verifier.js';
 
 /**
  * ADR-0154 D7 — the one redaction amendment writer. Every platform rewrite of
- * a sealed row's value column goes through it: `os migrate
- * audit-metadata-bodies`, `audit-mail-bodies` and `audit-key-material`, on the
- * hot store and on the archive datasource.
+ * a sealed row's value column goes through it: the `os migrate audit-*`
+ * commands, on the hot store and on the archive datasource, and the `os
+ * migrate` commands that rewrite an app's rows, on its own sealed objects.
  *
  * Before a row is rewritten, {@link RedactionAmender.decide} answers one of:
  *

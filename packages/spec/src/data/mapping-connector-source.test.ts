@@ -222,7 +222,7 @@ describe('mapping.connectorSource — executed when a job\'s `pull` drives it: t
       expect(child.status, key).toBe('live');
       expect(child.evidence, key).toContain(EXECUTOR);
     }
-    expect(Object.keys(children.watermark!.children!).sort()).toEqual(['field', 'param']);
+    expect(Object.keys(children.watermark!.children!).sort()).toEqual(['field', 'param', 'rereadAmount', 'rereadSeconds']);
     for (const [key, child] of Object.entries(children.watermark!.children!)) {
       expect(child.status, `watermark.${key}`).toBe('live');
       expect(child.evidence, `watermark.${key}`).toContain(EXECUTOR);

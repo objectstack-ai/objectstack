@@ -6,10 +6,14 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { Fragment, type ElementType } from 'react';
 import { ComponentRegistry, toDomProps } from '@object-ui/core';
 import type { TextSchema } from '@object-ui/types';
 import { cn } from '../../lib/utils';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
+import { OVERLAY_TRIGGER_MARK } from '../../lib/overlay-trigger-node';
+import { hostElementProps } from './as-trigger';
+import { KOREAN_WRAP_CLASS } from './text-wrap';
 
 type TextVariant = NonNullable<TextSchema['variant']>;
 type TextAlign = NonNullable<TextSchema['align']>;
@@ -110,6 +114,10 @@ const ALIGN_CLASS: Record<TextAlign, string> = {
   justify: 'block text-justify',
 };
 
+/** What a button does not take from the element around it by itself, so that its text looks as it did there. */
+const TRIGGER_FACE_CLASS =
+  'max-w-full cursor-[inherit] [overflow:inherit] [text-align:inherit] [text-decoration:inherit] [text-overflow:inherit] [text-transform:inherit]';
+
 ComponentRegistry.register('text', 
   ({ schema, ...props }: { schema: TextSchema; className?: string; [key: string]: unknown } & RendererHostProps) => {
     // Text is a special case as it might be rendered as a fragment or span depending on usage.
@@ -159,23 +167,33 @@ ComponentRegistry.register('text',
     const variantClass = schema.variant ? VARIANT_CLASS[schema.variant] : undefined;
     const alignClass = schema.align ? ALIGN_CLASS[schema.align] : undefined;
     const className =
-      cn(variantClass, alignClass, schema.className || hostProps.className) || undefined;
+      cn(variantClass && KOREAN_WRAP_CLASS, variantClass, alignClass, schema.className || hostProps.className) || undefined;
 
-    // If we have designer props, typography or className, we must wrap it to make it selectable and styleable
+    // The trigger of a menu, popover, tooltip or hover card has to be pressed and
+    // reached by key, so there the text is drawn in a plain button, the way a bare
+    // string `trigger` is. An empty text stays without a tab stop.
+    const isTrigger = !!hostProps[OVERLAY_TRIGGER_MARK] && !!schema.content;
+    const Face: ElementType = isTrigger ? 'button' : Fragment;
+    const faceProps = isTrigger
+        ? { ...hostElementProps(hostProps), type: 'button' as const, className: className && TRIGGER_FACE_CLASS }
+        : undefined;
+
+    // If we have designer props, typography or className, we must wrap it to make it selectable and styleable.
+    // A trigger keeps the wrapper, so that a heading stays one, but what the host gave is on its button.
     if (dataObjId || className) {
         const Tag = (schema.variant && VARIANT_TAG[schema.variant]) || 'span';
         return (
             <Tag 
-                {...toDomProps(hostProps)}
+                {...(isTrigger ? undefined : toDomProps(hostProps))}
                 style={style}
                 className={className}
             >
-                {schema.content}
+                <Face {...faceProps}>{schema.content}</Face>
             </Tag>
         );
     }
 
-    return <>{schema.content}</>;
+    return <Face {...faceProps}>{schema.content}</Face>;
   },
   {
     namespace: 'ui',

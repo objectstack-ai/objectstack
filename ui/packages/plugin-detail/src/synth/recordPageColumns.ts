@@ -64,6 +64,7 @@
  * and the host draws the page as written, tabs and all.
  */
 
+import { withRestOfPage } from '@object-ui/core';
 import {
   RECORD_PAGE_FIELD_TAB_PREFIX,
   deriveFieldGroupDetailEntries,
@@ -355,7 +356,9 @@ const isStripNode = (node: unknown): boolean => STRIP_NODE_TYPES.has(asNode(node
  * `visibleWhen`, or an item whose value has no column.
  */
 export function buildDefaultPageColumns(page: unknown): DefaultPageColumns | null {
-  const regions = nodeList(asNode(page)?.regions);
+  // objectstack#45872 — `{ group: '*' }` counts the page's other details blocks,
+  // told before the page is parted: a column holds only some of them.
+  const regions = nodeList(asNode(withRestOfPage(page))?.regions);
   if (regions.length !== 1) return null;
   const main = asNode(regions[0]);
   if (!main || main.name !== 'main') return null;

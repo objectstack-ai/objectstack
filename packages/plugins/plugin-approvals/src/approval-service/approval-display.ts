@@ -37,6 +37,7 @@ import type { EnableLike } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import { adminRescueNoteOf, adminRescueNoteText, adminRescuePositions } from '../admin-rescue-note.js';
+import { noteRequestOfActionRow } from '../approval-activity-feed.js';
 import { approvalMessageKey } from '../approval-notification-text.js';
 import { isPlatformAdminAddress } from '../approver-address.js';
 import { requestDisplayLabels, slateLabelOf } from '../display-labels.js';
@@ -409,8 +410,12 @@ export class ApprovalDisplay {
    * (the decision log is served only where its request is,
    * `bindRequestChildReadGates`), or a name the approvals door already serves
    * them for it.
+   *
+   * The request is told to the activity stream's producer as well
+   * ({@link noteRequestOfActionRow}), which writes the row's entry.
    */
   async actionRow(request: any, action: Record<string, unknown>): Promise<Record<string, unknown>> {
+    noteRequestOfActionRow(this.engine, request);
     const actedAs = typeof action.acted_as === 'string' && action.acted_as ? action.acted_as : null;
     const stepLabel = request ? requestDisplayLabels(request).current_step_label ?? null : null;
     return {

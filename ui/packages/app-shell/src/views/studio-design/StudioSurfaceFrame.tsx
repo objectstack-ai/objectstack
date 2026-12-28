@@ -133,7 +133,7 @@ export function StudioSurfaceFrame({
           * left copilot panel. */}
         {/* objectstack#32615 — not beside a package that is not there. */}
         {aiSlot && !pkgMissing ? (
-          <aside className="w-64 shrink-0 overflow-auto border-r bg-muted/40">{aiSlot}</aside>
+          <aside className="w-64 shrink-0 overflow-auto border-e bg-muted/40">{aiSlot}</aside>
         ) : null}
 
         <div className="flex min-w-0 flex-1 flex-col">

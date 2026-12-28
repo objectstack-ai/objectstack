@@ -327,14 +327,16 @@ describe('[#14754] reconcile: a refused grant is counted and the pass CONTINUES'
     // compatibility arm appended. Asserted rather than assumed, so a change in
     // the engine's read shape shows up here instead of quietly turning the
     // relation below into a tautology.
-    expect(attempted).toEqual(['rec_first', 'rec_last', 'rec_orgless', 'rec_orgless_2']);
+    // The pass wrote two grants, so it runs once more to confirm them and tries
+    // the two it was refused again.
+    expect(attempted).toEqual(['rec_first', 'rec_last', 'rec_orgless', 'rec_orgless_2', 'rec_orgless', 'rec_orgless_2']);
 
     // The load-bearing relation: the FIRST refusal is not the last attempt of
     // the pass, and the attempt after it was made. A pass that aborted at the
     // first refusal could not have attempted `rec_orgless_2` at all, and could
     // not have counted two refusals.
     const firstRefusalAt = attempted.indexOf('rec_orgless');
-    expect(firstRefusalAt).toBeLessThan(attempted.length - 1);
+    expect(attempted[firstRefusalAt + 1]).toBe('rec_orgless_2');
     expect(result.grantsRefused).toBe(2);
   });
 

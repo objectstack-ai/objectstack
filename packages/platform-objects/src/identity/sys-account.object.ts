@@ -318,7 +318,9 @@ export const SysAccount = ObjectSchema.create({
       readonly: true,
       hidden: true,
       internal: true,
-      description: 'JSON array of prior password hashes (bounded by password_history_count); reuse-prevention only. System-managed.',
+      description:
+        'Hashes of earlier passwords, as JSON. They only serve to stop a password from being reused; the ' +
+        'setting “Password history (no reuse)” limits how many are kept. Maintained by the system.',
     }),
   },
   

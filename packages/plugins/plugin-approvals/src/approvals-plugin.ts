@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { Plugin, PluginContext, PublicOriginService } from '@objectstack/core';
-import { publicOriginService, resolveEnvPublicOrigin } from '@objectstack/core';
+import { publicOriginService, resolveEnvPublicOrigin, runBesideBoot } from '@objectstack/core';
 import type {
   IHttpServer,
   II18nService,
@@ -20,6 +20,8 @@ import { APPROVALS_INBOX_PATH, renderConfirmPage, renderResultPage } from './act
 import {
   ApprovalService,
   actionRedemptionPage,
+  confirmPageApproverNameOf,
+  positionStepSourceOf,
   requestVisibilitySourceOf,
   slotLabelSourceOf,
   ESCALATION_JOB_NAME,
@@ -36,6 +38,7 @@ import {
   bindRecordDeleteCancelHook,
   unbindAllHooks,
 } from './lifecycle-hooks.js';
+import { bindCompanyStructureHook } from './approval-service/approver-reresolution.js';
 import { bindRecordLockProducer, unbindRecordLockProducer } from './record-lock-producer.js';
 import { bindRestoreJudge, unbindRestoreJudge } from './restore-judge-producer.js';
 import { bindSnapshotRedactionMiddleware } from './payload-redaction-middleware.js';
@@ -75,8 +78,8 @@ export interface ApprovalsPluginOptions {
    */
   escalationScanIntervalMs?: number;
   /**
-   * Absolute origin for links in outbound notifications — the approval
-   * e-mail's link to the request, and ADR-0043's action link — e.g.
+   * Absolute origin for the approval e-mail's link to the request, and for
+   * the inbox link on ADR-0043's action pages — e.g.
    * `https://app.example.com`.
    *
    * It is registered as the DEPLOYMENT's public origin (`publicOriginService`,
@@ -504,6 +507,9 @@ export class ApprovalsServicePlugin implements Plugin {
     // (`ApprovalDisplay.admittedTargetObjects`). Resolved on every read, as
     // above; an absent service, or one without the member, leaves every
     // target to the caller-scoped read.
+    // [#46496] Its `explain` also answers whether a caller may edit a request's
+    // record, where the step lets those people take the request back; an absent
+    // service opens that to nobody.
     this.service.attachObjectReadAdmission(() => {
       try {
         return ctx.getService<ObjectReadAdmission>('security');
@@ -519,7 +525,8 @@ export class ApprovalsServicePlugin implements Plugin {
     // wants no engine-level approval wiring wants neither half; leaving the
     // lock off and the cancel on would be a shape nobody asked for).
     // Delegation write-guard: a self-service OOO delegation may only name the
-    // acting user as delegator (#1322 follow-up). All bind under the same
+    // acting user as delegator, and someone else's may only be ended early
+    // (#1322 follow-up). All bind under the same
     // package id, so unbindAllHooks clears them together.
     if (!this.options.disableAutoHooks) {
       try {
@@ -544,7 +551,7 @@ export class ApprovalsServicePlugin implements Plugin {
         // approval its delete cancelled, through the engine's internal judge
         // slot: bound beside the delete-cancel hook whose cancels it judges.
         bindRestoreJudge(engine);
-        bindDelegationWriteGuard(engine, ctx.logger);
+        bindDelegationWriteGuard(engine, ctx.logger, i18nService);
         // [#10749] Generic-door snapshot redaction. Registered here so the
         // service door and the generic data door narrow together — see
         // `payload-redaction-middleware.ts` on why one door covered alone is
@@ -557,6 +564,14 @@ export class ApprovalsServicePlugin implements Plugin {
       } catch (err: any) {
         ctx.logger.warn?.('[approvals] failed to bind approval hooks', { error: err?.message });
       }
+    }
+
+    // [ADR-0117 D6] The write that makes an organization's second company count
+    // has its pending position steps looked up again, before the write answers.
+    // Not behind `disableAutoHooks`, which is the record lock's switch: whom a
+    // step waits on is the service's own.
+    if (typeof engine.registerHook === 'function') {
+      bindCompanyStructureHook(engine, positionStepSourceOf(this.service), ctx.logger);
     }
 
     // [#22559] The generic data door's read gate: a read of
@@ -721,7 +736,8 @@ export class ApprovalsServicePlugin implements Plugin {
           const peek = await svc.peekActionToken(token);
           if (!peek.ok) return html(c, renderResultPage(peek.reason, peek.request, inboxHref()), 200);
           return html(c, renderConfirmPage({
-            request: peek.request, action: peek.action, approverId: peek.approverId,
+            request: peek.request, action: peek.action,
+            approverName: await confirmPageApproverNameOf(svc)(peek.approverId),
             token, actPath: ACT_PATH,
           }));
         });
@@ -736,7 +752,9 @@ export class ApprovalsServicePlugin implements Plugin {
           // [#35722] One page builder for both doors: a reject with no reason
           // is answered the confirm page again, as `handleActionPage` answers it.
           const out = await svc.redeemActionToken(token, { comment });
-          const page = actionRedemptionPage(out, { token, actPath: ACT_PATH, inboxHref: inboxHref() });
+          const page = await actionRedemptionPage(out, {
+            token, actPath: ACT_PATH, inboxHref: inboxHref(), approverName: confirmPageApproverNameOf(svc),
+          });
           return html(c, page.html, page.status);
         });
         ctx.logger.info(`ApprovalsServicePlugin: actionable-link pages mounted at ${ACT_PATH}`);
@@ -814,12 +832,42 @@ export class ApprovalsServicePlugin implements Plugin {
       }
     };
 
+    // [ADR-0117 D6] The organizations that had several companies before this
+    // version have their pending position steps looked up by company now, once.
+    // After the index backfill, whose rows it rewrites, and awaited: until it
+    // is done, people the record's company does not lead to can still read it.
+    const lookUpPositionStepsByCompany = async () => {
+      if (!this.service) return;
+      try {
+        const out = await positionStepSourceOf(this.service)();
+        if (out.resolved > 0) {
+          ctx.logger.info('ApprovalsServicePlugin: pending position steps looked up by company', out);
+        }
+      } catch (err: any) {
+        ctx.logger.error(
+          '[approvals] the pending steps of the organizations with several companies could not be looked up by company. '
+          + 'Each keeps the approvers it opened with, from every company. The pass runs at every start: fix the cause '
+          + 'below and restart.',
+          err instanceof Error ? err : undefined,
+          { error: err?.message ?? String(err) },
+        );
+      }
+    };
+
     if (typeof (ctx as any).hook === 'function') {
-      (ctx as any).hook('kernel:ready', wireEscalationClock);
+      // [#46671] The clock's job row, and the passes over stored approvals, run
+      // beside the rest of the boot: no other plugin's handler reads what they write.
+      (ctx as any).hook('kernel:ready', async () => { void runBesideBoot(ctx, 'kernel:ready', 'approvals: escalation clock', wireEscalationClock); });
       (ctx as any).hook('kernel:ready', mountActionPages);
-      (ctx as any).hook('kernel:ready', backfillApproverIndex);
-      (ctx as any).hook('kernel:ready', backfillSlots);
-      (ctx as any).hook('kernel:ready', backfillDisplayLabels);
+      // [#46223] The index reads the requests and the slots pass the actions; neither
+      // needs the other's answer, so the boot waits for both at once.
+      (ctx as any).hook('kernel:ready', async () => {
+        void runBesideBoot(ctx, 'kernel:ready', 'approvals: stored approvals brought up to date', async () => {
+          await Promise.all([backfillApproverIndex(), backfillSlots()]);
+          await lookUpPositionStepsByCompany();
+          await backfillDisplayLabels();
+        });
+      });
       // Flows are registered up to and during `kernel:ready`; one registered
       // later is told of when its approval step opens.
       (ctx as any).hook('kernel:bootstrapped', async () => { await this.service?.noticeRegisteredFlows(); });
@@ -830,28 +878,31 @@ export class ApprovalsServicePlugin implements Plugin {
       // reported, never bound; never fails the boot. A kernel that dispatches
       // no boot-phase hook runs no pass. See `stored-process-package-backfill.ts`.
       (ctx as any).hook('kernel:bootstrapped', async () => {
-        try {
-          let ql: { registry?: { bareNameHoldersAreSealed?: boolean } } | undefined;
-          let flows: Partial<FlowHolderSource> | undefined;
-          try { ql = ctx.getService<typeof ql>('objectql'); } catch { ql = undefined; }
-          try { flows = ctx.getService<Partial<FlowHolderSource>>('automation'); } catch { flows = undefined; }
-          if (ql?.registry?.bareNameHoldersAreSealed !== true) return;
-          if (!flows || typeof flows.flowHolder !== 'function') return;
-          const report = await backfillProcessPackages(slotEngine as any, flows as FlowHolderSource);
-          logProcessPackageBackfill(report, ctx.logger as any);
-        } catch (err: any) {
-          ctx.logger.warn?.(
-            '[approvals] the sys_approval_request.process_package backfill did not finish: open requests that name no '
-            + 'package keep naming none, each reads its flow through its run, and the next boot tries again.',
-            { error: err?.message ?? String(err) },
-          );
-        }
+        void runBesideBoot(ctx, 'kernel:bootstrapped', 'approvals: package of open requests', async () => {
+          try {
+            let ql: { registry?: { bareNameHoldersAreSealed?: boolean } } | undefined;
+            let flows: Partial<FlowHolderSource> | undefined;
+            try { ql = ctx.getService<typeof ql>('objectql'); } catch { ql = undefined; }
+            try { flows = ctx.getService<Partial<FlowHolderSource>>('automation'); } catch { flows = undefined; }
+            if (ql?.registry?.bareNameHoldersAreSealed !== true) return;
+            if (!flows || typeof flows.flowHolder !== 'function') return;
+            const report = await backfillProcessPackages(slotEngine as any, flows as FlowHolderSource);
+            logProcessPackageBackfill(report, ctx.logger as any);
+          } catch (err: any) {
+            ctx.logger.warn?.(
+              '[approvals] the sys_approval_request.process_package backfill did not finish: open requests that name no '
+              + 'package keep naming none, each reads its flow through its run, and the next boot tries again.',
+              { error: err?.message ?? String(err) },
+            );
+          }
+        });
       });
     } else {
       await wireEscalationClock();
       await mountActionPages();
       await backfillApproverIndex();
       await backfillSlots();
+      await lookUpPositionStepsByCompany();
       await backfillDisplayLabels();
     }
 

@@ -6,17 +6,15 @@
 // → my BU plus all descendant BUs (BFS). Sharing still widens on top; cross-BU
 // stays isolated. ('own' depth is already proven by showcase-private-owd.)
 //
-// NOTE: hierarchy-scope resolution is an ENTERPRISE capability (lives in
-// @objectstack/security-enterprise). The open edition fails closed to owner-only.
-// This test registers a REFERENCE resolver (a test fixture) to prove the seam +
-// the contract end-to-end; production ships the enterprise resolver.
+// Nothing is registered here: the depths are applied by the resolver the sharing
+// plugin brings on every deployment (ADR-0057). A distribution's own resolver in
+// its place is `hierarchy-default-resolver.dogfood.test.ts`.
 //
 // @proof: showcase-scope-depth
 //
 // ADR-0056 D10 — the authz-conformance matrix row this file is the cited proof
 // for; `authz-conformance.test.ts` asserts the pairing is mutual (#7976). It
-// drives `unit`, `unit_and_below` and `own_and_reports` plus the open-edition
-// fail-closed fallback; `own` is proven by showcase-private-owd.
+// drives `unit`, `unit_and_below` and `own_and_reports`; `own` is proven by showcase-private-owd.
 // authz-row: scope-depth
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -24,16 +22,6 @@ import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 import { PermissionSetSchema } from '@objectstack/spec/security';
-// [#6139] The reference resolver is typed against the REAL contract, not `any`.
-// A fixture that ignores the tenancy fields cannot prove the guarantee this
-// test claims: it would stay green even for a resolver that fails closed on
-// every `null` organization — which is exactly the spec-conformant shape that
-// used to KILL single-posture DEPTH, and exactly what these proofs must catch.
-import type {
-  HierarchyScope,
-  HierarchyScopeContext,
-  IHierarchyScopeResolver,
-} from '@objectstack/spec/contracts';
 
 const OBJ = '/data/showcase_private_note';
 const WHO = ['alice', 'bob', 'carol', 'dave'] as const;
@@ -57,7 +45,7 @@ interface World { stack: VerifyStack; tokens: Record<Who, string>; }
 
 // Build a BU world: bu_parent ⊃ bu_child (sibling bu_other is separate).
 // alice+carol ∈ bu_parent, bob ∈ bu_child, dave ∈ bu_other. Each owns one note.
-async function bootScopeWorld(scope: 'unit' | 'unit_and_below' | 'own_and_reports', withResolver = true): Promise<World> {
+async function bootScopeWorld(scope: 'unit' | 'unit_and_below' | 'own_and_reports'): Promise<World> {
   const stack = await bootShowcase({
     security: new SecurityPlugin({
       defaultPermissionSets: [...securityDefaultPermissionSets, scopeProfile(scope)],
@@ -70,57 +58,6 @@ async function bootScopeWorld(scope: 'unit' | 'unit_and_below' | 'own_and_report
   const ql: any = await stack.kernel.getServiceAsync('objectql');
   const sys = (o: string, d: any) => ql.insert(o, d, { context: { isSystem: true } });
 
-  // Reference hierarchy-scope resolver (test fixture; prod = @objectstack/security-enterprise).
-  // Inlined (no plugin-sharing import) — proves the IHierarchyScopeResolver seam end-to-end.
-  //
-  // [#6139] SPEC-CONFORMANT, and typed as such. It previously took `c: any` and
-  // ignored `organizationId` entirely, which made these 20 single-posture
-  // proofs blind to the contradiction they were supposed to cover: a resolver
-  // obeying the old unconditional "null org ⇒ fail closed" obligation would
-  // have returned owner-only on every single one of these calls (the showcase
-  // stack booted org-less then), and this suite would still have been green. It now
-  // implements the posture-conditional rule verbatim, so the guarantee that
-  // enterprise DEPTH works under `single` is actually pinned by the assertions
-  // below rather than assumed.
-  const refResolver: IHierarchyScopeResolver = {
-    async resolveOwnerIds(c: HierarchyScopeContext, sc: HierarchyScope): Promise<string[]> {
-      const meId = c.userId;
-      const ids = new Set<string>([meId]);
-
-      // The obligation, both halves. Under a WALLED posture a missing
-      // organization is a missing constraint: fail closed, never widen
-      // (#5852). Under `single` there is no organization dimension at all, so
-      // `null` is the one implicit tenant and DEPTH resolves normally (#6139).
-      if (c.posture !== 'single' && c.organizationId === null) return [meId];
-      if (sc === 'own_and_reports') {
-        let frontier: string[] = [meId]; const seen = new Set<string>([meId]);
-        for (let d = 0; d < 20 && frontier.length; d++) {
-          const rows = await ql.find('sys_user', { where: { manager_id: { $in: frontier } }, fields: ['id'], context: { isSystem: true } });
-          const next: string[] = [];
-          for (const r of rows ?? []) { const id = String(r.id ?? ''); if (id && !seen.has(id)) { seen.add(id); ids.add(id); next.push(id); } }
-          frontier = next;
-        }
-        return [...ids];
-      }
-      const myBus = await ql.find('sys_business_unit_member', { where: { user_id: meId }, fields: ['business_unit_id'], context: { isSystem: true } });
-      let buIds: string[] = [...new Set((myBus ?? []).map((r: any) => String(r.business_unit_id ?? '')).filter(Boolean))] as string[];
-      if (!buIds.length) return [meId];
-      if (sc === 'unit_and_below') {
-        const allBu = new Set<string>(buIds); let frontier: string[] = [...buIds];
-        for (let d = 0; d < 20 && frontier.length; d++) {
-          const kids = await ql.find('sys_business_unit', { where: { parent_business_unit_id: { $in: frontier } }, fields: ['id'], context: { isSystem: true } });
-          const next: string[] = [];
-          for (const k of kids ?? []) { const id = String(k.id ?? ''); if (id && !allBu.has(id)) { allBu.add(id); next.push(id); } }
-          frontier = next;
-        }
-        buIds = [...allBu];
-      }
-      const m = await ql.find('sys_business_unit_member', { where: { business_unit_id: { $in: buIds } }, fields: ['user_id'], context: { isSystem: true } });
-      for (const x of m ?? []) { const u = String(x.user_id ?? ''); if (u) ids.add(u); }
-      return [...ids];
-    },
-  };
-  if (withResolver) (stack.kernel as any).registerService('hierarchy-scope-resolver', refResolver);
   const uid = async (who: Who) =>
     (await ql.findOne('sys_user', { where: { email: `scope-${who}-${scope}@verify.test` }, context: { isSystem: true } }))?.id;
   const id = {} as Record<Who, string>;
@@ -219,19 +156,5 @@ describe('showcase: scope-depth read — `own_and_reports` (ADR-0057 D1)', () =>
   it('a leaf report sees only their own', async () => {
     const t = await titles(world.stack, world.tokens.carol);
     expect(t.sort()).toEqual(['carol note']);
-  });
-});
-
-describe('open edition — hierarchy scope fails CLOSED without the enterprise resolver (ADR-0057)', () => {
-  let world: World;
-  beforeAll(async () => { world = await bootScopeWorld('unit', /* withResolver */ false); }, 120_000);
-  afterAll(async () => { await world?.stack?.stop(); });
-
-  it('a `unit` grant degrades to owner-only — no widening, never fail-open', async () => {
-    const t = await titles(world.stack, world.tokens.alice);
-    expect(t).toContain('alice note');      // own still works
-    expect(t).not.toContain('carol note');  // NO unit widening without @objectstack/security-enterprise
-    expect(t).not.toContain('bob note');
-    expect(t).not.toContain('dave note');
   });
 });

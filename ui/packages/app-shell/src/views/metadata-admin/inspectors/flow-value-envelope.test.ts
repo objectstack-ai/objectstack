@@ -97,6 +97,7 @@ describe('isValueEnvelopeSlot — read off the spec expression ledger (objectui#
     ).toEqual([
       'assignment:assignments.*',
       'connector_action:input.*',
+      'create_record:collection',
       'create_record:fields.*',
       'delete_record:filter',
       'get_record:filter',

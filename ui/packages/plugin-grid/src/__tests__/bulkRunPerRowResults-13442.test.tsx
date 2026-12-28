@@ -200,8 +200,13 @@ describe('a bulk run keeps each failed row and refreshes the list once (objectui
     expect(result.current.result?.errors).toEqual([
       { id: 'r9', error: 'Discharge date is required before push' },
     ]);
+    // The run's own read of the values it replaces names its records by id; it
+    // is no refetch of the list.
+    const runReads = (server.dataSource.find.mock.calls as unknown as Array<[string, { $filter?: { id?: unknown } }?]>)
+      .filter(([, query]) => query?.$filter?.id !== undefined).length;
+    expect(runReads).toBe(1);
     expect(
-      server.dataSource.find.mock.calls.length - before,
+      server.dataSource.find.mock.calls.length - runReads - before,
       `${N} per-row writes in one run must cost the list ONE refetch, not one per row`,
     ).toBe(1);
   });

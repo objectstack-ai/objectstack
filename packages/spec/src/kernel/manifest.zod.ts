@@ -655,6 +655,27 @@ export const ManifestSchema = strictObject({
     .describe('Install modes this package permits (ADR-0131 D6): managed | unmanaged. Absent means [\'managed\'].'),
 
   /**
+   * [ADR-0171 D1] Whether this is a **syncable package**: a package of plain
+   * data whose files and whose stored copy are kept in step by `os pull` and
+   * `os push`.
+   *
+   * In every environment it is a writable base under its own id, edited in
+   * Studio as a package made there, and never registered as code. So a build
+   * may not carry one: `defineStack` (and with it `os validate` and
+   * `os build`) refuses a stack or a `packages[]` entry whose manifest
+   * declares `syncable: true` (D3).
+   *
+   * A server stores the key and serves it back, and decides nothing by it:
+   * `POST /api/v1/packages` takes it at create and `PATCH /api/v1/packages/:id`
+   * on a package that already exists. Optional with no parse-time default, so
+   * no stored manifest changes by a byte; absent and `false` mean the same.
+   *
+   * @example true
+   */
+  syncable: z.boolean().optional()
+    .describe('Syncable package (ADR-0171): plain data, stored in the environment and edited in Studio, whose source files are synced with it. Never built or registered as code.'),
+
+  /**
    * Human-readable name of the package.
    * Displayed in the UI for users.
    *

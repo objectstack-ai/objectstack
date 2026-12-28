@@ -45,7 +45,8 @@ import { validationSummary } from './validationSummary.js';
 import { useRegisteredMetadataPreview } from './preview-registry.js';
 import { useMetadataClient, useMetadataTypes } from './useMetadata.js';
 import type { FormViewSpec } from './form-spec.js';
-import { useMetadataLocale, t, tFormat, translateValidationMessage } from './i18n.js';
+import { useMetadataLocale, t, tFormat, translateSchemaIssue } from './i18n.js';
+import { missingValueDetail } from './missingValueDetail.js';
 import { errorCodeIsAnyOf } from '@object-ui/types';
 // objectui#11692 - the served -> authored conversion of a picklist-bound field.
 // objectui#12027 - the parent's pending draft, unwrapped and stripped.
@@ -258,7 +259,11 @@ export function EmbeddedItemEditor({
           const trimmed = fullPath.startsWith(prefix)
             ? fullPath.slice(prefix.length)
             : fullPath;
-          return { path: trimmed, message: translateValidationMessage(String(x.message ?? 'Invalid'), locale) };
+          const message = String(x.message ?? 'Invalid');
+          const detail = fullPath.startsWith(prefix)
+            ? missingValueDetail({ code: x.code, message }, draft, trimmed.split('.'))
+            : undefined;
+          return { path: trimmed, message: translateSchemaIssue({ message, detail }, locale) };
         });
         setIssues(mapped);
         setError(
@@ -303,15 +308,15 @@ export function EmbeddedItemEditor({
         />
         {error && (
           <div className="whitespace-pre-line text-sm text-destructive border border-destructive/30 rounded p-2 bg-destructive/5">
-            <AlertTriangle className="h-4 w-4 inline mr-1" /> {error}
+            <AlertTriangle className="h-4 w-4 inline me-1" /> {error}
           </div>
         )}
         <div className="flex justify-end">
           <Button onClick={doSave} disabled={saving || !embeddedPath || parentReadOnly}>
             {saving ? (
-              <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+              <Loader2 className="h-4 w-4 me-1 animate-spin" />
             ) : (
-              <Save className="h-4 w-4 mr-1" />
+              <Save className="h-4 w-4 me-1" />
             )}
             {tFormat('engine.embedded.saveIntoParent', locale, { parentType: 'parent' })}
           </Button>
@@ -381,9 +386,9 @@ export function EmbeddedItemEditor({
       <div className="flex justify-end gap-2 pt-2 border-t">
         <Button onClick={doSave} disabled={saving || !embeddedPath || parentReadOnly}>
           {saving ? (
-            <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+            <Loader2 className="h-4 w-4 me-1 animate-spin" />
           ) : (
-            <Save className="h-4 w-4 mr-1" />
+            <Save className="h-4 w-4 me-1" />
           )}
           {tFormat('engine.embedded.saveIntoParent', locale, { parentType })}
         </Button>
@@ -556,7 +561,7 @@ export const FALLBACK_SCHEMAS: Record<
           items: { type: 'string' },
         },
         // ADR-0120: `unique` is a SCOPE, not a flag —
-        // `z.union([z.boolean(), z.literal('global'), z.literal('organization')])`.
+        // `false`, `'global'`, `'organization'` or `'company'`.
         // The union is mirrored verbatim, with the scope branch FIRST on
         // purpose: `resolveUnionBranch` falls back to `branches[0]` when the
         // value is absent, so a new index gets the scope select and can only
@@ -574,10 +579,12 @@ export const FALLBACK_SCHEMAS: Record<
             "Whether the index enforces uniqueness, and at which scope. 'global' " +
             'materializes over exactly the listed fields — one holder across the whole ' +
             "installation. 'organization' has the driver prepend the NULL-safe " +
-            'organization key part at registration — one holder per organization. Leave ' +
+            'organization key part at registration — one holder per organization. ' +
+            "'company' is one holder per company, by the company the record itself names; an " +
+            'object whose records have no company refuses it. Leave ' +
             'empty for a non-unique index.',
           anyOf: [
-            { type: 'string', enum: ['global', 'organization'] },
+            { type: 'string', enum: ['global', 'organization', 'company'] },
             { type: 'boolean' },
           ],
         },

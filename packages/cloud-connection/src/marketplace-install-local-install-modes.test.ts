@@ -349,6 +349,33 @@ describe('install-local — the `unmanaged` branch is the import, and nothing of
         expect(res.payload.data.strippedLocks).toEqual(strippedLocks);
     });
 
+    it('relays each change the copy made to an item it copied (`notes`), as the import states it', async () => {
+        const notes = [
+            { type: 'form', name: 'crm_contact_us', label: 'Contact us', code: 'form_public_link_removed', publicLink: 'contact-us' },
+        ];
+        const h = await mount(dir, {
+            importer: async (request: any) => ({
+                sourcePackageId: request.manifest.id,
+                targetPackageId: `${request.manifest.id}-copy`,
+                namespace: request.manifest.namespace,
+                copiedCount: 1,
+                copied: [{ type: 'form', name: 'crm_contact_us' }],
+                strippedLocks: [],
+                notes,
+            }),
+        });
+        const res = await h.install({ manifest: crm({ installModes: BOTH }), installMode: 'unmanaged' });
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect(res.payload.data.notes).toEqual(notes);
+    });
+
+    it('a copy that changed nothing answers no `notes` at all', async () => {
+        const h = await mount(dir);
+        const res = await h.install({ manifest: crm({ installModes: BOTH }), installMode: 'unmanaged' });
+        expect(res.status).toBe(200);
+        expect(res.payload.data).not.toHaveProperty('notes');
+    });
+
     it('a copy that dropped no lock answers an empty `strippedLocks`', async () => {
         const h = await mount(dir);
         const res = await h.install({ manifest: crm({ installModes: BOTH }), installMode: 'unmanaged' });

@@ -6,13 +6,18 @@
 #   bash scripts/ci/fetch-history.selftest.sh
 #
 # The property under test is the one the four 2026-11-16/17 step timeouts
-# broke: an attempt that STALLS is ended and retried, while an attempt that
-# keeps moving is left alone. Since #34994 a stall is also one that keeps
-# PRINTING server progress while no pack arrives: curl's low-speed abort ends
-# it (exit 128, "curl 28"), so the cases pin that the script hands git that
-# bound and retries what it ends, and that each phase prints as it starts. A real stalled transfer cannot be ordered on
+# broke: an attempt that STALLS is ended and retried. Two bounds do it. The
+# script's own reads SILENCE, and leaves an attempt that keeps printing alone.
+# curl's reads the BYTE RATE (#34994, #45432), and is a speed floor: it ends an
+# attempt that prints server progress while no pack arrives, and also one that
+# is still receiving, only slowly, even if it would have ended (exit 128,
+# "curl 28"). The cases pin that the script hands git that floor and retries
+# what it ends, and that each phase prints as it starts. ⛔ The floor itself is
+# git's and curl's: the stub plays its abort, it does not measure a rate. A real
+# stalled transfer cannot be ordered on
 # demand, so a stub `git` on PATH plays `fetch` per attempt (healthy, silent
-# hang, hang after some progress, slow but moving, fast failure) and hands
+# hang, hang after some progress, longer than the silence bound but printing,
+# cut by curl before or inside the pack, fast failure) and hands
 # every other git command to the real git. A healthy `fetch` IS the real one,
 # against a throwaway upstream over file://, so the unshallow, the refspecs and
 # the closing "History:" line are the script's own.
@@ -20,9 +25,9 @@
 # Each case pins the exit status, the attempt count, the `fetch` arguments, the
 # ::warning:: / ::error:: lines, and for a hang that the stub's child process
 # (standing in for git-remote-https) is gone afterwards -- the process-group
-# kill. The last sections read ci.yml and lint.yml: all five ci.yml jobs call
-# the script and no inline copy of the old loop is left; both workflows carry
-# the same low-speed bound as the script's defaults; `lint-eslint` checks out
+# kill. The last sections read the workflow files: all five ci.yml jobs call
+# the script and no inline copy of the old loop is left; every workflow that
+# sets the low-speed bound sets the script's defaults; `lint-eslint` checks out
 # at depth 1.
 #
 # Offline; ~40 s (the stall bound is 2 s here, 60 s in CI). Every fixture path
@@ -82,8 +87,17 @@ case "$step" in
     # The 2026-11-17 shape: no pack, but server progress every second, longer
     # than the stall bound, then curl's low-speed abort as git reports it.
     for i in 1 2 3 4 5; do printf 'remote: Counting objects:  %d0%% (%d/10)\r' "$i" "$i" >&2; sleep 1; done
-    echo "error: RPC failed; curl 28 Operation too slow. Less than 1000 bytes/sec transferred the last 120 seconds" >&2
+    echo "error: RPC failed; curl 28 Operation too slow. Less than 500000 bytes/sec transferred the last 120 seconds" >&2
     echo "fatal: expected 'packfile'" >&2
+    exit 128
+    ;;
+  receive-then-curl28)
+    # The 2026-12-25 shape: the pack is arriving, slowly, for longer than the
+    # stall bound, then curl's low-speed abort as git reports it mid-pack.
+    for i in 1 2 3 4 5; do printf 'Receiving objects:  %d0%% (%d/10), 1.00 MiB | 190.00 KiB/s\r' "$i" "$i" >&2; sleep 1; done
+    echo "error: RPC failed; curl 28 Operation too slow. Less than 500000 bytes/sec transferred the last 120 seconds" >&2
+    echo "fetch-pack: unexpected disconnect while reading sideband packet" >&2
+    echo "fatal: early EOF" >&2
     exit 128
     ;;
   slow)
@@ -151,8 +165,8 @@ check "healthy clone holds no blob of an older commit" '[ "$("$REAL_GIT" -C "$ws
 check "healthy clone reads an older blob on demand" '[ "$("$REAL_GIT" -C "$ws" show HEAD~4:f)" = 1 ]'
 check "healthy merge-base answers as on a full clone" '[ "$("$REAL_GIT" -C "$ws" merge-base HEAD~4 refs/remotes/origin/main)" = "$("$REAL_GIT" -C "$up" rev-list --max-parents=0 main)" ]'
 check "healthy prints no warning" '! grep -q "::warning::" <<< "$out"'
-check "healthy hands git the low-speed defaults (1000 B/s for 120 s)" '[ "$env1" = "1000 120" ]'
-check "healthy names the bound once" '[ "$(grep -c "^Each attempt ends when it moves under 1000 bytes/s for 120s (curl) or writes nothing for 2s, and is retried.$" <<< "$out")" = 1 ]'
+check "healthy hands git the low-speed defaults (500000 B/s for 120 s)" '[ "$env1" = "500000 120" ]'
+check "healthy names the bound once" '[ "$(grep -c "^Each attempt ends when it moves under 500000 bytes/s for 120s (curl) or writes nothing for 2s, and is retried.$" <<< "$out")" = 1 ]'
 
 echo "-- #34994: a bound the workflow already set is kept, not overwritten"
 CASE_LOW_SPEED="5 7" run_case preset ok
@@ -188,7 +202,7 @@ check "progress-then-hang takes two attempts" '[ "$attempts" = 2 ]'
 check "progress-then-hang prints the stalled phase" 'grep -q "^Receiving objects:  50% (5/10)$" <<< "$out"'
 check "progress-then-hang left no child process" 'children_gone'
 
-echo "-- a slow fetch that keeps moving is never cut"
+echo "-- the silence bound leaves a fetch that keeps printing alone (its byte rate is curl's to judge)"
 run_case slow slow
 check "slow exits 0" '[ "$rc" = 0 ]'
 check "slow takes one attempt" '[ "$attempts" = 1 ]'
@@ -205,10 +219,20 @@ run_case talk-then-ok talk-then-curl28,ok
 check "talk-then-ok exits 0" '[ "$rc" = 0 ]'
 check "talk-then-ok takes two attempts" '[ "$attempts" = 2 ]'
 check "talk-then-ok: the silence bound did not fire (it cannot: the log kept growing)" '! grep -q "::warning::git fetch wrote nothing" <<< "$out"'
-check "talk-then-ok: both attempts ran under the low-speed bound" '[ "$(grep -c "^1000 120$" "$case_dir/stub/env")" = 2 ]'
+check "talk-then-ok: both attempts ran under the low-speed bound" '[ "$(grep -c "^500000 120$" "$case_dir/stub/env")" = 2 ]'
 check "talk-then-ok shows curl's abort" 'grep -q "curl 28 Operation too slow" <<< "$out"'
 check "talk-then-ok names the server phase it stood in, live" 'grep -qE "^fetch-history: \+[0-9]+s remote: Counting objects$" <<< "$out"'
 check "talk-then-ok ends unshallowed" '[ "$("$REAL_GIT" -C "$ws" rev-parse --is-shallow-repository)" = false ]'
+
+echo "-- #45432: a fetch that is receiving, but under the speed floor, is ended by curl and retried"
+run_case receive-then-ok receive-then-curl28,ok
+check "receive-then-ok exits 0" '[ "$rc" = 0 ]'
+check "receive-then-ok takes two attempts" '[ "$attempts" = 2 ]'
+check "receive-then-ok: the silence bound did not fire" '! grep -q "::warning::git fetch wrote nothing" <<< "$out"'
+check "receive-then-ok: both attempts ran under the low-speed bound" '[ "$(grep -c "^500000 120$" "$case_dir/stub/env")" = 2 ]'
+check "receive-then-ok shows how far the cut attempt had come" 'grep -q "^Receiving objects:  50% (5/10), " <<< "$out"'
+check "receive-then-ok shows curl's abort" 'grep -q "curl 28 Operation too slow" <<< "$out"'
+check "receive-then-ok ends unshallowed" '[ "$("$REAL_GIT" -C "$ws" rev-parse --is-shallow-repository)" = false ]'
 
 echo "-- three fast failures end red, named"
 run_case fail3 fail,fail,fail
@@ -237,12 +261,14 @@ check "each fetch step's run line is the script" '[ "$(grep -A4 "^      - name: 
 check "each fetch step passes PR_BASE_REF" '[ "$(grep -A4 "^      - name: Fetch this commit'"'"'s history and the base branch$" "$wf" | grep -c "PR_BASE_REF: \${{ github.event.pull_request.base.ref }}")" = 5 ]'
 check "no inline fetch loop is left in ci.yml" '! grep -q "git fetch --no-tags \"\${deepen\[@\]}\"" "$wf"'
 
-echo "-- #34994: both workflows set the script's low-speed bound for every job"
+echo "-- #34994, #45432, #45643: each workflow below sets the low-speed bound for every job"
 lint_wf="$PWD/$LINT_WORKFLOW_REL"
 script_limit=$(sed -n 's/^export GIT_HTTP_LOW_SPEED_LIMIT="\${GIT_HTTP_LOW_SPEED_LIMIT:-\([0-9]*\)}"$/\1/p' "$SCRIPT")
 script_time=$(sed -n 's/^export GIT_HTTP_LOW_SPEED_TIME="\${GIT_HTTP_LOW_SPEED_TIME:-\([0-9]*\)}"$/\1/p' "$SCRIPT")
-check "the script's defaults read as 1000 and 120" '[ "$script_limit" = 1000 ] && [ "$script_time" = 120 ]'
-for f in "$wf" "$lint_wf"; do
+check "the script's defaults read as 500000 and 120" '[ "$script_limit" = 500000 ] && [ "$script_time" = 120 ]'
+wf_dir=$(dirname "$wf")
+for name in ci lint governed-surface-guard fleet-write docs-drift-check pr-automation validate-deps; do
+  f="$wf_dir/$name.yml"
   name=$(basename "$f")
   block=$(awk '/^env:$/ { on = 1; next } on && /^[^ ]/ { on = 0 } on' "$f")
   check "$name has one workflow-level env: block" '[ "$(grep -c "^env:$" "$f")" = 1 ]'

@@ -24,10 +24,31 @@ export interface ColumnFacts {
   nullable: boolean;
   maxLength: number | string | null;
   defaultValue: unknown;
+  /** A decimal column's declared digits; `columnInfo()` does not report them. */
+  numericPrecision?: number;
+  numericScale?: number;
+}
+
+/**
+ * The declared digits of a DECIMAL column, from the catalog's
+ * `numeric_precision` / `numeric_scale`. Only a decimal: the same two columns
+ * count BITS for an integer or a float on PostgreSQL. A decimal declared
+ * without digits has neither on PostgreSQL (`numeric`), and its database's own
+ * on MySQL (10, 0) and SQL Server (18, 0).
+ */
+export function decimalDigits(row: {
+  data_type?: unknown;
+  numeric_precision?: unknown;
+  numeric_scale?: unknown;
+}): Pick<ColumnFacts, 'numericPrecision' | 'numericScale'> {
+  if (!/^(numeric|decimal)$/i.test(String(row.data_type ?? ''))) return {};
+  if (row.numeric_precision == null || row.numeric_scale == null) return {};
+  return { numericPrecision: Number(row.numeric_precision), numericScale: Number(row.numeric_scale) };
 }
 
 const FACTS = `SELECT column_name AS column_name, data_type AS data_type, is_nullable AS is_nullable,
-        column_default AS column_default, character_maximum_length AS max_length
+        column_default AS column_default, character_maximum_length AS max_length,
+        numeric_precision AS numeric_precision, numeric_scale AS numeric_scale
    FROM information_schema.columns
   WHERE table_name = ?`;
 
@@ -65,6 +86,7 @@ export async function orderedColumnFacts(
         nullable: row.is_nullable === 'YES',
         maxLength: row.max_length,
         defaultValue: dialect === 'mysql' && row.column_default === 'NULL' ? null : row.column_default,
+        ...decimalDigits(row),
       },
     ]),
   );

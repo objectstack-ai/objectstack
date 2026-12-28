@@ -155,6 +155,17 @@ export interface InboxListResult {
     unreadCount: number;
 }
 
+/** What bounds {@link INotificationService.markRead} / `markAllRead`, filled by the door. */
+export interface MarkReadOptions {
+    /**
+     * The organizations whose notices the caller may mark read, the same set
+     * and the same rule as {@link InboxQuery.organizations}: a notice of any
+     * other organization is ignored like an unknown id. Omitted, nothing is
+     * narrowed by organization.
+     */
+    organizations?: readonly string[];
+}
+
 /** Result of {@link INotificationService.markRead} / `markAllRead`. */
 export interface MarkReadResult {
     success: boolean;
@@ -217,14 +228,16 @@ export interface INotificationService {
      * Mark specific notifications read for this user.
      * @param userId - Owner of the inbox
      * @param ids - Notification ids to mark; unknown ids are ignored
+     * @param options - The organizations whose notices may be marked
      */
-    markRead?(userId: string, ids: readonly string[]): Promise<MarkReadResult>;
+    markRead?(userId: string, ids: readonly string[], options?: MarkReadOptions): Promise<MarkReadResult>;
 
     /**
      * Mark every unread notification in this user's inbox read.
      * @param userId - Owner of the inbox
+     * @param options - The organizations whose notices may be marked
      */
-    markAllRead?(userId: string): Promise<MarkReadResult>;
+    markAllRead?(userId: string, options?: MarkReadOptions): Promise<MarkReadResult>;
 
     /* ------------------------------------------------------------------ */
     /*  Push devices — the device registry (ADR-0012 §6)                   */

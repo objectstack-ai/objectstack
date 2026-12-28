@@ -17,6 +17,8 @@
  * orchestration (when to pause, which branch to take) moves onto the engine.
  */
 
+import { isDeepStrictEqual } from 'node:util';
+
 import {
   defineActionDescriptor,
   ApprovalNodeConfigSchema,
@@ -32,6 +34,8 @@ import {
   RUN_STATUS_LIVENESS, type ApprovalRecordRun, type ApprovalResumeSurface, type ApprovalRootRun, type ApprovalService,
 } from './approval-service.js';
 import { registerApprovalReviseNode } from './approval-revise-node.js';
+import type { ResumingRun } from './approval-service/flow-after-approval.js';
+import { ApprovalStoppedError, StepNotJudgedError } from './approval-service/stopped-approval.js';
 
 /** Minimal surface of the automation engine this provider depends on. */
 export interface ApprovalAutomationSurface {
@@ -50,6 +54,8 @@ export interface ApprovalAutomationSurface {
        * down `approve` without a decision. Mirrors NodeExecutionResult.
        */
       branchLabel?: string;
+      /** `guard`: no `fault` edge handles the failure. Mirrors NodeExecutionResult. */
+      errorClass?: 'guard' | 'runtime';
     }>;
     /**
      * [#39032] The engine's release of a pause this node type created
@@ -62,6 +68,13 @@ export interface ApprovalAutomationSurface {
       correlation?: string;
       reason: 'resumed' | 'failed' | 'cancelled';
     }): Promise<void> | void;
+    /**
+     * The engine's question before a run that passed an approval step goes on
+     * from a pause (`NodeExecutor.judgeResume` in
+     * `@objectstack/service-automation`). An engine without it never asks, and
+     * the run goes on.
+     */
+    judgeResume?(resuming: Omit<ResumingRun, 'rootRunId' | 'recordRunId'>): Promise<{ ended: string } | undefined>;
   }): void;
   resume?(runId: string, signal?: { output?: Record<string, unknown>; branchLabel?: string }): Promise<unknown>;
   /** [#31696] The key the run `context`'s flow is filed under (`AutomationEngine.flowKeyOfRun`). */
@@ -104,27 +117,63 @@ interface MinimalLogger {
 
 const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
 
+/** The parts of a name that bind nothing in {@link nestVariables}. */
+const SKIPPED_SEGMENTS: ReadonlySet<string> = new Set(['__proto__', '$answered']);
+
+/** A container with no prototype, holding the own keys of `from` when given. */
+function nameContainer(from?: object): Record<string, unknown> {
+  return Object.assign(Object.create(null) as Record<string, unknown>, from);
+}
+
+/** Whether `segment` is a position `list` has, or the one right after its end. */
+function isListPosition(list: readonly unknown[], segment: string): boolean {
+  const position = Number(segment);
+  return String(position) === segment && Number.isInteger(position) && position >= 0 && position <= list.length;
+}
+
 /**
  * Rebuild the nested object the engine's CEL conditions see from the flow's
  * flat variable Map — dotted keys (`get_rec.record`) become nested paths, so an
  * `expression` approver's `vars.get_rec.record.owner_id` reads exactly like a
- * condition's. Mirrors the engine's own evaluateCondition rebuild; kept local
- * because this plugin deliberately does not depend on service-automation.
+ * condition's.
+ *
+ * It follows the rules `scope-key-segments.ts` of
+ * `@objectstack/service-automation` states for every scope builder there: the
+ * containers have no prototype, a name with a part in {@link SKIPPED_SEGMENTS}
+ * binds nothing, no name writes into a value the run holds (the walk descends
+ * into a copy of it), and a part of a name is a position in a list only inside
+ * the list or right after its end. Kept local because this plugin deliberately
+ * does not depend on service-automation; one table of cases in
+ * `approval-node.test.ts` holds this walk and the engine's to the same answers.
  */
 function nestVariables(variables: Map<string, unknown>): Record<string, unknown> {
-  const vars: Record<string, unknown> = {};
+  const vars = nameContainer();
+  const owned = new WeakSet<object>([vars]);
   for (const [key, value] of variables) {
     const segs = key.split('.');
-    let cursor = vars;
-    for (let i = 0; i < segs.length - 1; i++) {
-      if (typeof cursor[segs[i]] !== 'object' || cursor[segs[i]] === null) {
-        cursor[segs[i]] = {};
-      }
-      cursor = cursor[segs[i]] as Record<string, unknown>;
-    }
-    cursor[segs[segs.length - 1]] = value;
+    if (!segs.some((seg) => SKIPPED_SEGMENTS.has(seg))) bindName(vars, segs, value, owned);
   }
   return vars;
+}
+
+/** Bind `value` at the path `segs` below `root`; every object on the way is one `owned` lists. */
+function bindName(root: Record<string, unknown>, segs: readonly string[], value: unknown, owned: WeakSet<object>): void {
+  let cursor = root;
+  for (const [i, seg] of segs.entries()) {
+    if (Array.isArray(cursor) && !isListPosition(cursor, seg)) return;
+    if (i === segs.length - 1) {
+      cursor[seg] = value;
+      return;
+    }
+    const held = cursor[seg];
+    let next: object;
+    if (typeof held !== 'object' || held === null) next = nameContainer();
+    else if (owned.has(held)) next = held;
+    else next = Array.isArray(held) ? held.slice() : nameContainer(held);
+    owned.add(next);
+    cursor[seg] = next;
+    cursor = next as Record<string, unknown>;
+  }
 }
 
 /**
@@ -293,6 +342,13 @@ export function registerApprovalNode(
       const flowLabel = variables.get('$flowLabel') as string | undefined;
 
       try {
+        const vars = nestVariables(variables);
+        // The request's record carries what the flow assigned under a name of it
+        // (`record.band`), read from the copy `vars` holds, as long as `record`
+        // still holds the record the run started with (`$record`). They are
+        // compared by value: a run that paused holds them as two objects. A flow
+        // that bound another value as `record` names that one, not `$record`.
+        const requestRecord = isDeepStrictEqual(variables.get('record'), record) ? (vars.record as Record<string, unknown>) : record;
         const request = await service.openNodeRequest({
           object,
           recordId: String(recordId),
@@ -307,7 +363,7 @@ export function registerApprovalNode(
           // that is the decider, who acts in this segment (the envelope below)
           // but did not submit the run.
           submitterId: runTriggerUser(context),
-          record,
+          record: requestRecord,
           // [ADR-0019 R3 ▲3, #40399] The pre-image of the save that started
           // the run, as the ENGINE holds it on the run's context (N3): never
           // the `previous` variable, which an `assignment` node may set, so
@@ -319,7 +375,10 @@ export function registerApprovalNode(
           // #3447 P2: flow variables (nested, as CEL conditions see them) — the
           // `vars.*` root for `expression` approvers; `record` above doubles as
           // their `trigger.*` snapshot root.
-          variables: nestVariables(variables),
+          variables: vars,
+          // [ADR-0053 D-D1 item 16] The zone the engine seeded on this run or
+          // resumed segment, which the flow's own CEL names days in.
+          timezone: typeof context?.timezone === 'string' ? context.timezone : undefined,
           // The node object this run executes: a step naming the platform
           // administrators opens only when it belongs to the armed body.
           node,
@@ -333,6 +392,7 @@ export function registerApprovalNode(
           recordRun,
           // [ADR-0162 Execution item 7] A refused opening is worded in the run's locale.
           locale: typeof context?.locale === 'string' ? context.locale : undefined,
+          segment: context,
         }, {
           ...SYSTEM_CTX,
           userId: context?.userId,
@@ -377,7 +437,20 @@ export function registerApprovalNode(
         // the suspended-run record for lookup.
         return { success: true, suspend: true, correlation: request.id };
       } catch (err: any) {
-        return { success: false, error: `Approval node '${node.id}': ${err?.message ?? String(err)}` };
+        // A newer approval was decided on the record, so this one opens no
+        // further request. The run parks where nothing resumes it, so that no
+        // edge of the step is followed, and the judgement of the approval
+        // cancels it (`approval-service/stopped-approval.ts`).
+        if (err instanceof ApprovalStoppedError) {
+          logger?.info?.('[approvals] approval node opened no request: a newer approval was decided on the record', {
+            node: node.id, run: String(runId), request: err.requestId,
+          });
+          return { success: true, suspend: true, correlation: err.correlation };
+        }
+        return {
+          success: false, error: `Approval node '${node.id}': ${err?.message ?? String(err)}`,
+          ...(err instanceof StepNotJudgedError ? { errorClass: err.errorClass } : {}),
+        };
       }
     },
     // [#39032] The engine ended the run this step parked, without a decision:
@@ -397,6 +470,12 @@ export function registerApprovalNode(
         });
       }
     },
+    // Whether the flow after an approval goes on (`approval-service/flow-after-approval.ts`).
+    judgeResume: (resuming) => service.judgeResumingFlow({
+      ...resuming,
+      rootRunId: automation.rootRunOf?.(resuming.context)?.runId,
+      recordRunId: automation.recordRunOf?.(resuming.context)?.runId,
+    }),
   });
 
   logger?.info?.('[approvals] approval node executor registered');

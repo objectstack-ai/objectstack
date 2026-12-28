@@ -34,7 +34,7 @@
  * the spec refuses such an action without a `target`, so it is held HERE, in
  * the panel, until it has one — listed and edited like any action, marked as
  * not saved, with the line the Data pillar uses for an edit it holds
- * (objectui#11786, `engine.studio.held.line`) naming the input. The first edit
+ * (objectui#11786, `engine.studio.held.lineExplicit`) naming the input. The first edit
  * that gives it a target writes it to the draft; from then on it is an ordinary
  * action. Same hold, and same known cost, as a new validation rule waiting for
  * its condition (objectui#11820, `ObjectValidationsPanel.tsx`): leaving the
@@ -531,7 +531,7 @@ export function ObjectActionsPanel({
     <button
       ref={headerNewRef}
       type="button"
-      className="ml-auto inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted"
+      className="ms-auto inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted"
     >
       <Plus className="h-3 w-3" /> {t('engine.studio.new', locale)}
       <ChevronDown className="h-3 w-3 text-muted-foreground" />
@@ -584,7 +584,7 @@ export function ObjectActionsPanel({
               addPreset(plan);
               setAddOpen(false);
             }}
-            className="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+            className="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-start hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
           >
             <span id={`${presetIds}-${preset.id}-label`} className="text-[12px]">
               {t(preset.labelKey, locale)}
@@ -603,7 +603,7 @@ export function ObjectActionsPanel({
           // Names the list only while it is on the page.
           aria-controls={advancedOpen ? `${presetIds}-advanced` : undefined}
           onClick={() => setAdvancedOpen((v) => !v)}
-          className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-[12px] text-muted-foreground hover:bg-muted"
+          className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-start text-[12px] text-muted-foreground hover:bg-muted"
         >
           {advancedOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
           {/* The Validations menu's own word for the same fold. */}
@@ -618,7 +618,7 @@ export function ObjectActionsPanel({
                 addAction();
                 setAddOpen(false);
               }}
-              className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] hover:bg-muted"
+              className="flex w-full items-center rounded-md px-2 py-1.5 text-start text-[12px] hover:bg-muted"
             >
               {t('engine.studio.actions.newLabel', locale)}
             </button>
@@ -690,7 +690,7 @@ export function ObjectActionsPanel({
                 type="button"
                 onClick={() => setSelected(a.name ?? null)}
                 className={
-                  'flex w-full items-center gap-2 border-b px-3 py-2 text-left text-[12px] ' +
+                  'flex w-full items-center gap-2 border-b px-3 py-2 text-start text-[12px] ' +
                   (effectiveSelected === a.name ? 'bg-muted' : 'hover:bg-muted/50')
                 }
               >
@@ -743,7 +743,7 @@ export function ObjectActionsPanel({
             role="status"
             className="m-2 shrink-0 rounded-md border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground"
           >
-            {tFormat('engine.studio.held.line', locale, {
+            {tFormat('engine.studio.held.lineExplicit', locale, {
               clause: tFormat('engine.studio.actions.heldNeeds', locale, {
                 action: labelText(sel.label, String(sel.name ?? ''), locale),
                 input: t(selHeldInput, locale),

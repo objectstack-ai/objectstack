@@ -36,9 +36,9 @@ ComponentRegistry.register('button-group',
             disabled={button.disabled}
             className={cn(
               'rounded-none',
-              idx === 0 && 'rounded-l-md',
-              idx === (schema.buttons?.length || 0) - 1 && 'rounded-r-md',
-              idx > 0 && '-ml-px',
+              idx === 0 && 'rounded-s-md',
+              idx === (schema.buttons?.length || 0) - 1 && 'rounded-e-md',
+              idx > 0 && '-ms-px',
               button.className
             )}
           >

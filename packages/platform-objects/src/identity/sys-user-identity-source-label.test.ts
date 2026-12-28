@@ -84,12 +84,25 @@ describe('sys_user.source identity-source labels', () => {
     }
   });
 
-  it('the zh-CN help names every stored value the English help names', () => {
-    const help = (bundle: Record<string, unknown>) =>
-      String((bundle.sys_user as { fields: Record<string, { help?: string }> }).fields.source.help);
+  // The console shows the help on the Users list's column header, so it names
+  // each value by the label the reader sees in the column, never as stored.
+  it.each([
+    ['en', enObjects],
+    ['zh-CN', zhCNObjects],
+    ['zh-Hant', zhHantObjects],
+    ['ja-JP', jaJPObjects],
+    ['ko', koObjects],
+    ['es-ES', esESObjects],
+    ['fr', frObjects],
+    ['de', deObjects],
+    ['pt-BR', ptBRObjects],
+    ['ru', ruObjects],
+    ['ar', arObjects],
+  ])('the %s help names every value by its label', (_locale, bundle) => {
+    const { help } = (bundle.sys_user as { fields: Record<string, { help?: string }> }).fields.source;
     for (const { value } of sourceField.options) {
-      expect(help(enObjects as Record<string, unknown>), value).toContain(value);
-      expect(help(zhCNObjects as Record<string, unknown>), value).toContain(value);
+      expect(help, value).toContain(bundleOptionLabel(bundle as Record<string, unknown>, value));
+      expect(help, value).not.toContain(value);
     }
   });
 });

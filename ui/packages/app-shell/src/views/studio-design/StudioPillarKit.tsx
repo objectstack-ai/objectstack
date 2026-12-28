@@ -385,6 +385,12 @@ export interface StudioBaseCustomization {
   walled: boolean;
   /** The base's pair, for READS (its drafts); `null` while it has none. */
   pairId: string | null;
+  /**
+   * objectstack#44452 — `pairId` is the organization customization package, not
+   * the base's pair. It takes an extension of the base's object, and neither
+   * the field layout, an action nor a translation of it.
+   */
+  organization?: true;
   /** The ensure door: resolves the pair's id from its answer, which every write names; rejects with its refusal. */
   ensure: () => Promise<string>;
   /**

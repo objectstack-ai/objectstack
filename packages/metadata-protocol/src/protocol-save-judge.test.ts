@@ -80,7 +80,7 @@ function makeProtocol() {
             registerItem,
             registerObject: () => {},
             unregisterItem: () => {},
-            listItems: () => [],
+            listItems: (type: string) => (type === 'object' ? [{ name: 'crm_lead', label: 'Lead' }] : []),
             getItem: () => undefined,
             getAllObjects: () => [],
             getObject: (name: string) => (name === 'crm_lead' ? { name } : undefined),

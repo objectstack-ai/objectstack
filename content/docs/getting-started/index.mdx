@@ -13,7 +13,7 @@ write it by hand and understand every file →
 [Your First Project](/docs/getting-started/your-first-project).
 </Callout>
 
-**ObjectStack** is not just a framework; it is an **AI-native business backend protocol** for building enterprise software. It decouples the *Business Intent* (defined as typed metadata) from the *Technical Execution* (handled by the Kernel), so APIs, UI metadata, workflows, and agent tools can all derive from the same source of truth.
+**ObjectStack** is not just a framework; it is an **AI-native business backend protocol** for building enterprise software. It decouples the *Business Intent* (defined as typed metadata) from the *Technical Execution* (handled by the Kernel), so APIs, UI metadata, automation, and agent tools can all derive from the same source of truth.
 
 ## How you'll build
 
@@ -79,7 +79,7 @@ We centralize the "Intent" into a single TypeScript-authored, Zod-validated defi
   <Card
     icon={<Cog />}
     title="Automation"
-    description="Flows, workflows, triggers, and approvals — the process logic."
+    description="Flows, triggers, state machines, and approvals — the process logic."
   />
   <Card
     icon={<Layout />}
@@ -129,9 +129,8 @@ Think of ObjectStack as:
 **ObjectQL treats the database as an Implementation Detail.**
 
 - Start with SQLite for prototyping
-- Migrate to PostgreSQL for production
-- Archive to Snowflake for analytics
-- **No code changes required**
+- Migrate to PostgreSQL or MySQL for production
+- **No metadata changes required** — the [driver](/docs/data-modeling/drivers) is a deployment choice
 
 ## Real-World Benefits
 

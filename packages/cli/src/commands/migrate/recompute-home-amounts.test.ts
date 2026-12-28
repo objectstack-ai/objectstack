@@ -27,6 +27,22 @@ import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js
 import { isExitSignal } from '../../utils/format.js';
 import { recomputeHomeAmounts } from '@objectstack/objectql';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case
+// (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-automation';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/service-storage';
+import '@objectstack/spec/migrations';
 
 vi.mock('../../utils/schema-migrate.js', () => ({ bootSchemaStack: vi.fn() }));
 vi.mock('../../utils/migrate-occupancy-gate.js', () => ({
@@ -46,6 +62,8 @@ vi.mock('@objectstack/objectql', async (importOriginal) => {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
+/** What the boot composed: no host config, and no install door to read installed apps through. */
+const NO_COMPOSITION = { plugins: [], hostConfigPath: null, hostConfigLoaded: false, hostConfigError: null, notes: [] };
 /** oclif builds its whole command table on the first `run()` in a process. */
 const RUN_TIMEOUT = 60_000;
 
@@ -61,7 +79,7 @@ const engine = {
   getConfigs: () => ({ invoice: {}, sys_user: {} }),
 };
 
-const zero = { rate_missing: 0, code_blank: 0, document_date_blank: 0, home_currency_unset: 0, unconvertible: 0 };
+const zero = { rate_missing: 0, code_blank: 0, document_date_blank: 0, home_currency_unset: 0, unconvertible: 0, rate_source_unusable: 0, rate_source_loop: 0 };
 const report = (over: Record<string, unknown> = {}) => ({
   object: 'invoice',
   fields: [{ field: 'amount', codeField: 'currency_code', homeField: 'amount_home', rateField: 'amount_rate', rateDateField: 'invoice_date' }],
@@ -69,7 +87,7 @@ const report = (over: Record<string, unknown> = {}) => ({
   skippedTotal: 0, skippedByReason: { ...zero },
   organizations: [{ organizationId: 'org_a', homeCurrency: 'CNY', amounts: 2, unchanged: 1, changed: 1, written: 0, skipped: { ...zero }, outsideSince: 0 }],
   changes: [{ recordId: 'i1', organizationId: 'org_a', field: 'amount', from: { home: 71994.24, rate: 0.1389 }, to: { home: 80000, rate: 0.125 } }],
-  changesTruncated: false, skipped: [], skippedTruncated: false, failures: [], truncated: false,
+  changesTruncated: false, skipped: [], skippedTruncated: false, failures: [], followers: [], truncated: false,
   audit: { written: false, reason: 'dry_run' },
   ...over,
 });
@@ -89,6 +107,8 @@ beforeEach(() => {
     kernel: { getService: () => engine },
     dbLabel: 'test database',
     shutdown: vi.fn(async () => {}),
+    composition: NO_COMPOSITION,
+    flushSchemaDdl: vi.fn(async () => []),
   } as any);
   vi.mocked(buildDataMigrationPlugins).mockClear();
   vi.mocked(recomputeHomeAmounts).mockReset();
@@ -140,10 +160,11 @@ describe('os migrate recompute-home-amounts', () => {
     expect(vi.mocked(recomputeHomeAmounts).mock.calls[1]![2]).toHaveProperty('organizationId', undefined);
   }, RUN_TIMEOUT);
 
-  it('--apply --yes writes, on the plain boot', async () => {
+  it('--apply --yes writes, on a boot that holds its DDL back and flushes it first', async () => {
     await MigrateRecomputeHomeAmounts.run(['--json', '--apply', '--yes', '--object', 'invoice'], { root: CLI_ROOT });
     expect(vi.mocked(recomputeHomeAmounts).mock.calls[0]![2]).toMatchObject({ apply: true });
-    expect(vi.mocked(bootSchemaStack).mock.calls[0]![0]).not.toHaveProperty('deferSchemaDdl');
+    expect(vi.mocked(bootSchemaStack).mock.calls[0]![0]).toMatchObject({ deferSchemaDdl: true, composeInstalledPackages: true });
+    expect(vi.mocked(bootSchemaStack).mock.calls[0]![0]).not.toHaveProperty('readOnlyProbe');
   }, RUN_TIMEOUT);
 
   it('a malformed --since is refused VALIDATION_FAILED / 400 before the probe, the prompt and the boot', async () => {
@@ -195,6 +216,17 @@ describe('os migrate recompute-home-amounts', () => {
     expect(json()).toMatchObject({ report: { truncated: true } });
   }, RUN_TIMEOUT);
 
+  it('exits 1 while amounts of another object still store the rate these had before, and names that object', async () => {
+    const followers = [{ object: 'credit_note', fields: ['amount'], from: 'amount', behind: 3 }];
+    vi.mocked(recomputeHomeAmounts).mockResolvedValue(report({ applied: true, written: 1, followers }) as any);
+    const err = await MigrateRecomputeHomeAmounts.run(['--object', 'invoice', '--apply', '--yes'], { root: CLI_ROOT })
+      .catch((e: unknown) => e);
+    expect(exitOf(err)).toBe(1);
+    expect(printed()).toContain('--object credit_note');
+    vi.mocked(recomputeHomeAmounts).mockResolvedValue(report({ followers: [{ ...followers[0], behind: 0 }] }) as any);
+    await expect(MigrateRecomputeHomeAmounts.run(['--object', 'invoice'], { root: CLI_ROOT })).resolves.toBeUndefined();
+  }, RUN_TIMEOUT);
+
   it('a run with nothing skipped exits 0', async () => {
     await expect(MigrateRecomputeHomeAmounts.run(['--object', 'invoice'], { root: CLI_ROOT })).resolves.toBeUndefined();
     expect(printed()).toContain('i1 amount: 71994.24 @ 0.1389 → 80000 @ 0.125');
@@ -208,5 +240,31 @@ describe('os migrate recompute-home-amounts', () => {
     const err = await MigrateRecomputeHomeAmounts.run(['--json', '--object', 'invoice'], { root: CLI_ROOT }).catch((e: unknown) => e);
     expect(exitOf(err)).toBe(1);
     expect(json()).toMatchObject({ code: 'INVALID_FIELD', httpStatus: 400, error: refusal.message });
+  }, RUN_TIMEOUT);
+
+  const SKIPPED_SYNC_ROWS: [string, boolean][] = [['its walk returns', false], ['its walk throws', true]];
+  // [S2] The run a skipped sync breaks is the one whose walk then fails (a column this release declares and
+  // the remote lacks, read by name), so the note is printed before any work and the error document carries
+  // the key too. Both faces, on a walk that returns and on one that throws.
+  it.each(SKIPPED_SYNC_ROWS)('--apply on a transport that cannot hold DDL back says, in both faces, that schema sync was skipped when %s', async (_when, throws) => {
+    for (const asJson of [true, false]) {
+      stdout.mockClear();
+      log.mockClear();
+      vi.mocked(bootSchemaStack).mockResolvedValue({
+        kernel: { getService: () => engine },
+        dbLabel: 'libsql://app.turso.io',
+        schemaSync: 'skipped',
+        shutdown: vi.fn(async () => {}),
+        composition: NO_COMPOSITION,
+        flushSchemaDdl: vi.fn(async () => []),
+      } as any);
+      if (throws) vi.mocked(recomputeHomeAmounts).mockRejectedValueOnce(new Error('no such column: invoice.amount_home'));
+      await MigrateRecomputeHomeAmounts.run([...(asJson ? ['--json'] : []), '--apply', '--yes', '--object', 'invoice'], { root: CLI_ROOT }).catch(() => undefined);
+      if (asJson) {
+        expect(json()).toMatchObject({ schemaSync: 'skipped', ...(throws ? { error: 'no such column: invoice.amount_home' } : { apply: true }) });
+      } else {
+        expect(printed()).toContain('Schema sync was SKIPPED');
+      }
+    }
   }, RUN_TIMEOUT);
 });

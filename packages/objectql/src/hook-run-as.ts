@@ -46,6 +46,11 @@
  * never touches `opCtx.context`, only the api object the handler is handed.
  */
 
+import type { AppAutomationOwner, TriggeringRecord } from '@objectstack/core';
+import type { HookContext } from '@objectstack/spec/data';
+import { SystemFieldName } from '@objectstack/spec/system';
+import { batchHookRows } from './batch-hooks.js';
+import { storedHookRow, storedPreImage } from './hook-stored-row.js';
 import type {
   EngineTransactionInfo,
   EngineTransactionOptions,
@@ -281,6 +286,10 @@ export async function seedHookUnreadMembership(api: unknown): Promise<unknown> {
  *  - its `sudo()`, on it and on every api derived from it (`transaction`,
  *    `withRunAs`), marks the elevation it makes.
  *
+ * It also carries the hook's OWNER, whatever owner the triggering write's
+ * context carried: the write that fired the hook may be another package's, and
+ * what the hook writes is the hook's own.
+ *
  * [ADR-0148 D3, ruling A recorded in 6691358077] And every repository it and
  * the apis derived from it serve refuses a permanent delete
  * (`refuseAppAuthoredPermanentDelete`, `recycle-bin/app-authored-delete.ts`):
@@ -293,16 +302,48 @@ export async function seedHookUnreadMembership(api: unknown): Promise<unknown> {
 export const APP_AUTHORED_HOOK_API: unique symbol = Symbol('objectstack.objectql.appAuthoredHookApi');
 
 interface AppAuthoredDerivableApi {
-  [APP_AUTHORED_HOOK_API](): IScopedContext;
+  [APP_AUTHORED_HOOK_API](owner: AppAutomationOwner | undefined, firedBy?: TriggeringRecord): IScopedContext;
 }
 
 /**
  * Derive the api an app-authored hook runs with ({@link APP_AUTHORED_HOOK_API}).
  * An api that cannot derive one (a hook context assembled by hand) is returned
- * as is.
+ * as is. `owner` is whose hook it is (`app-automation-owner.ts`,
+ * `@objectstack/core`), `undefined` where the binder could not establish it.
+ * `firedBy` is the record whose write fired it ({@link recordFiringHook}).
  */
-export function deriveAppAuthoredHookApi(api: unknown): unknown {
+export function deriveAppAuthoredHookApi(api: unknown, owner?: AppAutomationOwner, firedBy?: TriggeringRecord): unknown {
   const derivable = api as Partial<AppAuthoredDerivableApi> | undefined;
   if (!derivable || typeof derivable[APP_AUTHORED_HOOK_API] !== 'function') return api;
-  return derivable[APP_AUTHORED_HOOK_API]();
+  return derivable[APP_AUTHORED_HOOK_API](owner, firedBy);
+}
+
+/** The write events that name a stored record. Before an insert there is none yet. */
+const FIRED_BY_STORED_RECORD: ReadonlySet<string> = new Set(['afterInsert', 'beforeUpdate', 'afterUpdate', 'beforeDelete', 'afterDelete']);
+
+/**
+ * [ADR-0117] The record whose write fired a hook, which a record that the hook
+ * creates as the system takes its company from (`triggering-record.ts`,
+ * `@objectstack/core`). `undefined` for a read, for an insert that is not
+ * stored yet, for a hook with `batch: true` that runs for several records and
+ * for a write by condition that names no one record: the api then keeps the
+ * record its own context was derived for.
+ *
+ * The record as stored, never what an earlier hook left on the context
+ * (`hook-stored-row.ts`). A `before*` hook of a write by condition is the one
+ * exception: nothing but its context names the row it runs for.
+ */
+export function recordFiringHook(ctx: HookContext): TriggeringRecord | undefined {
+  if (!ctx.object || !FIRED_BY_STORED_RECORD.has(ctx.event)) return undefined;
+  // A batch hook's context has no record of its own; each of its records has one.
+  const rows = batchHookRows(ctx);
+  if (rows) return rows.length === 1 ? recordFiringHook(rows[0]!) : undefined;
+  const after = ctx.event.startsWith('after') ? storedHookRow(ctx) : undefined;
+  const previous = (after ? after.previous : storedPreImage(ctx, ctx.previous as Record<string, unknown>)) as Record<string, unknown> | undefined;
+  const id = ctx.event === 'afterInsert'
+    ? (after?.result as { id?: unknown } | null | undefined)?.id
+    : previous?.id ?? (ctx.input as { id?: unknown } | undefined)?.id;
+  if ((typeof id !== 'string' || id === '') && typeof id !== 'number') return undefined;
+  const company = ctx.event === 'afterDelete' ? previous?.[SystemFieldName.OWNING_COMPANY_ID] : undefined;
+  return { object: ctx.object, id: String(id), ...(typeof company === 'string' && company !== '' ? { deletedCompany: company } : {}) };
 }

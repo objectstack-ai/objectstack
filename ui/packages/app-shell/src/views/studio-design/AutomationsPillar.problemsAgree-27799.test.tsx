@@ -19,6 +19,10 @@
  * `FlowPreview` beside a button that selects the Update Records node.
  */
 
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -192,7 +196,7 @@ async function writeBlankExpression() {
   const readsBefore = server.draftReads;
   fireEvent.click(fieldValues!);
   const map = fieldValues!.parentElement!;
-  const key = within(map).getByPlaceholderText('Key');
+  const key = within(map).getByPlaceholderText('Field');
   fireEvent.change(key, { target: { value: 'id' } });
   fireEvent.blur(key);
   fireEvent.click(within(map).getByRole('button', { name: 'Write as a formula' }));

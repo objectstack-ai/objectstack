@@ -1062,7 +1062,7 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
   if (error) {
       return (
         <div className="p-4 text-destructive" data-testid="timeline-error" role="alert">
-            Error loading timeline: {error.message}
+            {t('timeline.loadError', { message: error.message })}
         </div>
       );
   }
@@ -1076,7 +1076,7 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
           aria-live="polite"
           aria-busy="true"
         >
-          <span className="sr-only">Loading timeline…</span>
+          <span className="sr-only">{t('timeline.loading')}</span>
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="flex items-start gap-3" style={{ opacity: Math.max(0.3, 1 - i * 0.18) }}>
               <div className="h-3 w-3 rounded-full bg-muted/70 animate-pulse mt-1.5 shrink-0" />
@@ -1105,13 +1105,13 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
           className="flex items-center justify-center text-xs text-muted-foreground"
           style={{ height: pullDistance }}
         >
-          {isRefreshing ? 'Refreshing…' : 'Pull to refresh'}
+          {isRefreshing ? t('list.refreshing') : t('list.pullToRefresh')}
         </div>
       )}
       <WithheldFieldsNotice fields={withheldLeftOut} />
       <TimelineRenderer schema={effectiveSchema} />
       {navigation.isOverlay && (
-        <NavigationOverlay {...navigation} title="Timeline Item">
+        <NavigationOverlay {...navigation} title={t('timeline.itemTitle')}>
           {(record) => {
             // objectui#13458 — the same payload the grid, tree, kanban, calendar
             // and gantt overlays mount, in place of a raw key/value dump: declared

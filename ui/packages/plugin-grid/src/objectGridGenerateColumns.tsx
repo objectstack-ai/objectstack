@@ -9,10 +9,10 @@
 import React, { useCallback } from 'react';
 import type { ObjectGridSchema, DataSource, ListColumn, ViewData } from '@object-ui/types';
 import { isSystemManagedField } from '@object-ui/types';
-import { useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope } from '@object-ui/react';
+import { useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, type RowRecordLinkOf } from '@object-ui/react';
 import { resolveGridCellRendering, gridCellRendererForFixedKey, linkCellRenderer, BADGE_PREFIX_RENDERER_KEY } from './cellRendererResolution';
 import { isWithheldGridColumn } from './maskedColumn';
-import { humanizeLabel, MaskedCellRenderer } from '@object-ui/fields';
+import { humanizeLabel, MaskedCellRenderer, resolveFormulaValueType } from '@object-ui/fields';
 import { Button, EmptyValue } from '@object-ui/components';
 import { isDeadlineSettled, leadWithNameField, columnIdentity, readWithheldFieldNames, refersToWithheldField, withObjectUnitCode } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
@@ -23,22 +23,42 @@ import { formatActionLabel } from './components/RowActionMenu';
 import { type ObjectGridColumnDraft, normalizeColumns, resolveColumnLabel } from './objectGridColumns';
 import { LinkCell, recordPointerFace, rowRecordId } from './objectGridLinkCell';
 import { useGridTranslation } from './objectGridTranslations';
-import { RelatedColumnCell, relatedTableColumn, type RelatedColumnFace, type RelatedColumnResolver } from './relatedColumns';
+import { RelatedColumnCell, relatedCellValue, relatedTableColumn, type RelatedColumnFace, type RelatedColumnResolver } from './relatedColumns';
 import type { useObjectGridQueryInputs } from './objectGridQueryInputs';
 
 type QueryInputs = ReturnType<typeof useObjectGridQueryInputs>;
 
 const NUMERIC_CELL_TYPES: ReadonlySet<string> = new Set(['number', 'currency', 'percent']);
 
+/** The roll-up functions that yield a figure whatever child field they read. */
+const FIGURE_SUMMARY_FUNCTIONS: ReadonlySet<unknown> = new Set(['count', 'sum', 'avg']);
+
 /**
  * Whether a column draws a figure, so it aligns right with tabular digits
  * (objectstack#35548). Read on the renderer key, and for a formula on its
  * declared `returnType`: a money formula (`expected_revenue`) sits beside its
  * currency sources and has to line up under them.
+ *
+ * A roll-up is asked of `resolveFormulaValueType`, the rule its cell draws by.
+ * `count`, `sum` and `avg` always yield a number. A `min` or `max` yields
+ * whatever the child field holds, which this object's definition does not say
+ * unless it declares its currency; the cell then draws by the value, so
+ * `holdsNumber` answers from the rows. With no value in the rows, the column
+ * keeps the default alignment.
  */
-export function alignsAsNumber(rendererType: string | null | undefined, returnType?: unknown): boolean {
+export function alignsAsNumber(
+  rendererType: string | null | undefined,
+  field: { returnType?: unknown; summaryOperations?: { function?: unknown } | null } | null | undefined,
+  holdsNumber: () => boolean,
+): boolean {
   if (!rendererType) return false;
   if (NUMERIC_CELL_TYPES.has(rendererType)) return true;
+  if (rendererType === 'summary') {
+    const drawnAs = resolveFormulaValueType(field, 0);
+    if (drawnAs !== 'number') return NUMERIC_CELL_TYPES.has(drawnAs);
+    return FIGURE_SUMMARY_FUNCTIONS.has(field?.summaryOperations?.function) || holdsNumber();
+  }
+  const returnType = field?.returnType;
   return rendererType === 'formula' && typeof returnType === 'string' && NUMERIC_CELL_TYPES.has(returnType);
 }
 
@@ -50,7 +70,7 @@ export function alignsAsNumber(rendererType: string | null | undefined, returnTy
 export function useObjectGridGenerateColumns({
   schema, dataSource, data, dataConfig, hasInlineData, objectName, objectSchema, objectFields,
   objectTypesPending, schemaFields, schemaColumns, perms, navigation, executeAction, predicateScope,
-  resolveFieldLabel, translateOptions, uiLanguage, recordLinkAdornment, rowOpensRecord, relatedColumn,
+  resolveFieldLabel, translateOptions, uiLanguage, recordLinkAdornment, rowOpensRecord, rowRecordLink, relatedColumn,
 }: {
   schema: ObjectGridSchema;
   dataSource: DataSource | undefined;
@@ -74,10 +94,23 @@ export function useObjectGridGenerateColumns({
   recordLinkAdornment?: (record: any) => React.ReactNode;
   /** objectstack#33317 — `false` ⇒ the host's row click opens nothing (`ObjectGrid`'s prop). */
   rowOpensRecord?: boolean;
+  /** objectstack#46178 — the record each row leads to instead of its own (`ObjectGrid`'s prop). */
+  rowRecordLink?: RowRecordLinkOf;
   /** The columns that show a field of the related record (`useRelatedColumns`). */
   relatedColumn: RelatedColumnResolver;
 }) {
   const { t } = useGridTranslation();
+  // Where a row's link leads: its own record, or, from the first column (`field`),
+  // the record the host says the row leads to (objectstack#46178). A first
+  // column that shows another field says which record that is, in its title.
+  const rowObject = schema.objectName;
+  const handleRowClick = navigation.handleClick;
+  const linkTargetOf = useCallback((row: any, field?: string) => {
+    const lead = field === undefined ? null : rowRecordLink?.(row) ?? null;
+    return lead
+      ? { onActivate: () => lead.open(), objectName: lead.objectName, recordId: lead.recordId, title: lead.field === field ? undefined : lead.hint }
+      : { onActivate: () => handleRowClick(row), objectName: rowObject, recordId: rowRecordId(row) };
+  }, [rowRecordLink, handleRowClick, rowObject]);
   // A related column's face. `null` also where the host's rows carry the value
   // under the dotted name itself: that column is the host's own join, and it is
   // drawn from the row as before.
@@ -89,15 +122,19 @@ export function useObjectGridGenerateColumns({
     return joinedByHost ? null : face;
   }, [relatedColumn, data]);
 
+  // Whether any loaded row holds a number in this column (`alignsAsNumber`).
+  const holdsNumber = useCallback((name: string, related?: RelatedColumnFace | null): boolean =>
+    data.some((row) => typeof (related ? relatedCellValue(row, related) : row?.[name]) === 'number'), [data]);
+
   // A related column's draft with no record link and no view-authored key.
   const relatedDraft = useCallback((name: string, face: RelatedColumnFace): ObjectGridColumnDraft => ({
-    header: face.label,
+    header: face.header(),
     accessorKey: name,
     ...(face.def.type && { type: face.def.type as string }),
-    ...(alignsAsNumber(resolveGridCellRendering(face.def).rendererType, face.def.returnType) && { align: 'right' as const }),
+    ...(alignsAsNumber(resolveGridCellRendering(face.def).rendererType, face.def, () => holdsNumber(name, face)) && { align: 'right' as const }),
     cell: (_value: any, row: any) => <RelatedColumnCell face={face} row={row} inGridColumn />,
     ...relatedTableColumn(face, t),
-  }), [t]);
+  }), [t, holdsNumber]);
 
   // One object field's column draft, as the SYNTHESIZED path (no authored
   // `columns` / `fields`) draws it: the field's own renderer, its translated
@@ -144,11 +181,11 @@ export function useObjectGridGenerateColumns({
       ...(fieldType && { type: fieldType }),
       // Aligned on the RENDERER key, like paths A-C: a `text` column with
       // `format: 'currency'` renders as currency, so it aligns as currency.
-      ...(alignsAsNumber(rendererType, field.returnType) && { align: 'right' as const }),
+      ...(alignsAsNumber(rendererType, field, () => holdsNumber(fieldName)) && { align: 'right' as const }),
       cell: (value: any, row: any) => pointerFace?.(row) ?? <CellRenderer value={value} field={fieldForCell} dependentValues={row} deadlineSettled={settledFor(fieldForCell, row)} inGridColumn />,
       sortable: field.sortable !== false,
     };
-  }, [objectSchema, objectFields, resolveFieldLabel, translateOptions, schema.objectName, perms, dataSource, predicateScope, relatedFaceOf, relatedDraft]);
+  }, [objectSchema, objectFields, resolveFieldLabel, translateOptions, schema.objectName, perms, dataSource, predicateScope, relatedFaceOf, relatedDraft, holdsNumber]);
 
   const generateColumns = useCallback((): ObjectGridColumnDraft[] => {
     // objectui#11815 — the host's verdict on a declared deadline's
@@ -380,8 +417,9 @@ export function useObjectGridGenerateColumns({
             const rawHeader = related?.label
               || resolveColumnLabel(objectFields?.[col.field]?.label, uiLanguage)
               || col.field.charAt(0).toUpperCase() + col.field.slice(1).replace(/_/g, ' ');
-            const header = authoredHeader
+            const fieldHeader = authoredHeader
               || (schema.objectName ? resolveFieldLabel(schema.objectName, col.field, rawHeader) : rawHeader);
+            const header = related ? related.header(fieldHeader) : fieldHeader;
 
             // Build custom cell renderer based on column configuration
             let cellRenderer: ((value: any, row: any) => React.ReactNode) | undefined;
@@ -468,6 +506,9 @@ export function useObjectGridGenerateColumns({
               // here, an authored `percentDisplay: 'plain'` probability still
               // draws its progress bar in this cell.
               if ((objectDefField as any).percentDisplay !== undefined) (fieldMeta as any).percentDisplay = (objectDefField as any).percentDisplay;
+              // objectstack#45528 — the word an empty value reads ("Unlimited"):
+              // dropped here, the cell draws the dash.
+              if ((objectDefField as { nullLabel?: string }).nullLabel) fieldMeta.nullLabel = (objectDefField as { nullLabel?: string }).nullLabel;
               // objectui#11475 — a percent field's declared `max` is its STORAGE
               // statement (`percentScaleOf`: a fraction unless `max` is above
               // 1), which the percent cell now reads instead of guessing from
@@ -524,7 +565,7 @@ export function useObjectGridGenerateColumns({
             // Auto-infer alignment from field type if not explicitly set. The link
             // cell below reads it too.
             const effectiveType = inferredType || col.type;
-            const inferredAlign = col.align || (alignsAsNumber(effectiveType, objectDefField?.returnType) ? 'right' as const : undefined);
+            const inferredAlign = col.align || (alignsAsNumber(effectiveType, objectDefField, () => holdsNumber(col.field, related)) ? 'right' as const : undefined);
 
             if ((col.link && col.action) || (isPrimaryField && col.action)) {
               // Both link and action: link takes priority for navigation, action executes on secondary interaction
@@ -535,10 +576,8 @@ export function useObjectGridGenerateColumns({
                 return (
                   <LinkCell
                     testId={isPrimaryField ? 'primary-field-link' : 'link-cell'}
-                    onActivate={() => navigation.handleClick(row)}
+                    {...linkTargetOf(row, colIndex === 0 ? col.field : undefined)}
                     opens={rowOpensRecord}
-                    objectName={schema.objectName}
-                    recordId={rowRecordId(row)}
                     wrap={col.wrap}
                     trailing={adornsLink ? recordLinkAdornment?.(row) : undefined}
                     align={inferredAlign}
@@ -556,10 +595,8 @@ export function useObjectGridGenerateColumns({
                 return (
                   <LinkCell
                     testId={isPrimaryField ? 'primary-field-link' : 'link-cell'}
-                    onActivate={() => navigation.handleClick(row)}
+                    {...linkTargetOf(row, colIndex === 0 ? col.field : undefined)}
                     opens={rowOpensRecord}
-                    objectName={schema.objectName}
-                    recordId={rowRecordId(row)}
                     wrap={col.wrap}
                     trailing={adornsLink ? recordLinkAdornment?.(row) : undefined}
                     align={inferredAlign}
@@ -646,7 +683,7 @@ export function useObjectGridGenerateColumns({
                 const prefixEl = prefixValue != null && prefixValue !== ''
                   ? PrefixRenderer
                     ? <PrefixRenderer value={prefixValue} field={{ name: prefixConfig.field, type: BADGE_PREFIX_RENDERER_KEY } as any} />
-                    : <span className="text-muted-foreground text-xs mr-1.5">{String(prefixValue)}</span>
+                    : <span className="text-muted-foreground text-xs me-1.5">{String(prefixValue)}</span>
                   : null;
                 return (
                   <span className="flex items-center gap-1.5">
@@ -711,7 +748,8 @@ export function useObjectGridGenerateColumns({
           const withheld = !related && isWithheldGridColumn(undefined, objectTypesPending);
           const rawFieldLabel = fieldDef?.label;
           const rawHeader = rawFieldLabel || fieldName.charAt(0).toUpperCase() + fieldName.slice(1).replace(/_/g, ' ');
-          const header = schema.objectName ? resolveFieldLabel(schema.objectName, fieldName, rawHeader) : rawHeader;
+          const fieldHeader = schema.objectName ? resolveFieldLabel(schema.objectName, fieldName, rawHeader) : rawHeader;
+          const header = related ? related.header(fieldHeader) : fieldHeader;
 
           // TWO resolves, two names (objectui#8920). "Resolve type" here means
           // objectDef type > heuristic inference — WHICH TYPE THE FIELD HAS,
@@ -753,6 +791,8 @@ export function useObjectGridGenerateColumns({
             if (fieldDef.useGrouping !== undefined) fieldMeta.useGrouping = fieldDef.useGrouping;
             // The percent face, as path A copies it (objectstack#28255).
             if ((fieldDef as any).percentDisplay !== undefined) (fieldMeta as any).percentDisplay = (fieldDef as any).percentDisplay;
+            // The word an empty value reads, as path A copies it (objectstack#45528).
+            if ((fieldDef as { nullLabel?: string }).nullLabel) fieldMeta.nullLabel = (fieldDef as { nullLabel?: string }).nullLabel;
             // The percent storage statement, as path A copies it (objectui#11475).
             if (fieldDef.max !== undefined) fieldMeta.max = fieldDef.max;
             if (fieldDef.format) fieldMeta.format = fieldDef.format;
@@ -774,7 +814,7 @@ export function useObjectGridGenerateColumns({
             fieldMeta.appearance = (fieldDef as any).appearance;
           }
 
-          const inferredAlign = alignsAsNumber(rendererType, fieldDef?.returnType) ? 'right' as const : undefined;
+          const inferredAlign = alignsAsNumber(rendererType, fieldDef, () => holdsNumber(fieldName, related)) ? 'right' as const : undefined;
 
           // Auto-link primary field (first column) to record detail
           const isPrimaryField = colIndex === 0;
@@ -793,10 +833,8 @@ export function useObjectGridGenerateColumns({
               return (
                 <LinkCell
                   testId="primary-field-link"
-                  onActivate={() => navigation.handleClick(row)}
+                  {...linkTargetOf(row, fieldName)}
                   opens={rowOpensRecord}
-                  objectName={schema.objectName}
-                  recordId={rowRecordId(row)}
                   trailing={recordLinkAdornment?.(row)}
                   align={inferredAlign}
                 >
@@ -808,10 +846,8 @@ export function useObjectGridGenerateColumns({
             cellRenderer = (value: any, row: any) => (
               <LinkCell
                 testId="primary-field-link"
-                onActivate={() => navigation.handleClick(row)}
+                {...linkTargetOf(row, fieldName)}
                 opens={rowOpensRecord}
-                objectName={schema.objectName}
-                recordId={rowRecordId(row)}
                 trailing={recordLinkAdornment?.(row)}
                 align={inferredAlign}
               >
@@ -957,6 +993,8 @@ export function useObjectGridGenerateColumns({
             if (fieldDef.useGrouping !== undefined) fieldMeta.useGrouping = fieldDef.useGrouping;
             // The percent face, as path A copies it (objectstack#28255).
             if ((fieldDef as any).percentDisplay !== undefined) (fieldMeta as any).percentDisplay = (fieldDef as any).percentDisplay;
+            // The word an empty value reads, as path A copies it (objectstack#45528).
+            if ((fieldDef as { nullLabel?: string }).nullLabel) fieldMeta.nullLabel = (fieldDef as { nullLabel?: string }).nullLabel;
             // The percent storage statement, as path A copies it (objectui#11475).
             if (fieldDef.max !== undefined) fieldMeta.max = fieldDef.max;
             if (fieldDef.format) fieldMeta.format = fieldDef.format;
@@ -978,7 +1016,7 @@ export function useObjectGridGenerateColumns({
             fieldMeta.appearance = (fieldDef as any).appearance;
           }
 
-          const inferredAlign = alignsAsNumber(rendererType, fieldDef?.returnType) ? 'right' as const : undefined;
+          const inferredAlign = alignsAsNumber(rendererType, fieldDef, () => holdsNumber(fieldName)) ? 'right' as const : undefined;
           // A `referenceVia` pointer column (objectui#12608), as path A.
           const pointerFace = withheld ? null : recordPointerFace(fieldName, declaredType, fieldDef, dataSource);
 
@@ -1071,7 +1109,7 @@ export function useObjectGridGenerateColumns({
     });
 
     return generatedColumns;
-  }, [objectSchema, objectFields, objectTypesPending, schemaFields, schemaColumns, dataConfig, hasInlineData, objectName, navigation.handleClick, executeAction, data, resolveFieldLabel, translateOptions, schema.objectName, perms, uiLanguage, dataSource, predicateScope, recordLinkAdornment, rowOpensRecord, synthesizeFieldColumn, relatedFaceOf, relatedDraft, t]);
+  }, [objectSchema, objectFields, objectTypesPending, schemaFields, schemaColumns, dataConfig, hasInlineData, objectName, navigation.handleClick, executeAction, data, resolveFieldLabel, translateOptions, schema.objectName, perms, uiLanguage, dataSource, predicateScope, recordLinkAdornment, rowOpensRecord, linkTargetOf, synthesizeFieldColumn, relatedFaceOf, relatedDraft, holdsNumber, t]);
 
   return { generateColumns, synthesizeFieldColumn };
 }

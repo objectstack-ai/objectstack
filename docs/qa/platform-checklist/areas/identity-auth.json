@@ -4152,7 +4152,7 @@
       "title": "An extension of the sign-in tables that would stop people from signing up is refused by os validate, os build and the install door, naming the field and the fix; the same field with a default installs and people sign up",
       "since": "v19.1",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -4168,7 +4168,7 @@
         ]
       },
       "steps": [
-        "in the scratch stack run objectstack validate, then objectstack build; add defaultValue: 'unset' and run both again",
+        "in the scratch stack run objectstack validate, then objectstack build; add defaultValue: 'unset' and run both again; then add a validation rule of type script whose condition is record.FIELD == 'unset' and run validate once more",
         "as the administrator POST the manifest without the default to /api/v1/marketplace/install-local; read /api/v1/meta/object/sys_user",
         "POST it again with the default; invite a person, sign them up with the invitation's id, and read their sys_user row",
         "run the pins for the start-up half"
@@ -4179,6 +4179,12 @@
           "oracle": "build",
           "verify": "exit 1 with one [VALIDATION_ERROR] line that names objectExtensions[0].fields.FIELD, the package and the fix; exit 0 once the default is there (packages/cli/src/utils/extension-sign-up-refusals.ts#findExtensionSignUpRefusals)",
           "evidence": "the four exit codes and the refusal line"
+        },
+        {
+          "clause": "validate refuses a validation rule that refuses every new person",
+          "oracle": "build",
+          "verify": "exit 1 with one [VALIDATION_ERROR] line that names objectExtensions[0].validations[0], the rule, its message and the fix",
+          "evidence": "the exit code and the refusal line"
         },
         {
           "clause": "the install door refuses it and nothing is installed",
@@ -4224,6 +4230,12 @@
           "date": "2026-12-23",
           "change": "initial: #42788's refusal had no item. Validate, build and install driven live once; the start-up half scored from its pins",
           "ref": "#42796"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-24",
+          "change": "the doors now judge the validation rules an extension adds too: one step and one clause added",
+          "ref": "#44447"
         }
       ]
     },

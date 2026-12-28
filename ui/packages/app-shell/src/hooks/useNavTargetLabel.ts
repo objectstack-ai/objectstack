@@ -247,7 +247,19 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
   // The package of the app this frame shows; none on Home or in the Studio.
   const appPackageId = servedPackageId(useExpressionContext().app);
 
-  return useMemo<NavTargetLabelResolver>(() => answeringOnce(targetKey, (target: NavLabelTarget): string | undefined => {
+  return useMemo<NavTargetLabelResolver>(() => {
+    // The item an entry of the open app opens: its package's own, else the
+    // first of that name, as the routes pick it (`preferLocal`).
+    const ownPackageFirst = (
+      type: string,
+      name: string,
+      list: Parameters<typeof readItemsByName>[2],
+    ): ReturnType<typeof readItemsByName> => {
+      if (!byName) return [preferLocal(list() as readonly { name?: unknown }[] | undefined, name, appPackageId)];
+      if (!appPackageId) return readItemsByName(type, [name], list);
+      return [readItemPreferLocal(readItemsByName, type, name, appPackageId, list, metadata.getTypeStatus?.(type)).item];
+    };
+    return answeringOnce(targetKey, (target: NavLabelTarget): string | undefined => {
       switch (target.kind) {
         case 'object': {
           const objects = byName ? readObjectsByName(metadata, [target.objectName]) : metadata.objects;
@@ -279,9 +291,11 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
         case 'dashboard': {
           // objectstack#28645 — the app bundle holds every dashboard its
           // navigation names; the list is read only for one it does not hold.
+          // objectstack#44110 — two packages may hold a dashboard of one name;
+          // the entry opens the open app's own (`DashboardView`), so it is
+          // named by that one.
           const def = bundledFirst(bundledReads, 'dashboard', target.dashboardName, () =>
-            byName ? readItemsByName('dashboard', [target.dashboardName], () => metadata.dashboards) : metadata.dashboards,
-          );
+            ownPackageFirst('dashboard', target.dashboardName, () => metadata.dashboards));
           // A served dashboard's label is already translated
           // (objectstack#30244): drawn as given. A pending draft's label,
           // which no server translated, still goes through the bundle.
@@ -298,13 +312,8 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
           // objectstack#43695 — two packages may ship a page of one name, and
           // the entry opens the open app's own (`readItemPreferLocal`, as the
           // page route and the header read it), so it is named by that one.
-          const def = bundledFirst(bundledReads, 'page', target.pageName, () => {
-            if (!byName) return [preferLocal(metadata.pages, target.pageName, appPackageId)];
-            if (!appPackageId) return readItemsByName('page', [target.pageName], () => metadata.pages);
-            return [readItemPreferLocal(
-              readItemsByName, 'page', target.pageName, appPackageId, () => metadata.pages, metadata.getTypeStatus?.('page'),
-            ).item];
-          });
+          const def = bundledFirst(bundledReads, 'page', target.pageName, () =>
+            ownPackageFirst('page', target.pageName, () => metadata.pages));
           // A served page's label is already translated (objectstack#30244):
           // drawn as given; the bundle lookup only for text no server translated.
           return metadataText(def?.label, language)
@@ -316,9 +325,9 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
         case 'report': {
           // objectstack#39426 — the app bundle carries no reports: read by
           // name when the caller asks so, never the whole `/meta/report` list.
-          const reports = byName
-            ? readItemsByName('report', [target.reportName], () => metadata.reports)
-            : metadata.reports;
+          // objectstack#44110 — named by the open app's own report, which is
+          // the one the entry opens (`ReportView`).
+          const reports = ownPackageFirst('report', target.reportName, () => metadata.reports);
           return metadataText(findByName(reports, target.reportName)?.label, language)
             ?? nonEmpty(reportLabel({
               name: target.reportName,
@@ -330,7 +339,8 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
         default:
           return undefined;
       }
-    }), [metadata, byName, readItemsByName, bundledReads, objectPluralLabel, viewLabel, dashboardLabel, pageLabel, reportLabel, language, t, drafts, appPackageId]);
+    });
+  }, [metadata, byName, readItemsByName, bundledReads, objectPluralLabel, viewLabel, dashboardLabel, pageLabel, reportLabel, language, t, drafts, appPackageId]);
 }
 
 /**

@@ -21,6 +21,7 @@ import {
 import {
   ACTION_TARGET_CONTEXT_DESCRIPTIONS,
   ACTION_TARGET_CONTEXT_MEMBERS,
+  isBrowserTimeZoneName,
   misspeltBrowserTimeZoneHole,
 } from './action-target-context';
 
@@ -33,6 +34,16 @@ describe('${ctx.browserTimeZone} (#41301)', () => {
       expect(ACTION_TARGET_CONTEXT_DESCRIPTIONS[member]).toBeTruthy();
     }
   });
+
+  it.each(['UTC', 'Asia/Singapore', 'Etc/GMT+5', 'America/Argentina/Buenos_Aires', 'America/Port-au-Prince', 'A'.repeat(64)])(
+    '`%s` is shaped like an IANA name (#41475)',
+    (zone) => expect(isBrowserTimeZoneName(zone)).toBe(true),
+  );
+
+  it.each(['', '+01:00', '-05:30', '..', 'Asia/../../admin', 'UTC?x=1', '/Asia/Singapore', 'Asia/', 'Asia/Ho Chi Minh', 'A'.repeat(65)])(
+    '`%s` is not (#41475)',
+    (zone) => expect(isBrowserTimeZoneName(zone)).toBe(false),
+  );
 
   it('is accepted in an api target', () => {
     const parsed = ActionSchema.safeParse({

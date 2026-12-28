@@ -12,6 +12,7 @@
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { LONG_LIST_MEMBERS } from '@objectstack/core';
 import type { DriverOptions, FilterCondition, QueryAST } from '@objectstack/spec/data';
 import { SqlDriver } from './sql-driver.js';
 import { DIALECT_CELLS, PG_CELL, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
@@ -187,17 +188,33 @@ function measureBounded(cell: DialectCell): void {
     // [#42900] The cut carries the filter three times, and PostgreSQL serves
     // 65,535 parameters in one statement: a longer list is read by the plain
     // order, which carries it once.
-    it('a filter with a list so long that three copies pass the parameter limit: the plain order, the same rows', async () => {
+    it('a filter with so many values that three copies pass the parameter limit: the plain order, the same rows', async () => {
       const expected = await reference(PAGED, `owner_id = 'me'`, 'desc', 7, 3);
       for (const [length, cut] of [[21_843, true], [21_844, false], [60_000, false]] as const) {
-        const list = ['me', ...Array.from({ length: length - 1 }, (_, i) => `nobody${i}`)];
+        // Lists short enough to be sent value by value, each naming the one owner.
+        const lists: string[][] = [];
+        for (let left: number = length; left > 0; left -= LONG_LIST_MEMBERS) {
+          lists.push(['me', ...Array.from({ length: Math.min(left, LONG_LIST_MEMBERS) - 1 }, (_, i) => `nobody${i}`)]);
+        }
+        const where: FilterCondition = { $and: lists.map((list) => ({ owner_id: { $in: list } })) };
         let rows: Row[] = [];
         const sent = await statementsOf(driver, async () => {
-          rows = await driver.find(PAGED, { object: PAGED, where: { owner_id: { $in: list } }, orderBy: orderBy('desc'), limit: 7, offset: 3 } as QueryAST, BYPASS);
+          rows = await driver.find(PAGED, { object: PAGED, where, orderBy: orderBy('desc'), limit: 7, offset: 3 } as QueryAST, BYPASS);
         });
         expect(rows.map((r) => r.id), `${length} values`).toEqual(expected);
         expect(sent[sent.length - 1].includes('__os_instant_bound'), `${length} values`).toBe(cut);
       }
+    });
+
+    it('one list of that length is one bound value, so the bounded page stays', async () => {
+      const expected = await reference(PAGED, `owner_id = 'me'`, 'desc', 7, 3);
+      const list = ['me', ...Array.from({ length: 69_999 }, (_, i) => `nobody${i}`)];
+      let rows: Row[] = [];
+      const sent = await statementsOf(driver, async () => {
+        rows = await driver.find(PAGED, { object: PAGED, where: { owner_id: { $in: list } }, orderBy: orderBy('desc'), limit: 7, offset: 3 } as QueryAST, BYPASS);
+      });
+      expect(rows.map((r) => r.id)).toEqual(expected);
+      expect(sent[sent.length - 1]).toContain('__os_instant_bound');
     });
 
     it('nothing matches: an empty page', async () => {

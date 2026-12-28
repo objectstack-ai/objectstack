@@ -50,6 +50,7 @@ import { classifyLoadError } from '@object-ui/react';
 import { recordDisplayValueAt, resolveNameField } from '@object-ui/core';
 import type { FeedItem, FeedItemType, FieldChangeEntry } from '@object-ui/types';
 import type { FeedFilterMode } from '../RecordActivityTimeline';
+import { companyChangeOf } from '../companyChange';
 
 const FILTER_MODE_VALUES: readonly string[] = FEED_FILTER_MODES;
 const FEED_ITEM_TYPE_VALUES: readonly string[] = FEED_ITEM_TYPES;
@@ -573,6 +574,15 @@ export function activityFieldChangesOf(row: SysActivityRow): ActivityFieldChange
     });
   }
   return out;
+}
+
+/**
+ * A feed item of a move to another company: the change with both sides by id.
+ * Package-local hand-off, written by {@link activityRowToFeedItem} and named by
+ * `RecordActivityTimeline`, never authored.
+ */
+export interface CompanyChangeFact {
+  companyChange?: FieldChangeEntry;
 }
 
 /** A row as `sys_activity` returns it. Loose on purpose: the block reads a
@@ -1362,9 +1372,10 @@ export function activityRowToFeedItem(
       : mapped;
   const changedFields = activityChangedFields(row);
   const fieldChanges = activityFieldChangesOf(row);
+  const companyChange = companyChangeOf(row.metadata);
   const recordFacts = activityRecordFacts(row);
   const agentRun = activityAgentRun(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplates);
-  const item: FeedItem & ActivityRecordFacts & PerformerActorFacts = {
+  const item: FeedItem & ActivityRecordFacts & PerformerActorFacts & CompanyChangeFact = {
     id: row.id as string | number,
     type: feedType,
     // `systemActorLabel` only when no person can be named (objectui#12067):
@@ -1394,6 +1405,8 @@ export function activityRowToFeedItem(
     // Each changed field with its before and after values, as served to this
     // reader (objectstack#36290). See `activityFieldChangesOf`.
     ...(fieldChanges ? { fieldChanges } : {}),
+    // A move to another company, by id: the timeline reads the names (objectstack#44086).
+    ...(companyChange ? { companyChange } : {}),
     // Which record the summary names, and by what name, as stored
     // (objectstack#29962). See `withReaderRecordName`.
     ...recordFacts,

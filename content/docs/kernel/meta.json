@@ -4,9 +4,10 @@
     "architecture",
     "events",
     "services",
-    "services-checklist",
     "runtime-services",
     "contracts",
-    "cluster"
+    "cluster",
+    "---For platform maintainers---",
+    "services-checklist"
   ]
 }

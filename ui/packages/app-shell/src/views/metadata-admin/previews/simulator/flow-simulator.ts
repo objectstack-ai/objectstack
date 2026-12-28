@@ -424,7 +424,9 @@ export class FlowSimulator {
     }
 
     if (MOCKED_SIDE_EFFECT.has(type) || type === 'script') {
-      const wrote = this.applyMock(node);
+      const list = type === 'create_record' ? this.createList(node) : undefined;
+      if (list && 'error' in list) return this.record(node.id, type, node.label, 'error', { error: list.error });
+      const wrote = this.applyMock(node, list?.result);
       return this.proceed(node, 'mocked', {
         wrote,
         note: this.mockNote(node),
@@ -683,20 +685,46 @@ export class FlowSimulator {
   // ---- helpers ------------------------------------------------------------
 
   /**
-   * Apply a node's mock output to the simulation variables; returns what it
+   * A `create_record` over a list (`collection`): the result it answers when
+   * every record is created, or why the executor would fail the node, for a
+   * `collection` that cannot be evaluated or is no list. `undefined` for the
+   * form that creates one record.
+   */
+  private createList(node: SimNode): { result: Record<string, unknown> } | { error: string } | undefined {
+    const collection = node.config?.collection;
+    if (collection === undefined) return undefined;
+    const refused = configRefusal('create_record', node);
+    if (refused) return { error: refused };
+    let items: unknown = collection;
+    if (isExpressionEnvelopeShaped(collection)) {
+      const evaluated = evalValueEnvelope(collection, this.state.variables, this.locale);
+      if (!evaluated.ok) return { error: `collection: ${evaluated.error}` };
+      items = evaluated.value;
+    }
+    if (!Array.isArray(items)) {
+      const ref = String((collection as { source?: unknown }).source ?? '');
+      return { error: this.say('engine.flowSim.note.createCollectionNotList', { ref }) };
+    }
+    const ids = items.map((_, i) => `${node.id}-${i + 1}`);
+    return { result: { total: items.length, created: items.length, refused: 0, ids, refusals: [] } };
+  }
+
+  /**
+   * Apply a node's mock output to the simulation variables, or `otherwise` when
+   * the author gave none; returns what it
    * wrote. Only the singular `outputVariable` binds — the script node's legacy
    * `outputVariables` list is deliberately ignored, because the engine never
    * binds those names (framework#4278); simulating them taught authors a
    * binding that does not exist at run time.
    */
-  private applyMock(node: SimNode): Record<string, unknown> | undefined {
+  private applyMock(node: SimNode, otherwise: unknown = {}): Record<string, unknown> | undefined {
     const cfg = node.config ?? {};
     const mock = this.mocks[node.id];
     const wrote: Record<string, unknown> = {};
 
     const single = str(cfg.outputVariable);
     if (single) {
-      wrote[single] = mock !== undefined ? mock : {};
+      wrote[single] = mock !== undefined ? mock : otherwise;
       this.state.variables[single] = wrote[single];
     }
     return Object.keys(wrote).length ? wrote : undefined;

@@ -282,7 +282,7 @@ describe('ObjectGrid groups on the server (objectui#7189)', () => {
     await vi.waitFor(() => expect(groupRows()).toHaveLength(5));
     const chip = groupRowEl('Northgate Operations').querySelector('.group-aggregations')?.textContent ?? '';
     // 1 + 2 + … + 86 over the whole unit.
-    expect(chip).toContain(`sum: ${(86 * 87) / 2}`);
+    expect(chip).toContain('Sum: 3,741');
     // …and the query asked for it by the spec's own alias.
     const [, query] = ds.queryGroupHeaders.mock.calls[0];
     expect(query.aggregations).toContainEqual({ function: 'sum', field: 'amount', alias: 'sum_amount' });

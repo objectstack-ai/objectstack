@@ -312,13 +312,11 @@ describe('"New similar" on a read-only base\'s rows (objectstack#36905)', () => 
     expect(newSimilar('crm_rep_copy')).toBeNull();
   });
 
-  it('the copy opens at its metadata address in the package the clone door names', async () => {
+  it('the copy opens on its Access page in the package the clone door names', async () => {
     const calls = serveClone({ permissionSet: { name: 'my_rep', label: 'My rep' }, package: PAIR, notice: 'Saved.' });
     await openBaseList();
     await copyFrom('crm_rep');
-    await waitFor(() =>
-      expect(where()).toBe(`/studio/${PAIR}/metadata/permission/my_rep?package=${encodeURIComponent(PAIR)}`),
-    );
+    await waitFor(() => expect(where()).toBe(`/studio/${PAIR}/access-sets?set=my_rep`));
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain('/security/permission-sets/crm_rep/clone');
   });

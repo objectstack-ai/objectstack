@@ -260,6 +260,9 @@ export const SPEC_ACTION_KEYS = [
   // the action's confirm or param dialog. `ActionDef` declares it (derived),
   // and both dialogs draw it.
   'cancelText',
+  // Authoring only, with `handler`, `memoryMb` and `timeoutMs` below (objectstack#13718, #45611): the
+  // build turns them into `body`, so no served action carries them.
+  'capabilities',
   'component',
   'confirmText',
   // Added to `ActionSchema` in @objectstack/spec 17.0.0-rc.6. Listed here purely
@@ -288,9 +291,11 @@ export const SPEC_ACTION_KEYS = [
   // does NOT declare it and the runner does not read it: the spec's own
   // enforcement is `@objectstack/lint`'s authoring-time check.
   'execution',
+  'handler',
   'icon',
   'label',
   'locations',
+  'memoryMb',
   'method',
   'mode',
   'name',
@@ -389,6 +394,7 @@ export const SPEC_ACTION_KEYS = [
   // not reported as having an unknown key. `ActionDef` does NOT declare it and
   // the runner does not read it.
   'texts',
+  'timeoutMs',
   'type',
   'undoable',
   'variant',

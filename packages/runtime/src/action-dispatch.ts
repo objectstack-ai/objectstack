@@ -29,11 +29,18 @@
  *    bridge's invokability check (`isHeadlessInvokableAction`): a script action
  *    with no handler binding is not run for an agent.
  *
- * One rule holds under BOTH postures: an AI service account (`principalKind:
- * 'agent'`, no `onBehalfOf`) never confirms an action for itself (ADR-0151 D3
- * rule 3), so the `ai.requiresConfirmation` gate refuses it at every door,
- * whatever the request carries. For a person and a delegated agent the gate
- * stays an `ai`-posture rule.
+ * Two rules hold under BOTH postures for an AI service account
+ * (`principalKind: 'agent'`, no `onBehalfOf`), and stay `ai`-posture rules for
+ * a person and a delegated agent:
+ *
+ *  - it runs a script or body action only where the action's author opted it
+ *    into AI (`ai.exposed: true`): the body runs elevated, and an account
+ *    starts no elevated run on its own say (ADR-0151 Non-goals), the rule
+ *    `flow-start-admission.ts` asks of a flow that runs as the system. A flow,
+ *    an api forward and a declarative update run as the account, so under
+ *    `rest` they are not asked it;
+ *  - it never confirms an action for itself (ADR-0151 D3 rule 3), so the
+ *    `ai.requiresConfirmation` gate refuses it whatever the request carries.
  *
  * Every other refusal is the REST door's under both postures, at the REST
  * door's point in the order, so a `url` action whose caller lacks its declared
@@ -60,12 +67,14 @@ import {
 import { readNamespacePositionSegment } from '@objectstack/spec/kernel';
 import { actionsDoorAnswerOf, declaredUserMessage, earnedAnswerOf, staleSummaryAnswerLines, type SummaryRecomputeRefusal } from '@objectstack/types';
 import { standardErrorCodeForHttpStatus } from '@objectstack/spec/api';
+import { isBrowserTimeZoneName } from '@objectstack/spec/browser-safe';
 import type { AIActionConfirmation, ActionConfirmationPending } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import * as actionExec from './action-execution.js';
 import type { ActionExecutionDeps } from './action-execution.js';
 import { apiActionAttachmentResponse, type ApiActionAttachmentAnswer } from './action-forward-attachment.js';
 import { actionDeploymentGateRefusal } from './action-deployment-gate.js';
+import { membershipStartRefusal } from './flow-start-admission.js';
 import { toolRecordConfirmationRefusal, toolRecordOpeningOf } from './tool-record-opening.js';
 import {
     actionInvocationBranch,
@@ -83,9 +92,6 @@ import { HttpDispatcher, resolverPlacedEnvironmentOf, type HttpProtocolContext, 
 import type { DomainHandlerDeps } from './domain-handler-registry.js';
 // [ADR-0106 D1] The run doors' visibility question: the `/meta` projection's.
 import { actionRunFieldVisibilityRefusal, actionRunMasker, projectActionForCaller } from './action-run-visibility.js';
-
-/** [#41301] The shape of an IANA time zone name the action door admits as `browserTimeZone`. */
-const IANA_TIME_ZONE_SHAPE = /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/;
 
 /**
  * Which door's rules an action call is admitted under — see the module
@@ -247,14 +253,22 @@ class ActionDefinitionReadFault extends Error {
  * [ADR-0110 D3] The sequence's answer for a name its resolution found no
  * declaration for — and, [ADR-0106 D1], for an action the caller is not shown,
  * where the door states no answer of its own.
+ *
+ * One sentence for both, so it has to be true of both: it says what the caller
+ * can run, never that the declaration is missing, and names each case only as
+ * a possibility. "For example": an action is also not shown where the caller's
+ * access to an `objectOverride` param's object cannot be determined. What is
+ * wrong with an undeclared handler is told to the app's author by the startup
+ * inventory (`[action-governance]`, ADR-0110 D5).
  */
 function undeclaredActionRefusal(actionName: string, objectName: string): ActionRefusal {
     return {
         message:
-            `Action '${actionName}' on '${objectName}' has no declaration — ` +
-            `add \`defineAction({ name: '${actionName}', … })\`, or register the handler under a ` +
-            `declared action's \`target\`. Undeclared handlers cannot be permission-gated ` +
-            `(ADR-0110 D3); startup logs every one of them under [action-governance].`,
+            `There is no action '${actionName}' on '${objectName}' that you can run. ` +
+            `It may not be shown to you, for example because it names a field that you may not read, ` +
+            `or it may not be declared: an app declares it with ` +
+            `\`defineAction({ name: '${actionName}', … })\`, or registers the handler under a ` +
+            `declared action's \`target\`.`,
         status: 404,
     };
 }
@@ -481,9 +495,9 @@ async function confirmAdmittedAction(
 }
 
 /**
- * The `ai` posture's refusal of an action its author did not expose to AI —
- * the fail-closed `sys_*` gate and the `ai.exposed` opt-in alike: `403` with
- * the ADR-0112 code `PERMISSION_DENIED` in the envelope.
+ * The refusal of an action its author did not expose to AI — the fail-closed
+ * `sys_*` gate and the `ai.exposed` opt-in alike: `403` with the ADR-0112 code
+ * `PERMISSION_DENIED` in the envelope.
  */
 function aiExposureRefusal(message: string): ActionRefusal {
     return { message, status: 403, details: { code: standardErrorCodeForHttpStatus(403) } };
@@ -583,11 +597,16 @@ async function admitResolvedAction(
         // not expose this action to an agent), never an argument fault: `403
         // PERMISSION_DENIED`, the answer `resume_run` and the MCP record tools
         // give for the same condition, so an agent stops instead of retrying
-        // with new arguments. The REST posture never reads either gate.
+        // with new arguments. The REST posture never reads this one.
         const systemObjectError = actionExec.systemObjectActionExposureError(deps, actionDef, objectName);
         if (systemObjectError) return refuse(aiExposureRefusal(systemObjectError));
-        // [#2849 / ADR-0011] The AI-exposure gate, fail-closed: bodies run
-        // trusted, so only actions the author exposed to AI may run for an agent.
+    }
+    // [#2849 / ADR-0011] The AI-exposure gate, fail-closed: bodies run
+    // trusted, so only actions the author exposed to AI may run for an agent.
+    // [ADR-0151 Non-goals] Asked under BOTH postures for an AI service account
+    // at an action whose body runs trusted; under `ai` only for everyone else.
+    if (posture === 'ai'
+        || (actionExec.isAiServiceAccountCaller(wiring.ec) && actionExec.dispatchesThroughHandlerRegistry(actionDef))) {
         // [A10, A9 G-c] A call the tool-record door opened is answered by the
         // door's derivation instead; `actionIsAiExposed` itself never changes.
         const exposureError = opening ? null : actionExec.actionAiExposureError(deps, actionDef, objectName);
@@ -677,6 +696,15 @@ async function admitResolvedAction(
     const typeError = actionExec.headlessActionTypeError(deps, actionDef, objectName);
     if (typeError) return refuse(posture === 'ai' ? aiDoorNotInvokableRefusal(actionName, actionDef) : { message: typeError, status: 400 });
 
+    // [Maintainer ruling, 2026-12-23] Who starts a flow is a member of an
+    // organization, as at the trigger routes. Asked here, before the target
+    // name is resolved and before any record is read, so a refused caller gets
+    // the one answer whatever flow the action names.
+    if (actionType === 'flow' && !actionExec.isDeclarativeUpdateAction(actionDef)) {
+        const outside = membershipStartRefusal(wiring.ec);
+        if (outside) return refuse({ message: outside.message, status: outside.status, details: { code: outside.code } });
+    }
+
     // A flow action on a kernel with no automation service is a deployment
     // gap, not a business failure. [#15079] `operation` before `type`.
     if (actionType === 'flow' && !actionExec.isDeclarativeUpdateAction(actionDef)
@@ -694,7 +722,7 @@ async function admitResolvedAction(
     // [#25976] The body, and then its params bag, must be objects before the
     // param contract or any handler reads them; `undefined` / `null` stay the
     // legal bodyless call and an absent `params` key keeps its empty bag.
-    const invalidBody = (message: string, failure: { field: string; code: 'invalid_type' | 'invalid_value'; message: string }) =>
+    const invalidBody = (message: string, failure: { field: string; code: 'invalid_type' | 'invalid_value' | 'invalid_format'; message: string }) =>
         refuse({ message, status: VALIDATION_FAILED_STATUS, details: validationFailureDetails(validationFailure(message, [failure])) as ActionRefusal['details'] });
     const bodyFailure = objectValueFailure('(body)', call.body ?? {});
     if (bodyFailure) return invalidBody(`Invalid action body — ${bodyFailure.message}`, bodyFailure);
@@ -719,14 +747,14 @@ async function admitResolvedAction(
         return invalidBody(`Invalid action body — ${message}`, { field: 'browserTimeZone', code: 'invalid_type', message });
     }
     // The shape of an IANA name, as the refusal states: slash-joined segments
-    // of letters, digits, `_`, `+` and `-`, at most 64 characters. A value of
+    // of letters, digits, `_`, `+` and `-`, at most 64 characters. The rule is
+    // the spec's, which the console reads before it sends a zone. A value of
     // any other shape (`..`, a stray `/`, a query) is refused before it can
     // reach a hole.
-    if (typeof browserTimeZone === 'string' && browserTimeZone !== ''
-        && (browserTimeZone.length > 64 || !IANA_TIME_ZONE_SHAPE.test(browserTimeZone))) {
+    if (typeof browserTimeZone === 'string' && browserTimeZone !== '' && !isBrowserTimeZoneName(browserTimeZone)) {
         const message = 'The member `browserTimeZone` must be an IANA time zone name (slash-joined segments of letters, '
             + 'digits, `_`, `+` and `-`, at most 64 characters), for example `Asia/Singapore`.';
-        return invalidBody(`Invalid action body — ${message}`, { field: 'browserTimeZone', code: 'invalid_value', message });
+        return invalidBody(`Invalid action body — ${message}`, { field: 'browserTimeZone', code: 'invalid_format', message });
     }
     // An action not bound to an object accepts no record, on any arm and for
     // any caller: judged on the declaration the call resolved to, never on the

@@ -281,7 +281,7 @@ describe('runtime publish gate (#4463)', () => {
       // the invariant under test is "every context collection is present and
       // empty", so it has to name the whole set or it stops measuring the shape
       // it exists for.
-      expect(s.baseline).toEqual({ objects: [], permissions: [], books: [], datasets: [], flows: [] });
+      expect(s.baseline).toEqual({ objects: [], permissions: [], books: [], datasets: [], flows: [], hooks: [] });
       expect(s.candidate.books).toEqual([{ name: 'b1' }]);
     });
   });

@@ -991,8 +991,8 @@ export function splitSpecifier(specifier) {
  * document — was measured too, and it is the naive version this file's header
  * warns about: 14 distinct non-member names across 26 sites, of which 5 are
  * legitimate by construction and would have to be muted one by one —
- * `@objectstack/security-enterprise` (the enterprise edition, whose install
- * hint `packages/cli` PRINTS and `capability-preflight.test.ts` pins),
+ * `@objectstack/security-enterprise` (the enterprise edition, named by
+ * `PLATFORM_PLUGIN_WIRED_RUNTIMES`),
  * `@objectstack/service-tenant` (the cloud runtime, so named in
  * `packages/spec/src/system/constants/platform-object-names.ts`),
  * `@objectstack/framework` (the umbrella install name), and the two package

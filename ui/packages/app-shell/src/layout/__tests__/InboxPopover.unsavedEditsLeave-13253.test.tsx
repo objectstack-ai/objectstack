@@ -64,6 +64,8 @@ vi.mock('@object-ui/components', async (importOriginal) => ({
 }));
 
 import { InboxPopover, type InboxNotification } from '../InboxPopover';
+// The source's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { registerUnsavedEdits } from '../../chrome/unsavedEdits';
 
 const QUESTION = 'Leave this page and drop your edit?';
@@ -109,7 +111,7 @@ afterEach(() => {
 describe('the inbox popover asks before leaving a page with unsaved edits (objectui#13253)', () => {
   it.each([
     ['View approvals', '/apps/crm/system/approvals'],
-    ['View all notifications', '/apps/crm/sys_inbox_message?view=mine'],
+    ['View all notifications', '/apps/crm/inbox'],
     ['Assigned to you', '/apps/crm/crm_deal/42'],
   ])('a dirty page: "%s" asks; Cancel never navigates, OK goes to %s', async (label, target) => {
     release = registerUnsavedEdits(QUESTION);

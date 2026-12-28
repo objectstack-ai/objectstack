@@ -913,7 +913,7 @@
       },
       {
         "id": "ar_clerk",
-        "role": "Accounts receivable clerk, Finance, organization-wide — e09",
+        "role": "Accounts receivable clerk, Finance, organization-wide — e09, who records payments",
         "hidden": {"fields": [{"object": "product", "field": "unit_cost"}]}
       }
     ],

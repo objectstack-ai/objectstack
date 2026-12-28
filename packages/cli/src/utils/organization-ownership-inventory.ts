@@ -132,6 +132,18 @@ export type RowPredicate = readonly RowCondition[];
  */
 export type Anchor = OrganizationOwnershipAnchor;
 
+/** An anchor through the rows that hold this one. */
+export type HolderAnchor = Extract<Anchor, { kind: 'holder' }>;
+
+/**
+ * The objects whose `holder` anchors are ONE question instead of an order: a
+ * row takes an organization only when every stamped holder, of every kind the
+ * entry names, agrees on it. A stored file is held by attachments and by their
+ * versions alike, and service-storage's backfill judges the two together.
+ * Platform-only: a host's anchors are always tried in order.
+ */
+export const JOINTLY_HELD_OBJECTS: ReadonlySet<string> = new Set(['sys_file']);
+
 /**
  * A named row population the plan counts on a table: rows matching `where`
  * over the whole table, or with `conflictBy` the GROUPS of those rows holding
@@ -540,8 +552,12 @@ export const ORGANIZATION_OWNERSHIP_INVENTORY: readonly InventoryEntry[] = [
     object: 'sys_file',
     census: P1,
     fate: 'attribution',
-    citation: `${C7_FATE_3}; the shape of service-storage backfill-sys-file-organizations.ts (field reference, then attachment holders)`,
-    anchors: [subject('ref_object', 'ref_id'), { kind: 'holder', holderObject: 'sys_attachment', holderKey: 'file_id' }],
+    citation: `${C7_FATE_3}; the shape of service-storage backfill-sys-file-organizations.ts (field reference, then attachment and attachment version holders together)`,
+    anchors: [
+      subject('ref_object', 'ref_id'),
+      { kind: 'holder', holderObject: 'sys_attachment', holderKey: 'file_id' },
+      { kind: 'holder', holderObject: 'sys_attachment_version', holderKey: 'file_id' },
+    ],
   },
   { object: 'sys_upload_session', census: P1, fate: 'attribution', citation: `${C7_FATE_3}; the session's file carries the organization`, anchors: [parent('file_id', 'sys_file')] },
   {
@@ -586,6 +602,7 @@ export const ORGANIZATION_OWNERSHIP_INVENTORY: readonly InventoryEntry[] = [
   },
   { object: 'sys_share_link', census: P1, fate: 'attribution', citation: `${D3_ORG_ROWS}; the linked record carries the organization`, anchors: [subject('object_name', 'record_id')] },
   { object: 'sys_attachment', census: P1, fate: 'attribution', citation: `${D3_ORG_ROWS}; the attachment's parent record carries the organization`, anchors: [subject('parent_object', 'parent_id')] },
+  { object: 'sys_attachment_version', census: PMAIN, fate: 'attribution', citation: `${CENSUS_MAIN} (in reach, added since the first census); the version's attachment carries the organization`, anchors: [parent('attachment_id', 'sys_attachment')] },
   {
     object: 'sys_activity',
     census: P1,
@@ -776,6 +793,14 @@ export const ORGANIZATION_OWNERSHIP_INVENTORY: readonly InventoryEntry[] = [
       'clock and datastore, written by each pass under the system context, never by organization',
   },
   {
+    object: 'sys_write_receipt',
+    census: PMAIN,
+    fate: 'column-drop',
+    citation:
+      `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: whether a save was stored, written by the driver in the ` +
+      'transaction of the save, with the organization only inside the hash that is its id',
+  },
+  {
     object: 'sys_knowledge_sync_state',
     census: PMAIN,
     fate: 'column-drop',
@@ -831,6 +856,14 @@ export const ORGANIZATION_OWNERSHIP_INVENTORY: readonly InventoryEntry[] = [
     citation:
       `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: one row per declared sharing rule, the rule version whose ` +
       'grants the background backfill completed, written under the system context, never by organization',
+  },
+  {
+    object: 'sys_sharing_rule_pass',
+    census: PMAIN,
+    fate: 'column-drop',
+    citation:
+      `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: one row per sharing rule, how far its whole recompute has ` +
+      'come, written under the system context, never by organization',
   },
   // #30959 (ruling record 6718345088, fork 1 (a)) — an identity-provider group
   // mapping is saved by the platform administrator for one SCIM connection and

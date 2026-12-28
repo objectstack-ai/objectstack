@@ -70,11 +70,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "O cabeçalho Message-ID, sem os sinais de menor e maior"
       },
       in_reply_to: {
-        label: "In-Reply-To",
+        label: "Em resposta a",
         help: "O cabeçalho In-Reply-To: os IDs das mensagens a que esta responde, separados por espaços"
       },
       reference_ids: {
-        label: "References",
+        label: "Referências",
         help: "O cabeçalho References: os IDs das mensagens da conversa, separados por espaços"
       },
       from_address: {
@@ -86,7 +86,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "O nome de exibição do primeiro endereço From"
       },
       sender_address: {
-        label: "Sender",
+        label: "Remetente real",
         help: "O cabeçalho Sender, quando a mensagem o tem"
       },
       reply_to: {

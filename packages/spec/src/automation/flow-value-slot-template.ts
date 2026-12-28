@@ -197,9 +197,10 @@
  * A `$User` path that never resolved served nothing in every run, and the
  * sentence says leaving the value out keeps exactly that.
  *
- * ## A `loop`'s or a `map`'s collection — the list must be one
+ * ## A `collection` — the list must be one
  *
- * A `collection` is the list the node iterates (`COLLECTION_SLOTS`, keyed by
+ * A `collection` is the list a `loop` or a `map` iterates, or a `create_record`
+ * creates its records from (`COLLECTION_SLOTS`, keyed by
  * the ledger entry). Its literal is an inline array, iterated AS WRITTEN: the
  * executors never interpolated one, so its strings are data, and this judge
  * reads only the value itself — a string carrying a token. The remedy is the
@@ -362,6 +363,9 @@ function runUserIdRemedy(text: string, write: Write): string {
   );
 }
 
+/** Whose day each spelling names: the two part in an organization outside UTC (#44135). */
+const TODAY_NAMES = 'The macro named the UTC day; `today()` names the day in the organization\'s time zone.';
+
 /** The remedy for a date macro as a whole value — its CEL string form, and where the two part. */
 function dateMacroRemedy(token: Token, write: Write): string {
   const macro = celDateMacro(token.inner)!;
@@ -369,7 +373,7 @@ function dateMacroRemedy(token: Token, write: Write): string {
   const offset = /[+-]/.test(token.inner);
   return (
     `Write \`${token.text}\` as ${write(macro.source)}: \`${today ? 'isoDate' : 'isoDatetime'}\` writes the `
-    + `${today ? 'date' : 'timestamp'} as the ISO text the macro wrote, on the UTC calendar.`
+    + (today ? `date as the ISO text the macro wrote. ${TODAY_NAMES}` : 'timestamp as the ISO text the macro wrote, on the UTC calendar.')
     + (!today && offset ? ' `addDays(now(), …)` keeps the time of day, where `daysFromNow` would land on midnight.' : '')
     + (macro.edge ? ` ${macro.edge}` : '')
   );
@@ -476,7 +480,8 @@ function remedyFor(value: string, tokens: readonly Token[], write: Write): strin
     } else if (token.kind === 'date-macro') {
       const macro = celDateMacro(token.inner)!;
       sentences.push(
-        `\`${token.text}\` is \`${macro.source}\`, the ISO text the macro wrote on the UTC calendar.`
+        `\`${token.text}\` is \`${macro.source}\`, `
+        + (/^TODAY/.test(token.inner) ? `ISO text as the macro wrote. ${TODAY_NAMES}` : 'the ISO text the macro wrote on the UTC calendar.')
         + (macro.edge ? ` ${macro.edge}` : ''),
       );
     }
@@ -850,11 +855,11 @@ const SCREEN_VALUE_SLOTS: Readonly<Record<string, ScreenSlot>> = {
 
 /**
  * The ledger entries (`<nodeType> <path>`) that are a node's COLLECTION — the
- * list a `loop` or a `map` iterates (#19939; see the module docblock, "A
- * `loop`'s or a `map`'s collection") — judged with
+ * list a `loop` or a `map` iterates (#19939), or a `create_record` creates its
+ * records from; see the module docblock, "A `collection`". Judged with
  * {@link ValueSlotTemplateOptions.collection}.
  */
-const COLLECTION_SLOTS: ReadonlySet<string> = new Set(['loop collection', 'map collection']);
+const COLLECTION_SLOTS: ReadonlySet<string> = new Set(['loop collection', 'map collection', 'create_record collection']);
 
 /**
  * [#19939] The ledger entries (`<nodeType> <path>`) that name who a `notify`

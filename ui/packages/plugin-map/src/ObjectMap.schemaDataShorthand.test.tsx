@@ -111,7 +111,7 @@ describe('ObjectMap — the bare-array `schema.data` shorthand is retired (objec
 
     render(<ObjectMap schema={schema} />);
 
-    await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
     expect(screen.queryAllByTestId('map-marker')).toHaveLength(0);
   });
 
@@ -150,7 +150,7 @@ describe('ObjectMap — the bare-array `schema.data` shorthand is retired (objec
       </SchemaRendererProvider>,
     );
 
-    await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
     expect(screen.queryAllByTestId('map-marker')).toHaveLength(0);
   });
 
@@ -216,7 +216,7 @@ describe('ObjectMap — the bare-array `schema.data` shorthand is retired (objec
 
     render(<ObjectMap schema={schema} />);
 
-    await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
     await waitFor(() => expect(screen.getAllByTestId('map-marker')).toHaveLength(2));
 
     const markers = screen.getAllByTestId('map-marker');

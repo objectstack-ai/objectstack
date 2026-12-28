@@ -49,7 +49,7 @@
 
 // Pays the lint root's first load at collection, never inside a clocked case.
 import './__fixtures__/lint-root-preload.testkit.js';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import type { ServiceObject } from '@objectstack/spec/data';
 import { ObjectQL } from './engine.js';
@@ -289,7 +289,7 @@ describe('#7559 — the revert reads the history row under the key the writer st
         const commits = await protocol.listCommits({ packageId: PKG });
         const target = commits.find((c) => c.id === p2.commitId)!;
         expect(target.items).toEqual([
-            { type: 'view', name: 'cases', existedBefore: true, prevVersion: 2 },
+            { type: 'view', name: 'cases', existedBefore: true, prevVersion: 2, writtenVersion: 4 },
         ]);
 
         // …and #6215's `package_id` scoping is NOT what is in play here:
@@ -336,7 +336,7 @@ describe('#7559 — the revert reads the history row under the key the writer st
             created_at: '2026-08-11T00:00:00.000Z',
         });
 
-        const res = await protocol.revertCommit({ commitId: 'cmt_bogus' });
+        const res = await protocol.revertCommit({ commitId: 'cmt_bogus', laterEdits: 'replace' });
 
         expect(res.success).toBe(false);
         expect(res.failedCount).toBe(1);
@@ -349,5 +349,110 @@ describe('#7559 — the revert reads the history row under the key the writer st
         await expect(
             protocol.revertCommit({ commitId: 'cmt_nope' }),
         ).rejects.toMatchObject({ code: 'COMMIT_NOT_FOUND', status: 404 });
+    });
+});
+
+/**
+ * One revert takes back a whole commit whose items name each other. A restored
+ * view is judged against the object as it stands at that moment, so the view
+ * that names a dropped field again was refused `list-view-field-unknown` while
+ * the object was still to be walked: the answer was `success: false` with the
+ * object back and the view not, and the same revert sent again completed.
+ */
+describe('a revert restores an object and the views that name its fields in one call', () => {
+    let engine: ObjectQL;
+    let protocol: ObjectStackProtocolImplementation;
+    const P = 'app.fieldback';
+
+    const object = (...fields: string[]) => ({
+        name: 'fieldback_request', label: 'Request', sharingModel: 'public_read_write',
+        fields: Object.fromEntries(['title', ...fields].map((f) => [f, { type: 'text', label: f }])),
+    });
+    const view = (label: string, ...columns: string[]) => ({
+        name: 'requests', type: 'grid', label, object: 'fieldback_request', viewKind: 'list', columns: ['title', ...columns],
+    });
+    const publish = async (items: Array<[type: string, name: string, item: unknown]>): Promise<string> => {
+        for (const [type, name, item] of items) {
+            // `force`: the draft that drops a field is a destructive change the author confirms.
+            await protocol.saveMetaItem({ type, name, item, packageId: P, mode: 'draft', force: true } as any);
+        }
+        const res = await protocol.publishPackageDrafts({ packageId: P, message: 'publish' });
+        expect(res.failed).toEqual([]);
+        expect(res.success).toBe(true);
+        return res.commitId!;
+    };
+    const both = (o: unknown, v: unknown): Array<[string, string, unknown]> =>
+        [['object', 'fieldback_request', o], ['view', 'requests', v]];
+    /** What stands: the object's own fields, the view's columns, and the fields the registry serves. */
+    const standing = async () => {
+        const body = async (type: string, name: string) => JSON.parse(((await engine.findOne('sys_metadata', {
+            where: { type, name, state: 'active' },
+        })) as any).metadata);
+        const served = engine.registry.getObject('fieldback_request') as any;
+        return {
+            fields: Object.keys((await body('object', 'fieldback_request')).fields),
+            columns: (await body('view', 'requests')).columns,
+            served: ['title', 'note', 'reason'].filter((f) => served?.fields?.[f]),
+        };
+    };
+
+    beforeEach(async () => {
+        engine = new ObjectQL();
+        engine.registerDriver(makeStubDriver().driver, true);
+        await engine.init();
+        for (const o of [sysMetadataObject, sysMetadataHistoryObject, sysMetadataCommitObject]) engine.registry.registerObject(o, 'test');
+        engine.registry.installPackage({ id: P, name: P, version: '1.0.0', namespace: 'fieldback' } as any, 'authored');
+        protocol = new ObjectStackProtocolImplementation(engine);
+        (protocol as any).ensureOverlayIndex = async () => {};
+    });
+
+    it.each([
+        ['a dropped field and its column', ['note'], []],
+        ['an added field and its column', [], ['reason']],
+        ['a field replaced by another, in the object and in the view', ['note'], ['reason']],
+    ])('%s: one revert completes', async (_what, before, after) => {
+        await publish(both(object(...before), view('before', ...before)));
+        const commitId = await publish(both(object(...after), view('after', ...after)));
+        const beforeState = { fields: ['title', ...before], columns: ['title', ...before], served: ['title', ...before] };
+
+        const res = await protocol.revertCommit({ commitId });
+
+        expect(res.failed).toEqual([]);
+        expect(res).toMatchObject({ success: true, revertedCount: 2, failedCount: 0 });
+        expect(res.reverted).toHaveLength(2);
+        expect(res.reverted).toEqual(expect.arrayContaining([
+            { type: 'object', name: 'fieldback_request', action: 'restored' },
+            { type: 'view', name: 'requests', action: 'restored' },
+        ]));
+        expect(await standing()).toEqual(beforeState);
+
+        // The revert is a commit of its own, and it is taken back in one call too.
+        const back = await protocol.revertCommit({ commitId: res.revertCommitId! });
+        expect(back.failed).toEqual([]);
+        expect((await standing()).columns).toEqual(['title', ...after]);
+    });
+
+    it('a view that names a field still absent after the revert is refused, and the commit\'s other items are reverted', async () => {
+        await publish([...both(object('note'), view('before', 'note')), ['dashboard', 'fieldback_board', { name: 'fieldback_board', label: 'before', widgets: [] }]]);
+        const commitId = await publish([
+            // The walk takes the view first, and asks it again once the dashboard is back.
+            ['dashboard', 'fieldback_board', { name: 'fieldback_board', label: 'after', widgets: [] }],
+            ['view', 'requests', view('after')],
+        ]);
+        // The field goes in a LATER commit, which this revert does not take back.
+        await publish([['object', 'fieldback_request', object()]]);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        const res = await protocol.revertCommit({ commitId });
+
+        expect(res).toMatchObject({ success: false, revertedCount: 1, failedCount: 1 });
+        expect(res.reverted).toEqual([{ type: 'dashboard', name: 'fieldback_board', action: 'restored' }]);
+        expect(res.failed).toHaveLength(1);
+        expect(res.failed[0]).toMatchObject({ type: 'view', name: 'requests' });
+        expect(res.failed[0].error).toContain('list-view-field-unknown');
+        const logged = warn.mock.calls.filter(([line]) => String(line).includes('revert of view/requests failed'));
+        warn.mockRestore();
+        expect(logged).toHaveLength(1);
+        expect((await standing()).columns).toEqual(['title']);
     });
 });

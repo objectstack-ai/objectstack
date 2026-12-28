@@ -14,6 +14,7 @@ import {
   SysSecret,
   SysSettingAudit,
   SysTrustedKey,
+  SysWriteReceipt,
 } from './system/index.js';
 
 /**
@@ -58,6 +59,8 @@ const DEPLOYMENT_LEVEL = [
   // [objectstack#38710] 检索词条: one set of search words for the deployment,
   // written by platform administrators (the capability gates writes too).
   ['sys_search_term', SysSearchTerm],
+  // [#44543] One row per save in a short transaction, written by the driver.
+  ['sys_write_receipt', SysWriteReceipt],
 ] as const;
 
 describe('[ADR-0131 D7] deployment-level plumbing: no tenant column, platform-only reads', () => {

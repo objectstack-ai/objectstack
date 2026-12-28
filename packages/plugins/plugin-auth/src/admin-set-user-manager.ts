@@ -52,12 +52,11 @@
  * ## The refusals, and why each one is HERE
  *
  * Every refusal below is enforced AT THE WRITE. That is not belt-and-braces
- * for the cycle check, it is the only enforcement that exists: the only
- * manager-chain walkers in the open tree are single-hop
- * (`ApprovalService.lookupManager` reads one row; `TeamGraphService.managerOf`
- * reads one row), and the multi-hop `subordinate_user_ids` resolver ships
- * only in `@objectstack/security-enterprise`, outside this repo. Nothing
- * downstream will catch a loop this endpoint lets in.
+ * for the cycle check, it is the only enforcement that exists: the
+ * manager-chain walkers are either single-hop (`ApprovalService.lookupManager`
+ * and `TeamGraphService.managerOf` read one row) or the hierarchy resolver of
+ * `@objectstack/plugin-sharing`, which stops at a loop without reporting it.
+ * Nothing downstream will refuse a loop this endpoint lets in.
  *
  *  1. **Self-assignment** (`userId === managerId`) — refused outright. An
  *     approver rung that resolves to the submitter is the whole failure this

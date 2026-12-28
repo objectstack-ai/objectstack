@@ -29,9 +29,10 @@ const TREND_LABEL_DEFAULTS: Record<string, string> = {
   'dashboard.trend.vsLastWeek': 'vs last week',
   'dashboard.trend.vsLastYear': 'vs last year',
   'dashboard.trend.vsYesterday': 'vs yesterday',
+  'dashboard.trend.vsPreviousMonth': 'vs previous month',
+  'dashboard.trend.vsPreviousQuarter': 'vs previous quarter',
+  'dashboard.trend.vsPreviousYear': 'vs previous year',
   'dashboard.trend.vsPreviousPeriod': 'vs previous period',
-  'dashboard.trend.vsThisMonth': 'vs this month',
-  'dashboard.trend.vsThisQuarter': 'vs this quarter',
 };
 
 const useTrendT = createSafeTranslation(TREND_LABEL_DEFAULTS, 'dashboard.trend.vsLastQuarter');
@@ -45,21 +46,20 @@ function trendLabelKey(label: string): string | undefined {
   const normalized = label.trim().toLowerCase().replace(/\s+/g, ' ');
   switch (normalized) {
     case 'vs last quarter':
-    case 'vs previous quarter':
       return 'dashboard.trend.vsLastQuarter';
+    case 'vs previous quarter':
+      return 'dashboard.trend.vsPreviousQuarter';
     case 'vs last month':
-    case 'vs previous month':
       return 'dashboard.trend.vsLastMonth';
+    case 'vs previous month':
+      return 'dashboard.trend.vsPreviousMonth';
     case 'vs last week':
     case 'vs previous week':
       return 'dashboard.trend.vsLastWeek';
     case 'vs last year':
-    case 'vs previous year':
       return 'dashboard.trend.vsLastYear';
-    case 'vs this month':
-      return 'dashboard.trend.vsThisMonth';
-    case 'vs this quarter':
-      return 'dashboard.trend.vsThisQuarter';
+    case 'vs previous year':
+      return 'dashboard.trend.vsPreviousYear';
     case 'vs yesterday':
       return 'dashboard.trend.vsYesterday';
     case 'vs previous period':
@@ -392,7 +392,7 @@ export const MetricWidget = ({
   // Keep them separate: swapping either for the other silently changes the
   // other surface's behaviour.
   const locale = useDisplayLocale();
-  const { language } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
 
   const resolvedLabel = useMemo(() => pickLocalized(label, language) || undefined, [label, language]);
 
@@ -448,7 +448,7 @@ export const MetricWidget = ({
       >
         {loading ? (
           <div className="flex items-center gap-2 text-muted-foreground" data-testid="metric-loading">
-            <Loader2 className="h-4 w-4 animate-spin" /><span className="text-sm">Loading…</span>
+            <Loader2 className="h-4 w-4 animate-spin" /><span className="text-sm">{t('dashboard.loading', { defaultValue: 'Loading…' })}</span>
           </div>
         ) : error ? (
           <div className="flex items-center gap-2" data-testid="metric-error" role="alert">
@@ -511,7 +511,7 @@ export const MetricWidget = ({
         {loading ? (
           <div className="flex items-center gap-2 text-muted-foreground" data-testid="metric-loading">
             <Loader2 className="h-4 w-4 animate-spin" />
-            <span className="text-sm">Loading…</span>
+            <span className="text-sm">{t('dashboard.loading', { defaultValue: 'Loading…' })}</span>
           </div>
         ) : error ? (
           <div className="flex items-center gap-2" data-testid="metric-error" role="alert">
@@ -529,9 +529,9 @@ export const MetricWidget = ({
                     deltaToneClass(shownTrend.direction, polarity),
                     (shownTrend.direction === 'neutral' || polarity === 'neutral') && "text-muted-foreground"
                   )}>
-                    {shownTrend.direction === 'up' && <ArrowUpIcon className="h-3 w-3 mr-1" />}
-                    {shownTrend.direction === 'down' && <ArrowDownIcon className="h-3 w-3 mr-1" />}
-                    {shownTrend.direction === 'neutral' && <MinusIcon className="h-3 w-3 mr-1" />}
+                    {shownTrend.direction === 'up' && <ArrowUpIcon className="h-3 w-3 me-1" />}
+                    {shownTrend.direction === 'down' && <ArrowDownIcon className="h-3 w-3 me-1" />}
+                    {shownTrend.direction === 'neutral' && <MinusIcon className="h-3 w-3 me-1" />}
                     {formatMetricDeltaPercent(shownTrend.value)}
                   </span>
                 )}

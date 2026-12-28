@@ -74,6 +74,7 @@ import type {
 import type { MetadataAuthoringGate, MetadataCredentialChannel } from './protocol-authoring-channel.js';
 import { objectExtensionItemRefusal } from './protocol-object-extension-item.js';
 import type { ProtocolHost } from './protocol-host.js';
+import type { HiddenHolderOf } from './protocol-hidden-rows.js';
 import { heldNameCreateRefusal, type HeldNameHost } from './protocol-held-name.js';
 
 export class ProtocolClassHeadFacet {
@@ -218,7 +219,9 @@ export class ProtocolClassHeadFacet {
             name: string,
             binding: string | null,
             artifactBacked: boolean,
-            source: string, actor?: string,): { intent: 'override-artifact' | 'runtime-only'; deriveRestoredBody: (historyBody: unknown) => Promise<unknown> } {
+            source: string, actor?: string,
+            /** [ADR-0150 D3] Stated for a rollback that named no package: what its refusal may not name. */
+            hidden?: HiddenHolderOf,): { intent: 'override-artifact' | 'runtime-only'; deriveRestoredBody: (historyBody: unknown) => Promise<unknown> } {
         const overridesShipped = artifactBacked && !isOwnPackageItem(host.engine, singularType, name, binding);
         // [ADR-0150 D4, #32552] The binding is judged against every package
         // that ships the name ({@link someShipperOf}): each namespace's holder
@@ -240,7 +243,7 @@ export class ProtocolClassHeadFacet {
         const deriveRestoredBody = pairRow
             ? async (historyBody: unknown): Promise<unknown> => {
                 const body = await deriveUnheld(historyBody);
-                const verdict = host.overrideWriteVerdict({ type: singularType, name, packageId: binding, item: body });
+                const verdict = host.overrideWriteVerdict({ type: singularType, name, packageId: binding, item: body, hidden });
                 if (verdict.verdict === 'refuse') throw overrideWriteRefusalError(verdict);
                 return body;
             }
@@ -258,7 +261,8 @@ export class ProtocolClassHeadFacet {
     static objectExtensionItemRefusal(host: Pick<ProtocolHost, 'engine' | 'resolveWritePackageScope'>, type: string,
             item: unknown,
             name: string,
-            binding: string | null | undefined,): Error | undefined {
+            binding: string | null | undefined,
+            requestObjectExtensions?: readonly unknown[],): Error | undefined {
         if (pluralToSingular(type) !== OBJECT_EXTENSION_TYPE) return undefined;
         return objectExtensionItemRefusal(OBJECT_EXTENSION_TYPE, {
             item,
@@ -266,6 +270,7 @@ export class ProtocolClassHeadFacet {
             binding,
             registry: host.engine?.registry as ObjectExtensionRegistry | undefined,
             scope: host.resolveWritePackageScope(binding),
+            requestObjectExtensions,
         });
     }
 

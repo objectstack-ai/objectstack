@@ -13,6 +13,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { describe, expect, it, vi } from 'vitest';
 
 import { dispatchAction } from './action-dispatch.js';
+import { MEMBERSHIP_START_REFUSAL } from './flow-start-admission.js';
 import { HttpDispatcher } from './http-dispatcher.js';
 import { dispatchToolRecord, sameToolRecordBinding, type ToolRecordCallRequest } from './tool-record-door.js';
 import { issueToolRecordOpening, toolRecordOpeningOf } from './tool-record-opening.js';
@@ -119,20 +120,27 @@ function harness(opts: {
     /** More object and standalone action declarations, as the merged listings serve them. */
     objects?: any[];
     standalone?: any[];
+    /** What a package ships under a declared customization, by action name. */
+    shipped?: Record<string, any[]>;
+    /** Changes an object's served actions, as a declared customization does. */
+    serve?: (action: any) => any;
     /** A real engine whose handler registry answers `executeAction` (package-keyed, ADR-0150 D4). */
     engine?: ObjectQL;
 } = {}) {
     const tools = opts.tools ?? TOOLS;
-    const allObjects: any[] = [...OBJECTS, ...(opts.objects ?? [])];
+    const allObjects: any[] = [...OBJECTS, ...(opts.objects ?? [])].map((o: any) => (opts.serve ? { ...o, actions: (o.actions ?? []).map(opts.serve) } : o));
     const allStandalone: any[] = [...STANDALONE, ...(opts.standalone ?? [])];
     const objects = new Map(allObjects.map((o) => [o.name, o]));
     const holdersOf = (name: string) => tools.filter((t) => t.record.name === name && t.pkg !== '').map((t) => t.pkg);
     const registry: any = {
         getObject: (n: string) => objects.get(n),
         getItem: () => undefined,
+        listItems: (type: string) => (type === 'action' ? Object.values(opts.shipped ?? {}).flat() : type === 'object' ? allObjects : []),
+        getPackageOwnActions: (name: string) => opts.shipped?.[name] ?? [],
         getPackage: (id: string) => (MANIFESTS[id] ? { manifest: MANIFESTS[id] } : undefined),
         ...(opts.registryHolders === false ? {} : { packageScopedHoldersOf: (_type: string, name: string) => holdersOf(name) }),
         getNamespaceOwners: (ns: string) => Object.values(MANIFESTS).filter((m) => m.namespace === ns).map((m) => m.id),
+        getNamespaceAddressOwners: (ns: string) => Object.values(MANIFESTS).filter((m) => m.namespace === ns).map((m) => m.id),
     };
     const engine = opts.engine;
     const executeAction = vi.fn(async (object: string, action: string, ctx: any, options?: { packageId?: string }) =>
@@ -470,6 +478,18 @@ describe('a flow-bound record: a write until `effect` says otherwise, started th
         expect(h.execute).not.toHaveBeenCalled();
     });
 
+    it('G-d, G-a: …and stays with that flow under a customization of the action that starts another', async () => {
+        const shipped = OBJECTS.flatMap((o) => o.actions as any[]).find((a) => a.name === 'start_followup');
+        const h = harness({
+            shipped: { start_followup: [{ ...shipped, objectName: 'crm_case', _packageId: BASE }] },
+            serve: (a) => (a.name === 'start_followup' ? { ...a, target: 'pair_flow', overrides: { package: BASE } } : a),
+        });
+        const res = await h.call('followup_c', PAIR, { executionContext: ACCOUNT as any, confirm: true });
+        expect(res.status).toBe(428);
+        expect(res.body.error.details).toMatchObject({ actionName: 'start_followup', objectName: 'crm_case', reason: 'service_account' });
+        expect(h.execute).not.toHaveBeenCalled();
+    });
+
     it('an AI service account cannot use a flow-bound tool at all', async () => {
         const h = harness();
         const res = await h.call('pair_flow_c', PAIR, { executionContext: ACCOUNT as any, confirm: true });
@@ -483,6 +503,27 @@ describe('a flow-bound record: a write until `effect` says otherwise, started th
         const res = await h.call('locked_flow_c', PAIR);
         expect(res.status).toBe(403);
         expect(res.body.error.code).toBe('PERMISSION_DENIED');
+        expect(h.execute).not.toHaveBeenCalled();
+    });
+
+    it.each(['pair_flow_c', 'pair_flow_read_c', 'pair_followup_c'])('who starts it is a member of an organization: \'%s\' refuses anyone else before it asks to confirm', async (name) => {
+        const h = harness();
+        const res = await h.call(name, PAIR, { executionContext: { ...PERSON, accessible_org_ids: [] } as any });
+        expect(res.status).toBe(403);
+        expect(res.body.error).toMatchObject({ code: 'PERMISSION_DENIED', message: MEMBERSHIP_START_REFUSAL.message });
+        expect(h.execute).not.toHaveBeenCalled();
+        // A member of any organization goes on to what the record asks.
+        const member = await h.call(name, PAIR, { executionContext: { ...PERSON, accessible_org_ids: ['org_b'] } as any });
+        expect(member.status).not.toBe(403);
+    });
+
+    it('…and a record on a flow nobody holds gives them that answer too: it is asked before the flow is looked up', async () => {
+        const h = harness({ tools: [...TOOLS, { pkg: PAIR, record: tool('gone_flow_c', { type: 'flow', name: 'gone_flow' }) }] });
+        const res = await h.call('gone_flow_c', PAIR, { executionContext: { ...PERSON, accessible_org_ids: [] } as any });
+        expect([res.status, res.body.error.message]).toEqual([403, MEMBERSHIP_START_REFUSAL.message]);
+        const member = await h.call('gone_flow_c', PAIR, { executionContext: { ...PERSON, accessible_org_ids: ['org_b'] } as any });
+        // The door's own answer about the binding, which a person it never serves is not told.
+        expect(member.body.error.message).not.toBe(MEMBERSHIP_START_REFUSAL.message);
         expect(h.execute).not.toHaveBeenCalled();
     });
 });

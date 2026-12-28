@@ -1828,7 +1828,7 @@ describe('ObjectGantt.invalidationRefetch-10035', () => {
       await act(async () => {
         notifyDataChanged({ objectName: OBJECT });
         // The placeholder must not paint at any point of the reload.
-        expect(screen.queryByText('Loading Gantt chart...')).toBeNull();
+        expect(screen.queryByText('Loading Gantt chart…')).toBeNull();
       });
 
       await waitFor(() =>
@@ -1844,7 +1844,7 @@ describe('ObjectGantt.invalidationRefetch-10035', () => {
         '(a) GanttView was unmounted: the refresh went through the loading placeholder (a\n'
           + 'non-silent reload) or a remount, and took the chart\'s scroll and collapse state with it.',
       ).toBe(before);
-      expect(screen.queryByText('Loading Gantt chart...')).toBeNull();
+      expect(screen.queryByText('Loading Gantt chart…')).toBeNull();
     });
 
     it('a change to another object does not query', async () => {

@@ -21,6 +21,8 @@ import { render, screen, cleanup, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { AppNavCanvas } from './AppNavCanvas';
+// The canvas reaches this through a dynamic import: paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 afterEach(cleanup);
 
@@ -72,7 +74,7 @@ describe('objectui#12519 — a nav canvas row fits the 240 px rail', () => {
     renderCanvas();
     const mine = card('My Open Tickets');
     const wrapper = mine.parentElement as HTMLElement;
-    expect(wrapper.className.split(/\s+/)).toContain('pl-4');
+    expect(wrapper.className.split(/\s+/)).toContain('ps-4');
     expect(wrapper).not.toHaveAttribute('style');
     expect(card('Queues').parentElement).not.toHaveAttribute('style');
   });

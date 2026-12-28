@@ -134,10 +134,11 @@ function makeEngine() {
       const targets = verdict.kind === 'by-id'
         ? t.filter((r) => r.id === verdict.id)
         : t.filter((r) => matches(r, options?.where));
-      for (const r of targets) Object.assign(r, data);
+      // Each row's pre-image is on its update context, as the engine binds it.
+      const written = targets.map((r) => ({ previous: { ...r }, result: Object.assign(r, data) }));
       writes.push({ op: 'update', object: o });
-      for (const r of targets) {
-        await dispatch('afterUpdate', o, { result: r, input: { id: r.id, data } });
+      for (const { previous, result } of written) {
+        await dispatch('afterUpdate', o, { previous, result, input: { id: result.id, data } });
       }
       return verdict.kind === 'by-id' ? (targets[0] ?? null) : targets.length;
     },

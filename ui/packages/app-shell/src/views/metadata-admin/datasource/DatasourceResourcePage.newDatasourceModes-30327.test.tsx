@@ -67,7 +67,7 @@ import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { I18nProvider } from '@object-ui/i18n';
 import { toast } from 'sonner';
-import { t } from '../i18n.js';
+import { twoLanguageSay, type SetupAccessKey, type WordValues } from '../../setup/positions/setupAccessWords.js';
 
 type Reply = { ok: boolean; status: number; text: () => Promise<string>; json: () => Promise<unknown> };
 
@@ -97,6 +97,10 @@ import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import '@objectstack/metadata-core';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+
+/** The page's own word, read from the catalogue the page draws (objectstack#44832). */
+const word = (key: SetupAccessKey<'datasources'>, locale: string, values?: WordValues) =>
+  twoLanguageSay('datasources', locale)(key, values);
 await loadStudioCatalogue('zh');
 
 afterEach(() => {
@@ -208,7 +212,7 @@ function controlUnder(label: string | RegExp): HTMLElement {
 }
 
 async function openNew(language = 'en') {
-  fireEvent.click(await screen.findByRole('button', { name: t('engine.datasource.new', language === 'zh' ? 'zh-CN' : 'en-US') }));
+  fireEvent.click(await screen.findByRole('button', { name: word('new', language === 'zh' ? 'zh-CN' : 'en-US') }));
   return screen.findByRole('dialog');
 }
 
@@ -235,8 +239,8 @@ describe('New datasource — starts on External and says what each schema mode d
   it('(a) starts on External with its sentence, and Create sends external with the block', async () => {
     const seen = renderPage();
     const dialog = await openNew();
-    expect(within(controlUnder('Schema mode')).getByText(t('engine.datasource.schemaModeExternal', EN))).toBeTruthy();
-    expect(within(dialog).getByTestId('datasource-schema-mode-hint').textContent).toBe(t('engine.datasource.schemaModeExternalHint', EN));
+    expect(within(controlUnder('Schema mode')).getByText(word('schemaModeExternal', EN))).toBeTruthy();
+    expect(within(dialog).getByTestId('datasource-schema-mode-hint').textContent).toBe(word('schemaModeExternalHint', EN));
     fireEvent.change(controlUnder('Name *'), { target: { value: 'parts_db' } });
     fireEvent.change(controlUnder('Filename'), { target: { value: '/srv/data/parts.db' } });
     fireEvent.click(within(dialog).getByRole('button', { name: /Create datasource/ }));
@@ -250,9 +254,9 @@ describe('New datasource — starts on External and says what each schema mode d
     const seen = renderPage();
     const dialog = await openNew();
     await chooseMode(/^Managed/);
-    expect(within(dialog).getByTestId('datasource-schema-mode-hint').textContent).toBe(t('engine.datasource.schemaModeManagedHint', EN));
+    expect(within(dialog).getByTestId('datasource-schema-mode-hint').textContent).toBe(word('schemaModeManagedHint', EN));
     await chooseMode(/^Validate only/);
-    expect(within(dialog).getByTestId('datasource-schema-mode-hint').textContent).toBe(t('engine.datasource.schemaModeValidateOnlyHint', EN));
+    expect(within(dialog).getByTestId('datasource-schema-mode-hint').textContent).toBe(word('schemaModeValidateOnlyHint', EN));
     await chooseMode(/^Managed/);
     fireEvent.change(controlUnder('Name *'), { target: { value: 'scratch' } });
     fireEvent.click(within(dialog).getByRole('button', { name: /Create datasource/ }));
@@ -303,7 +307,7 @@ describe('New datasource — a box default is a placeholder, not a value (object
   it('(e) an edit shows the stored values with no placeholder, and sends them as they stand', async () => {
     const stored = { name: 'parts_db', driver: 'sqlite', schemaMode: 'external', config: { filename: '/srv/data/parts.db' }, origin: 'runtime', hasSecret: false };
     const seen = renderPage({ rows: [{ name: 'parts_db', driver: 'sqlite', origin: 'runtime', status: 'ok', schemaMode: 'external' }], stored });
-    fireEvent.click(await screen.findByTitle(t('engine.datasource.edit', EN)));
+    fireEvent.click(await screen.findByTitle(word('edit', EN)));
     const dialog = await screen.findByRole('dialog');
     const filename = controlUnder('Filename') as HTMLInputElement;
     expect(filename.value).toBe('/srv/data/parts.db');
@@ -329,30 +333,30 @@ describe('A managed row says why it has no Sync (objectstack#30327)', () => {
   it('(f) the managed row carries the note; the external row and the primary datasource do not', async () => {
     renderPage({ rows });
     await screen.findByText('scratch', { selector: 'code' });
-    expect(within(rowOf('scratch')).getByTestId('datasource-no-sync-note').textContent).toBe(t('engine.datasource.noSyncManaged', EN));
-    expect(within(rowOf('scratch')).queryByRole('button', { name: t('engine.datasource.sync', EN) })).toBeNull();
+    expect(within(rowOf('scratch')).getByTestId('datasource-no-sync-note').textContent).toBe(word('noSyncManaged', EN));
+    expect(within(rowOf('scratch')).queryByRole('button', { name: word('sync', EN) })).toBeNull();
     expect(within(rowOf('parts_db')).queryByTestId('datasource-no-sync-note')).toBeNull();
-    expect(within(rowOf('parts_db')).getByRole('button', { name: t('engine.datasource.sync', EN) })).toBeTruthy();
+    expect(within(rowOf('parts_db')).getByRole('button', { name: word('sync', EN) })).toBeTruthy();
     expect(within(rowOf('default')).queryByTestId('datasource-no-sync-note')).toBeNull();
   });
 
   it('(g) zh: the mode sentences and the note read in Chinese', async () => {
     for (const key of [
-      'engine.datasource.schemaModeExternal',
-      'engine.datasource.schemaModeManaged',
-      'engine.datasource.schemaModeExternalHint',
-      'engine.datasource.schemaModeManagedHint',
-      'engine.datasource.schemaModeValidateOnlyHint',
-      'engine.datasource.noSyncManaged',
-    ]) {
-      expect(t(key, ZH), key).toMatch(/\p{Script=Han}/u);
-      expect(t(key, ZH), key).not.toBe(t(key, EN));
+      'schemaModeExternal',
+      'schemaModeManaged',
+      'schemaModeExternalHint',
+      'schemaModeManagedHint',
+      'schemaModeValidateOnlyHint',
+      'noSyncManaged',
+    ] as const) {
+      expect(word(key, ZH), key).toMatch(/\p{Script=Han}/u);
+      expect(word(key, ZH), key).not.toBe(word(key, EN));
     }
     renderPage({ rows, language: 'zh' });
     await screen.findByText('scratch', { selector: 'code' });
-    expect(within(rowOf('scratch')).getByTestId('datasource-no-sync-note').textContent).toBe(t('engine.datasource.noSyncManaged', ZH));
+    expect(within(rowOf('scratch')).getByTestId('datasource-no-sync-note').textContent).toBe(word('noSyncManaged', ZH));
     const dialog = await openNew('zh');
-    expect(within(dialog).getByTestId('datasource-schema-mode-hint').textContent).toBe(t('engine.datasource.schemaModeExternalHint', ZH));
+    expect(within(dialog).getByTestId('datasource-schema-mode-hint').textContent).toBe(word('schemaModeExternalHint', ZH));
   });
 });
 
@@ -365,7 +369,7 @@ async function modeOptions(): Promise<string[]> {
 }
 
 describe('A federation-only driver is offered the federation modes alone (objectstack#31389)', () => {
-  const FEDERATION_MODES = [t('engine.datasource.schemaModeExternal', EN), t('engine.datasource.schemaModeValidateOnly', EN)];
+  const FEDERATION_MODES = [word('schemaModeExternal', EN), word('schemaModeValidateOnly', EN)];
 
   it.each([
     ['Oracle Database', 'oracle', 'Connect string', { connectString: 'db.example.com:1521/ORCLPDB1' }],
@@ -376,7 +380,7 @@ describe('A federation-only driver is offered the federation modes alone (object
     await chooseDriver(label);
     expect(await modeOptions()).toEqual(FEDERATION_MODES);
     expect(within(dialog).getByTestId('datasource-schema-mode-federation-only').textContent)
-      .toBe(t('engine.datasource.schemaModeFederationOnly', EN));
+      .toBe(word('schemaModeFederationOnly', EN));
     fireEvent.change(controlUnder('Name *'), { target: { value: 'legacy_erp' } });
     fireEvent.change(controlUnder(field), { target: { value: Object.values(config)[0] } });
     fireEvent.click(within(dialog).getByRole('button', { name: /Create datasource/ }));
@@ -392,8 +396,8 @@ describe('A federation-only driver is offered the federation modes alone (object
     await chooseDriver('PostgreSQL');
     await chooseMode(/^Managed/);
     await chooseDriver('SQL Server');
-    expect(within(controlUnder('Schema mode')).getByText(t('engine.datasource.schemaModeExternal', EN))).toBeTruthy();
-    expect(within(dialog).getByTestId('datasource-schema-mode-hint').textContent).toBe(t('engine.datasource.schemaModeExternalHint', EN));
+    expect(within(controlUnder('Schema mode')).getByText(word('schemaModeExternal', EN))).toBeTruthy();
+    expect(within(dialog).getByTestId('datasource-schema-mode-hint').textContent).toBe(word('schemaModeExternalHint', EN));
   });
 
   it('(j) CONTROL: PostgreSQL offers all three modes and no reason sentence', async () => {
@@ -401,17 +405,17 @@ describe('A federation-only driver is offered the federation modes alone (object
     const dialog = await openNew();
     await chooseDriver('PostgreSQL');
     expect(await modeOptions()).toEqual([
-      t('engine.datasource.schemaModeExternal', EN),
-      t('engine.datasource.schemaModeManaged', EN),
-      t('engine.datasource.schemaModeValidateOnly', EN),
+      word('schemaModeExternal', EN),
+      word('schemaModeManaged', EN),
+      word('schemaModeValidateOnly', EN),
     ]);
     expect(within(dialog).queryByTestId('datasource-schema-mode-federation-only')).toBeNull();
   });
 
   it('zh: the reason reads in Chinese', () => {
-    const key = 'engine.datasource.schemaModeFederationOnly';
-    expect(t(key, ZH)).toMatch(/\p{Script=Han}/u);
-    expect(t(key, ZH)).not.toBe(t(key, EN));
+    const key = 'schemaModeFederationOnly';
+    expect(word(key, ZH)).toMatch(/\p{Script=Han}/u);
+    expect(word(key, ZH)).not.toBe(word(key, EN));
   });
 });
 
@@ -435,7 +439,7 @@ describe('New datasource — the package it is saved in (objectstack#39398, ADR-
     const dialog = await createParts();
     const pick = await within(dialog).findByTestId('datasource-landing-pick');
 
-    expect(within(pick).getByRole('alert').textContent).toBe(t('engine.datasource.packagePick', EN));
+    expect(within(pick).getByRole('alert').textContent).toBe(word('packagePick', EN));
     expect(dialog.textContent).not.toContain(SENTENCE);
     expect(within(pick).getAllByRole('button').map((b) => b.getAttribute('data-testid')))
       .toEqual(['datasource-landing-ops_pkg', 'datasource-landing-sales_pkg']);
@@ -460,7 +464,7 @@ describe('New datasource — the package it is saved in (objectstack#39398, ADR-
     const dialog = await createParts();
     const pick = await within(dialog).findByTestId('datasource-landing-pick');
 
-    expect(within(pick).getByRole('alert').textContent).toBe(t('engine.datasource.packageRefused', EN));
+    expect(within(pick).getByRole('alert').textContent).toBe(word('packageRefused', EN));
     expect(dialog.textContent).not.toContain(SENTENCE);
     expect(within(pick).queryAllByRole('button')).toEqual([]);
     expect(seen.filter((r) => r.method === 'POST' && r.url === '/api/v1/datasources')).toHaveLength(1);
@@ -530,7 +534,7 @@ describe('New datasource — the form asks for the owning package (objectstack#4
 
     renderPage({ packages: [SALES, OPS, CODE_BASE] });
     const dialog = await openNamed();
-    expect(within(dialog).getByTestId('datasource-package').textContent).toBe(t('engine.packageAsk.title', EN));
+    expect(within(dialog).getByTestId('datasource-package').textContent).toBe(word('packageChoose', EN));
     expect(createButton(dialog).disabled).toBe(true);
   });
 
@@ -545,7 +549,7 @@ describe('New datasource — the form asks for the owning package (objectstack#4
     renderPage({ packages: [CODE_BASE] });
     const dialog = await openNamed();
     const field = within(dialog).getByTestId('datasource-package-field');
-    expect(field.textContent).toContain(t('engine.datasource.packageNone', EN));
+    expect(field.textContent).toContain(word('packageNone', EN));
     expect(within(field).queryByTestId('datasource-package')).toBeNull();
     expect(within(field).getByTestId('datasource-package-new')).toBeTruthy();
     expect(createButton(dialog).disabled).toBe(true);
@@ -554,10 +558,10 @@ describe('New datasource — the form asks for the owning package (objectstack#4
   it('(s) an edit has no package field and sends no package', async () => {
     const row = { name: 'parts_db', driver: 'sqlite', schemaMode: 'external', origin: 'runtime' };
     const seen = renderPage({ rows: [row], stored: { ...row, config: { filename: '/srv/parts.db' } }, packages: [SALES] });
-    fireEvent.click(await screen.findByTitle(t('engine.datasource.edit', EN)));
+    fireEvent.click(await screen.findByTitle(word('edit', EN)));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByTestId('datasource-package-field')).toBeNull();
-    fireEvent.click(within(dialog).getByRole('button', { name: t('engine.datasource.saveChanges', EN) }));
+    fireEvent.click(within(dialog).getByRole('button', { name: word('saveChanges', EN) }));
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
     expect(lastWrite(seen, 'PATCH', '/api/v1/datasources/parts_db')).not.toHaveProperty('package');
   });

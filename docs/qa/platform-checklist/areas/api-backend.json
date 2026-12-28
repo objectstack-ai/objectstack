@@ -19,7 +19,7 @@
         "app": "showcase",
         "requires": [
           "two batch-writable objects: showcase_private_note (title is enough) and showcase_task — a showcase_task create needs its required `project` lookup (a seeded showcase_project id), or it answers 400 VALIDATION_FAILED 'Project is required'",
-          "default maxBatchSize (200 unless RestServerConfig.batch overrides)"
+          "default maxBatchSize (501 unless RestServerConfig.batch overrides)"
         ],
         "knownGaps": [
           "CLOSED: #24781 is fixed. The door's up-front id check now asks namesNoRow of the op's row address (packages/rest/src/batch-routes.ts), so a blank id gets the answer an absent one does. QA run #26476 re-ran acceptance[5] at 756220c4: update and delete with id \"\" answered 400 VALIDATION_FAILED 'requires an id', identical to the no-id control, with no unhandled error in the log. The 500 shape this line used to record was measured at 580fd4ed (QA run #24779) and a43405d596 (#24802)"
@@ -30,7 +30,7 @@
         "POST /api/v1/batch with a well-formed cross-object atomic batch: operations = [create showcase_private_note {title}, create showcase_task {title, project: <a seeded showcase_project id>}] and a TOP-LEVEL atomic: true; verify both rows exist afterwards. ⚠️ CrossObjectBatchRequestSchema declares operations + a top-level atomic and no options key at all — an options wrapper is silently STRIPPED by Zod, so the request runs with atomic defaulting to true",
         "POST /api/v1/batch with the same operations and a TOP-LEVEL atomic: false; capture status + error code. ⛔ Spelled as options {atomic: false} the key is stripped, atomic defaults to true, and the batch simply SUCCEEDS — the clause below then reads as a product failure when nothing failed",
         "POST /api/v1/batch where a MIDDLE operation must fail (e.g. create showcase_invoice missing its required name), sandwiched between two valid creates; capture the per-operation results and re-read all three would-be rows",
-        "POST /api/v1/batch with operations.length > maxBatchSize (201 no-op creates on the default config); capture the rejection",
+        "POST /api/v1/batch with operations.length > maxBatchSize (502 no-op creates on the default config); capture the rejection",
         "POST /api/v1/data/showcase_private_note/batch (the PER-OBJECT batch door) with a mixed set [valid, invalid, valid], NO atomic flag and options {continueOnError: true}; capture the per-row outcomes. Then repeat the same set with NO options at all (continueOnError defaults false) and capture the stop: the row before the failure written, the failing row its own error, the tail NOT_ATTEMPTED",
         "empty-id probe: POST /api/v1/batch with ONE op {object: showcase_task, action: update, id: \"\" (the empty string), data: {done: false}} and a TOP-LEVEL atomic: true, then the same with action: delete and id: \"\". Control: each op again with the id key omitted. Capture status + body for all four, and the server log around the empty-id pair"
       ],
@@ -54,7 +54,7 @@
           "evidence": "batch response + the absent-row reads"
         },
         {
-          "clause": "an oversize batch is refused up front with 400 BATCH_TOO_LARGE (the configured maxBatchSize, default 200) and creates nothing",
+          "clause": "an oversize batch is refused up front with 400 BATCH_TOO_LARGE (the configured maxBatchSize, default 501) and creates nothing",
           "oracle": "api",
           "verify": "step-5 response: 400 + BATCH_TOO_LARGE; system-context count of the probe-titled rows is 0",
           "evidence": "response + count"
@@ -741,7 +741,7 @@
         "app": "showcase",
         "requires": [
           "showcase_private_note (baseline create/read/edit — the bulk probe object; the baseline member holds NO allowDelete on it, so the delete legs run as admin)",
-          "default maxBatchSize 200 unless overridden"
+          "default maxBatchSize 501 unless overridden"
         ]
       },
       "steps": [
@@ -749,7 +749,7 @@
         "single/bulk parity: POST a 4th note via the single door (POST /api/v1/data/showcase_private_note) and diff its response/stored shape against one createMany row (same fields stamped: owner_id, timestamps, defaults)",
         "as the member POST /api/v1/data/showcase_private_note/updateMany {\"records\": [{\"id\": \"<marker id>\", \"data\": {…}}, …]} naming ONLY the marker rows' ids — updateMany is id-based (UpdateManyRequestSchema); a {where, data} body answers 400 VALIDATION_FAILED naming `records`; re-read",
         "as the member POST updateMany naming ids that match nothing the member may touch: a nonexistent id, and the id of another user's private note (invisible to the member) — in SEPARATE calls, or in one call with options.continueOnError: true: under the default (continueOnError: false) the first failed row ends the run and the second id reports NOT_ATTEMPTED, which says nothing about the no-existence-oracle parity; capture the per-row results, then re-read the foreign note system-side. Also send {\"records\": []}",
-        "as admin POST createMany with records.length == maxBatchSize+1 (201 on default config); capture",
+        "as admin POST createMany with records.length == maxBatchSize+1 (502 on default config); capture",
         "deleteMany is id-based too ({\"ids\": [...]}; a {where} body answers 400 naming `ids`). As the member, POST deleteMany on two of its own marker notes and capture the refusal — the member baseline holds no allowDelete on showcase_private_note (row 0 PERMISSION_DENIED, the rest NOT_ATTEMPTED); then as admin POST deleteMany with the marker ids; re-read; then re-issue the same deleteMany (the ids are gone now). The member's refusal is uniform: a deleteMany naming a foreign or a nonexistent id answers PERMISSION_DENIED as well, because the object-level allowDelete gate fires before any row lookup — so it is no existence oracle, and a runner should not expect RECORD_NOT_FOUND there (QA run #26468)",
         "throughout: capture per-row result arrays and any ERR_BULK_RESULT_MISMATCH appearance",
       "the per-object batch door (variants' door:per-object-batch): as the member POST /api/v1/data/showcase_private_note/batch {\"operation\": \"update\", \"records\": [{\"id\": \"OWN_MARKER_ID\", \"data\": {…}}, {\"id\": \"FOREIGN_NOTE_ID\", \"data\": {…}}], \"options\": {\"continueOnError\": true}} (BatchUpdateRequestSchema, packages/spec/src/api/batch.zod.ts), then as admin a create batch of maxBatchSize+1 records; capture per-row results and re-read. QA run #26468 drove it ad hoc: its own row succeeded, the foreign id answered RECORD_NOT_FOUND (the steps[3] no-existence-oracle parity), and 201 creates answered 400 BATCH_TOO_LARGE"
@@ -803,7 +803,7 @@
       ],
       "automated": {
         "kind": "dogfood",
-        "ref": "packages/qa/dogfood/test/owner-anchor-and-bulk-writes.dogfood.test.ts — its bulk cases call the ENGINE, not a door: ql.update / ql.delete with multi: true under a member's resolved context (an owner_id change-set fails closed; a member's bulk update and bulk delete touch only the member's own rows). None drives the createMany / updateMany / deleteMany HTTP doors these clauses name, so the file scores no clause here: acceptance[0]–[5] and negative[0] are live legs (RUNNER rule 6, a pin scores only the layer it drives), and the file is engine-layer evidence of the #2982 scope rule negative[0] probes at the door. + packages/rest/src/rest-batch-size-cap.test.ts — the per-object bulk routes' 400 BATCH_TOO_LARGE at the route-handler layer over a mocked protocol (201 records against the default 200, protocol never called). It scores acceptance[3] partial at most: the live 400 and the zero-row count of that batch stay the run's"
+        "ref": "packages/qa/dogfood/test/owner-anchor-and-bulk-writes.dogfood.test.ts — its bulk cases call the ENGINE, not a door: ql.update / ql.delete with multi: true under a member's resolved context (an owner_id change-set fails closed; a member's bulk update and bulk delete touch only the member's own rows). None drives the createMany / updateMany / deleteMany HTTP doors these clauses name, so the file scores no clause here: acceptance[0]–[5] and negative[0] are live legs (RUNNER rule 6, a pin scores only the layer it drives), and the file is engine-layer evidence of the #2982 scope rule negative[0] probes at the door. + packages/rest/src/rest-batch-size-cap.test.ts — the per-object bulk routes' 400 BATCH_TOO_LARGE at the route-handler layer over a mocked protocol (502 records against the default 501, protocol never called). It scores acceptance[3] partial at most: the live 400 and the zero-row count of that batch stay the run's"
       },
       "traps": [
         "wrong-persona"
@@ -2727,13 +2727,13 @@
       "steps": [
         "boot the showcase on its own port and DB; as admin fire the four per-object bulk doors on the default config and capture status: POST /api/v1/data/showcase_private_note/batch, /createMany, /updateMany, /deleteMany; fire the routing-404 control alongside them",
         "fire the cross-object door POST /api/v1/batch on the same boot — it is NOT gated by enableBatchEndpoint and must answer whether or not the per-object door is switched off",
-        "cap probe on the live boot: POST /createMany with 201 records against the default cap of 200; capture the status, code and the reported max",
+        "cap probe on the live boot: POST /createMany with 502 records against the default cap of 501; capture the status, code and the reported max",
         "harness: construct with { batch: { enableBatchEndpoint: false } }, registerRoutes(), read getRoutes() — POST {dataPrefix}/:object/batch is absent, the three *Many mounts and POST {basePath}/batch remain",
         "harness: repeat for operations.createMany / updateMany / deleteMany false, one at a time — each removes exactly its own mount",
         "harness: construct with a protocol that omits batchData / createManyData / updateManyData / deleteManyData while leaving every switch true — the mount must be absent, because each gate is `switch AND protocol member`",
         "harness: construct with { batch: { maxBatchSize: 5 } } and drive each of the four per-object doors plus the cross-object door with 6 records/ids; then with exactly 5",
         "harness: construct with { batch: { operations: { upsertMany: false } } } and with { batch: { defaultAtomic: true } } and with false; capture each refusal text",
-        "harness controls: maxBatchSize 0, 2000 and 2.5 must each be refused by the declared bounds (int, 1..1000), and an empty config must normalize to 200 with all switches true"
+        "harness controls: maxBatchSize 0, 2000 and 2.5 must each be refused by the declared bounds (int, 1..1000), and an empty config must normalize to 501 with all switches true"
       ],
       "acceptance": [
         {
@@ -2755,15 +2755,15 @@
           "evidence": "the four diffs + the protocol-member run"
         },
         {
-          "clause": "`maxBatchSize` is the ONE cap all five bulk doors measure against, and the refusal names it: 400 BATCH_TOO_LARGE carrying count and max, with the protocol never called — at the configured value, not a hardcoded 200",
+          "clause": "`maxBatchSize` is the ONE cap all five bulk doors measure against, and the refusal names it: 400 BATCH_TOO_LARGE carrying count and max, with the protocol never called — at the configured value, not a hardcoded default",
           "oracle": "test",
           "verify": "pnpm --filter @objectstack/rest exec vitest run src/rest-batch-size-cap.test.ts — green (it pins all five doors, the exactly-at-cap pass, the configured-not-hardcoded case and shape-error precedence); reproduce the configured-cap leg in the harness at maxBatchSize 5 and confirm max: 5 in the body",
           "evidence": "test output + the max:5 envelopes"
         },
         {
-          "clause": "the live cap holds on the real server too: 201 records against the default 200 answers 400 BATCH_TOO_LARGE and creates nothing",
+          "clause": "the live cap holds on the real server too: 502 records against the default 501 answers 400 BATCH_TOO_LARGE and creates nothing",
           "oracle": "api",
-          "verify": "step-3 response is 400 with code BATCH_TOO_LARGE and max 200; a follow-up count of that batch's marker rows is 0",
+          "verify": "step-3 response is 400 with code BATCH_TOO_LARGE and max 501; a follow-up count of that batch's marker rows is 0",
           "evidence": "response + count"
         },
         {
@@ -2775,12 +2775,12 @@
         {
           "clause": "the declared bounds are enforced at construction, which is the #11984 defect closed: maxBatchSize 0 — the value that used to become the live cap because 0 is not nullish — is refused, as are 2000 and 2.5",
           "oracle": "test",
-          "verify": "pnpm --filter @objectstack/rest exec vitest run src/rest-sub-config-parse-not-cast.test.ts — green (§A pins all three); confirm the empty-config default of 200 in the same run",
+          "verify": "pnpm --filter @objectstack/rest exec vitest run src/rest-sub-config-parse-not-cast.test.ts — green (§A pins all three); confirm the empty-config default of 501 in the same run",
           "evidence": "test output"
         }
       ],
       "negative": [
-        "a bulk door still mounted with its switch false, or a cap that answers 200-max while the config says 5, is the declared-not-enforced shape — a FAIL, not a rounding difference",
+        "a bulk door still mounted with its switch false, or a cap that answers 501-max while the config says 5, is the declared-not-enforced shape — a FAIL, not a rounding difference",
         "⛔ do not read the cross-object POST /batch as evidence about enableBatchEndpoint in either direction: it is mounted unconditionally, so its presence proves nothing about the per-object switch and its 501 (no transactional runtime) proves nothing about the cap"
       ],
       "variants": [
@@ -2798,11 +2798,11 @@
       ],
       "automated": {
         "kind": "dogfood",
-        "ref": "packages/rest/src/rest-batch-size-cap.test.ts (the cap on all five doors) + packages/rest/src/rest-sub-config-parse-not-cast.test.ts (bounds, defaults, both tombstone refusals) + packages/rest/src/rest-config-mount-table.pin.test.ts (#15544 — the mount half: each batch.* row as a route-set diff, and the protocol-member conjunct in §2) + packages/qa/dogfood/test/rest-config-contract-live.dogfood.test.ts (#26572 — acceptance[0] over HTTP on a booted showcase: the four per-object bulk doors and the cross-object POST /batch each answer a body other than the routing-404 control; acceptance[4] 201 records → 400 {code BATCH_TOO_LARGE, count 201, max 200} and a $startsWith read of the marker finds no row, while one record through the same door is found by the same read) + packages/qa/dogfood/test/rest-config-contract-harness.test.ts (#26572 — acceptance[5] on a real RestServer: upsertMany and defaultAtomic at true and false refused naming the key, BatchEndpointsConfigSchema and the replacement — upsert as an operation type of POST /data/:object/batch, options.atomic per request)"
+        "ref": "packages/rest/src/rest-batch-size-cap.test.ts (the cap on all five doors) + packages/rest/src/rest-sub-config-parse-not-cast.test.ts (bounds, defaults, both tombstone refusals) + packages/rest/src/rest-config-mount-table.pin.test.ts (#15544 — the mount half: each batch.* row as a route-set diff, and the protocol-member conjunct in §2) + packages/qa/dogfood/test/rest-config-contract-live.dogfood.test.ts (#26572 — acceptance[0] over HTTP on a booted showcase: the four per-object bulk doors and the cross-object POST /batch each answer a body other than the routing-404 control; acceptance[4] 502 records → 400 {code BATCH_TOO_LARGE, count 502, max 501} and a $startsWith read of the marker finds no row, while one record through the same door is found by the same read) + packages/qa/dogfood/test/rest-config-contract-harness.test.ts (#26572 — acceptance[5] on a real RestServer: upsertMany and defaultAtomic at true and false refused naming the key, BatchEndpointsConfigSchema and the replacement — upsert as an operation type of POST /data/:object/batch, options.atomic per request)"
       },
       "source": [
         "packages/spec/liveness/batch_endpoints.json (the ADR-0049 ledger this item answers: maxBatchSize, enableBatchEndpoint and three operations.* live, upsertMany and defaultAtomic dead)",
-        "packages/spec/src/api/rest-server.zod.ts#BatchEndpointsConfigSchema (declared bounds 1..1000 int, default 200, and the two retiredKey tombstones)",
+        "packages/spec/src/api/rest-server.zod.ts#BatchEndpointsConfigSchema (declared bounds 1..1000 int, default 501, and the two retiredKey tombstones)",
         "packages/rest/src/batch-routes.ts#registerBatchEndpoints (the four per-object gates, each ANDed with its protocol member, and the unconditionally-mounted cross-object door) + packages/rest/src/rest-server.ts#enforceBatchSize (enforceBatchSize — the one envelope), (normalizeConfig), (parseDeclaredSubConfig)",
         "packages/spec/src/api/error-code-ledger.zod.ts#BATCH_TOO_LARGE (the code the cap answers with)",
         "#3939 (one cap, one envelope, every door) · #11984 (maxBatchSize 0 was the live cap under the old cast) · #14691 (the two retirements) · ADR-0119 D4 (per-request atomicity)",
@@ -2842,7 +2842,7 @@
         {
           "revision": 6,
           "date": "2026-10-27",
-          "change": "acceptance[0], [4] and [5] are pinned at the layer their oracle names (the release-18.2.0 Tier 1 sweep #26468 scored a0 unpinned, a4 below the HTTP layer and a5 half-asserted). The new rest-config-contract-live.dogfood.test.ts fires the bulk doors and the 201-record cap probe on a booted showcase, and rest-config-contract-harness.test.ts reads both refusal texts off a real RestServer. automated.kind is dogfood; automated.ref and acceptance[5].verify name what they assert. Measured at base c8583f80. No clause changed",
+          "change": "acceptance[0], [4] and [5] are pinned at the layer their oracle names (the release-18.2.0 Tier 1 sweep #26468 scored a0 unpinned, a4 below the HTTP layer and a5 half-asserted). The new rest-config-contract-live.dogfood.test.ts fires the bulk doors and the 502-record cap probe on a booted showcase, and rest-config-contract-harness.test.ts reads both refusal texts off a real RestServer. automated.kind is dogfood; automated.ref and acceptance[5].verify name what they assert. Measured at base c8583f80. No clause changed",
           "ref": "#26572"
         }
       ]

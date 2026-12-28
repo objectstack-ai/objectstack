@@ -168,11 +168,13 @@ describe('[ADR-0093 D8.1] the two flow doors hand the run the caller\'s membersh
     });
 
     it('the action door carries `ec.accessible_org_ids`, an empty set included', async () => {
-        for (const set of [['org_1'], []]) {
+        // The empty set is a platform administrator's: any other person without
+        // a membership starts no flow by name.
+        for (const [set, standing] of [[['org_1'], {}], [[], { posture: 'PLATFORM_ADMIN' }]] as const) {
             const automation = makeAutomation();
             const subject = await loadActionSubjectRecord('crm_opportunity', 'opp_1', async () => ({ record: { id: 'opp_1' } }));
             await dispatchFlowAction(flowDeps(automation), REQUEST, QUOTE, {
-                objectName: 'crm_opportunity', subject, params: {}, recordId: 'opp_1', ec: withSet(set), envId: 'platform',
+                objectName: 'crm_opportunity', subject, params: {}, recordId: 'opp_1', ec: { ...withSet([...set]), ...standing }, envId: 'platform',
             });
             expect(contextOf(automation).accessible_org_ids).toEqual(set);
         }

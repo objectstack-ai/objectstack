@@ -108,19 +108,94 @@ with a fraction or an exponent that no JavaScript number holds (`"90071992547409
 unless `id` is declared as text.
 
 **A text `id` over an integer key takes digits only.** On SQLite, a remote Turso database
-included, MySQL and PostgreSQL the
+included, MySQL, PostgreSQL and SQL Server the
 remote column's own type is read. When it is an integer, a key written with a fraction or an
-exponent (`"1.0"`, `"1e3"`), or past 64 bits, is refused with a `400` and nothing is read or
-written, because the database could round it to a neighbouring row. The same goes for a
+exponent (`"1.0"`, `"1e3"`) is refused with a `400` and nothing is read or
+written, because the database could round it to a neighbouring row. So is one past 64 bits,
+except on SQL Server, which answers its own error. The same goes for a
 lookup's column. On MySQL a key that is empty or is not a number (`""`, `"abc"`, `"1abc"`) is
 refused the same way over any number column, decimals included, because MySQL reads it as
-the number it starts with, or as 0. When the remote key is text, `"1.0"`, `"7e22"` and
-`"1abc"` are ordinary keys.
+the number it starts with, or as 0. SQL Server reads an empty key as 0 too, so over any
+number column there a key with no letter and no digit (`""`, `" "`, `"-"`) is refused the same
+way. SQL Server also rounds a key to the digits a `decimal`, `numeric` or `money` column keeps
+after the point. A key with more of them is refused: `"1.4"` over a `decimal(20,0)`, or
+`"1.504"` over a `decimal(10,2)`, where `"1.50"` is still found. An exponent
+(`"1e0"`), which these columns cannot read, is refused too. Over a `float` or `real` key on SQL Server, MySQL and
+PostgreSQL, a fraction or an exponent is refused when no JavaScript number holds it exactly, a
+whole number past 2^53 included, so send `"1e+21"` as its digits. On SQL Server
+one too small for the type is refused as well. Over a SQL Server `real` key, one with more than six digits is taken only as the record answers it. Over a SQL Server
+`decimal`, `numeric`, `money`, `float` or `real` key, a text of digits and signs that is not a
+plain number is refused too. Over a SQL Server `bit` key `"true"` and `"false"` name 1 and 0,
+and every whole number but 0 names 1. Any other text that is no number answers the database's own
+error. When the remote key is text, `"1.0"`, `"7e22"`, `"1abc"` and `""` are ordinary keys.
+
+**A MySQL or MariaDB `BINARY(16)` column is a UUID.** MySQL has no UUID type, so many tables
+keep one as its 16 bytes. The driver reads which columns are `BINARY(16)` from the catalog.
+Such a column, key or not, reads as a lower-case UUID with hyphens, and it is filtered and
+written by that string or by its 32 hex digits, in either case. Declare the field as `text`,
+or as a `lookup` for a related record's key. Any other value is refused with a `400` before
+the statement is sent. `$contains` and the other pattern operators compare the stored bytes,
+so they do not match the UUID as it reads. For that reason a draft or an import gives the
+column a `text` field and marks it for review. An object imported before this may have a `file`
+field there. That field still passes validation, and `os datasource validate` shows a warning
+for it, unless the field is `id`, which validation does not compare. Change such a field to
+`text`, or to a `lookup`. A table filled with `UUID_TO_BIN(id, 1)` stores the
+parts of the UUID in another order and reads as a different UUID than its own application
+shows; each one still names its own row. The type is all the driver goes by, so a `BINARY(16)`
+column that holds something else, such as a digest or an address, reads and is written as a
+UUID too. `VARBINARY(16)` is left as it is.
 
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
 no row, while a holder of View All (`viewAllRecords`) still reads them all. For a
 table everyone may read, choose `sharingModel: 'public_read'`.
+
+**Names come from the table, in a form a field can hold.** A draft, an import and the sync
+wizard keep a column name that is already lower-case snake_case, and spell any other one that
+way (`OrderDate` becomes `order_date`). Chinese is written in pinyin, word by word, as Studio
+does when you type a Chinese label: `客户名称` becomes `kehu_mingcheng`, and `客户ID` becomes
+`kehu_id`. A leading digit gets a prefix: `2024_sales` becomes `_2024_sales`, and `2024年销售`
+becomes `n_2024_nian_xiaoshou`. A column whose name has nothing to spell, such as one in Cyrillic or Japanese kana,
+is named by its place in the table (`column_7`), and the draft's review asks you to rename it.
+An imported table's own name follows the same rule, except that one with nothing to spell is named
+`table_` and eight characters derived from its name. The label is the remote name itself wherever
+the spelling loses part of it, and `external.columnMap` holds the remote name of every column
+whose field is named differently. Over the API, `rename` gives a column a field name of your
+choice.
+
+Importing a table again refreshes the object that has the name an import gives the table. It keeps
+that name and the field names the object already gives the columns, so only a column added since is
+named by this rule. If you imported the table under a `name` of your own, give the same `name`
+again; without it, a second object is made. Do the same if a Node.js upgrade on the server changes
+how a Chinese table name is split into words, and so the name an import gives it.
+
+**An imported number field takes the digits its column declares.** An import stores a `numeric(12,2)`
+column as a `number` field with `precision: 12` and `scale: 2`, and an integer column with `scale: 0`.
+On an object that allows writes, a value with more is refused with `400 VALIDATION_FAILED` and the
+field's `max_scale` or `max_precision`, for example "Amount must have at most 2 decimal places (got 3)".
+Without the limit, PostgreSQL and MySQL round such a value and report it as saved. A column that
+declares no digits, such as `double precision` or a bare `numeric` on PostgreSQL, gives the field no
+limit. A bare `numeric` on MySQL is `decimal(10,0)`: MySQL keeps whole numbers in it, so the field
+takes whole numbers only. A field cannot declare a negative scale, as in PostgreSQL's `numeric(8,-2)`,
+or one above 100: that field sets no limit, the database may still round, and the import's `review`
+says so. Oracle's `NUMBER(8,-2)` is the exception: it is read as a whole-number column, so its field
+takes whole numbers only, Oracle may still round them to tens or hundreds, and no note is made.
+
+An object imported before this has no limits until you import its table again. That import's `review`
+then names each field that takes fewer digits than before, in Studio's import window, in the results of
+"Import selected" and in the answer of `import_object`. Look at the flows and integrations that write
+such a field, and round there: in a flow, `{ dialect: 'cel', source: 'round(price * 100.0) / 100.0' }`
+for two places.
+
+SQLite does not hold a column to the digits it declares, so a row there can keep a longer value. It
+still opens. A form sends only the fields a person changed, so another field still saves. A write that
+sends the long value back is refused until it is rounded, even unchanged: an integration that sends
+whole records, or a form saved with nothing changed.
+
+The declared places also change how every import shows its numbers, a read-only one too. A list shows
+12.3 as 12.30, and a stored 4.5 in a whole-number column as 5. A whole-number column loses its
+thousands separators: 1,234,567 reads 1234567, unless the field sets `useGrouping: true`,
+which the next import resets.
 
 **An import never changes what an existing object reads.** Importing a remote table (the
 Tables tab, "Sync objects", `import_object`) names the object after the table, without
@@ -143,8 +218,14 @@ under its real name, but drafting an object from it is refused with
 reason `table_name_dotted`. To bind it, rename the table in the remote database to a name
 without a dot.
 
+**`includeColumns` names columns the table has.** A draft or an import over the API can limit
+the object to some of the table's columns with `includeColumns`. If the list names a column the
+table does not have, both are refused with the same two codes and the reason
+`column_not_found`, and `details.columns` lists the names. Upper and lower case must match the
+remote column.
+
 The object's **own** `datasource` must name a datasource declared
-`schemaMode: 'external'` or `'validate-only'` (ADR-0015 §4.2). An `external` binding on
+`schemaMode: 'external'` or `'validate-only'`. An `external` binding on
 `'default'` (also the value when `datasource` is omitted) is refused by `ObjectSchema.create()`,
 which sees only the object. A binding on either `'default'` or a `managed` datasource is refused
 by `defineStack` and `composeStacks` (for a datasource the stack, or another input of the
@@ -156,12 +237,22 @@ remove `external` from the objects before making it managed.
 
 <Callout type="warn">
 **`field.columnName` no longer exists.** It was removed from `FieldSchema` in the
-16.x line (#2377, ADR-0049) — the SQL driver always used the field key as the
+16.x line — the SQL driver always used the field key as the
 physical column, so a custom column name was silently ignored — and the
-ADR-0062 D7 lint that rejected it on external objects was removed with it.
+lint that rejected it on external objects was removed with it.
 `external.columnMap` (`remoteColumn → localField`) is the single, authoritative
 column mapping for a federated object.
 </Callout>
+
+How a column name in `external.columnMap` is matched follows the database. SQLite, MySQL,
+SQL Server and Redshift ignore the case of a column name, so an entry may spell the column
+in another case than the table does. PostgreSQL and Oracle compare names exactly, so there
+an entry must spell the column as the table does.
+
+When an entry gives a column to a field of another name, a field spelled as that column has
+no column of its own. A filter on such a field, and a write that carries it or finds its
+records by it, is refused with `400` before the statement is sent. To use the field, name its
+own column in `external.columnMap`.
 
 ## 3. Auto-connect — no `onEnable` needed
 
@@ -216,8 +307,8 @@ it holds, as at the `/meta` doors ([tenancy modes](/docs/deployment/tenancy-mode
 An object that binds explicitly via `datasource: '…'` has **no fallback** — it
 never falls through to the `default` driver, so an unconnected datasource means
 every read and write of that object fails. The boot therefore **refuses to start**
-when a datasource in that position cannot be connected
-([#3758](https://github.com/objectstack-ai/objectstack/issues/3758)), rather than
+when a datasource in that position cannot be connected,
+rather than
 leaving a server that looks healthy and errors only on the affected pages:
 
 | Gate | Connect fails at boot |
@@ -257,8 +348,7 @@ declaring a datasource name the runtime already holds is refused `409`.
 ### Seeing the state of a datasource
 
 Every connect attempt's verdict is retained, so a datasource that is down no
-longer has to be diagnosed by restarting the server and re-reading boot logs
-([#3827](https://github.com/objectstack-ai/objectstack/issues/3827)).
+longer has to be diagnosed by restarting the server and re-reading boot logs.
 
 **Setup → Integrations & Developer → Datasources** and `GET /api/v1/datasources` report a
 `status` per datasource:
@@ -283,7 +373,7 @@ pull an otherwise-working replica out of the load balancer.
 
 An object bound to a datasource with no live driver fails with
 `ERR_DATASOURCE_UNAVAILABLE` (HTTP **503**), and the message says which situation
-it is ([#3828](https://github.com/objectstack-ai/objectstack/issues/3828)):
+it is:
 refused by policy, or a connect that failed. A failed connect is recorded the
 same way whether it failed at startup under `OS_ALLOW_DRIVER_CONNECT_FAILURE`,
 at a package install or in Setup, so the message names no origin; it says a
@@ -421,7 +511,7 @@ An **API-backed** datasource, one served by a plugin driver such as the
 [OData driver](/docs/data-modeling/odata-datasources), has a second channel. When a
 [connector instance](/docs/automation/connectors#declaring-a-provider-bound-instance)
 already authorizes the vendor, name it in `external.connector` and the datasource
-borrows that instance's credential (ADR-0015 amendment D7). The credential is set once,
+borrows that instance's credential. The credential is set once,
 where the connector's own is set
 ([What `credentialRef` resolves through](/docs/automation/connectors#what-credentialref-resolves-through)),
 and it serves both the connector's flow actions and the datasource's records.
@@ -517,9 +607,10 @@ not. See the full object above.
 A write sends only columns the remote has. The platform's own `created_at`, `updated_at`,
 `created_by`, `updated_by` and `owner_id` are stamped on a federated object only where
 `fields` declares them or an `external.columnMap` entry names them. A row created without
-an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier` or `RAW(16)`
-key, the database's own number for a key it generates (an identity, `serial`,
+an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier`, `RAW(16)` or
+MySQL `BINARY(16)` key, the database's own number for a key it generates (an identity, `serial`,
 `AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key.
+An `id` sent as `null` or as an empty text counts as none.
 
 <Callout type="warn">
 **This gate is federation-only — it does nothing on a managed datasource.**
@@ -532,8 +623,7 @@ an `external` block whose `schemaMode` is `managed` — and
 A managed datasource has **no** platform read-only gate, deliberately: read-only
 for a database ObjectStack owns is a database account privilege (`GRANT SELECT`).
 See [Read-only: grant it at the database, not in metadata](/docs/data-modeling/drivers#read-only-grant-it-at-the-database-not-in-metadata)
-for why an application-layer flag is the wrong boundary
-([#4584](https://github.com/objectstack-ai/objectstack/issues/4584)).
+for why an application-layer flag is the wrong boundary.
 </Callout>
 
 ## 6. Analytics over external objects
@@ -643,9 +733,8 @@ the process's own time zone. Run the server with `TZ=UTC` and there is no such h
   a `lookup` keyed by one. A UUID is accepted with hyphens (the form a read returns)
   or as its 32 hex digits, in either case. Any other value is refused before the
   statement is sent: in a filter with `INVALID_FILTER`, in a write with
-  `VALIDATION_ERROR`. So is a create that gives no id on an object keyed by such a
-  column, because the id the driver would mint is not a UUID. A `VARCHAR2` column
-  that holds UUIDs is still compared as text.
+  `VALIDATION_ERROR`. A create that gives no id on an object keyed by such a column
+  gets a new UUID. A `VARCHAR2` column that holds UUIDs is still compared as text.
 - **Pattern operators on a `RAW(16)` column** (`$contains`, `$startsWith`, `$like`
   and the rest) are sent as text patterns. Oracle compares them with the column's
   hex text: 32 upper-case digits, no hyphens. A fragment of the UUID as it reads
@@ -767,4 +856,3 @@ default allows all connects (subject to the gating above).
   a plugin driver you write, for a remote that is not a database.
 - [Datasource reference](/docs/references/data/datasource) — every `defineDatasource` field.
 - The `examples/app-showcase` `showcase_external` datasource — a runnable end-to-end demo.
-- ADR-0015 (federation spec) and ADR-0062 (external-datasource runtime).

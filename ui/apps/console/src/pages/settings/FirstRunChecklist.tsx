@@ -205,7 +205,7 @@ function ChecklistRow({
           {title}
           {optional ? (
             <span
-              className="ml-2 rounded-full border border-border px-1.5 py-px align-middle text-xs font-normal text-muted-foreground"
+              className="ms-2 rounded-full border border-border px-1.5 py-px align-middle text-xs font-normal text-muted-foreground [unicode-bidi:isolate]"
               data-testid={`first-run-checklist-optional-${id}`}
             >
               {t('console.firstRunChecklist.optional')}
@@ -424,7 +424,7 @@ function OrganizationBasicsEditor({
       <p className="text-xs text-muted-foreground">{t('console.firstRunChecklist.organizationBasics.prefilled')}</p>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={onSave} disabled={saving} data-testid="first-run-checklist-save-organization_basics">
-          {saving ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+          {saving ? <Loader2 className="me-1 h-4 w-4 animate-spin" /> : null}
           {t('console.firstRunChecklist.organizationBasics.save')}
         </Button>
         <Button
@@ -802,7 +802,7 @@ export function FirstRunChecklist({
   if (foldable && !unfolded) {
     return (
       <section
-        className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card py-2 pl-4 pr-1.5"
+        className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card py-2 ps-4 pe-1.5"
         data-testid="first-run-checklist"
         data-folded="true"
         aria-labelledby="first-run-checklist-title"

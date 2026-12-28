@@ -15,15 +15,10 @@
 // pick a choice the save rejects; if it withheld one the door takes, a
 // deployment that enforces hierarchy could never be adjusted to use it.
 //
-// So, per half: the adapter's document carries the descriptor the page reads,
-// and every hierarchy depth is refused (resolver absent: the page withholds
-// them) or saved (stand-in resolver mounted: the page offers them), then the
+// So the adapter's document carries the descriptor the page reads, with nothing
+// registered beside the showcase, and every hierarchy depth is saved, then the
 // set is restored to the app's own. The door's own save / save again /
 // restore-one / restore-all cycle is `hierarchy-scopes-adjustment-door`.
-//
-// The adapter keeps one discovery read per base URL for the page's lifetime,
-// so each half connects at its own origin: the second must not reuse the
-// first's answer.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import showcaseStack from '@objectstack/example-showcase';
@@ -81,30 +76,7 @@ afterAll(async () => {
   await stack?.stop?.();
 });
 
-describe('[ADR-0168 R12] no hierarchy resolver: the page withholds the depths the door refuses', () => {
-  it('the console adapter\'s document reads `hierarchyScopes: { enabled: false }`', async () => {
-    const discovery = await consoleDiscovery('http://setup-choices-off.test');
-    expect(discovery?.capabilities?.hierarchyScopes).toEqual(expect.objectContaining({ enabled: false }));
-  });
-
-  it('every hierarchy depth is refused at the door, dry run and save alike', async () => {
-    for (const depth of HIERARCHY_DEPTHS) {
-      for (const query of ['?dryRun=true', '']) {
-        const res = await put({ permissionSet: withInquiryReadScope(depth), confirmWidening: true }, query);
-        expect(res.status, `${depth}${query}: ${JSON.stringify(res.body)}`).toBe(400);
-        expect(res.body?.error?.code).toBe('VALIDATION_ERROR');
-        expect(res.body?.error?.details).toMatchObject({ reason: 'hierarchy_scope_unenforced' });
-      }
-    }
-  });
-});
-
-describe('[ADR-0168 R12] a stand-in hierarchy resolver: the page offers the depths the door saves', () => {
-  beforeAll(() => {
-    // Presence is all the predicate asks; enforcement is the enterprise resolver's, proven by `showcase-scope-depth`.
-    (stack.kernel as any).registerService('hierarchy-scope-resolver', { resolve: async () => ({ ownerIds: [] }) });
-  });
-
+describe('[ADR-0168 R12] the page offers the depths the door saves', () => {
   it('the console adapter\'s document reads `hierarchyScopes: { enabled: true }`', async () => {
     const discovery = await consoleDiscovery('http://setup-choices-on.test');
     expect(discovery?.capabilities?.hierarchyScopes).toEqual(expect.objectContaining({ enabled: true }));

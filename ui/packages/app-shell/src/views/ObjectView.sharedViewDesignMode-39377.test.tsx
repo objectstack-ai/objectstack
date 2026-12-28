@@ -34,8 +34,8 @@ import '@objectstack/formula/formula-return';
 import * as React from 'react';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, act, waitFor, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { render, cleanup, act, waitFor, within, screen, fireEvent } from '@testing-library/react';
+import { Link, MemoryRouter, Routes, Route } from 'react-router-dom';
 // `ObjectView` reaches a dynamic `import('@objectstack/lint')`: pay its load at
 // collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
@@ -92,30 +92,44 @@ vi.mock('@object-ui/plugin-list', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/plugin-list')>()),
   ListView: (props: any) => {
     listProps.current = props;
+    const [creating, setCreating] = React.useState(false);
     // The condition row's end: Reset and Update view while the list holds a draft.
-    return <div data-testid="list-stand-in">{props.conditionRowEnd}</div>;
+    return (
+      <div data-testid="list-stand-in">
+        {props.conditionRowEnd}
+        {/* 「New field」, as the end of 「Add column」 opens it (objectstack#45521). */}
+        {props.fieldCreation && (
+          <button type="button" data-testid="stub-new-field" onClick={() => setCreating(props.fieldCreation.onStart())}>new</button>
+        )}
+        {creating && props.fieldCreation?.renderForm({ close: () => setCreating(false) })}
+      </div>
+    );
   },
 }));
 
 const OBJECT = 'showcase_task';
+const OTHER = 'showcase_note';
 const CUSTOM_PACKAGE = 'com.example.showcase.custom';
 const SHARED_NAME = `${OBJECT}.team_tasks`;
 
-// Manage views, reduced to the door that opens the view settings on the shared view.
+// Manage views, reduced to the doors that open the view settings on the shared view and restore its factory version.
 vi.mock('@object-ui/plugin-view', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/plugin-view')>()),
   ManageViewsDialog: (props: any) => (
-    <button type="button" data-testid="stub-config" onClick={() => props.onConfigView?.(SHARED_NAME)}>config</button>
+    <>
+      <button type="button" data-testid="stub-config" onClick={() => props.onConfigView?.(SHARED_NAME)}>config</button>
+      <button type="button" data-testid="stub-restore" onClick={() => props.onRestoreFactory?.(SHARED_NAME)}>restore</button>
+    </>
   ),
 }));
 
-// The view settings' spec inspector, reduced to one edit: the columns.
+// The view settings' spec inspector, reduced to one edit: the columns, turned round.
 vi.mock('./metadata-admin/inspectors/ViewVariantInspector', () => ({
   ViewVariantInspector: ({ onPatch, draft }: any) => (
     <button
       type="button"
       data-testid="stub-inspector-columns"
-      onClick={() => onPatch({ config: { ...(draft?.config ?? {}), columns: ['amount', 'name'] } })}
+      onClick={() => onPatch({ config: { ...(draft?.config ?? {}), columns: [...draft.config.columns].reverse() } })}
     >
       columns
     </button>
@@ -132,7 +146,26 @@ const PERSONAL = {
   id: 'pv_mine', user_id: 'u1', object_name: OBJECT, label: 'My tasks',
   config: { type: 'grid', columns: ['name', 'amount'], data: { provider: 'object', object: OBJECT } },
 };
-const PACKAGES = [{ id: CUSTOM_PACKAGE, name: 'Showcase (custom)', writable: true, namespace: 'showcase' }];
+const BASE_PACKAGE = 'com.example.showcase';
+const PACKAGES = [
+  { id: CUSTOM_PACKAGE, name: 'Showcase (custom)', writable: true, namespace: 'showcase' },
+  { id: BASE_PACKAGE, name: 'Showcase', writable: false, namespace: 'showcase' },
+];
+
+/** The package list an in-place save reads, and the door that makes a package's customization. */
+const doors = vi.hoisted(() => ({
+  listed: new Map<string, { writable: boolean; manifest: Record<string, unknown> }>(),
+  ensure: vi.fn(async (base: string) => ({ packageId: `${base}.custom`, writable: true })),
+  walled: false,
+}));
+vi.mock('./studio-design/packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchListedPackageSummaries: vi.fn(async () => doors.listed),
+}));
+vi.mock('./studio-design/customizeOverride', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useCustomizeDoorWalled: () => doors.walled,
+}));
 
 /** The `/meta` client the view's reads and saves go through. */
 const meta = vi.hoisted(() => ({
@@ -155,6 +188,7 @@ vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
 vi.mock('./studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   fetchSessionPackages: vi.fn(async () => PACKAGES),
+  ensureCustomizationPackage: doors.ensure,
 }));
 
 import { ObjectView } from './ObjectView';
@@ -179,24 +213,39 @@ function DesignModeOn({ children }: { children: React.ReactNode }) {
   );
 }
 
-function mount(viewId: string, { designMode }: { designMode: boolean }) {
+function mount(viewId: string, { designMode, served = SHARED, packageId }: {
+  designMode: boolean; served?: Record<string, unknown> | 'fails' | null; packageId?: string;
+}) {
+  /** The reader's own view as stored: a write is read back. */
+  const stored: { own: Record<string, unknown> } = { own: PERSONAL };
   const dataSource = {
     find: vi.fn(async (resource: string) =>
-      resource === 'sys_personal_view' ? { data: [PERSONAL], total: 1 } : { data: [], total: 0 }),
-    findOne: vi.fn(async () => null),
+      resource === 'sys_personal_view' ? { data: [stored.own], total: 1 } : { data: [], total: 0 }),
+    findOne: vi.fn(async (resource: string): Promise<unknown> => (resource === 'sys_personal_view' ? stored.own : null)),
     create: vi.fn(async () => ({})),
-    update: vi.fn(async () => ({})),
+    update: vi.fn(async (_resource: string, _id: string, patch: Record<string, unknown>) => {
+      stored.own = { ...stored.own, ...patch };
+      return {};
+    }),
     delete: vi.fn(async () => ({})),
     getObjectSchema: vi.fn(async () => ({ name: OBJECT, fields: {} })),
-    listViews: vi.fn(async () => [SHARED]),
+    listViews: vi.fn(async () => {
+      if (served === 'fails') throw new Error('no views');
+      return served ? [served] : [];
+    }),
     updateView: vi.fn(async () => ({})),
+    restoreFactoryView: vi.fn(async () => ({})),
   };
   const Shell = designMode ? DesignModeOn : React.Fragment;
   render(
     <ExpressionProvider user={{ id: 'u1', name: 'Ada', profile: 'admin' }}>
       <MemoryRouter initialEntries={[`/apps/demo/${OBJECT}/view/${encodeURIComponent(viewId)}`]}>
         <Shell>
+          <Link to={`/apps/demo/${OTHER}/view/all`}>elsewhere</Link>
+          <Link to="/apps/demo/record">record</Link>
+          <Link to={`/apps/demo/${OBJECT}/view/${encodeURIComponent(viewId)}`}>back</Link>
           <Routes>
+            <Route path="/apps/demo/record" element={null} />
             <Route
               path="/apps/:appName/:objectName/view/:viewId"
               element={
@@ -206,7 +255,8 @@ function mount(viewId: string, { designMode }: { designMode: boolean }) {
                     name: OBJECT,
                     label: 'Task',
                     fields: { name: { type: 'text', label: 'Name' }, amount: { type: 'number', label: 'Amount' } },
-                  }]}
+                    ...(packageId ? { _packageId: packageId } : {}),
+                  }, { name: OTHER, label: 'Note', fields: { name: { type: 'text', label: 'Name' } } }]}
                   onEdit={() => {}}
                 />
               }
@@ -450,5 +500,365 @@ describe('objectstack#39372 — a shared view published by someone else since it
     expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
     expect(barSave()).toBeEnabled();
     expect(listProps.current?.schema.columns).toEqual(['amount', 'name']);
+  });
+});
+
+/**
+ * objectstack#45521 — a shared view an installed app brought: its package is
+ * read-only, so the change goes to that package's customization, for
+ * everyone. The view on screen is the served one, named in the reader's
+ * language; what is stored is the authored one with the columns changed.
+ */
+describe('objectstack#45521 — an installed app\'s shared view is changed for everyone, in the app\'s customization', () => {
+  /** The view as the package ships it. */
+  const AUTHORED = {
+    name: SHARED_NAME, object: OBJECT, viewKind: 'list', label: 'Team tasks', description: 'Open tasks of the team',
+    config: {
+      type: 'grid', columns: ['name', 'amount'], data: { provider: 'object', object: OBJECT },
+      bulkActionDefs: [{ name: 'close', label: 'Close' }],
+    },
+  };
+  /** The same view as the list is served it, in Chinese. */
+  const SERVED = {
+    name: SHARED_NAME, object: OBJECT, label: '团队任务', type: 'grid', columns: ['name', 'amount'],
+    bulkActionDefs: [{ name: 'close', label: '关闭' }], _packageId: BASE_PACKAGE,
+  };
+
+  beforeEach(() => {
+    doors.walled = false;
+    doors.ensure.mockClear();
+    doors.listed = new Map([[BASE_PACKAGE, { writable: false, manifest: { id: BASE_PACKAGE, version: '1.4.0' } }]]);
+    meta.client.layered.mockImplementation(async (_type: string, _name: string, options?: { packageId?: string }) =>
+      options?.packageId === CUSTOM_PACKAGE
+        ? { code: null, overlay: null, effective: null, draft: null }
+        : { code: { ...AUTHORED, _packageId: BASE_PACKAGE }, overlay: null, effective: AUTHORED, draft: null });
+    meta.client.save.mockResolvedValue({ version: 'draft-1' });
+  });
+
+  /** Hide a column on the list, then 「Update view」 and the bar's 「Save」. */
+  async function hideAmountAndSave() {
+    await waitFor(() => expect(listProps.current).not.toBeNull());
+    await hideAmount();
+    await openSaveMenu();
+    fireEvent.click(await screen.findByTestId('list-draft-save-to-view'));
+    await waitFor(() => expect(barSave()).toBeEnabled());
+    expect(meta.client.save).not.toHaveBeenCalled();
+    expect(doors.ensure).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(barSave());
+    });
+    await waitFor(() => expect(meta.client.publish).toHaveBeenCalled());
+  }
+
+  it('Save writes the authored view with the columns changed into the customization, and publishes it', async () => {
+    mount(SHARED_NAME, { designMode: true, served: SERVED });
+    await hideAmountAndSave();
+
+    expect(doors.ensure).toHaveBeenCalledWith(BASE_PACKAGE);
+    expect(meta.client.save).toHaveBeenCalledTimes(1);
+    expect(meta.client.save).toHaveBeenCalledWith('view', SHARED_NAME, {
+      ...AUTHORED,
+      config: { ...AUTHORED.config, columns: ['name'] },
+      overrides: { package: BASE_PACKAGE, basedOn: '1.4.0' },
+    }, { mode: 'draft', ifNoneMatch: '*', packageId: CUSTOM_PACKAGE });
+    // Nothing of the view was published in the customization before.
+    expect(meta.client.publish).toHaveBeenCalledWith('view', SHARED_NAME, {
+      ifNoneMatch: '*', draftVersion: 'draft-1', packageId: CUSTOM_PACKAGE,
+    });
+  });
+
+  it('a view of the workspace\'s own package keeps its name too, and is saved where it lives', async () => {
+    mount(SHARED_NAME, { designMode: true, served: { ...SERVED, _packageId: CUSTOM_PACKAGE } });
+    await waitFor(() => expect(listProps.current).not.toBeNull());
+    meta.client.layered.mockClear();
+    await hideAmount();
+    await openSaveMenu();
+    fireEvent.click(await screen.findByTestId('list-draft-save-to-view'));
+    await waitFor(() => expect(barSave()).toBeEnabled());
+    await act(async () => {
+      fireEvent.click(barSave());
+    });
+    await waitFor(() => expect(meta.client.publish).toHaveBeenCalled());
+    expect(doors.ensure).not.toHaveBeenCalled();
+    const [, name, body, options] = meta.client.save.mock.calls[0] as [string, string, Record<string, any>, unknown];
+    expect(name).toBe(SHARED_NAME);
+    expect(body).toMatchObject({ label: 'Team tasks', config: { ...AUTHORED.config, columns: ['name'] } });
+    expect(options).toEqual({ mode: 'draft', ifNoneMatch: '*' });
+  });
+
+  it('a view customized before is saved over that customization, whose base version is kept', async () => {
+    const customized = {
+      ...AUTHORED,
+      config: { ...AUTHORED.config, columns: ['amount', 'name'] },
+      overrides: { package: BASE_PACKAGE, basedOn: '1.2.0' },
+    };
+    doors.listed.set(CUSTOM_PACKAGE, { writable: true, manifest: { id: CUSTOM_PACKAGE, version: '1.0.0' } });
+    meta.client.layered.mockImplementation(async (_type: string, _name: string, options?: { packageId?: string }) => ({
+      code: options?.packageId === BASE_PACKAGE ? AUTHORED : null, overlay: customized, overlayScope: 'env', effective: customized, draft: null,
+      overlayVersion: 'live-3',
+    }));
+    mount(SHARED_NAME, { designMode: true, served: { ...SERVED, columns: ['amount', 'name'], overrides: customized.overrides } });
+    await hideAmountAndSave();
+
+    expect(meta.client.save.mock.calls[0]?.[2]).toEqual({ ...customized, config: { ...customized.config, columns: ['name'] } });
+    expect(meta.client.publish).toHaveBeenCalledWith('view', SHARED_NAME, {
+      ifMatch: 'live-3', draftVersion: 'draft-1', packageId: CUSTOM_PACKAGE,
+    });
+  });
+
+  it('a view restored to its factory version is changed again over what is stored now, not over the customization removed', async () => {
+    const overrides = { package: BASE_PACKAGE, basedOn: '1.2.0' };
+    const customized = { ...AUTHORED, config: { ...AUTHORED.config, columns: ['amount', 'name'] }, overrides };
+    doors.listed.set(CUSTOM_PACKAGE, { writable: true, manifest: { id: CUSTOM_PACKAGE, version: '1.0.0' } });
+    let restored = false;
+    meta.client.layered.mockImplementation(async (_type: string, _name: string, options?: { packageId?: string }) => {
+      const code = options?.packageId === BASE_PACKAGE ? AUTHORED : null;
+      return restored
+        ? { code, overlay: null, effective: code, draft: null }
+        : { code, overlay: customized, overlayScope: 'env', effective: customized, draft: null, overlayVersion: 'live-3' };
+    });
+    const { dataSource } = mount(SHARED_NAME, { designMode: true, served: { ...SERVED, columns: ['amount', 'name'], overrides } });
+    await waitFor(() => expect(listProps.current?.schema.columns).toEqual(['amount', 'name']));
+    dataSource.restoreFactoryView.mockImplementation(async () => {
+      restored = true;
+      dataSource.listViews.mockResolvedValue([SERVED]);
+      return {};
+    });
+    fireEvent.click(await screen.findByTestId('stub-restore'));
+    const confirm = await screen.findByRole('alertdialog');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'console.objectView.restoreFactory' }));
+    await waitFor(() => expect(listProps.current?.schema.columns).toEqual(['name', 'amount']));
+    await hideAmountAndSave();
+
+    // Nothing is stored in the customization any more: the publish is not pinned to the row that is gone.
+    expect(meta.client.publish).toHaveBeenCalledWith('view', SHARED_NAME, {
+      ifNoneMatch: '*', draftVersion: 'draft-1', packageId: CUSTOM_PACKAGE,
+    });
+    expect(meta.client.save.mock.calls[0]?.[2]).toMatchObject({ config: { columns: ['name'] } });
+    await waitFor(() => expect(screen.queryByTestId('design-mode-bar')).toBeNull());
+  });
+
+  it('the view settings are editable under the mode, and outside it say where the view is changed', async () => {
+    mount(SHARED_NAME, { designMode: false, served: SERVED });
+    await openViewSettings();
+    expect(screen.getByTestId('view-config-notice')).toHaveTextContent('designMode.outsideMode');
+    cleanup();
+
+    mount(SHARED_NAME, { designMode: true, served: SERVED });
+    await openViewSettings();
+    await waitFor(() => expect(screen.queryByTestId('view-config-notice')).toBeNull());
+    fireEvent.click(screen.getByTestId('stub-inspector-columns'));
+    await waitFor(() => expect(barSave()).toBeEnabled());
+    await act(async () => {
+      fireEvent.click(barSave());
+    });
+    await waitFor(() => expect(meta.client.publish).toHaveBeenCalled());
+    expect(meta.client.save.mock.calls[0]?.[2]).toMatchObject({ label: 'Team tasks', config: { ...AUTHORED.config, columns: ['amount', 'name'] } });
+  });
+
+  it('a change taken back before 「Save」 leaves nothing to save: no customization equal to the shipped view is made', async () => {
+    mount(SHARED_NAME, { designMode: true, served: SERVED });
+    await openViewSettings();
+    await waitFor(() => expect(screen.queryByTestId('view-config-notice')).toBeNull());
+    fireEvent.click(screen.getByTestId('stub-inspector-columns'));
+    await waitFor(() => expect(barSave()).toBeEnabled());
+    await waitFor(() => expect(listProps.current?.schema.columns).toEqual(['amount', 'name']));
+    fireEvent.click(screen.getByTestId('stub-inspector-columns'));
+    await waitFor(() => expect(barSave()).toBeDisabled());
+    await waitFor(() => expect(listProps.current?.schema.columns).toEqual(['name', 'amount']));
+    expect(meta.client.save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the stored view', () => { meta.client.layered.mockRejectedValue(new Error('HTTP 500')); }],
+    ['its draft', () => { meta.client.getDraft.mockRejectedValue(new Error('HTTP 500')); }],
+  ])('a view of the workspace\'s own package is refused too when %s cannot be read: the translation on screen is never stored', async (_what, arrange) => {
+    arrange();
+    mount(SHARED_NAME, { designMode: true, served: { ...SERVED, _packageId: CUSTOM_PACKAGE } });
+    fireEvent.click(await screen.findByTestId('stub-config'));
+    await waitFor(() => expect(screen.getByTestId('view-config-notice')).toHaveTextContent('designMode.viewUnreadable'));
+    await hideAmount();
+    const menu = await openSaveMenu();
+    expect(menu.querySelector('[data-testid="list-draft-save-to-view"]')).toBeNull();
+    expect(barSave()).toBeDisabled();
+    expect(meta.client.save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the customization door refuses this caller', () => { doors.walled = true; }, 'designMode.viewNotWritable'],
+    ['the package records no version', () => { doors.listed = new Map([[BASE_PACKAGE, { writable: false, manifest: { id: BASE_PACKAGE } }]]); }, 'designMode.viewNotWritable'],
+    ['the authored view cannot be read', () => { meta.client.layered.mockRejectedValue(new Error('HTTP 500')); }, 'designMode.viewUnreadable'],
+    ['a draft of it is pending in the customization', () => {
+      doors.listed.set(CUSTOM_PACKAGE, { writable: true, manifest: { id: CUSTOM_PACKAGE } });
+      meta.client.getDraft.mockImplementation(async (_t: string, _n: string, options?: { packageId?: string }) =>
+        options?.packageId === CUSTOM_PACKAGE ? { item: AUTHORED } : null);
+    }, 'designMode.viewPendingDraft'],
+  ])('is refused when it is selected when %s: its settings say why, and the list offers no save into it', async (_when, arrange, reason) => {
+    arrange();
+    mount(SHARED_NAME, { designMode: true, served: SERVED });
+    await waitFor(() => expect(listProps.current).not.toBeNull());
+    fireEvent.click(await screen.findByTestId('stub-config'));
+    await waitFor(() => expect(screen.getByTestId('view-config-notice')).toHaveTextContent(reason));
+    await hideAmount();
+    const menu = await openSaveMenu();
+    expect(menu.querySelector('[data-testid="list-draft-save-to-view"]')).toBeNull();
+    expect(barSave()).toBeDisabled();
+    expect(meta.client.save).not.toHaveBeenCalled();
+  });
+});
+
+/** objectstack#45521 — a field created on the list: the object is written first, then the view that shows it. */
+describe('objectstack#45521 — a field created from 「Add column」 is staged with its column, and saved before it', () => {
+  const STORED = { name: OBJECT, label: 'Task', fields: { name: { type: 'text', label: 'Name' }, amount: { type: 'number', label: 'Amount' } } };
+
+  beforeEach(() => {
+    doors.walled = false;
+    doors.listed = new Map([[CUSTOM_PACKAGE, { writable: true, manifest: { id: CUSTOM_PACKAGE, version: '1.0.0' } }]]);
+    meta.client.layered.mockImplementation(async (type: string) => {
+      const body = type === 'object' ? STORED : SHARED;
+      return { code: null, overlay: body, overlayScope: 'env', effective: body, draft: null };
+    });
+    meta.client.save.mockResolvedValue({ version: 'draft-1' });
+  });
+
+  async function createStage(label = 'Stage') {
+    fireEvent.click(await screen.findByTestId('stub-new-field'));
+    fireEvent.change(await screen.findByTestId('new-field-name'), { target: { value: label } });
+    await waitFor(() => expect(screen.getByTestId('new-field-add')).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(screen.getByTestId('new-field-add'));
+    await waitFor(() => expect(barSave()).toBeEnabled());
+  }
+  /** To a record's page, which takes the list off the screen, and back. */
+  async function leaveAndReturn() {
+    fireEvent.click(screen.getByText('record'));
+    await waitFor(() => expect(screen.queryByTestId('list-stand-in')).toBeNull());
+    listProps.current = null;
+    fireEvent.click(screen.getByText('back'));
+    await screen.findByTestId('list-stand-in');
+  }
+  const written = () => meta.client.save.mock.calls.map(([type, name]: any[]) => `${type} ${name}`);
+
+  it('on a shared view: the column is drawn at once and marked, nothing is written until 「Save」, then the object goes first', async () => {
+    mount(SHARED_NAME, { designMode: true, packageId: CUSTOM_PACKAGE });
+    await createStage();
+    await waitFor(() => expect(listProps.current?.schema.columns).toEqual(['name', 'amount', 'stage']));
+    expect(listProps.current?.fieldCreation.columnMarks).toHaveProperty('stage');
+    expect(written()).toEqual([]);
+    fireEvent.click(barSave());
+    await waitFor(() => expect(written()).toEqual([`object ${OBJECT}`, `view ${SHARED_NAME}`]));
+    expect(Object.keys(meta.client.save.mock.calls[0][2].fields)).toEqual(['name', 'amount', 'stage']);
+    expect(meta.client.save.mock.calls[1][2].config.columns).toEqual(['name', 'amount', 'stage']);
+  });
+
+  it('a field the object takes no more leaves no column behind it', async () => {
+    mount(SHARED_NAME, { designMode: true, packageId: CUSTOM_PACKAGE });
+    await createStage();
+    meta.client.layered.mockImplementation(async (type: string) => {
+      const body = type === 'object' ? { ...STORED, fields: { ...STORED.fields, stage: { type: 'text' } } } : SHARED;
+      return { code: null, overlay: body, overlayScope: 'env', effective: body, draft: null };
+    });
+    fireEvent.click(barSave());
+    await waitFor(() => expect(screen.getByTestId(`design-mode-result-view/${SHARED_NAME}`)).not.toHaveAttribute('data-outcome', 'saved'));
+    expect(written()).toEqual([]);
+  });
+
+  it('on one of the reader\'s own views: the field is everyone\'s, the column goes into their view', async () => {
+    const { dataSource } = mount(PERSONAL.id, { designMode: true, packageId: CUSTOM_PACKAGE });
+    await createStage();
+    expect(dataSource.update).not.toHaveBeenCalled();
+    fireEvent.click(barSave());
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    expect(written()).toEqual([`object ${OBJECT}`]);
+    const [resource, id, patch] = dataSource.update.mock.calls[0] as any[];
+    expect([resource, id, patch.config.columns]).toEqual(['sys_personal_view', PERSONAL.id, ['name', 'amount', 'stage']]);
+  });
+
+  it('on their own view, saved from another object\'s list: the column joins the view as it is stored by then', async () => {
+    const { dataSource } = mount(PERSONAL.id, { designMode: true, packageId: CUSTOM_PACKAGE });
+    await createStage();
+    fireEvent.click(screen.getByText('elsewhere'));
+    await waitFor(() => expect(listProps.current?.schema.objectName).toBe(OTHER));
+    const sort = [{ field: 'name', order: 'desc' }];
+    await dataSource.update('sys_personal_view', PERSONAL.id, { config: { ...PERSONAL.config, sort } });
+    fireEvent.click(barSave());
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(2));
+    expect((dataSource.update.mock.calls[1][2] as any).config).toEqual({ ...PERSONAL.config, sort, columns: ['name', 'amount', 'stage'] });
+  });
+
+  it('on their own view, left and opened again before 「Save」: the list on screen keeps the column', async () => {
+    const { dataSource } = mount(PERSONAL.id, { designMode: true, packageId: CUSTOM_PACKAGE });
+    await createStage();
+    await leaveAndReturn();
+    await waitFor(() => expect(listProps.current?.schema.columns).toEqual(['name', 'amount', 'stage']));
+    fireEvent.click(barSave());
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    // Saved: nothing is staged, and the mode is left.
+    await waitFor(() => expect(screen.queryByTestId('design-mode-save')).toBeNull());
+    expect(listProps.current?.schema.columns).toEqual(['name', 'amount', 'stage']);
+  });
+
+  it.each([['a shared view', SHARED_NAME, SHARED], ['the generated list', 'all', null]])(
+    'on %s, left and opened again before 「Save」: the list on screen reads the views again',
+    async (_what, viewId, served) => {
+      const { dataSource } = mount(viewId, { designMode: true, packageId: CUSTOM_PACKAGE, served });
+      await createStage();
+      await leaveAndReturn();
+      await waitFor(() => expect(listProps.current?.schema.columns).toContain('stage'));
+      const reads = dataSource.listViews.mock.calls.length;
+      fireEvent.click(barSave());
+      await waitFor(() => expect(written()).toHaveLength(2));
+      await waitFor(() => expect(dataSource.listViews.mock.calls.length).toBeGreaterThan(reads));
+    },
+  );
+
+  it('on their own view, deleted meanwhile: the column is reported not saved', async () => {
+    const { dataSource } = mount(PERSONAL.id, { designMode: true, packageId: CUSTOM_PACKAGE });
+    await createStage();
+    dataSource.findOne.mockResolvedValue(null);
+    fireEvent.click(barSave());
+    await waitFor(() => expect(screen.getByTestId(`design-mode-result-personal_view/${PERSONAL.id}`)).toHaveAttribute('data-outcome', 'failed'));
+    expect(dataSource.update).not.toHaveBeenCalled();
+    // Said once: the next change is not held up by it.
+    dataSource.findOne.mockResolvedValue(PERSONAL);
+    await createStage('Region');
+    fireEvent.click(barSave());
+    await waitFor(() => expect((dataSource.update.mock.calls[0]?.[2] as any)?.config.columns).toEqual(['name', 'amount', 'region']));
+  });
+
+  it('「Save to this view」 on their own view stores nothing of a field that is not saved', async () => {
+    const { dataSource } = mount(PERSONAL.id, { designMode: true, packageId: CUSTOM_PACKAGE });
+    await createStage();
+    await act(async () => {
+      listProps.current?.onAddedFieldsChange?.(['stage']);
+      listProps.current?.onHiddenFieldsChange?.(['amount']);
+      listProps.current?.onPersonalizationChange?.(['hiddenFields']);
+    });
+    fireEvent.click(within(await openSaveMenu()).getByTestId('list-draft-save-to-view'));
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    expect((dataSource.update.mock.calls[0][2] as any).config.columns).toEqual(['name']);
+  });
+
+  it('on the generated list of an object without a view: the list is kept as a shared view, with its columns and the new one', async () => {
+    const { dataSource } = mount('all', { designMode: true, packageId: CUSTOM_PACKAGE, served: null });
+    await createStage();
+    const drawn = [...listProps.current!.schema.columns];
+    expect(drawn.at(-1)).toBe('stage');
+    fireEvent.click(barSave());
+    await waitFor(() => expect(written()).toEqual([`object ${OBJECT}`, `view ${OBJECT}.all`]));
+    const [, , body, options] = meta.client.save.mock.calls[1] as any[];
+    expect(body).toMatchObject({ name: `${OBJECT}.all`, object: OBJECT, viewKind: 'list', config: { type: 'grid', columns: drawn } });
+    expect(body.config).not.toHaveProperty('id');
+    // Made, never written over a view of that name; then the views are read again.
+    expect(options).toMatchObject({ createOnly: true });
+    await waitFor(() => expect(dataSource.listViews.mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it('is not offered on the generated list when the views could not be read: there may be some', async () => {
+    const failing = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mount('all', { designMode: true, packageId: CUSTOM_PACKAGE, served: 'fails' });
+    await waitFor(() => expect(failing).toHaveBeenCalledWith('[ObjectView] Failed to load overlay views:', expect.anything()));
+    await waitFor(() => expect(listProps.current).not.toBeNull());
+    expect(screen.queryByTestId('stub-new-field')).toBeNull();
+    failing.mockRestore();
   });
 });

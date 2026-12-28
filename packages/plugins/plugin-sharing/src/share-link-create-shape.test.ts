@@ -76,6 +76,10 @@ describe('share-link create refuses a malformed request with 400, and mints noth
   it.each<[string, string, Record<string, unknown>]>([
     ['emailAllowlist', 'one address as a string', { audience: 'email', emailAllowlist: 'a@example.com' }],
     ['emailAllowlist', 'a string on a link that needs none', { emailAllowlist: 'a@example.com' }],
+    ['emailAllowlist', 'an object', { audience: 'email', emailAllowlist: { a: 'a@example.com' } }],
+    ['emailAllowlist', 'an object on a link that needs none', { emailAllowlist: { a: 'a@example.com' } }],
+    ['emailAllowlist', 'a number', { emailAllowlist: 7 }],
+    ['emailAllowlist', 'a boolean', { emailAllowlist: true }],
     ['emailAllowlist', 'an entry that is not a string', { audience: 'email', emailAllowlist: ['a@example.com', 1] }],
     ['label', 'one character too long', { label: 'x'.repeat(longest + 1) }],
     ['label', 'an object', { label: { text: 'Q3' } }],

@@ -273,7 +273,7 @@ export function ItemToolTabStrip({ tabs, active, onSelect, counts, labels, confi
             {own?.mark && (
               <span
                 data-testid={own.markTestId ?? `item-tab-mark-${tab}`}
-                className="ml-1.5 rounded-full border border-warning/40 bg-warning-subtle px-1.5 text-2xs font-normal leading-4 text-warning-subtle-foreground"
+                className="ms-1.5 rounded-full border border-warning/40 bg-warning-subtle px-1.5 text-2xs font-normal leading-4 text-warning-subtle-foreground"
               >
                 {own.mark}
               </span>
@@ -281,7 +281,7 @@ export function ItemToolTabStrip({ tabs, active, onSelect, counts, labels, confi
             {count !== undefined && (
               <span
                 data-testid={`item-tab-count-${tab}`}
-                className="ml-1.5 rounded-full border bg-muted px-1.5 text-[10px] tabular-nums text-muted-foreground"
+                className="ms-1.5 rounded-full border bg-muted px-1.5 text-[10px] tabular-nums text-muted-foreground"
               >
                 {count}
               </span>
@@ -360,6 +360,8 @@ export interface ItemToolTabPanelProps {
   references?: { state: ReferencesState; load: () => Promise<void> };
   /** Rollback is offered (Save's gate); called once a rollback landed, so the host re-reads. */
   onRolledBack?: () => void;
+  /** The question a rollback asks, where the host's says more than the general one. */
+  rollbackConfirm?: (version: number) => string;
   locale?: string;
   /** The panel's padding; a host whose body is padded already passes `''`. */
   className?: string;
@@ -386,6 +388,7 @@ function ItemToolTabPanelFor({
   layered,
   references,
   onRolledBack,
+  rollbackConfirm,
   locale,
   className = 'p-6',
 }: ItemToolTabPanelProps): React.ReactElement {
@@ -455,7 +458,7 @@ function ItemToolTabPanelFor({
                   : undefined
               }
               rollbackLabel={t('engine.edit.rollback', locale)}
-              rollbackConfirm={(version) => t('engine.edit.rollbackConfirm', locale).replace('{version}', String(version))}
+              rollbackConfirm={rollbackConfirm ?? ((version) => t('engine.edit.rollbackConfirm', locale).replace('{version}', String(version)))}
             />
           </div>
         )}

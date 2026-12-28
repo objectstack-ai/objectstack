@@ -15,7 +15,8 @@ import {
   VISIBILITY_PREDICATE_HAS_ARGUMENT,
 } from './validate-visibility-predicates.js';
 import { explainRule } from './rule-explanations.js';
-import { AUTHORING_RULES } from './authoring-rules.js';
+import { AUTHORING_RULES, runAuthoringRules } from './authoring-rules.js';
+import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import { CEL_STDLIB_FUNCTIONS, celEngine } from '@objectstack/formula';
 
 // [#22161] Each finding of the rule ids this file's rule shortened is one
@@ -220,6 +221,92 @@ describe('validateVisibilityPredicates (ADR-0089 D3b)', () => {
     const recordStack = { views: [{ name: 'f', sections: [{ fields: [{ field: 'x', visibleWhen: 'record.a == 1' }] }] }] };
     expect(validateVisibilityPredicates(dataStack).map((f) => f.rule)).toEqual([VISIBILITY_ROOT_MISLAYERED]);
     expect(validateVisibilityPredicates(recordStack)).toEqual([]);
+  });
+});
+
+// ── #45680 — `data` on and inside an element with an `api` data source ──
+describe('`data` under an `api` data source (#45680)', () => {
+  const API = { provider: 'api', read: { url: '/api/v1/data/crm_note' }, path: 'records' };
+  const EXISTS = 'data.exists(one, one.source_record == record.id)';
+  const READS = [EXISTS, 'data.total > 0', '(data).total > 0', "data['total'] > 0"];
+
+  const text = (visibleWhen: string, over: Record<string, unknown> = {}) => ({ type: 'element:text', properties: { content: 'x' }, visibleWhen, ...over });
+  const card = (over: Record<string, unknown>, ...children: unknown[]) => ({ type: 'page:card', ...over, properties: { title: 'Notes', children } });
+  const page = (...components: unknown[]) => ({ name: 'notes', label: 'Notes', type: 'app', regions: [{ name: 'main', components }] });
+  const mislayeredAt = (...components: unknown[]) =>
+    validateVisibilityPredicates({ pages: [page(...components)] }).map((f) => [f.rule, f.path]);
+  const at = (path: string) => [[VISIBILITY_ROOT_MISLAYERED, `pages[0].regions[0].components${path}`]];
+
+  it.each(READS)('is a bound root on the element itself: %s', (predicate) => {
+    expect(mislayeredAt(text(predicate, { dataSource: API }))).toEqual([]);
+    expect(mislayeredAt(text(predicate))).toEqual(at('[0]'));
+  });
+
+  it.each(READS)('is a bound root on every element nested in it, at any depth: %s', (predicate) => {
+    const nested = (dataSource?: unknown) => [
+      card({ dataSource }, card({}, text(predicate))),
+      { type: 'page:tabs', dataSource, properties: { items: [{ label: 'A', children: [text(predicate)] }] } },
+    ];
+    expect(mislayeredAt(...nested(API))).toEqual([]);
+    expect(mislayeredAt(...nested())).toEqual([
+      ...at('[0].properties.children[0].properties.children[0]'),
+      ...at('[1].properties.items[0].children[0]'),
+    ]);
+  });
+
+  it('stays unbound beside it, above it and on another page', () => {
+    expect(mislayeredAt(card({ dataSource: API }), text(EXISTS))).toEqual(at('[1]'));
+    expect(mislayeredAt(card({ visibleWhen: EXISTS }, text('true', { dataSource: API })))).toEqual(at('[0]'));
+    expect(validateVisibilityPredicates({ pages: [page(text(EXISTS, { dataSource: API })), page(text(EXISTS))] }).map((f) => f.path))
+      .toEqual(['pages[1].regions[0].components[0]']);
+  });
+
+  it('an OBJECT data source binds no `data`; nested in an `api` one, it hides none', () => {
+    const OBJECT = { object: 'crm_note', limit: 5 };
+    expect(mislayeredAt(text(EXISTS, { dataSource: OBJECT }))).toEqual(at('[0]'));
+    expect(mislayeredAt(card({ dataSource: API }, text(EXISTS, { dataSource: OBJECT })))).toEqual([]);
+  });
+
+  it('the source silences this advisory alone: the family\'s other verdicts stand', () => {
+    expect(mislayeredAt(text('data.total > 0 && status == 1', { dataSource: API })).map(([rule]) => rule)).toEqual([VISIBILITY_BARE_IDENTIFIER]);
+    expect(mislayeredAt(text('data.total === 1', { dataSource: API })).map(([rule]) => rule)).toEqual([VISIBILITY_PREDICATE_SYNTAX]);
+    expect(mislayeredAt(text('data.total === 1')).map(([rule]) => rule)).toEqual([VISIBILITY_ROOT_MISLAYERED, VISIBILITY_PREDICATE_SYNTAX]);
+  });
+
+  it('every door gives the one answer: `os lint`, `os validate`, `os build` and the page save', () => {
+    const doors = (item: ReturnType<typeof page>) => {
+      const stack = { pages: [item] };
+      const saved = runRuntimeAuthoringRules({ type: 'page', item, context: { objects: [] } });
+      return [
+        ...(['lint', 'validate', 'build'] as const).map((command) => runAuthoringRules(command, { normalized: stack, parsed: stack })),
+        [...saved.errors, ...saved.advisories],
+      ].map((findings) => findings.filter((f) => f.rule === VISIBILITY_ROOT_MISLAYERED).map((f) => f.severity));
+    };
+    for (const predicate of READS) {
+      expect(doors(page(text(predicate, { dataSource: API }))), predicate).toEqual([[], [], [], []]);
+      expect(doors(page(text(predicate))), predicate).toEqual([['warning'], ['warning'], ['warning'], ['warning']]);
+    }
+  });
+});
+
+describe('the forbidden root is read off the parsed predicate (#45680)', () => {
+  const page = (visibleWhen: string) => ({ pages: [{ name: 'p', regions: [{ components: [{ type: 'element:text', visibleWhen }] }] }] });
+  const rules = (visibleWhen: string, layer?: 'metadata') => validateVisibilityPredicates(page(visibleWhen), { layer }).map((f) => f.rule);
+
+  it.each(['(data).total > 0', '((data)).exists(x, x.open)', "data['total'] > 0", 'data.?total.orValue(0) > 0', '!(data).open', "record.a == 1 && has((data).b)"])(
+    'draws the advisory: %s', (predicate) => expect(rules(predicate)).toEqual([VISIBILITY_ROOT_MISLAYERED]));
+
+  it('the other layer reads brackets the same way', () => {
+    expect(rules("(record).type == 'grid'", 'metadata')).toEqual([VISIBILITY_ROOT_MISLAYERED]);
+    expect(rules("(data).type == 'grid'", 'metadata')).toEqual([]);
+  });
+
+  it.each(["record.note == 'data.total'", 'record.lines.exists(data, data.qty > 1)'])(
+    'a string and a loop variable of that name are not the root: %s', (predicate) => expect(rules(predicate)).toEqual([]));
+
+  it('a loop variable of that name hides the root in the body only', () => {
+    expect(rules('data.lines.exists(data, data.qty > 1)')).toEqual([VISIBILITY_ROOT_MISLAYERED]);
+    expect(rules('data.exists(data, data.qty > 1)')).toEqual([VISIBILITY_ROOT_MISLAYERED]);
   });
 });
 

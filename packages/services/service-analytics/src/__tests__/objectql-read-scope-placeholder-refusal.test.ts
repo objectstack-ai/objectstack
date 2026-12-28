@@ -149,6 +149,23 @@ const REFUSED_SCOPES: Array<{ name: string; scope: unknown; secrets: string[] }>
     scope: { account: '{current_org_id}' },
     secrets: ['current_org_id'],
   },
+  {
+    // A scope naming a column the object does not declare is refused by the
+    // engine's own filter admission (`judgeFilter`), which the merge boundary
+    // judges the scope ALONE through — so it is withheld in this module's
+    // server-fault envelope, the policy's column relocated to the operator's
+    // log, never relayed to the caller, as every other refused scope here is.
+    name: 'a column the object does not declare',
+    scope: { restricted_col: 'x' },
+    secrets: ['restricted_col'],
+  },
+  {
+    // The condition-ARRAY (tuple) form of a scope naming an undeclared column:
+    // judged after lowering at the merge boundary, so it is withheld the same way.
+    name: 'a column the object does not declare, in the condition-array form',
+    scope: [['restricted_col', '=', 'x']],
+    secrets: ['restricted_col'],
+  },
 ];
 
 function assertWithheldServerFault(err: WireBearingError | undefined, secrets: string[]): void {
@@ -210,6 +227,20 @@ describe('[#19995] ObjectQL execute face — a read scope carrying a placeholder
           timezone: options.timezone,
           context: options.context,
         } as never)) as Record<string, unknown>[],
+      // [engine-undeclared-field-refusal] The merge boundary
+      // (`assertReadScopeAdmittedByEngine`) judges a read scope ALONE through
+      // the engine's own `judgeFilter` before executeAggregate merges it into
+      // the caller's query — exactly as `AnalyticsServicePlugin` wires it when
+      // it bridges executeAggregate itself. A scope the engine refuses (an
+      // undeclared field name among them) is then withheld in this module's
+      // `READ_SCOPE_COMPILE_FAILED` / 500 envelope, its field relocated to the
+      // operator's log, never relayed to the caller.
+      judgeFilter: (objectName, where, options) =>
+        (engine as unknown as { judgeFilter: NonNullable<AnalyticsServiceConfig['judgeFilter']> }).judgeFilter(
+          objectName,
+          where,
+          options,
+        ),
     };
     service = new AnalyticsService(config);
   });
@@ -329,14 +360,15 @@ describe('[#19995] ObjectQL execute face — a read scope carrying a placeholder
     });
 
     /**
-     * The four `driver-sql` refusal doors that read the provenance mark: a
+     * The `driver-sql` refusal doors that read the provenance mark: a
      * scope refused there keeps `INVALID_FILTER` / 400 with no policy content
      * in the message. This card does not move them. Each row's secrets are
      * what that door's full text names, so a scope that reached the driver
      * vouched as the caller's own would turn the row red.
      */
     const DRIVER_WITHHELD: Array<{ name: string; scope: unknown; secrets: string[] }> = [
-      { name: 'a column the object does not have', scope: { restricted_col: 'x' }, secrets: ['restricted_col'] },
+      // A scope naming a column the object does not declare is refused at the
+      // merge boundary (`judgeFilter`) and lives in REFUSED_SCOPES above.
       // The retired-operator text names the operator and the field, not the comparand.
       { name: 'a retired operator', scope: { stage: { $regex: 'RESTRICTED_RX' } }, secrets: ['$regex', '"stage"'] },
       { name: 'a combinator with a non-array operand', scope: { $or: { stage: 'RESTRICTED_CB' } }, secrets: ['RESTRICTED_CB'] },

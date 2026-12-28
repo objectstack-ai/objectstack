@@ -282,7 +282,7 @@ describe('validateObjectFieldRefs — the #5378 derivation under a gate', () => 
 
   it.each([
     'created_at', 'created_by', 'updated_at', 'updated_by',
-    'organization_id', 'owning_business_unit_id', 'id',
+    'organization_id', 'id',
   ])('stays silent on highlightFields: [%s] — a real column at render time', (column) => {
     expect(validateObjectFieldRefs({
       objects: [{ name: 'crm_contact', fields: { name: {} }, highlightFields: ['name', column] }],

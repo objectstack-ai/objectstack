@@ -70,7 +70,7 @@ describe('ObjectMap — clustering zoom seed (objectui#5003)', () => {
   it('starts clustered under the nominal seed, then splits once the applied camera is read', async () => {
     render(<ObjectMap schema={schema} enableClustering />);
 
-    await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
     await waitFor(() => expect(capturedProps).not.toBeNull());
 
     // Before `onLoad` fires: the nominal seed (3) groups the pair into one

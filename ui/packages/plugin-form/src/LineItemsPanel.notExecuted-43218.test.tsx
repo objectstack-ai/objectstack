@@ -72,7 +72,8 @@ describe('LineItemsPanel: a save the starting environment did not execute (#4321
       batchTransaction: vi.fn(),
     };
     render(<SchemaRendererProvider dataSource={ds}><LineItemsPanel schema={schema} /></SchemaRendererProvider>);
-    await screen.findByText('The environment is starting.');
+    // The panel's own sentence, as every view keeps (objectstack#43217, #45161).
+    await screen.findByText('Failed to load line items');
     expect(screen.queryByText(/was not submitted/)).toBeNull();
   });
 });

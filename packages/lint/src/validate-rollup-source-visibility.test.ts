@@ -224,6 +224,26 @@ describe('security-rollup-source-row-scoped — a row policy narrows the child r
   });
 });
 
+describe('security-rollup-source-row-scoped — the linked object is read in part by its sharing model', () => {
+  it('names an own-company read as one, and a private one as private; CONTROL: everyone reads', () => {
+    const messages = (sharingModel: string) => viaRegistry(stackOf(
+      set({ objects: { invoice: READ, invoice_line: READ, product: READ } }),
+      [
+        invoice(),
+        invoiceLine({}, {
+          product: { type: 'lookup', label: 'Product', reference: 'product' },
+          amount: { type: 'currency', label: 'Amount', expression: 'record.product.cost * 1.0' },
+        }),
+        { name: 'product', label: 'Product', sharingModel, fields: { cost: { type: 'currency', label: 'Cost' } } },
+      ],
+    )).map((f) => f.message);
+    for (const [value, word] of [['private', 'private'], ['company_read', 'own-company'], ['company_read_write', 'own-company']]) {
+      expect(messages(value!), value).toEqual([expect.stringContaining(`the ${word} sharing model of object "product"`)]);
+    }
+    for (const value of ['public_read', 'public_read_company_write']) expect(messages(value), value).toEqual([]);
+  });
+});
+
 describe('silent where the set cannot see the roll-up, or can see its source', () => {
   it('the set reads the source field and every row', () => {
     expect(viaRegistry(stackOf(set()))).toEqual([]);

@@ -26,6 +26,7 @@ import {
 } from '../elements/tool';
 import type { detectPackageRemovedResult } from '../mapMessages';
 import type { ChatbotEnhancedProps, ChatbotEnhancedToolInvocation, ToolDecisionState } from './types';
+import { DecisionWords, ParametersHeading } from '../chatWords';
 import { PENDING_ACTION_SESSION_REQUIRED_REASON } from '../pendingActionLapse';
 import { SmartToolOutput, ToolRunningTimer, isPausedScreenRun } from './toolSummary';
 import {
@@ -96,6 +97,7 @@ export type ToolDetailContext = Required<
     | 'recordWriteCreateTitle'
     | 'recordWriteUpdateTitle'
     | 'recordWriteDroppedLabel'
+    | 'recordWriteDropReasonLabel'
     | 'recordWriteUnnamedFileLabel'
     | 'recordWriteSubmittingLabel'
     | 'recordWriteWrittenLabel'
@@ -137,15 +139,13 @@ export type ToolDetailContext = Required<
     detectPackageRemovedResult: typeof detectPackageRemovedResult;
   };
 
-/** The reason a refused decision carries, mapped to the reader's language. */
-function decisionErrorText(
-  decision: ToolDecisionState,
-  sessionRequiredLabel: string,
-): string | undefined {
-  if (decision.state !== 'error') return decision.message;
-  return decision.reason === PENDING_ACTION_SESSION_REQUIRED_REASON
-    ? sessionRequiredLabel
-    : decision.message;
+/** What a decision draws in the reader's language, a refusal's known reason first. */
+function decisionText(decision: ToolDecisionState, sessionRequiredLabel: string): React.ReactNode {
+  return decision.state === 'error' && decision.reason === PENDING_ACTION_SESSION_REQUIRED_REASON ? (
+    sessionRequiredLabel
+  ) : (
+    <DecisionWords decision={decision} />
+  );
 }
 
 export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolDetailContext) => {
@@ -182,6 +182,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
     recordWriteCreateTitle,
     recordWriteUpdateTitle,
     recordWriteDroppedLabel,
+    recordWriteDropReasonLabel,
     recordWriteUnnamedFileLabel,
     recordWriteSubmittingLabel,
     recordWriteWrittenLabel,
@@ -289,7 +290,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
       />
       <ToolContent>
         {showPayload && tool.args !== undefined ? (
-          <ToolInput input={tool.args} />
+          <ToolInput input={tool.args} heading={<ParametersHeading />} />
         ) : null}
         {hidePendingPayload ? null : showPayload || state === 'output-error' ? (
           <SmartToolOutput
@@ -330,12 +331,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                 ? heldForApprovalLabel
                 : decision.state === 'expired'
                   ? `${expiredLabel} · ${expiredDetailLabel}`
-                  : decisionErrorText(decision, sessionRequiredLabel) ??
-                    (decision.state === 'pending'
-                      ? 'Submitting decision...'
-                      : decision.state === 'success'
-                        ? 'Action approved and executed.'
-                        : 'Decision failed.')}
+                  : decisionText(decision, sessionRequiredLabel)}
             </span>
           </div>
         ) : null}
@@ -540,23 +536,23 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                         <>
                           {files.current ? (
                             <>
-                              {renderRecordWriteFiles(files.current, recordWriteUnnamedFileLabel)}
-                              <span aria-hidden="true"> → </span>
+                              <span className="[unicode-bidi:isolate]">{renderRecordWriteFiles(files.current, recordWriteUnnamedFileLabel)}</span>
+                              <span aria-hidden="true">{' '}<span className="rtl:inline-block rtl:-scale-x-100">→</span>{' '}</span>
                             </>
                           ) : null}
-                          {renderRecordWriteFiles(files.value, recordWriteUnnamedFileLabel)}
+                          <span className="[unicode-bidi:isolate]">{renderRecordWriteFiles(files.value, recordWriteUnnamedFileLabel)}</span>
                         </>
                       ) : (
                         <>
                           {'current' in f ? (
                             <>
-                              <span className="text-muted-foreground line-through">
-                                {formatRecordWriteValue(f.current)}
+                              <span className="text-muted-foreground line-through [unicode-bidi:isolate]">
+                                {f.currentLabel ?? formatRecordWriteValue(f.current)}
                               </span>
-                              <span aria-hidden="true"> → </span>
+                              <span aria-hidden="true">{' '}<span className="rtl:inline-block rtl:-scale-x-100">→</span>{' '}</span>
                             </>
                           ) : null}
-                          <span className="font-medium">{formatRecordWriteValue(f.value)}</span>
+                          <span className="font-medium [unicode-bidi:isolate]">{f.valueLabel ?? formatRecordWriteValue(f.value)}</span>
                         </>
                       )}
                     </dd>
@@ -568,7 +564,10 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
               <p className="text-xs text-muted-foreground" data-testid="record-write-dropped">
                 {recordWriteDroppedLabel}:{' '}
                 {tool.recordWrite.dropped
-                  .map((d) => `${d.field} (${d.detail ?? d.reason.replace(/_/g, ' ')})`)
+                  .map(
+                    (d) =>
+                      `${d.label ?? d.field} (${recordWriteDropReasonLabel(d.reason) ?? d.detail ?? d.reason.replace(/_/g, ' ')})`,
+                  )
                   .join(', ')}
               </p>
             ) : null}
@@ -590,7 +589,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                 {recordWriteOutcome === 'error' ? (
                   <>
                     <XCircle className="size-3.5" />
-                    {decisionErrorText(decision, sessionRequiredLabel)}
+                    {decision ? decisionText(decision, sessionRequiredLabel) : null}
                   </>
                 ) : recordWriteOutcome === 'held' ? (
                   <>

@@ -5,9 +5,9 @@
  * injected but never provisioned.
  *
  * `applySystemFields` injects `organization_id`, `owner_id`,
- * `owning_business_unit_id` and the audit `*_by` lookups into every registered
- * object, ADR-0015 `external` ones included — that derivation has no `external`
- * branch, deliberately (#7865, direction B). `Engine.syncObjectSchema` then
+ * `owning_company_id` and the audit `*_by` lookups
+ * into every registered object, ADR-0015 `external` ones included — that
+ * derivation has no `external` branch, deliberately (#7865, direction B). `Engine.syncObjectSchema` then
  * returns early for a federated object and issues no DDL. So five reference
  * columns exist in the registered schema and nowhere else, and this audit —
  * which enumerated reference fields off `fields` alone — asked the remote table
@@ -49,7 +49,7 @@ const INJECTED_REFERENCE_ANCHORS = [
   'created_by',
   'updated_by',
   'owner_id',
-  'owning_business_unit_id',
+  'owning_company_id',
 ] as const;
 
 /** Run a document through the real injection pass, exactly as registration does. */

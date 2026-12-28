@@ -22,8 +22,11 @@
 
 import '@testing-library/jest-dom/vitest';
 // Paid at collection, not inside a clocked case (check:test-source-alias):
-// the source under test loads `@objectstack/lint` lazily.
+// the source under test loads these lazily.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // Module scope as well as in the `vi.mock` factory below: the cold transform is paid
@@ -228,6 +231,25 @@ describe('Flows — Save and Cancel in the top bar, live at once (objectstack#36
     expect(nodeLabel('start'), 'the live row holds the edit').toBe('Kick-off');
     await waitFor(() => expect(screen.queryByTestId('studio-save')).toBeNull());
     expect(toast.success).toHaveBeenCalledWith(tFormat('engine.studio.save.done', 'en', { items: FLOW.label }), { id: 'studio-save' });
+  }, 30_000);
+
+  // objectstack#45022 — Run as needs no Source tab.
+  it('Run as set to System is saved with the flow, and is there when the flow is opened again', async () => {
+    const runAs = () =>
+      within(screen.getByTestId('auto-config-aside')).findByRole('combobox', { name: en('engine.flowPreview.pill.runAs') }, { timeout: 8000 });
+    await openFlow();
+    fireEvent.keyDown(await runAs(), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: en('engine.inspector.flow.runAs.system') }));
+    await screen.findByTestId('studio-save');
+    expect(server.log, 'no write before Save').toEqual([]);
+
+    await pressStudioSave();
+    await waitFor(() => expect(server.log).toEqual([`save flow/${FLOW.name}`, `publish flow/${FLOW.name}`]), { timeout: 4000 });
+    expect(server.active.get(`flow/${FLOW.name}`), 'the one key is all that changed').toEqual({ ...FLOW, runAs: 'system' });
+
+    cleanup();
+    await openFlow();
+    expect(await runAs()).toHaveTextContent(en('engine.inspector.flow.runAs.system'));
   }, 30_000);
 
   it('Cancel sends nothing and puts the flow back as the server holds it', async () => {

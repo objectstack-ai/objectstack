@@ -13,28 +13,32 @@ import { useParams, type useNavigate } from 'react-router-dom';
 import { formatMetadataError } from '@object-ui/data-objectstack';
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { toast } from 'sonner';
-import { useObjectTranslation } from '@object-ui/i18n';
+import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import type { useObjectListLayout } from './listLayoutStore.js';
 import { PREVIEW_QUERY_FLAG, PREVIEW_QUERY_VALUE } from '../preview/PreviewModeContext.js';
 import type { usePreviewDrafts } from '../preview/PreviewModeContext.js';
-import { isSavedViewId } from '../utils/viewIdentity.js';
+import { defaultListViewId, isSavedViewId, viewRowId } from '../utils/viewIdentity.js';
 import type { useConsoleActionRuntime } from '../hooks/useConsoleActionRuntime.js';
+import { servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
+import { useServedViewItems } from '../hooks/useServedViewItems.js';
+import { viewTabLabel } from './viewTabLabel.js';
 import type { useMetadataClient } from './metadata-admin/useMetadata.js';
 import { isRuntimeCreateTaken, runtimeCreateTakenText } from './runtimeCreateTaken.js';
-import { persistRuntimeMetadata, createRuntimeMetadata, isRuntimeCreateNotSaved, saveAndPublishRuntimeMetadata, viewEnvelope } from './runtime-metadata-persistence.js';
+import { persistRuntimeMetadata, createRuntimeMetadata, isRuntimeCreateNotSaved, viewEnvelope } from './runtime-metadata-persistence.js';
 import type { PackageAskRequest } from './metadata-admin/PackageCreateAsk.js';
 import type { RuntimeCreateApp, SaveAndPublishOutcome } from './runtime-metadata-persistence.js';
-import type { DraftPin, DraftVersionGuard } from './metadata-admin/draftVersionGuard.js';
+import type { DraftVersionGuard } from './metadata-admin/draftVersionGuard.js';
+import { saveSharedView, type SharedViewSource } from './sharedViewInPlaceEdit.js';
 import { designModeChangedElsewhere } from '../layout/designMode.js';
 import { draftBarPackageOf } from '../preview/DraftPreviewBar.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
-import { buildAddViewSpec, setDefaultViewPatches, buildViewConfigSaveBody } from './objectViewTabs.js';
-import type { buildViewTabs } from './objectViewTabs.js';
+import { ALL_RECORDS_VIEW_ID, buildAddViewSpec, buildViewTabs, setDefaultViewPatches, buildViewConfigSaveBody } from './objectViewTabs.js';
 import { dispatchViewPatches } from './objectViewOptions.js';
 import type { ConsoleObjectViewProps } from './ObjectView.js';
 import type { InPlaceViewRequest } from './CreateViewDialog.js';
 import { buildInPlaceViewConfig, type PersonalViewListState } from './personalViews.js';
 import { FILTER_FOLD_REFUSAL_KEYS } from './viewFilterFold.js';
+import { withoutUserFilterDefaults } from './listToolbarFilterFold.js';
 
 /**
  * objectstack#37444 — the package ask's dialog, loaded the first time it is asked.
@@ -133,10 +137,74 @@ export function reportViewNotSaved(err: unknown, locale: string): boolean {
         const designerLocale = designerLocaleOf(locale);
         // A catalogue that fails to load leaves the built-in English answer.
         await loadStudioCatalogue(designerLocale).catch(() => undefined);
-        const text = runtimeCreateRefusalText(err, 'view', designerLocale);
+        const text = runtimeCreateRefusalText(err, designerLocale);
         if (text) toast.error(text);
     });
     return true;
+}
+
+/**
+ * The view an object's list opens on for a reader who pinned none and whose
+ * address names none: the view marked as the default, else the first in the
+ * authored order. `ObjectView` resolves the same two last steps over the views
+ * of ONE reader; this answers for everyone, so the reader's own views and the
+ * order they dragged the views into in this browser are left out.
+ *
+ * `without` asks it as if that view were deleted. Nothing here marks a view as
+ * the default.
+ *
+ * The authored order is `buildViewTabs`' order with an explicit `sortOrder`
+ * first, the rule `ObjectView`'s views memo sorts by after the reader's own
+ * order.
+ */
+export function listOpensOnView({
+    objectDef,
+    savedViews,
+    views,
+    without,
+}: {
+    objectDef: Record<string, any> | undefined;
+    savedViews: Parameters<typeof buildViewTabs>[0]['savedViews'];
+    /** The views on screen: the merged entry of each, its default mark included. */
+    views: ReturnType<typeof buildViewTabs>;
+    without?: string;
+}): ReturnType<typeof buildViewTabs>[number] {
+    const saved = savedViews.filter((sv) => viewRowId(sv) !== without);
+    const primaryId = objectDef ? defaultListViewId(objectDef.name, objectDef.list) : undefined;
+    const definedViews = Object.fromEntries(
+        Object.entries((objectDef?.listViews || objectDef?.list_views || {}) as Record<string, any>).filter(([id]) => id !== without),
+    );
+    const authored = buildViewTabs({
+        definedViews,
+        ...(primaryId && primaryId !== without ? { primary: objectDef?.list, primaryId } : {}),
+        savedViews: saved,
+        viewOverrides: {},
+        fallbackTab: () => ({ id: ALL_RECORDS_VIEW_ID, type: 'grid' }),
+    }).map((tab) => views.find((view) => view.id === tab.id) ?? tab);
+    const rowOf = new Map(saved.map((sv) => [viewRowId(sv), sv]));
+    const orderOf = (id: string): number | undefined => {
+        const order = rowOf.get(id)?.sortOrder;
+        return typeof order === 'number' ? order : undefined;
+    };
+    authored.sort((a, b) => {
+        const left = orderOf(a.id);
+        const right = orderOf(b.id);
+        if (left === undefined || right === undefined) return left === right ? 0 : left === undefined ? 1 : -1;
+        return left - right || String(rowOf.get(a.id)?.created_at ?? '').localeCompare(String(rowOf.get(b.id)?.created_at ?? ''));
+    });
+    return authored.find((view) => view.isDefault) ?? authored[0];
+}
+
+/** Every list on screen: see {@link announceStagedViewSaved}. */
+const stagedViewListeners = new Set<() => void>();
+
+/**
+ * objectstack#45521 — a view staged under the design mode was saved from its
+ * bar: the lists on screen read the views again. The page that staged it may
+ * be gone by then, so every list is told.
+ */
+export function announceStagedViewSaved(): void {
+    for (const readAgain of Array.from(stagedViewListeners)) readAgain();
 }
 
 export function useObjectViewViewCrud({
@@ -182,6 +250,8 @@ export function useObjectViewViewCrud({
 }) {
     const createApp = useRuntimeCreateApp();
     const { language: locale } = useObjectTranslation();
+    const { objectPluralLabel, viewLabel: bundleViewLabel } = useObjectLabel();
+    const servedViews = useServedViewItems();
     // objectui#12504 — no toolbar control writes the shared view. The sort and
     // the columns are the list's draft (`./listDraftStore.ts`), the widths and
     // the density the reader's layout in this browser (`listLayout`), and
@@ -277,6 +347,13 @@ export function useObjectViewViewCrud({
         setRefreshKey(k => k + 1);
     }, [setRefreshKey]);
     useEffect(() => {
+        const readAgain = () => setRefreshKey(k => k + 1);
+        stagedViewListeners.add(readAgain);
+        return () => {
+            stagedViewListeners.delete(readAgain);
+        };
+    }, [setRefreshKey]);
+    useEffect(() => {
         if (!dropViewDraftOnRead.current) return;
         dropViewDraftOnRead.current = false;
         setViewDraft(null);
@@ -293,21 +370,23 @@ export function useObjectViewViewCrud({
      * with the door's own message (`viewSaveRefusalText`). Once published,
      * the list shows the saved body at once and keeps it until the saved views
      * have been read again ({@link handleDraftBarChange}). objectstack#39372 —
-     * the publish is pinned to `publishPin`, the published row read when the
+     * the publish is pinned to `source.pin`, the published row read when the
      * view was first staged: when another admin published it since, nothing
-     * is written over theirs and it throws that reason.
+     * is written over theirs and it throws that reason. objectstack#45521 —
+     * the body written is `source.body`, the view as its author wrote it with
+     * what was changed, and a read-only package's view is written into that
+     * package's customization.
      */
-    const handleViewCommit = useCallback(async (view: Record<string, any>, publishPin: DraftPin | null = null): Promise<void> => {
+    const handleViewCommit = useCallback(async (view: Record<string, any>, source: SharedViewSource): Promise<void> => {
         const vid = view.id;
         if (!metadataClient || !vid) throw new Error(t('form.saveError'));
         let outcome: SaveAndPublishOutcome;
         try {
-            outcome = await saveAndPublishRuntimeMetadata('view', vid, buildViewConfigSaveBody(objectName, view), {
+            outcome = await saveSharedView(vid, source, {
                 metadataClient,
                 dataSource,
                 objectName,
-                publishPin,
-            });
+            }, { noVersion: t('console.objectView.designMode.viewNotWritable') });
         } catch (err) {
             throw Object.assign(new Error(viewSaveRefusalText(err, t)), { cause: err });
         }
@@ -317,6 +396,7 @@ export function useObjectViewViewCrud({
         if (outcome === 'published-moved') throw new Error(designModeChangedElsewhere(t));
         setViewDraft(view);
         handleDraftBarChange();
+        announceStagedViewSaved();
     }, [metadataClient, dataSource, objectName, t, setViewDraft, handleDraftBarChange]);
 
     /**
@@ -480,10 +560,24 @@ export function useObjectViewViewCrud({
             toast.error(t('console.objectView.cannotDeleteMetaView'));
             return;
         }
+        const objectDef = objects?.find?.((o: any) => o.name === objectName);
+        // A view is named in the question as the switcher and Manage views name it.
+        const nameOf = (view: ReturnType<typeof buildViewTabs>[number]): string =>
+            !objectDef || (view.id === ALL_RECORDS_VIEW_ID && !view.label)
+                ? String(view.label || t('console.objectView.allRecords'))
+                : viewTabLabel(view, objectDef.name, servedViews, bundleViewLabel, servedObjectPluralLabel(objectDef, locale, objectPluralLabel), locale);
         const targetView = views.find((v: any) => v.id === vid);
-        const viewLabel = targetView?.label || vid;
+        const viewLabel = targetView ? nameOf(targetView) : vid;
+        // The view everyone's list opens on: the question says so, and names
+        // the one it opens on once this one is gone.
+        const isOpenedByDefault = listOpensOnView({ objectDef, savedViews, views }).id === vid;
         const confirmed = await confirmHandler(
-            t('console.objectView.deleteViewConfirm', { name: viewLabel }),
+            isOpenedByDefault
+                ? t('console.objectView.deleteDefaultViewConfirm', {
+                    name: viewLabel,
+                    next: nameOf(listOpensOnView({ objectDef, savedViews, views, without: vid })),
+                })
+                : t('console.objectView.deleteViewConfirm', { name: viewLabel }),
             {
                 title: t('console.objectView.deleteViewTitle'),
                 confirmText: t('console.objectView.delete'),
@@ -511,7 +605,7 @@ export function useObjectViewViewCrud({
                 classNames: { description: 'whitespace-pre-line' },
             });
         }
-    }, [dataSource, isSavedView, activeViewId, views, viewId, navigate, t, confirmHandler]);
+    }, [dataSource, objects, objectName, savedViews, isSavedView, activeViewId, views, viewId, navigate, t, locale, servedViews, bundleViewLabel, objectPluralLabel, confirmHandler]);
 
     /**
      * objectstack#36011 — "Restore factory version" on a customized view of a
@@ -655,6 +749,23 @@ export function useObjectViewViewCrud({
 }
 
 /**
+ * Does a view open narrowed or ordered by itself: a filter or a sort of its
+ * own, or a quick filter its author turned on. The create card offers 「Include
+ * the current filters and sort」 for these as for the reader's unsaved ones,
+ * since the new view starts from the open one (objectstack#42846).
+ */
+export function viewHoldsConditions(view: Record<string, any> | undefined): boolean {
+    return [view?.filter, view?.sort].some((rules) => Array.isArray(rules) && rules.length > 0)
+        || withoutUserFilterDefaults(view?.userFilters) !== view?.userFilters;
+}
+
+/** A view without what {@link viewHoldsConditions} asks about: what a new view starts from when they are not included. */
+function withoutViewConditions(view: Record<string, any>): Record<string, any> {
+    const { filter: _filter, sort: _sort, ...rest } = view;
+    return { ...rest, userFilters: withoutUserFilterDefaults(view.userFilters) };
+}
+
+/**
  * The switcher's in-place create (the create card's `onCreate`): build the new
  * view's body from the open view ({@link buildInPlaceViewConfig}), then
  *
@@ -703,7 +814,7 @@ export function useCreateViewInPlace({
         const listState = readListState();
         const built = buildInPlaceViewConfig(
             objectName,
-            activeView ?? {},
+            includeCurrent ? activeView ?? {} : withoutViewConditions(activeView ?? {}),
             { type, ...(block && typeof block === 'object' ? { block } : {}) },
             includeCurrent ? listState : { preference: listState.preference },
         );

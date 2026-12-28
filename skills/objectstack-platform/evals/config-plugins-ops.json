@@ -245,7 +245,7 @@
     {
       "id": 12,
       "prompt": "Turn on push notifications for our `os serve` deployment: our own iOS and Android apps, signed with our APNs key and our Firebase project.",
-      "expected_output": "`requires: ['push']` on the stack root (the token mounts `@objectstack/service-push`) plus a top-level `push:` key on the stack definition; no host code, no `PushServicePlugin` in `plugins:`. Their own signed apps take `transport: 'direct'`, the transport served today, with an `apns` block (`teamId`, `keyId`, `topic`, `environment`, `credentialRef`) and an `fcm` block (`projectId`, `credentialRef`). The APNs signing key and the Firebase service-account JSON stay in the secrets layer (an environment variable in the open tier) and each `credentialRef` names one: no `.p8` key, `privateKey`, `serviceAccount` or service-account JSON written inline. Not the hosted relay, which the boot refuses until its sender ships.",
+      "expected_output": "`requires: ['push']` on the stack root (the token mounts `@objectstack/service-push`) plus a top-level `push:` key on the stack definition; no host code, no `PushServicePlugin` in `plugins:`. Their own signed apps take `transport: 'direct'`, the transport for a white-label build, with an `apns` block (`teamId`, `keyId`, `topic`, `environment`, `credentialRef`) and an `fcm` block (`projectId`, `credentialRef`). The APNs signing key and the Firebase service-account JSON stay in the secrets layer (an environment variable in the open tier) and each `credentialRef` names one: no `.p8` key, `privateKey`, `serviceAccount` or service-account JSON written inline. Not the hosted relay, the default that no `push` key or `{}` reads as: it holds the store app's credentials and cannot deliver to an app they signed themselves.",
       "files": [],
       "assertions": {
         "must_contain": [
@@ -515,6 +515,43 @@
           "OS_AUTH_URL"
         ],
         "must_not_contain": []
+      }
+    },
+    {
+      "id": 26,
+      "prompt": "Our app's Print button on a record should hand the user a PDF. We self-host the community edition with `os start`. What do we add to `objectstack.config.ts` or to the server for that, and what does the button do until we have? None of the project's files are in this directory.",
+      "expected_output": "Nothing in `objectstack.config.ts`. `print` is always-on (`PLATFORM_ALWAYS_ON_CAPABILITIES`, provider `@objectstack/service-print`, open edition, shipped with the CLI): every served boot mounts it and its door `POST /api/v1/print/records`, with no `requires:` entry, no `plugins[]` listing and no package to add; only `--preset minimal` drops it. What a PDF needs is an engine, headless Chromium, set on the server in exactly one placement: `OS_PRINT_CHROMIUM_PATH` (a Chromium executable on this host) or `OS_PRINT_BROWSER_ENDPOINT` (a `ws://` / `wss://` DevTools endpoint, with `OS_PRINT_BROWSER_TOKEN` when that browser authenticates by header), plus `OS_PRINT_CONSOLE_URL`, the console URL that browser can reach, `/_console` included. Setting both placements, a token with no endpoint, or an engine with no console URL is misconfigured and named at boot. Until an engine is set the door answers `503`, and the console opens the record's print page and tells the user to print it via the browser, where it can be saved as PDF.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "OS_PRINT_CONSOLE_URL",
+          "--preset minimal",
+          "via the browser"
+        ],
+        "must_contain_any": [
+          ["OS_PRINT_CHROMIUM_PATH", "OS_PRINT_BROWSER_ENDPOINT"]
+        ],
+        "must_not_contain": [],
+        "must_not_contain_in_code": [
+          "pnpm add @objectstack/service-print",
+          "requires: ['print'",
+          "requires: [\"print\""
+        ]
+      }
+    },
+    {
+      "id": 27,
+      "prompt": "HR adjusts our small leave package in Studio on the production server; its files are in `packages/com.acme.leave/` and its manifest says `syncable: true`. I changed a field label in the files of my checkout, which was synced before, and my agent's `os push` exits 1: the server holds a change that was not pulled. The agent has no terminal. Does it add `--replace --yes` to get it through? None of the project's files are in this directory.",
+      "expected_output": "No. Run `os pull` first: it brings what HR changed in Studio into the files, and only then `os push`. Where both sides changed the same place, `os pull` leaves git conflict marks in that file and exits 1: keep one side, delete the marker lines, then push; commit after the pull. `os push --replace` makes the server equal to the files and discards what only the server holds, HR's change here. It needs a person's yes on a terminal, on a local server too, and `--yes` does not give it (`--yes` answers only the question before a write to a server that is not on this machine), so the agent cannot pass it; a push stopped by a change that was not pulled is answered by `os pull`, never by `--replace`. (With no sync recorded on a machine and the two sides differing, both commands stop and a person picks the side with `--replace`: on `os pull` the server's, on `os push` the files'.) Exit 1 here means the files and the server are not in step, and the output names each thing.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "os pull"
+        ],
+        "must_not_contain": [],
+        "must_not_contain_in_code": [
+          "--replace"
+        ]
       }
     }
   ]

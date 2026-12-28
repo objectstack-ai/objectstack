@@ -182,7 +182,8 @@ export async function applyPublishBackfill(
                 }
                 const res = await this.updateManyData({
                     object: e.object,
-                    records: ids.map((id) => ({ id, data: { [e.field]: e.value } })),
+                    // Each row gets its own copy of the default, which is literal JSON off the stored draft.
+                    records: ids.map((id) => ({ id, data: { [e.field]: structuredClone(e.value) } })),
                     options: { continueOnError: false } as UpdateManyDataRequest['options'],
                     context,
                 });

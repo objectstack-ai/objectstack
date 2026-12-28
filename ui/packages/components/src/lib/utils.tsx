@@ -9,7 +9,9 @@
 import { clsx, type ClassValue } from "clsx"
 import { extendTailwindMerge } from "tailwind-merge"
 import { SchemaRenderer } from "@object-ui/react"
+import type { DeclaredNode } from "@object-ui/types"
 import React from "react"
+import { OverlayTriggerNode } from "./overlay-trigger-node"
 
 /**
  * `tailwind-merge` told about the theme's own shadow token (`--shadow-overlay`
@@ -145,6 +147,12 @@ export function renderChildren(children: any): React.ReactNode {
  * content, so a bare string paints as the trigger's text and stays a real
  * trigger; where it CAN serve, the merge is unchanged.
  *
+ * ## 3. A merged trigger hands the primitive its element
+ *
+ * An authored node goes in as {@link OverlayTriggerNode}, never as a bare
+ * `<SchemaRenderer>`: that one drops the primitive's ref, and a menu without
+ * the element of its trigger opens outside the page.
+ *
  * ⛔ Widens no published face. `packages/types` states the accept set and is
  * untouched; the implementation is catching up to a declaration that already
  * said yes — the direction objectui#7105 ruled for node slots, which RELAX the
@@ -168,9 +176,16 @@ export function renderTriggerSlot(
   Trigger: React.ComponentType<{ asChild?: boolean; children?: React.ReactNode }>,
   slot: unknown,
 ): React.ReactNode {
-  return renderNodeSlot(slot, (present) => {
-    const children = renderChildren(present);
-    return <Trigger asChild={React.isValidElement(children)}>{children}</Trigger>;
-  });
+  // `[node]` is `node`: a list of one text needs the primitive's own element too.
+  const only = Array.isArray(slot) && slot.length === 1 ? slot[0] : slot;
+  return renderNodeSlot(only, (present) =>
+    typeof present === 'object' && !Array.isArray(present) ? (
+      <Trigger asChild>
+        <OverlayTriggerNode schema={present as DeclaredNode} />
+      </Trigger>
+    ) : (
+      <Trigger asChild={false}>{renderChildren(present)}</Trigger>
+    ),
+  );
 }
 

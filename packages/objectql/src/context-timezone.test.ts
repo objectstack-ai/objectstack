@@ -11,9 +11,10 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { saveUnitOf } from '@objectstack/core';
 import type { EngineAggregateOptions, EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { CONTEXT_TIMEZONE_SLOT, completeContextTimezone, filterNamesADay } from './context-timezone.js';
+import { CONTEXT_TIMEZONE_SLOT, completeContextTimezone, filterNamesADay, objectNamesADay } from './context-timezone.js';
 import { ObjectQL } from './engine.js';
 
 const EAST = 'Asia/Shanghai';
@@ -71,6 +72,22 @@ it('filterNamesADay: a bare day, padded or not, and a placeholder; nothing else'
   for (const names of [
     undefined, null, {}, { stage: 'won' }, { at: { $gte: '2026-07-28T00:00:00Z' } }, { at: { $gte: new Date() } }, { n: { $gt: 20260728 } }, { code: 'A-2026-07-28' },
   ]) expect(filterNamesADay(names), JSON.stringify(names)).toBe(false);
+});
+
+it('objectNamesADay: a default, a formula, a rule or a dated autonumber; not an instant, a plain number or a label', () => {
+  const cel = (source: string) => ({ dialect: 'cel', source });
+  const object = (field: object, rest: object = {}) => ({ name: 'o', fields: { f: { name: 'f', ...field } }, ...rest });
+  for (const names of [
+    object({ type: 'date', defaultValue: cel('today()') }),
+    object({ type: 'formula', expression: cel('record.due < daysFromNow( 7 )') }),
+    object({ type: 'text', readonlyWhen: cel('record.due < daysAgo(1)') }),
+    object({ type: 'autonumber', autonumberFormat: 'D{YYYYMMDD}-{000}' }),
+    object({ type: 'date' }, { validations: [{ name: 'v', type: 'script', condition: cel('record.f > today()') }] }),
+  ]) expect(objectNamesADay(names), JSON.stringify(names)).toBe(true);
+  for (const names of [
+    undefined, object({ type: 'datetime', defaultValue: cel('now()') }), object({ type: 'autonumber', autonumberFormat: 'D-{0000}' }),
+    object({ type: 'autonumber' }), object({ type: 'text', label: 'Due today' }), object({ type: 'text', defaultValue: cel('yesterday_today') }),
+  ]) expect(objectNamesADay(names), JSON.stringify(names)).toBe(false);
 });
 
 describe('the engine completes a context without a zone', () => {
@@ -187,5 +204,38 @@ describe('the engine completes a context without a zone', () => {
     expect(ambient.length).toBeGreaterThan(0);
     expect(ambient.every((handle) => handle === unit.handle)).toBe(true);
     expect(wheres.at(-1)).toEqual(EAST_DAY);
+  });
+});
+
+describe('[#46215] a save that opens a short transaction', () => {
+  it('has asked for the zones before it opens, for the saver and for the system, and asks for none otherwise', async () => {
+    const order: unknown[] = [];
+    const engineOn = async (supports: Record<string, unknown>) => {
+      const engine = new ObjectQL();
+      const begin = async () => { order.push('begin'); return {}; };
+      engine.registerDriver({
+        name: 'short', version: '0.0.0', supports, async connect() {}, async disconnect() {},
+        beginTransaction: begin, beginShortTransaction: begin, async commit() { order.push('commit'); }, async rollback() {},
+      } as never, true);
+      await engine.init();
+      (engine as unknown as Record<symbol, unknown>)[CONTEXT_TIMEZONE_SLOT] = async (context: ExecutionContext) => {
+        order.push({ isSystem: context.isSystem === true, tenantId: context.tenantId });
+        return context;
+      };
+      return engine;
+    };
+    const saver = ctx({ userId: 'u', tenantId: 'org_east' });
+    const zones = [{ isSystem: false, tenantId: 'org_east' }, { isSystem: true, tenantId: undefined }, { isSystem: true, tenantId: 'org_east' }];
+
+    const short = await engineOn({ transactions: false, transactionsUnsupported: true, shortTransactions: true });
+    await saveUnitOf(short)!(async () => { order.push('body'); }, saver);
+    expect(order).toEqual([...zones, 'begin', 'body', 'commit']);
+    order.length = 0;
+    await short.createContext(saver).transaction(async () => { order.push('body'); });
+    expect(order).toEqual([...zones, 'begin', 'body', 'commit']);
+
+    order.length = 0;
+    await saveUnitOf(await engineOn({ transactions: true }))!(async () => { order.push('body'); }, saver);
+    expect(order).toEqual(['begin', 'body', 'commit']);
   });
 });

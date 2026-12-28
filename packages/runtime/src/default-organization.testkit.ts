@@ -41,7 +41,14 @@ export async function installDefaultOrganization(engine: {
   // the suite under test should observe (an audit or activity mirror would).
   const driver = engine.getDriverForObject('sys_organization')!;
   if (await driver.findOne('sys_organization', { where: { id: DEFAULT_ORGANIZATION_ID } })) return;
-  await driver.create('sys_organization', { id: DEFAULT_ORGANIZATION_ID, name: 'Default' });
+  try {
+    await driver.create('sys_organization', { id: DEFAULT_ORGANIZATION_ID, name: 'Default' });
+  } catch (error) {
+    // The live files of one CI step share a database: another file may have
+    // stored the row since the read above. Any other failure is the caller's.
+    const stored = await driver.findOne('sys_organization', { where: { id: DEFAULT_ORGANIZATION_ID } }).catch(() => null);
+    if (!stored) throw error;
+  }
 }
 
 /**

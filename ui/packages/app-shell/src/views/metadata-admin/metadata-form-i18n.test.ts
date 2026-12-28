@@ -66,8 +66,8 @@ describe('localizeMetadataForm — the spec form, in the author’s language', (
 
   it('leaves a type the overlay does not carry untouched', () => {
     const form = dashboardForm as unknown as Record<string, unknown>;
-    // `job` is no `METADATA_FORM_REGISTRY` type, so the overlay names no row for it.
-    expect(localizeMetadataForm(form, 'job', 'zh-CN')).toBe(form);
+    // `seed` is no `METADATA_FORM_REGISTRY` type, so the overlay names no row for it.
+    expect(localizeMetadataForm(form, 'seed', 'zh-CN')).toBe(form);
   });
 
   it('translates section headings — addressed by the SLUGGED label, not the label text', () => {
@@ -230,7 +230,7 @@ describe('every form type Studio renders reads in zh-CN (objectstack#30039)', ()
     expect(en).toBe(getViewForm('en'));
     expect(sections(en).map((s) => s.label)).toContain('Basics');
     expect(fieldByName(en, 'searchableFields')?.label).toBeUndefined();
-    expect(fieldByName(en, 'description')?.helpText).toBeUndefined();
+    expect(fieldByName(en, 'description')?.helpText).toBe('A sentence that tells people what this view shows.');
   });
 
   it('the page and report panels read in Chinese too', () => {

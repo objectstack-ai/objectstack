@@ -2,6 +2,7 @@
 
 import {
     resolveRequestExecutionContext,
+    type RequestAdmission,
     type RequestAuthService,
     type TenancyServiceResolver,
 } from '@objectstack/core';
@@ -44,6 +45,16 @@ export interface MessagingCallerSources {
  */
 export type MessagingCallerLanguage = 'withhold' | 'caller';
 
+/** The request's headers as the Web `Headers` the session read takes. */
+export function webHeadersOf(req: IHttpRequest): Headers {
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(req.headers ?? {})) {
+        if (value == null) continue;
+        headers.set(name, Array.isArray(value) ? value.join(',') : String(value));
+    }
+    return headers;
+}
+
 /**
  * Resolve the caller of a messaging door through the one composition
  * (`resolveRequestExecutionContext`). The doors' shared differences, as its
@@ -63,12 +74,9 @@ export async function resolveMessagingCaller(
     req: IHttpRequest,
     sources: MessagingCallerSources,
     language: MessagingCallerLanguage = 'withhold',
+    onAdmission?: (admission: RequestAdmission) => void,
 ): Promise<ExecutionContext | undefined> {
-    const headers = new Headers();
-    for (const [name, value] of Object.entries(req.headers ?? {})) {
-        if (value == null) continue;
-        headers.set(name, Array.isArray(value) ? value.join(',') : String(value));
-    }
+    const headers = webHeadersOf(req);
     return await resolveRequestExecutionContext({
         headers,
         ql: sources.getEngine(),
@@ -83,7 +91,7 @@ export async function resolveMessagingCaller(
         requestLocale: language === 'caller' ? preferredLocaleFromHeader(headers.get('accept-language')) : undefined,
         accessToken: 'withhold',
         oauth: undefined,
-        onAdmission: undefined,
+        onAdmission,
         // [#31898] The transport's own peer address, for the `credential_use` row
         // an admitted API key writes; the auth service applies the trust rule.
         transport: { remoteAddress: req.remoteAddress || undefined },

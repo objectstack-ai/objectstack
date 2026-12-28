@@ -15,9 +15,10 @@
  *   4. Options   — priority / async / a CEL run condition
  *
  * Rare/advanced props (handler ref, …) fall through to a collapsed "More
- * fields" SchemaForm fed the live server schema, with the curated keys hidden
- * so nothing is double-edited or lost. `body` is one of those curated keys, as
- * a whole, so none of its members reaches that form.
+ * fields" SchemaForm fed the live server schema and the served form's rows,
+ * with the curated keys hidden so nothing is double-edited or lost. `body` is
+ * one of those curated keys, as a whole, so none of its members reaches that
+ * form.
  *
  * Capabilities (objectstack#26726). The sandbox throws on a `ctx` call the body
  * was not granted, and `body.capabilities` was reachable from no control here,
@@ -90,6 +91,7 @@ const WRITE_EVENTS = [
   'beforeInsert', 'afterInsert',
   'beforeUpdate', 'afterUpdate',
   'beforeDelete', 'afterDelete',
+  'beforeRestore', 'afterRestore',
   'beforeUpdateMany', 'afterUpdateMany',
   'beforeDeleteMany', 'afterDeleteMany',
 ];
@@ -329,6 +331,9 @@ export function HookDefaultInspector({
   // A single object → give ConditionBuilder its fields; '*' / multi → raw mode.
   const conditionObject = !allObjects && objectNames.length === 1 ? objectNames[0] : undefined;
   const language = typeof body.language === 'string' ? (body.language as string) : 'expression';
+  // A hook this reader cannot edit, whose stored body carries no `source` key:
+  // the body as a reader who is no author is served it.
+  const servedWithoutSource = !!readOnly && !!draft.body && typeof draft.body === 'object' && !('source' in body);
   const fallbackSchema = serverSchema as Record<string, unknown> | undefined;
   // objectstack#36725 — the served rows of SERVED_ROW_FIELDS, for the keys the
   // served schema declares, as a one-section form over the same schema.
@@ -338,6 +343,33 @@ export function HookDefaultInspector({
     serverForm && servedRows.length > 0
       ? { ...serverForm, type: 'simple', sections: [{ fields: servedRows }], groups: undefined }
       : undefined;
+  // objectstack#45707 — "More fields" draws the other rows of the served form.
+  // A key the form declares no row for is drawn only on a hook that holds it, so
+  // it can be read and cleared: `capabilities` and `memoryMb` need an exported
+  // handler function, which Studio cannot store, and the server refuses them
+  // without one. With no served form the schema is all there is, as before.
+  const drawnAbove = [...CURATED_FIELDS, ...(servedRowsForm ? servedRows.map((row) => row.field) : [])];
+  const otherKeys = Object.keys(servedProps).filter((key) => !drawnAbove.includes(key));
+  const otherRows = servedFormRows(serverForm, otherKeys);
+  // Such a row stays while the hook is on screen: an emptied box commits
+  // `undefined`, and the row must not leave before a new value is typed.
+  const rowless = otherKeys.filter((key) => draft[key] !== undefined && !otherRows.some((row) => row.field === key));
+  const [seen, setSeen] = React.useState<{ hook: string; keys: string[] }>({ hook: hookKey, keys: rowless });
+  const seenKeys = seen.hook === hookKey ? seen.keys : [];
+  const rowlessShown = [...seenKeys, ...rowless.filter((key) => !seenKeys.includes(key))];
+  if (seen.hook !== hookKey || rowlessShown.length !== seenKeys.length) {
+    setSeen({ hook: hookKey, keys: rowlessShown });
+  }
+  const moreRows = otherKeys.flatMap((key) => {
+    const row = otherRows.find((r) => r.field === key);
+    return row ? [row] : rowlessShown.includes(key) ? [{ field: key }] : [];
+  });
+  const moreFieldsForm: FormViewSpec | undefined = serverForm
+    ? { ...serverForm, type: 'simple', sections: [{ fields: moreRows }], groups: undefined }
+    : undefined;
+  const moreHidden = serverForm
+    ? Object.keys(servedProps).filter((key) => !moreRows.some((row) => row.field === key))
+    : drawnAbove;
 
   return (
     <InspectorShell
@@ -475,6 +507,15 @@ export function HookDefaultInspector({
         />
         <div className="space-y-1">
           <Label className="text-xs text-muted-foreground">{tr('engine.inspector.hook.handlerBody')}</Label>
+          {servedWithoutSource ? (
+            // Handler source is served to authors: any other reader is served
+            // the body without its `source`, and the hook still has a handler.
+            // The action preview's own sentence, never an empty box, which
+            // reads as a hook without code.
+            <div data-testid="hook-body-without-source" className="text-xs font-mono text-muted-foreground">
+              {tr('engine.actionPreview.handler.scriptBody')}
+            </div>
+          ) : (
           <Textarea
             data-testid="hook-body-source"
             value={typeof body.source === 'string' ? (body.source as string) : ''}
@@ -485,6 +526,7 @@ export function HookDefaultInspector({
             placeholder={language === 'expression' ? 'record.amount >= 0' : '// (ctx) => { ... }\nreturn;'}
             className="text-xs font-mono"
           />
+          )}
           <div className="text-[11px] text-muted-foreground/70">
             {language === 'expression'
               ? tr('engine.inspector.hook.bodyHint.expression')
@@ -587,8 +629,9 @@ export function HookDefaultInspector({
           <SectionHeader title={tr('engine.inspector.moreFields')} hint={tr('engine.inspector.hook.moreFieldsHint')} />
           <SchemaForm
             schema={fallbackSchema}
+            form={moreFieldsForm}
             value={draft}
-            hiddenFields={[...CURATED_FIELDS, ...(servedRowsForm ? servedRows.map((row) => row.field) : [])]}
+            hiddenFields={moreHidden}
             readOnly={readOnly}
             issues={issues}
             revealIssues={revealIssues}

@@ -28,7 +28,7 @@ const LIMIT = '{limit}';
  * `tooSimple` names all four kinds of character, because a password that
  * mixes them all passes whatever number of kinds the deployment asks for.
  */
-const PASSWORD_REFUSAL_COPY = {
+export const PASSWORD_REFUSAL_COPY = {
   en: {
     devSeed: 'This is a default password meant for development only, so this system does not accept it. Choose a different password.',
     tooSimple: 'This password is too simple. Choose one that mixes uppercase letters, lowercase letters, digits and symbols.',

@@ -16,7 +16,7 @@ metadata:
   tags: flow, workflow, trigger, approval, state-machine, scheduled, webhook
 ---
 
-# Automation Design — ObjectStack Automation Protocol
+# Automation Design
 
 ## First checks
 
@@ -25,23 +25,20 @@ metadata:
 2. **Read what exists**: the object's fields and option `value`s, the flows
    bound to it, the stack's functions, queues and connectors.
 3. **Read the type's contract, never recall a key.**
-   [references/_index.md](./references/_index.md) points at each type's Zod
-   source in `node_modules/@objectstack/spec/src/`. A running environment
-   serves the parsed shape (`GET /api/v1/meta/types`): a defaulted key reads
-   as required.
+   [_index.md](./references/_index.md) points at each type's Zod source.
 4. **Verify before reporting done.** `os validate`; CEL checks:
-   **objectstack-formula** § Verify your work. Most traps below pass it.
+   **objectstack-formula** § Verify your work.
 
 **Nothing to read yet?** Say so in a line, then still give the whole
 definition as code.
 
 ## Where to go
 
-Open the file for what you are writing before you write it.
+Open the file before you write.
 
-- Flow types, control-flow nodes, triggers (schedule, date sweep, inbound
-  webhook) and `requires` capabilities, an installed package's flow, the rest
-  of each section below: [examples-flows.md](./references/examples-flows.md)
+- Flow types, control-flow nodes, triggers and `requires` capabilities, an
+  installed package's flow, assignment rules, the rest of each section below:
+  [examples-flows.md](./references/examples-flows.md)
 - An approval, a send-back, an escalation, a state machine:
   [state-machines-and-approvals.md](./references/state-machines-and-approvals.md)
   — its state-introspection route is `GET /api/v1/meta/object/:name/state/:field?from=:state`
@@ -52,18 +49,16 @@ Open the file for what you are writing before you write it.
 
 **In a project a flow is `defineFlow({ … })` in a `*.flow.ts`**; a JSON block
 is that literal. Its `type`: `autolaunched`, `screen`, `record_change`, `api`
-(inbound webhook), or `type: 'schedule'`: a cron / interval cadence on the
+(inbound webhook), or `schedule`: a cron / interval cadence on the
 **start node's `config.schedule`**, or a per-record date sweep
 (`config.timeRelative`).
 
 `variables` is an **array**; a variable has no `label`:
 `variables: [{ name: 'case_id', type: 'text', isInput: true }]`.
 
-**A trigger is the start node's `config`**; there is no top-level `trigger`,
-`event` or `schedule` key. A record change:
+**A trigger is the start node's `config`.** A record change:
 `{ objectName: 'support_case', triggerType: 'record-after-update', condition: "previous.status != 'escalated' && record.status == 'escalated'" }`.
 Guard a flow that writes its own object, or it re-triggers itself.
-`defineStack({ requires })` lists `automation` and `triggers`.
 
 ### Flow Node Types
 
@@ -74,16 +69,16 @@ A human sign-off is a `type: 'approval'` node.
 | Node | Purpose |
 |:--|:--|
 | `assignment` | Set variable values |
-| `create_record` / `update_record` / `delete_record` | Insert / modify / remove records |
-| `get_record` | Fetch records by filter (**no `query_record`**) |
-| `save_notice` | Tell the saver what this save started — record create/update trigger only, not after a pause; translated under `flows.{flow}.notices.{node_id}.message` in the saver's locale: **objectstack-data** `rules/lifecycle.md` § Save Notice |
+| `create_record` / `update_record` / `delete_record` | `create_record` with a list in `collection` (CEL envelope or inline array, at most 10,000 items) creates one record per item, instead of a `loop`. `fields` read each as `item`; `iteratorVariable` renames it, refused without `collection` |
+| `get_record` | Fetch one record by filter; with `limit` above 1, a list (**no `query_record`**) |
+| `save_notice` | Tell the saver what this save started — not after a pause; translated under `flows.{flow}.notices.{node_id}.message` in the saver's locale: **objectstack-data** `rules/lifecycle.md` § Save Notice |
 
 #### External Integration
 
 | Node | Purpose |
 |:--|:--|
 | `http` | Set `timeoutMs`. `url` and `headers` are served to every member who can read flows: never a credential there, use a declared connector. Retried after a record change: `durable: true` |
-| `connector_action` | Dispatch a declared connector's action. `connectorConfig.input` is judged against the action's `inputSchema` only at dispatch |
+| `connector_action` | A declared connector's action |
 | `script` | *Valid-but-silently-wrong* #3 |
 | `screen` | Screen flows only: `config.fields[]`. An upload is `type: 'file'`, a link to a created record `type: 'record_link'`; Next / Submit is never authored |
 
@@ -101,8 +96,14 @@ A human sign-off is a `type: 'approval'` node.
   is `{ "emailField": "applicant_email" }` with `channels: 'email'` alone; an
   audience is a selector string (`team:ID`, `owner_of:OBJECT:ID`,
   `org:members`).
-- `title` is inline XOR `template`. `sourceObject` + `sourceId` are a PAIR;
-  with neither and no `actionUrl` the notice links to the trigger record.
+- `title` is inline XOR `template`. With no `sourceObject` + `sourceId` and no
+  `actionUrl` the notice links to the trigger record.
+- `dedupKey` — optional text slot: while the key's notification is kept
+  (90 days by default), one send per key in this organization, flow and step,
+  so a rerun on the same record (a second save, an hourly
+  schedule) needs no "already sent" field. Key on the record's id and what
+  makes a notice new (a date, a status). A repeat skips the step on every
+  channel, with a step warning.
 
 An option label in a notice: `{{ stage | option:opportunity.stage }}` in the mail
 `template` (each recipient's language; refused in inline `title` / `message`) — never `label()` in `templateData`, evaluated once per run, before
@@ -115,12 +116,13 @@ fan-out.
 - **Writing a `readonly` field? Set `runAs: 'system'`.** Under the default
   `runAs: 'user'` the engine **strips** it and the step succeeds. A button
   starts a system flow only as `screen` / `api`, or through a `subflow` node.
-- **Elevation stops at identity assignment**: a `runAs: 'system'` write of
-  `sys_user_position`, `sys_user_permission_set`, `sys_invitation` or
-  `sys_member` is refused `PERMISSION_DENIED`. Grant a position or permission
-  set from a `runAs: 'user'` flow: the delegated-administration gate judges it
-  as the user the run acts for (past an approval, the decider) and records
-  them as `granted_by`, or refuses it.
+- **Elevation stops at identity assignment**: a `runAs: 'system'` flow or a
+  job writing `sys_user_position`, `sys_user_permission_set`, `sys_invitation`
+  or `sys_member` gets `PERMISSION_DENIED`, as does an update or delete on a
+  `managedBy: 'append-only'` object (`sys_audit_log`). Grant from a
+  `runAs: 'user'` flow: the delegated-administration gate judges the user it
+  acts for (after approval, the decider), named in `granted_by`. A permission
+  set needs `reason` and a future `valid_until`.
 - **A guest's write (public form, anonymous door) keeps the `runAs: 'system'`
   record-change run it fires in that guest's organization**: no decider
   widens it, and it starts no `runAs: 'system'` child (`subflow`, `map`).
@@ -140,16 +142,17 @@ operand that evaluates to `null` refuses the node.**
 
 1. **A value slot takes a literal or a CEL envelope — never a `{…}` token.**
    In `assignments.*`, `fields.*`, `inputs.*`, notify `recipients`, `http`
-   `body` and every `filter` operand a string is the literal text it spells,
-   and a `{…}` token is **refused** (`objectstack validate`:
-   `expression-invalid`), naming its CEL spelling. Compute with
-   `{ dialect: 'cel', source: '…' }`. Text slots (notify `title` / `message`,
-   `http` `url`) render `{{ }}` holes.
-2. **`create_record`'s `outputVariable` holds the created RECORD, not its id.**
-   ✅ `source: 'newRec.id'`
+   `body` and every `filter` operand a string is the literal text it spells;
+   `os validate` refuses the token (`expression-invalid`). Text slots (notify
+   `title` / `message`, `http` `url`) render `{{ }}` holes.
+2. **`create_record`'s `outputVariable` holds the RECORD, not its id**
+   (✅ CEL `newRec.id`); with `collection`,
+   `{ total, created, refused, ids, refusals }`. That step can succeed with
+   records refused: check `refused`.
 3. **`script` nodes call a registered function — nothing else.**
-   `config.function` names one in `defineStack({ functions })`: a
-   PURE compute step that receives `ctx.input` and **returns** a value:
+   `config.function` names one in `defineStack({ functions })`: a PURE compute
+   step that receives `ctx.input` and **returns** a value a later
+   `update_record` persists:
 
    ```json
    [
@@ -158,9 +161,6 @@ operand that evaluates to `null` refuses the node.**
        "inputs": { "id": { "dialect": "cel", "source": "record.id" } } } }
    ]
    ```
-
-   A later `update_record` persists its `outputVariable`:
-   `fields: { category: { dialect: 'cel', source: 'ai.category' } }`.
 
    A function that writes where the platform cannot see declares it (project
    code, no JSON form):
@@ -175,8 +175,7 @@ operand that evaluates to `null` refuses the node.**
 ## Assignment rules
 
 Routing a new record to a queue or a person is a stack `assignmentRules`
-entry, ⛔ never a hook that picks an owner, nor a counter field
-([the rest](./references/examples-flows.md#assignment-rules)):
+entry, ⛔ never a hook that picks an owner, nor a counter field:
 
 `defineAssignmentRule({ name: 'crm_case_intake', object: 'crm_case', entries: [{ name: 'rest', assignTo: { type: 'queue', value: 'crm_support_intake' }, strategy: 'round_robin' }] })`
 

@@ -46,7 +46,7 @@
  * better-auth-managed tables accept (ADR-0092).
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
 
@@ -202,6 +202,140 @@ describe('#3697: delegated_admin may invite — as `member` only', () => {
       (await findRows(ql, 'sys_invitation', { email: 'invitee.placed.3697@example.com' }, 5)).length,
     ).toBe(0);
   }, 30_000);
+
+  it('the same delegate naming a unit and no position is judged on the unit, and REFUSED outside their scope', async () => {
+    const res = await stack.apiAs(delegateToken, 'POST', '/auth/organization/invite-member', {
+      email: 'invitee.unitonly.44075@example.com',
+      role: 'member',
+      organizationId: orgId,
+      businessUnitId: 'bu_outside_44075',
+    });
+
+    const body = await res.clone().json();
+    expect(res.status, JSON.stringify(body)).toBe(403);
+    expect(body?.code).toBe('INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE');
+    expect(
+      (await findRows(ql, 'sys_invitation', { email: 'invitee.unitonly.44075@example.com' }, 5)).length,
+    ).toBe(0);
+  }, 30_000);
+
+  it('an invitation into a unit that is switched off is REFUSED, for an organization owner too', async () => {
+    const email = 'invitee.unitoff.44075@example.com';
+    await ql.insert(
+      'sys_business_unit',
+      { id: 'bu_off_44075', name: 'Closed Branch', kind: 'department', organization_id: orgId, active: false },
+      { context: SYSTEM_CTX },
+    );
+    const res = await stack.apiAs(adminToken, 'POST', '/auth/organization/invite-member', {
+      email,
+      role: 'member',
+      organizationId: orgId,
+      businessUnitId: 'bu_off_44075',
+    });
+
+    const body = await res.clone().json();
+    expect(res.status, JSON.stringify(body)).toBe(403);
+    expect(body?.code).toBe('INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE');
+    expect(body?.message).toMatch(/is switched off/);
+    expect((await findRows(ql, 'sys_invitation', { email }, 5)).length).toBe(0);
+  }, 30_000);
+
+  /**
+   * The owner invites `email` into a new unit, the person signs up, `meanwhile`
+   * happens, and the person accepts over HTTP. Answers their user id.
+   */
+  const inviteIntoUnitAndAccept = async (
+    email: string,
+    unitId: string,
+    positions: string[],
+    meanwhile: (userId: string) => Promise<unknown> = async () => {},
+  ): Promise<string> => {
+    await ql.insert(
+      'sys_business_unit',
+      { id: unitId, name: unitId, kind: 'department', organization_id: orgId },
+      { context: SYSTEM_CTX },
+    );
+    const invite = await stack.apiAs(adminToken, 'POST', '/auth/organization/invite-member', {
+      email,
+      role: 'member',
+      organizationId: orgId,
+      businessUnitId: unitId,
+      ...(positions.length > 0 ? { positions } : {}),
+    });
+    expect(invite.status, await invite.clone().text()).toBe(200);
+    const [invitation] = await findRows(ql, 'sys_invitation', { email }, 5);
+
+    const inviteeToken = await stack.signUp(email, 'Invitee!Pass123', 'Invitee 44075');
+    const [invitee] = await findRows(ql, 'sys_user', { email }, 1);
+    // Accepting needs a verified address.
+    await ql.update('sys_user', { id: invitee.id, email_verified: true }, { context: SYSTEM_CTX });
+    await meanwhile(String(invitee.id));
+    const accept = await stack.apiAs(inviteeToken, 'POST', '/auth/organization/accept-invitation', {
+      invitationId: String(invitation.id),
+    });
+    expect(accept.status, await accept.clone().text()).toBe(200);
+    return String(invitee.id);
+  };
+
+  it('accepting an invitation that names a unit puts the person in it, as their one primary unit', async () => {
+    const userId = await inviteIntoUnitAndAccept('invitee.joins.44075@example.com', 'bu_south_44075', []);
+
+    const memberships = await findRows(ql, 'sys_business_unit_member', { user_id: userId });
+    expect(memberships).toHaveLength(1);
+    expect(memberships[0]).toMatchObject({ business_unit_id: 'bu_south_44075', organization_id: orgId });
+    expect(Boolean(memberships[0].is_primary)).toBe(true);
+  }, 30_000);
+
+  it('a person who already has a primary unit joins the invited one and keeps theirs', async () => {
+    const userId = await inviteIntoUnitAndAccept('invitee.second.44075@example.com', 'bu_east_44075', [], async (id) => {
+      await ql.insert(
+        'sys_business_unit',
+        { id: 'bu_home_44075', name: 'Home', kind: 'department', organization_id: orgId },
+        { context: SYSTEM_CTX },
+      );
+      await ql.insert(
+        'sys_business_unit_member',
+        { user_id: id, business_unit_id: 'bu_home_44075', organization_id: orgId },
+        { context: SYSTEM_CTX },
+      );
+    });
+
+    const memberships = await findRows(ql, 'sys_business_unit_member', { user_id: userId });
+    expect(Object.fromEntries(memberships.map((m) => [m.business_unit_id, Boolean(m.is_primary)]))).toEqual({
+      bu_home_44075: true,
+      bu_east_44075: false,
+    });
+  }, 30_000);
+
+  it('a unit switched off after the invitation was sent: the person joins the organization, and nothing of the placement is written', async () => {
+    const positions = ['showcase_contributor'];
+    // The same invitation into a unit that stays on writes both, so the
+    // absence below is the switch's doing.
+    const placed = await inviteIntoUnitAndAccept('invitee.on.44075@example.com', 'bu_on_44075', positions);
+    expect(await findRows(ql, 'sys_business_unit_member', { user_id: placed })).toHaveLength(1);
+    expect(await findRows(ql, 'sys_user_position', { user_id: placed, business_unit_id: 'bu_on_44075' })).toHaveLength(1);
+
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const userId = await inviteIntoUnitAndAccept('invitee.closed.44075@example.com', 'bu_closed_44075', positions, () =>
+        ql.update('sys_business_unit', { id: 'bu_closed_44075', active: false }, { context: SYSTEM_CTX }),
+      );
+
+      expect(await findRows(ql, 'sys_member', { user_id: userId, organization_id: orgId })).toHaveLength(1);
+      expect((await findRows(ql, 'sys_invitation', { email: 'invitee.closed.44075@example.com' }))[0].status).toBe('accepted');
+      expect(await findRows(ql, 'sys_business_unit_member', { user_id: userId })).toEqual([]);
+      expect(await findRows(ql, 'sys_user_position', { user_id: userId, business_unit_id: 'bu_closed_44075' })).toEqual([]);
+      // One error says so, with the reason.
+      expect(errors.mock.calls.filter(([m]) => String(m).includes('invitation placement failed'))).toEqual([
+        [
+          expect.stringContaining('If the placement was refused, do not write it as it stands'),
+          expect.objectContaining({ userId, businessUnitId: 'bu_closed_44075', reason: expect.stringMatching(/is switched off/) }),
+        ],
+      ]);
+    } finally {
+      errors.mockRestore();
+    }
+  }, 60_000);
 
   it('an org owner CAN invite someone AS a delegated_admin — the provisioning flow', async () => {
     // How a delegate comes to exist in the first place. Both `sys_invitation.role`

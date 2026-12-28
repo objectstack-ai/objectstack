@@ -38,7 +38,7 @@ export {
   type RecordCountsInput,
   type RecordCountQuery,
 } from './recordCounts';
-export { CommentItem, type CommentItemProps } from './CommentItem';
+export { CommentItem, CommentMarkContext, type CommentItemProps } from './CommentItem';
 export { CommentThread, type RecordCommentThreadProps, type CommentItemActions } from './CommentThread';
 export { CommentComposer, type CommentComposerProps } from './CommentComposer';
 export { CommentHoverActions, type CommentHoverActionsProps } from './CommentHoverActions';

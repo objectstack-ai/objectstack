@@ -36,7 +36,7 @@ import type { HookContext, ServiceObject } from '@objectstack/spec/data';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { ExecutionContextSchema } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { carryAppAutomationElevation } from '@objectstack/core';
+import { carryAdmittedSession, carryAppAutomationElevation } from '@objectstack/core';
 import type { IDataDriver } from '@objectstack/core';
 import { ObjectQL, ScopedContext } from './engine.js';
 
@@ -123,9 +123,10 @@ export class CompatibilitySectionFacet {
     // [#25653] The parse keeps declared keys only, so the app-automation
     // elevation mark an action body's envelope carries is carried across it:
     // dropped here, the body's `ctx.api` writes would reach the
-    // identity-assignment refusal unmarked.
+    // identity-assignment refusal unmarked. So is the session that admitted the
+    // caller, for the hooks that ask whether it still holds.
     return new ScopedContext(
-      carryAppAutomationElevation(ctx, ExecutionContextSchema.parse(ctx)),
+      carryAdmittedSession(ctx, carryAppAutomationElevation(ctx, ExecutionContextSchema.parse(ctx))),
       this.facade
     );
   }

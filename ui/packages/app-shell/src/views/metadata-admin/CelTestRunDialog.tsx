@@ -221,7 +221,7 @@ export function CelTestRunDialog({
             {t('engine.cancel')}
           </Button>
           <Button onClick={run} disabled={running || clauses.length === 0}>
-            <FlaskConical className="h-4 w-4 mr-1" />
+            <FlaskConical className="h-4 w-4 me-1" />
             {t('perm.cel.test.run')}
           </Button>
         </DialogFooter>

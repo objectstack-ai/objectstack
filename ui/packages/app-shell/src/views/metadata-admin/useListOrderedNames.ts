@@ -172,7 +172,7 @@ export function useListOrderedNames(type: string): ListOrderedNames {
     if (needsLedger && ledger === null) return { status: 'loading', names: EMPTY, fromList };
     if (state.sort.key === 'changed' && changedAt === null) return { status: 'loading', names: EMPTY, fromList };
 
-    const scoped = scopeListRows(rows.rows, { listFilter, unscoped, activePackage, pairId });
+    const scoped = scopeListRows(rows.rows, { type, listFilter, unscoped, activePackage, pairId });
     const markOf = (row: Row) =>
       customizations.status === 'read'
         ? customizationMarkOf(

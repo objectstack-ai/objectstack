@@ -21,6 +21,8 @@
  *   2. the DATASET binding (drives the measure/dimension catalogs), and
  *   3. the VALUES / ROWS lists — add / remove / reorder from the bound
  *      dataset's measures and dimensions.
+ *   4. the READER FILTERS (`userFilters.dimensions`) — the same list, offering
+ *      the dimensions that point to records (objectstack#46446).
  * Those fields are pruned from the spec form to avoid double-editing.
  *
  * Unlike a View (a nested document with a variant BODY), a Report is FLAT:
@@ -45,6 +47,7 @@ import { romanizeHan, useWhenRomanizerLands } from '../romanizeHan.js';
 import type { MetadataDefaultInspectorProps } from '../default-inspector-registry.js';
 import { SchemaForm } from '../SchemaForm.js';
 import { fallbackFormPatch } from './fallbackFormPatch.js';
+import { readerFilterDimensions } from './readerFilterDimensions.js';
 import type { ObjectFieldInfo } from '../previews/useObjectFields.js';
 import {
   useDatasetCatalog,
@@ -61,7 +64,7 @@ import { mapLoaded } from '../loadState.js';
 import type { WidgetContext } from '../widgets.js';
 import { datasetPickerOptions, datasetLabelOptions } from './dataset-picker-options.js';
 import { pickLocalized, setLocalized, clearLocalized } from '@object-ui/i18n';
-import { WIDGET_TYPE_META } from '../previews/widget-types.js';
+import { widgetTypeChoices } from '../previews/widget-types.js';
 import { shownLabel, writtenLabel, servedLabelNote, useLabelLanguage } from './servedLabel.js';
 import { useServedReportText } from '../../studio-design/servedReportText.js';
 
@@ -80,6 +83,7 @@ const REPORT_CURATED_FIELDS = new Set([
   'rows',
   'columns', // matrix across-dimensions — dedicated list below
   'chart', // dedicated Chart panel below (type + dataset-aware X/Y pickers)
+  'userFilters', // reader filters — dedicated list below, over the dataset's dimensions
 ]);
 
 /**
@@ -89,11 +93,14 @@ const REPORT_CURATED_FIELDS = new Set([
  * `values` — so `ReportSchema`'s joined arm refuses the four selection keys on
  * the container ("a `joined` report selects per block — move `KEY` onto
  * `blocks[]`, or delete it", PR objectstack#20160) and has always refused a
- * container `order` ("a `joined` report orders per block"). `chart` is inert
+ * container `order` ("a `joined` report orders per block"); `hideZeroRows` is
+ * per block in the same way. `chart` is inert
  * on a joined container (objectstack#20161) and is hidden by the same switch.
  * `dateRange` and `exportOptions` are keys of ONE table over ONE dataset, and
  * the joined arm refuses both whatever their value (objectstack#26548); the
  * spec form's "Period & export" section hides them on a joined report.
+ * `userFilters` names dimensions of the one dataset, so it is refused with them
+ * (objectstack#46446).
  *
  * The list is every container key the joined arm of `ReportSchema` refuses.
  * The spec exports no such list, so `ReportSchema` is the judge in the tests:
@@ -122,16 +129,22 @@ const JOINED_CONTAINER_CLEARED_KEYS = [
   'columns',
   'chart',
   'order',
+  'hideZeroRows',
   'dateRange',
   'exportOptions',
+  'userFilters',
 ] as const;
 
 /**
- * Chart types offered in the curated Chart panel. A dataset-bound report plots
+ * The chart types the curated Chart panel knows. A dataset-bound report plots
  * one measure (yAxis) across one dimension (xAxis), so we surface the families
  * that fit that shape; the renderer maps the rest. (`''` = no chart / table-only.)
+ *
+ * Which of them a report that stores none is OFFERED is the widget-type
+ * registry's call (`widgetTypeChoices`): `column` draws the chart `bar` draws,
+ * so it is listed only for a report that already stores it (objectstack#44965).
  */
-const REPORT_CHART_TYPES = ['bar', 'column', 'line', 'area', 'pie', 'donut'] as const;
+const REPORT_CHART_TYPES: ReadonlySet<string> = new Set(['bar', 'column', 'line', 'area', 'pie', 'donut']);
 
 export interface ReportDefaultInspectorProps extends MetadataDefaultInspectorProps {
   /**
@@ -209,9 +222,16 @@ function readNames(value: unknown): string[] {
  */
 export { datasetPickerOptions };
 
-/** A measure's aggregate hint, appended where the options have always shown it. */
-function withAggregate(text: string, aggregate: string | undefined): string {
-  return aggregate ? `${text} · ${aggregate}` : text;
+/**
+ * A measure's text with its aggregate hint, appended where the options have
+ * always shown it. Not after the built-in name of a row count, which already is
+ * the aggregate's name: `Count`, never `Count · Count` (objectstack#44776). The
+ * mark decides, not the two texts: the name reads in the session's language and
+ * the hint in the designer's, which can differ (`件数` and `Count`).
+ */
+function withAggregate(m: DatasetMeasureInfo, aggregate: string | undefined): string {
+  const text = m.label || m.name;
+  return aggregate && !m.builtinCountLabel ? `${text} · ${aggregate}` : text;
 }
 
 /**
@@ -237,7 +257,7 @@ export function datasetMeasureOptions(
 ): ObjectFieldInfo[] {
   return measures.map((m) => ({
     name: m.name,
-    label: withAggregate(m.label ?? m.name, locale ? aggregateText(m.aggregate, locale) : m.aggregate),
+    label: withAggregate(m, locale ? aggregateText(m.aggregate, locale) : m.aggregate),
     type: 'number',
     hidden: false,
   }));
@@ -479,6 +499,13 @@ export function ReportDefaultInspector({
     [semantics.dimensions],
   );
 
+  const filterOptions: ObjectFieldInfo[] = React.useMemo(
+    () => datasetDimensionOptions(readerFilterDimensions(semantics.dimensions)),
+    [semantics.dimensions],
+  );
+  const userFilters = draft.userFilters as { dimensions?: unknown } | undefined;
+  const filterNames = React.useMemo(() => readNames(userFilters?.dimensions), [userFilters?.dimensions]);
+
   // Embedded chart (ADR-0021) — edited via the dedicated panel below so authors
   // pick the X dimension / Y measure from dropdowns sourced from the bound
   // dataset (instead of free-typing field names), and the generic spec-form
@@ -509,26 +536,25 @@ export function ReportDefaultInspector({
     () =>
       semantics.measures.map((m) => ({
         value: m.name,
-        label: withAggregate(m.label || m.name, aggregateText(m.aggregate, locale)),
+        label: withAggregate(m, aggregateText(m.aggregate, locale)),
       })),
     [semantics.measures, locale],
   );
   // The chart-type roster: each family by its name in the designer locale and
-  // its glyph — the widget-type registry the dashboard pickers read.
+  // its glyph — the widget-type registry the dashboard pickers read, the stored
+  // type included when the registry no longer offers it.
   const chartTypeOptions = React.useMemo(
     () => [
       { value: '', label: t('engine.inspector.report.chartNone', locale) },
-      ...REPORT_CHART_TYPES.map((tp) => {
-        const meta = WIDGET_TYPE_META[tp];
-        const Icon = meta?.icon;
-        return {
-          value: tp,
-          label: meta ? t(meta.selectLabelKey, locale) : tp,
-          ...(Icon ? { icon: <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden /> } : {}),
-        };
-      }),
+      ...widgetTypeChoices(chartType)
+        .filter((m) => REPORT_CHART_TYPES.has(m.id))
+        .map(({ id, selectLabelKey, icon: Icon }) => ({
+          value: id,
+          label: t(selectLabelKey, locale),
+          icon: <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />,
+        })),
     ],
-    [locale],
+    [locale, chartType],
   );
 
   // A `joined` report carries its data on dataset-bound `blocks` (edited via
@@ -712,6 +738,23 @@ export function ReportDefaultInspector({
             />
           )}
 
+          <div className="space-y-1">
+            <DatasetNamesEditor
+              label={tr('engine.inspector.report.userFilters')}
+              emptyText={tr('engine.inspector.report.userFiltersEmpty')}
+              names={filterNames}
+              options={filterOptions}
+              loading={semantics.loading || !!semantics.fieldTypesLoading}
+              error={semantics.error}
+              readOnly={readOnly}
+              // No filter left is no key, as a report that never had one stores.
+              onCommit={(next) => onPatch({ userFilters: next.length > 0 ? { ...userFilters, dimensions: next } : undefined })}
+            />
+            <p className="text-3xs leading-snug text-muted-foreground" data-testid="report-user-filters-hint">
+              {tr('engine.inspector.report.userFiltersHint')}
+            </p>
+          </div>
+
           <div className="border-t pt-3 space-y-2">
             <Label className="text-xs text-muted-foreground">
               {tr('engine.inspector.report.chart')}
@@ -780,7 +823,7 @@ export function ReportDefaultInspector({
             schema={schema}
             form={form}
             value={draft}
-            hiddenFields={['type', 'label', 'name', 'dataset', 'values', 'rows', 'columns', 'chart']}
+            hiddenFields={['type', 'label', 'name', 'dataset', 'values', 'rows', 'columns', 'chart', 'userFilters']}
             readOnly={readOnly}
             widgetContext={widgetContext}
             issues={issues}

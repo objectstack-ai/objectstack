@@ -126,7 +126,9 @@ describe('[ADR-0131 D7] sys_audit_log on a real engine: the table, the write, a 
     const refusal = await engine
       .find(LEDGER, { where: { organization_id: 'org_1' }, ...SYS } as never)
       .then(() => undefined, (error: unknown) => error as { code?: unknown; status?: unknown });
-    expect(refusal?.code).toBe('INVALID_FILTER');
+    // A name the object does not declare is refused by the engine before the
+    // driver, with the same code the write above answers — `INVALID_FIELD`.
+    expect(refusal?.code).toBe('INVALID_FIELD');
     expect(refusal?.status).toBe(400);
   });
 

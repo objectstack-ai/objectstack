@@ -24,6 +24,11 @@ import '@testing-library/jest-dom/vitest';
 import '@objectstack/lint';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+// First loads of the source's dynamic imports, paid at collection
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -160,6 +165,8 @@ describe('MetadataResourceEditPage — the CEL hold belongs to the draft, not to
     expect(mockClient.saveDraft).not.toHaveBeenCalled();
     expect(saveButton()).toBeDisabled();
     expect(screen.getByTestId('inspector-held-message')).toHaveTextContent('Intro text');
+    // objectstack#39767 — the page saves by its own Save, so the line names it.
+    expect(screen.getByTestId('inspector-held-message')).toHaveTextContent(/fill it in, then Save\.$/);
   });
 
   it('"Show me" reopens the block with its text, and fixing it there releases the hold', async () => {

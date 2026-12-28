@@ -20,6 +20,8 @@ const PKG = 'test_pkg';
  */
 function answerLooseRow(engine: any, type: string, name: string, body: Record<string, unknown>) {
     const row = { id: `loose-${name}`, type, name, package_id: null, organization_id: null, state: 'active', metadata: JSON.stringify(body) };
+    // [#44844] One store: the read of one row answers what the read of many holds.
+    engine.findOne.mockImplementation(async (table: string, opts: any) => (await engine.find(table, opts))[0] ?? null);
     engine.find.mockImplementation(async (table: string, opts: any) => {
         const where = opts?.where ?? {};
         if (table !== 'sys_metadata' || where.name !== name) return [];
@@ -309,7 +311,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
         });
 
         it('should update an existing record in the database and increment version', async () => {
-            const existingRecord = { id: 'existing-uuid', version: 2 };
+            const existingRecord = { id: 'existing-uuid', type: 'app', name: 'test_app', state: 'active', package_id: PKG, version: 2 };
             mockEngine.findOne.mockResolvedValue(existingRecord);
 
             // parentVersion: null because the mock row has no checksum column
@@ -405,7 +407,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
         });
 
         it('should handle existing record with version=0 and increment to 1', async () => {
-            mockEngine.findOne.mockResolvedValue({ id: 'uuid', version: 0 });
+            mockEngine.findOne.mockResolvedValue({ id: 'uuid', type: 'app', name: 'test_app', state: 'active', package_id: PKG, version: 0 });
 
             // parentVersion: null because the mock row has no checksum column.
             await protocol.saveMetaItem({ packageId: PKG, type: 'app', name: 'test_app', item: sampleApp, parentVersion: null });
@@ -1558,8 +1560,6 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
             // [#38174] …and its package-less row is stored (a package-less
             // CREATE is refused, ADR-0070 D1; this edit of it runs in place).
             answerLooseRow(mockEngine, 'hook', 'my_user_hook', { name: 'my_user_hook', object: 'case', events: ['beforeUpdate'], body: { language: 'js', source: 'return;' } });
-
-            mockEngine.findOne.mockResolvedValue(null);
 
             const result = await scoped.saveMetaItem({
                 type: 'hook',

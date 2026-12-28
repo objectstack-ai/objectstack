@@ -77,6 +77,17 @@ const HIDDEN_ICON_LABEL_NOT_FOCUSABLE =
   'group-data-[state=collapsed]:group-data-[collapsible=icon]:invisible ' +
   'group-data-[state=collapsed]:group-data-[collapsible=icon]:transition-[margin,opacity,visibility]';
 
+/**
+ * Where the sidebar sits under the shell's top bar (objectstack#39768). The
+ * desktop sidebar is `fixed` to the viewport, so with its own top and height
+ * its head, the app's logo and title, lies behind the 48 px bar `AppShell`
+ * always draws here. The two numbers are that bar's `h-12`; the pin
+ * `AppSchemaRenderer.belowTopBar-39768` reads both off the drawn elements. The
+ * console's own sidebar carries the same classes (`CONSOLE_BELOW_TOP_BAR` in
+ * `@object-ui/app-shell`, which this package cannot import).
+ */
+const BELOW_TOP_BAR = '!top-12 !h-[calc(100svh-3rem)]';
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -112,7 +123,11 @@ export interface AppSchemaRendererProps {
   /** Mobile navigation mode @default "drawer" */
   mobileNavMode?: MobileNavMode;
 
-  /** Optional visibility evaluator passed to NavigationRenderer */
+  /**
+   * Optional visibility evaluator passed to NavigationRenderer. Without one,
+   * NavigationRenderer's own default applies: it hides an entry whose `visible`
+   * is a literal `false`, and an entry with an API `dataSource`, which it cannot read.
+   */
   evaluateVisibility?: VisibilityEvaluator;
 
   /** Optional permission checker passed to NavigationRenderer */
@@ -324,10 +339,10 @@ function MobileBottomNav({
   // lights — never a per-type spelling of either. The arguments are the ones
   // `InternalSidebar` hands `NavigationRenderer`: `basePath` and no template
   // context, which `AppSchemaRendererProps` does not carry. The election runs
-  // over the whole tree, as the sidebar's does, so at most one tab lights and
+  // over every entry this person sees, as the sidebar's does, so at most one tab lights and
   // it is the row the sidebar highlights.
   const activeId =
-    resolveActiveNavItem(items, location.pathname, location.search, basePath)?.id ?? null;
+    resolveActiveNavItem(items, location.pathname, location.search, basePath, undefined, guards)?.id ?? null;
 
   return (
     <div
@@ -355,7 +370,7 @@ function MobileBottomNav({
             {item.badge != null && (
               <Badge
                 variant={item.badgeVariant}
-                className="absolute top-0.5 left-1/2 ml-1.5 px-1 py-0 text-[9px] leading-tight"
+                className="absolute top-0.5 start-1/2 ms-1.5 px-1 py-0 text-[9px] leading-tight"
               >
                 {item.badge}
               </Badge>
@@ -416,9 +431,9 @@ function InternalSidebar({
 }: {
   schema: AppComponentSchema;
   basePath: string;
-  evalVis: VisibilityEvaluator;
-  checkPerm: PermissionChecker;
-  checkCap: CapabilityChecker;
+  evalVis?: VisibilityEvaluator;
+  checkPerm?: PermissionChecker;
+  checkCap?: CapabilityChecker;
   checkDocTarget?: DocTargetChecker;
   onAction?: (item: NavigationItem) => void;
   sidebarHeader?: React.ReactNode;
@@ -442,7 +457,7 @@ function InternalSidebar({
   const [searchQuery, setSearchQuery] = useState('');
 
   return (
-    <Sidebar collapsible="icon">
+    <Sidebar collapsible="icon" className={BELOW_TOP_BAR}>
       {/* Header: custom slot or default branding */}
       <SidebarHeader>
         {sidebarHeader ?? (
@@ -461,7 +476,7 @@ function InternalSidebar({
                     <Icon className="size-4" />
                   )}
                 </div>
-                <div className="grid flex-1 text-left text-sm leading-tight">
+                <div className="grid flex-1 text-start text-sm leading-tight">
                   <span className="truncate font-semibold">
                     {schema.title ?? schema.name ?? 'App'}
                   </span>
@@ -555,9 +570,9 @@ export function AppSchemaRenderer({
   schema,
   basePath = '',
   mobileNavMode = 'drawer',
-  evaluateVisibility: evalVisProp,
-  checkPermission: checkPermProp,
-  checkCapability: checkCapProp,
+  evaluateVisibility: evalVis,
+  checkPermission: checkPerm,
+  checkCapability: checkCap,
   checkDocTarget,
   onAction,
   navbar,
@@ -571,14 +586,6 @@ export function AppSchemaRenderer({
   enablePinning,
   onPinToggle,
 }: AppSchemaRendererProps) {
-  // Default evaluators
-  const evalVis: VisibilityEvaluator = evalVisProp ?? ((expr) => {
-    if (expr === false || expr === 'false') return false;
-    return true;
-  });
-  const checkPerm: PermissionChecker = checkPermProp ?? (() => true);
-  const checkCap: CapabilityChecker = checkCapProp ?? (() => true);
-
   // --- Resolve navigation from legacy `menu` or modern `navigation`/`areas` ---
   const legacyNavigation = useMemo(
     () => (schema.menu ?? []).map((m, i) => menuItemToNavigationItem(m, i)),
@@ -600,6 +607,11 @@ export function AppSchemaRenderer({
   // The mobile tab bar reads this same object (objectui#11362), built from the
   // arguments `InternalSidebar` hands `NavigationRenderer`, so the area list,
   // the sidebar and the bar judge an entry by the same inputs.
+  //
+  // ⛔ No default for a callback the host leaves out: it goes down `undefined`,
+  // and `NavigationRenderer.tsx`, which every one of these paths runs through,
+  // applies its own. A second copy here ignored an entry's API `dataSource` and
+  // drew what that default hides (objectstack#43556).
   const navGuards: NavigationVisibilityOptions = {
     evaluateVisibility: evalVis,
     checkPermission: checkPerm,

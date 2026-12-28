@@ -285,10 +285,19 @@ function indexGrants(stack: AnyRec): SetGrants {
  * admin set uses). The `'*'` row is read without the private-object posture
  * the runtime adds (a plain wildcard does not cover a `private` object): a
  * wildcard counts as a grant here, which can only make the rule quieter.
+ *
+ * `allowDeleteOwn` is no grant of the verb: it admits the invoker who owns the
+ * record, and every other one is refused ({@link setGrantsOwnDelete}).
  */
 function setGrants(rows: Map<string, AccessMatrixEntry> | undefined, object: string, verb: WriteVerb | 'read'): boolean {
   const row = rows?.get(object) ?? rows?.get('*');
   return row?.[verb] === true;
+}
+
+/** Whether one set lets its holder delete a record of `object` they own. The bit grants nothing on `'*'`. */
+function setGrantsOwnDelete(rows: Map<string, AccessMatrixEntry> | undefined, object: string): boolean {
+  const row = rows?.get(object);
+  return row?.read === true && row.deleteOwn === true;
 }
 
 /**
@@ -337,6 +346,7 @@ export function validateCallerWriteUngranted(stack: AnyRec): CallerWriteUngrante
       if (!ownObjects.has(write.object)) continue; // not ours to grant
       if (invokers.some((set) => setGrants(grants.get(set), write.object, write.verb))) continue;
       reported.add(key);
+      const ownOnly = write.verb === 'delete' && invokers.some((set) => setGrantsOwnDelete(grants.get(set), write.object));
 
       const holders = site.required.length > 0
         ? `that holds ${site.required.join(', ')}`
@@ -352,8 +362,10 @@ export function validateCallerWriteUngranted(stack: AnyRec): CallerWriteUngrante
         // One verdict sentence; who counts as an invoker, which writes are
         // judged and why it only warns are `os explain action-caller-write-ungranted`.
         message:
-          `action "${site.name}" ${VERB_PAST[write.verb]} "${write.object}" as the caller (${write.by}), but no ` +
-          `permission set that can invoke it grants ${write.verb} there, so its invokers are refused`,
+          `action "${site.name}" ${VERB_PAST[write.verb]} "${write.object}" as the caller (${write.by}), but ` +
+          (ownOnly
+            ? 'the permission sets that can invoke it grant it on the invoker\'s own records alone (`allowDeleteOwn`)'
+            : `no permission set that can invoke it grants ${write.verb} there, so its invokers are refused`),
         hint:
           `Grant \`${VERB_BIT[write.verb]}: true\` on "${write.object}" in a permission set ${holders}, ` +
           `or perform the write elevated (a script action, or a flow declared \`runAs: 'system'\`)`,

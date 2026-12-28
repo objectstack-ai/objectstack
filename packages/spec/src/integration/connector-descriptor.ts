@@ -102,6 +102,14 @@ export interface ConnectorDescriptor {
    */
   readonly origin: ConnectorOrigin;
   /**
+   * The provider key a declarative instance was materialized by (`rest`,
+   * `openapi`, `mcp`, …). `type` does not tell them apart: all three are `api`.
+   * A mapping's `connectorSource` reads only `rest` and `openapi`, so a source
+   * picker offers those. Absent on a plugin connector, and on an instance that
+   * is not materialized (`state: 'degraded'`).
+   */
+  readonly provider?: string;
+  /**
    * Dispatchability (#3017): `ready` — actions are live; `degraded` — the
    * instance's upstream was unreachable when the provider factory ran, so it
    * currently exposes no actions and cannot dispatch. The platform retries

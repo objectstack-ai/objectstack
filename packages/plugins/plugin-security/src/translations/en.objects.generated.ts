@@ -132,7 +132,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       delegated_from: {
         label: "Delegated From",
-        help: "The delegator whose authority this row carries (职务代理). A row with delegated_from set is not itself delegatable and not self-renewable — chains are cut both ways."
+        help: "The person whose authority this assignment carries while someone stands in for them. The stand-in cannot delegate it further and cannot renew it."
       },
       last_certified_at: {
         label: "Last Certified At",
@@ -195,7 +195,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       deployment_decision: {
         label: "Deployment Decision",
-        help: "True when a manage_metadata holder accepted or dismissed the suggestion for the whole deployment. Only an accepted row with this flag widens the everyone anchor; a row resolved without it was observed, or decided by a tenant administrator before the acceptance was deployment-level, and is re-opened unless the baseline already names the set."
+        help: "True when someone allowed to manage metadata accepted or dismissed the suggestion for the whole deployment. Only an accepted row with this flag widens the “Everyone” position; a row resolved without it was observed, or decided by a tenant administrator before the acceptance was deployment-level, and is re-opened unless the baseline already names the set."
       },
       resolved_by: {
         label: "Resolved By",

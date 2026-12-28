@@ -19,11 +19,13 @@ import {
   chartShowsEmptyGroups,
   fillDefaults,
   missingPiece,
+  hidesZeroRows,
   offersShowEmptyGroups,
   pickChartType,
   pickDataset,
   pickGrouping,
   pickMeasure,
+  setHideZeroRows,
   setShowEmptyGroups,
   setShowValues,
   setTargetLine,
@@ -85,10 +87,13 @@ describe('report builder model (objectstack#36374)', () => {
   });
 
   it('switching data source clears what the old one named', () => {
-    const next = pickDataset({ ...EXISTING, order: [{ by: 'stage' }], dateRange: { dimension: 'close_month' } }, 'other', MEMBERS);
+    const next = pickDataset({
+      ...EXISTING, order: [{ by: 'stage' }], dateRange: { dimension: 'close_month' }, userFilters: { dimensions: ['owner'] },
+    }, 'other', MEMBERS);
     expect(next.rows).toBeUndefined();
     expect(next.order).toBeUndefined();
     expect(next.dateRange).toBeUndefined();
+    expect(next).not.toHaveProperty('userFilters');
   });
 
   it('grouping a single number turns it into bars; clearing the grouping of bars turns them back', () => {
@@ -510,6 +515,37 @@ describe('the show-groups-with-no-records switch (objectstack#36722)', () => {
     const area = setShowEmptyGroups({ ...EXISTING, chart: { type: 'area', xAxis: 'stage', yAxis: 'total_amount' } }, true);
     render(<SaveHarness initial={area} saved={[]} />);
     expect(screen.getByTestId('report-builder-show-empty-groups')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('the hide-zero-rows switch: saved on the report, read back, and never beside this one (objectstack#44467)', () => {
+    const saved: ReportDraft[] = [];
+    const { unmount } = render(<SaveHarness initial={setShowEmptyGroups(EXISTING, true)} saved={saved} />);
+    const toggle = screen.getByTestId('report-builder-hide-zero-rows');
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(toggle);
+    // The schema refuses the two together, so this one takes the other off and withdraws its switch.
+    expect(screen.queryByTestId('report-builder-show-empty-groups')).toBeNull();
+    fireEvent.click(screen.getByTestId('report-builder-save'));
+    expect(saved[0]).toEqual({ ...EXISTING, hideZeroRows: true });
+    expectSpecValid(saved[0]);
+    unmount();
+
+    render(<SaveHarness initial={saved[0]} saved={saved} />);
+    const reopened = screen.getByTestId('report-builder-hide-zero-rows');
+    expect(reopened).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(reopened);
+    expect(screen.getByTestId('report-builder-show-empty-groups')).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(screen.getByTestId('report-builder-save'));
+    expect(saved[1]).toEqual(EXISTING);
+    cleanup();
+
+    // A report with no grouping has no rows to hide: no switch.
+    render(<SaveHarness initial={pickGrouping(EXISTING, '', '', MEMBERS)} saved={[]} />);
+    expect(screen.queryByTestId('report-builder-hide-zero-rows')).toBeNull();
+    // Every other edit keeps it.
+    const on = setHideZeroRows(EXISTING, true);
+    expect(hidesZeroRows(pickGrouping(on, 'owner', 'stage', MEMBERS))).toBe(true);
+    expect(hidesZeroRows(pickChartType(on, 'table', MEMBERS))).toBe(true);
   });
 
   it('a date axis shows no switch (every bucket already appears); the model keeps an authored key there', () => {

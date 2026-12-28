@@ -35,9 +35,10 @@ import React from 'react';
 
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { registerAllFields } from '@object-ui/fields';
-import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
+import { ActionProvider, OpenRowEditsContext, SchemaRendererProvider, createOpenRowEdits, notifyDataChanged } from '@object-ui/react';
 import { ObjectGrid } from '../ObjectGrid';
 import { __clearRecordCrudVerdictCache } from '../hooks/useRecordCrudVerdicts';
+import { rowVersionToSend, writtenAfter } from '../objectGridRowVersion';
 import { installExplainDouble } from './explainDouble';
 
 registerAllFields();
@@ -152,7 +153,7 @@ function makeServer(seed: Array<Record<string, unknown> & { id: string }>) {
   };
 }
 
-function renderGrid(server: ReturnType<typeof makeServer>) {
+function renderGrid(server: ReturnType<typeof makeServer>, edits = createOpenRowEdits()) {
   const schema: any = {
     type: 'object-grid',
     objectName: OBJECT,
@@ -166,7 +167,9 @@ function renderGrid(server: ReturnType<typeof makeServer>) {
   return render(
     <ActionProvider>
       <SchemaRendererProvider dataSource={server.dataSource}>
-        <ObjectGrid schema={schema} dataSource={server.dataSource} onEdit={() => {}} onDelete={() => {}} />
+        <OpenRowEditsContext.Provider value={edits}>
+          <ObjectGrid schema={schema} dataSource={server.dataSource} onEdit={() => {}} onDelete={() => {}} />
+        </OpenRowEditsContext.Provider>
       </SchemaRendererProvider>
     </ActionProvider>,
   );
@@ -295,5 +298,84 @@ describe('ObjectGrid inline edit carries the row token (objectui#12292)', () => 
     await loaded(server);
     const select = server.dataSource.find.mock.calls.at(-1)?.[1]?.$select as string[];
     expect(select).toEqual(expect.arrayContaining(['id', 'title', 'estimate_hours', 'updated_at']));
+  });
+});
+
+describe('ObjectGrid saves an edit against the row it began on (objectstack#44385)', () => {
+  /** Open the editor on the Estimate cell that shows `from`, and leave it open. */
+  async function openEditor(from: string) {
+    const td = await waitFor(() => within(rowOf('Ingest pipeline')).getByText(from).closest('td') as HTMLElement);
+    fireEvent.click(td);
+    fireEvent.doubleClick(td);
+    const input = await waitFor(() => {
+      const found = td.querySelector<HTMLInputElement>('[data-slot="cell-editor-overlay"] input');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    await act(async () => {});
+    return input;
+  }
+
+  it('asks when the row was read again, changed by someone else, under the open editor', async () => {
+    const server = makeServer([{ id: 't1', title: 'Ingest pipeline', estimate_hours: 60 }]);
+    await loaded(server);
+    const begunOn = server.store.t1.updated_at;
+    const input = await openEditor('60');
+    server.writeAsOtherUser('t1', { estimate_hours: 77 });
+    const reads = server.dataSource.find.mock.calls.length;
+    await act(async () => notifyDataChanged({ objectName: OBJECT }));
+    await waitFor(() => expect(server.dataSource.find.mock.calls.length).toBeGreaterThan(reads));
+    await act(async () => {});
+    fireEvent.change(input, { target: { value: '61' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await conflictDialog();
+    expect(server.patches).toEqual([{ id: 't1', ifMatch: begunOn, body: { estimate_hours: 61 }, status: 409 }]);
+  });
+
+  it("does not ask about the reader's own save that landed under the open editor", async () => {
+    const server = makeServer([{ id: 't1', title: 'Ingest pipeline', estimate_hours: 60 }]);
+    await loaded(server);
+    const send = server.dataSource.update.getMockImplementation();
+    let land!: () => void;
+    server.dataSource.update.mockImplementationOnce(async (...args: unknown[]) => {
+      await new Promise<void>((resolve) => { land = resolve; });
+      return send(...args);
+    });
+    await editEstimate('Ingest pipeline', '60', '61');
+    const input = await openEditor('61');
+    await act(async () => land());
+    await waitFor(() => expect(server.store.t1.estimate_hours).toBe(61));
+    await act(async () => {});
+    fireEvent.change(input, { target: { value: '62' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(server.store.t1.estimate_hours).toBe(62));
+    expect(server.patches.map((patch) => patch.status)).toEqual([200, 200]);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+});
+
+describe('the version an edit is sent with (objectstack#44385)', () => {
+  it('follows this grid\'s own writes for as long as nobody else wrote between them', () => {
+    const first = writtenAfter(undefined, 'v1', 'v1', 'v2');
+    const second = writtenAfter(first, 'v2', 'v2', 'v3');
+    expect(['v1', 'v2', 'v3'].map((begunOn) => rowVersionToSend(second, begunOn))).toEqual(['v3', 'v3', 'v3']);
+    // Someone wrote v4 in between, and the grid's next write was made on it.
+    const later = writtenAfter(second, 'v4', 'v4', 'v5');
+    expect(['v3', 'v4'].map((begunOn) => rowVersionToSend(later, begunOn))).toEqual(['v3', 'v5']);
+  });
+});
+
+describe('ObjectGrid tells its list which row is being edited (objectstack#44385)', () => {
+  it('from the moment the cell editor opens until it closes', async () => {
+    const edits = createOpenRowEdits();
+    renderGrid(makeServer([{ id: 't1', title: 'Ingest pipeline', estimate_hours: 60 }]), edits);
+    const td = await waitFor(() => within(rowOf('Ingest pipeline')).getByText('60').closest('td') as HTMLElement);
+    fireEvent.click(td);
+    expect(edits.has('t1')).toBe(false);
+    fireEvent.doubleClick(td);
+    await waitFor(() => expect(edits.has('t1')).toBe(true));
+    await act(async () => {});
+    fireEvent.keyDown(td.querySelector('[data-slot="cell-editor-overlay"] input')!, { key: 'Escape' });
+    await waitFor(() => expect(edits.has('t1')).toBe(false));
   });
 });

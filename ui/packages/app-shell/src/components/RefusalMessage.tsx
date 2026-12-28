@@ -60,7 +60,7 @@ export function RefusalMessage({
   const items = refusalListItems(text, lines);
   if (items !== null) {
     return (
-      <ul data-testid="refusal-lines" className={cn('min-w-0 list-disc space-y-0.5 pl-5', className)}>
+      <ul data-testid="refusal-lines" className={cn('min-w-0 list-disc space-y-0.5 ps-5', className)}>
         {items.map((item, i) => (
           <li key={i} data-testid="refusal-line">{item}</li>
         ))}
@@ -101,7 +101,7 @@ export function RefusalMessage({
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="mt-2 flex items-start gap-1 rounded border border-destructive/30 bg-background/60 p-2">
-          <pre
+          <pre dir="auto"
             data-testid="refusal-detail"
             className="min-w-0 flex-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs select-text"
           >

@@ -2923,7 +2923,7 @@ import { withLoaderSetFromPull } from './loader-set.test-support.js';
 function recordingTrigger(type: string) {
     const started: FlowTriggerBinding[] = [];
     const stopped: string[] = [];
-    const callbacks = new Map<string, (ctx: AutomationContext) => Promise<void>>();
+    const callbacks = new Map<string, Parameters<FlowTrigger['start']>[1]>();
     const trigger: FlowTrigger = {
         type,
         start(binding, callback) {

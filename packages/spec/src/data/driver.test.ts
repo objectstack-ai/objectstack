@@ -6,6 +6,7 @@ import {
   type DriverCapabilities,
   type DriverInterface,
   type DriverOptions,
+  driverSupportsShortTransactions,
   driverSupportsTransactions,
 } from './driver.zod';
 import { FIXED_READ_LEAF_NAMES } from './fixed-read-leaf';
@@ -78,14 +79,25 @@ const RETIRED_BITS = [
  * the names of the fixed-read leaves the filter compiler evaluates. No method
  * says that either, and the engine's executor seam reads it to hand such a
  * leaf to the driver or refuse the operation before calling it.
+ *
+ * [#44542] `shortTransactions` is the latest: `beginShortTransaction` is there
+ * whether or not a database is switched on for it, so its presence cannot say.
+ * The engine's save doors read it through `driverSupportsShortTransactions`.
+ *
+ * `skipLockedRows` follows it, for a caller of the driver's own `find()`. The
+ * engine's driver-option hop (`buildDriverOptions`) passes the request on to no
+ * driver, and reads the bit to say whether the driver could have kept it.
  */
 const LIVE_BITS = [
   'queryDateGranularity',
   'autonumber',
   'batchSchemaSync',
   'transactionsUnsupported',
+  'shortTransactions',
   'aggregationFilter',
   'lockRows',
+  'skipLockedRows',
+  'atomicIncrement',
   'zonedDateBucketing',
   'readableIdsLeaf',
   'fixedReadLeaves',
@@ -100,6 +112,8 @@ describe('DriverCapabilitiesSchema', () => {
       transactionsUnsupported: true,
       aggregationFilter: true,
       lockRows: true,
+      skipLockedRows: true,
+      atomicIncrement: true,
       zonedDateBucketing: true,
       readableIdsLeaf: true,
       fixedReadLeaves: ['SharedRecordIds'],
@@ -122,6 +136,8 @@ describe('DriverCapabilitiesSchema', () => {
     expect(parsed).not.toHaveProperty('aggregationFilter');
     // Absent = the engine sends no lock request with a predicate delete's read.
     expect(parsed).not.toHaveProperty('lockRows');
+    // Absent = a direct caller must not send the request: the driver does not know it.
+    expect(parsed).not.toHaveProperty('skipLockedRows');
     // [#33697] Absent = the engine buckets a non-UTC zone in memory, as before the bit.
     expect(parsed).not.toHaveProperty('zonedDateBucketing');
     // [#33876] Absent = no semi-join leaf: the engine refuses a nested-relation
@@ -138,6 +154,10 @@ describe('DriverCapabilitiesSchema', () => {
 
   it('refuses a non-boolean lockRows', () => {
     expect(DriverCapabilitiesSchema.safeParse({ lockRows: 'yes' }).success).toBe(false);
+  });
+
+  it('refuses a non-boolean skipLockedRows', () => {
+    expect(DriverCapabilitiesSchema.safeParse({ skipLockedRows: 'yes' }).success).toBe(false);
   });
 
   it('refuses a non-boolean zonedDateBucketing', () => {
@@ -162,7 +182,7 @@ describe('DriverCapabilitiesSchema', () => {
     expect(DriverCapabilitiesSchema.safeParse({ fixedReadLeaves: ['objectstack.filter.sharedRecordIds'] }).success).toBe(false);
   });
 
-  it('declares exactly the audited shape: 9 live bits + 31 tombstones', () => {
+  it('declares exactly the audited shape: the live bits + 31 tombstones', () => {
     const shape = (DriverCapabilitiesSchema as unknown as { shape: Record<string, unknown> }).shape;
     const keys = Object.keys(shape).sort();
     expect(keys).toEqual([...RETIRED_BITS, ...LIVE_BITS].slice().sort());
@@ -263,7 +283,7 @@ describe('tsc channel: the retired bits are unwritable in DriverCapabilities', (
     const props = new Map(capsType.getProperties().map((p) => [p.getName(), p]));
 
     // Anti-vacuity: the walked shape is the audited key set — 31 tombstones
-    // plus the live bits (9 since `fixedReadLeaves`).
+    // plus the live bits (`LIVE_BITS`).
     expect([...props.keys()].sort()).toEqual([...RETIRED_BITS, ...LIVE_BITS].slice().sort());
 
     const decl = capsAlias!.declarations?.[0];
@@ -527,6 +547,18 @@ describe('driverSupportsTransactions — a driver that cannot honour transaction
   });
 });
 
+describe('[#44542] driverSupportsShortTransactions', () => {
+  const driver = { beginShortTransaction: async () => ({}) };
+
+  it('needs both the method and the bit, and is no answer to driverSupportsTransactions', () => {
+    const on = { ...driver, supports: { shortTransactions: true, transactionsUnsupported: true } };
+    expect([driverSupportsShortTransactions(on), driverSupportsTransactions(on)]).toEqual([true, false]);
+    for (const off of [undefined, null, {}, driver, { ...driver, supports: { shortTransactions: false } }, { supports: { shortTransactions: true } }]) {
+      expect(driverSupportsShortTransactions(off)).toBe(false);
+    }
+  });
+});
+
 // `DriverOptions.lockRows` — the lock request a predicate delete's matched-row
 // read carries to a driver declaring `supports.lockRows`. A declared key, so the
 // engine's closed driver-option hop (`pickDeclaredDriverOptions`) passes it.
@@ -537,5 +569,18 @@ describe('DriverOptions.lockRows', () => {
 
   it('refuses a non-boolean lockRows', () => {
     expect(DriverOptionsSchema.safeParse({ lockRows: 'yes' }).success).toBe(false);
+  });
+});
+
+// `DriverOptions.skipLockedRows` — what a locked read does with a row another
+// transaction holds. The schema judges the value only: the pairing with
+// `lockRows` is refused where the transaction is known, in the driver.
+describe('DriverOptions.skipLockedRows', () => {
+  it('keeps a boolean skipLockedRows beside lockRows', () => {
+    expect(DriverOptionsSchema.parse({ lockRows: true, skipLockedRows: true })).toEqual({ lockRows: true, skipLockedRows: true });
+  });
+
+  it('refuses a non-boolean skipLockedRows', () => {
+    expect(DriverOptionsSchema.safeParse({ skipLockedRows: 'yes' }).success).toBe(false);
   });
 });

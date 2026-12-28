@@ -1,7 +1,7 @@
 ---
 title: Access matrix snapshot gate explained
 navTitle: Access-Matrix Snapshot Gate
-description: A committed (permission set × object) capability matrix that fails the build on any grant drift, with the semantic diff as the review artifact (ADR-0090 D6).
+description: A committed (permission set × object) capability matrix that fails the build on any grant drift, with the semantic diff as the review artifact.
 ---
 
 AI drafts permission metadata on this platform; the one thing it must never do
@@ -74,7 +74,7 @@ raw flags. Each row carries the object's OWD so a baseline swing
 ## How it relates to the rest of the defense
 
 - The **[security posture linter](/docs/permissions/authorization#governance-how-declared--enforced-is-kept-true)**
-  (ADR-0090 D7) rejects *individually dangerous* declarations (unset OWD,
+  rejects *individually dangerous* declarations (unset OWD,
   high-privilege anchor suggestions, retired aliases). The matrix gate catches
   what the linter can't: a *legitimate-looking* change whose blast radius a
   human should still sign off.

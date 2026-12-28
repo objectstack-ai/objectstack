@@ -1,0 +1,7 @@
+{
+  "file": "packages/plugins/plugin-sharing/src/unit-grant-reader.ts",
+  "adrs": [
+    "ADR-0170"
+  ],
+  "invariant": "ADR-0170 D2 and D4: where a grant row that names a business unit is shown (a person's own read, the access explanation), whom it reaches is read off UnitSharedRecordIds.innerRead under the organization the row carries, never restated. A row no sharing rule wrote gives nothing, and units that cannot be read admit nobody."
+}

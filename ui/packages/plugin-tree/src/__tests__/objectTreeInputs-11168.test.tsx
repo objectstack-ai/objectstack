@@ -153,15 +153,16 @@ afterEach(() => {
 // ── The registration ────────────────────────────────────────────────────────
 
 describe('object-tree publishes the keys its renderer honours (objectui#11168)', () => {
-  it.each(TAGS)('$type — declares the record source, `filter` and `navigation`, with the spec row\'s kinds', ({ type, namespace }) => {
+  it.each(TAGS)('$type — declares the record source, `filter`, `sort` and `navigation`, with the spec row\'s kinds', ({ type, namespace }) => {
     const inputs = inputsOf(type, namespace);
     expect([...inputs.keys()].sort()).toEqual(
-      ['data', 'filter', 'navigation', 'objectName', 'staticData', 'tree'],
+      ['data', 'filter', 'navigation', 'objectName', 'sort', 'staticData', 'tree'],
     );
     expect(inputs.get('objectName')?.required).toBeUndefined();
     expect(inputs.get('data')?.type).toBe('object');
     expect(inputs.get('staticData')?.type).toBe('array');
     expect(inputs.get('filter')?.type).toBe('array');
+    expect(inputs.get('sort')?.type).toBe('array');
     expect(inputs.get('navigation')?.type).toBe('object');
     expect(inputs.get('tree')?.type).toBe('object');
   });
@@ -176,6 +177,7 @@ describe('object-tree publishes the keys its renderer honours (objectui#11168)',
         type,
         objectName: OBJECT,
         filter: [{ field: 'status', operator: 'equals', value: 'active' }],
+        sort: [{ field: 'name', order: 'desc' }],
         navigation: { mode: 'drawer' },
       }),
     ).toEqual([]);
@@ -194,6 +196,7 @@ describe('object-tree publishes the keys its renderer honours (objectui#11168)',
       specRow.safeParse({
         objectName: OBJECT,
         filter: [{ field: 'status', operator: 'equals', value: 'active' }],
+        sort: [{ field: 'name', order: 'desc' }],
         navigation: { mode: 'drawer', size: 'lg' },
       }).success,
     ).toBe(true);
@@ -402,6 +405,34 @@ describe('`object-tree.filter` — the members are `{ field, operator, value }` 
     cleanup();
     mount({ tree: TREE, staticData: ROWS });
     expect(await drawn()).toEqual(['Acme@0', 'Engineering@1', 'Legacy Ops@1']);
+  });
+});
+
+// ── sort ────────────────────────────────────────────────────────────────────
+
+describe('`object-tree.sort` — the members are `{ field, order }` entries (objectstack#43597)', () => {
+  it('`field` orders the records under one parent, and `order` is read', async () => {
+    mount({ tree: TREE, staticData: ROWS, sort: [{ field: 'owner', order: 'desc' }] });
+    expect(await drawn()).toEqual(['Acme@0', 'Engineering@1', 'Legacy Ops@1']);
+    cleanup();
+    mount({ tree: TREE, staticData: ROWS, sort: [{ field: 'owner', order: 'asc' }] });
+    expect(await drawn()).toEqual(['Acme@0', 'Legacy Ops@1', 'Engineering@1']);
+  });
+
+  it('entries rank in their written order: the second settles the first one\'s ties', async () => {
+    const sort = [{ field: 'parent_id', order: 'asc' }, { field: 'name', order: 'desc' }];
+    mount({ tree: TREE, staticData: ROWS, sort });
+    expect(await drawn()).toEqual(['Acme@0', 'Legacy Ops@1', 'Engineering@1']);
+  });
+
+  it('on the object query the entries reach `$orderby`; with no `sort` the query carries none', async () => {
+    const ds = mount({ tree: TREE, objectName: OBJECT, sort: [{ field: 'name', order: 'desc' }] });
+    await drawn();
+    expect(ds.find.mock.calls[0][1]?.$orderby).toEqual({ name: 'desc' });
+    cleanup();
+    const control = mount({ tree: TREE, objectName: OBJECT });
+    await drawn();
+    expect(control.find.mock.calls[0][1]).not.toHaveProperty('$orderby');
   });
 });
 

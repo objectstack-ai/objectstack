@@ -154,8 +154,8 @@ const SURFACES: Surface[] = [
         expect(text).toMatch(/Their save: /);
         return text;
       }),
-    de: /Their save: 4\.3\.2020, 15:30:00/,
-    en: /Their save: 3\/4\/2020, 3:30:00\sPM/,
+    de: /Their save: 4\. März 2020 3:30 pm/,
+    en: /Their save: Mar 4, 2020 3:30 pm/,
   },
 ];
 
@@ -190,5 +190,12 @@ describe('form number and time faces follow the declared session locale (objectu
     cleanup();
     expect(calls.some((c) => c.locale === 'de-DE'), `saw: ${JSON.stringify(calls)}`).toBe(true);
     expect(calls.filter(isMachineLocale), 'these call sites formatted in the machine locale').toEqual([]);
+  });
+});
+
+describe('FormAnalytics fill rate (objectstack#45678)', () => {
+  it('a rate that ends on a half rounds up: 23 of 40 reads 58%', () => {
+    render(session('en', <FormAnalytics formId="f1" metrics={{ totalSubmissions: 23, abandonedSubmissions: 17 }} />));
+    expect(screen.getByText('58%')).toBeTruthy();
   });
 });

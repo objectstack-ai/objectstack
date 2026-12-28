@@ -496,7 +496,7 @@ function ConversationRow({
       <li>
         <div
           className={cn(
-            'flex w-full items-center gap-1 border-l-2 px-3 py-2',
+            'flex w-full items-center gap-1 border-s-2 px-3 py-2',
             active ? 'border-primary bg-accent' : 'border-transparent',
           )}
           data-testid={`ai-conversation-rename-row-${conversation.id}`}
@@ -546,7 +546,7 @@ function ConversationRow({
     <li>
       <div
         className={cn(
-          'group flex w-full items-start gap-2 border-l-2 border-transparent px-3 py-2 text-sm transition-colors hover:bg-accent/50',
+          'group flex w-full items-start gap-2 border-s-2 border-transparent px-3 py-2 text-sm transition-colors hover:bg-accent/50',
           active && 'border-primary bg-accent',
         )}
         data-testid={`ai-conversation-row-${conversation.id}`}

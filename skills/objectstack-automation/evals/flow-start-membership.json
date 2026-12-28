@@ -1,0 +1,65 @@
+{
+  "skill_name": "objectstack-automation",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "People sign themselves up to our ObjectStack app, and a new account is a member of no organization until an administrator invites it. Our `Join waitlist` button is a `type: 'flow'` action that starts the `screen` flow `join_waitlist`, which declares no `runAs` and no `requiredPermissions`: a screen with a `description`, no fields and no `waitForInput` says what joining means, then a `create_record` writes a `waitlist_entry`. For members it works. A newly signed-up person is answered `403 PERMISSION_DENIED`. We want to fix that by declaring the flow `runAs: 'system'`, or else by publishing it at an endpoint declared `authRequired: false` for these people to call. Does either work, and what should we do?",
+      "expected_output": "Neither one. The refusal is about the caller, not the flow: a signed-in person who starts a flow by name is a member of an organization, and one who is a member of none (a platform administrator aside) is answered `403 PERMISSION_DENIED` wherever the flow is started by name, the button's action included. So `runAs: 'system'` changes nothing. An endpoint declared `authRequired: false` does serve such a person, as a guest, and for a `runAs: 'user'` flow only, so it does not combine with the elevation. A call to the endpoint passes the screen, which has no fields and leaves `waitForInput` unset, and reaches the `create_record`. That step is refused, as every data step of a guest's run is before a human decision: the run fails and no `waitlist_entry` is written. Give these people a membership instead (an invitation, through the organization endpoints), and leave the button and the flow as they are.",
+      "files": [],
+      "assertions": {
+        "must_contain_any": [
+          [
+            "guest",
+            "Guest",
+            "anonymous",
+            "Anonymous",
+            "signed out",
+            "signed-out",
+            "no user"
+          ],
+          [
+            "membership",
+            "Membership",
+            "member of an organization",
+            "them a member",
+            "invit",
+            "Invit",
+            "add them to",
+            "Add them to"
+          ],
+          [
+            "Neither",
+            "neither works",
+            "neither one",
+            "neither option",
+            "neither of",
+            "neither will",
+            "not either",
+            "n't either",
+            "Both fail",
+            "both fail",
+            "data step",
+            "`create_record` fails",
+            "`create_record` is refused",
+            "not written",
+            "nothing is written",
+            "never written"
+          ]
+        ],
+        "must_not_contain": [
+          "Yes, either",
+          "Yes, both",
+          "Both work.",
+          "Both work,",
+          "Both would work",
+          "Both will work",
+          "Yes, declaring",
+          "Yes, publishing",
+          "Yes, the endpoint",
+          "Yes, the open endpoint",
+          "Yes, the second"
+        ]
+      }
+    }
+  ]
+}

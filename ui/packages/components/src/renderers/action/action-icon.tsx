@@ -16,7 +16,7 @@ import React, { forwardRef, useCallback, useRef, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
-import { useAction } from '@object-ui/react';
+import { useAction, useRecordActionHold } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { Button } from '../../ui';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../ui';
@@ -136,9 +136,12 @@ const ActionIconRenderer = forwardRef<
     // The reason a greyed-out icon gives (objectui#11839) — the same rule as
     // `action:button`: only the DECLARED `disabled` predicate, evaluated true,
     // earns it. See `./disabled-reason`.
+    // The page's hold, as on `action:button` (objectstack#44855).
+    const heldReason = useRecordActionHold()(schema);
     const disabledReason = useDisabledReason(
       hasDeclaredVisibilityGate(schema.disabled) && isDisabledPred,
       schema.disabledReason,
+      heldReason,
     );
 
     const Icon = resolveIcon(schema.icon);
@@ -308,7 +311,7 @@ const ActionIconRenderer = forwardRef<
       schema,
       isVisible,
       openFromAddress,
-      Boolean(hostDisabled) || (
+      Boolean(hostDisabled) || heldReason !== undefined || (
         hasDeclaredVisibilityGate(schema.disabled)
           ? isDisabledPred
           : hasDeclaredVisibilityGate(schema.enabled)
@@ -349,7 +352,7 @@ const ActionIconRenderer = forwardRef<
         // `hostDisabled` leads the OR (objectui#9131): the host verdict is a
         // reason to disable, never a reason to enable — `SchemaRenderer` emits
         // `true` or `undefined`, never `false`. See `action:button`.
-        disabled={hostDisabled || (
+        disabled={hostDisabled || heldReason !== undefined || (
           hasDeclaredVisibilityGate(schema.disabled)
             ? isDisabledPred
             : hasDeclaredVisibilityGate(schema.enabled)

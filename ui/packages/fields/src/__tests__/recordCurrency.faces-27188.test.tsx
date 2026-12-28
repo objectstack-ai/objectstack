@@ -117,6 +117,27 @@ describe('the record-currency code select (CurrencyCodeField)', () => {
     expect(codes).toEqual([TENANT.currency, 'GBP', 'EUR']);
   });
 
+  it('a field that takes a foreign currency only offers the home currency nowhere, and still shows one a record holds', () => {
+    const iso = ['CNY', 'EUR', 'USD'];
+    expect(currencyCodeGroups({ home: 'CNY', used: ['CNY', 'USD'], iso, foreignOnly: true })).toEqual({ available: ['USD'], all: ['EUR'] });
+    expect(currencyCodeGroups({ home: 'CNY', current: 'CNY', iso, foreignOnly: true })).toEqual({ available: ['CNY'], all: ['EUR', 'USD'] });
+
+    render(
+      <LocalizationProvider value={TENANT}>
+        <CurrencyCodeField
+          value=""
+          onChange={() => {}}
+          field={{ name: 'currency', type: 'text', valueDomain: 'iso_4217_currency', usedCurrencyCodes: ['GBP'], foreignCurrencyOnly: true } as any}
+        />
+      </LocalizationProvider>,
+    );
+    fireEvent.click(screen.getByRole('combobox'));
+    const offered = screen.getAllByRole('option').map((o) => o.textContent?.slice(0, 3));
+    expect(offered[0]).toBe('GBP');
+    expect(offered).toContain('EUR');
+    expect(offered).not.toContain(TENANT.currency);
+  });
+
   it('a text field declaring the ISO 4217 domain renders the select, not a free-text box', () => {
     render(
       <LocalizationProvider value={TENANT}>
@@ -180,6 +201,16 @@ describe('home field faces (ADR-0144 D5)', () => {
   it('the record-page cell says the same, and an amount in the home currency says rate 1', () => {
     expect(face(<CurrencyCellRenderer value={71994.24} field={HOME} dependentValues={FOREIGN} />).hint).toBe('Converted at 0.1389 on Nov 1, 2026');
     expect(face(<CurrencyCellRenderer value={500} field={HOME} dependentValues={SAME} />).hint).toBe('In the home currency (rate 1)');
+  });
+
+  it('a rate taken over from another record (`rateFrom`) names no date; CONTROL: the lookup blank, the date', () => {
+    const { amount } = FIELDS;
+    const fields = { ...FIELDS, reverses: { type: 'lookup' }, amount: { ...amount, currencyConfig: { ...amount.currencyConfig, homeAmount: { ...amount.currencyConfig.homeAmount, rateFrom: 'reverses.amount' } } } };
+    const home = withHomeAmountSource({ name: 'amount_home', ...FIELDS.amount_home }, fields, 'amount_home') as any;
+    expect(homeAmountSourceOf(fields, 'amount_home')?.rateFromField).toBe('reverses');
+    const hint = (reverses: unknown) => face(<CurrencyCellRenderer value={71994.24} field={home} dependentValues={{ ...FOREIGN, reverses }} />).hint;
+    expect([hint('inv_1'), hint({ id: 'inv_1' })]).toEqual(['', '']);
+    expect(hint(null)).toBe('Converted at 0.1389 on Nov 1, 2026');
   });
 
   it('no stored rate (a blank amount): no hint', () => {

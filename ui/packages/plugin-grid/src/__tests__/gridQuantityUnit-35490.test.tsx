@@ -13,13 +13,15 @@
  * the grid's read carries the code field and the row's organization.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as React from 'react';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent, act } from '@testing-library/react';
 import { LocalizationProvider } from '@object-ui/i18n';
 import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
 import { ObjectGrid } from '../ObjectGrid';
+import { __clearRecordCrudVerdictCache } from '../hooks/useRecordCrudVerdicts';
+import { installExplainDouble } from './explainDouble';
 
 registerAllFields();
 afterEach(cleanup);
@@ -188,5 +190,121 @@ describe('object grid: a unit field reads by its unit name (objectstack#44374)',
       expect(texts).not.toMatch(/H87|KGM|BOX|JIN|Old box/);
     });
     expect(container.querySelector('tbody tr') === null).toBe(px < 768);
+  });
+});
+
+/*
+ * objectstack#44586 — the cell editor of a unit field is the form's unit
+ * picker, for a field that is a unit only because a quantity points at it as
+ * for one that declares it; a text field nothing points at keeps its text box.
+ */
+describe('object grid: editing a unit field in a cell (objectstack#44586)', () => {
+  beforeEach(() => {
+    __clearRecordCrudVerdictCache();
+    installExplainDouble();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  const FIELDS_44586 = {
+    name: { name: 'name', type: 'text', label: 'Item' },
+    note: { name: 'note', type: 'text', label: 'Note' },
+    weight: { name: 'weight', type: 'number', label: 'Weight', unitConfig: { unitMode: 'record', unitField: 'weight_unit', unitDimension: 'mass' } },
+    weight_unit: { name: 'weight_unit', type: 'text', label: 'Weight unit' },
+    unit: { name: 'unit', type: 'text', label: 'Unit', unitConfig: { unitMode: 'code' } },
+  };
+  type Fields = Record<string, Record<string, unknown>>;
+
+  async function openGrid(fields: Fields = FIELDS_44586) {
+    const store: Record<string, unknown> = { id: 'e1', name: 'Tea', note: 'plain', weight: 2, weight_unit: 'KGM', unit: 'H87', organization_id: 'org_a' };
+    const update = vi.fn(async (_object: string, _id: string, changes: Record<string, unknown>) => ({ ...Object.assign(store, changes) }));
+    const ds = {
+      find: async (object: string) => {
+        if (object === 'sys_unit') {
+          return {
+            data: [
+              { code: 'JIN', label: 'Jin', dimension: 'mass', retired: false, organization_id: 'org_a' },
+              { code: 'JIN', label: 'Jin B', dimension: 'mass', retired: false, organization_id: 'org_b' },
+              { code: 'BOX', label: 'Box of 12', dimension: 'package', retired: false, organization_id: 'org_a' },
+            ],
+          };
+        }
+        if (object === 'sys_standard_unit_setting') return { data: [] };
+        return { data: [{ ...store }], total: 1 };
+      },
+      findOne: async () => ({ ...store }),
+      update,
+      getObjectSchema: async () => ({ name: 'edit_line', fields }),
+    };
+    render(
+      <LocalizationProvider value={{ locale: 'en-US' }}>
+        <SchemaRendererProvider dataSource={ds as never}>
+          <ActionProvider>
+            <button type="button" data-testid="outside">outside</button>
+            <ObjectGrid
+              schema={{ type: 'object-grid', objectName: 'edit_line', editable: true, columns: ['name', 'note', 'weight', 'weight_unit', 'unit'].map((field) => ({ field })) } as never}
+              dataSource={ds as never}
+            />
+          </ActionProvider>
+        </SchemaRendererProvider>
+      </LocalizationProvider>,
+    );
+    await waitFor(() => expect(rowTexts()[0]).toContain('kilogram'));
+    const cell = (text: string) =>
+      [...document.querySelectorAll('tbody tr td')].find((td) => (td.textContent ?? '').replace(/\u00a0/g, ' ').trim() === text) as HTMLElement;
+    const edit = async (text: string) => {
+      const td = cell(text);
+      fireEvent.click(td);
+      fireEvent.doubleClick(td);
+      await act(async () => {});
+      return td.querySelector('[data-slot="cell-editor-overlay"]') as HTMLElement | null;
+    };
+    return { update, edit };
+  }
+  const options = () => screen.getAllByRole('option').map((o) => o.textContent ?? '');
+
+  it('offers the units of the quantity\'s dimension and of the row\'s organization, and saves the code once', async () => {
+    const { update, edit } = await openGrid();
+    const layer = (await edit('kilogram'))!;
+    fireEvent.click(layer.querySelector('[data-unit-code="KGM"]')!);
+    const offered = options();
+    expect(offered.some((o) => o.startsWith('Jin') && o.includes('JIN'))).toBe(true);
+    expect(offered.some((o) => /Jin B|Box of 12|piece/.test(o))).toBe(false);
+    fireEvent.click(screen.getAllByRole('option').find((o) => o.textContent?.startsWith('Jin'))!);
+    expect(update).not.toHaveBeenCalled();
+    fireEvent.pointerDown(screen.getByTestId('outside'));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0][2]).toEqual({ weight_unit: 'JIN' });
+    // The cell names the unit, and the quantity beside it reads in it.
+    await waitFor(() => expect(rowTexts()[0]).toMatch(/2(\.0+)? Jin.*Jin/));
+    expect(document.querySelector('[data-unit-code]')).toBeNull();
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('Escape leaves the cell with nothing written', async () => {
+    const { update, edit } = await openGrid();
+    const layer = (await edit('kilogram'))!;
+    fireEvent.keyDown(layer.querySelector('[data-unit-code]')!, { key: 'Escape' });
+    await waitFor(() => expect(document.querySelector('[data-unit-code]')).toBeNull());
+    expect(update).not.toHaveBeenCalled();
+    expect(rowTexts()[0]).toContain('kilogram');
+  });
+
+  it('a field that declares itself a unit keeps its picker, and a text field nothing points at its text box', async () => {
+    const { edit } = await openGrid();
+    const declared = (await edit('piece'))!;
+    expect(declared.querySelector('[data-unit-code="H87"]')).not.toBeNull();
+    fireEvent.keyDown(declared.querySelector('[data-unit-code]')!, { key: 'Escape' });
+    const plain = (await edit('plain'))!;
+    expect(plain.querySelector('input')).toHaveValue('plain');
+    expect(plain.querySelector('[data-unit-code]')).toBeNull();
+  });
+
+  it('a read-only pointed-at field opens no editor', async () => {
+    const { edit } = await openGrid({ ...FIELDS_44586, weight_unit: { ...FIELDS_44586.weight_unit, readonly: true } });
+    expect(await edit('kilogram')).toBeNull();
+    expect(document.querySelector('[data-unit-code]')).toBeNull();
   });
 });

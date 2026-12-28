@@ -48,6 +48,54 @@ page that is not a record page of the object (`type: 'record'` with that
 `object`), or that declares no `print`, is refused rather than printed as some
 other page.
 
+## Print the company that issues the document
+
+A contract or an invoice names its seller. In an organization with several
+companies that is not one fixed name, so do not write it into the page. Each
+company is a business unit of kind **Company** (**Setup → Users & Organization →
+Business Units**, `sys_business_unit`), and its profile is on that unit:
+
+| Field | What it holds |
+|:---|:---|
+| `legal_name` | Registered full name |
+| `tax_id` | Tax or VAT number |
+| `registered_address` | Registered address, as it should print |
+| `bank_name`, `bank_account` | The bank and the account customers pay into |
+| `logo` | Logo image |
+
+With the default permissions, every internal member of the organization can read a
+profile, the bank account included, and only administrators can change one. An
+external member reads no business unit with the default permissions, so these values
+are blank when an external member opens or prints the document. A company's bank
+account is for the internal members of the organization that owns the unit: keep it
+so when you change who can read business units.
+
+Give the document a lookup to the company, read the profile through it with
+formula fields, and print those fields:
+
+```ts
+import { cel } from '@objectstack/spec';
+import { Field } from '@objectstack/spec/data';
+
+const sellerFields = {
+  seller_company: Field.lookup('sys_business_unit', {
+    label: 'Seller Company',
+    lookupFilters: [{ field: 'kind', operator: 'eq', value: 'company' }],
+  }),
+  seller_legal_name: Field.formula({
+    label: 'Seller',
+    returnType: 'text',
+    expression: cel`record.seller_company.?legal_name.orValue(null)`,
+  }),
+};
+```
+
+`seller_legal_name` is then a field of the invoice, and a `record:details` section
+prints it like any other. The values are read live: when a company is renamed, an
+old document prints the new name. A document that must keep the seller it was
+signed with has to store its own copy. The showcase example's invoice
+(`showcase_invoice_document`) is a complete page of this kind.
+
 ## Print in the browser
 
 A user can print a print page without the service. When the record page bound to a
@@ -92,6 +140,13 @@ Blocks print whole:
   when the child object has more lines than that, the block draws the cap's lines and a
   note naming the cap and, when the server reports one, the total, so a printed copy never
   drops lines silently.
+- A `record:line_items` with `hideEmpty: true` prints nothing when it has no line, and its
+  title goes with it; without the key, the title, the column headings and "No items" print.
+  When the lines could not be read, the block still prints and says so. The key needs
+  `readonly: true` beside it.
+- An image field prints as a thumbnail, and at most three of several pictures. On a
+  `record:details` section, `imageSize: 'large'` prints every picture of its `image` and
+  `signature` fields, whole, two in a row.
 - A collapsible `record:details` section draws open, and a section prints every declared
   field, empty ones included, with no "Show N empty fields" row. A section's `hideEmpty`
   still hides what it hides.
@@ -135,6 +190,12 @@ does not answer is reported once, at startup, with the setting to fix; every
 print is then refused until it is. The remote endpoint is never logged beyond
 its scheme and host, since it may carry a token; the browser token is never
 logged, shown in the engine's status, or echoed in an error.
+
+A host that boots many kernels against one remote browser can compose the plugin
+with `probeAtStart: false`. Its boots then contact no browser, and the first
+print opens it: until then `status()` reads `unprobed`, and a browser that does
+not answer is reported by that print (`SERVICE_UNAVAILABLE` / 503) instead of at
+startup. A missing or misconfigured placement is still reported at startup.
 
 Chinese, Japanese and Korean text prints with whatever fonts the browser's host
 has: install a CJK font there (for example `fonts-noto-cjk`), or those
@@ -244,7 +305,7 @@ print dialog by itself, so the user sees the document first.
 |:---|:---|
 | `ENDPOINT_NOT_FOUND` / 404 | No print service on a single-kernel server, which only a `--preset minimal` boot (or a kernel you compose yourself) leaves out: the route is not mounted |
 | `NOT_IMPLEMENTED` / 501 | No print service on a kernel behind a shared host (the dispatcher's bridge) |
-| `SERVICE_UNAVAILABLE` / 503 | The service is composed, but no engine is configured or the engine does not answer |
+| `SERVICE_UNAVAILABLE` / 503 | The service is composed, but no engine is configured, the engine does not answer, or `allowed_ip_ranges` refuses the print browser's address |
 
 The console knows the button by its `target`, the route above, not by the
 action's name, so no app changes for it. Every other refusal reads as it
@@ -303,7 +364,7 @@ before a session is minted or a browser is started, in this order:
 | Order | Condition | `code` / `status` |
 |:---|:---|:---|
 | 1 | The caller is not a signed-in user acting for themselves (system, agent, service or guest principal; a sign-in held by an authentication policy) | `PERMISSION_DENIED` / 403 |
-| 2 | The engine is not ready (`status()` says why) | `SERVICE_UNAVAILABLE` / 503 |
+| 2 | The engine cannot print (`status()` is neither `ready` nor `unprobed`, and says why) | `SERVICE_UNAVAILABLE` / 503 |
 | 3 | No such page | `RESOURCE_NOT_FOUND` / 404 |
 | 3 | The page is not a record page of the object (`type: 'record'`, that `object`), or declares no `print` | `VALIDATION_ERROR` / 400 |
 | 4 | The record does not exist, or the caller cannot read it | `RECORD_NOT_FOUND` / 404 |
@@ -312,6 +373,10 @@ An engine that did not answer its last probe is probed once more only after
 step 4, so no browser is started before every refusal above has had its say.
 
 After those, a print can still fail as the render does: the page not rendering
-within the 30 s budget (`TIMEOUT` / 504).
+within the 30 s budget (`TIMEOUT` / 504), or the deployment refusing the
+browser's address (`SERVICE_UNAVAILABLE` / 503). The browser signs in from its
+own address, so where `allowed_ip_ranges` limits sign-in and does not include
+that address, the print stops as soon as it is refused, and the console opens
+the page for the browser's own print.
 A failure to end the session afterwards never replaces the print's own outcome;
 it is logged, and the session expires on its own within 60 s.

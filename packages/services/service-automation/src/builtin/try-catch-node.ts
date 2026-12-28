@@ -10,6 +10,7 @@ import { currentLoopIteration } from './loop-frame.js';
 import { isRegionSuspensionRefusal } from '../region-suspension-refusal.js';
 import { attachPartialSteps } from '../partial-steps.js';
 import { readCarriedRefusal, type CarriedRefusal } from '../inner-refusal.js';
+import { carriedRunStop } from '../continue-on-error.js';
 
 /**
  * `try_catch` built-in node — **structured try/catch/retry** (ADR-0031 §Decision 3).
@@ -241,7 +242,7 @@ export function registerTryCatchNode(engine: AutomationEngine, ctx: PluginContex
             throw err;
           }
           lastError = err instanceof Error ? err.message : String(err);
-          lastCarried = readCarriedRefusal(err);
+          lastCarried = { ...readCarriedRefusal(err), ...carriedRunStop(err) };
           const innerError = variables.get('$error');
           // Only a `$error` that actually CHANGED (identity, not content —
           // two failures can legitimately share a message) belongs to THIS
@@ -354,6 +355,7 @@ export function registerTryCatchNode(engine: AutomationEngine, ctx: PluginContex
             success: false,
             error: `try_catch '${node.id}': catch region failed — ${catchMsg}`,
             ...readCarriedRefusal(catchErr),
+            ...carriedRunStop(catchErr),
             childSteps: [...failedAttemptSteps, ...catchAttemptSteps],
           };
         }

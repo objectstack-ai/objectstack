@@ -75,6 +75,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { readDispatchedBody } from './deferred-request-body.js';
 import { apiErrorResponse } from './error-envelope.js';
 import { applyEndpointPolicies, type EndpointPolicyContext } from './endpoint-policy.js';
+import { servesSignedInCallerAsGuest } from './flow-start-admission.js';
 import {
     applyInputMapping,
     applyOutputMapping,
@@ -223,6 +224,17 @@ export interface AppEndpointStepInput {
      * step but wired no executor.
      */
     execution?: AppEndpointExecutionInput;
+    /**
+     * The policy context and execution wiring this same request has when it
+     * presents no credential, resolved by the seam (`HttpDispatcher.resolveGuestScope`),
+     * or `undefined` when no guest principal resolves. Asked once a match is in
+     * hand, and only for a caller the matched endpoint serves as the guest it
+     * serves signed out (`servesSignedInCallerAsGuest`). From there on the
+     * request is the guest's: the rate-limit subject, the identity and every
+     * read. A seam that omits it, or a guest that does not resolve, leaves the
+     * caller as they are, and the start is refused.
+     */
+    asGuest?: () => Promise<{ policy: EndpointPolicyContext; execution: AppEndpointExecutionInput } | undefined>;
 }
 
 /**
@@ -245,15 +257,24 @@ export interface AppEndpointStepInput {
  * caller turns it into a 5xx through the dispatcher's normal error exit.
  */
 export async function runAppEndpointStep(
-    input: AppEndpointStepInput,
+    asked: AppEndpointStepInput,
 ): Promise<AppEndpointStepAnswer | undefined> {
-    const { method, path, prefix, metadataService } = input;
+    const { method, path, prefix, metadataService } = asked;
 
     if (!isAppEndpointPath(path, prefix)) return undefined;
     if (!metadataService || typeof metadataService.matchEndpoint !== 'function') return undefined;
 
     const match: ApiEndpointMatch | undefined = await metadataService.matchEndpoint({ path, method });
     if (!match) return undefined;
+
+    // Who this request is for, decided before the policy chain keys a budget or
+    // reads a session: a signed-in caller this endpoint serves as a guest is the
+    // guest from here on. The environment-membership check asks about a
+    // principal, and the guest is none.
+    const guest = asked.asGuest && servesSignedInCallerAsGuest(match.endpoint, asked.execution?.executionContext)
+        ? await asked.asGuest()
+        : undefined;
+    const input: AppEndpointStepInput = guest ? { ...asked, ...guest, membership: undefined } : asked;
 
     if (!input.policy) {
         // No policy context threaded (see `AppEndpointStepInput.policy`). The

@@ -51,7 +51,9 @@
 
 import * as React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { OVERRIDE_DECLARATION_FIELD_KEYS } from '@objectstack/spec/browser-safe';
 import type { ActionLocation } from '@objectstack/spec/ui';
+import { isElevatedSelfTriggered } from '@objectstack/types';
 import {
   ACTION_PARAM_FIELD_TYPES,
   OBJECTUI_LOCAL_PARAM_FIELD_TYPES,
@@ -85,6 +87,8 @@ import { ConditionBuilder, CLIENT_CONDITION_ROOTS } from './ConditionBuilder.js'
 import { expressionSource, writeExpressionSource } from './expression-envelope.js';
 import { IconPickerWidget } from '../widgets.js';
 import { ScriptCapabilitiesField } from './ScriptCapabilitiesField.js';
+import { ParamCallerCheckField } from './ParamCallerCheckField.js';
+import { ObjectPicker as SharedObjectPicker } from './ObjectPicker.js';
 
 /* ─────────────── constants ─────────────── */
 
@@ -289,6 +293,15 @@ function asParamFieldType(value: string): ResolvableParamFieldType | undefined {
 }
 
 /**
+ * The types whose inline param must name its object: `ActionParamSchema`
+ * refuses one without `reference` (objectstack#46170), and requires it on no
+ * other type this panel offers.
+ */
+function namesReferenceObject(type: string | undefined): boolean {
+  return type === 'lookup' || type === 'master_detail';
+}
+
+/**
  * Friendly labels for the spec's action locations, as catalogue keys read in
  * the designer locale (objectui#10586).
  *
@@ -347,7 +360,11 @@ const TARGET_META_TYPE: Record<string, string> = { flow: 'flow', modal: 'page', 
  *  value is preserved as a synthesized option so it is never silently dropped —
  *  `InspectorSelectField` owns that rule now (objectui#8488); this call site
  *  used to hand-roll it, in the same `VALUE (not found)` wording the primitive
- *  defaults to, so deleting the copy changes no text. */
+ *  defaults to, so deleting the copy changes no text.
+ *
+ *  A flow the server refuses every person who starts it is not offered
+ *  (objectstack#42846). One the draft already names stays listed: it exists, so
+ *  "not found" would be false. */
 function ActionTargetField({ type, value, onCommit, cfg, readOnly }: {
   type: string;
   value: string;
@@ -356,7 +373,10 @@ function ActionTargetField({ type, value, onCommit, cfg, readOnly }: {
   readOnly?: boolean;
 }) {
   const metaType = TARGET_META_TYPE[type] ?? null;
-  const { options } = useMetaOptions(metaType);
+  const { options: served } = useMetaOptions(metaType);
+  const options = metaType === 'flow'
+    ? served.filter((o) => o.value === value || !isElevatedSelfTriggered(o.item))
+    : served;
   const usePicker = !!metaType && options.length > 0;
   return (
     <div className="space-y-1">
@@ -490,6 +510,15 @@ const CURATED_FIELDS = [
  * the Console keyboard stack and have its handler invoke the action by name.
  */
 const RETIRED_FIELDS = ['bulkEnabled', 'shortcut'];
+
+/**
+ * Keys hidden from the fallback form because the platform writes them, not the
+ * author (objectstack#42846): the declaration an installed app's customized copy
+ * carries, which names the item it replaces. The fallback form draws the served
+ * schema flat, so it showed as a block of raw inputs on every action. A draft
+ * that carries it keeps it.
+ */
+const PLATFORM_WRITTEN_FIELDS: readonly string[] = OVERRIDE_DECLARATION_FIELD_KEYS;
 
 /**
  * Keys this inspector draws from their SERVED form row (objectstack#35650),
@@ -640,7 +669,7 @@ function ParamOptionsEditor({ options, onCommit, disabled, locale }: {
       )}
       {!disabled && (
         <Button type="button" variant="outline" size="sm" onClick={() => onCommit(appendArray(opts, { label: '', value: '' }))}>
-          <Plus className="mr-1 h-3.5 w-3.5" /> {t('engine.inspector.action.addOption', locale)}
+          <Plus className="me-1 h-3.5 w-3.5" /> {t('engine.inspector.action.addOption', locale)}
         </Button>
       )}
     </div>
@@ -1058,7 +1087,7 @@ export function ActionDefaultInspector({
                   disabled={readOnly}
                   onClick={() => commitFieldValueRows([...fieldValueRows, ['', '']])}
                 >
-                  <Plus className="mr-1 h-3 w-3" /> {tr('engine.inspector.action.addFieldValue')}
+                  <Plus className="me-1 h-3 w-3" /> {tr('engine.inspector.action.addFieldValue')}
                 </Button>
                 <div className="text-[11px] text-muted-foreground/70">
                   {tr('engine.inspector.action.updateHint')}
@@ -1173,15 +1202,21 @@ export function ActionDefaultInspector({
                   <Button type="button" variant="ghost" size="icon" className="h-6 w-6" disabled={readOnly} aria-label={tr('engine.inspector.action.removeInput')} onClick={() => onPatch({ params: spliceArray(params, i, null) })}><Trash2 className="h-3.5 w-3.5" /></Button>
                 </div>
               </div>
+              {/* A bound input takes its type, options and object from the field. Those
+                  chosen before the binding are dropped with it: this panel then hides
+                  their controls, and the dialog ranks the param's own over the field's. */}
               {objectName ? (
-                <FieldPicker label={tr('engine.inspector.action.bindToField')} objectName={objectName} value={p.field} onCommit={(v) => patchParam(i, { field: v || undefined })} disabled={readOnly} />
+                <FieldPicker label={tr('engine.inspector.action.bindToField')} objectName={objectName} value={p.field} onCommit={(v) => patchParam(i, v ? { field: v, type: undefined, options: undefined, reference: undefined } : { field: undefined })} disabled={readOnly} />
               ) : null}
               {!p.field && (
                 <InspectorTextField label={tr('engine.inspector.action.paramName')} value={p.name ?? ''} onCommit={(v) => patchParam(i, { name: v })} placeholder={tr('engine.inspector.action.paramNamePlaceholder')} disabled={readOnly} mono />
               )}
               <InspectorTextField label={tr('engine.inspector.action.paramLabel')} value={localize(p.label)} onCommit={(v) => patchParam(i, { label: v })} disabled={readOnly} />
               {!p.field && (
-                <InspectorSelectField label={tr('engine.inspector.action.paramTypeLabel')} value={p.type || undefined} options={localizeOptions(PARAM_TYPE_OPTS, locale)} onCommit={(v) => patchParam(i, { type: asParamFieldType(v) })} disabled={readOnly} />
+                <InspectorSelectField label={tr('engine.inspector.action.paramTypeLabel')} value={p.type || undefined} options={localizeOptions(PARAM_TYPE_OPTS, locale)} onCommit={(v) => patchParam(i, { type: asParamFieldType(v), ...(p.reference !== undefined && !namesReferenceObject(v) ? { reference: undefined } : {}) })} disabled={readOnly} />
+              )}
+              {!p.field && namesReferenceObject(p.type) && (
+                <SharedObjectPicker label={tr('designer.field.relatedObject')} value={p.reference ?? ''} onCommit={(v) => patchParam(i, { reference: v || undefined })} placeholder={tr('designer.field.objectNamePlaceholder')} disabled={readOnly} locale={locale} objectsOnly />
               )}
               {/* `select` is the one offered spelling whose runtime widget reads
                   `options` — see ParamOptionsEditor for why this is a control
@@ -1194,6 +1229,7 @@ export function ActionDefaultInspector({
                   locale={locale}
                 />
               )}
+              <ParamCallerCheckField param={p} objectName={objectName} onChange={(next) => onPatch({ params: params.map((it, j) => (j === i ? next : it)) })} disabled={readOnly} locale={locale} />
               <InspectorTextField label={tr('engine.inspector.action.paramPlaceholder')} value={p.placeholder ?? ''} onCommit={(v) => patchParam(i, { placeholder: v })} disabled={readOnly} />
               <div className="flex flex-wrap gap-x-4 gap-y-1">
                 <InspectorCheckboxField label={tr('engine.inspector.action.paramRequired')} value={!!p.required} onCommit={(v) => patchParam(i, { required: v })} disabled={readOnly} />
@@ -1204,7 +1240,7 @@ export function ActionDefaultInspector({
         )}
         {!readOnly && (
           <Button type="button" variant="outline" size="sm" onClick={() => onPatch({ params: appendArray(params, {} as ActionParam) })}>
-            <Plus className="mr-1 h-3.5 w-3.5" /> {tr('engine.inspector.action.addInput')}
+            <Plus className="me-1 h-3.5 w-3.5" /> {tr('engine.inspector.action.addInput')}
           </Button>
         )}
       </div>
@@ -1343,7 +1379,7 @@ export function ActionDefaultInspector({
           <SchemaForm
             schema={fallbackSchema}
             value={draft}
-            hiddenFields={[...CURATED_FIELDS, ...RETIRED_FIELDS, ...(servedRowsForm ? servedRows.map((row) => row.field) : [])]}
+            hiddenFields={[...CURATED_FIELDS, ...RETIRED_FIELDS, ...PLATFORM_WRITTEN_FIELDS, ...(servedRowsForm ? servedRows.map((row) => row.field) : [])]}
             readOnly={readOnly}
             issues={issues}
             revealIssues={revealIssues}

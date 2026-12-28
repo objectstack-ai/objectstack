@@ -19,7 +19,6 @@
 
 export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_http_delivery.fields.webhook_id.label": "b608f1636b7e8184",
-  "objects.sys_webhook._validations.active_webhook_has_trigger.message": "247f8ea1815300f6",
   "objects.sys_webhook.fields.description.label": "779a4342c8eb6707",
   "objects.sys_webhook.fields.managed_by.options.package": "1c8c6168730324a3",
   "objects.sys_webhook.fields.method.options.delete": "f59e059ed51f9bfc",

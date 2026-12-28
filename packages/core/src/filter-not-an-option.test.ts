@@ -1,0 +1,114 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import { describe, expect, it } from 'vitest';
+import {
+  filterValuesNotAnOption,
+  NOT_AN_OPTION_MAX_OPTIONS,
+  notAnOptionMembers,
+  type FilterFieldDefinition,
+} from './filter-not-an-option.js';
+
+const STAGES = [
+  { value: 'prospecting', label: 'Prospecting' },
+  { value: 'closed_won', label: 'Closed Won' },
+  { value: 'closed_lost', label: 'Closed Lost' },
+];
+const FIELDS: Record<string, FilterFieldDefinition> = {
+  stage: { type: 'select', options: STAGES },
+  阶段: { type: 'radio', options: [{ value: 'closed_won', label: '赢 单' }] },
+  channels: { type: 'multiselect', options: [{ value: 'web', label: 'Website' }] },
+  regions: { type: 'select', multiple: true, options: [{ value: 'emea', label: 'Europe' }] },
+  // Two options read alike; `swapped` is labelled as `open` is stored.
+  outcome: {
+    type: 'select',
+    options: [{ value: 'won', label: 'Closed' }, { value: 'lost', label: 'Closed' }, { value: 'open', label: 'Open' }, { value: 'swapped', label: 'open' }],
+  },
+  size: { type: 'select', options: Array.from({ length: NOT_AN_OPTION_MAX_OPTIONS + 1 }, (_, i) => ({ value: `s${i}`, label: `Size ${i}` })) },
+  bare: { type: 'select', options: ['red', { value: 'blue' }] },
+  unresolved: { type: 'select', options: [] },
+  title: { type: 'text' },
+  // Options on a type that stores no option code are not its stored values.
+  account: { type: 'lookup', options: [{ value: 'a1', label: 'Acme' }] },
+};
+const judge = (...filters: unknown[]) => filterValuesNotAnOption(filters, (name) => FIELDS[name]);
+const WON = [{ field: 'stage', values: [{ value: 'Closed Won', storedValue: 'closed_won' }] }];
+
+describe('[#45413] filterValuesNotAnOption', () => {
+  it.each([
+    ['a plain value', { stage: 'Closed Won' }],
+    ['$eq', { stage: { $eq: 'Closed Won' } }],
+    ['$ne', { stage: { $ne: 'Closed Won' } }],
+    ['$in, beside a right value', { stage: { $in: ['prospecting', 'Closed Won'] } }],
+    ['$nin', { stage: { $nin: ['Closed Won'] } }],
+    ['$and, $or and $not', { $and: [{ title: 'x' }, { $or: [{ $not: { stage: 'Closed Won' } }] }] }],
+  ])('%s: the field, the value sent and the stored value it names', (_case, filter) => {
+    expect(judge(filter)).toEqual(WON);
+  });
+
+  it('letter case and spaces aside, the stored value itself among the spellings', () => {
+    for (const value of ['closed won', ' CLOSED  WON ', 'Closed_Won', 'ClosedWon', 'Ｃｌｏｓｅｄ Won']) {
+      expect(judge({ stage: value })).toEqual([{ field: 'stage', values: [{ value, storedValue: 'closed_won' }] }]);
+    }
+    expect(judge({ 阶段: '赢单' })).toEqual([{ field: '阶段', values: [{ value: '赢单', storedValue: 'closed_won' }] }]);
+  });
+
+  it('a value that names no option, or two, gets the options instead', () => {
+    expect(judge({ stage: { $in: ['Won', 'Closed Won'] } })).toEqual([
+      { field: 'stage', values: [{ value: 'Won' }, { value: 'Closed Won', storedValue: 'closed_won' }], options: STAGES },
+    ]);
+    expect(judge({ outcome: 'Closed' })[0]).toMatchObject({ values: [{ value: 'Closed' }], options: { length: 4 } });
+    // The exact label decides before a spelling does.
+    expect(judge({ outcome: 'Open' })[0].values).toEqual([{ value: 'Open', storedValue: 'open' }]);
+    expect(judge({ outcome: 'OPEN' })[0].values).toEqual([{ value: 'OPEN' }]);
+    expect(judge({ stage: '--' })[0].values).toEqual([{ value: '--' }]);
+  });
+
+  it('lists the first options up to the cap and says there are more', () => {
+    const [entry] = judge({ size: 'huge' });
+    expect(entry.options).toHaveLength(NOT_AN_OPTION_MAX_OPTIONS);
+    expect(entry.truncated).toBe(true);
+    expect(judge({ stage: 'huge' })[0]).not.toHaveProperty('truncated');
+  });
+
+  it('$contains and $notContains are judged on a field that stores a list, and on no other', () => {
+    expect(judge({ channels: { $contains: 'Website' } })).toEqual([{ field: 'channels', values: [{ value: 'Website', storedValue: 'web' }] }]);
+    expect(judge({ regions: { $notContains: 'Europe' } })).toEqual([{ field: 'regions', values: [{ value: 'Europe', storedValue: 'emea' }] }]);
+    expect(judge({ stage: { $contains: 'Closed' } })).toEqual([]);
+  });
+
+  it('one entry per field over several filters, each value once', () => {
+    expect(judge({ stage: 'Closed Won' }, undefined, { $or: [{ stage: 'Closed Won' }, { stage: 'closed lost' }] })).toEqual([
+      { field: 'stage', values: [{ value: 'Closed Won', storedValue: 'closed_won' }, { value: 'closed lost', storedValue: 'closed_lost' }] },
+    ]);
+  });
+
+  it.each([
+    ['every option as stored', { stage: { $in: ['prospecting', 'closed_won'] }, channels: { $contains: 'web' }, bare: { $in: ['red', 'blue'] } }],
+    ['no value', { stage: null, outcome: { $ne: '' }, size: { $eq: ' ' } }],
+    ['a token, a column reference, a bound and an existence test', { stage: '{current_user_id}', outcome: { $eq: { $field: 'title' } }, size: { $gte: 'S' }, bare: { $exists: true } }],
+    ['a field with no options, unresolved options or no option type', { title: 'Closed Won', unresolved: 'x', account: 'Acme' }],
+    ['a field the reader does not know', { hidden_stage: 'Closed Won' }],
+    ['a condition nested on a related record', { account: { stage: 'Closed Won' } }],
+    ['no filter', undefined],
+  ])('says nothing for %s', (_case, filter) => {
+    expect(judge(filter)).toEqual([]);
+  });
+});
+
+describe('[#45413] notAnOptionMembers', () => {
+  it('writes one sentence in the caller\'s language, `en` below all', () => {
+    const sentence = (...locales: string[]) => notAnOptionMembers(WON, locales).ifNotAnOption!;
+    expect(notAnOptionMembers(WON, []).notAnOption).toEqual(WON);
+    expect(sentence('zh-CN')).toMatch(/^notAnOption 中的值/);
+    expect(sentence('fr', 'ja-JP')).toMatch(/^notAnOption の値/);
+    expect(sentence('fr')).toBe(sentence('en'));
+    expect(new Set(['en', 'zh-CN', 'zh-TW', 'ja'].map((l) => sentence(l))).size).toBe(4);
+    // It names both members it points at, in every language.
+    for (const l of ['en', 'zh-CN', 'zh-TW', 'ja']) expect(sentence(l)).toMatch(/storedValue[^]*options/);
+  });
+
+  it('adds nothing when there is nothing to say', () => {
+    expect(notAnOptionMembers([], ['en'])).toEqual({});
+    expect(notAnOptionMembers(undefined, ['en'])).toEqual({});
+  });
+});

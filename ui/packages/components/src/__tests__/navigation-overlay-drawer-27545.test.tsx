@@ -56,6 +56,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  document.body.style.direction = '';
 });
 
 const list = <ListProbe />;
@@ -151,7 +152,7 @@ describe('2 — the drawer is a floating card with one ⤢, which opens the page
     render(overlay());
     const card = drawer()!;
     expect(card.hasAttribute('data-record-drawer-card')).toBe(true);
-    for (const token of ['sm:inset-y-2', 'sm:right-2', 'sm:rounded-xl', 'sm:border', 'sm:shadow-2xl']) {
+    for (const token of ['sm:inset-y-2', 'sm:end-2', 'sm:rounded-xl', 'sm:border', 'sm:shadow-2xl']) {
       expect(card.className.split(/\s+/)).toContain(token);
     }
     expect(drawerWidth()).toBe('720px');
@@ -226,5 +227,21 @@ describe('the drag range: 380 px to 900 px (objectstack#36149), remembered under
     });
     expect(drawerWidth()).toBe('380px');
     expect(window.localStorage.getItem('ov:drawer-width:lead')).toBe('380');
+  });
+
+  it('right to left the drawer stands on the left, and a drag to the right widens it (objectstack#45420)', () => {
+    document.body.style.direction = 'rtl';
+    render(overlay({ storageKey: 'drawer-width:lead' }));
+    const handle = screen.getByRole('separator');
+    act(() => {
+      fireEvent.mouseDown(handle);
+      fireEvent.mouseMove(window, { clientX: 5000 });
+    });
+    expect(drawerWidth()).toBe('900px');
+    act(() => {
+      fireEvent.mouseMove(window, { clientX: -5000 });
+      fireEvent.mouseUp(window);
+    });
+    expect(drawerWidth()).toBe('380px');
   });
 });

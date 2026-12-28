@@ -171,7 +171,7 @@ export function MetadataDiagnosticsPage() {
             ))}
           </div>
           <Button variant="ghost" size="sm" onClick={reload}>
-            <RefreshCw className="h-3.5 w-3.5 mr-1" />
+            <RefreshCw className="h-3.5 w-3.5 me-1" />
             {t('engine.diagnostics.refresh', locale)}
           </Button>
           {/* objectstack#37455 — under Studio, the page's Save and the AI assistant end the title row. */}
@@ -254,7 +254,7 @@ export function MetadataDiagnosticsPage() {
                           {errs.length > 0 && (
                             <Badge
                               variant="outline"
-                              className="ml-2 text-[10px] border-destructive/40 text-destructive"
+                              className="ms-2 text-[10px] border-destructive/40 text-destructive"
                             >
                               {tFormat('engine.diagnostics.errorN', locale, { count: errs.length })}
                             </Badge>
@@ -262,7 +262,7 @@ export function MetadataDiagnosticsPage() {
                           {warns.length > 0 && (
                             <Badge
                               variant="outline"
-                              className="ml-2 text-[10px] border-amber-500/40 text-amber-700 dark:text-amber-300"
+                              className="ms-2 text-[10px] border-amber-500/40 text-amber-700 dark:text-amber-300"
                             >
                               {tFormat('engine.diagnostics.warnN', locale, { count: warns.length })}
                             </Badge>

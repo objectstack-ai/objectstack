@@ -22,7 +22,7 @@ metadata:
   tags: project, defineStack, driver, hono, plugin, kernel, service, requires, capability, DI, lifecycle, cli, deploy, ops
 ---
 
-# Platform — ObjectStack Bootstrap & Plugin System
+# Platform — Bootstrap & Plugin System
 
 ## First checks
 
@@ -52,7 +52,7 @@ are `manifest`, `packages`, `objects`, `objectExtensions`, `picklists`,
 `datasourceMapping`, `translations`, `i18n`, `plugins`, `devPlugins`,
 `devHint`, `devLogins`, `demoStaff`, `requires`, `tiers`, `onEnable`, `appName`, `email`, `sms`, `push`.
 
-There is **no** top-level `workflows` or `approvals`:
+**No** `workflows` or `approvals`:
 an approval is a flow with Approval nodes; record
 state machines are a `state_machine` validation rule on each object.
 A phantom key (`roles:`):
@@ -68,7 +68,7 @@ without it boot is refused.
 
 ### `requires:` — which service plugins boot
 
-Tokens marked ° are always-on: only `--preset minimal` drops them. Every other is opt-in (`requires: [...]`), except the host defaults `mcp` and, for a `zh-*` locale in `i18n`, `pinyin-search`. Providers (`CAPABILITY_PROVIDERS`):
+Tokens marked ° are always-on: only `--preset minimal` drops them. Every other is opt-in, except the host defaults `mcp` and, for a `zh-*` locale in `i18n`, `pinyin-search`. Providers (`CAPABILITY_PROVIDERS`):
 
 | Token | Provider package |
 |:--|:--|
@@ -78,10 +78,11 @@ Tokens marked ° are always-on: only `--preset minimal` drops them. Every other 
 | `print`° | `@objectstack/service-print` — `POST /api/v1/print/records`; engine `OS_PRINT_CHROMIUM_PATH` or `OS_PRINT_BROWSER_ENDPOINT`, plus `OS_PRINT_CONSOLE_URL`; with none the console prints via the browser |
 | `marketplace` `package-registry`° | `@objectstack/service-package` |
 | `audit` `email`° `sharing`° `approvals` `webhooks` `pinyin-search` | `@objectstack/plugin-` + the token |
+| `hierarchy-security` | none; `sharing` applies it |
 | `mcp` | `@objectstack/mcp` |
 | `triggers` | `@objectstack/trigger-record-change`, plus `trigger-schedule` and `trigger-api` |
 
-- **Declaring is a demand.** A table token or `ai`/`ai-studio` YOU declared whose provider package is absent is a hard boot error; `hierarchy-security` only warns, and its scopes fall back to owner-only.
+- **Declaring is a demand.** A table token or `ai`/`ai-studio` YOU declared whose provider package is absent is a hard boot error.
 - **Under `--preset minimal`, pair `triggers` with `job`:** `triggers` alone arms record-change triggers; schedule and time-relative ones run on the job service, so scheduled flows stay silent.
 - **AI-door confirmation is a service you register**: an `IActionConfirmationService` under `'ai.actionConfirmation'` gives the person the hand-off (`status: 'pending_confirmation'`, a `pendingId`); with none, `mcp`'s `run_action` on an action declaring `ai.requiresConfirmation: true` is refused 428 `no_confirmation_service`.
 
@@ -101,5 +102,5 @@ The rest: [`requires:` in detail](./references/bootstrap.md#requires-in-detail).
 | A plugin: kernels, `PluginContext`, an example, its tests | [plugin-development.md](./references/plugin-development.md) |
 | `init` / `start` / `destroy`, dependencies; services | [Plugin Lifecycle](./rules/plugin-lifecycle.md) · [Service Registry](./rules/service-registry.md) |
 | Kernel events (a `data:*` hook registers and never fires) | [plugin-hooks.md](./references/plugin-hooks.md) |
-| The `os` CLI, ports, `os migrate`, `os deploy` to Cloud, `os mcp connect`, push, Docker, health, pitfalls | [operations.md](./references/operations.md) |
+| The `os` CLI, ports, `os migrate`, `os deploy` to Cloud, `os mcp connect`, `os pull` / `os push` (syncable packages), mobile push, Docker, health, pitfalls | [operations.md](./references/operations.md) |
 | App or platform? | **objectstack-project** |

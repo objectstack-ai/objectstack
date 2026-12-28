@@ -339,3 +339,33 @@ describe('collectExpectedEntries — an action\'s refusal catalogue (#34273)', (
       .toBe('Only a draft invoice can be signed off.');
   });
 });
+
+describe("collectExpectedEntries — a dashboard widget's empty state (#44680)", () => {
+  const keysOf = (emptyState: unknown) => collectExpectedEntries({
+    dashboards: [{
+      name: 'counting',
+      label: 'Counting',
+      widgets: [{ id: 'count_again', type: 'table', title: 'To Be Counted Again', ...(emptyState ? { emptyState } : {}) }],
+    }],
+  }, { warnedGroups: new Set() })
+    .map((e) => ({ key: e.path.join('.'), text: e.sourceValue, source: e.source }))
+    .filter((e) => e.key.startsWith('dashboards.') && e.key.includes('emptyState'));
+
+  it('yields the three texts under the widget, never the icon or the url', () => {
+    const at = 'dashboards.counting.widgets.count_again.emptyState';
+    expect(keysOf({
+      title: 'Nothing has to be counted again',
+      message: 'Every count agrees.',
+      icon: 'circle-check',
+      link: { label: 'History', url: '/apps/erp/counts' },
+    })).toEqual([
+      { key: `${at}.title`, text: 'Nothing has to be counted again', source: 'widget' },
+      { key: `${at}.message`, text: 'Every count agrees.', source: 'widget' },
+      { key: `${at}.link.label`, text: 'History', source: 'widget' },
+    ]);
+  });
+
+  it('yields nothing for a widget that declares none', () => {
+    expect(keysOf(undefined)).toEqual([]);
+  });
+});

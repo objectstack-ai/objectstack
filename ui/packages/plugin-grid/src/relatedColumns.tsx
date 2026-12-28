@@ -31,7 +31,7 @@ import { EmptyValue } from '@object-ui/components';
 import { MaskedCellRenderer } from '@object-ui/fields';
 import { usePermissions } from '@object-ui/permissions';
 import { usePredicateScope, useSafeFieldLabel } from '@object-ui/react';
-import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
+import { canServeApiOperation, REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 import { Lock } from 'lucide-react';
 import { linkCellRenderer, resolveGridCellRendering } from './cellRendererResolution';
 import { useLookupTargetDefs } from './lookupGroupTargets';
@@ -51,10 +51,30 @@ export interface RelatedColumnFace extends RelatedColumn {
    * Whether the reader may read the column: the lookup, and the field on the
    * related object. `false` ⇒ the list draws no such column. `true` while the
    * permission answer has not loaded, as every other column.
+   *
+   * Also `false` for a field the related object does not declare, to a reader
+   * who may not edit lists: a definition served to them leaves out a field
+   * they may not read, so whether it is gone cannot be said (ADR-0106 D1).
    */
   readable: boolean;
   /** 「Account › Industry」, both halves in the reader's language. */
   label: string;
+  /**
+   * The column's header: `own`, the label the view gives it, or else `label`.
+   * Where the related object no longer has the field it says so, to a reader
+   * who may edit lists. That reader is served the whole definition
+   * (ADR-0106 D4), so a field missing from it is gone and not withheld.
+   */
+  header: (own?: string) => string;
+  /** 「Industry」, the second half of `label`. */
+  shortLabel: string;
+  /**
+   * Whether a reader who picks a field may pick this one: a lookup and a field
+   * the reader may read, neither declared `hidden`, and no field that is a
+   * reference itself (a cell would hold a record's id). `false` until the
+   * related object's definition is in hand.
+   */
+  offered: boolean;
   /**
    * The related field's definition, its options translated and its label the
    * column's. A plain text field, `declared: false`, when the definition is
@@ -65,10 +85,19 @@ export interface RelatedColumnFace extends RelatedColumn {
   declared: boolean;
   /** The related object's fields, for a rule judged on its record. */
   targetFields: Record<string, FieldDef> | undefined;
+  /**
+   * Whether the data API lists the related object's records (its `enable`).
+   * Where it does not, the server refuses a condition on them. `true` while
+   * the definition is not in hand.
+   */
+  targetListed: boolean;
 }
 
 /** A related column's face by its name; `null` for every other column. */
 export type RelatedColumnResolver = (column: unknown) => RelatedColumnFace | null;
+
+/** The capability whose holder may edit a list for everyone. */
+const LIST_AUTHORING_CAPABILITY = 'manage_metadata';
 
 const sentenceCase = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
 
@@ -91,6 +120,7 @@ export function useRelatedColumns({ dataSource, objectName, fields, columns }: {
 }): { relatedColumn: RelatedColumnResolver; targets: readonly string[]; lookups: ReadonlySet<string> } {
   const perms = usePermissions();
   const { fieldLabel, translateOptions } = useSafeFieldLabel();
+  const { t } = useGridTranslation();
   const targetsKey = JSON.stringify(relatedColumnTargets(columns ?? [], fields));
   const targets = useMemo(() => JSON.parse(targetsKey) as string[], [targetsKey]);
   const lookups = new Set((columns ?? []).flatMap((column) => parseRelatedColumn(column, fields)?.lookup ?? []));
@@ -104,7 +134,8 @@ export function useRelatedColumns({ dataSource, objectName, fields, columns }: {
       const related = parseRelatedColumn(name, fields);
       if (!related) return null;
       const { lookup, field, target } = related;
-      const targetDef = targetDefs?.get(target) as { fields?: Record<string, FieldDef> } | undefined;
+      const targetDef = targetDefs?.get(target) as
+        { fields?: Record<string, FieldDef>; enable?: Parameters<typeof canServeApiOperation>[0] } | undefined;
       const targetFields = targetDef?.fields;
       const declared = targetFields !== undefined && Object.prototype.hasOwnProperty.call(targetFields, field);
       const own = declared ? targetFields[field] : undefined;
@@ -112,13 +143,25 @@ export function useRelatedColumns({ dataSource, objectName, fields, columns }: {
         ? fields.find((f) => (f as { name?: unknown } | null)?.name === lookup)
         : (fields as Record<string, unknown> | undefined)?.[lookup]) as FieldDef | undefined;
       const lookupLabel = authoredLabel(lookupDef, lookup);
-      const label = `${objectName ? fieldLabel(objectName, lookup, lookupLabel) : lookupLabel} › ${fieldLabel(target, field, authoredLabel(own, field))}`;
-      const mayRead = !perms?.isLoaded
-        || ((!objectName || perms.checkField(objectName, lookup, 'read')) && perms.checkField(target, field, 'read'));
+      const shortLabel = fieldLabel(target, field, authoredLabel(own, field));
+      const label = `${objectName ? fieldLabel(objectName, lookup, lookupLabel) : lookupLabel} › ${shortLabel}`;
+      const withheld = readWithheldFieldNames(targetDef);
+      const mayRead = (name: string) => (!perms?.isLoaded
+        || ((!objectName || perms.checkField(objectName, lookup, 'read')) && perms.checkField(target, name, 'read')))
+        && !withheld.has(name);
+      // Every record has an `id`, whether or not its definition lists one.
+      const undeclared = targetFields !== undefined && !declared && field !== 'id' && !withheld.has(field);
+      // `undefined` while nothing says what the reader may do: the column stays, unmarked.
+      const mayEditLists = perms?.isLoaded ? perms.systemPermissions?.includes(LIST_AUTHORING_CAPABILITY) : undefined;
+      const readable = mayRead(field) && !(undeclared && mayEditLists === false);
       return {
-        lookup, field, target, label, declared, targetFields,
+        lookup, field, target, label, shortLabel, declared, targetFields, readable,
+        header: (own) => (undeclared && mayEditLists ? t('grid.relatedColumn.fieldGone', { column: own || label }) : own || label),
+        targetListed: canServeApiOperation(targetDef?.enable, 'list'),
         status: targetFields ? 'ready' : pending ? 'pending' : 'unread',
-        readable: mayRead && !readWithheldFieldNames(targetDef).has(field),
+        // `id` answers for the related object as a whole.
+        offered: !!own && readable && mayRead('id') && lookupDef?.hidden !== true && own.hidden !== true
+          && !REFERENCE_VALUE_TYPES.has(own.type),
         def: own
           ? { ...own, name: field, label, ...(own.options ? { options: translateOptions(target, field, own.options) } : {}) }
           : { name: field, label, type: 'text' },
@@ -133,7 +176,7 @@ export function useRelatedColumns({ dataSource, objectName, fields, columns }: {
       faces.set(name, face);
       return face;
     };
-  }, [fields, objectName, targetDefs, pending, perms, fieldLabel, translateOptions]);
+  }, [fields, objectName, targetDefs, pending, perms, fieldLabel, translateOptions, t]);
 
   return { relatedColumn, targets, lookups };
 }
@@ -155,9 +198,8 @@ export interface RelatedFieldChoices {
  * The fields of related records a reader may add to a list as columns, by
  * lookup, in the order the listed object declares its lookups.
  *
- * Offered is what the list would draw and the publish check would accept: a
- * lookup and a field the reader may read, neither declared `hidden`, and no
- * field that is a reference itself (a cell would hold a record's id).
+ * Offered is what the list would draw and the publish check would accept
+ * (`offered` of {@link RelatedColumnFace}).
  *
  * Reads the definition of every object the lookups point at, so a list asks
  * (`enabled`) only once its field picker is open.
@@ -168,7 +210,6 @@ export function useRelatedFieldChoices({ dataSource, objectName, fields, enabled
   fields: Record<string, unknown> | undefined;
   enabled: boolean;
 }): RelatedFieldChoices[] {
-  const { fieldLabel } = useSafeFieldLabel();
   const probe = (lookup: string) => `${lookup}.id`;
   const lookups = enabled && fields
     ? Object.keys(fields).filter((name) =>
@@ -182,16 +223,15 @@ export function useRelatedFieldChoices({ dataSource, objectName, fields, enabled
     if (!head || !head.readable || head.status === 'unread') return [];
     if (head.status === 'pending') return [{ lookup, status: 'pending', fields: [] }];
     const offered = Object.entries(head.targetFields ?? {}).flatMap(([field, def]) => {
-      const type = typeof def?.type === 'string' ? def.type : undefined;
-      if (!def || def.hidden === true || (type !== undefined && REFERENCE_VALUE_TYPES.has(type))) return [];
       const face = relatedColumn(`${lookup}.${field}`);
-      if (!face?.readable) return [];
+      if (!face?.offered) return [];
+      const type = typeof def.type === 'string' ? def.type : undefined;
       return [{
         system: isSystemManagedField(field, def),
         choice: {
           name: `${lookup}.${field}`,
           label: face.label,
-          shortLabel: fieldLabel(head.target, field, authoredLabel(def, field)),
+          shortLabel: face.shortLabel,
           ...(type !== undefined && { type }),
         },
       }];

@@ -25,6 +25,8 @@ import {
   CardContent,
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { mobileConnectTarget, PUBLIC_ADDRESS_SETTING, type MobileConnectTarget } from './mobileConnect.js';
 
@@ -33,7 +35,20 @@ const PUBLIC_ADDRESS_EXAMPLE = 'https://os.example.com';
 
 type Load = { readonly state: 'loading' } | { readonly state: 'failed' } | { readonly state: 'read'; readonly target: MobileConnectTarget };
 
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
 export function MobileAppPage() {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className="mx-auto max-w-3xl">
+      <MobileAppPageBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function MobileAppPageBody() {
   const { t } = useObjectTranslation();
   const { getAuthConfig } = useAuth();
   const [load, setLoad] = useState<Load>({ state: 'loading' });
@@ -162,7 +177,7 @@ function ConnectCard({ connectLink }: { connectLink: string }) {
             </code>
             <Button type="button" variant="outline" size="sm" onClick={() => void copy()}>
               {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
-              <span className="ml-2">{t('mobileApp.copy')}</span>
+              <span className="ms-2">{t('mobileApp.copy')}</span>
             </Button>
             <span role="status" className="sr-only">
               {copied ? t('mobileApp.copied') : ''}

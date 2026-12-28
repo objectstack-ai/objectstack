@@ -18,7 +18,13 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { formatDateTimeStamp } from '@object-ui/core';
-import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import {
+  activeFlowsBundle,
+  flowLabelTranslations,
+  flowsResolveOptions,
+  useDisplayLocale,
+  useObjectTranslation,
+} from '@object-ui/i18n';
 import { ConsolePageHeader, useAdapter, useMetadata, FlowRunner, type ScreenFlowState, DeveloperNamespaceGate } from '@object-ui/app-shell';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import {
@@ -94,9 +100,13 @@ interface RunSummary {
   durationMs?: number;
   flowVersion?: number;
   trigger?: { type?: string };
+  /** `failed`: how many steps of the run failed; absent on a run nobody counted. */
+  summary?: { failed?: number };
 }
 
-function StatusBadge({ status }: { status: string }) {
+/** `failed` is a run's count of failed steps: a completed run that has some is amber and says so. */
+function StatusBadge({ status, failed = 0 }: { status: string; failed?: number }) {
+  const { t } = useObjectTranslation();
   const map: Record<string, { icon: any; cls: string }> = {
     success:   { icon: CheckCircle2, cls: 'text-emerald-600 border-emerald-300' },
     completed: { icon: CheckCircle2, cls: 'text-emerald-600 border-emerald-300' },
@@ -109,12 +119,15 @@ function StatusBadge({ status }: { status: string }) {
     paused:    { icon: Clock,        cls: 'text-amber-600 border-amber-300' },
     skipped:   { icon: AlertCircle,  cls: 'text-muted-foreground' },
   };
-  const cfg = map[status] ?? { icon: AlertCircle, cls: 'text-muted-foreground' };
+  const partly = status === 'completed' && failed > 0;
+  const cfg = partly
+    ? { icon: AlertCircle, cls: 'text-warning border-warning/30' }
+    : map[status] ?? { icon: AlertCircle, cls: 'text-muted-foreground' };
   const Icon = cfg.icon;
   return (
     <Badge variant="outline" className={`text-[10px] font-mono inline-flex items-center gap-1 ${cfg.cls}`}>
       <Icon className="h-3 w-3" />
-      {status}
+      {partly ? t('console.developer.flowRuns.completedWithFailures', { defaultValue: 'completed, failed steps: {{failed}}', failed }) : status}
     </Badge>
   );
 }
@@ -146,10 +159,24 @@ function coerce(value: string, type: string): unknown {
 
 function JsonBlock({ data }: { data: unknown }) {
   return (
-    <pre className="rounded border bg-muted/30 p-2 text-xs font-mono overflow-auto whitespace-pre-wrap break-all max-h-96">
+    <pre dir="ltr" className="rounded border bg-muted/30 p-2 text-xs font-mono overflow-auto whitespace-pre-wrap break-all max-h-96">
       {JSON.stringify(data, null, 2)}
     </pre>
   );
+}
+
+/**
+ * The picker's options: each flow by its label, and by its label with the
+ * machine name behind it only where two flows share that label. A flow with no
+ * label has its machine name.
+ */
+function flowOptions(flows: readonly FlowItem[]): Array<{ value: string; label: string }> {
+  const count = new Map<string, number>();
+  for (const f of flows) if (f.label) count.set(f.label, (count.get(f.label) ?? 0) + 1);
+  return flows.map((f) => ({
+    value: f.name,
+    label: !f.label ? f.name : count.get(f.label)! > 1 ? `${f.label} (${f.name})` : f.label,
+  }));
 }
 
 /** The item a value none of the picker's options carries is shown by. */
@@ -220,7 +247,7 @@ export function FlowRunsPage() {
 }
 
 function FlowRunsPageBody() {
-  const { t } = useObjectTranslation();
+  const { t, i18n, language } = useObjectTranslation();
   const adapter = useAdapter();
   const client: any = adapter?.getClient?.();
 
@@ -250,7 +277,7 @@ function FlowRunsPageBody() {
           : [];
       // The served list is flattened: each item IS the flow definition, its
       // `name` and `label` on the item itself, so the picker names a labelled
-      // flow `label (name)` (objectui#12783). No server wraps an item in a
+      // flow by its label (objectui#12783). No server wraps an item in a
       // `spec` member, so none is read (objectui#12829).
       const normalized: FlowItem[] = items.map(it => ({
         name: it?.name,
@@ -275,12 +302,29 @@ function FlowRunsPageBody() {
     [flows, selectedFlowName],
   );
 
+  // The list serves each flow's authored label; its name in the reader's
+  // language is in the app's `flows` translations, resolved as the flow runner
+  // resolves it. Read on every render, because a fallback language's
+  // translations can load after the list is drawn.
+  const options = flowOptions(
+    flows.map((f) => {
+      const translated = flowLabelTranslations(
+        activeFlowsBundle(i18n, language, f.name),
+        f.name,
+        language,
+        flowsResolveOptions(i18n, language, f.name),
+      );
+      return { ...f, label: translated?.flowLabel ?? f.label };
+    }),
+  );
+
   return (
     <div>
     {/* The console's one page header (objectui#12553), the one an object list,
-        a dashboard and the Approvals Inbox draw: icon chip, title, and the
-        subtitle beside the title from `sm` up, in one row across the page
-        above the padded body. Below `sm` the header hides the subtitle. */}
+        a dashboard and the Approvals Inbox draw: icon, title, and the
+        subtitle behind the info icon, in one row across the page above the
+        padded body. On a phone the header draws the subtitle on a line under
+        that row (objectstack#44686). */}
     <ConsolePageHeader
       title={t('console.developer.flowRuns.title', { defaultValue: 'Flow Runs' })}
       subtitle={t('console.developer.flowRuns.subtitle', {
@@ -297,7 +341,7 @@ function FlowRunsPageBody() {
               <CardDescription>{t('console.developer.flowRuns.flowDescription', { defaultValue: 'Select a flow definition to test' })}</CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={loadFlows} disabled={flowsLoading}>
-              <RefreshCw className={`h-3.5 w-3.5 mr-2 ${flowsLoading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 me-2 ${flowsLoading ? 'animate-spin' : ''}`} />
               {t('common.refresh', { defaultValue: 'Refresh' })}
             </Button>
           </div>
@@ -313,10 +357,7 @@ function FlowRunsPageBody() {
           {!flowsLoading && !flowsError && flows.length > 0 && (
             <FlowPicker
               value={selectedFlowName}
-              options={flows.map(f => ({
-                value: f.name,
-                label: f.label ? `${f.label} (${f.name})` : f.name,
-              }))}
+              options={options}
               onPick={setSelectedFlowName}
             />
           )}
@@ -333,6 +374,7 @@ function FlowRunsPageBody() {
           <FlowRunsPanel
             client={client}
             flowName={selectedFlow.name}
+            flowTitle={options.find(o => o.value === selectedFlow.name)?.label ?? selectedFlow.name}
             refreshKey={refreshRuns}
           />
         </div>
@@ -439,6 +481,43 @@ function FlowTestRunner({
     }
   };
 
+  // The trigger answer's screen is the one the run first stopped at, and the
+  // run can have moved since: it is read again here. A run that an operator
+  // restored may ask nothing more and only need to be continued
+  // (objectstack#45784); one that waits on no screen is shown as it stands.
+  const handleContinue = async () => {
+    if (!client?.automation?.getScreen || !client.automation.resume) {
+      setError({ unavailable: 'automation.getScreen' });
+      return;
+    }
+    const { runId, flowLabel } = result;
+    const generation = runGeneration.current;
+    setRunning(true);
+    setError(null);
+    try {
+      let next: any;
+      try {
+        next = await client.automation.getScreen(flow.name, runId);
+      } catch (e: any) {
+        if (e?.httpStatus !== 404) throw e;
+        if (!e.details?.readyToContinue) {
+          if (generation === runGeneration.current) await handleComplete();
+          return;
+        }
+        next = await client.automation.resume(flow.name, runId);
+        if (generation === runGeneration.current) setResult(next);
+        onExecuted?.();
+      }
+      if (generation === runGeneration.current && next?.screen) {
+        setScreenFlow({ flowName: flow.name, flowLabel: next.flowLabel ?? flowLabel, runId, screen: next.screen });
+      }
+    } catch (e: any) {
+      if (generation === runGeneration.current) setError({ message: e?.message ?? String(e) });
+    } finally {
+      setRunning(false);
+    }
+  };
+
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -489,7 +568,7 @@ function FlowTestRunner({
         ))}
         <div className="pt-1">
           <Button onClick={handleRun} disabled={running} size="sm">
-            {running ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" /> : <Play className="h-3.5 w-3.5 mr-2" />}
+            {running ? <Loader2 className="h-3.5 w-3.5 me-2 animate-spin" /> : <Play className="h-3.5 w-3.5 me-2" />}
             {running
               ? t('console.developer.flowRuns.running', { defaultValue: 'Running…' })
               : t('console.developer.flowRuns.runFlow', { defaultValue: 'Run Flow' })}
@@ -529,14 +608,8 @@ function FlowTestRunner({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() =>
-                    setScreenFlow({
-                      flowName: flow.name,
-                      flowLabel: result.flowLabel,
-                      runId: result.runId,
-                      screen: result.screen,
-                    })
-                  }
+                  onClick={handleContinue}
+                  disabled={running}
                 >
                   {t('console.developer.flowRuns.continueRun', { defaultValue: 'Continue run' })}
                 </Button>
@@ -565,10 +638,13 @@ function FlowTestRunner({
 function FlowRunsPanel({
   client,
   flowName,
+  flowTitle,
   refreshKey,
 }: {
   client: any;
   flowName: string;
+  /** The flow as the picker names it. */
+  flowTitle: string;
   refreshKey?: number;
 }) {
   const { t } = useObjectTranslation();
@@ -625,10 +701,10 @@ function FlowRunsPanel({
           <div className="flex items-center justify-between">
             <div>
               <CardTitle className="text-base">{t('console.developer.flowRuns.recentRuns', { defaultValue: 'Recent Runs' })}</CardTitle>
-              <CardDescription className="font-mono text-xs">{flowName}</CardDescription>
+              <CardDescription className="text-xs">{flowTitle}</CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={loadRuns} disabled={loading}>
-              {loading ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 mr-2" />}
+              {loading ? <Loader2 className="h-3.5 w-3.5 me-2 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 me-2" />}
               {t('common.refresh', { defaultValue: 'Refresh' })}
             </Button>
           </div>
@@ -659,7 +735,7 @@ function FlowRunsPanel({
                   <TableHead>{t('console.developer.flowRuns.columnRun', { defaultValue: 'Run' })}</TableHead>
                   <TableHead>{t('console.developer.flowRuns.columnStatus', { defaultValue: 'Status' })}</TableHead>
                   <TableHead>{t('console.developer.flowRuns.columnStarted', { defaultValue: 'Started' })}</TableHead>
-                  <TableHead className="text-right">{t('console.developer.flowRuns.columnDuration', { defaultValue: 'Duration' })}</TableHead>
+                  <TableHead className="text-end">{t('console.developer.flowRuns.columnDuration', { defaultValue: 'Duration' })}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -670,9 +746,9 @@ function FlowRunsPanel({
                     onClick={() => openRun(r.id)}
                   >
                     <TableCell className="font-mono text-xs">{r.id.slice(0, 12)}…</TableCell>
-                    <TableCell><StatusBadge status={r.status} /></TableCell>
+                    <TableCell><StatusBadge status={r.status} failed={r.summary?.failed} /></TableCell>
                     <TableCell className="text-xs text-muted-foreground">{fmtDate(r.startedAt, displayLocale)}</TableCell>
-                    <TableCell className="text-right font-mono text-xs">
+                    <TableCell className="text-end font-mono text-xs">
                       {typeof r.durationMs === 'number' ? `${r.durationMs} ms` : '—'}
                     </TableCell>
                   </TableRow>
@@ -692,7 +768,7 @@ function FlowRunsPanel({
             <SheetDescription>
               {runDetail && (
                 <span className="inline-flex items-center gap-2">
-                  <StatusBadge status={runDetail.status} />
+                  <StatusBadge status={runDetail.status} failed={runDetail.summary?.failed} />
                   {typeof runDetail.durationMs === 'number' && (
                     <Badge variant="secondary" className="text-[10px] font-mono">{runDetail.durationMs} ms</Badge>
                   )}
@@ -725,7 +801,7 @@ function FlowRunsPanel({
                         )}
                         <StatusBadge status={step.status} />
                         {typeof step.durationMs === 'number' && (
-                          <Badge variant="secondary" className="text-[10px] font-mono ml-auto">
+                          <Badge variant="secondary" className="text-[10px] font-mono ms-auto">
                             {step.durationMs} ms
                           </Badge>
                         )}

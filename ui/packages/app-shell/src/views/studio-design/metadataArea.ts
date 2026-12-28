@@ -84,18 +84,19 @@ export function areaItemAsksGenericPage(search: URLSearchParams): boolean {
 /**
  * objectstack#36905, objectstack#36904, objectstack#36903 (Studio redesign
  * epic #36890) — the types whose item, on a package's leg, opens its designer
- * full-screen in the area rather than the generic item page: the permission
- * set's matrix (`StudioPermissionSetPage`), the object designer (`DataPillar`
- * on one object) and the flow designer (`AutomationsPillar`, fixed on one
- * flow). A type that gains a full-screen designer is added here.
+ * full-screen in the area rather than the generic item page: the object
+ * designer (`DataPillar` on one object) and the flow designer
+ * (`AutomationsPillar`, fixed on one flow). A type that gains a full-screen
+ * designer is added here. A permission set and a position have no page in the
+ * area on that leg: their address opens the Access group's
+ * (`studioAccessAreaAddress`, objectstack#45242).
  */
-export const AREA_DESIGNER_PAGE_TYPES: readonly string[] = Object.freeze(['permission', 'object', 'flow']);
+export const AREA_DESIGNER_PAGE_TYPES: readonly string[] = Object.freeze(['object', 'flow']);
 
 /**
  * Whether an item of the area opens its full-screen designer page: a
  * {@link AREA_DESIGNER_PAGE_TYPES} type on a package's leg. The cross-package
- * leg names no package to design in, so it keeps the generic item page (for
- * the permission set: the matrix's environment presentation).
+ * leg names no package to design in, so it keeps the generic item page.
  */
 export function areaItemOpensDesignerPage(input: { packageId: string | null; type: string }): boolean {
   return input.packageId !== null && AREA_DESIGNER_PAGE_TYPES.includes(input.type);

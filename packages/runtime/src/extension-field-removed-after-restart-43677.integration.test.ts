@@ -118,6 +118,10 @@ async function boot(root: string, environmentId: string | undefined, arrival: Ar
         protocol,
         customize: () => http('POST', `/packages/${CRM}/ensure-customization`, {}),
         save: (...fields: string[]) => http('PUT', `/meta/${TYPE}/${ACCOUNT}`, extension(...fields), { package: PAIR }),
+        /** A save that takes a live field out, past the question it asks first: this door reads no `force`, the REST one does. */
+        saveForced: (...fields: string[]) => protocol.saveMetaItem({
+            type: TYPE, name: ACCOUNT, packageId: PAIR, mode: 'publish', item: extension(...fields), force: true,
+        }),
         uninstallPair: () => http('DELETE', `/packages/${PAIR}`),
         /** What each door answers for the object. */
         served: async () => {
@@ -170,7 +174,7 @@ describe.each(KERNELS)('[#43677] an extension changed after a restart, on $title
     it.each(['installed', 'plugin', 'artifact'] as const)('a removed field and rule leave every read (the app arrives: %s)', async (arrival) => {
         const server = await restarted(environmentId, arrival);
 
-        await server.save('region__c');
+        await server.saveForced('region__c');
 
         expect(await server.served()).toEqual(everyDoor('region__c'));
     }, 60_000);
@@ -180,7 +184,7 @@ describe.each(KERNELS)('[#43677] an extension changed after a restart, on $title
         expect([await server.published(), await server.copy()]).toEqual(Array(2).fill('region__c rule_name__c tier__c'));
 
         await server.save('region__c', 'tier__c');
-        await server.save('region__c', 'score__c');
+        await server.saveForced('region__c', 'score__c');
 
         expect([await server.published(), await server.copy()]).toEqual(Array(2).fill('region__c score__c'));
         expect(await server.served()).toEqual(everyDoor('region__c score__c'));
@@ -190,7 +194,7 @@ describe.each(KERNELS)('[#43677] an extension changed after a restart, on $title
         const server = await restarted(environmentId, 'installed');
         const address = { type: TYPE, name: ACCOUNT, packageId: PAIR };
 
-        await server.protocol.saveMetaItem({ ...address, mode: 'draft', item: extension('region__c') });
+        await server.protocol.saveMetaItem({ ...address, mode: 'draft', item: extension('region__c'), force: true });
         expect(await server.served()).toEqual(everyDoor('region__c rule_name__c tier__c'));
 
         await server.protocol.publishMetaItem(address);
@@ -221,7 +225,7 @@ describe.each(KERNELS)('[#43677] an extension changed after a restart, on $title
         const server = await restarted(environmentId, 'artifact');
         expect(await server.copy()).toBe('');
 
-        await server.save('region__c', 'score__c');
+        await server.saveForced('region__c', 'score__c');
 
         expect(await server.copy()).toBe('');
         expect(await server.served()).toEqual(everyDoor('region__c score__c'));

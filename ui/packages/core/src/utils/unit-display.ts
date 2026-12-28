@@ -293,13 +293,14 @@ export function withUnitCodePointer<F>(field: F, pointer: { unitDimension?: stri
 /**
  * The field `name` as its object makes it: a unit code field when it declares
  * `unitMode: 'code'` itself or when a quantity of the same object points at it,
- * else `field` unchanged. The one question every read face asks before it draws
- * a field (a grid column, a related list, a phone card, a record page), so the
- * unit reads by its name in all of them.
+ * else `field` unchanged. The one question every face outside the form asks
+ * before it draws or edits a field (a grid column and its cell editor, a related
+ * list, a phone card, a record page, the fill-in dialog), so the unit reads by
+ * its name and is chosen in the unit picker in all of them.
  *
  * `field` is the face's own copy of the definition, and `objectFields` the
- * object's `fields`: a map by name, or an array of definitions. The answer is
- * for DRAWING: an editor, a sort, a filter or an export keeps the definition.
+ * object's `fields`: a map by name, or an array of definitions. A sort, a
+ * filter or an export keeps the definition.
  */
 export function withObjectUnitCode<F>(field: F, name: string, objectFields: unknown): F {
   if (objectFields === null || typeof objectFields !== 'object') return field;

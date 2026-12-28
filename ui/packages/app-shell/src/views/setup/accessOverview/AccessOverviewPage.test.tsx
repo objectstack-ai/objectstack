@@ -23,6 +23,7 @@ import * as React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { loadSetupAccessCatalogue } from '@object-ui/i18n/namespaces/setup-access';
 import { accessOverviewCopy } from './accessOverviewCopy.js';
 import { installServedBundle, loadServedVocabulary, type ServedVocabulary } from '../__tests__/accessVocabularyServed.js';
 import { ShellSidebarExpandSlotContext } from '../../../layout/shellPageActionsSlot.js';
@@ -158,6 +159,7 @@ function renderPage() {
 let tables: ServedVocabulary;
 beforeAll(async () => {
   tables = await loadServedVocabulary();
+  await Promise.all([loadSetupAccessCatalogue('zh-Hans'), loadSetupAccessCatalogue('en')]);
 });
 
 beforeEach(() => {
@@ -594,7 +596,7 @@ describe('[#41795] who sees records by default, set through the default visibili
     const said = within(dialog).getByTestId('owd-consequence');
     expect(said.getAttribute('data-widening')).toBe('true');
     expect(said).toHaveTextContent('这是放宽。');
-    expect(said).toHaveTextContent('放宽后，所有有「联系人（Showcase）」查看权限的成员都能看到全部联系人（Showcase），现在只有负责人和被共享的人能看到。');
+    expect(said).toHaveTextContent('放宽后，所有有「联系人（Showcase）」查看权限的成员都能看到全部记录，现在只有负责人和被共享的人能看到。');
     expect(said).toHaveTextContent('外部成员和访客不受这次放宽影响。');
     const save = within(dialog).getByTestId('owd-save');
     expect(save).toBeDisabled();
@@ -625,12 +627,12 @@ describe('[#41795] who sees records by default, set through the default visibili
     ],
     [
       'zh-CN',
-      '这是放宽。放宽后，所有有「商机」查看权限的成员都能看到全部商机，有修改权限的还能修改全部，现在只有负责人和被共享的人能看到。',
+      '这是放宽。放宽后，所有有「商机」查看权限的成员都能看到全部记录，有修改权限的还能修改全部，现在只有负责人和被共享的人能看到。',
       '商机明细跟随商机，一起放宽。',
       '外部成员和访客不受这次放宽影响。',
     ],
   ])('[objectstack#43480] a widening in %s: its sentences stand apart as the language writes them', async (locale, ...paragraphs) => {
-    held.locale = locale;
+    installServedBundle(tables, locale);
     fakeDoor([{ ...SEED[0]!, effective: 'private', adjusted: true }, ...SEED.slice(1)]);
     await openPage();
     const dialog = await change('crm_opportunity', 'public_read_write');

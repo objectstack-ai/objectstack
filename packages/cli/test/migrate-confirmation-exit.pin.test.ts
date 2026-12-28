@@ -269,6 +269,7 @@ const ROSTER: Record<string, Member> = {
   meta: { argv: ['--stored', '--apply'], confirm: '--yes', writes: BOOT },
   'multi-value-columns': { argv: ['--apply'], confirm: '--yes', writes: BOOT },
   'organization-ownership': { argv: ['--apply', '--plan-file', PLAN_FILE], confirm: '--backup-taken', writes: BOOT },
+  'owning-companies': { argv: ['--apply'], confirm: '--yes', writes: BOOT },
   'packageless-overlays': { argv: ['--apply'], confirm: '--yes', writes: BOOT },
   // [#37112] The protocol-19 switch: the census, the ceremony and the marker all sit behind the boot.
   protocol: { argv: ['--to', '19', '--apply'], confirm: '--yes', writes: BOOT },
@@ -302,6 +303,7 @@ const ROSTER: Record<string, Member> = {
     },
     writes: () => [seams.resumeMigrationJournal],
   },
+  'recompute-base-quantities': { argv: ['--apply', '--object', 'stock_line'], confirm: '--yes', writes: BOOT },
   'recompute-home-amounts': {
     argv: ['--apply', '--object', 'invoice'],
     confirm: '--yes',

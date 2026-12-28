@@ -38,6 +38,7 @@ import { migrateLegacyWebhookSecrets } from './migrate-webhook-secrets.js';
 import { censusWebhookEgressTargets, type WebhookEgressCensus } from './webhook-egress-census.js';
 import { createWebhookRedeliverGuard } from './redeliver-guard.js';
 import { bindWebhookTargetGate, unbindWebhookTargetGate } from './webhook-target-gate.js';
+import { bindWebhookCompanyGate, unbindWebhookCompanyGate } from './webhook-owning-company.js';
 import { bindWebhookProvenanceStamp, unbindWebhookProvenanceStamp } from './webhook-provenance.js';
 import {
     bindWebhookHeadersShapeGate,
@@ -416,6 +417,7 @@ export class WebhookOutboxPlugin implements Plugin {
         await this.autoEnqueuer?.stop();
         if (this.targetGateEngine) {
             try { unbindWebhookTargetGate(this.targetGateEngine); } catch { /* best effort */ }
+            try { unbindWebhookCompanyGate(this.targetGateEngine as any); } catch { /* best effort */ }
             this.targetGateEngine = undefined;
         }
         if (this.boundEngine) {
@@ -437,13 +439,14 @@ export class WebhookOutboxPlugin implements Plugin {
         await this.destroy();
     }
 
-    /** Bind the target gate once, to the data engine, when there is one. */
+    /** Bind the target gate and the company gate once, to the data engine, when there is one. */
     private bindTargetGate(ctx: PluginContext): void {
         if (this.targetGateEngine) return;
         const engine = this.tryGetService<IDataEngine>(ctx, ['objectql', 'data']);
         if (!engine) return;
         this.targetGateEngine = engine;
         bindWebhookTargetGate(engine as any, ctx.logger as any);
+        bindWebhookCompanyGate(engine as any);
     }
 
     private getMessaging(ctx: PluginContext): MessagingHttpSurface | undefined {
@@ -512,7 +515,11 @@ export class WebhookOutboxPlugin implements Plugin {
         bindWebhookLegacyCleartextGate(engine as any, ctx.logger as any);
         let metadataService: IMetadataService | undefined;
         try { metadataService = ctx.getService<IMetadataService>('metadata'); } catch { /* optional */ }
-        this.declaredSource = new DeclaredWebhookSource(engine, metadataService, ctx.logger as any);
+        // [#45059] And the protocol, whose execution list gives back a package's
+        // own webhook the boot left out of that package's slot.
+        let protocol: unknown;
+        try { protocol = ctx.getService('protocol'); } catch { /* optional */ }
+        this.declaredSource = new DeclaredWebhookSource(engine, metadataService, ctx.logger as any, protocol);
         ctx.registerService(DECLARED_WEBHOOKS_SLOT, this.declaredSource);
         // And the declared-name guard: a row that took a declared name would
         // withhold the declaration for the whole deployment, so no non-system

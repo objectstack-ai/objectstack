@@ -49,13 +49,18 @@
  *   failure directly.
  */
 
-import type { ActionFieldError, ActionRefusalLine } from '@object-ui/types';
+import { errorCodeIs, type ActionFieldError, type ActionRefusalLine } from '@object-ui/types';
 import { actionErrorDetail } from './actionErrorDetail.js';
 
 export interface ActionResponseOutcome {
     ok: boolean;
     /** Human-readable failure text. Always a string when `ok` is false. */
     error?: string;
+    /**
+     * The locale-pack key of {@link SERVER_FAULT}, when `error` is that
+     * sentence (see {@link isWithheldFault}). Only on a failure.
+     */
+    errorKey?: string;
     /**
      * The refusal's per-field entries (`error.details.fields`), when it carried
      * any with a usable `field`. Only on a failure.
@@ -71,6 +76,8 @@ export interface ActionResponseOutcome {
      * when it carried such a list. Only on a failure.
      */
     refusals?: ActionRefusalLine[];
+    /** The refusal's code was `RECORD_NOT_FOUND`. Only on a failure. */
+    recordNotFound?: true;
     /**
      * The ACTION ENVELOPE (`body.data`) — `{ success, data }`. Kept as-is
      * because `ActionResult.data` has always carried this level and
@@ -112,6 +119,35 @@ export function isLegacyActionEnvelope(v: unknown): boolean {
 }
 
 /**
+ * What a person reads when an action crashed on the server and the answer
+ * says nothing more (objectstack#42846). `key` names the locale-pack entry
+ * (`@object-ui/i18n`'s packs define it), `defaultValue` is the English source.
+ */
+const SERVER_FAULT = {
+    key: 'actions.serverFault',
+    defaultValue: 'The action did not finish because of an error on the server. Try again. If it keeps happening, contact your administrator.',
+} as const;
+
+/** The fixed phrases the server answers in place of a crash it withholds, by code. */
+const WITHHELD_FAULT_PHRASES: ReadonlyMap<string, string> = new Map([
+    ['INTERNAL_ERROR', 'Internal server error'],
+    ['DATABASE_ERROR', 'Internal data error'],
+]);
+
+/**
+ * Whether the answer is a server crash that carries only the fixed phrase of
+ * its code. The same codes also carry real sentences (an action that ran out
+ * of time names itself), and those are kept: the phrase is the one text that
+ * tells a person nothing.
+ */
+function isWithheldFault(status: number, body: unknown): boolean {
+    const err = (body as { error?: { code?: unknown; message?: unknown } } | null | undefined)?.error;
+    if (status < 500 || !err || typeof err !== 'object' || typeof err.code !== 'string') return false;
+    const phrase = WITHHELD_FAULT_PHRASES.get(err.code);
+    return phrase !== undefined && err.message === phrase;
+}
+
+/**
  * Classify an `/actions` response. `label` names the action for the fallback
  * message (e.g. `Action "log_call" failed`).
  *
@@ -138,14 +174,21 @@ export function interpretActionResponse(
         const fieldErrors = refusalFieldErrors(innerFailed ? envelope : json);
         const userMessage = refusalUserMessage(innerFailed ? envelope : json);
         const refusals = refusalLines(innerFailed ? envelope : json);
+        // A marked `userMessage` says more than the console can (the action's
+        // write is stored, say), so it keeps the answer as it is.
+        const withheld = userMessage === undefined && isWithheldFault(res.status, json);
         return {
             ok: false,
             error: innerFailed
                 ? actionErrorDetail(envelope, `${label} failed`)
-                : actionErrorDetail(json, `${label} failed (HTTP ${res.status})`),
+                : withheld
+                    ? SERVER_FAULT.defaultValue
+                    : actionErrorDetail(json, `${label} failed (HTTP ${res.status})`),
+            ...(withheld ? { errorKey: SERVER_FAULT.key } : {}),
             ...(fieldErrors ? { fieldErrors } : {}),
             ...(userMessage !== undefined ? { userMessage } : {}),
             ...(refusals ? { refusals } : {}),
+            ...(errorCodeIs(json?.error, 'RECORD_NOT_FOUND') ? { recordNotFound: true as const } : {}),
         };
     }
 

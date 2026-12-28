@@ -16,15 +16,24 @@
  * nothing. Without a host nothing is offered.
  */
 
-import { createContext, useCallback, useContext, useRef } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
-import { resolveAffordance, type SchemaLike } from '@object-ui/core';
+import {
+  evalCreatePredicate,
+  evalRowPredicate,
+  relatedCreateVisible,
+  resolveAffordance,
+  type CreatePredicateParent,
+  type RowPredicateOptions,
+  type SchemaLike,
+} from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import type { usePermissions } from '@object-ui/permissions';
-import { useRowPredicate } from '@object-ui/react';
+import { usePredicateScope } from '@object-ui/react';
 import type { DataSource } from '@object-ui/types';
-import { buildRecordDuplicate, type DuplicableObject } from '../utils/recordDuplicate.js';
+import { buildRecordDuplicate, duplicateParents, type DuplicableObject } from '../utils/recordDuplicate.js';
 import type { RecordDuplicateNotice } from '../utils/recordFormNavigation.js';
+import { createReadsParent, useParentRecords } from './useTrailParentRecord.js';
 
 /** Opens the object's create form with a copy's values. Stores nothing. */
 export type OpenRecordDuplicate = (
@@ -40,32 +49,62 @@ export const RecordDuplicateContext = createContext<OpenRecordDuplicate | null>(
  *
  * Offered where the object leaves `enable.clone` on (absent is on, as the
  * server's clone reads it) and New is offered on the object: its create
- * affordance, the caller's grant, and its `userActions.create` predicates,
- * which bind no record here as they bind none on the list's New.
+ * affordance, the caller's grant, and its `userActions.create` predicates.
+ *
+ * Those read the parent the copy goes under ({@link duplicateParents}), as New
+ * on that parent's page does (objectstack#45676). Under several parents one
+ * must admit it and none refuse it; a parent the condition cannot be read on
+ * has no say.
+ * The parents are read only when a predicate is declared, and Duplicate waits
+ * for them; with none set, or none readable, the predicates bind no record, as
+ * on the object's own list.
  */
 export function useRecordDuplicate(opts: {
   object: (DuplicableObject & { enable?: { clone?: boolean } | null }) | null | undefined;
   recordId: string | null | undefined;
+  /** The record on screen; absent while it is still being read. */
+  record: Record<string, unknown> | null | undefined;
+  /** The app's objects, for the parents' field definitions. */
+  objects: ReadonlyArray<{ name?: string; fields?: unknown }>;
   dataSource: Pick<DataSource, 'findOne'> | null | undefined;
   perms: ReturnType<typeof usePermissions>;
 }): { offered: boolean; disabled: boolean; duplicate: (notCopied: string[]) => Promise<void> } {
-  const { object, recordId, dataSource, perms } = opts;
+  const { object, recordId, record, objects, dataSource, perms } = opts;
   const openForm = useContext(RecordDuplicateContext);
   const { t } = useObjectTranslation();
 
   const verdict = object
     ? resolveAffordance('recordDuplicate', { objectSchema: object as SchemaLike, objectName: object.name, perms })
     : { allowed: false, predicates: undefined };
-  const visible = useRowPredicate(verdict.predicates?.visibleWhen ?? true, null, {
-    fallback: false,
-    warnOnError: true,
-    label: 'builtin:duplicate:visibleWhen',
-  });
-  const disabledPredicate = useRowPredicate(verdict.predicates?.disabledWhen, null, {
-    fallback: false,
-    warnOnError: true,
-    label: 'builtin:duplicate:disabledWhen',
-  });
+  const available = !!openForm && !!recordId && !!dataSource && verdict.allowed && object?.enable?.clone !== false;
+  const readsParent = available && createReadsParent(verdict.predicates);
+  const parents = useParentRecords(dataSource, readsParent && object && record ? duplicateParents(object, record) : []);
+  const waiting = readsParent && (!record || parents.reading);
+
+  const scope = usePredicateScope();
+  const visibleWhen = verdict.predicates?.visibleWhen;
+  const disabledWhen = verdict.predicates?.disabledWhen;
+  const { visible, disabled } = useMemo(() => {
+    if (waiting) return { visible: false, disabled: false };
+    const read = parents.records.map(({ object: name, record: row }) => (
+      { record: row, fields: objects.find((o) => o?.name === name)?.fields, scope }));
+    const judged: CreatePredicateParent[] = read.length > 0 ? read : [{ record: null, scope }];
+    const admitting = judged.filter((parent) => relatedCreateVisible({ visibleWhen }, parent));
+    // Not admitting is either a "no" or a condition that cannot be read on this
+    // parent (a product has no `status`); evaluated with the other fallback,
+    // only a "no" still answers false.
+    const refused = admitting.length > 0 && judged.some((parent) => !admitting.includes(parent)
+      && !evalRowPredicate(visibleWhen as Parameters<typeof evalRowPredicate>[0], parent.record ?? {}, {
+        fallback: true,
+        scope,
+        fields: parent.fields as RowPredicateOptions['fields'],
+      }));
+    return {
+      visible: admitting.length > 0 && !refused,
+      disabled: disabledWhen != null
+        && admitting.some((parent) => evalCreatePredicate(disabledWhen, 'builtin:create:disabledWhen', parent)),
+    };
+  }, [waiting, parents.records, objects, scope, visibleWhen, disabledWhen]);
 
   // The record on screen when the read answers: a page that stepped to another
   // record meanwhile opens no form for the one it left.
@@ -98,8 +137,8 @@ export function useRecordDuplicate(opts: {
   );
 
   return {
-    offered: !!openForm && !!recordId && !!dataSource && verdict.allowed && visible && object?.enable?.clone !== false,
-    disabled: verdict.predicates?.disabledWhen != null && disabledPredicate,
+    offered: available && visible,
+    disabled,
     duplicate,
   };
 }

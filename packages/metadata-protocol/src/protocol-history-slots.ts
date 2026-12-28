@@ -122,6 +122,7 @@
 
 import {
     PackageScopedNameRefusedError,
+    describePackageScopedHolder,
     packageScopedRefusalMessage,
     type PackageScopedHolder,
     type PackageScopedRefusal,
@@ -134,6 +135,7 @@ import { installedManifestsOfEngine } from './installed-manifests.js';
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { FIND_DISABLED_PACKAGE, hiddenHolderOf, holdersPhrase, type HiddenHolderOf } from './protocol-hidden-rows.js';
 import { memberOption } from './protocol-bundle-members.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import type { HistoryVersionOwner } from './sys-metadata-repository.js';
@@ -180,7 +182,10 @@ function slotRefusal(
     reason: 'ambiguous-in-environment' | 'not-held-by-qualifier',
     callerPackageId: string | null,
     slots: ReadonlyArray<string | null>,
+    hidden?: HiddenHolderOf,
 ): PackageScopedNameRefusedError {
+    const named = slots.filter((slot) => slot === null || hidden?.(slot) === undefined);
+    if (named.length < slots.length) return hiddenHoldersRefusal(type, name, callerPackageId, slots, named, hidden!);
     const base: Omit<PackageScopedRefusal, 'message'> = {
         status: 'refused',
         reason,
@@ -190,6 +195,50 @@ function slotRefusal(
         candidates: holdersOf(slots),
     };
     return new PackageScopedNameRefusedError({ ...base, message: packageScopedRefusalMessage(base) });
+}
+
+/**
+ * [ADR-0150 D3] {@link slotRefusal} of a request naming no package whose
+ * holders include a disabled package or its customization pair: every holder is
+ * counted, as before, and only the others (`named`) are named, in the sentence
+ * and as `candidates`.
+ */
+function hiddenHoldersRefusal(
+    type: string,
+    name: string,
+    callerPackageId: string | null,
+    slots: ReadonlyArray<string | null>,
+    named: ReadonlyArray<string | null>,
+    hidden: HiddenHolderOf,
+): PackageScopedNameRefusedError {
+    const candidates = holdersOf(named);
+    const others = slots.filter((slot): slot is string => slot !== null && !named.includes(slot));
+    const holders = [...candidates.map(describePackageScopedHolder), holdersPhrase(others, hidden)].join('; ');
+    return new PackageScopedNameRefusedError({
+        status: 'refused',
+        reason: 'ambiguous-in-environment',
+        type: type as PackageScopedResolvableType,
+        name,
+        callerPackageId,
+        candidates,
+        message: `The ${type} "${name}" is held by ${slots.length} ${slots.includes(null) ? 'holders' : 'packages'} in this environment `
+            + `and the caller names no package: ${holders}. Nothing picks one of them: address it by its package. ${FIND_DISABLED_PACKAGE}.`,
+    });
+}
+
+/**
+ * [ADR-0150 D3] `error`, the by-name read's own refusal of the name, as the
+ * history family answers it to a request naming no package: restated where it
+ * names a holder a disabled package hides.
+ */
+function bareRefusalOf(engine: unknown, type: string, name: string, error: unknown): unknown {
+    const refusal = packageScopedRefusalOf(error);
+    if (refusal?.reason !== 'ambiguous-in-environment'
+        || !refusal.candidates.every((candidate) => candidate.kind === 'package' || candidate.kind === 'environment')) return error;
+    const slots = refusal.candidates.map((candidate) => (candidate.kind === 'package' ? candidate.packageId : null));
+    const hidden = hiddenHolderOf(engine, type, name, slots);
+    return slots.some((slot) => slot !== null && hidden?.(slot) !== undefined)
+        ? slotRefusal(type, name, 'ambiguous-in-environment', null, slots, hidden) : error;
 }
 
 /**
@@ -218,18 +267,21 @@ function packageSelectorRefusal(type: string): Error {
 /**
  * [ADR-0150 D5] The bare plain read's own judgement of a name: the registry's
  * package-scoped resolver, which counts a holder in code as one. Its refusal
- * (a name two packages hold) is thrown as the read throws it; any other
+ * (a name two packages hold) is thrown as the read throws it, less the id of
+ * a disabled package ({@link bareRefusalOf}); any other
  * answer, or a registry that does not read the type by package, leaves the
  * door to its row slots.
  */
-function refuseWhereBareReadRefuses(host: Pick<ProtocolHost, 'engine'>, type: string, name: string, member: string | undefined): void {
+function refuseWhereBareReadRefuses(
+    host: Pick<ProtocolHost, 'engine'>, type: string, name: string, member: string | undefined,
+): void {
     const registry: any = host.engine?.registry;
     if (typeof registry?.readsByPackage !== 'function' || registry.readsByPackage(type) !== true) return;
     if (typeof registry.resolveItem !== 'function') return;
     try {
         registry.resolveItem(type, name, null, member);
     } catch (error) {
-        if (packageScopedRefusalOf(error) !== undefined) throw error;
+        if (packageScopedRefusalOf(error) !== undefined) throw bareRefusalOf(host.engine, type, name, error);
     }
 }
 
@@ -270,7 +322,7 @@ export async function refuseRollbackBesideOwnItemHolders(
     host: Parameters<typeof ownItemHoldersRefusal>[0], type: string, name: string, member: string | undefined,
 ): Promise<void> {
     const refusal = await ownItemHoldersRefusal(host, type, name, member);
-    if (refusal) throw refusal;
+    if (refusal) throw bareRefusalOf(host.engine, type, name, refusal);
 }
 
 /** The row slot a row {@link historySlotOf} read stands in: its package, or `null` for the package-less row. */
@@ -399,7 +451,10 @@ export async function historySlotOf(
         if (slots.length > 1) {
             const base = await packagelessRowHeldBaseAddress(host, type, name, member);
             if (base !== undefined) return historySlotOf(host, { ...request, packageId: base });
-            throw slotRefusal(type, name, 'ambiguous-in-environment', null, slots);
+            throw slotRefusal(
+                type, name, 'ambiguous-in-environment', null, slots,
+                hiddenHolderOf(host.engine, type, name, slots),
+            );
         }
         if (REGISTRY_JUDGED_TYPES.has(type)) refuseWhereBareReadRefuses(host, type, name, member);
         if (slots.length === 0) return undefined;

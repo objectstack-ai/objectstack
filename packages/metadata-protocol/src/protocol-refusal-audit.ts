@@ -62,6 +62,12 @@ export interface RefusalAuditDoor {
     operation: 'save' | 'publish' | 'rollback' | 'delete';
     type: unknown;
     name: unknown;
+    /**
+     * [#44363] The package the request named (`?package=`), recorded as the
+     * row's package; absent or not a package id, the row's package is not
+     * known (the refusal may come before the item is resolved).
+     */
+    packageId?: unknown;
     actor: unknown;
     source: string;
 }
@@ -94,6 +100,7 @@ export function refusalAuditEntry(err: unknown, door: RefusalAuditDoor): Metadat
         type: canonicalMetaType(door.type),
         name: door.name,
         organizationId: null,
+        ...(typeof door.packageId === 'string' && door.packageId !== '' ? { packageId: door.packageId } : {}),
         operation: door.operation,
         outcome: 'denied',
         // adr0112-ok: D6b — persisted audit column, its own vocabulary

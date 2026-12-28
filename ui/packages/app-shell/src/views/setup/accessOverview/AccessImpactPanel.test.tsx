@@ -171,6 +171,30 @@ describe('[#41802] S23: who really loses what', () => {
     expect(screen.queryByTestId('access-impact-truncated')).toBeNull();
   });
 
+  it('what reaches a person\'s own records only is said apart from the other verbs', async () => {
+    const people = [
+      person({
+        userId: 'u1',
+        name: '王磊',
+        gained: { ...empty, objects: ['crm_account', 'crm_lead'].map((object) => ({ object, cells: ['allowDeleteOwn', 'allowEdit', 'allowRead', 'allowRestoreOwnDeleted'] })) },
+      }),
+      person({ userId: 'u2', name: '陈静', lost: { ...empty, objects: [{ object: 'crm_lead', cells: ['allowDeleteOwn'] }] } }),
+    ];
+    await draw(answer({ people }));
+    expect(lines()).toEqual([
+      '王磊 —— 将能查看、编辑客户、线索；删除自己负责的客户、线索（连同明细）；恢复自己删除的客户、线索。',
+      '陈静 —— 将不能删除自己负责的线索（连同明细）。',
+    ]);
+    cleanup();
+    held.locale = 'en-US';
+    const english: Record<string, string> = { crm_account: 'Account', crm_lead: 'Lead' };
+    await draw(answer({ people }), { labels: { object: (n) => english[n] ?? n } });
+    expect(lines()).toEqual([
+      '王磊 — will be able to view, edit Account, Lead; delete Account, Lead records they own (line items included); restore Account, Lead records they deleted.',
+      '陈静 — will no longer be able to delete Lead records they own (line items included).',
+    ]);
+  });
+
   it('S24, both directions: a field one person loses, one keeps through the other set, and one gains over the set that hides it', async () => {
     await draw(
       answer({
@@ -205,6 +229,25 @@ describe('[#41802] S23: who really loses what', () => {
       '甲 —— 将不能看到字段「预算」。',
       '丙 —— 没有变化。仍能看到字段「预算」，来自岗位「项目经理」的「项目财务」。',
       '乙 —— 将能看到字段「预算」，尽管「Showcase Client Liaison」隐藏了「预算」。',
+    ]);
+  });
+});
+
+describe('[#46270] a default visibility that says "own company"', () => {
+  const move = (from: AccessImpactPerson['lost']['records'][number]['from'], to: typeof from) => [{ object: 'crm_account', from, to }];
+  const change = { kind: 'sharing_model' as const, target: 'crm_account' };
+
+  it('says what each person meets, and a change that takes and gives once', async () => {
+    const people = [
+      person({ userId: 'u1', name: '王磊', gained: { ...empty, records: move('private', 'company_read') } }),
+      person({ userId: 'u2', name: '陈静', lost: { ...empty, records: move('public', 'read_company_write') } }),
+      person({ userId: 'u3', name: '李娜', lost: { ...empty, records: move('read', 'company_read_write') }, gained: { ...empty, records: move('read', 'company_read_write') } }),
+    ];
+    await draw(answer({ change, people }));
+    expect(lines()).toEqual([
+      '王磊 —— 默认看到的客户从「自己负责的」变为「本公司可看、只能改自己负责的」。',
+      '陈静 —— 默认看到的客户从「全部可看可改」变为「全部可看、只能改本公司的」。',
+      '李娜 —— 默认看到的客户从「全部可看、只能改自己负责的」变为「本公司可看可改」。',
     ]);
   });
 });

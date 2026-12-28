@@ -90,7 +90,7 @@ function measure(label: string, config: () => SqlDriverConfig, locksRows: boolea
       const asked = sent[sent.length - 1];
       expect(explained.error).toBeUndefined();
       expect(explained.plan).toBeDefined();
-      const unlocked = ran.sql.replace(/ for update$/i, '').replace(/ with \(updlock\)/i, '');
+      const unlocked = ran.sql.replace(/ for (no key )?update$/i, '').replace(/ with \(updlock\)/i, '');
       expect(asked.sql.replace(/^EXPLAIN (\(FORMAT JSON, ANALYZE\)|FORMAT=JSON|QUERY PLAN) /, '')).toBe(unlocked);
       expect(asked.bindings).toEqual(ran.bindings);
       // On PostgreSQL that order is not the one a plain read of the same page

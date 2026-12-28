@@ -32,6 +32,8 @@ import { announceActionWrite } from './actionWrites.js';
 import { readActionPayload } from './actionResponse.js';
 import { answerMessage } from './answerMessage.js';
 import { declaredOutcomeSeverity } from './outcomeSeverity.js';
+import { holdsRecordField, needsRecordValues } from './pendingRecord.js';
+import { closeStandingRefusal, keepStandingRefusal, refusalKeyOf } from './standingRefusals.js';
 import { classifyNavigationTarget, isServerPath } from './navigationTarget.js';
 import { readBrowserTimeZone } from './serverActionHandler.js';
 import { toPredicateRecord, type FieldContainerLike } from '../utils/predicate-record.js';
@@ -684,6 +686,12 @@ export interface ActionDialogNotices {
 
 /**
  * Toast handler — consumers can wire to Sonner or any toast library.
+ *
+ * A refused action's toast arrives with `duration: Infinity` unless the action
+ * sets its own `toast.duration`: it stays until the person closes it
+ * (objectstack#46050). A handler may return a function that closes the toast it
+ * raised; the runner calls it when the same action runs again on the same
+ * record. Any other return value is ignored.
  */
 export type ToastHandler = (message: string, options?: {
   type?: 'success' | 'error' | 'info' | 'warning';
@@ -697,7 +705,7 @@ export type ToastHandler = (message: string, options?: {
   /** When set, the toast offers an "Undo" affordance (the runner has already
    *  pushed the operation onto the global UndoManager). */
   undo?: { label?: string };
-}) => void;
+}) => unknown;
 
 /**
  * The text the runner writes itself, and so the only text
@@ -719,9 +727,14 @@ export type ToastHandler = (message: string, options?: {
  *   one of its own (objectui#10969).
  * - `undo` — the label the runner hands the toast handler for an undoable
  *   success toast's Undo affordance (objectui#10969).
- * - `recordStillLoading` — the refusal of a navigation whose target reads a
- *   field of the page's record while that record is still being read
- *   (objectstack#44417, `readsPendingRecord`).
+ * - `recordStillLoading` — the refusal of an action that needs a value of the
+ *   page's record while that record is still being read (objectstack#44417,
+ *   objectstack#44494, `readsPendingRecord`).
+ * - `notRunInPreview` — the refusal of every action on a design or preview
+ *   surface (objectstack#46307, {@link ActionRunner.holdForPreview}).
+ * - `notRunInDesignMode` — the refusal of an action that does more than open
+ *   an address while the app is in Design mode (objectstack#46438,
+ *   {@link ActionRunner.holdForDesignMode}).
  *
  * The translator is also asked for one text this table does not hold: a
  * handler's early refusal that names an `errorKey` (`ActionRunnerHandler`'s
@@ -757,6 +770,14 @@ const RUNNER_TEXT = {
   recordStillLoading: {
     key: 'actions.recordStillLoading',
     defaultValue: 'This record is still loading. Try again in a moment.',
+  },
+  notRunInPreview: {
+    key: 'actions.notRunInPreview',
+    defaultValue: 'Actions run only on the real page, not in this preview.',
+  },
+  notRunInDesignMode: {
+    key: 'actions.notRunInDesignMode',
+    defaultValue: 'This action doesn’t run in Design mode.',
   },
 } as const;
 
@@ -895,9 +916,11 @@ export interface ResultDialogFieldSpec {
   format?: SpecResultDialogField['format'];
   /**
    * Derived, like `format`: the cells of a `format: 'table'` field,
-   * `[{ path, label?, format? }]`, `path` read in one element of the array.
+   * `[{ path, label?, format?, recordLink? }]`, `path` read in one element of the array.
    */
   columns?: SpecResultDialogField['columns'];
+  /** Derived, like `format`: the record the shown value opens, `{ object, recordId }` (objectstack#46181). */
+  recordLink?: SpecResultDialogField['recordLink'];
 }
 export interface ResultDialogSpec {
   /** Derived `I18nLabel` — see `ResultDialogFieldSpec.label` on resolving it. */
@@ -911,17 +934,28 @@ export interface ResultDialogSpec {
   fields?: ResultDialogFieldSpec[];
 }
 
+/** What the reader did while an action's result was shown. */
+export interface ResultDialogOutcome {
+  /**
+   * They opened a record from the result in this window (`recordLink`)
+   * and are not taken off it: the runner then leaves out `onSuccess.navigate`, also one that would
+   * open a new tab, and runs every other step of the action (objectstack#46181).
+   */
+  openedRecord?: boolean;
+}
+
 /**
  * Result dialog handler — consumers provide to render the post-success
  * reveal dialog. Returns a promise that resolves when the user
  * acknowledges. Errors / rejections are treated as acknowledge for
- * cleanup purposes (the action already succeeded).
+ * cleanup purposes (the action already succeeded). It may answer what the
+ * reader did meanwhile; answering nothing says nothing special happened.
  */
 export type ResultDialogHandler = (
   spec: ResultDialogSpec,
   data: unknown,
   action?: ActionDef,
-) => Promise<void>;
+) => Promise<void | ResultDialogOutcome>;
 
 /**
  * The listeners `ActionRunner.onResultDialogOpen` registered, keyed by the
@@ -1034,6 +1068,38 @@ export interface ActionParamDef {
   maxSize?: number;
   /** Allow multiple values (file/image/lookup/user params → array value). */
   multiple?: boolean;
+
+  // ── Settings of the borrowed field ────────────────────────────────
+  // Set by `resolveActionParams()` on a field-backed param, from the field, so
+  // its control stores and shows a value as the record form does. Not
+  // authorable on a param: `ActionParamSchema` declares none of them. Which
+  // ones travel is `borrowedFieldSettings` in `@object-ui/fields`.
+  /** Smallest value the field accepts (`FieldSchema.min`). */
+  min?: number;
+  /**
+   * Largest value the field accepts (`FieldSchema.max`). On a percent field it
+   * also decides the stored value: above 1 the field stores whole percents (13
+   * for 13%), otherwise a fraction (0.13).
+   */
+  max?: number;
+  /** Decimal places (`FieldSchema.scale`). */
+  scale?: number;
+  /** Increment of a slider or number box (`FieldSchema.step`). */
+  step?: number;
+  /** Fewest characters the field accepts (`FieldSchema.minLength`). */
+  minLength?: number;
+  /** Most characters the field accepts (`FieldSchema.maxLength`). */
+  maxLength?: number;
+  /** Height of a multi-line box, in rows (`FieldSchema.rows`). */
+  rows?: number;
+  /** Highlighting language of a code box (`FieldSchema.language`). */
+  language?: string;
+  /** Which currency the amount is in (`FieldSchema.currencyConfig`). */
+  currencyConfig?: unknown;
+  /** Which unit the quantity is in, or that the field holds a unit code (`FieldSchema.unitConfig`). */
+  unitConfig?: unknown;
+  /** Standard code list the value comes from (`FieldSchema.valueDomain`). */
+  valueDomain?: string;
 
   // ── Lookup-/reference-type metadata ───────────────────────────────
   // Populated by `resolveActionParams()` when a field-backed param resolves
@@ -1397,13 +1463,6 @@ function navigationTargetOf(action: ActionDef): string | undefined {
 }
 
 /**
- * A `${…}` hole that reads a field of the record: `${ctx.record.FIELD}`, or
- * `${record.FIELD}` through the evaluator `navigateTo` runs after it.
- * `ctx.recordId` and a dialog value (`param.record…`) are neither.
- */
-const RECORD_FIELD_HOLE = /\$\{[^}]*(?<![\w.])(?:ctx\.)?record(?:\.|\?|\[)/;
-
-/**
  * Whether the action declares its own success copy, read the way
  * `composeSuccessMessage` reads its `successMessage` rung: a non-empty string,
  * or a `template` envelope whose `source` is one (objectui#13367). A
@@ -1648,6 +1707,24 @@ function runsPastDataSource(action: ActionDef, actionType: string): boolean {
     || !!(action.api || action.endpoint);
 }
 
+/** The action types that open an address and do nothing else. */
+const NAVIGATING_ACTION_TYPES: ReadonlySet<string> = new Set(['url', 'navigation']);
+
+/**
+ * Does dispatching this action only take the person to an address? What a
+ * runner held in Design mode still does (objectstack#46438). A list of what is
+ * known to navigate, never of what writes: a dialog, a form or a type a host
+ * registered under a name of its own is held until it is known to do no more.
+ * `runsByName` says whether a handler or a built-in executor answers to
+ * `actionType`, which a def with no type is dispatched to before its `navigate`.
+ */
+function onlyNavigates(action: ActionDef, actionType: string, runsByName: (name: string) => boolean): boolean {
+  if (isUpdateOperationAction(action)) return false;
+  return NAVIGATING_ACTION_TYPES.has(actionType)
+    // The runner's own fallback for a def with no type (`dispatchByType`).
+    || (!action.type && !action.actionType && !!action.navigate && !runsByName(actionType));
+}
+
 export class ActionRunner {
   private handlers = new Map<string, ActionRunnerHandler>();
   private scripts = new Map<string, ActionRunnerHandler>();
@@ -1662,6 +1739,10 @@ export class ActionRunner {
   private translate: RunnerTranslate | null;
   private displayLocale: (() => string | undefined) | null;
   private tenantCurrency: (() => string | undefined) | null;
+  /** Nothing handed to this runner runs — see {@link ActionRunner.holdForPreview}. */
+  private previewHeld = false;
+  /** Only what navigates runs — see {@link ActionRunner.holdForDesignMode}. */
+  private designModeHeld = false;
   /** Who {@link ActionRunner.subscribeContext} tells of a context change. */
   private readonly contextListeners = new Set<() => void>();
 
@@ -1749,6 +1830,52 @@ export class ActionRunner {
    */
   setTenantCurrency(tenantCurrency: () => string | undefined): void {
     this.tenantCurrency = tenantCurrency;
+  }
+
+  /**
+   * Make this the runner of a design or preview surface (objectstack#46307):
+   * from now on it runs no action of any type. `execute` and `executeChain`
+   * ask nothing, open nothing and send nothing; they tell the person that
+   * actions run only on the real page and answer a refusal. An author who
+   * presses a button while drawing a page must not run it on the sample
+   * record, which is a real one. There is no way back: a runner is built for
+   * a preview or for a live page.
+   *
+   * Everything a surface reads to DRAW its actions — the context, the
+   * predicates, `launchRefusal`, `hasParamCollectionHandler` — answers as
+   * before, so the preview shows the buttons the page shows.
+   */
+  holdForPreview(): void {
+    this.previewHeld = true;
+  }
+
+  /**
+   * A held copy of this runner for a preview drawn below it: the same context
+   * and handlers, and nothing runs (see {@link ActionRunner.holdForPreview}).
+   * This runner is not held, so the editor around the preview keeps running
+   * its own actions, and what the preview's blocks write onto their runner's
+   * context stays in the preview. The handler and script registries are
+   * shared: one registered from inside the preview is on this runner too.
+   */
+  heldForPreview(): ActionRunner {
+    const held = this.scopedTo({});
+    held.holdForPreview();
+    return held;
+  }
+
+  /**
+   * Hold this runner while the app is in Design mode, or let it go again
+   * (objectstack#46438). An action that opens an address (`url`, `navigation`)
+   * runs as before, so a person designing the app still moves through it; any
+   * other asks nothing, opens nothing and sends nothing, and the person is told
+   * that it does not run in Design mode.
+   *
+   * Unlike {@link ActionRunner.holdForPreview} it ends: the mode is turned on
+   * and off over a page that stays, so the page keeps its runner and what its
+   * blocks wrote onto the runner's context.
+   */
+  holdForDesignMode(held: boolean): void {
+    this.designModeHeld = held;
   }
 
   /**
@@ -1880,6 +2007,8 @@ export class ActionRunner {
    */
   async execute(action: ActionDef, callContext?: Partial<ActionContext>): Promise<ActionResult> {
     if (callContext) return this.scopedTo(callContext).execute(action);
+    if (this.previewHeld) return this.refuseHeld(RUNNER_TEXT.notRunInPreview);
+    if (this.heldInDesignMode(action)) return this.refuseHeld(RUNNER_TEXT.notRunInDesignMode);
     try {
       // `ActionDef` accepts any key of any type, so a typo (`targt`) and a
       // retired key (`execute`) both reach here having type-checked. Neither
@@ -1898,6 +2027,21 @@ export class ActionRunner {
       // Resolve the dispatch route — a typeless declaration takes the spec's
       // default `type` (see `resolveDispatchType`).
       const actionType = resolveDispatchType(action, (name) => this.handlers.has(name));
+
+      // While the page's record is being read, the row a record header stashes
+      // is the record left behind: this run, its dialog and its request go
+      // without it. In place, as the collected params are merged below: the
+      // dialog listeners are keyed by this very def.
+      const own = this.withoutRecordLeftBehind(action);
+      if (own !== action) action.params = own.params;
+
+      // Judged before `condition` / `disabled`, which would read the record
+      // left behind (objectstack#44494).
+      if (this.readsPendingRecord(action, actionType)) {
+        const refused: ActionResult = { success: false, error: this.runnerText(RUNNER_TEXT.recordStillLoading) };
+        await this.handlePostExecution(action, refused);
+        return refused;
+      }
 
       // Conditional execution. Ask "is a `condition` gate DECLARED?" — not "is
       // the raw value truthy?" (objectui#3872). Truthiness cannot answer that
@@ -2103,6 +2247,8 @@ export class ActionRunner {
    * and once for the successful one when the session ends.
    */
   private async dispatchCollected(action: ActionDef, actionType: string): Promise<ActionResult> {
+    // The new run answers for itself: the last one's refusal leaves (objectstack#46050).
+    closeStandingRefusal(this.refusalKey(action));
     try {
       return await this.dispatchByType(action, actionType);
     } finally {
@@ -2187,6 +2333,11 @@ export class ActionRunner {
       return { success: true };
     }
 
+    // One sentence for the chain, not one per action in it.
+    if (this.previewHeld) return this.refuseHeld(RUNNER_TEXT.notRunInPreview);
+    // Held whole, or the page would leave with half of the chain done.
+    if (actions.some((action) => this.heldInDesignMode(action))) return this.refuseHeld(RUNNER_TEXT.notRunInDesignMode);
+
     if (mode === 'parallel') {
       const results = await Promise.allSettled(
         actions.map(a => this.execute(a))
@@ -2221,6 +2372,27 @@ export class ActionRunner {
   }
 
   /**
+   * What a held runner answers to a dispatch it does not run. A caller that shows the
+   * outcome itself (`reportsRefusal`, `reportsSuccess`: a bulk run's result
+   * panel, one dispatch per record) reads the sentence off `error` and gets no
+   * toast. An action's own `toast.showOnError: false` does not silence it: that
+   * is about the action's failures, and this action never ran.
+   */
+  private refuseHeld(text: RunnerText): ActionResult {
+    const error = this.runnerText(text);
+    const callerShowsIt = this.context.reportsRefusal === true || this.context.reportsSuccess === true;
+    if (!callerShowsIt) this.toastHandler?.(error, { type: 'info' });
+    return { success: false, error };
+  }
+
+  /** Whether Design mode holds this action ({@link ActionRunner.holdForDesignMode}). */
+  private heldInDesignMode(action: ActionDef): boolean {
+    if (!this.designModeHeld) return false;
+    const actionType = resolveDispatchType(action, (name) => this.handlers.has(name));
+    return !onlyNavigates(action, actionType, (name) => this.handlers.has(name) || !!this.builtinExecutors[name as RunnableActionType]);
+  }
+
+  /**
    * The early refusal {@link ActionRunner.execute} would give `action` if it
    * were launched now, against this runner's context — `undefined` when it
    * would go on. It is the refusal `execute` asks before the confirmation and
@@ -2243,15 +2415,15 @@ export class ActionRunner {
    * `undefined` when there is none. An update-operation action never reaches
    * a registered handler, so it is never asked.
    *
-   * The runner's own refusal comes first: a navigation that needs the page's
-   * record while it is still loading (objectstack#44417). It is asked here and
-   * not in `navigateTo` because a host builds a new runner when the record
-   * lands: a param dialog opened before that retries on THIS runner, whose
-   * record never arrives, so it must not open at all.
+   * The runner's own refusal comes first: an action that needs a value of the
+   * page's record while it is still loading (objectstack#44417). It is asked
+   * before any dialog and never at the dispatch, because a host builds a new
+   * runner when the record lands: a param dialog opened before that submits on
+   * THIS runner, whose record never arrives.
    */
   private refusalBeforeInput(action: ActionDef, actionType: string): string | undefined {
-    if (isUpdateOperationAction(action)) return undefined;
     if (this.readsPendingRecord(action, actionType)) return this.runnerText(RUNNER_TEXT.recordStillLoading);
+    if (isUpdateOperationAction(action)) return undefined;
     const handler = actionType ? this.handlers.get(actionType) : undefined;
     const refusal = handler?.refuseBeforeInput?.(action, this.context);
     if (!refusal?.error) return undefined;
@@ -2333,6 +2505,20 @@ export class ActionRunner {
    * an object — the React #31 crash the error branch below guards against.
    */
   private composeSuccessMessage(action: ActionDef, result: ActionResult): string {
+    const authored = this.authoredSuccessMessage(action, result);
+    if (authored !== undefined) return authored;
+    const label = typeof action.label === 'string' ? action.label.trim() : '';
+    return label
+      ? this.completedNamedText(label)
+      : this.runnerText(RUNNER_TEXT.completedSuccessfully);
+  }
+
+  /**
+   * The author's part of {@link composeSuccessMessage}: the answer's sentence
+   * at `toast.answerPath`, then rungs 1 and 2, or `undefined` when the action
+   * declares none of them for this answer.
+   */
+  private authoredSuccessMessage(action: ActionDef, result: ActionResult): string | undefined {
     const payload = readActionPayload(result.data);
     const answered = answerMessage(payload, action.toast?.answerPath);
     if (answered !== undefined) return answered;
@@ -2360,10 +2546,7 @@ export class ActionRunner {
         ? fillTemplateHoles(successCopy, resultRoots, this.displayLocale?.(), this.tenantCurrency?.())
         : successCopy;
     }
-    const label = typeof action.label === 'string' ? action.label.trim() : '';
-    return label
-      ? this.completedNamedText(label)
-      : this.runnerText(RUNNER_TEXT.completedSuccessfully);
+    return undefined;
   }
 
   /**
@@ -2518,10 +2701,28 @@ export class ActionRunner {
   /**
    * The record a dispatch runs against, for its copy templates: the row the
    * dispatch carries (`params._rowRecord`), else the context's record — the
-   * one rule `templateEvaluatorFor` applies (objectui#12967).
+   * one rule `templateEvaluatorFor` applies (objectui#12967). While the page's
+   * record is being read there is none: a toast must not name the record left
+   * behind (objectstack#44494).
    */
   private dispatchRecord(action: ActionDef): unknown {
-    return dispatchRow(action) ?? this.context.record;
+    return dispatchRow(action) ?? (this.context.recordPending === true ? undefined : this.context.record);
+  }
+
+  /**
+   * The id of the page's record: the loaded record's own, or, while it is being
+   * read, the one in the page's address. `context.record` is then empty or the
+   * record left behind (objectstack#44494).
+   */
+  private pageRecordId(): unknown {
+    return this.context.recordPending === true
+      ? this.context.recordId
+      : (this.context.record as { id?: unknown } | undefined)?.id;
+  }
+
+  /** The run a refusal of `action` answers: this action on this record (`standingRefusals`). */
+  private refusalKey(action: ActionDef): string | undefined {
+    return refusalKeyOf(action, readContextObjectName(this.context), dispatchRow(action)?.id ?? this.pageRecordId());
   }
 
   /**
@@ -2534,6 +2735,21 @@ export class ActionRunner {
     // requires explicit acknowledgement; we await it here so refreshAfter
     // / chain steps don't fire until the user closes the dialog.
     const hasResultDialog = !!(action.resultDialog && result.success);
+
+    // The caller shows the success on a surface of its own: it is handed what
+    // the toast below would have said, and no success toast is raised.
+    const callerReportsSuccess = this.context.reportsSuccess === true;
+    if (callerReportsSuccess && result.success && !hasResultDialog
+      && !result.silent && action.toast?.showOnSuccess !== false) {
+      const message = this.authoredSuccessMessage(action, result);
+      if (message !== undefined) {
+        result.successReport = {
+          kind: 'message',
+          message,
+          tone: declaredOutcomeSeverity(action, result.data) ?? 'success',
+        };
+      }
+    }
 
     // Toast notifications
     if (this.toastHandler) {
@@ -2550,7 +2766,8 @@ export class ActionRunner {
       const notice = result.success ? updateAnswerNotice(action, result) : undefined;
       const lines = notice !== undefined ? [notice, ...warnings] : warnings;
 
-      if (result.success && !hasResultDialog && !result.silent && showToast.showOnSuccess !== false) {
+      if (result.success && !hasResultDialog && !result.silent
+        && !callerReportsSuccess && showToast.showOnSuccess !== false) {
         // The server returns FACTS and the console writes the sentence
         // (ruling A on objectstack-ai/cloud#2315) — see `composeSuccessMessage`.
         const message = this.composeSuccessMessage(action, result);
@@ -2616,23 +2833,31 @@ export class ActionRunner {
           : (raw && typeof (raw as { message?: unknown }).message === 'string')
             ? (raw as { message: string }).message
             : this.runnerText(RUNNER_TEXT.failed);
-        this.toastHandler(message, { type: 'error', duration });
+        // objectstack#46050 — a refusal says what to do about it, so it stays
+        // until the person closes it; the author's own `toast.duration` wins.
+        // One refusal per action and record: this one replaces the last.
+        const key = this.refusalKey(action);
+        closeStandingRefusal(key);
+        keepStandingRefusal(key, this.toastHandler(message, { type: 'error', duration: duration ?? Infinity }));
       }
     }
 
     // Open the reveal dialog. If no handler is registered we still mark the
     // execution successful but log — better to lose the value visibility
     // than to silently re-toast and dismiss it.
+    let openedRecord = false;
     if (hasResultDialog) {
       if (this.resultDialogHandler) {
         resultDialogOpenListeners.get(action)?.();
         try {
-          await this.resultDialogHandler(action.resultDialog!, result.data, action);
+          const outcome = await this.resultDialogHandler(action.resultDialog!, result.data, action);
+          openedRecord = outcome?.openedRecord === true;
         } catch (err) {
           // Acknowledgement failure is non-fatal; the underlying action already
           // succeeded. Log so consumers can wire it through their error reporter.
           console.warn('[ActionRunner] resultDialog handler rejected; treating as acknowledged', err);
         }
+        if (callerReportsSuccess) result.successReport = { kind: 'resultDialog' };
       } else {
         console.warn(
           '[ActionRunner] action.resultDialog set but no resultDialogHandler registered — the response value will not be shown to the user.',
@@ -2648,7 +2873,7 @@ export class ActionRunner {
 
     // Execute chained actions
     if (action.chain && action.chain.length > 0 && result.success) {
-      const chainResult = await this.executeChain(
+      const chainResult = await this.followUpRunner().executeChain(
         action.chain,
         action.chainMode || 'sequential'
       );
@@ -2678,6 +2903,9 @@ export class ActionRunner {
     // result for the hop to follow, and navigating away would leave that
     // screen or notice behind.
     //
+    // Nor does one whose reader opened a record from the result dialog
+    // (`ResultDialogOutcome.openedRecord`): they are where they chose to be.
+    //
     // That declared meaning is the key's ONLY meaning. The runner's older
     // chained-callback channel (`onSuccess?: ActionDef | ActionDef[]`,
     // dispatched through `executeChain`) was retired by objectui#5934
@@ -2689,7 +2917,7 @@ export class ActionRunner {
     // discriminator: stored rows are rehydrated UNPARSED (objectstack-ai/objectstack#3903), so the value
     // is still read as data, and a shape the spec refuses gets no reading —
     // no navigation, no callback dispatch, no lenient fallback.
-    if (result.success && !result.handedOff && action.onSuccess) {
+    if (result.success && !result.handedOff && !openedRecord && action.onSuccess) {
       const navigation = readOnSuccessNavigation(action.onSuccess);
       if (navigation) {
         this.navigateOnSuccess(navigation, action, result);
@@ -2697,8 +2925,17 @@ export class ActionRunner {
     }
     if (!result.success && action.onFailure) {
       const callbacks = Array.isArray(action.onFailure) ? action.onFailure : [action.onFailure];
-      await this.executeChain(callbacks, 'sequential');
+      await this.followUpRunner().executeChain(callbacks, 'sequential');
     }
+  }
+
+  /**
+   * The runner the actions chained after this dispatch run on. A caller that
+   * reports this dispatch's success (`reportsSuccess`) reports this one alone,
+   * so a chained action raises its own toast as it always does.
+   */
+  private followUpRunner(): ActionRunner {
+    return this.context.reportsSuccess === true ? this.scopedTo({ reportsSuccess: false }) : this;
   }
 
   /**
@@ -3019,30 +3256,38 @@ export class ActionRunner {
   }
 
   /**
-   * Whether this dispatch would navigate to a target that reads a field of the
-   * page's record while the host says that record is not there yet
-   * (`context.recordPending`, objectstack#44417). Filled now, the hole would be
-   * empty, or name the record a step to another one left behind. The sign is
-   * the host's and not read off `record`: an empty hole on a record that HAS
-   * loaded is the author's address and still opens with `''`. A dispatch that
-   * carries its own row reads that row, whatever the page is doing; the record
-   * left behind is no such row ({@link withoutRecordLeftBehind}).
+   * Whether this dispatch needs a value of the page's record while the host
+   * says that record is not there yet (`context.recordPending`,
+   * objectstack#44417); {@link needsRecordValues} is the rule. The sign is the
+   * host's and not read off `record`: an empty hole on a record that HAS loaded
+   * is the author's address and still opens with `''`. A dispatch that carries
+   * its own row reads that row, whatever the page is doing; the record left
+   * behind is no such row ({@link withoutRecordLeftBehind}). Nor does a list on
+   * the page wait for it: an aggregate bulk run carries its selection, and an
+   * action of another object (a related list's toolbar) runs on no record of
+   * this page, so only the address it opens can read one.
    */
   private readsPendingRecord(action: ActionDef, actionType: string): boolean {
     if (this.context.recordPending !== true || dispatchRow(this.withoutRecordLeftBehind(action))) return false;
-    if (this.handlers.has(actionType)) return false;
+    if (Array.isArray((action.params as { _selectedIds?: unknown } | undefined)?._selectedIds)) return false;
     let target: unknown;
-    if (actionType === 'url') target = urlTargetOf(action);
-    else if (actionType === 'navigation' || action.navigate) target = navigationTargetOf(action);
-    return typeof target === 'string' && RECORD_FIELD_HOLE.test(target);
+    if (!this.handlers.has(actionType)) {
+      if (actionType === 'url') target = urlTargetOf(action);
+      else if (actionType === 'form') target = action.target;
+      else if (actionType === 'navigation' || action.navigate) target = navigationTargetOf(action);
+    }
+    const pageObject = readContextObjectName(this.context);
+    if (action.objectName && pageObject && action.objectName !== pageObject) return holdsRecordField(target);
+    return needsRecordValues(action, actionType, target);
   }
 
   /**
-   * `action` as its target is to be read. A record header stashes the page's
+   * `action` without the record left behind. A record header stashes the page's
    * record as the dispatch's row, so while a step to another record is being
-   * read that row is the record LEFT BEHIND, and `${ctx.recordId}` would open
-   * it instead of the page's own record (objectstack#44417). Such a row is
-   * taken off; every other row, and every row once the record is there, stays.
+   * read that row is the record LEFT BEHIND, and the action would reach it
+   * instead of the page's own record (objectstack#44417, objectstack#44494).
+   * Such a row is taken off; every other row, and every row once the record is
+   * there, stays.
    */
   private withoutRecordLeftBehind(action: ActionDef): ActionDef {
     if (this.context.recordPending !== true) return action;
@@ -3102,7 +3347,7 @@ export class ActionRunner {
     // `param.provider` and either error or substitute undefined. Doing it
     // here also URL-encodes values (required for query-position params
     // like `?provider=foo+bar`).
-    const interpolated = this.interpolateTarget(rawUrl as string, this.withoutRecordLeftBehind(action));
+    const interpolated = this.interpolateTarget(rawUrl as string, action);
     let url = this.evaluator.evaluate(interpolated) as string;
 
     const kind = classifyNavigationTarget(url);
@@ -3334,9 +3579,7 @@ export class ActionRunner {
     if (!name || typeof name !== 'string') {
       return { success: false, error: 'No form target (FormView name) provided for form action' };
     }
-    const recordId =
-      (this.context.record && (this.context.record as { id?: unknown }).id) ??
-      (this.context.data && (this.context.data as { id?: unknown }).id);
+    const recordId = this.pageRecordId() ?? (this.context.data && (this.context.data as { id?: unknown }).id);
     const base = `/forms/${name}`;
     const contextObject = readContextObjectName(this.context);
     const to =
@@ -3622,7 +3865,7 @@ export class ActionRunner {
         : '',
       user: this.context.user ?? {},
       org: this.context.org ?? this.context.organization ?? {},
-      recordId: this.context.record?.id ?? this.context.recordId,
+      recordId: this.pageRecordId() ?? this.context.recordId,
       // Current list selection (published by the grid as `selectedRecords`).
       // `${ctx.selection.ids}` in a url/api target comma-joins the ids —
       // String(array) — giving toolbar actions selection access without any
@@ -3641,7 +3884,9 @@ export class ActionRunner {
       },
       // objectstack#41301 — the viewer's IANA zone (`Asia/Singapore`), so a
       // page action can hand it to its target (`?timezone=${ctx.browserTimeZone}`).
-      // `''` when the browser reports none, like every other unfilled member.
+      // `''` when the browser reports none, or one not shaped like an IANA name
+      // (`+01:00`), like every other unfilled member: the target's endpoint gets
+      // an empty value and judges it.
       // A target the action door forwards is filled there instead, from the
       // `browserTimeZone` member of the door's body (`apiActionDoor`).
       browserTimeZone: readBrowserTimeZone() ?? '',
@@ -3770,6 +4015,8 @@ export class ActionRunner {
     scoped.translate = this.translate;
     scoped.displayLocale = this.displayLocale;
     scoped.tenantCurrency = this.tenantCurrency;
+    scoped.previewHeld = this.previewHeld;
+    scoped.designModeHeld = this.designModeHeld;
     return scoped;
   }
 

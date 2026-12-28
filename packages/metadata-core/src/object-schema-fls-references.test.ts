@@ -26,6 +26,7 @@ import {
     LOOKUP_AUTOFILL_PAIR_POSITIONS,
     OBJECT_REFERENCE_POSITIONS,
     ACTION_NOTICE_POSITIONS,
+    ACTION_SCRIPT_KEYS,
     UNATTRIBUTED_READ,
     mentionsDenied,
     objectOverrideReads,
@@ -35,6 +36,7 @@ import {
     OBJECT_SCHEMA_MASK_CASES,
     assertObjectSchemaMaskCase,
 } from './object-schema-fls-contract.js';
+import { celRootMemberReads, UNNAMED_MEMBER } from './cel-root-member-reads.js';
 
 const project = (readable: string[]): ObjectSchemaMaskPosture => ({ kind: 'project', readable: new Set(readable) });
 
@@ -168,6 +170,13 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
         expect(named.membershipKeys).toEqual({ secret_score: readable });
     });
 
+    it('filters the lookups a new record takes its company from, and drops an emptied declaration', () => {
+        const declared = (inheritFrom: string[]) =>
+            mask({ name: 'thing', fields: fieldsWith(), owningCompany: { inheritFrom } });
+        expect(declared(['secret_score', 'title']).owningCompany).toEqual({ inheritFrom: ['title'] });
+        expect(declared(['secret_score'])).not.toHaveProperty('owningCompany');
+    });
+
     it('scrubs the nested policy blocks: tenancy, lifecycle, publicSharing, external, userActions', () => {
         const served = mask({
             name: 'thing',
@@ -278,9 +287,92 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
                 { ...host, name: 'top_level_body', type: 'script', body: { language: 'js', source: 'return record.secret_score;' } },
             ],
         });
-        expect(served.actions.map((a: any) => a.name)).toEqual(['prose_body', 'locale_body', 'named_like_it', 'reads_other']);
+        // [#46075] `top_level_body` stays: an action's handler is not a position the caller is served.
+        expect(served.actions.map((a: any) => a.name)).toEqual(['prose_body', 'locale_body', 'named_like_it', 'reads_other', 'top_level_body']);
         // Served as written: the mask removes an action, never part of a notice.
         expect(served.actions[0].notices).toEqual({ heads_up: { severity: 'warning', body: 'The secret_score is not sent.' } });
+    });
+
+    // [#46075] ADR-0106, amendment "an action's handler": the handler runs as the
+    // system, so a field name in its code does not withhold the action.
+    describe('[#46075] an action\'s handler is not a read', () => {
+        const script = (name: string, source: string, extra: Record<string, unknown> = {}) => ({
+            name, label: name, type: 'script', locations: ['record_header'],
+            body: { language: 'js', source, capabilities: ['data.read'] },
+            ...extra,
+        });
+
+        it('keeps an action whose handler names the denied field: in code, a comment, a string, another object\'s key', () => {
+            const actions = [
+                script('reads_it', 'return { ok: ctx.record.secret_score > 0 };'),
+                script('in_a_comment', '// secret_score is settled elsewhere\nreturn { ok: true };'),
+                script('in_a_string', 'return { message: "secret_score" };'),
+                script('other_object_key', 'await ctx.api.object("audit_line").insert({ secret_score: 1 });\nreturn {};'),
+                script('clean', 'return { ok: true };'),
+            ];
+            const served = mask({ name: 'thing', fields: fieldsWith(), actions });
+            expect(served.actions.map((a: any) => a.name)).toEqual(['reads_it', 'in_a_comment', 'in_a_string', 'other_object_key', 'clean']);
+            // Nothing else of the document named the field, so the list is the one handed in.
+            expect(served.actions).toBe(actions);
+        });
+
+        it('reads none of the script keys, whatever their shape', () => {
+            const served = mask({
+                name: 'thing',
+                fields: fieldsWith(),
+                actions: [
+                    { name: 'unlowered', type: 'script', handler: 'secret_score', capabilities: ['secret_score'], timeoutMs: 1000, memoryMb: 64 },
+                    { name: 'body_as_text', type: 'script', body: 'record.secret_score' },
+                    { name: 'body_keyed', type: 'script', body: { secret_score: true } },
+                ],
+            });
+            expect(served.actions.map((a: any) => a.name)).toEqual(['unlowered', 'body_as_text', 'body_keyed']);
+        });
+
+        it('still withholds the action for each position the caller would be served', () => {
+            const source = 'return { ok: ctx.record.secret_score > 0 };';
+            const served = mask({
+                name: 'thing',
+                fields: fieldsWith(),
+                actions: [
+                    script('param_field', source, { params: [{ field: 'secret_score' }] }),
+                    script('param_default', source, { params: [{ name: 'note', type: 'text', defaultValue: 'secret_score' }] }),
+                    script('visible_reads', source, { visible: 'record.secret_score > 0' }),
+                    script('disabled_reads', source, { disabled: { dialect: 'cel', source: 'record.secret_score == 0' } }),
+                    { name: 'patch_writes', label: 'Reset', type: 'script', operation: 'update', patch: { secret_score: 0 } },
+                    script('notice_reads', source, { notices: { high: { body: 'High.', visible: 'record.secret_score > 10' } } }),
+                    script('control', source, { params: [{ field: 'title' }], visible: 'record.title != ""' }),
+                ],
+            });
+            expect(served.actions.map((a: any) => a.name)).toEqual(['control']);
+        });
+
+        it('…and for any other key that names the field, labels and messages apart: the general rule stands', () => {
+            const source = 'return { ok: ctx.record.secret_score > 0 };';
+            const served = mask({
+                name: 'thing',
+                fields: fieldsWith(),
+                actions: [
+                    script('target_names', source, { target: 'secret_score' }),
+                    script('record_id_field', source, { recordIdField: 'secret_score' }),
+                    script('pressed_reads', source, { pressed: 'record.secret_score > 0' }),
+                    script('body_extra', source, { bodyExtra: { score: '{{ record.secret_score }}' } }),
+                    script('label_says', source, { label: 'secret_score', confirmText: 'Reset secret_score?', successMessage: 'secret_score reset' }),
+                ],
+            });
+            expect(served.actions.map((a: any) => a.name)).toEqual(['label_says']);
+        });
+
+        it('serves a caller denied nothing the document it was handed', () => {
+            const document = {
+                name: 'thing',
+                fields: fieldsWith(),
+                actions: [script('reads_it', 'return ctx.record.secret_score;', { visible: 'record.secret_score > 0' })],
+            };
+            const everything = applyObjectSchemaMask(document, project(['id', 'title', 'secret_score']));
+            expect(everything.document).toBe(document);
+            expect(applyObjectSchemaMask(document, { kind: 'passthrough', reason: 'exempt' }).document).toBe(document);
+        });
     });
 
     it('drops a list view KEYED by the denied field\'s name; the others stay', () => {
@@ -417,6 +509,18 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
             expect((unrelated.document as any).relatedLists).toEqual(expected);
         });
 
+        it('[#46178] drops a recordLink whose child field the caller cannot read, keeping the entry', () => {
+            const linked = [{ list: 'task', label: 'All tasks', recordLink: { recordId: 'project' } }];
+            const document = { name: 'thing', fields: fieldsWith({}), relatedLists: linked };
+            const withheld = maskWithChild(document, ['subject']);
+            expect((withheld.document as any).relatedLists).toEqual([{ list: 'task', label: 'All tasks' }]);
+            expect(withheld.fingerprint).not.toBe('');
+            expect((maskWithChild(document, undefined).document as any).relatedLists).toEqual([{ list: 'task', label: 'All tasks' }]);
+            const read = maskWithChild(document, ['project']);
+            expect((read.document as any).relatedLists).toBe(linked);
+            expect(read.fingerprint).toBe('');
+        });
+
         it('leaves entries without columns untouched', () => {
             const bare = ['task', { list: 'task.thing_id', label: 'Open tasks' }, 'sys_activity'];
             const result = maskWithChild({ name: 'thing', fields: fieldsWith({}), relatedLists: bare }, undefined);
@@ -518,6 +622,96 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
             expect(thisWhole.denied).toEqual([]);
             expect(thisWhole.fingerprint).not.toBe('');
             expect((thisWhole.document as any).fieldGroups[0]).not.toHaveProperty('amountField');
+        });
+
+        describe('a served predicate that reads a field the reader may not see is left out, whichever way it is written', () => {
+            /** Every way `os validate` accepts a read of a field of the root `$`. */
+            const spellings = [
+                '$.secret_score > 0', '$ . secret_score > 0', '$ // the root\n.secret_score > 0', "'//' == '' || $.secret_score > 0", "true // '''\n && $.secret_score > 0 // '''", '$.?secret_score.orValue(0) > 0',
+                "$['secret_score'] > 0", '$["secret_score"] > 0', "$ [ 'secret_score' ] > 0", "$[?'secret_score'].orValue(0) > 0",
+                "$['''secret_score'''] > 0", '$["""secret_score"""] > 0', "$[r'secret_score'] > 0", "$['\\x73ecret_score'] > 0",
+                "$['secret_' + 'score'] > 0", 'has($.secret_score)', '($).secret_score > 0', '[$][0].secret_score > 0',
+                '[$].exists(r, r.secret_score > 0)', "{'a': $}.a.secret_score > 0", '(true ? $ : $).secret_score > 0',
+                "$.exists(k, k == 'secret_score')", "'secret_score' in $", '$ != null && ($).secret_score > 0',
+                "'secret_score' in $ == null", "null != $ in ['secret_score']", "$['secret_score > 0", "true // see $.secret_score", "title == '$.secret_score'",
+            ];
+            const readers = [
+                ['parent', 'the header field', ['note', 'rate', 'secret_score']],
+                ['record', 'the field of the row', ['note', 'rate']],
+            ] as const;
+            const served = (key: string, source: string, childReadable: readonly string[]) => maskWithChild({
+                name: 'thing', fields: fieldsWith({}),
+                fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'task', formColumns: [{ name: 'note', [key]: source }] }],
+            }, [...childReadable]);
+
+            describe.each(['visibleWhen', 'readonlyWhen', 'requiredWhen'])('%s', (key) => {
+                it.each(readers.flatMap(([root, of, childReadable]) => spellings.map((s) => [s.split('$').join(root), of, childReadable] as const)))(
+                    '%s, %s', (source, _of, childReadable) => {
+                        for (const written of [source, { dialect: 'cel', source }] as unknown as string[]) {
+                            const result = served(key, written, childReadable);
+                            expect((result.document as any).fieldGroups[0].formColumns).toEqual([{ name: 'note' }]);
+                            expect(result.fingerprint).not.toBe('');
+                        }
+                    },
+                );
+
+                it.each([
+                    "parent.title == 'x'", "parent['title'] == 'secret_score'", 'parent != null && parent.title != null', 'null != record && record.rate > 0',
+                    'record.note != null || parent.?title.orValue("") == "record"', 'record["rate"] > 0 && previous.rate > 0', 'true ? record.rate > 0 : false', 'record.rate > 0 // not the secret_score', 'record.rate > 0 // Set on the record. Then fixed, as in the parent. Ask.',
+                ])('keeps %s, whose fields the reader sees', (source) => {
+                    const column = { name: 'note', [key]: { dialect: 'cel', source, meta: { rationale: "It's locked for the record. Ask the record's owner, or that of the parent. Then wait." } } };
+                    const document = { name: 'thing', fields: fieldsWith({}), fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'task', formColumns: [column] }] };
+                    expect((maskWithChild(document, ['note', 'rate']).document as any).fieldGroups[0].formColumns).toEqual([column]);
+                });
+            });
+
+            it.each([
+                'Locked while $.secret_score > 0', 'See https://x.test/a. Locks when $.secret_score > 0', 'Locked:\n$.secret_score > 0',
+                'Locked:\t$.secret_score > 0', "It's $.secret_score that locks it", 'Locks "$.secret_score"', 'a\\$.secret_score',
+            ])('leaves out a predicate whose description names the field: %s', (text) => {
+                for (const [root, , childReadable] of readers) {
+                    for (const meta of [{ rationale: text.split('$').join(root) }, { rationale: { notes: [text.split('$').join(root)] } }]) {
+                        const result = served('readonlyWhen', { dialect: 'cel', source: 'true', meta } as unknown as string, childReadable);
+                        expect((result.document as any).fieldGroups[0].formColumns).toEqual([{ name: 'note' }]);
+                    }
+                }
+            });
+
+            it('leaves out a predicate whose `ast` holds the root, the one beside a `source` the reader sees included', () => {
+                for (const [root, , childReadable] of readers) {
+                    const ast = { op: '.', args: [{ op: 'id', args: root }, 'title'] };
+                    for (const value of [{ dialect: 'cel', source: 'true', ast }, { dialect: 'cel', ast }]) {
+                        const result = served('readonlyWhen', value as unknown as string, [...childReadable, 'title']);
+                        expect((result.document as any).fieldGroups[0].formColumns).toEqual([{ name: 'note' }]);
+                    }
+                }
+            });
+
+            it('reads a long text of unclosed quotes once', () => {
+                const text = "'\\".repeat(200_000);
+                expect(celRootMemberReads(`${text} record.x`, new Set(['record']))).toEqual([UNNAMED_MEMBER]);
+                expect(celRootMemberReads('"""\\'.repeat(100_000), new Set(['record']))).toEqual([]);
+            });
+
+            it('judges a group of this object\'s own children against this object, and keeps every spelling while nothing is denied', () => {
+                const document = (source: string) => ({ name: 'thing', fields: fieldsWith({}), fieldGroups: [
+                    { key: 'parts', label: 'Parts', relatedList: 'thing.parent_id', formColumns: [{ name: 'title', readonlyWhen: source }] },
+                ] });
+                for (const source of spellings.map((s) => s.split('$').join('record'))) {
+                    expect((mask(document(source)) as any).fieldGroups[0].formColumns).toEqual([{ name: 'title' }]);
+                    const whole = applyObjectSchemaMask(document(source), project(['id', 'title', 'secret_score']));
+                    expect((whole.document as any).fieldGroups[0].formColumns).toEqual([{ name: 'title', readonlyWhen: source }]);
+                }
+            });
+        });
+
+        it('[#46538] keeps a column whose `visibleWhen` it leaves out, and any other column\'s', () => {
+            const shown = { ...group, tableColumns: undefined, amountField: undefined, formColumns: [
+                { name: 'note', visibleWhen: { dialect: 'cel', source: 'parent.secret_score > 0' } },
+                { name: 'rate', visibleWhen: { dialect: 'cel', source: "parent.title == 'x'" } },
+            ] };
+            const result = maskWithChild({ name: 'thing', fields: fieldsWith({}), fieldGroups: [shown] }, ['note', 'rate', 'secret_score']);
+            expect((result.document as any).fieldGroups[0].formColumns).toEqual([{ name: 'note' }, shown.formColumns[1]]);
         });
 
         it('deletes a key the child read empties, so the readers fall back to the relationship field\'s own', () => {
@@ -1121,6 +1315,8 @@ describe('[ADR-0106 D1] every position is classified — closed against the live
         const keys = declaredKeys((record._def ?? record.def).valueType);
         expect(keys.filter((key) => !(key in ACTION_NOTICE_POSITIONS)), 'classify each new action notice key').toEqual([]);
         expect(Object.keys(ACTION_NOTICE_POSITIONS).filter((key) => !keys.includes(key))).toEqual([]);
+        // [#46075] The script keys the mask never reads are keys the action declares.
+        expect(ACTION_SCRIPT_KEYS.filter((key) => !(key in action.shape))).toEqual([]);
     });
 
     it('classifies nothing the spec no longer declares', () => {

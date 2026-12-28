@@ -176,10 +176,17 @@ describe('a read met by a starting environment is sent again (objectstack#43217)
     'http://h/api/v1/data/task/query/export',
     'http://h/api/v1/data/task/1/clone',
     'http://h/api/v1/data/query',
+    'http://h/api/v1/email/send',
+    'http://h/api/settings/knowledge/index_status',
+    'http://h/api/settings/knowledge/rebuild',
     'http://h/api/v1/approvals/requests/1/recall',
     'http://h/api/v1/data/task/batch?next=/api/v1/data/task/query',
   ])('any other POST is a write: %s', (url) => {
     expect(isResendableRead(url, { method: 'POST', body: '{}' })).toBe(false);
+  });
+
+  it.each(['http://h/api/v1/security/explain', '/api/v1/email/render'])('a POST of Studio that only reads: %s', (url) => {
+    expect(isResendableRead(url, { method: 'POST', body: '{}' })).toBe(true);
   });
 
   it('a listed POST whose body can be read once is not sent again', () => {

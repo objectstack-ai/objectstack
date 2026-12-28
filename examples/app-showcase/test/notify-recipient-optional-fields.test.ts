@@ -34,6 +34,7 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { defineFlow } from '@objectstack/spec';
+import { RESUME_OPERATOR_ADMISSION } from '@objectstack/spec/contracts';
 
 import stack from '../objectstack.config.js';
 import { Account, Project, Task, ExpenseReport, ExpenseLine } from '../src/data/objects/index.js';
@@ -191,7 +192,8 @@ describe('showcase_task_follow_up (remind the assignee after the wait)', () => {
     const first = await runOnRow(booted, TaskFollowUpFlow, 'showcase_task', task(booted, { status: 'todo', ...fields }));
     const runId = first.result.runId ?? first.run.id;
     expect(runId, 'the run parks at its timer wait').toBeTruthy();
-    const result = await booted.automation.resume(runId);
+    // The wait is timed: a test stands in for its timer as an operator.
+    const result = await booted.automation.resume(runId, { [RESUME_OPERATOR_ADMISSION]: async () => true });
     return { result, record: first.record, ...(await latestRun(booted, TaskFollowUpFlow.name)) };
   }
 

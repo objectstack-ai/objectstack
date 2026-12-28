@@ -86,6 +86,11 @@ describe('syncRecordCurrencyRows', () => {
     expect(out.conditions.map((c) => c.id)).toEqual(['a', 'b', 'c']);
   });
 
+  it('pairs nothing for an amount compared with another field (objectstack#45477)', () => {
+    const value = group([{ id: 'a', field: 'amount', operator: 'greater_than', value: { $field: 'paid' } }]);
+    expect(syncRecordCurrencyRows(value, FIELDS, 'CNY', comparesValue)).toBe(value);
+  });
+
   it('drops a companion whose amount row is gone or no longer pairs', () => {
     const out = syncRecordCurrencyRows(
       group([
@@ -149,6 +154,15 @@ describe('FilterBuilder — a record-mode amount row', () => {
       operator: 'equals',
       value: 'CNY',
     });
+  });
+
+  it('an edit elsewhere leaves an amount compared with another field as it was (objectstack#45477)', () => {
+    const pair = { id: 'a', field: 'amount', operator: 'greater_than' as const, value: { $field: 'budget' } };
+    const { onChange } = renderBuilder(group([pair, { id: 's', field: 'stage', operator: 'equals', value: 'won' }]));
+    expect(screen.queryByTestId('filter-currency-picker')).toBeNull();
+    fireEvent.change(screen.getByDisplayValue('won'), { target: { value: 'lost' } });
+    const emitted: FilterBuilderRowGroup = onChange.mock.calls.at(-1)![0];
+    expect(emitted.conditions).toEqual([pair, { id: 's', field: 'stage', operator: 'equals', value: 'lost' }]);
   });
 
   it('removing the amount row removes its code condition', () => {

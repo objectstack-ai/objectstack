@@ -41,8 +41,11 @@ import {
 import type { ReadPresentationKind } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
+import { objectOf } from './builder-object.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
+import { pgZoneName, pgZoneNamesRead, readPgZoneNames } from './pg-zone-names.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link AggregationFacet} read — every one of
@@ -104,7 +107,11 @@ export class AggregationFacet {
     if (bucketZone !== undefined) {
       if (!this.isPostgres) refuseZonedDateBucket(bucketZone, 'dialect', `dialect '${(this.config as any).client}'`);
       if (resolvedAreaZone(bucketZone) !== bucketZone) refuseZonedDateBucket(bucketZone, 'unresolved', 'driver-sql');
+      // [#46605] The statement binds the name the server knows the zone by:
+      // `connect()` read the names, or this first zoned bucket does.
+      if (!pgZoneNamesRead(this.knex)) await readPgZoneNames(this.knex, options?.transaction as Knex.Transaction | undefined);
     }
+    const statementZone = bucketZone === undefined ? undefined : pgZoneName(this.knex, bucketZone);
     // [#33698] The per-measure `filter`s that carry a condition (`{}` is the
     // vacuous filter, same convention as `where` / `having`): each compiles
     // with the where compiler below, so each is primed and read like a `where`.
@@ -190,7 +197,6 @@ export class AggregationFacet {
     if (query.where) {
       this.applyFilters(builder, query.where, options);
     }
-
     // The same coercion key `applyFilters` just used, so every part of this
     // statement agrees on how each column is stored — the WHERE window, the
     // GROUP BY bucket expression (#3773) and the result presentation (#3797).
@@ -257,7 +263,7 @@ export class AggregationFacet {
           const outKey = g.alias ?? g.field;
           projected.add(outKey);
           if (g.dateGranularity) {
-            const bucket = this.buildDateBucketExpr(g.field, g.dateGranularity, table, columnOf(g.field), bucketZone);
+            const bucket = this.buildDateBucketExpr(g.field, g.dateGranularity, table, columnOf(g.field), statementZone);
             if (!bucket) {
               // [#6212] Was a bare `throw new Error(...)`; see
               // {@link refuseDateBucketedGroupBy} for why it now carries the
@@ -425,9 +431,16 @@ export class AggregationFacet {
         // SQL text around it, so the column stays a knex identifier binding.
         const aggregandClass = fieldExpr === '*' ? undefined : this.aggregandColumnClassOf(table, fieldExpr);
         const dialect = this.dialectName;
+        // [#45794] MySQL answers `min` / `max` over a `BIT` column as bytes, and
+        // `avg` over its text is 0. An external object's boolean may be one, so
+        // it is read as a number there, as `sum` reads it by itself. A
+        // `tinyint(1)` answers the same, but its index no longer serves `min`
+        // and `max`. A managed object (`objectOf` names none) has no such column.
+        const readsBitAsNumber = dialect === 'mysql' && aggregandClass === 'boolean'
+          && (funcName === 'min' || funcName === 'max' || funcName === 'avg') && objectOf(builder) !== undefined;
         const argExpr = dialect === 'mssql'
           ? mssqlAggregandOperandSql(funcName, aggregandClass, '??')
-          : aggregandOperandSql(funcName, aggregandClass, coreSqlDialectOf(dialect), '??');
+          : aggregandOperandSql(funcName, aggregandClass, coreSqlDialectOf(dialect), readsBitAsNumber ? '(?? + 0)' : '??');
         // The operand, conditional when a measure filter compiled: the
         // predicate's bindings precede the column's `??` in the text, so they
         // precede it in the bindings too.
@@ -588,6 +601,10 @@ export class AggregationFacet {
       presentedOutput.set(orderCut.totalGroupsColumn, 'number');
       statement = outer;
     }
+    // [ADR-0170 D3] MySQL: the plan of a fixed-read leaf in any condition this
+    // statement compiles (the where, a measure's filter, a joined object's
+    // scope), stated on the top SELECT: the derived table's own takes no hint.
+    hintFixedReadLeafPlan(statement, primedWhere, (relationJoins ?? []).map((join) => join.parent?.scope));
     let rows: unknown[];
     try {
       rows = await statement;

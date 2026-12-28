@@ -7,4 +7,5 @@
  */
 
 export { SystemFile } from './system-file.object.js';
+export { SystemAttachmentVersion } from './system-attachment-version.object.js';
 export { SystemUploadSession } from './system-upload-session.object.js';

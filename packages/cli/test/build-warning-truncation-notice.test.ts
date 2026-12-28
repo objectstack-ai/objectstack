@@ -137,4 +137,17 @@ describe('[#11529] the author-time advisory printer names what it withheld', () 
   it('control: an empty set prints nothing at all — no notice, no blank advisory block', () => {
     expect(render([])).toBe('');
   });
+
+  it('[#44318] prints an `info` finding under the information sign and a warning under its own', () => {
+    const out = render([{ ...advisory(0), severity: 'warning' }, { ...advisory(1), severity: 'info' }]);
+    expect(out).toContain('⚠ view "views[0]" form: absolute colSpan 0');
+    expect(out).toContain('ℹ view "views[1]" form: absolute colSpan 1');
+    expect(detailCount(out)).toBe(2);
+  });
+
+  it('[#44318] a cut list that holds an `info` finding calls the rest findings, not warnings', () => {
+    const out = render([{ ...advisory(0), severity: 'info' }, ...many(3)], 2);
+    expect(out).toContain('and 2 more author-time finding(s) not shown (2 of 4)');
+    expect(out).not.toContain('author-time warning(s)');
+  });
 });

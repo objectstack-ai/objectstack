@@ -21,7 +21,6 @@ import {
   NUMERIC_VALUE_TYPES,
   SINGLE_OPTION_TYPES,
 } from '@objectstack/spec/browser-safe';
-import { fieldToLabel } from './lookupColumnDisplay.js';
 import type { LookupFilterEntry } from './lookupRecordReference.js';
 import type { RecordPickerFilterColumn } from './RecordPickerDialog.js';
 
@@ -103,7 +102,8 @@ function leavesOneRecordOut({ field, operator, value }: LookupFilterEntry): bool
  * that can match. Otherwise the field's type does, and while the metadata is
  * missing (it arrives after the first render) the column's first entry stands
  * in. A dropdown never offers a value the limit leaves out, and a column with
- * no options to offer takes a text input instead of an empty dropdown.
+ * no options to offer takes a text input instead of an empty dropdown. The
+ * dialog names each column (`lookupColumnHeading`).
  */
 export function filterColumnsFromLimit(
   lookupFilters: readonly LookupFilterEntry[],
@@ -118,7 +118,7 @@ export function filterColumnsFromLimit(
   }
   const drawn = [...byColumn].filter(([, entries]) => !entries.every(leavesOneRecordOut));
   return drawn.map(([field, entries]) => {
-    const column = { field, label: fieldToLabel(field) };
+    const column = { field };
     const lead = entries.find((entry) => entry.operator === 'in') ?? entries[0];
     const listed = Array.isArray(lead.value) && lead.operator !== 'notIn' ? listedOptions(lead.value) : undefined;
     const type = listed ? 'select' : controlForField(fieldsMeta?.[field]) ?? controlForEntry(lead);

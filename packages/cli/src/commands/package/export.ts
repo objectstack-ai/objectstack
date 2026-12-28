@@ -159,7 +159,7 @@ const LEFT_OUT_WHY: Record<LeftOut['reason'], string> = {
  */
 function leftOutNoun(entry: LeftOut): string {
   const type = String(entry.type);
-  if (entry.reason === 'code' || entry.reason === 'deployment_settings' || /[A-Z]/.test(type)) return `\`${type}\``;
+  if (entry.reason === 'code' || entry.reason === 'deployment_settings' || type === 'syncable' || /[A-Z]/.test(type)) return `\`${type}\``;
   return `${type.replace(/_/g, ' ')}${entry.count === 1 ? '' : 's'}`;
 }
 
@@ -175,6 +175,7 @@ export function leftOutLines(leftOut: unknown, withheldMaps: unknown): string[] 
   const lines = (Array.isArray(leftOut) ? leftOut as LeftOut[] : []).map((entry) => {
     const what = `${entry.count} ${leftOutNoun(entry)}`;
     const named = Array.isArray(entry.names) && entry.names.length > 0 ? ` (${quoted(entry.names)})` : '';
+    if (entry.type === 'syncable' && entry.reason === 'not_supported') return `${what}: this file cannot carry it. To keep the package synced on another server, push its files there with \`os push\`.`;
     const why = Object.prototype.hasOwnProperty.call(LEFT_OUT_WHY, entry.reason) ? LEFT_OUT_WHY[entry.reason] : undefined;
     return `${what}${named}: ${why ?? `reason given by the runtime: ${String(entry.reason)}.`}`;
   });

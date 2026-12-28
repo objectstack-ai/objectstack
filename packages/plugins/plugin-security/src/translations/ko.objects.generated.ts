@@ -41,8 +41,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "이 부여가 속한 조직입니다."
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "권한 세트 제공 앱",
+        help: "권한 세트를 제공한 앱입니다. 여러 앱이 같은 이름의 권한 세트를 제공하면 부여에서 이 값으로 어느 앱의 것인지 지정하고, 그 외에는 플랫폼이 자동으로 채웁니다. 권한 세트를 여기에서 만들었거나, 여러 앱이 같은 이름의 권한 세트를 제공하는데 부여에서 앱을 지정하지 않았으면 비어 있습니다."
       },
       granted_by: {
         label: "부여자",
@@ -132,7 +132,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       delegated_from: {
         label: "위임자",
-        help: "이 행이 지닌 권한의 위임자입니다(职务代理). delegated_from이 설정된 행은 다시 위임하거나 스스로 갱신할 수 없으며, 연쇄는 양방향으로 끊깁니다."
+        help: "이 할당으로 직무를 대신하게 한 사람으로, 권한은 이 사람에게서 나옵니다. 대리인은 다시 위임하거나 스스로 연장할 수 없습니다."
       },
       last_certified_at: {
         label: "최근 인증 일시",
@@ -195,7 +195,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       deployment_decision: {
         label: "배포 전체 결정",
-        help: "manage_metadata 권한 보유자가 배포 전체에 대해 이 제안을 승인하거나 닫았으면 true입니다. 이 표시가 있고 승인된 행만 \"모든 사람\" 직위의 부여를 넓힙니다. 이 표시 없이 처리된 행은 시스템이 발견한 것이거나, 승인이 배포 전체 결정이 되기 전에 테넌트 관리자가 정한 것이며, 기준에 그 권한 세트가 아직 없으면 다시 열립니다."
+        help: "메타데이터를 관리할 수 있는 사람이 배포 전체에 대해 이 제안을 승인하거나 닫았으면 true입니다. 이 표시가 있고 승인된 행만 \"모든 사람\" 직위의 부여를 넓힙니다. 이 표시 없이 처리된 행은 시스템이 발견한 것이거나, 승인이 배포 전체 결정이 되기 전에 테넌트 관리자가 정한 것이며, 기준에 그 권한 세트가 아직 없으면 다시 열립니다."
       },
       resolved_by: {
         label: "처리한 사용자",

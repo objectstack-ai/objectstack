@@ -40,13 +40,25 @@
  *   behind its number.
  * - A measure the dataset neither declares nor mints, which the caller cannot
  *   have been answered for anyway.
- * - A scope naming a RELATIONSHIP PATH, as a dotted filter key
- *   (`account.region`) or a dotted `$field` reference: the dataset door joins
- *   it through `include`, while the record list refuses a dotted filter key
- *   (`INVALID_FIELD`, `@objectstack/objectql`'s explicit filter field gate).
- *   The nested-relation form (`{ account: { region: 'emea' } }`) is kept: the
- *   engine serves it on the list as it does on the analytics face.
+ * - A scope with a RELATIONSHIP PATH that the nested form cannot say; see below.
  * - A filter that is not a plain condition object.
+ *
+ * ## A relationship path is written nested
+ *
+ * The dataset door serves a dotted filter key (`account.region`) and a dotted
+ * measure field through `include`, while the record list refuses a dotted key
+ * (`INVALID_FIELD`, `@objectstack/objectql`'s explicit filter field gate) and
+ * serves the nested-relation form (`{ account: { region: 'emea' } }`). Both
+ * read "the relationship points at a record the reader may read, whose field
+ * satisfies the comparison", so a dotted leg is respelled nested. The rewrite
+ * and the paths it leaves alone (under `$not`, compared with a `$field`, past
+ * the hop limit, a join onto another object than the field declares) are
+ * `strategies/cross-object-where.ts`'s, the ones the engine-aggregate strategy
+ * runs the query by. `nestRelationshipPaths` there also leaves alone a path that
+ * the native strategy's join reads differently: one under `$or` beside a branch
+ * that does not need the same related record, and one through a relationship
+ * that holds several records. A path still dotted after it, a dotted `$field`
+ * reference included, leaves the measure out.
  *
  * The scope is a deep copy: the filters are the dataset definition's own
  * objects, which outlive the request, and an answer is handed to callers that
@@ -116,6 +128,8 @@ export function measureDrillScopes(input: {
   measureFilterOf: (measure: string) => FilterCondition | undefined;
   /** What the measure aggregates, or `undefined` when it is not one the dataset answers. */
   sourceOf: (measure: string) => MeasureSource | undefined;
+  /** A leg with its relationship paths written nested, where the nested form says the same. */
+  nestPaths: (leg: Record<string, unknown>) => Record<string, unknown>;
 }): Record<string, FilterCondition> {
   // A Map, then `Object.fromEntries`: every key lands as an own property, a
   // measure named like an `Object.prototype` member included.
@@ -125,7 +139,8 @@ export function measureDrillScopes(input: {
     const source = input.sourceOf(measure);
     if (!source || source.kind === 'derived') continue;
     const parts: unknown[] = [input.filter, input.measureFilterOf(measure), ...valueLegs(source)]
-      .filter((part) => part !== undefined && !(isConditionObject(part) && Object.keys(part).length === 0));
+      .filter((part) => part !== undefined && !(isConditionObject(part) && Object.keys(part).length === 0))
+      .map((part) => (isConditionObject(part) ? input.nestPaths(part) : part));
     if (!parts.every(isConditionObject) || parts.some(namesRelationshipPath)) continue;
     const scope = parts.length === 0 ? {} : parts.length === 1 ? parts[0] : { $and: parts };
     scopes.set(measure, structuredClone(scope) as FilterCondition);

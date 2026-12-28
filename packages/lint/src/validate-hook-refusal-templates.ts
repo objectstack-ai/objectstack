@@ -21,6 +21,11 @@
  * flow run carries and a hook refusal does not, so the runtime cannot render
  * it either. It is refused with the spelling that names the code.
  *
+ * A refusal's sentence has one formatter of its own, `unit`, which prints a
+ * unit code as the unit's name in the reader's language. It is accepted in
+ * `refusals` and refused in `texts`, which are written in the organization's
+ * language and name no unit; every other template refuses it too.
+ *
  * [#34374] A hook's declared texts (`HookSchema.texts`) are the same kind of
  * sentence, filled by the same engine from the same closed scope, so an entry
  * of `texts` that declares `params` is judged here too, at `texts.<key>.message`
@@ -38,26 +43,29 @@
  * on the action collections the action copy pass reads; [#34374 PR2] and an
  * action's declared texts (`ActionSchema.texts`) beside it, at
  * `texts.<key>.message`, as a hook's are.
+ *
+ * [#45979] The translations of a refusal's sentences are judged beside this
+ * module, by the same compile half: `validate-refusal-translation-templates.ts`.
  */
 
-import { validateExpression } from '@objectstack/formula';
+import { templateEngine, validateExpression } from '@objectstack/formula';
 import { recordsOf } from './object-graph.js';
 import type { ExprIssue } from './validate-expressions.js';
 
 type AnyRec = Record<string, unknown>;
 
-const isRec = (v: unknown): v is AnyRec => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isRec = (v: unknown): v is AnyRec => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Every `{{ … }}` hole of a sentence, its inner text as written. */
 const HOLE = /\{\{([^{}]*)\}\}/g;
 
 /** The declared params of an entry, or none. */
-function paramsOf(entry: AnyRec): string[] {
+export function paramsOf(entry: AnyRec): string[] {
   return Array.isArray(entry.params) ? entry.params.filter((p): p is string => typeof p === 'string') : [];
 }
 
 /** The subject a judged sentence belongs to, as a refusal names it. */
-type SentenceSubject = 'hook' | 'action';
+export type SentenceSubject = 'hook' | 'action';
 
 /** The refusal of an argument-less `currency` formatter in one hole, or `undefined`. */
 function currencyWithoutCode(holeText: string, inner: string, noun: SentenceSubject): string | undefined {
@@ -73,8 +81,8 @@ function currencyWithoutCode(holeText: string, inner: string, noun: SentenceSubj
   );
 }
 
-/** One sentence to judge: its path under the declaration, and its text as written. */
-type Sentence = { path: string; text: unknown };
+/** One sentence to judge: its path under the declaration, its text as written, and whether it is a refusal's (one that may name a unit). */
+type Sentence = { path: string; text: unknown; refusal?: true };
 
 /** The sentences of a refusal catalogue whose entry declares `params` — `message` and each `reasons[*].message`. */
 function refusalSentences(refusals: unknown): Sentence[] {
@@ -82,10 +90,10 @@ function refusalSentences(refusals: unknown): Sentence[] {
   if (!isRec(refusals)) return sentences;
   for (const [code, entry] of Object.entries(refusals)) {
     if (!isRec(entry) || paramsOf(entry).length === 0) continue;
-    sentences.push({ path: `refusals.${code}.message`, text: entry.message });
+    sentences.push({ path: `refusals.${code}.message`, text: entry.message, refusal: true });
     if (isRec(entry.reasons)) {
       for (const [reason, sentence] of Object.entries(entry.reasons)) {
-        sentences.push({ path: `refusals.${code}.reasons.${reason}.message`, text: isRec(sentence) ? sentence.message : undefined });
+        sentences.push({ path: `refusals.${code}.reasons.${reason}.message`, text: isRec(sentence) ? sentence.message : undefined, refusal: true });
       }
     }
   }
@@ -103,19 +111,42 @@ function textSentences(texts: unknown): Sentence[] {
   return sentences;
 }
 
+/** One finding of a sentence: why it is refused, and the text it quotes. */
+export interface SentenceRefusal {
+  readonly message: string;
+  readonly source: string;
+}
+
+/**
+ * The compile half over one sentence whose entry declares `params`: every hole
+ * the runtime cannot render, in the order they are named. `isRefusal` says the
+ * sentence is a refusal's (or a refusal's translation), which may name a unit.
+ */
+export function sentenceRefusals(text: string, noun: SentenceSubject, isRefusal: boolean): SentenceRefusal[] {
+  const out: SentenceRefusal[] = [];
+  for (const m of text.matchAll(HOLE)) {
+    const refusal = currencyWithoutCode(m[0], m[1]!, noun);
+    if (refusal !== undefined) out.push({ message: refusal, source: m[0] });
+  }
+  for (const e of validateExpression('template', text).errors) {
+    if (!isRefusal || e.code !== 'invalid-template') {
+      out.push({ message: e.message, source: e.source });
+      continue;
+    }
+    // Compiled again as what it is: a refusal's sentence, which has `unit`.
+    const compiled = templateEngine.compile(text, 'refusal');
+    if (!compiled.ok) out.push({ message: `invalid template: ${compiled.error.message} (holes use \`{{ path }}\`).`, source: e.source });
+  }
+  return out;
+}
+
 /** Every finding `sentences` draw, each located at `owner` + the sentence's path. */
 function judgeSentences(issues: ExprIssue[], owner: string, sentences: readonly Sentence[], noun: SentenceSubject): void {
-  for (const { path, text } of sentences) {
+  for (const { path, text, refusal } of sentences) {
     if (typeof text !== 'string') continue;
-    const where = `${owner} ${path}`;
-    const refuse = (message: string, source: string): void => {
-      issues.push({ where, message, source, severity: 'error' });
-    };
-    for (const m of text.matchAll(HOLE)) {
-      const refusal = currencyWithoutCode(m[0], m[1]!, noun);
-      if (refusal !== undefined) refuse(refusal, m[0]);
+    for (const { message, source } of sentenceRefusals(text, noun, refusal === true)) {
+      issues.push({ where: `${owner} ${path}`, message, source, severity: 'error' });
     }
-    for (const e of validateExpression('template', text).errors) refuse(e.message, e.source);
   }
 }
 

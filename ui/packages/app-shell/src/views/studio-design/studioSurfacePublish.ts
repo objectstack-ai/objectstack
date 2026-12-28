@@ -127,7 +127,7 @@ export function useStudioPublishAction({
                   .getDraft<Record<string, unknown>>(f.type, f.name, draftScope !== null ? { packageId: draftScope } : {})
                   .then((resp) => extractDraftBody(resp) as Record<string, unknown> | null, () => null)
               : null;
-          return [publishRefusalKey(type, f.name), f.name, publishRefusal(f, type, body, locale)] as const;
+          return [publishRefusalKey(type, f.name), f.name, publishRefusal(f, type, body, locale, draftScope)] as const;
         }),
       );
       setPublishRefusals(new Map(kept.map(([key, , refusal]) => [key, refusal])));

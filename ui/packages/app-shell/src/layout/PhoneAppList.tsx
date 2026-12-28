@@ -16,11 +16,15 @@
  * desktop draws Setup as its menu's 「Settings」 row below the apps, and a
  * phone has no such row, so Setup is the list's last row.
  *
+ * In the sheet an app that has areas (objectstack#46242) shows them in its row's
+ * card, four in a row: the open app's at once, another app's from the arrow at
+ * the end of its row. The page at `/home` lists apps alone.
+ *
  * @module
  */
 
 import * as React from 'react';
-import { Check, Search } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useMetadata } from '../providers/MetadataProvider.js';
@@ -30,6 +34,9 @@ import { matchAppBySegment } from '../utils/index.js';
 import { appIdentityKey, isSameApp } from '../utils/appRoute.js';
 import { appSwitcherOrder } from '../console/workbenchApp.js';
 import { AppMark } from './AppMark.js';
+import { AppAreaGrid, MenuAppAreas, useAreaLabel, type AreasOf } from './MenuAppAreas.js';
+import type { OpenAppAreas } from './appAreas.js';
+import type { AreaNavigation } from './useAreaNavigation.js';
 
 export interface PhoneAppListProps {
   /** The app open now (its route segment or its `appIdentityKey`), checked and highlighted in place. */
@@ -38,31 +45,127 @@ export interface PhoneAppListProps {
   onPick: (app: any) => void;
   /** `sheet` inside the switcher, `page` for `/home`. */
   variant: 'sheet' | 'page';
+  /** With `sheet`: the open app's areas, as the sidebar shows them. */
+  openAreas?: OpenAppAreas | null;
+  /** With `sheet`: called when a press opens an area, so the sheet closes. */
+  onAreaOpened?: () => void;
+  /**
+   * With `sheet`: opens the areas. The caller's, because an answer about a
+   * record can come after the sheet has closed.
+   */
+  areaNavigation?: AreaNavigation;
 }
 
+/** How an app's name reads and answers in every row. */
+const ROW_TEXT_CLASS =
+  'text-start text-[15px] font-medium transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring';
 const ROW_CLASS =
-  'flex min-h-12 w-full items-center gap-3 rounded-xl border bg-card px-3 text-left text-[15px] font-medium transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring';
+  `flex min-h-12 w-full items-center gap-3 rounded-xl border bg-card px-3 ${ROW_TEXT_CLASS}`;
+/** The row's name inside the card of an app with areas, which carries the border. */
+const CARD_ROW_CLASS =
+  `flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-3 ${ROW_TEXT_CLASS}`;
+const NO_AREAS: AreasOf = () => null;
 /** The current app's row: highlighted where it sits, never moved. */
 const CURRENT_ROW_CLASS = 'border-primary/40 bg-primary/5 hover:bg-primary/10';
 
-export function PhoneAppList({ activeAppName, onPick, variant }: PhoneAppListProps) {
+export function PhoneAppList(props: PhoneAppListProps) {
+  const { apps } = useMetadata();
+  const { apps: launcherApps } = useLauncherApps(apps || []);
+  if (props.variant === 'page') return <PhoneAppRows {...props} areasOf={NO_AREAS} />;
+  return (
+    <MenuAppAreas apps={apps || []} listed={launcherApps} open={props.openAreas ?? null}>
+      {(areasOf) => <PhoneAppRows {...props} areasOf={areasOf} />}
+    </MenuAppAreas>
+  );
+}
+
+function PhoneAppRows({
+  activeAppName,
+  onPick,
+  variant,
+  openAreas,
+  onAreaOpened,
+  areaNavigation,
+  areasOf,
+}: PhoneAppListProps & { areasOf: AreasOf }) {
   const { t } = useObjectTranslation();
   const { apps: metadataApps } = useMetadata();
   const apps = metadataApps || [];
   const { apps: launcherApps } = useLauncherApps(apps);
   const { appLabel } = useServedAppLabel();
   const [query, setQuery] = React.useState('');
+  // The apps whose areas the reader opened or closed; the open app's start open.
+  const [expanded, setExpanded] = React.useState<Record<string, boolean>>({});
+  const areaLabel = useAreaLabel();
 
   const current = activeAppName
     ? matchAppBySegment(apps.filter((a: any) => a.active !== false), activeAppName)
     : undefined;
   const needle = query.trim().toLocaleLowerCase();
-  const matches = (app: any) => !needle || String(appLabel(app) ?? '').toLocaleLowerCase().includes(needle);
-  const rows = appSwitcherOrder(launcherApps).filter(matches);
+  const matches = (text: string) => text.toLocaleLowerCase().includes(needle);
+  const areaHits = (app: any) => (needle ? (areasOf(app)?.areas ?? []).filter((area) => matches(areaLabel(area))) : []);
+  const rows = appSwitcherOrder(launcherApps).filter(
+    (app: any) => !needle || matches(String(appLabel(app) ?? '')) || areaHits(app).length > 0,
+  );
 
   const row = (app: any) => {
     const isCurrent = isSameApp(app, current);
-    const key = appIdentityKey(apps, app);
+    const key = appIdentityKey(apps, app) ?? app.name;
+    const view = areasOf(app);
+    if (view) {
+      const hits = areaHits(app);
+      const areasOpen = hits.length > 0 || (expanded[key] ?? isCurrent);
+      const areasLabel = t('layout.appSwitcher.areasOf', { defaultValue: 'Areas of {{app}}', app: appLabel(app) });
+      return (
+        <li key={key} className={cn('rounded-xl border bg-card', isCurrent && 'border-primary/40')}>
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={() => {
+                if (!isCurrent && areaNavigation?.openLastArea(view)) onAreaOpened?.();
+                else onPick(app);
+              }}
+              aria-current={isCurrent ? 'true' : undefined}
+              data-testid={`phone-app-row-${key}`}
+              className={CARD_ROW_CLASS}
+            >
+              <AppMark app={app} size="md" />
+              <span className="min-w-0 flex-1 truncate">{appLabel(app)}</span>
+            </button>
+            {/* What a search found is shown as found: there is nothing to close. */}
+            {hits.length === 0 && (
+              <button
+                type="button"
+                aria-label={areasLabel}
+                aria-expanded={areasOpen}
+                onClick={() => setExpanded((prev) => ({ ...prev, [key]: !areasOpen }))}
+                data-testid={`phone-app-toggle-${key}`}
+                className="flex size-12 shrink-0 items-center justify-center rounded-xl text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {areasOpen ? (
+                  <ChevronDown className="size-5" aria-hidden />
+                ) : (
+                  <ChevronRight className="size-5 rtl:rotate-180" aria-hidden />
+                )}
+              </button>
+            )}
+          </div>
+          {areasOpen && (
+            <AppAreaGrid
+              variant="sheet"
+              label={areasLabel}
+              areas={hits.length > 0 ? hits : view.areas}
+              activeAreaId={isCurrent ? openAreas?.activeAreaId : null}
+              onPick={(areaId) => {
+                areaNavigation?.openArea(view, areaId);
+                onAreaOpened?.();
+              }}
+              testIdPrefix={`phone-app-${key}`}
+            />
+          )}
+        </li>
+      );
+    }
     return (
       <li key={key}>
         <button

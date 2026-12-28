@@ -44,6 +44,13 @@
       "evidence": "packages/spec/src/ui/report.zod.ts (reportSelectionOrder), packages/services/service-analytics/src/dataset-executor.ts (resolveOrdering/applyOrdering)",
       "note": "framework#3916. Authored ordering, most significant key first; each `by` names a `rows`/`columns` dimension or a `values` measure the report selects (validated by the schema's superRefine; a `joined` report orders per block). `reportSelectionOrder` lowers the list to `DatasetSelection.order` and the executor applies it over the ASSEMBLED grid — after measure-scoped filters merge, `__compare` columns attach and derived measures evaluate — so a derived measure is a valid sort key. objectui: `DatasetReportRenderer`'s `useDatasetRows` (the single fetch choke point) carries it onto the posted selection across all four paths — grouped table, embedded chart, matrix cross-tab, per joined block — with `readOrder` lowering and `scopeOrder` narrowing it to each sub-selection, plus the ordering in the refetch signature (objectui#2964). Flipped from `planned` + authorWarn once that landed. Separate and independently live: a selected TIME dimension defaults to ascending server-side, so month/quarter matrix columns are chronological with no `order` declared at all."
     },
+    "hideZeroRows": {
+      "status": "live",
+      "verifiedAt": "2026-12-24",
+      "evidenceScope": "in-repo",
+      "evidence": "ui/packages/plugin-report/src/DatasetReportRenderer.tsx#useDatasetRows (posts it as `DatasetSelection.hideZeroRowsBy`); packages/services/service-analytics/src/zero-rows.ts#withoutZeroRows (leaves the rows out; `DatasetExecutor` calls it before the order and the page); packages/services/service-analytics/src/__tests__/hide-zero-rows.test.ts; ui/packages/plugin-report/src/__tests__/DatasetReportRenderer.test.tsx (describe `hideZeroRows`)",
+      "note": "#44467. LIVE: the report renderer sends the dimensions that make one drawn row (every `rows` dimension of a flat table, the down axis of a cross-tab, the `xAxis` of the embedded chart) and the executor leaves out the groups whose every number is 0. Zero is judged in one place, `zero-rows.ts`: a sum at the decimal places its field declares, else its currency's; totals groupings run without it. The export writes the drawn table, so it follows. A line, area, radar or combo chart keeps every category. `true` is refused beside `chart.showEmptyGroups` and on a `joined` container; a block carries its own (`blocks[].hideZeroRows`, sent by the joined branch the same way). The report builder and the Studio form both offer it."
+    },
     "drilldown": {
       "status": "live",
       "note": "objectui: DatasetReportRenderer.tsx:697 — click-through to underlying records (default on; set false to disable)."
@@ -98,6 +105,20 @@
           "verifiedAt": "2026-10-28",
           "evidence": "ui/packages/plugin-report/src/ReportDateRange.tsx#ReportDateRangeControl",
           "note": "Whether the chip offers Custom… (two date inputs whose `[start, end]` goes on the wire). `false` removes the item; absent = true."
+        }
+      }
+    },
+    "userFilters": {
+      "status": "live",
+      "verifiedAt": "2026-12-28",
+      "evidence": "ui/packages/plugin-report/src/ReportUserFilters.tsx#useReportUserFilters, ui/packages/plugin-report/src/DatasetReportRenderer.tsx#DatasetReportRenderer",
+      "note": "#46446. The filters a report gives its reader, `{ dimensions: [...] }`: a list view's and a page's `userFilters` under a report's own word. Refused on a `joined` container and on a block, and not read there. LIVE: a non-joined report that declares it draws one record picker per named dimension above its body (ReportUserFilters.tsx#ReportUserFilterControls), and a choice becomes one filter on the object field the dimension reads (`$in`, or `$contains` for a field holding several values), joined to the report's own `runtimeFilter` where a period naming one end already joins, so the table, its totals, the chart, the comparison and every drill carry it and the export writes the narrowed table. When the records form a tree (their object has a `tree` field), the choice is the chosen records and every record below them the reader may open, read level by level (ui/packages/core/src/utils/treeDescendants.ts#readTreeDescendants); past 1,000 records the report says so in place of its numbers. A reader who may not read the `tree` field gets the chosen records only, and every control says which of the two it counts. A dimension whose field or object the reader may not read, or whose object definition cannot be read, draws no control. The dataset-aware half is the `@objectstack/lint` rule validate-report-user-filters.ts. Pinned by ui/packages/plugin-report/src/__tests__/DatasetReportRenderer.userFilters-46446.test.tsx.",
+      "children": {
+        "dimensions": {
+          "status": "live",
+          "verifiedAt": "2026-12-28",
+          "evidence": "ui/packages/plugin-report/src/ReportUserFilters.tsx#readUserFilterDimensions",
+          "note": "The dataset dimensions the reader may filter by, in the order the controls stand. Each name is resolved through the dataset definition to the object field it reads; a dimension need not be in `rows` or `columns`. The control is labelled with the dimension's own label, else the field's."
         }
       }
     },

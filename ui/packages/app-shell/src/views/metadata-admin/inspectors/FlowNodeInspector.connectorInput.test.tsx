@@ -18,6 +18,10 @@
 
 // The source loads this lazily; pay that load at collection, not inside a
 // case's clocked window.
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/lint';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
@@ -127,6 +131,12 @@ function typedFieldInput(labelText: string): HTMLInputElement {
   return input as HTMLInputElement;
 }
 
+/** The key cell of the untyped repeater that holds `key`: a picker over the declared inputs, or the plain box. */
+function repeaterKey(key: string): HTMLElement | null {
+  const picker = screen.queryAllByRole('combobox', { name: 'Key' }).find((el) => el.textContent === key);
+  return picker ?? screen.queryByDisplayValue(key);
+}
+
 /** The node as the inspector would write it back, read off the last onPatch. */
 function patchedInput(onPatch: ReturnType<typeof vi.fn>): unknown {
   expect(onPatch).toHaveBeenCalled();
@@ -188,9 +198,9 @@ describe('#4305 — the Input section derives typed fields from the descriptor i
     // against correct behaviour (measured: it did).
     await screen.findByText('Channel');
     // …never re-offering a key that now has its own typed field.
-    await waitFor(() => expect(screen.queryByDisplayValue('channel')).toBeNull());
+    await waitFor(() => expect(repeaterKey('channel')).toBeNull());
     // The repeater survives, holding ONLY the undeclared key.
-    expect(screen.getByDisplayValue('legacy_note')).toBeTruthy();
+    expect(repeaterKey('legacy_note')).toBeTruthy();
   });
 
   it('editing an extra through the repeater preserves the typed keys (the commit MERGES, never replaces)', async () => {
@@ -200,7 +210,7 @@ describe('#4305 — the Input section derives typed fields from the descriptor i
     await screen.findByText('Channel');
     // Grab the cell only once the repeater has resynced to the extras-only rows
     // — the pre-resync element is replaced, so editing it would commit nothing.
-    await waitFor(() => expect(screen.queryByDisplayValue('channel')).toBeNull());
+    await waitFor(() => expect(repeaterKey('channel')).toBeNull());
     const extraValue = screen.getByDisplayValue('keep me');
     fireEvent.change(extraValue, { target: { value: 'edited' } });
     fireEvent.blur(extraValue);
@@ -235,9 +245,9 @@ describe('#4305 — the Input section derives typed fields from the descriptor i
 
     await screen.findByText('Channel');
     // …while the declared key it DOES cover has moved to its typed field.
-    await waitFor(() => expect(screen.queryByDisplayValue('channel')).toBeNull());
+    await waitFor(() => expect(repeaterKey('channel')).toBeNull());
     // The legacy key the closed schema does not declare is still reachable…
-    expect(screen.getByDisplayValue('legacy_note')).toBeTruthy();
+    expect(repeaterKey('legacy_note')).toBeTruthy();
     expect(typedFieldInput('Channel').value).toBe('C123');
   });
 });
@@ -248,8 +258,8 @@ describe('objectstack#33838 — the extras repeater follows the run\'s declared-
     const { onPatch } = renderInspector(makeDraft());
 
     await screen.findByText('Channel');
-    await waitFor(() => expect(screen.queryByDisplayValue('channel')).toBeNull());
-    expect(screen.getByDisplayValue('legacy_note')).toBeTruthy();
+    await waitFor(() => expect(repeaterKey('channel')).toBeNull());
+    expect(repeaterKey('legacy_note')).toBeTruthy();
     const marks = screen.getAllByTestId('flow-kv-key-refusal');
     expect(marks).toHaveLength(1);
     expect(marks[0].getAttribute('role')).toBe('alert');
@@ -264,8 +274,8 @@ describe('objectstack#33838 — the extras repeater follows the run\'s declared-
     renderInspector(makeDraft());
 
     await screen.findByText('Channel');
-    await waitFor(() => expect(screen.queryByDisplayValue('channel')).toBeNull());
-    expect(screen.getByDisplayValue('legacy_note')).toBeTruthy();
+    await waitFor(() => expect(repeaterKey('channel')).toBeNull());
+    expect(repeaterKey('legacy_note')).toBeTruthy();
     expect(screen.queryByTestId('flow-kv-key-refusal')).toBeNull();
   });
 
@@ -280,9 +290,34 @@ describe('objectstack#33838 — the extras repeater follows the run\'s declared-
     renderInspector(makeDraft({ channel: 'C123', body: '{"a":1}' }));
 
     await screen.findByText('Channel');
-    await waitFor(() => expect(screen.queryByDisplayValue('channel')).toBeNull());
-    expect(screen.getByDisplayValue('body')).toBeTruthy();
+    await waitFor(() => expect(repeaterKey('channel')).toBeNull());
+    expect(repeaterKey('body')).toBeTruthy();
     expect(screen.queryByTestId('flow-kv-key-refusal')).toBeNull();
+  });
+
+  it('the declared key is picked in the shared combo, and a typed key it does not declare is kept and marked (objectstack#44784)', async () => {
+    mockRegistry([
+      {
+        key: 'chat.postMessage',
+        label: 'Post Message',
+        inputSchema: { type: 'object', properties: { channel: { type: 'string' }, body: {} }, additionalProperties: false },
+      },
+    ]);
+    const { onPatch } = renderInspector(makeDraft());
+
+    await screen.findByText('Channel');
+    await waitFor(() => expect(repeaterKey('channel')).toBeNull());
+    expect(screen.getAllByTestId('flow-kv-key-refusal')).toHaveLength(1);
+    fireEvent.click(repeaterKey('legacy_note')!);
+    fireEvent.click(screen.getByRole('option', { name: 'body' }));
+    expect(patchedInput(onPatch)).toEqual({ channel: 'C123', body: 'keep me' });
+    expect(screen.queryByTestId('flow-kv-key-refusal')).toBeNull();
+
+    fireEvent.click(repeaterKey('body')!);
+    fireEvent.change(screen.getByPlaceholderText('Search or type…'), { target: { value: 'extra' } });
+    fireEvent.click(screen.getByRole('option', { name: /extra/ }));
+    expect(patchedInput(onPatch)).toEqual({ channel: 'C123', extra: 'keep me' });
+    expect(screen.getAllByTestId('flow-kv-key-refusal')).toHaveLength(1);
   });
 });
 
@@ -292,7 +327,7 @@ describe('#4305 — pins that must NOT move', () => {
     renderInspector(makeDraft({ channel: 'C123', legacy_note: 'keep me' }, 'plain'));
 
     expect(await screen.findByDisplayValue('channel')).toBeTruthy();
-    expect(screen.getByDisplayValue('legacy_note')).toBeTruthy();
+    expect(repeaterKey('legacy_note')).toBeTruthy();
     // …and no schema-derived field appeared.
     expect(screen.queryByText('Thread Ts')).toBeNull();
   });

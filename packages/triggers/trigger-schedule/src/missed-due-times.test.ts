@@ -3,10 +3,12 @@
 // [#25235] The due times a silence swallowed — the instants the schedule owed a
 // fire strictly after the previous kernel's last-alive instant and up to now.
 
-import { describe, it, expect } from 'vitest';
+import { Cron } from 'croner';
+import { describe, it, expect, vi } from 'vitest';
 import { dueTimesInSilence, DROPPED_DUE_TIME_COUNT_CEILING } from './missed-due-times.js';
 import { computeTickWindow } from './schedule-trigger.js';
 
+const previousRuns = Cron.prototype.previousRuns;
 const iso = (dates: readonly Date[]) => dates.map((d) => d.toISOString());
 
 /** The run history's default per-flow cap — what the engine answers for `limit`. */
@@ -131,6 +133,32 @@ describe('dueTimesInSilence', () => {
             for (const due of dueTimes) {
                 expect(computeTickWindow(schedule, due)?.startedAt).toBe(due.toISOString());
             }
+        }
+    });
+
+    it('[#46223] a short silence costs a short walk, at a daylight-saving change too', () => {
+        const asks: number[] = [];
+        const walk = vi.spyOn(Cron.prototype, 'previousRuns').mockImplementation(function (this: Cron, n: number, reference?: Date | string) {
+            asks.push(n);
+            return previousRuns.call(this, n, reference);
+        });
+        try {
+            const silent = dueTimesInSilence(
+                { type: 'cron', expression: '0 9 * * 1', timezone: 'UTC' },
+                new Date('2026-10-22T07:00:00Z'), new Date('2026-10-22T09:00:00Z'), 100,
+            );
+            expect(silent).toEqual({ dueTimes: [], dropped: null });
+            expect(asks).toEqual([2]);
+
+            // 02:30 does not exist on 2026-03-08 in New York; that day's fire is answered once.
+            const { dueTimes } = dueTimesInSilence(
+                { type: 'cron', expression: '30 2 * * *', timezone: 'America/New_York' },
+                new Date('2026-02-20T00:00:00Z'), new Date('2026-03-10T12:00:00Z'), 100,
+            );
+            expect(new Set(dueTimes.map((due) => due.getTime())).size).toBe(dueTimes.length);
+            expect(dueTimes).toHaveLength(19);
+        } finally {
+            walk.mockRestore();
         }
     });
 });

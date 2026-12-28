@@ -384,12 +384,14 @@ export async function backfillStoredReferencePackagesAtBoot(
     logger: StoredReferenceBackfillLogger,
 ): Promise<StoredReferenceBackfillReport[]> {
     const reports: StoredReferenceBackfillReport[] = [];
-    for (const reference of STORED_AUTOMATION_REFERENCES) {
-        if (!carries(reference.object)) continue;
-        let report: StoredReferenceBackfillReport;
-        try {
-            report = await backfillStoredReferencePackages(engine, reference, holderOf);
-        } catch (e: unknown) {
+    // [#46223] Each reference is its own table, so the passes run side by side; what they
+    // did is said in the order the references are listed.
+    const references = STORED_AUTOMATION_REFERENCES.filter((reference) => carries(reference.object));
+    const passes = await Promise.allSettled(references.map((reference) => backfillStoredReferencePackages(engine, reference, holderOf)));
+    for (const [at, pass] of passes.entries()) {
+        const reference = references[at]!;
+        if (pass.status === 'rejected') {
+            const e: unknown = pass.reason;
             logger.warn(
                 `[automation] the ${reference.object}.${reference.packageColumn} backfill did not finish: rows that name no package ` +
                     'keep naming none, every reader still reads the name as before, and the next boot tries again.',
@@ -397,8 +399,8 @@ export async function backfillStoredReferencePackagesAtBoot(
             );
             continue;
         }
-        reports.push(report);
-        logStoredReferenceBackfill(report, logger);
+        reports.push(pass.value);
+        logStoredReferenceBackfill(pass.value, logger);
     }
     return reports;
 }

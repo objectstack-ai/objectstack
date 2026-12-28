@@ -25,8 +25,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "割り当ての UUID。"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and the permission set assigned to them (computed on read)"
+        label: "タイトル",
+        help: "レコードのタイトル：ユーザーと、割り当てられた権限セット（読み取り時に計算）"
       },
       user_id: {
         label: "ユーザー",
@@ -41,8 +41,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "この付与が属する組織。"
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "権限セットの提供元アプリ",
+        help: "権限セットの提供元のアプリ。同じ名前の権限セットを複数のアプリが提供している場合に、付与側がどのアプリのものかを指定します。それ以外はプラットフォームが自動で入力します。権限セットをここで作成した場合や、複数のアプリが同じ名前の権限セットを提供していて付与に指定がない場合は空です。"
       },
       granted_by: {
         label: "付与者",
@@ -81,7 +81,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The grant is active from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts grants nothing. Leave Valid From empty for a grant that starts at once."
+        message: "「有効終了」は「有効開始」より後にする必要があります。付与は「有効開始」から「有効終了」の直前まで有効なため、開始時点またはそれより前に終わる期間では何も付与されません。すぐに開始する付与の場合は、「有効開始」を空のままにしてください。"
       }
     }
   },
@@ -95,8 +95,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "ユーザーポジション割り当ての UUID。"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and the position they hold (computed on read)"
+        label: "タイトル",
+        help: "レコードのタイトル：ユーザーと、担当するポジション（読み取り時に計算）"
       },
       user_id: {
         label: "ユーザー",
@@ -132,7 +132,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       delegated_from: {
         label: "委任元",
-        help: "この行が担う権限の委任者（職務代理）。delegated_from が設定された行は、それ自体を再委任できず、自己更新もできません——連鎖は双方向で断ち切られます。"
+        help: "この割り当てで代理される人。権限はこの人のものです。代理人は、さらに委任することも、自分で期間を延ばすこともできません。"
       },
       last_certified_at: {
         label: "最終認証日時",
@@ -151,7 +151,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       reserved_identity_position: {
-        message: "'position' cannot spell a framework-reserved built-in identity name (platform_admin, org_owner, org_admin, org_member, org_external). These names are built-in identities: the platform projects them into current_user.positions from their own sources of truth, and a row spelling one is not an assignment of that identity. Choose a different name."
+        message: "'position' には、フレームワークが予約している組み込み ID の名前（platform_admin、org_owner、org_admin、org_member、org_external）を指定できません。これらは組み込みの ID であり、プラットフォームがそれぞれの正本から current_user.positions に反映します。これらの名前を書いた行は、その ID の割り当てにはなりません。別の名前を選んでください。"
       }
     }
   },
@@ -186,20 +186,20 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "ステータス",
-        help: "保留中 = 決定待ち。確認済み = 「全メンバー」のポジションにこの権限セットが含まれている（承認されたか、もともと基準に含まれていた）。却下済み = 却下または取り消された。",
+        help: "保留中 = 決定待ち。確認済み = 「全メンバー」のポジションにこの権限セットが含まれている（承認されたか、もともと基準に含まれていた）。閉じた = 提案が閉じられたか、取り消された。",
         options: {
           pending: "保留中",
           confirmed: "確認済み",
-          dismissed: "却下済み"
+          dismissed: "閉じた"
         }
       },
       deployment_decision: {
         label: "デプロイ全体の決定",
-        help: "manage_metadata 権限の保有者が、デプロイ全体としてこの提案を承認または却下した場合に true。このフラグがあり承認済みの行だけが「全メンバー」のポジションの付与を広げます。フラグのない処理済みの行は、システムが検出したものか、承認がデプロイ全体の決定になる前にテナント管理者が決めたもので、基準にその権限セットが含まれていない限り再度開かれます。"
+        help: "メタデータの管理を許可された人が、デプロイ全体としてこの提案を承認したか閉じた場合に true。このフラグがあり承認済みの行だけが「全メンバー」のポジションの付与を広げます。フラグのない処理済みの行は、システムが検出したものか、承認がデプロイ全体の決定になる前にテナント管理者が決めたもので、基準にその権限セットが含まれていない限り再度開かれます。"
       },
       resolved_by: {
         label: "対応者",
-        help: "提案を承認または却下した人。確認済みで空欄の場合は、提案から承認されたのではなく、その権限セットがもともと「全メンバー」のポジション（デプロイの基準）に含まれていたことを示します。"
+        help: "提案を承認したか閉じた人。確認済みで空欄の場合は、提案から承認されたのではなく、その権限セットがもともと「全メンバー」のポジション（デプロイの基準）に含まれていたことを示します。"
       },
       resolved_at: {
         label: "対応日時",

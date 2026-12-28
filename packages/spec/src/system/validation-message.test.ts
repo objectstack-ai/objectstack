@@ -41,6 +41,11 @@ describe('validation message catalog — completeness', () => {
   it('every template names the field via {{label}}, never a bare API name', () => {
     for (const [locale, catalog] of Object.entries(BUILTIN_VALIDATION_MESSAGES)) {
       for (const [key, template] of Object.entries(catalog)) {
+        // A part's name is a word `required_parts` puts into its sentence, not a sentence.
+        if (key.startsWith('address_part_')) {
+          expect(template, `${locale}.${key}`).not.toContain('{{');
+          continue;
+        }
         expect(template, `${locale}.${key}`).toContain('{{label}}');
         expect(template, `${locale}.${key}`).not.toContain('{{field}}');
       }
@@ -62,6 +67,7 @@ describe('validation message catalog — completeness', () => {
       max_precision_scaled: ['{{precision}}', '{{scale}}', '{{actual}}'],
       min_length: ['{{minLength}}', '{{actual}}'],
       max_length: ['{{maxLength}}', '{{actual}}'],
+      required_parts: ['{{parts}}'],
       invalid_option: ['{{allowed}}'],
       invalid_option_value: ['{{value}}', '{{allowed}}'],
       invalid_transition: ['{{from}}', '{{to}}'],

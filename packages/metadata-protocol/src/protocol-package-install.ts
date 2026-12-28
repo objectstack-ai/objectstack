@@ -392,9 +392,17 @@ export async function installPackage(
     // above refuses it.) Judged on the namespace the package ends up
     // holding — the one the default below settles — not only on the key as
     // sent.
-    const heldNamespace = typeof manifest.namespace === 'string' && manifest.namespace
-        ? manifest.namespace
-        : deriveNamespaceFromPackageId(manifest.id) ?? undefined;
+    //
+    // [#44771] Without a declared namespace, an install over an installed
+    // package keeps the one that package holds; only a package with none
+    // stored takes the derived default. The package's objects already carry
+    // the stored prefix, and the derivation may answer another one than it did
+    // when the package was created.
+    const nonEmpty = (value: unknown): string | undefined =>
+        typeof value === 'string' && value !== '' ? value : undefined;
+    const heldNamespace = nonEmpty(manifest.namespace)
+        ?? nonEmpty(this.engine.registry.getPackage?.(manifest.id)?.manifest?.namespace)
+        ?? deriveNamespaceFromPackageId(manifest.id) ?? undefined;
     const reservedRefusal = platformReservedMarkerRefusal({ ...manifest, namespace: heldNamespace }, {
         packageId: manifest.id,
         installed: (id) => this.engine.registry.getPackage?.(id),
@@ -426,13 +434,11 @@ export async function installPackage(
     // compile time, but runtime-created packages never take that path — so
     // the rule was silently inert for them. Derive a default namespace from
     // the package id (`com.example.leave` → `leave`) so the prefix can be
-    // enforced at publish. An explicitly declared namespace always wins.
+    // enforced at publish. An explicitly declared namespace always wins, then
+    // the one the installed package holds (settled above).
     // Set it on the single `manifest` object shared by the in-memory
     // registry and the durable `sys_packages` row below, so both agree.
-    if (typeof manifest.namespace !== 'string' || !manifest.namespace) {
-        const derived = deriveNamespaceFromPackageId(manifest.id);
-        if (derived) manifest.namespace = derived;
-    }
+    if (heldNamespace) manifest.namespace = heldNamespace;
 
     // ADR-0087 D1 — protocol handshake. Refuse a package whose declared
     // `engines.protocol` range excludes this runtime's major BEFORE writing
@@ -570,7 +576,7 @@ export async function updatePackage(
     this: Pick<PackageInstallHost, 'engine' | 'packagePersistService'>,
     request: {
     packageId: string;
-    patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string> };
+    patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string>; syncable?: boolean };
 }): Promise<{ package: any; message: string }> {
     // [#40333, ADR-0146 D3 merge question 21] The organization customization
     // package's manifest is the platform's: refused before the registry edit.

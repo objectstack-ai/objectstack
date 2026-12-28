@@ -32,6 +32,7 @@
  * ({@link hostedDoorConfirms}); the unique-scope family is this door's alone.
  */
 
+import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
 import { schemaUpgradeRefusalOf, SCHEMA_UPGRADE_CONFIRMATION_REQUIRED, type SchemaUpgradeReading } from './schemaUpgradePlan.js';
 
 /** The unique-scope refusal's code (`GLOBAL_UNIQUE_CONFIRMATION_REQUIRED` in `@objectstack/types`). */
@@ -49,8 +50,9 @@ export interface InstallConfirmFinding {
 /** A refusal the install-local door answered, read with its findings and the confirmation that answers them. */
 export type InstallConfirmRefusal =
   | { family: 'uniqueScope'; findings: InstallConfirmFinding[]; ids: string[] }
-  | { family: 'accessUpgrade'; findings: InstallConfirmFinding[]; findingSet: string }
-  | { family: 'schemaUpgrade'; plan: Extract<SchemaUpgradeReading, { status: 'confirm' }> };
+  /** `closedSets`, here and below: the sets the update would leave granting nothing, which no token confirms. */
+  | { family: 'accessUpgrade'; findings: InstallConfirmFinding[]; findingSet: string; closedSets?: ClosedPermissionSet[] }
+  | { family: 'schemaUpgrade'; plan: Extract<SchemaUpgradeReading, { status: 'confirm' }>; closedSets?: ClosedPermissionSet[] };
 
 export type InstallConfirmFamily = InstallConfirmRefusal['family'];
 
@@ -113,9 +115,11 @@ export function installConfirmRefusalOf(error: unknown): { family: InstallConfir
   const e = error as { code?: unknown; details?: unknown } | null | undefined;
   const family = familyOfCode(e?.code);
   if (!family) return null;
+  const closed = closedSetsOf(e?.details);
+  const beside = closed.length > 0 ? { closedSets: closed } : {};
   if (family === 'schemaUpgrade') {
     const plan = schemaUpgradeRefusalOf(error);
-    return { family, refusal: plan && plan.status === 'confirm' ? { family, plan } : null };
+    return { family, refusal: plan && plan.status === 'confirm' ? { family, plan, ...beside } : null };
   }
   const details = e && isRecord(e.details) ? e.details : null;
   const raw = details && Array.isArray(details.findings) ? details.findings : null;
@@ -129,7 +133,7 @@ export function installConfirmRefusalOf(error: unknown): { family: InstallConfir
   const findingSet = str(details?.findingSet);
   const findings = raw.map(accessFindingOf);
   if (!findingSet || findings.some((f) => f === null)) return { family, refusal: null };
-  return { family, refusal: { family, findings: findings as InstallConfirmFinding[], findingSet } };
+  return { family, refusal: { family, findings: findings as InstallConfirmFinding[], findingSet, ...beside } };
 }
 
 /** The confirmations sent before, with this refusal's confirmation added (replacing that family's earlier one). */

@@ -50,7 +50,7 @@ export const LIST_VIEW_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
 
 export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
   rule: 'list-view-field-dotted',
-  covers: 'which list-view positions refuse a dotted path, and why',
+  covers: 'which list-view positions take a dotted path, and why',
   paragraphs: [
     LIST_VIEW_HEAD_ONLY,
     'Column: a `columns[]` entry may name one field of a related record, `<lookup>.<field>` ' +
@@ -67,7 +67,18 @@ export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       'fails the whole list on such a column, so an app package that uses it must require this platform ' +
       'version in its `engines`.',
     'Every other position is judged by the verdict of the door its name reaches.',
-    'Filter: the view\'s `filter`, its `userFilters.tabs[].filter` and ' +
+    'Filter, one served form: a key of the view\'s own `filter` may name one field of a related record, ' +
+      '`account.industry`, under the rule of a related column, and the tail may not be a formula field, which ' +
+      'has no stored column. Nor may the related object be closed to the data API: with `enable.apiEnabled: false`, ' +
+      'or an `enable.apiMethods` that lacks `list`, the server refuses the condition and the whole list with it, so ' +
+      'open the object or filter on the bound object itself (not judged when that object is not in this stack). The list sends it as a condition on the related record, never as a dotted name, ' +
+      'so it holds in a board, a gallery, a map or a timeline as in a grid: it chooses records, and nothing ' +
+      'draws it. Still refused where another reader sends the stored filter as it is written: in `userFilters`, ' +
+      'in a `calendar` view (its subscription feed), in a view of `sys_audit_log` (the audit log page), and in a ' +
+      'view that a page of the same stack names, in the `dataSource.view` of a block other than `list-view`, in ' +
+      'a related list\'s `parentDataSource` or in the page\'s `record`. The platform version to require is the ' +
+      'one of a related column.',
+    'Filter, every other dotted key: the view\'s `filter`, its `userFilters.tabs[].filter` and ' +
       '`userFilters.fields` are judged by the head\'s class, through the classifier the door ' +
       'itself uses (`classifyDottedFilterHead`). A relation head stores the related record\'s id, ' +
       'not an embedded document; a virtual head is computed on read, so no driver materialises a ' +
@@ -88,19 +99,32 @@ export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       'fails those views, but both read the name as a flat key of each fetched row, walking no path, so every ' +
       'card lands in one empty group, and the grid of the same grouping could not walk it either. A name with ' +
       'an empty head (`.name`) names no field and is refused alike.',
-    'Two positions warn. Sort: the server refuses a dotted `sort[].field` (`assertSortFieldsExist`, ' +
-      '`400 INVALID_SORT`) on every load of the list. Row colour: the grid reads `rowColor.field` as a flat key ' +
+    'Sort: the server orders by the object\'s own columns, so it refuses a dotted name in `sort` whatever its head ' +
+      '(`assertSortFieldsExist`, `400 INVALID_SORT`). A page block then shows an error in place of its records. A list ' +
+      'view leaves the entry out of its request, so the rows come in another order while the toolbar still names the ' +
+      'sort. Judged on every list view and, under this same id, on every ' +
+      'stored page sort: a block\'s `sort` or `dataSource.sort`, a related list\'s `parentDataSource.sort`, a list ' +
+      'page\'s `interfaceConfig.sort` and an app page\'s `record.sort`.',
+    'Some positions warn. Row colour: the grid reads `rowColor.field` as a flat key ' +
       'of the row, walking no path, so a dotted name colours no row. Name a field of the bound object itself.',
+    'Only a grid draws a field of a related record. Every other layout but a gantt reads the name as a flat key of the row, ' +
+      'so it warns at `kanban.columns`, `gallery.visibleFields` and `tree.fields`, where the card or the cell shows ' +
+      'nothing for it; at `titleField` of a `kanban`, `gallery`, `calendar`, `timeline` or `map` block and at ' +
+      '`tree.labelField`, where the record goes by its own name or by none; and at `gallery.coverField` and ' +
+      '`map.descriptionField`, which stay empty. A `columns[]` entry warns only where no reader can open the view ' +
+      'as a grid: its `type` is another kind and `appearance.allowedVisualizations` does not list `grid`. Show the ' +
+      'field in a grid view, offer a grid in `appearance.allowedVisualizations`, or name the whole lookup.',
     'The ways out: at a column, show the whole lookup column instead; at a filter position, ' +
-      'filter on a column of the bound object itself; at a grouping level whose head is a single-valued ' +
+      'filter on a column of the bound object itself, or use the served form above; at a sort, sort by a field of the bound object; at a grouping level whose head is a single-valued ' +
       'relation, group by that relation itself, one group per related record. At any of them, denormalise ' +
       'the value onto the bound object — a stored field, written when the source changes — and name that.',
     'Not judged, because each is read client-side out of the fetched row, where a dotted path ' +
-      'walks an embedded record: `gantt.quickFilters[].field`, `gantt.tooltipFields[]` and every ' +
-      'renderer binding. Calendar, timeline, gantt and map views do not read grouping, and a board reads no ' +
-      'level past its first, so those levels are not judged. An unknown `sort` name is `sort-field-unknown`. An error ' +
-      'everywhere but at `sort` and `rowColor`: every other judged position is refused outright by its door, groups every record into one ' +
-      'empty group, or is a column the console cannot request.',
+      'walks an embedded record: `gantt.quickFilters[].field`, `gantt.tooltipFields[]` and ' +
+      '`gantt.titleField`. Nor are the bindings that place, colour, group or sum a record (a date, a `colorField`, a ' +
+      '`groupByField`, `kanban.summarizeField`), `hiddenFields` and `fieldOrder`. Calendar, timeline, gantt and map ' +
+      'views do not read grouping, and a board reads no level past its first, so those levels are not judged. An ' +
+      'unknown `sort` name is `sort-field-unknown`. An error everywhere but at the positions named above as ' +
+      'warning: every other judged position is refused outright by its door, groups every record into one empty group, or is a column the console cannot request.',
   ],
 };
 
@@ -304,5 +328,30 @@ export const LIST_VIEW_OBJECT_UNKNOWN_EXPLANATION: RuleExplanation = {
       'where a stack is one app and an unresolved binding may be a dependency package\'s object the ' +
       'stack does not carry, so the list view is skipped and the binding left to the object-reference ' +
       'checks.',
+  ],
+};
+
+export const FILTER_FIELD_COMPARISON_REFUSED_EXPLANATION: RuleExplanation = {
+  rule: 'filter-field-comparison-refused',
+  covers: 'which two fields a filter rule can compare',
+  paragraphs: [
+    'A filter rule compares two fields of one record when its `value` names a field: ' +
+      '`{ field: \'left_to_do\', operator: \'greater_than\', value: { $field: \'on_order\' } }`. The query engine ' +
+      'compares two stored fields of one kind: a number with a number, text with text, a yes/no with a yes/no, ' +
+      'a date with a date, a datetime with a datetime, a time with a time. Any other pair, and any pair with a ' +
+      'formula, a file or a list in it, is refused on every read (`400 INVALID_FILTER`), so the list opens on ' +
+      'that error.',
+    'It converts nothing: 100 JPY is greater than 2 USD to it. So two amounts are refused unless both are in ' +
+      'one currency on every record (both in the organization\'s currency, both fixed to one code, or both read ' +
+      'the same currency field), and two quantities unless both are in one unit. A plain number is comparable ' +
+      'with either. Judged on a list view\'s `filter`, its `userFilters.tabs[]` presets and the filters of a page ' +
+      'and its blocks; a filter written as a query condition (a dashboard widget, a report, a dataset) is not.',
+    'To fix it, name a stored field of the same kind. For amounts or quantities kept in each record\'s own ' +
+      'currency or unit, declare `currencyConfig.homeAmount` and compare the home amount with another amount in ' +
+      'the organization\'s currency, or `unitConfig.baseQuantity` and compare the base quantity with a quantity in ' +
+      'that same base unit. Two fixed codes, or a fixed currency and the organization\'s, take neither key: ' +
+      'declare both the same way, or store one side converted in a field written when its source changes, and ' +
+      'compare that. A record where either field is empty never matches an ordering, so give a number that starts ' +
+      'empty a default of 0.',
   ],
 };

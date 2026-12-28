@@ -53,6 +53,7 @@ import { authoredKnowledgeSourceRefusal } from '@objectstack/metadata-core';
 import { resolveKnowledgeServiceForSave } from '../knowledge-service-lookup.js';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { isMissingTableError } from '@objectstack/types';
+import { standaloneActionOwnerKey } from '@objectstack/objectql';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { packagePatchBodyKeyRefusal, packagePatchBodyTypeRefusal } from './package-patch-body-keys.js';
 // [#21727] ADR-0087 D1's protocol handshake and the brand predicate for its
@@ -182,6 +183,7 @@ import { setPackageDisabled } from '../package-state-store.js';
 import { asPackageStateStore, PACKAGE_STATE_STORE_SERVICE, PACKAGE_STATE_UNINSTALL_CLEANUP } from '../package-state-host-store.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import { refuseMultiReplicaPackageChange } from '../multi-replica-package-refusal.js';
+import { announceMovedPositions, type MoveInAnswer } from './package-move-in-announce.js';
 import { answerPackageSummaries } from './package-summary-read.js';
 import {
     declaredPicklistExtensionsOf, PACKAGE_EXPORT_PLAIN_KEYS, readContentBesideCollections, readDeclaredManifestKeys,
@@ -201,6 +203,8 @@ import {
     PackageInstallRequestSchema,
     PublishPackageDraftsRequestSchema,
     MoveIntoPackageRequestSchema,
+    RevertPackageCommitRequestSchema,
+    CommitRevertConfirmationDetailsSchema,
 } from '@objectstack/spec/api';
 // [#28640 ruling ③A] The export names each connector map the served read
 // withheld: the declaration of that list, and the redactor that decided it.
@@ -2203,6 +2207,112 @@ function withServedVerdicts<T extends { manifest?: { id?: unknown }; id?: unknow
 }
 
 /**
+ * [#46620] The `package` slot members this domain reads: the `sys_packages`
+ * store (`PackageService`, `@objectstack/service-package`).
+ */
+interface StoredPackageReads {
+    get?(id: string, version?: string): Promise<StoredPackageRow | null>;
+    list?(): Promise<StoredPackageRow[]>;
+}
+
+/** One `sys_packages` row, as the store hands it out. */
+interface StoredPackageRow {
+    id: string;
+    manifest?: unknown;
+    created_at?: unknown;
+    updated_at?: unknown;
+    [PACKAGE_LOAD_REFUSAL]?: string;
+}
+
+/**
+ * [#46620] A package that is STORED and not LOADED, in the shape of a registry
+ * record. `POST /packages/publish` writes the `sys_packages` row and leaves the
+ * running registry alone; the next boot loads every stored row. Until then the
+ * package exists (its delete deletes it) and serves nothing, so it carries the
+ * declared status that says so, `installing`, and never `installed`. A row this
+ * process's boot refused to load waits for nothing: it is `error`, with the reason.
+ */
+function unloadedPackageRecord(row: StoredPackageRow | null | undefined): { manifest: any } & Record<string, unknown> | undefined {
+    if (!row || typeof row.manifest !== 'object' || row.manifest === null) return undefined;
+    const refusal = row[PACKAGE_LOAD_REFUSAL];
+    const installedAt = storedStampToIso(row.created_at);
+    const updatedAt = storedStampToIso(row.updated_at);
+    return {
+        manifest: row.manifest,
+        source: 'authored',
+        status: refusal === undefined ? 'installing' : 'error',
+        ...(refusal === undefined ? {} : { errorMessage: refusal }),
+        enabled: true,
+        ...(installedAt ? { installedAt } : {}),
+        ...(updatedAt ? { updatedAt } : {}),
+    };
+}
+
+/** A `sys_packages` stamp (`YYYY-MM-DD HH:MM:SS[.mmm]`, UTC) as ISO 8601; `undefined` for any other form. */
+function storedStampToIso(stamp: unknown): string | undefined {
+    if (typeof stamp !== 'string' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,3})?$/.test(stamp)) return undefined;
+    const at = new Date(`${stamp.replace(' ', 'T')}Z`);
+    return Number.isNaN(at.getTime()) ? undefined : at.toISOString();
+}
+
+/**
+ * [#46620] The marks `@objectstack/service-package` leaves for this reader, by
+ * the global symbol registry because neither is part of its declared surface:
+ * its refusal to read through a driver that runs no SQL, and, on a row the boot
+ * refused to load, the reason.
+ */
+const PACKAGE_SEAM_UNREADABLE = Symbol.for('objectstack.service-package.seam-unreadable');
+const PACKAGE_LOAD_REFUSAL = Symbol.for('objectstack.service-package.load-refusal');
+
+/**
+ * [#46620] Read the stored packages, or `undefined` where nothing can be
+ * stored: a host with no `package` service, one whose driver runs no SQL, or
+ * one whose table was never created. ⛔ Every other failure propagates and is the request's answer
+ * (`503`): a store that was not read is never "not found".
+ */
+async function readStoredPackages<T>(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+    read: (store: StoredPackageReads) => Promise<T> | undefined,
+): Promise<T | undefined> {
+    const store: StoredPackageReads | undefined = await deps.resolveService(context, 'package');
+    if (!store) return undefined;
+    try {
+        return await read(store);
+    } catch (e) {
+        if ((e as any)?.[PACKAGE_SEAM_UNREADABLE] === true || isMissingTableError(e, 'sys_packages')) return undefined;
+        throw e;
+    }
+}
+
+/** [#46620] The unloaded package stored under `id` ({@link unloadedPackageRecord}). Asked only for an id the registry does not hold. */
+async function unloadedPackage(deps: DomainHandlerDeps, context: HttpProtocolContext, id: string, version?: string) {
+    return unloadedPackageRecord(await readStoredPackages(deps, context, (store) =>
+        typeof store.get === 'function' ? store.get(id, ...(version === undefined ? [] : [version])) : undefined));
+}
+
+/**
+ * [#46620] The engine as the package verdicts read it, with `record` answered
+ * for `id`: an unloaded package is judged by its stored manifest, as the boot
+ * that loads it will be.
+ */
+function engineWithUnloadedPackage(engine: any, id: string, record: { manifest: any }): any {
+    return {
+        manifests: engine?.manifests,
+        registry: { getPackage: (asked: string) => engine?.registry?.getPackage?.(asked) ?? (asked === id ? record : undefined) },
+    };
+}
+
+/**
+ * [#46620] The verdicts of an unloaded package. The delete door takes it, so
+ * `uninstallable` is that door's own verdict. The save and disable doors do
+ * not: they answer for loaded packages only, so both are `false` until then.
+ */
+function withUnloadedVerdicts<T extends { manifest?: { id?: unknown } }>(engine: any, id: string, record: { manifest: any }, row: T) {
+    return { ...withServedVerdicts(engineWithUnloadedPackage(engine, id, record), row), writable: false, disableable: false };
+}
+
+/**
  * What `?version=` on `GET /packages/:id` asked for (#17416).
  *
  * ## The defect this exists to close
@@ -2658,7 +2768,15 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 }
                 query[name] = raw[0];
             }
-            let packages = registry.getAllPackages();
+            // [#46620] …and the packages that are stored and not loaded yet, so
+            // this door, the detail door and the delete door agree on what is here.
+            const unloaded = new Map<unknown, string>();
+            for (const row of await readStoredPackages(deps, _context, (store) =>
+                typeof store.list === 'function' ? store.list() : undefined) ?? []) {
+                const record = registry.getPackage(row.id) === undefined ? unloadedPackageRecord(row) : undefined;
+                if (record) unloaded.set(record, row.id);
+            }
+            let packages = [...registry.getAllPackages(), ...unloaded.keys()];
             // Apply optional filters
             if (query?.status) {
                 packages = packages.filter((p: any) => p.status === query.status);
@@ -2691,7 +2809,11 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             const answer = await packageAnswerFor(deps, _context);
             const rows: any[] = [];
             for (const p of packages) {
-                rows.push(withServedVerdicts(qlService, await answer(toPackageResponse(p) as any)));
+                const row = await answer(toPackageResponse(p) as any);
+                const unloadedId = unloaded.get(p);
+                rows.push(unloadedId === undefined
+                    ? withServedVerdicts(qlService, row)
+                    : withUnloadedVerdicts(qlService, unloadedId, p as { manifest: any }, row as any));
             }
             // [#16781] `hasMore` is REQUIRED by
             // `ListInstalledPackagesResponseSchema` and this door did not send
@@ -4052,15 +4174,46 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 if (packageIsUnknown(registry, id)) {
                     return { handled: true, response: deps.error(`Package '${id}' not found`, 404) };
                 }
+                // [ADR-0067 D3] The caller's choice for items changed since
+                // the commit (`RevertPackageCommitRequestSchema`). A body that
+                // is no object, and every member the schema does not declare,
+                // is read as before: not at all.
+                const choice = RevertPackageCommitRequestSchema.safeParse(
+                    body && typeof body === 'object' && !Array.isArray(body) ? body : {},
+                );
+                if (!choice.success) {
+                    const located = choice.error.issues
+                        .map((issue) => `${issue.path.map(String).join('.') || '(body)'}: ${issue.message}`)
+                        .join('; ');
+                    return {
+                        handled: true,
+                        response: deps.error(
+                            `Invalid revert body — ${located}. Nothing was reverted: the body is `
+                            + '{ "laterEdits"?: "keep" | "replace", "findingSet"?: string }.',
+                            400,
+                        ),
+                    };
+                }
                 try {
                     const actor = resolvePackageWriteActor(_context);
                     const result = await protocol.revertCommit({
                         commitId,
                         packageId: id,
                         ...(actor !== undefined ? { actor } : {}),
+                        ...(choice.data.laterEdits !== undefined ? { laterEdits: choice.data.laterEdits } : {}),
+                        ...(choice.data.findingSet !== undefined ? { findingSet: choice.data.findingSet } : {}),
                     });
                     return { handled: true, response: deps.success(result) };
                 } catch (e: any) {
+                    // [ADR-0067 D3] The confirmation refusal, recognised by
+                    // its declared details BEFORE the generic catch: the
+                    // shared `resolveThrownHttpError` builds `details` from a
+                    // closed list and would drop the findings a caller chooses
+                    // by. `code` rides `details` into the promotion slot.
+                    const asks = e?.status === 409 ? CommitRevertConfirmationDetailsSchema.safeParse(e?.details) : undefined;
+                    if (asks?.success) {
+                        return { handled: true, response: deps.error(e.message, 409, { code: e.code, ...asks.data }) };
+                    }
                     return { handled: true, response: deps.errorFromThrown(e, 500) };
                 }
             }
@@ -4188,7 +4341,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             if (unknownQuery !== undefined) {
                 return { handled: true, response: deps.error(unknownQuery, 400, { code: 'VALIDATION_ERROR' }) };
             }
-            return answerPackageSummaries(deps, qlService, registry, _context);
+            return answerPackageSummaries(deps, qlService, registry, _context, withServedVerdicts);
         }
 
         // GET /packages/:id/export → assemble a portable manifest from
@@ -4366,7 +4519,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     items: declared.data.items,
                     ...(declared.data.dryRun ? { dryRun: true } : {}),
                     ...(actor !== undefined ? { actor } : {}),
-                }) as { outcome?: string; refused?: ReadonlyArray<{ type: string; name: string; code: string; error: string }> };
+                }) as MoveInAnswer & { refused?: ReadonlyArray<{ type: string; name: string; code: string; error: string }> };
                 // A refused move left every item loose (what had moved was
                 // moved back), and answers as the save door answers the same refusal: 422 with the first item's own code
                 // in `error.code`. `error.details` is the whole move answer
@@ -4385,6 +4538,8 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                         ),
                     };
                 }
+                // Once for the whole move, now that its transaction has closed.
+                await announceMovedPositions(deps, _context, id, result);
                 return { handled: true, response: deps.success(result) };
             } catch (e: any) {
                 return { handled: true, response: deps.errorFromThrown(e, 500) };
@@ -4566,7 +4721,10 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         if (parts.length === 1 && m === 'GET') {
             const denied = requireReadCapability(deps, _context); if (denied) return denied;
             const id = decodePathSegment(parts[0], 'package id');
-            const pkg = registry.getPackage(id);
+            const loaded = registry.getPackage(id);
+            // [#46620] A published package is here before the boot that loads it.
+            const unloaded = loaded === undefined ? await unloadedPackage(deps, _context, id) : undefined;
+            let pkg: any = loaded ?? unloaded;
             if (!pkg) return { handled: true, response: deps.error(`Package '${id}' not found`, 404) };
             // [#17416] The version scope is applied AFTER the id lookup, so an
             // id this registry does not hold keeps answering the wording
@@ -4586,12 +4744,20 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             }
             if (requested.kind === 'exact') {
                 const present = installedVersionOf(pkg);
-                if (present !== requested.value) {
+                // [#46620] Each published version is a row of its own, so an
+                // unloaded package is asked for the one named. A loaded one is
+                // at the version it runs.
+                const other = unloaded && present !== requested.value
+                    ? await unloadedPackage(deps, _context, id, requested.value)
+                    : undefined;
+                if (other) {
+                    pkg = other;
+                } else if (present !== requested.value) {
                     return {
                         handled: true,
                         response: deps.error(
                             `Package '${id}' version '${requested.value}' not found`
-                            + (present ? ` — installed version is '${present}'` : ''),
+                            + (present ? ` — ${unloaded ? 'published' : 'installed'} version is '${present}'` : ''),
                             404,
                         ),
                     };
@@ -4600,14 +4766,17 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [#14375] Same verdict, same predicate as the list door — and
             // [#14309] the same project-then-stamp order, for the same reason.
             // [#28318] `disableable` likewise, beside `writable`.
+            const served = await servedPackage(deps, _context, pkg);
             return {
                 handled: true,
-                response: deps.success(withServedVerdicts(qlService, await servedPackage(deps, _context, pkg))),
+                response: deps.success(unloaded
+                    ? withUnloadedVerdicts(qlService, id, pkg, served)
+                    : withServedVerdicts(qlService, served)),
             };
         }
 
         // PATCH /packages/:id → edit the manifest (name / description /
-        // version / dependencies). A partial patch: only the fields present
+        // version / dependencies / syncable). A partial patch: only the fields present
         // are changed; lifecycle state (enabled / status / installedAt) is
         // preserved. `id` / `scope` / `type` are identity/structure and are
         // NOT editable here. Body accepts the fields flat or under a
@@ -4654,10 +4823,13 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 description?: string;
                 version?: string;
                 dependencies?: Record<string, string>;
+                syncable?: boolean;
             } = {};
             if (typeof src.name === 'string') patch.name = src.name.trim();
             if (typeof src.description === 'string') patch.description = src.description;
             if (typeof src.version === 'string') patch.version = src.version.trim();
+            // [ADR-0171 D6.6] Stored and served back; this server decides nothing by it.
+            if (typeof src.syncable === 'boolean') patch.syncable = src.syncable;
 
             if (patch.name !== undefined && patch.name === '') {
                 return { handled: true, response: deps.error('name must not be empty', 400) };
@@ -4704,9 +4876,9 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             }
             if (
                 patch.name === undefined && patch.description === undefined
-                && patch.version === undefined && patch.dependencies === undefined
+                && patch.version === undefined && patch.dependencies === undefined && patch.syncable === undefined
             ) {
-                return { handled: true, response: deps.error('Body { name?, description?, version?, dependencies? } — nothing to update', 400) };
+                return { handled: true, response: deps.error('Body { name?, description?, version?, dependencies?, syncable? } — nothing to update', 400) };
             }
 
             const protocol = await resolveProtocol(deps, _context);
@@ -4753,16 +4925,22 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // the caller asked to keep (`refuseRepeatedWriteFlag`).
             const repeatedKeepData = refuseRepeatedWriteFlag(deps, query, 'keepData');
             if (repeatedKeepData) return repeatedKeepData;
+            // [#46620] A package that is stored and not loaded is deleted by
+            // this door too, so it meets the refusals below by its stored
+            // manifest. Judged by the registry alone it was an unknown id: it
+            // passed them, its row was deleted, and the answer was `404`.
+            const unloaded = registry.getPackage(id) === undefined ? await unloadedPackage(deps, _context, id) : undefined;
+            const judged = unloaded ? engineWithUnloadedPackage(qlService, id, unloaded) : qlService;
             // [#7560] ADR-0070: refuse BEFORE `uninstallPackage`, which is the
             // call that removed a platform package from the running registry
             // listing (and with it every object the package registers) until
             // the next restart.
-            const readOnly = requireWritablePackage(deps, qlService, id, 'delete'); if (readOnly) return readOnly;
+            const readOnly = requireWritablePackage(deps, judged, id, 'delete'); if (readOnly) return readOnly;
             // [#40333, ADR-0146 D3 merge question 21] Never uninstalled: refused
             // `409` here, before anything is read or deleted. The protocol's
             // uninstall verb refuses it too (`runUninstallGuards`), for the
             // doors that reach it without this one.
-            const orgRefused = refuseOrganizationCustomizationAct(deps, qlService, id, 'uninstall');
+            const orgRefused = refuseOrganizationCustomizationAct(deps, judged, id, 'uninstall');
             if (orgRefused) return orgRefused;
             // [#30999, ADR-0141 Open items 4] The uninstall withdraws the
             // package's `objectExtensions` fields from the served objects just
@@ -4812,7 +4990,11 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // `deletePackage` deletes the stored row FIRST and refuses before it
             // removes anything else, so the door asks it first and touches the
             // running registry and the disable record only once it has answered.
-            const existed = registry.getPackage(id) !== undefined;
+            //
+            // [#46620] An unloaded package exists too, where the verb that
+            // deletes its stored row is there to be asked.
+            const loaded = registry.getPackage(id) !== undefined;
+            const existed = loaded || (persists && unloaded !== undefined);
             const visibilityBefore = servedDefaultVisibilities(registry);
 
             // Persisted removal (AI/runtime packages live in sys_metadata, not
@@ -4857,10 +5039,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 try {
                     const keepData = query?.keepData === 'true' || query?.keepData === '1';
                     const actor = resolvePackageWriteActor(_context);
+                    const userTextLocales = userTextLocalesOf(_context?.executionContext);
                     persisted = await protocol.deletePackage({
                         packageId: id,
                         ...(keepData ? { keepData: true } : {}),
                         ...(actor ? { actor } : {}),
+                        ...(userTextLocales.length > 0 ? { userTextLocales } : {}),
                     });
                 } catch (e: any) {
                     // [#21276] Nothing was touched on this path: the registry
@@ -4901,7 +5085,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     registry.uninstallPackage(id);
                 }
             }
-            const registryRemoved = existed && registry.getPackage(id) === undefined;
+            const registryRemoved = loaded && registry.getPackage(id) === undefined;
 
             // ⭐ [#18877 ruling item 3] A package that no longer exists has no
             // lifecycle state — so the DURABLE disable record goes with the row,
@@ -5013,7 +5197,22 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // `packages-read-delete-response-conformance.test.ts` rather than
             // fixed by deleting live keys from a published payload, which is
             // not this card's to do.
-            return { handled: true, response: deps.success({ packageId: id, success: true, registryRemoved, persisted }) };
+            //
+            // [ADR-0153 D3] `advisories` is the declared key, so it leaves the
+            // verb's own receipt for it.
+            const { advisories, ...receipt } = persisted ?? {};
+            // [#46620] `message` (declared) says what was removed where the
+            // receipt cannot: no registry entry, and often no metadata row.
+            const version = unloaded && installedVersionOf(unloaded);
+            const message = unloaded
+                ? `Package '${id}'${version ? ` version '${version}'` : ''} was stored and not loaded; it was removed from the package store.`
+                : undefined;
+            return {
+                handled: true,
+                response: deps.success({
+                    packageId: id, success: true, ...(message ? { message } : {}), ...(advisories?.length ? { advisories } : {}), registryRemoved, persisted: persisted && receipt,
+                }),
+            };
         }
     } catch (e: any) {
         return { handled: true, response: deps.errorFromThrown(e, 500) };
@@ -5316,6 +5515,11 @@ function declaresOverrideOf(item: unknown, packageId: string): boolean {
  * none beside it, and dropped otherwise. The artifact is the registry's
  * prefer-local answer for the package (`getArtifactItem`), kept only when it is
  * the package's own (`_packageId`) and declares no override itself.
+ *
+ * [#44410, ADR-0150 D4] An action's slot is its object too: a package may ship
+ * one name on two objects, or on an object and on none, and those are two
+ * actions. The prefer-local read sees no object, so the shipped action of an
+ * override's object is read with `getPackageOwnActions`, never the name's one.
  */
 function ownDocumentsOf(items: any[], type: string, packageId: string, registry: any): any[] {
     // [#43792] One document per name, or per member of it for a type whose
@@ -5324,7 +5528,7 @@ function ownDocumentsOf(items: any[], type: string, packageId: string, registry:
     // the package holds the name in another.
     const slotOf = (it: unknown) => {
         const name = (it as { name?: unknown } | null)?.name;
-        const member = itemDiscriminator(type, it);
+        const member = type === 'action' ? standaloneActionOwnerKey(it) : itemDiscriminator(type, it);
         return member === undefined ? name : `${String(name)}\u0000${member}`;
     };
     const own = new Set(items.filter((it) => !declaresOverrideOf(it, packageId)).map(slotOf));
@@ -5339,7 +5543,10 @@ function ownDocumentsOf(items: any[], type: string, packageId: string, registry:
         let artifact: unknown;
         try {
             const member = itemDiscriminator(type, it);
-            artifact = member === undefined
+            artifact = type === 'action'
+                ? (registry?.getPackageOwnActions?.(name, packageId) ?? [])
+                    .find((action: unknown) => standaloneActionOwnerKey(action) === standaloneActionOwnerKey(it))
+                : member === undefined
                 ? registry?.getArtifactItem?.(type, name, packageId)
                 : registry?.getArtifactItem?.(type, name, packageId, member);
         } catch {
@@ -5351,6 +5558,26 @@ function ownDocumentsOf(items: any[], type: string, packageId: string, registry:
         out.push(artifact);
     }
     return out;
+}
+
+/**
+ * [ADR-0146 D8 item 3] `object` with the actions its package ships on it: a
+ * served object carries a declared customization of one of its actions in that
+ * action's place, and that is the pair's document, never the package's, so the
+ * package's own artifact of the object answers for it, as {@link ownDocumentsOf}
+ * answers for a whole item. `object` itself when it carries none.
+ */
+function withShippedActions(object: any, packageId: string, registry: any): any {
+    const actions: unknown = object?.actions;
+    if (!Array.isArray(actions) || !actions.some((action) => declaresOverrideOf(action, packageId))) return object;
+    const shipped: unknown = registry?.getArtifactItem?.('object', object.name, packageId)?.actions;
+    const own = (Array.isArray(shipped) ? shipped : []).filter((action) => !declaresOverrideOf(action, packageId));
+    return {
+        ...object,
+        actions: actions.flatMap((action) => (declaresOverrideOf(action, packageId)
+            ? own.filter((each) => each?.name === action.name).slice(0, 1)
+            : [action])),
+    };
 }
 
 /**
@@ -5588,6 +5815,7 @@ context: HttpProtocolContext,
                 return owner === undefined || owner === null || owner === packageId;
             });
             if (items.length === 0) continue;
+            items = items.map((it) => withShippedActions(it, packageId, registry));
         }
         manifest[plural] = items.map(clean);
         total += items.length;

@@ -55,3 +55,16 @@ export function fieldHistoryOptions(
     { value: 'off', label: t('engine.form.fieldHistoryOff', locale) },
   ];
 }
+
+/**
+ * The choices of a boolean key whose absence always means on, such as an action
+ * param's `checkAsCaller` (#42877): Default, which removes the key, and Off,
+ * which writes `false`. `true` says no more than Default, so On is listed only
+ * where the stored value is `true`, to draw what is stored.
+ */
+export function defaultOnOptions(
+  value: unknown,
+  locale: SupportedLocale | string | undefined,
+): Array<{ value: FieldHistoryChoice; label: string }> {
+  return fieldHistoryOptions(true, locale).filter((o) => o.value !== 'on' || value === true);
+}

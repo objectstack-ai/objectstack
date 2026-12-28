@@ -159,7 +159,7 @@ async function renderAt718() {
 }
 
 function expectPinnedRight(cell: Element) {
-  expect(cell).toHaveClass('sticky', 'right-0', 'z-10', 'bg-card');
+  expect(cell).toHaveClass('sticky', 'end-0', 'z-10', 'bg-card');
   expect(cell).toHaveClass(...PINNED_RIGHT_SEAM_SHADOW_CLASSES.split(' '));
 }
 

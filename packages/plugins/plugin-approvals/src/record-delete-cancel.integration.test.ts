@@ -253,6 +253,16 @@ describe('a deleted record auto-cancels its pending approvals (#13568)', () => {
     expect(row?.cancel_reason).toBe('record_deleted');
   });
 
+  // [#44539] The platform's own after-write handlers act on the stored row, whatever an app's hook answers.
+  it.each([1, 100, -1_000_000])('cancels for the record that was deleted, whatever an app\'s hook does to the write\'s context, at priority %s', async (priority) => {
+    await openOn('LR6', 'run_1');
+    await openOn('LR7', 'run_2');
+    engine.registerHook('afterDelete', (c: any) => { c.previous.id = 'LR7'; c.input.id = 'LR7'; }, { object: 'crm_leave_request', priority });
+    await engine.delete('crm_leave_request', { where: { id: 'LR6' }, context: SYSTEM } as any);
+    expect((await requestsFor('LR6'))[0].status).toBe('cancelled');
+    expect((await requestsFor('LR7'))[0].status).toBe('pending');
+  });
+
   it('covers a predicate (bulk) delete — every deleted row, not just the first', async () => {
     const a = await openOn('LR6', 'run_1');
     const b = await openOn('LR7', 'run_2');

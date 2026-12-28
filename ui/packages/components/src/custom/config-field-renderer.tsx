@@ -188,7 +188,7 @@ export function ConfigFieldRenderer({
               onValueChange={(vals) => onChange(vals[0])}
               aria-label={field.label}
             />
-            <span className="text-xs text-muted-foreground w-6 text-right">
+            <span className="text-xs text-muted-foreground w-6 text-end">
               {effectiveValue ?? field.min ?? 0}
             </span>
           </div>

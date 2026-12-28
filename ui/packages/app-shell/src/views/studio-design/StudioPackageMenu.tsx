@@ -103,6 +103,7 @@ import {
   DuplicatePackageForm,
   EditPackageDialog,
   deletePackage,
+  packageNoticesToast,
   isPlatformFixedPackage,
   packageLifecycleOffers,
   readPackageLifecycle,
@@ -244,7 +245,11 @@ export function StudioPackageMenu({
       window.dispatchEvent(new CustomEvent(PACKAGES_CHANGED_EVENT));
     } catch (e) {
       // The dialog stays open on the names the author typed, the refusal under them.
-      setDupRefusal(failureText(e, locale));
+      // objectstack#44947 — a taken copy ID (`409`, or `422 NAMESPACE_CONFLICT`
+      // for a namespace another package holds) is said in the reader's
+      // language; every other refusal carries the server's reason.
+      const taken = (e as { status?: unknown } | null)?.status === 409 || errorCodeIs(e, 'NAMESPACE_CONFLICT');
+      setDupRefusal(taken ? t('engine.studio.landing.dupIdTaken', locale) : failureText(e, locale));
     } finally {
       setBusy(null);
     }
@@ -299,9 +304,9 @@ export function StudioPackageMenu({
   const remove = async (mode: PackageDeleteMode) => {
     setBusy('delete');
     try {
-      await deletePackage(packageId, mode);
+      const notices = await deletePackage(packageId, mode);
       setDeleteOpen(false);
-      toast.success(tFormat('engine.studio.packageMenu.deleted', locale, { name: packageName }));
+      toast.success(tFormat('engine.studio.packageMenu.deleted', locale, { name: packageName }), ...packageNoticesToast(notices));
       window.dispatchEvent(new CustomEvent(PACKAGES_CHANGED_EVENT));
       navigate(STUDIO_ROOT_PATH);
     } catch (e) {
@@ -351,7 +356,7 @@ export function StudioPackageMenu({
       </DropdownMenuItem>
     );
   };
-  const iconClass = 'mr-2 h-3.5 w-3.5';
+  const iconClass = 'me-2 h-3.5 w-3.5';
 
   return (
     <>
