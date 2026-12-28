@@ -30,7 +30,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
+import { assertEngineUpdateDispatch, ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AuthzStoreUnavailableError, hashApiKey, isAuthzStoreUnavailableError } from '@objectstack/core';
 
@@ -102,7 +102,10 @@ const deps = (): ServiceAccountDoorDeps => ({
       return engine.find(object, query as FindArgs[1], options as FindArgs[2]);
     },
     insert: (object, data, options) => engine.insert(object, data, options as InsertArgs[2]),
-    update: (object, data, options) => engine.update(object, data, options as UpdateArgs[2]),
+    update: (object, data, options) => {
+      assertEngineUpdateDispatch(data, options as Parameters<typeof assertEngineUpdateDispatch>[1]);
+      return engine.update(object, data, options as UpdateArgs[2]);
+    },
   }),
   addMember: async ({ userId, organizationId }) => {
     if (refuseMembership) throw refuseMembership;
