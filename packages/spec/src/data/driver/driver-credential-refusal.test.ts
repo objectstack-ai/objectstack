@@ -370,8 +370,9 @@ describe.each(URL_FAMILY)('$name — URL-embedded credential refusal', (f) => {
  * (`@libsql/core@0.18.0` assigns it OVER the binder-injected token) and
  * postgres `url` `?password=` (`pg-connection-string@2.14.0` copies every
  * query parameter into the client config, winning over userinfo) and mysql
- * `url` `?password=` / `?password1=` / `?passwordSha1=` (pinned on the client's
- * own parsers in service-datasource's `mysql-url-query-credentials.test.ts`).
+ * `url` `?password1=` / `?passwordSha1=`, with `?password=` as the plain
+ * spelling of the same secret (what the client makes of each is pinned in
+ * service-datasource's `mysql-url-query-credentials.test.ts`).
  */
 const QUERY_FAMILY = [
   {

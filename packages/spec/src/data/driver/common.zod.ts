@@ -293,16 +293,15 @@ export function urlUserinfoUsername(value: string): string | undefined {
  *    query parameter into the client config first and only then applies the
  *    userinfo password as a fallback (`config.password = config.password ||
  *    …`), so `?password=` is honoured and even wins over userinfo.
- *  - `mysql: ['password', 'password1', 'passwordSha1']` — the login secret has
- *    two parsers in front of it, chosen by what else the datasource declares.
- *    A url with neither a bound secret nor TLS goes to knex as a bare string,
- *    and `knex@3.3.0`'s `parse-connection.js` assigns every query parameter
- *    AFTER the userinfo, `password` included. Otherwise it goes to
- *    `mysql2@3.26.1` as `{ uri }`, whose `parseUrl` skips `password` (seeded
- *    from userinfo) and copies every other name. `ConnectionConfig` then reads
- *    `password || password1`, and `passwordSha1` beside them. A bound secret
- *    wins over the first two; `passwordSha1` is what `mysql_native_password`
- *    signs with even when a password is bound.
+ *  - `mysql: ['password', 'password1', 'passwordSha1']` — the spellings of the
+ *    login secret. The SQL driver hands every mysql url to `mysql2@3.26.1` as
+ *    `{ uri }`, whose `parseUrl` copies each query name it did not already take
+ *    from the url itself; `ConnectionConfig` then reads `password || password1`,
+ *    and `passwordSha1` beside them. `password` is the exception to "a client
+ *    reads it": it is seeded from userinfo, so the query copy is dropped and
+ *    logs nobody in. It is refused all the same, because the spelling is
+ *    unambiguous, the value would only sit in cleartext, and the bound secret
+ *    is the working remedy.
  *
  * Deliberately absent, measured as NOT read: mongo — the `mongodb` driver takes
  * the login password from userinfo only; `password` is not a connection-string

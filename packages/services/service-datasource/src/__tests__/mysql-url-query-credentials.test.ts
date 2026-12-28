@@ -3,8 +3,8 @@
 /**
  * A mysql datasource's connection address is held to the credential rule every
  * driver's is: a login secret in its query string is refused at the write door,
- * withheld on read, kept by a save that does not touch it, and outranked by a
- * bound secret where the client lets it be.
+ * withheld on read, kept by a save that does not touch it, and replaced by a
+ * bound secret.
  *
  * The names are not taken from documentation. The last two blocks pin what the
  * clients' own config parsers make of each one, on the exact value the factory
@@ -167,16 +167,16 @@ describe('a mysql row stored before the rule', () => {
 });
 
 describe('what the mysql client reads from the query, on each value the factory hands it', () => {
-  // [parameter, resolved option, bare string, `{uri}` with TLS, `{uri}` with a bound secret]
+  // [parameter, resolved option, url alone, with TLS, with a bound secret]
   it.each([
-    ['password', 'password', IN_URL, undefined, BOUND],
+    ['password', 'password', undefined, undefined, BOUND],
     ['password1', 'password', IN_URL, IN_URL, BOUND],
     ['passwordSha1', 'passwordSha1', IN_URL, IN_URL, IN_URL],
     ['password2', 'password2', IN_URL, IN_URL, IN_URL],
     ['password3', 'password3', IN_URL, IN_URL, IN_URL],
-  ])('`?%s=` becomes `%s`', async (param, option, bare, tls, bound) => {
+  ])('`?%s=`, read as `%s`', async (param, option, alone, tls, bound) => {
     const config = { url: `${BASE}?${param}=${IN_URL}` };
-    expect((await mysqlResolved({ config }))[option]).toBe(bare);
+    expect((await mysqlResolved({ config }))[option]).toBe(alone);
     expect((await mysqlResolved({ config, ssl: { enabled: true } }))[option]).toBe(tls);
     expect((await mysqlResolved({ config, secret: BOUND }))[option]).toBe(bound);
   });
@@ -184,7 +184,7 @@ describe('what the mysql client reads from the query, on each value the factory 
 
 describe('what the mongodb client reads from the query beside the login', () => {
   it.each([
-    ['proxyHost=p&proxyPassword', 'proxyPassword'],
+    ['proxyHost=p&proxyUsername=u&proxyPassword', 'proxyPassword'],
     ['tls=true&tlsCertificateKeyFilePassword', 'passphrase'],
     ['key', 'key'],
     ['passphrase', 'passphrase'],

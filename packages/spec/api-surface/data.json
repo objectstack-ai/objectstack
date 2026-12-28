@@ -459,6 +459,7 @@
     "FullTextSearchSchema (const)",
     "GroupByNode (type)",
     "GroupByNodeSchema (const)",
+    "HIDDEN_URL_QUERY_PARAM_NAMES (const)",
     "HOOK_REFUSAL_CODE_PATTERN (const)",
     "HOOK_REFUSAL_MESSAGE_HOLE_REFUSED (const)",
     "HOOK_REFUSAL_MESSAGE_WITHOUT_HOLE (const)",

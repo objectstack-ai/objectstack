@@ -15,7 +15,7 @@ export const entry: SemanticMigration = {
   reason:
     "Every driver's connection address is held to the same credential rule: the login secret is bound, never written " +
     'into the address. postgres and turso were already held to it (`datasource-config-url-query-credential-refused`); ' +
-    'mysql now is, for each name its client reads the login secret from. Connector URLs are judged by a list that ' +
+    'mysql now is, for each spelling of the login secret. Connector URLs are judged by a list that ' +
     'includes these names, so the two new ones are refused there too. There is no mechanical rewrite: the value has ' +
     'to be ENCRYPTED into a `sys_secret` row through a running secret binder, and removing the parameter alone would ' +
     'drop a live credential. A row stored before this refusal keeps connecting, and a save that does not touch the ' +
