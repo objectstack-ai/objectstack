@@ -258,6 +258,14 @@ describe('[#25573] excludeSubmitter keeps the submitter from approving their own
         { type: 'user', value: 'u_bob' },
       ], ON);
       expect(row.pending_approvers).toEqual(['u_bob']);
+      // [#46497] The slot is not theirs, so the timeline and the notices do not say that it is.
+      expect((await actionsOf(row.id)).map((a) => a.action)).not.toContain('ooo_substitute');
+    });
+
+    it('CONTROL: a substitute who is not the submitter is on the slate, and the timeline says for whom', async () => {
+      const row = await open('substitute', [{ type: 'user', value: 'u_away' }], {});
+      expect(row.pending_approvers).toEqual(['u_sub']);
+      expect((await actionsOf(row.id)).map((a) => a.action)).toContain('ooo_substitute');
     });
 
     it('the fallback slate is screened too: one naming only the submitter degrades to the administrators', async () => {

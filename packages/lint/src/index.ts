@@ -425,6 +425,8 @@ export {
   APPROVAL_DECISION_OUTPUTS_RESERVED,
   APPROVAL_APPROVER_CROSS_ORG_UNSUPPORTED,
   APPROVAL_APPROVER_PLATFORM_ADMIN_AUTHORED,
+  APPROVAL_EXCLUDE_FIELD_UNKNOWN,
+  APPROVAL_EXCLUDE_FIELD_NOT_A_USER,
 } from './validate-approval-approvers.js';
 export type { ApprovalApproverFinding, ApprovalApproverSeverity, ValidateApprovalApproversOptions } from './validate-approval-approvers.js';
 

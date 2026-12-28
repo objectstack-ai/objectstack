@@ -66,12 +66,37 @@ describe('[#25573] the submitter exclusion note', () => {
   });
 
   it("the administrators' note names the exclusion instead of saying no approver resolved to a person", () => {
-    expect(adminRescueReason([], undefined, true))
+    expect(adminRescueReason([], undefined, 'submitter'))
       .toBe("the only approver it resolved to was the request's submitter, whom this step does not let approve their own request");
     expect(adminRescueReason([], undefined)).toBe('no approver on the node resolved to a person');
     expect(adminRescueNoteOf({ __adminRescueNote: { action_id: 'a', abandoned: [], submitter_excluded: true } }))
       .toEqual({ action_id: 'a', abandoned: [], submitter_excluded: true });
     expect(adminRescueNoteOf({ __adminRescueNote: { action_id: 'a', abandoned: [], submitter_excluded: 'yes' } }))
       .toBeUndefined();
+  });
+
+  // [#46497] The people an approval node's `excludeUsersInFields` took off.
+  it('says each route in sentences of its own when people named by the record were taken off, in every shipped language', () => {
+    const english = ROUTES.map((route) => submitterExclusionNoteText({ route, people: true }));
+    expect(new Set(english).size).toBe(ROUTES.length);
+    for (const text of english) expect(text).toMatch(/^People this step does not let approve were removed from its approvers/);
+    for (const locale of Object.keys(approvalMessages) as Array<keyof typeof approvalMessages>) {
+      for (const route of ROUTES) {
+        const text = submitterExclusionNoteText({ route, people: true }, renderIn(locale));
+        expect(text, `${locale} ${route}`).toBeTruthy();
+        expect(text, `${locale} ${route}`).not.toMatch(/excludeUsersInFields|fallbackApprovers|onEmptyApprovers/);
+        if (locale !== 'en') expect(english, `${locale} ${route}`).not.toContain(text);
+      }
+    }
+    const note = { action_id: 'aact_1', route: 'fallback' as const, people: true as const };
+    expect(submitterExclusionNoteOf({ __submitterExclusionNote: note })).toEqual(note);
+    expect(submitterExclusionNoteOf({ __submitterExclusionNote: { ...note, people: 'yes' } })).toEqual({ action_id: 'aact_1', route: 'fallback' });
+  });
+
+  it("the administrators' note has a clause of its own for these people", () => {
+    expect(adminRescueReason([], undefined, 'users')).toBe('people this step does not let approve were the only approvers it resolved to');
+    const note = { action_id: 'a', abandoned: [], users_excluded: true };
+    expect(adminRescueNoteOf({ __adminRescueNote: note })).toEqual(note);
+    expect(adminRescueNoteOf({ __adminRescueNote: { ...note, users_excluded: 'yes' } })).toBeUndefined();
   });
 });
