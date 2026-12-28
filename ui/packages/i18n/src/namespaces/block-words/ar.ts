@@ -89,6 +89,8 @@ const ar = {
     changedAt: "أثناء الرفع، أُضيف الإصدار {{version}} ({{time}}). تم رفع ملفك لكنه غير مستخدم بعد.",
     view: "عرض الإصدار {{version}}",
     uploadAs: "الرفع بوصفه الإصدار {{version}}",
+    notLatest: "أنت تعرض الإصدار {{version}}، وهو ليس الأحدث.",
+    viewLatest: "عرض الأحدث",
     keepBoth: "الاحتفاظ بكليهما",
     keepBothHint: "يُحفظ كمرفق منفصل",
     asVersion: "الرفع كإصدار جديد",

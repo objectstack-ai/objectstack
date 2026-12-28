@@ -7,13 +7,20 @@
  */
 
 import * as React from 'react';
-import { Button, Textarea, cn } from '@object-ui/components';
+import { Badge, Button, Textarea, cn } from '@object-ui/components';
 import { useDisplayLocale } from '@object-ui/i18n';
 import type { FeedItem } from '@object-ui/types';
 import { useDetailTranslation } from '../useDetailTranslation';
 import { CommentAuthorAvatar } from '../CommentAuthorAvatar';
 import { formatCommentTime } from './commentTime';
 import { CommentText } from './CommentText';
+
+/**
+ * What a surface says about a comment beside its time, such as the version of
+ * the file it was written on: every {@link CommentItem} under it draws the
+ * answer as a badge, and nothing for `undefined`.
+ */
+export const CommentMarkContext = React.createContext<(item: FeedItem) => string | undefined>(() => undefined);
 
 export interface CommentItemProps {
   item: FeedItem;
@@ -71,6 +78,7 @@ export const CommentItem: React.FC<CommentItemProps> = ({
   const { t } = useDetailTranslation();
   const locale = useDisplayLocale();
   const reactions = item.reactions ?? [];
+  const mark = React.useContext(CommentMarkContext)(item);
   return (
     <div
       {...(editing ? undefined : interactionProps)}
@@ -90,6 +98,11 @@ export const CommentItem: React.FC<CommentItemProps> = ({
         <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground" data-comment-when="">
           {formatCommentTime(item.createdAt, t, locale)}
         </span>
+        {mark && (
+          <Badge variant="secondary" className="shrink-0 whitespace-nowrap px-1.5 py-0 font-normal" data-comment-mark="">
+            {mark}
+          </Badge>
+        )}
         {item.edited && <span className="shrink-0 text-xs italic text-muted-foreground">{t('detail.edited')}</span>}
       </div>
       {actions}
