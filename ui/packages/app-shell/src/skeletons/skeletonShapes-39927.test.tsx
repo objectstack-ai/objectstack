@@ -10,11 +10,14 @@
  */
 
 // The workbench home's loader case loads `services/builtinComponents.tsx`,
-// whose registrations reach `@objectstack/lint` behind a dynamic import (the
-// CEL authoring helpers): paid here, during collection, so no clocked case
+// whose registrations reach these behind dynamic imports (the
+// CEL authoring helpers among them): paid here, during collection, so no clocked case
 // pays that transform (`scripts/check-test-source-alias.mjs`, "The source
 // reach").
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
