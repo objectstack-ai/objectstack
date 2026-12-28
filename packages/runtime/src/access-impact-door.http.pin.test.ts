@@ -110,6 +110,9 @@ const PIN_APP: any = {
     { name: 'pin_lead', label: 'Lead', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } },
     ...COMPANY_MODELS.map((sharingModel) => (
       { name: `pin_${sharingModel}`, label: sharingModel, sharingModel, fields: { name: { type: 'text', label: 'Name' } } })),
+    // An owner of its own and no company: adjustable, and "own company" has nothing to go by.
+    { name: 'pin_no_company', label: 'No company', sharingModel: 'private', ownership: 'none',
+      fields: { name: { type: 'text', label: 'Name' }, owner_id: { type: 'lookup', label: 'Owner', reference: 'sys_user' } } },
     { name: 'pin_contact', label: 'Contact', sharingModel: 'private', fields: { stage: { type: 'text', label: 'Stage' } } },
     {
       name: 'pin_project', label: 'Project', sharingModel: 'private',
@@ -394,6 +397,19 @@ describe('[ADR-0168] the access-impact door over HTTP', () => {
       expect((await readerAfter(object, null)).changed).toBe(false);
     });
   }
+
+  it('⛔ an "own company" value the save refuses is no preview either: the records name no company', async () => {
+    for (const sharingModel of COMPANY_MODELS) {
+      const preview = await impact({ sharingModel: { object: 'pin_no_company', sharingModel } });
+      expect(preview.status, JSON.stringify(preview.body)).toBe(400);
+      expect(preview.body.error).toMatchObject({ code: 'VALIDATION_ERROR', details: { reason: 'records_name_no_company' } });
+      const save = await as(adminToken, 'PUT', '/security/object-default-visibility/pin_no_company', { sharingModel, confirmWidening: true, changeNote: 'pin' });
+      expect(save.status, JSON.stringify(save.body)).toBe(400);
+      expect(save.body.error.message).toBe(`${preview.body.error.message} Nothing was saved.`);
+    }
+    // The object itself is adjustable: every other value is previewed.
+    expect((await impact({ sharingModel: { object: 'pin_no_company', sharingModel: 'public_read' } })).status).toBe(200);
+  });
 
   it('pages: the first page names the total and says it is truncated', async () => {
     const res = await impact({ positionExtension: { extend: 'pin_finance_approver', removeSets: ['pin_sales_user'] }, limit: 1 });

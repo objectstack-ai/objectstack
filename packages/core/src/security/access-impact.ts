@@ -156,8 +156,8 @@ export async function proposedPositionGrantedSets(
  *  - `permission_set` — one set's definition now (the catalog's) and as
  *    edited (the adjustment door's derivation);
  *  - `sharing_model` — one object's default visibility now and as proposed.
- *    Neither may be an "own company" value (`isCompanySharingModel`): only the
- *    bucket is compared, and the door refuses those before it asks.
+ *    An "own company" value is compared as the records' companies would have it,
+ *    so the caller refuses one on an object whose records name none.
  */
 export type AccessImpactPlan =
   | {

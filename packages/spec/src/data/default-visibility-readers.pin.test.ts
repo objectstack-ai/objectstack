@@ -29,13 +29,19 @@ import { CUSTOM_SHARING_MODELS } from './field-customization';
 //    bucket the word was split into (`owd.effect`) is not the word. A function
 //    that answers the bucket under the model's name counts: `private` there covers
 //    an own-company read, and whether that is right is the reader's to say.
+//
+// `'private'` is seen beside the model on either side of a comparison, beside a
+// variable the same file fills from the model, and in a list that is asked about
+// the model (`['private'].includes(...)`). ⛔ Not seen: a value passed to another
+// function or file under a name that says nothing of the model.
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', '.git', '.turbo', '.cache', '.objectstack', 'coverage', '__tests__', '__mocks__', 'test', 'tests']);
-const NOT_SOURCE = /\.(test|spec|testkit|fixture|d)\.[cm]?ts$/;
+/** Tests, and the generated translation bundles: they say the values and decide nothing. */
+const NOT_SOURCE = /\.(test|spec|testkit|fixture|d|generated)\.[cm]?ts$/;
 
 const OPEN_VALUES: ReadonlySet<string> = new Set(CUSTOM_SHARING_MODELS.filter((value) => value !== 'private'));
-const MENTIONS = new RegExp(`['"\`](${[...OPEN_VALUES].join('|')})['"\`]|(sharing_?model|owd)[^\\n]*['"\`]private['"\`]`, 'i');
+const SAYS_AN_OPEN_VALUE = new RegExp(`\\b(${[...OPEN_VALUES].join('|')})\\b`);
 const NAMES_THE_MODEL = /sharing_?model|owd/i;
 /** The bucket a value was split into, and not the word. */
 const NAMES_THE_BUCKET = /\.(bucket|effect)$/;
@@ -45,13 +51,39 @@ const EQUALITY: ReadonlySet<ts.SyntaxKind> = new Set([
   ts.SyntaxKind.ExclamationEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken,
 ]);
 
+/** Does `expression` give the word: by its own text, or as a variable this file fills from the model? */
+function givesTheModel(expression: ts.Expression, source: ts.SourceFile): boolean {
+  const names = (text: string) => NAMES_THE_MODEL.test(text) && !NAMES_THE_BUCKET.test(text);
+  if (names(expression.getText(source))) return true;
+  if (!ts.isIdentifier(expression)) return false;
+  let filled = false;
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === expression.text && node.initializer) {
+      filled ||= names(node.initializer.getText(source));
+    }
+    if (!filled) ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return filled;
+}
+
+/** What `list` is asked about, in `list.includes(...)` and `list.indexOf(...)`. */
+function askedOf(list: ts.Node): ts.Expression | undefined {
+  const access = list.parent;
+  if (!ts.isPropertyAccessExpression(access) || !['includes', 'indexOf'].includes(access.name.text)) return undefined;
+  return ts.isCallExpression(access.parent) && access.parent.expression === access ? access.parent.arguments[0] : undefined;
+}
+
 /** Does this literal test, list or key the word, rather than declare or say it? */
 function readsTheWord(literal: ts.StringLiteralLike, source: ts.SourceFile): boolean {
   const { parent, text } = literal;
   const other = ts.isBinaryExpression(parent) && EQUALITY.has(parent.operatorToken.kind)
-    ? (parent.left === literal ? parent.right : parent.left).getText(source)
+    ? (parent.left === literal ? parent.right : parent.left)
     : undefined;
-  if (text === 'private') return other !== undefined && NAMES_THE_MODEL.test(other) && !NAMES_THE_BUCKET.test(other);
+  if (text === 'private') {
+    const judged = other ?? (ts.isArrayLiteralExpression(parent) ? askedOf(parent) : undefined);
+    return judged !== undefined && givesTheModel(judged, source);
+  }
   if (!OPEN_VALUES.has(text)) return false;
   return other !== undefined || ts.isCaseClause(parent) || ts.isArrayLiteralExpression(parent) || ts.isLiteralTypeNode(parent)
     || (ts.isPropertyAssignment(parent) && parent.name === literal);
@@ -59,6 +91,8 @@ function readsTheWord(literal: ts.StringLiteralLike, source: ts.SourceFile): boo
 
 /** The lines of `text` that read the word. */
 function readings(name: string, text: string): number[] {
+  // Most files name neither, and are not parsed.
+  if (!SAYS_AN_OPEN_VALUE.test(text) && !(text.includes('private') && NAMES_THE_MODEL.test(text))) return [];
   const source = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true);
   const lines: number[] = [];
   const visit = (node: ts.Node): void => {
@@ -96,9 +130,7 @@ describe('[ADR-0168 D3.1] the readers of a default visibility\'s word', () => {
     const found: Record<string, number[]> = {};
     for (const full of listRepoWalkFiles(path.join(REPO_ROOT, 'packages'), { skipDir: (name) => SKIPPED_DIRS.has(name) })) {
       if (!/\.[cm]?ts$/.test(full) || NOT_SOURCE.test(full)) continue;
-      const text = fs.readFileSync(full, 'utf8');
-      if (!MENTIONS.test(text)) continue;
-      const lines = readings(full, text);
+      const lines = readings(full, fs.readFileSync(full, 'utf8'));
       if (lines.length > 0) found[path.relative(REPO_ROOT, full).split(path.sep).join('/')] = lines;
     }
     const added = Object.entries(found).filter(([file]) => !(file in READERS)).map(([file, lines]) => `${file}:${lines.join(',')}`);
@@ -109,12 +141,13 @@ describe('[ADR-0168 D3.1] the readers of a default visibility\'s word', () => {
   it('CONTROL: sees each way of reading it, and no declaration', () => {
     const reads = (line: string) => readings('x.ts', line).length > 0;
     for (const line of [
-      "if (o.sharingModel === 'private') f();", "f(owdOf(o) !== 'private');", "g(model == 'public_read');", "switch (m) { case 'company_read': }",
+      "if (o.sharingModel === 'private') f();", "if ('private' === o.sharingModel) f();", "const m = o.sharingModel ?? 'private'; if (m === 'private') f();",
+      "['private'].includes(o.sharingModel);", "const W = { private: 0, public_read: 1, public_read_write: 2 };", "f(owdOf(o) !== 'private');", "g(model == 'public_read');", "switch (m) { case 'company_read': }",
       "new Set(['public_read_write']);", "const W = { public_read: 1 };", "const W = { 'company_read_write': 1 };", "type M = 'private' | 'public_read';",
     ]) expect(reads(line), line).toBe(true);
     for (const line of [
       "const o = { sharingModel: 'public_read' };", "if (o.access.default === 'private') f();", "// sharingModel === 'private'", "f(\"use 'public_read'\");",
-      "splitSharingModel('public_read');",
+      "splitSharingModel('public_read');", "const m = o.sharingModel; if (n === 'private') f();", "['private'].includes(o.access.default); f(o.sharingModel);",
     ]) expect(reads(line), line).toBe(false);
   });
 });

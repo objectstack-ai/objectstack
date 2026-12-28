@@ -13,11 +13,12 @@ Clause-②: yes (widening)
 **The preview of a default visibility change answers for "own company" too.** `POST /api/v1/security/access-impact` compares who reads and who changes apart, and says what each person meets with their own business units:
 
 - `records[].from` and `records[].to` take three more words: `company_read` (their companies' records to read, their own to change), `company_read_write` (their companies' to read and change) and `read_company_write` (all to read, their companies' to change).
-- A person in no company meets such a value as `private`, and where the organization has fewer than two companies everybody meets it as everyone.
+- For a person in no company "own company" adds nothing: they meet `company_read` and `company_read_write` as `private`, and `public_read_company_write` as `read`. Where the organization has fewer than two companies it is everyone.
+- On an object whose records name no company such a value is refused (`400 VALIDATION_ERROR`, reason `records_name_no_company`), as it is when it is saved.
 - A change that lets a person read less and change more, or the reverse, stands under both `lost` and `gained`, the same entry twice. From `public_read` to `company_read_write` is one.
 
 A client that switches over the words has three more cases.
 
 **Access upgrade notices** say the three values in words, in eleven languages, instead of as they are stored.
 
-**`os lint`** says nothing of a permission set that reads an "own company" object without a record scope: its holders read their company's records, not only their own.
+**`os lint`**: where a roll-up copies a value of an object with an "own company" read, `security-rollup-source-row-scoped` says "the own-company sharing model", not "the private sharing model". What it reports is unchanged.

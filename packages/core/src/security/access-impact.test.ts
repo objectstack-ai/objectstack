@@ -293,7 +293,7 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
     { id: 'u_view_all', direct: ['sm_view_all'] },
   ];
 
-  async function judge(from: string, to: string, people: Array<{ id: string; direct: string[]; role?: string }> = baseline, units: object = {}) {
+  async function judge(from: string, to: string, people: Array<{ id: string; direct: string[]; role?: string }> = baseline, units: object = {}, nowMs?: number) {
     const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
     const ql = bindStaticSecurityCatalog(makeRecordingQl({
       sys_user: people.map((p) => ({ id: p.id, name: p.id, email: `${p.id}@example.com` })),
@@ -311,6 +311,7 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
     return computeAccessImpact({
       ql, tenantId: ORG, resolveSets, limit: 50, offset: 0,
       plan: { kind: 'sharing_model', object: 'sm_project', from, to },
+      ...(nowMs === undefined ? {} : { nowMs }),
     });
   }
 
@@ -490,6 +491,16 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
     expect((await moves('company_read', 'public_read', EAST_ONLY)).moved).toEqual({});
     expect((await moves('company_read_write', 'public_read_write', [])).moved).toEqual({});
     expect((await moves('private', 'company_read_write', EAST_ONLY)).moved).toMatchObject({ u_east: '+ private>public', u_no_unit: '+ private>public' });
+  });
+
+  it('a membership counts within its dates, by the clock the change is judged at', async () => {
+    const changedAt = async (at: string) => (await judge('private', 'company_read', [{ id: 'u_east', direct: ['sm_reader'] }], {
+      sys_business_unit: TWO,
+      sys_business_unit_member: [{ ...joins('u_east', 'east'), effective_from: '2020-03-01T00:00:00.000Z', effective_to: '2020-09-01T00:00:00.000Z' }],
+    }, Date.parse(at))).people[0]!.changed;
+    expect(await changedAt('2020-02-01T00:00:00.000Z')).toBe(false);
+    expect(await changedAt('2020-06-01T00:00:00.000Z')).toBe(true);
+    expect(await changedAt('2020-10-01T00:00:00.000Z')).toBe(false);
   });
 
   it('an external member meets the owner only, whatever the value', async () => {

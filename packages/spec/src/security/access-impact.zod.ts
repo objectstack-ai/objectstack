@@ -159,8 +159,9 @@ export const AccessImpactDeltaSchema = lazySchema(() => z.object({
     to: RECORD_VISIBILITY,
   }).strict()).describe(
     'The record baseline the person meets on the object, for a default visibility change: what the value gives this '
-    + 'person, so an "own company" value reads as `private` for a person in no company, and as everyone where the '
-    + 'organization has fewer than two. A change that lets them read fewer records and change more, or the reverse, '
+    + 'person. For a person in no company "own company" adds nothing: `company_read` and `company_read_write` read as '
+    + '`private`, `public_read_company_write` as `read`. Where the organization has fewer than two companies it is '
+    + 'everyone. A change that lets them read fewer records and change more, or the reverse, '
     + 'stands under both `lost` and `gained`, the same entry twice',
   ),
   recordRules: z.array(z.object({
