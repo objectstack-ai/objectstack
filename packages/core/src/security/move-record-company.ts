@@ -18,10 +18,10 @@
  * not asked: it is off by default on a `controlled_by_parent` detail, whose
  * owner means nothing, while its company does.
  *
- * ⛔ The company is a fact about the record. Of the permissions only the record
- * scope `company` reads it, so a move changes who reaches the record for those
- * who hold that scope and for nobody else. Nothing here allows or refuses by the
- * company a record is in: the write path's own judges do.
+ * ⛔ The company is a fact about the record. The record scope `company` decides
+ * access by it, and so does a row rule or a sharing rule whose condition names the
+ * column, so a move can change who reaches the record. Nothing here allows or
+ * refuses by the company a record is in: the write path's own judges do.
  *
  * ## The target
  *
@@ -63,8 +63,10 @@ import {
 } from '@objectstack/spec/data';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { isSummaryRecomputeRefusal } from '@objectstack/types';
+import { writeScopeObjectOf, type NameableCompanies } from '../nameable-companies.js';
 import { objectNotFoundError } from '../utils/object-not-found.js';
 import { objectPackageDisabledError } from '../utils/object-package-disabled.js';
+import { operationUserMessage } from '../utils/operation-user-message.js';
 import { CompanyDuplicates } from './company-duplicates.js';
 import {
   failureOf,
@@ -112,6 +114,12 @@ export interface MoveCompanyEngine extends Pick<UserWorkEngine, 'getConfigs' | '
    * context names none.
    */
   owningCompanyTargets(object: string, options: { organizationId?: string; context: unknown }): Promise<OwningCompanyTarget[]>;
+  /**
+   * Which companies this caller may name for a record of `object`, and take one
+   * out of. Of an engine without it a preview says nothing of the company a
+   * record is in ({@link MoveCompanyPreview.unreached}); the move judges it anyway.
+   */
+  nameableOwningCompanies?(object: string, options: { organizationId?: string; context: unknown }): Promise<NameableCompanies>;
 }
 
 /** One detail object of a record, linked by its one `master_detail` field. */
@@ -168,6 +176,8 @@ export interface MoveCompanyDetailPreview extends CompanyDetail {
   other: number;
   /** The objects under this one, whose rows go along by the same rule. */
   below: Array<{ object: string; label: string }>;
+  /** Of the rows of `byCompany`, how many stay, as {@link MoveCompanyPreview.unreached} says it. Absent for none. */
+  unreached?: { count: number; message: string };
   /**
    * Of the rows that go along, and of those under them, the ones the target
    * company cannot take: it holds a record with the same value of a field that
@@ -187,6 +197,12 @@ export interface MoveCompanyPreview {
   records: CompanyCount[];
   /** Ids the caller's read did not answer: not there, or not theirs to see. */
   unavailable: number;
+  /**
+   * The records that stay because the caller does not reach the company they are
+   * in, and the sentence the move refuses them with, which names no company.
+   * Absent for none.
+   */
+  unreached?: { ids: string[]; message: string };
   /** The detail objects that hold at least one row of the records. */
   details: MoveCompanyDetailPreview[];
   /**
@@ -313,13 +329,26 @@ function idsIn(ids: readonly string[]): unknown {
 async function assertTargetCompany(
   engine: MoveCompanyEngine, object: string, companyId: string, organizationId: string | undefined, context: unknown,
 ): Promise<OwningCompanyTarget[]> {
-  const targets = await engine.owningCompanyTargets(object, { ...(organizationId !== undefined ? { organizationId } : {}), context });
+  const options = { ...(organizationId !== undefined ? { organizationId } : {}), context };
+  const targets = await engine.owningCompanyTargets(object, options);
   if (!targets.some((target) => target.id === companyId)) {
-    throw invalid(
-      `companyId "${companyId}" is no company of the organization that you can choose for '${object}': you can choose a company you `
-        + "belong to, or one your write scope on the object covers", 'companyId');
+    const nameable = await engine.nameableOwningCompanies?.(object, options);
+    throw invalid(`companyId "${companyId}" is no company of the organization that you can choose`
+      + (!nameable || nameable.every ? '' : ` for '${object}': you can choose a company you belong to, or one your write scope on the object covers`), 'companyId');
   }
   return targets;
+}
+
+/** The companies of `marks` whose records of `object` the caller cannot move: out of that company, or into `companyId` where one is named. */
+async function marksThatStay(
+  engine: MoveCompanyEngine, object: string, marks: readonly RecordCompany[], companyId: string | undefined, options: { organizationId?: string; context: unknown },
+): Promise<Set<RecordCompany>> {
+  const leaving = marks.filter((mark) => mark !== companyId);
+  const nameable = leaving.length === 0 ? undefined : await engine.nameableOwningCompanies?.(object, options);
+  if (!nameable || nameable.every) return new Set();
+  const stuck = companyId !== undefined && !nameable.names(companyId);
+  const left = await Promise.all(leaving.map(async (mark) => !stuck && nameable.mayLeave(mark)));
+  return new Set(leaving.filter((_, at) => !left[at]));
 }
 
 /**
@@ -614,6 +643,10 @@ class DuplicateForecast {
  * With `companyId`, the answer also names the records that company cannot take
  * ({@link MoveCompanyPreview.duplicates}). It is judged as the move judges it,
  * and refused with the same `400` where it is not on offer.
+ *
+ * What stays because of the company it is in is told per company, so it costs no
+ * read per record. A detail judged by the scopes of another object than the
+ * record is asked about on its own.
  */
 export async function previewMoveToCompany(
   engine: MoveCompanyEngine,
@@ -632,25 +665,35 @@ export async function previewMoveToCompany(
   const def = companyObjectDefinition(engine, object);
   const { rows, organizationId } = await readRecords(engine, object, def, ids, context);
   const { companyId } = options;
+  const inOrganization = { ...(organizationId !== undefined ? { organizationId } : {}), context };
   const companies = companyId === undefined
-    ? await engine.owningCompanyTargets(object, { ...(organizationId !== undefined ? { organizationId } : {}), context })
+    ? await engine.owningCompanyTargets(object, inOrganization)
     : await assertTargetCompany(engine, object, companyId, organizationId, context);
   const masters: ByFormerCompany = new Map();
   for (const id of ids) {
     const row = rows.get(id);
     if (row) addTo(masters, companyOf(row), id);
   }
+  // A company on offer is one the caller may also take a record out of.
+  const staysIn = await marksThatStay(
+    engine, object, [...masters.keys()].filter((mark) => mark !== null && !companies.some(({ id }) => id === mark)), companyId, inOrganization);
+  const message = operationUserMessage('record_company_unreached', context as object | undefined);
+  const unreached = [...staysIn].flatMap((mark) => masters.get(mark)!);
   const forecast = companyId === undefined ? undefined : new DuplicateForecast(
     engine, companyId, context, options.mayMove ?? (() => true), options.rowCap ?? USER_WORK_TRANSFER_ROW_CAP,
   );
-  const duplicates = await forecast?.duplicatesOf(object, ids.filter((id) => rows.has(id) && companyOf(rows.get(id)!) !== companyId));
+  const duplicates = await forecast?.duplicatesOf(object, ids.filter((id) => {
+    const from = rows.has(id) ? companyOf(rows.get(id)!) : companyId;
+    return from !== companyId && !staysIn.has(from!);
+  }));
   // What is under a record that stays is not asked to go.
   const going: ByFormerCompany = new Map([...masters].map(([from, group]) => [from, group.filter((id) => !duplicates?.has(id))] as const)
-    .filter(([, group]) => group.length > 0));
+    .filter(([from, group]) => group.length > 0 && !staysIn.has(from)));
   const details: MoveCompanyDetailPreview[] = [];
   for (const detail of rows.size > 0 ? companyDetailsOf(engine, object) : []) {
     const count = (where: AnyRec) => engine.count(detail.object, { where, context });
     let counted: MoveCompanyDetailPreview;
+    let detailStaysIn = staysIn;
     try {
       const total = await count({ [detail.field]: idsIn([...rows.keys()]) });
       if (total === 0) continue;
@@ -662,17 +705,27 @@ export async function previewMoveToCompany(
         if (companyId !== null) none += await count({ ...under, [COMPANY_FIELD]: null });
       }
       const same = byCompany.reduce((sum, entry) => sum + entry.count, 0);
-      counted = { ...detail, byCompany, none, other: Math.max(0, total - same - none), below: companyDetailsBelow(engine, detail.object) };
+      if (writeScopeObjectOf(engine, detail.object) !== writeScopeObjectOf(engine, object)) {
+        const marks = byCompany.filter((entry) => entry.count > 0 && !staysIn.has(entry.companyId)).map((entry) => entry.companyId);
+        detailStaysIn = new Set([...staysIn, ...await marksThatStay(engine, detail.object, marks, companyId, inOrganization)]);
+      }
+      const stay = byCompany.reduce((sum, entry) => (detailStaysIn.has(entry.companyId) ? sum + entry.count : sum), 0);
+      counted = {
+        ...detail, byCompany, none, other: Math.max(0, total - same - none), below: companyDetailsBelow(engine, detail.object),
+        ...(stay > 0 ? { unreached: { count: stay, message } } : {}),
+      };
     } catch (err) {
       if (!isReadRefusal(err)) throw err;
       continue;
     }
-    details.push({ ...counted, ...(forecast && duplicates ? await forecast.ofDetail(detail, counted.below, going) : {}) });
+    details.push({ ...counted, ...(forecast && duplicates ? await forecast.ofDetail(
+      detail, counted.below, new Map([...going].filter(([from]) => !detailStaysIn.has(from)))) : {}) });
   }
   return {
     object, companies,
     records: [...masters].map(([companyId, group]) => ({ companyId, count: group.length })),
     unavailable: ids.length - rows.size,
+    ...(unreached.length > 0 ? { unreached: { ids: unreached, message } } : {}),
     details,
     ...(duplicates ? { duplicates: [...duplicates] } : {}),
   };

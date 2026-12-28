@@ -136,6 +136,7 @@ import {
   type EngineTransactionInfo,
   type EngineTransactionOptions,
   Logger,
+  type NameableCompanies,
   type PackageScopedHolderSource,
   ReleasableAsyncLocalStorage,
   RUNTIME_COMPATIBILITY_PACKAGE_ID,
@@ -348,7 +349,7 @@ import { DeleteAndAggregateFacet } from './engine-delete-and-aggregate.js';
 import { TransactionsSectionFacet } from './engine-transactions-section.js';
 import { CompatibilitySectionFacet } from './engine-compatibility-section.js';
 // [#44086] What a form asks about the company of a record.
-import { defaultOwningCompany, owningCompanyTargets } from './owning-company-default.js';
+import { defaultOwningCompany, nameableOwningCompanies, owningCompanyTargets } from './owning-company-default.js';
 // [#29986 codemod] The facets' hosts, one per engine, which the static block at the end of the class builds.
 import {
   actionsHost, cascadePlanningHost, compatibilitySectionHost, defaultsAndAutonumbersHost, deleteAndAggregateHost,
@@ -5293,6 +5294,11 @@ export class ObjectQL implements IObjectQLEngine {
   /** [#44086, ADR-0117] The companies this caller may put a record of `object` in, by name (`owning-company-default.ts`). */
   owningCompanyTargets(object: string, options: { organizationId?: string; context: ExecutionContext }): Promise<Array<{ id: string; name: string }>> {
     return owningCompanyTargets(this, this.resolveObjectName(object), options);
+  }
+
+  /** [#46272, ADR-0117] Which companies this caller may name for a record of `object`, and take one out of (`owning-company-default.ts`). */
+  nameableOwningCompanies(object: string, options: { organizationId?: string; context: ExecutionContext }): Promise<NameableCompanies> {
+    return nameableOwningCompanies(this, this.resolveObjectName(object), options);
   }
 
   delete(object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability & DeletePreconditionOptions): Promise<boolean | number> {

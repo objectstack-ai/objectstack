@@ -245,7 +245,7 @@ async function coverageIn(ql: PostCompaniesEngine, organizationId: string | null
     const group = groupOf.get(unit);
     return {
       companies: [...new Set(group === undefined ? held : [...held, group])].sort(),
-      ...(group === unit ? { withoutCompany: true, countedUnits } : { withoutCompany: false }),
+      ...(group === unit ? { withoutCompany: true, countedUnits, topOf: [group] } : { withoutCompany: false }),
     };
   };
   const askedUnits = new Set(asked.units);

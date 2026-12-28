@@ -37,7 +37,8 @@
  *   the object is told no company. Two members stand only where a form needs them:
  *   `companyName`, for a company the record gets and the caller could not choose
  *   (a line under a master of another company), and `noOwnCompany`, where none can
- *   be told and the caller belongs to none, so a form does not ask for one.
+ *   be told and the caller belongs to none, so a form does not ask for one. Not for
+ *   a caller whose positions cover some of them on the object: they have a choice.
  * - The unit preview answers what saving another kind or another parent of
  *   business units would do to the company of people and of records
  *   (`UnitCompanyPreview`). It writes nothing, and every read is the caller's
@@ -223,7 +224,7 @@ async function callerOfNewRecord(
 
 /** What the default answers beside the company and the choice: see the module header. */
 async function formHintsOf(
-    engine: CompanyEngine, companyId: string | null, companies: readonly OwningCompanyTarget[], organizationId: string | undefined, context: unknown,
+    engine: CompanyEngine, object: string, companyId: string | null, companies: readonly OwningCompanyTarget[], organizationId: string | undefined, context: unknown,
 ): Promise<{ companyName?: string; noOwnCompany?: true }> {
     if (companyId !== null) {
         if (companies.some((company) => company.id === companyId)) return {};
@@ -232,6 +233,9 @@ async function formHintsOf(
     }
     // Nothing to choose from: the form asks for nothing anyway.
     if (companies.length === 0) return {};
+    // A choice that is limited comes from where the caller belongs or from their positions.
+    const nameable = await engine.nameableOwningCompanies?.(object, { ...(organizationId !== undefined ? { organizationId } : {}), context });
+    if (nameable && !nameable.every) return {};
     const { userId, tenantId } = (context ?? {}) as { userId?: unknown; tenantId?: unknown };
     const own = await resolveMemberCompanies(engine as unknown as PostCompaniesEngine, {
         userId: isText(userId) ? userId : '', organizationId: isText(tenantId) ? tenantId : organizationId,
@@ -349,7 +353,7 @@ export function registerMoveCompanyEndpoints(this: MoveCompanyRouteHost, basePat
                     caller.readsCompany ? engine.defaultOwningCompany(object, record, context) : null,
                     engine.owningCompanyTargets(object, { ...(organizationId !== undefined ? { organizationId } : {}), context }),
                 ]);
-                return sendOk(res, { companyId, companies, ...(await formHintsOf(engine, companyId, companies, organizationId, context)) });
+                return sendOk(res, { companyId, companies, ...(await formHintsOf(engine, object, companyId, companies, organizationId, context)) });
             } catch (err) {
                 return sendRefusal(res, err, object);
             }

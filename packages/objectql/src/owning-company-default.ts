@@ -31,15 +31,16 @@
  * The companies of the organization that the caller can read, each judged by the
  * write's own rule (`stampOwningCompanies` on a row that names it): never the
  * top unit of a group, never a unit of another organization. And of those, the
- * ones the caller may name on the object ([#46272], `resolveNameableCompanies`
- * in `@objectstack/core`): the rule the authorization step refuses a create and a
- * move by, over the write depth the `security` service answers. A kernel without
- * that service limits nothing, here as on the write.
+ * ones the caller may name on the object ([#46272], {@link nameableOwningCompanies}):
+ * the rule the authorization step refuses a create and a move by, over the write
+ * depth the `security` service answers. A kernel without that service limits
+ * nothing, here as on the write.
  */
 
 import {
   EVERY_COMPANY_NAMEABLE,
   resolveNameableCompanies,
+  writeScopeObjectOf,
   type NameableCompanies,
   type NamingDepth,
   type PostCompaniesEngine,
@@ -126,25 +127,43 @@ export async function defaultOwningCompany(
   return company !== undefined && await readAsCaller(engine, UNIT_OBJECT, company, ['id'], context, logger) ? company : null;
 }
 
-/** The caller's write depth on `object`, or `undefined` in a kernel without a `security` service. A service that fails answers for nobody: it throws. */
+type WriteDepthSource = Partial<Pick<ISecurityService, 'resolveWriteDepth' | 'resolveWriteScope' | 'hasWriteBypass' | 'canWriteObject'>>;
+
+/**
+ * The caller's write depth that counts on `object`, or `undefined` in a kernel
+ * without a `security` service. A service that fails answers for nobody: it throws.
+ */
 async function writeDepthOf(engine: ObjectQL, object: string, context: ExecutionContext): Promise<NamingDepth | undefined> {
   const source = (engine as unknown as Record<symbol, unknown>)[SECURITY_SERVICE_SOURCE_SLOT];
-  let service: Partial<Pick<ISecurityService, 'resolveWriteDepth' | 'resolveWriteScope'>> | undefined;
+  let service: WriteDepthSource | undefined;
   try {
     service = typeof source === 'function' ? await source() : undefined;
   } catch {
     // Not registered: nothing limits a write in this kernel either.
     return undefined;
   }
-  if (typeof service?.resolveWriteDepth === 'function') return service.resolveWriteDepth(object, context as never);
-  return typeof service?.resolveWriteScope === 'function' ? { scope: await service.resolveWriteScope(object, context as never) } : undefined;
+  const master = writeScopeObjectOf(engine as unknown as PostCompaniesEngine, object);
+  if (master !== object && await service?.hasWriteBypass?.(object, context as never)) return { scope: 'org' };
+  const depth: NamingDepth | undefined = typeof service?.resolveWriteDepth === 'function' ? await service.resolveWriteDepth(master, context as never)
+    : typeof service?.resolveWriteScope === 'function' ? { scope: await service.resolveWriteScope(master, context as never) } : undefined;
+  // The service answers `org` for an object none of the caller's sets names: that is no scope on the master.
+  const unstated = master !== object && depth?.scope === 'org' && await service?.canWriteObject?.(master, 'update', context as never) === false;
+  return unstated ? { scope: 'own' } : depth;
 }
 
-/** The companies this caller may name on `object`. One who acts for a person has that person's own companies, whatever either's depth. */
-async function nameableBy(engine: ObjectQL, object: string, context: ExecutionContext, organizationId: string | null): Promise<NameableCompanies> {
+/**
+ * The companies this caller may name on `object`, whether or not they can read
+ * them. One who acts for a person has that person's own companies, whatever
+ * either's depth. `organizationId`: the record's, where the context names none.
+ */
+export async function nameableOwningCompanies(
+  engine: ObjectQL, object: string, options: { organizationId?: string; context: ExecutionContext },
+): Promise<NameableCompanies> {
+  const { context } = options;
   const depth = await writeDepthOf(engine, object, context);
   if (!depth) return EVERY_COMPANY_NAMEABLE;
   const userId = idOf(context.onBehalfOf?.userId) ?? idOf(context.userId);
+  const organizationId = idOf(context.tenantId) ?? options.organizationId ?? null;
   return resolveNameableCompanies(engine as unknown as PostCompaniesEngine, { userId, organizationId, depth });
 }
 
@@ -175,7 +194,7 @@ export async function owningCompanyTargets(
   };
   const companies = units.filter((_, index) => allowed(index));
   if (companies.length === 0) return [];
-  const nameable = await nameableBy(engine, (schema as { name?: string }).name ?? object, context, organization);
+  const nameable = await nameableOwningCompanies(engine, (schema as { name?: string }).name ?? object, options);
   return companies
     .filter((unit) => nameable.names(String(unit.id)))
     .map((unit) => ({ id: String(unit.id), name: idOf(unit.name) ?? String(unit.id) }))

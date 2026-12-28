@@ -19,9 +19,12 @@
  *  - An action's own code creates as the system. The person who started it is
  *    judged for a company it names, as they would be over the API.
  *
- * Every other system write names what it likes: a seed, a flow or a hook that
- * runs as the system, and what an integration is set up with. A guest names
- * nothing; the engine takes the value out.
+ * Every other write the system makes names what it likes, such as a seed, or a
+ * flow or a hook that runs as the system. A guest names nothing; the engine takes
+ * the value out.
+ *
+ * The depth is the one on the object, or on the master of a detail that follows
+ * one (`writeScopeObjectOf`), for a create and for a move alike.
  *
  * Under a delegation (ADR-0090 D10) both have to reach the company: the person,
  * and the agent's ceiling, whose own companies are the person's.
@@ -37,6 +40,7 @@ import {
   recordsNameACompany,
   recordsNameAnOrganization,
   resolveNameableCompanies,
+  writeScopeObjectOf,
   type NameableCompanies,
   type NamingDepth,
   type PluginContext,
@@ -53,7 +57,7 @@ const COMPANY_FIELD = SystemFieldName.OWNING_COMPANY_ID;
 const ORGANIZATION_FIELD = SystemFieldName.ORGANIZATION_ID;
 
 type Row = Record<string, unknown>;
-type NamingHost = Pick<AuthzMiddlewareHost, 'companyDepth' | 'permissionEvaluator' | 'ql' | 'logger' | 'resolveKernelService'>;
+type NamingHost = Pick<AuthzMiddlewareHost, 'companyDepth' | 'getObjectSecurityMeta' | 'permissionEvaluator' | 'ql' | 'logger' | 'resolveKernelService'>;
 
 /** The one write asked about, by whom, and the sets resolved for it. */
 export interface CompanyNamingWrite {
@@ -115,16 +119,22 @@ class NameableByOrganization {
   /** The person's write depth, and beside it the ceiling of an agent that acts for them. */
   private async readDepths(): Promise<Array<{ userId: string | null; depth: NamingDepth }>> {
     const { object, context, permissionSets, delegatorSets, delegatorContext, isPrivate } = this.write;
-    const opts = { isPrivate };
+    const evaluator = this.host.permissionEvaluator;
+    const master = writeScopeObjectOf(this.host.ql as PostCompaniesEngine, object);
+    const opts = { isPrivate: master === object ? isPrivate : (await this.host.getObjectSecurityMeta(master)).isPrivate };
+    const depthOf = async (of: PermissionSet[], onMaster: () => Promise<NamingDepth>): Promise<NamingDepth> =>
+      (master !== object && evaluator.hasSuperuserWriteBypass(object, of, { isPrivate }) ? { scope: 'org' } : onMaster());
     const [person, sets] = delegatorSets ? [delegatorContext, delegatorSets] : [context, permissionSets];
     const userId = text(person?.userId);
     // A set that states no depth brings none here, whatever object it names: an
     // action's code may write an object the person who started it holds no grant on.
-    const own: NamingDepth = this.host.permissionEvaluator.getDeclaredScope('write', object, sets, opts) === undefined
+    const own = await depthOf(sets, async () => (evaluator.getDeclaredScope('write', master, sets, opts) === undefined
       ? { scope: 'own' }
-      : await resolveRecordDepth(this.host, 'write', object, person, sets, opts);
+      : resolveRecordDepth(this.host, 'write', master, person, sets, opts)));
     if (!delegatorSets) return [{ userId, depth: own }];
-    return [{ userId, depth: own }, { userId, depth: await resolveCeilingDepth(this.host, 'write', object, context, permissionSets, opts) }];
+    return [{ userId, depth: own }, {
+      userId, depth: await depthOf(permissionSets, () => resolveCeilingDepth(this.host, 'write', master, context, permissionSets, opts)),
+    }];
   }
 }
 
@@ -151,7 +161,7 @@ export async function assertCreatedInReachedCompanies(
 
 /** {@link assertCreatedInReachedCompanies} for what an action's own code creates, judged as the person who started it. */
 export async function assertActionCreatesInReachedCompanies(
-  host: NamingHost & Pick<AuthzMiddlewareHost, 'getObjectSecurityMeta' | 'resolveOperationPrincipals'>,
+  host: NamingHost & Pick<AuthzMiddlewareHost, 'resolveOperationPrincipals'>,
   ctx: PluginContext, opCtx: { object: string; operation: string; context: any; data: unknown },
 ): Promise<void> {
   const { object, operation, data } = opCtx;
@@ -208,7 +218,7 @@ export interface CompanyNamingRowRefusal {
  * where the middleware would not come to it.
  */
 export async function companyNamingVerdict(
-  host: NamingHost & Pick<AuthzMiddlewareHost, 'getObjectSecurityMeta' | 'resolveOperationPrincipals'>,
+  host: NamingHost & Pick<AuthzMiddlewareHost, 'resolveOperationPrincipals'>,
   ctx: PluginContext, object: string, operation: 'insert' | 'update', context: any, rows: readonly Row[],
 ): Promise<Array<CompanyNamingRowRefusal | null> | null> {
   if (operation !== 'insert' || !context || typeof context !== 'object' || context.isSystem || context.publicFormGrant) return null;

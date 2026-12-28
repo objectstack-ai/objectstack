@@ -424,6 +424,10 @@ object:
 - those that a position with `writeScope: 'company'` on the object covers;
 - every company, with `writeScope: 'org'` or `modifyAllRecords` on the object.
 
+On a detail with `sharingModel: 'controlled_by_parent'` a record scope has no effect of
+its own, so the write scope on its master counts, and on the master of that one where
+it follows a master too. The scope on an order says it for the order's lines.
+
 A create that names another one is refused with `403 PERMISSION_DENIED`, before any
 uniqueness is judged and without saying which companies there are. That holds at
 every door a person creates through: the API and its batches, an upsert, a clone, a
@@ -432,9 +436,9 @@ the person who started it. A [move](/docs/api/data-api#post-dataobjectmove-compa
 asks the same of the company the record is in and of the one it goes to.
 
 This limits what is chosen, not what the list above works out: a line under a master
-of another company still gets that company. A seed, a flow or hook that runs as the
-system, and an integration that is set up with a company name any. With one company,
-or none, nothing is limited.
+of another company still gets that company. A write the system makes, such as a
+seed or a flow or hook that runs as the system, names any. With one company, or none,
+nothing is limited.
 
 #### Source documents
 
@@ -468,10 +472,10 @@ owningCompany: { inheritFrom: [{ field: 'quote', before: 'contract' }] }
 The company is read once, at create. A record created while the organization had no
 company, sample data loaded before the business units among them, stays empty until
 a system write names one. Changing the owner, the master or a source
-document later leaves it, and an ordinary edit cannot set it. Of the permissions
-the record scope `company` reads it
-([the rule](/docs/permissions/permission-sets#one-company-of-a-group)), and so does
-the rule of [who may name which](#which-company-a-person-may-name). On these objects the name `owning_company_id`
+document later leaves it, and an ordinary edit cannot set it. The record scope
+`company` decides access by it
+([the rule](/docs/permissions/permission-sets#one-company-of-a-group)), and so does a
+row rule or a sharing rule whose condition names the column. On these objects the name `owning_company_id`
 is the platform's, so declaring a field of your own under it is refused, and an
 object extension may never add one.
 

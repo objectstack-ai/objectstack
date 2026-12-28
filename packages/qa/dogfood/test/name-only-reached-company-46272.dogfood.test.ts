@@ -7,12 +7,17 @@
 // ## The scene
 //
 //   Group (company, top)
-//   ├─ Finance (department): Clerk, and Head, who changes the records of the whole organization
+//   ├─ Finance (department): Clerk; Head, who changes the records of the whole organization;
+//   │     and Lead, who belongs to no company and holds a `company` post in East and in South
 //   ├─ East (company)  └─ East sales (department): Zhang, and Both, who holds a `company` post here and in South
 //   └─ South (company) └─ South sales (department): Chen
 //
 // Boss belongs to the group's own unit. Admin has Modify All and belongs to no
 // unit. Everybody may transfer a record, so what is refused is the company.
+//
+// A deal has two kinds of detail. A line has a sharing of its own. A step follows
+// its deal (`controlled_by_parent`), and a part follows its step: no set states a
+// record scope on either, so the scope on the deal is the only one there is.
 //
 // The same organization first has no unit, then one company, and answers as an
 // organization without companies always has.
@@ -29,6 +34,8 @@ const COLUMN = 'owning_company_id';
 const SYS = { context: { isSystem: true } } as const;
 const DEAL = 'nrc_deal';
 const LINE = 'nrc_line';
+const STEP = 'nrc_step';
+const PART = 'nrc_part';
 const EAST = 'nrc_east';
 const SOUTH = 'nrc_south';
 const GROUP = 'nrc_group';
@@ -42,15 +49,29 @@ const objects = [
     name: LINE, label: 'Line', pluralLabel: 'Lines', sharingModel: 'public_read_write',
     fields: { name: Field.text({ label: 'Name', required: true }), deal: Field.masterDetail(DEAL, { label: 'Deal', required: true }) } as never,
   }),
+  ObjectSchema.create({
+    name: STEP, label: 'Step', pluralLabel: 'Steps', sharingModel: 'controlled_by_parent',
+    fields: { name: Field.text({ label: 'Name', required: true }), deal: Field.masterDetail(DEAL, { label: 'Deal', required: true }) } as never,
+  }),
+  ObjectSchema.create({
+    name: PART, label: 'Part', pluralLabel: 'Parts', sharingModel: 'controlled_by_parent',
+    fields: { name: Field.text({ label: 'Name', required: true }), step: Field.masterDetail(STEP, { label: 'Step', required: true }) } as never,
+  }),
 ];
 const set = (name: string, more: Record<string, unknown>) => PermissionSetSchema.parse({
   name, label: name,
-  objects: Object.fromEntries(objects.map((o) => [o.name, { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, allowTransfer: true, ...more }])),
+  objects: Object.fromEntries(objects.map((o) => [o.name, {
+    allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, allowTransfer: true,
+    ...(o.sharingModel === 'controlled_by_parent' ? {} : more),
+  }])),
 });
 const baseline = set('nrc_baseline', {});
 const company = set('nrc_company', { readScope: 'company', writeScope: 'company' });
 const whole = set('nrc_whole', { readScope: 'org', writeScope: 'org' });
 const all = set('nrc_all', { viewAllRecords: true, modifyAllRecords: true });
+const narrow = set('nrc_narrow', { writeScope: 'own' });
+/** An agent reads the units it names; the sets a person starts with do that for them. */
+const units = PermissionSetSchema.parse({ name: 'nrc_units', label: 'Units', objects: { sys_business_unit: { allowRead: true, readScope: 'org' } } });
 
 const app = defineStack({
   manifest: {
@@ -68,7 +89,7 @@ const app = defineStack({
 } as never);
 
 const PEOPLE = {
-  zhang: 'nrc_east_sales', chen: 'nrc_south_sales', both: 'nrc_east_sales', head: 'nrc_finance', clerk: 'nrc_finance', boss: GROUP, admin: null,
+  zhang: 'nrc_east_sales', chen: 'nrc_south_sales', both: 'nrc_east_sales', head: 'nrc_finance', clerk: 'nrc_finance', lead: 'nrc_finance', boss: GROUP, admin: null,
 } as const;
 type Person = keyof typeof PEOPLE;
 
@@ -149,7 +170,7 @@ describe('[#46272] a person names only a company they reach', () => {
       companies: 'any-number',
       extraPlugins: [new MCPServerPlugin()],
       security: new SecurityPlugin({
-        defaultPermissionSets: [...securityDefaultPermissionSets, baseline, whole, all],
+        defaultPermissionSets: [...securityDefaultPermissionSets, baseline, whole, all, narrow, units],
         fallbackPermissionSet: baseline.name,
       }),
     });
@@ -185,8 +206,8 @@ describe('[#46272] a person names only a company they reach', () => {
     for (const [who, id] of Object.entries(PEOPLE)) {
       if (id) await ql.insert('sys_business_unit_member', { user_id: userId[who as Person], business_unit_id: id, is_primary: true }, SYS);
     }
-    for (const place of ['nrc_east_sales', 'nrc_south_sales']) {
-      await ql.insert('sys_user_position', { user_id: userId.both, position: 'nrc_company_post', business_unit_id: place, organization_id: organization }, SYS);
+    for (const who of ['both', 'lead'] as const) for (const place of ['nrc_east_sales', 'nrc_south_sales']) {
+      await ql.insert('sys_user_position', { user_id: userId[who], position: 'nrc_company_post', business_unit_id: place, organization_id: organization }, SYS);
     }
     await ql.insert('sys_user_permission_set', { user_id: userId.head, permission_set: whole.name }, SYS);
     await ql.insert('sys_user_permission_set', { user_id: userId.admin, permission_set: all.name }, SYS);
@@ -280,6 +301,21 @@ describe('[#46272] a person names only a company they reach', () => {
       expect(await count(), `${door}: ${passed.text}`).toBeGreaterThan(stood);
     }
     expect(await ql.count(DEAL, { where: { [COLUMN]: SOUTH, owner_id: userId.zhang }, ...SYS })).toBe(0);
+  });
+
+  it('an agent that acts for a person names a company only where both reach it', async () => {
+    const through = (who: Person, ...permissions: string[]) => async (id: string) => {
+      const context = { userId: 'nrc_agent', principalKind: 'agent', tenantId: organization, permissions: [...permissions, units.name], positions: [], onBehalfOf: { userId: userId[who], principalKind: 'human' } };
+      return ql.insert(DEAL, { name: 'by an agent', [COLUMN]: id }, { context }).then(() => 'stored', (err: any) => err.code);
+    };
+    const answers = async (ask: (id: string) => Promise<string>) => [await ask(EAST), await ask(SOUTH)];
+    expect(await answers(through('zhang', whole.name)), 'no more than the person').toEqual(['stored', 'PERMISSION_DENIED']);
+    expect(await answers(through('both', whole.name))).toEqual(['stored', 'stored']);
+    // An agent whose sets say nothing of a scope takes nothing away (ADR-0090 D10).
+    expect(await answers(through('head', baseline.name))).toEqual(['stored', 'stored']);
+    // One that states `own` leaves the person's own companies, not those of their posts or their scope.
+    expect(await answers(through('both', narrow.name)), 'no more than the agent').toEqual(['stored', 'PERMISSION_DENIED']);
+    expect(await answers(through('head', narrow.name)), 'no more than the agent').toEqual(['PERMISSION_DENIED', 'PERMISSION_DENIED']);
   });
 
   it('an ordinary update names no company at any door: the column keeps its value', async () => {
@@ -385,7 +421,58 @@ describe('[#46272] a person names only a company they reach', () => {
     expect(await offered('clerk')).toEqual({ companyId: null, companies: [] });
     expect(await marked(await create('clerk'))).toBeNull();
     for (const who of ['head', 'admin'] as const) expect(await offered(who)).toMatchObject({ companyId: null, noOwnCompany: true });
-    // The top of the group belongs to every company below it, and has to choose.
+    // The top of the group belongs to every company below it, and has to choose. So has
+    // who belongs to none and holds posts that cover some.
     expect(await offered('boss')).not.toHaveProperty('noOwnCompany');
+    expect(await offered('lead')).toEqual({ companyId: null, companies: [{ id: EAST, name: 'East' }, { id: SOUTH, name: 'South' }] });
+  });
+
+  describe('details that follow their master', () => {
+    /** A deal of South with two steps and a part under the first, all of South. */
+    const withSteps = async (editor: Person) => {
+      const id = await deal(SOUTH, editor);
+      const under = async (of: string, body: Record<string, unknown>) => {
+        const made = await ql.insert(of, { name: 'under', organization_id: organization, ...body }, SYS);
+        expect(await marked(made.id, of)).toBe(SOUTH);
+        return String(made.id);
+      };
+      const steps = [await under(STEP, { deal: id }), await under(STEP, { deal: id })];
+      return { id, steps, part: await under(PART, { step: steps[0] }) };
+    };
+    const preview = async (who: Person, body: Record<string, unknown>) => (await post(who, `/data/${DEAL}/move-company/preview`, body)).data;
+
+    it.each([['`company`', 'both'], ['`company`, of no company', 'lead'], ['`org`', 'head']] as const)(
+      'the write scope %s on the master alone moves master and details together, as the preview says', async (_scope, who) => {
+        const { id, steps, part } = await withSteps('both');
+        for (const body of [{ ids: [id] }, { ids: [id], companyId: EAST }]) {
+          const answer = await preview(who, body);
+          expect(answer).not.toHaveProperty('unreached');
+          const [detail, ...more] = answer.details;
+          expect(more).toEqual([]);
+          expect(detail).toMatchObject({ object: STEP, byCompany: [{ companyId: SOUTH, count: 2 }], below: [{ object: PART }] });
+          expect(detail).not.toHaveProperty('unreached');
+        }
+        const { data } = await post(who, `/data/${DEAL}/move-company`, { ids: [id], companyId: EAST, details: [STEP] });
+        expect(data).toMatchObject({ updated: 1, failed: 0, details: [{ object: STEP, updated: 2, failed: 0 }, { object: PART, updated: 1, failed: 0 }] });
+        expect([await marked(id), await marked(steps[0]!, STEP), await marked(steps[1]!, STEP), await marked(part, PART)]).toEqual([EAST, EAST, EAST, EAST]);
+        // And names a company on a new one.
+        const step = await create(who, { deal: id, [COLUMN]: SOUTH }, STEP);
+        expect(await marked(step, STEP)).toBe(SOUTH);
+        expect(await marked(await create(who, { step, [COLUMN]: EAST }, PART), PART)).toBe(EAST);
+      });
+
+    it('without that scope the preview counts them among what stays, as the move answers, and names no company', async () => {
+      const { id, steps } = await withSteps('zhang');
+      const answer = await preview('zhang', { ids: [id], companyId: EAST });
+      const { data } = await post('zhang', `/data/${DEAL}/move-company`, { ids: [id], companyId: EAST, details: [STEP] });
+      expect(answer.unreached).toEqual({ ids: [id], message: data.failures[0].message });
+      expect(answer.unreached.message).toMatch(NOT_MOVED);
+      expect(answer.details).toMatchObject([{ object: STEP, unreached: { count: 2, message: answer.unreached.message } }]);
+      expect(JSON.stringify(answer)).not.toMatch(/"South"/);
+      expect(data).toMatchObject({ updated: 0, failed: 1 });
+      expect(await marked(steps[0]!, STEP)).toBe(SOUTH);
+      expect((await post('zhang', `/data/${STEP}`, { name: 'no', deal: id, [COLUMN]: SOUTH })).status).toBe(403);
+      expect((await post('zhang', `/data/${STEP}`, { name: 'yes', deal: id, [COLUMN]: EAST })).status).toBe(201);
+    });
   });
 });

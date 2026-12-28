@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CompanyReach } from '@objectstack/spec/contracts';
 import { resolveMemberCompanies } from './member-companies.js';
-import { resolveNameableCompanies, type NamingDepth } from './nameable-companies.js';
+import { resolveNameableCompanies, writeScopeObjectOf, type NamingDepth } from './nameable-companies.js';
 import { resolvePostCompanies } from './post-companies.js';
 
 type Row = Record<string, any>;
@@ -131,5 +131,30 @@ describe('[ADR-0117 D4] the company a record leaves on a move', () => {
     expect(await left(engineOver(TREE, ['east', 'south']))).toEqual([null, 'east', 'south', 'finance', 'nowhere']);
     const engine = engineOver(TREE);
     expect(await left(engine, await companyDepthAt(engine, 'group'))).toEqual([null, 'group', 'east', 'south', 'finance', 'nowhere']);
+  });
+
+  it('with two groups: the top of one does not open the other, also where the person has every company of it', async () => {
+    const TWO = [...TREE.filter(({ id }) => id !== 'works'), unit('works', 'department', 'mill')];
+    const TWO_COMPANIES = TWO.map((row) => (row.id === 'other_group' ? { ...row, kind: 'company' } : row));
+    for (const units of [TWO, TWO_COMPANIES]) {
+      expect(await left(engineOver(units, ['group', 'works']))).toEqual([null, 'group', 'east', 'south', 'mill', 'works', 'finance', 'nowhere']);
+      const engine = engineOver(units, ['works']);
+      expect(await left(engine, await companyDepthAt(engine, 'group'))).toEqual([null, 'group', 'east', 'south', 'mill', 'works', 'finance', 'nowhere']);
+    }
+  });
+});
+
+describe('[#46272] the object whose write scope counts', () => {
+  const detail = (name: string, master: string, sharingModel = 'controlled_by_parent') =>
+    ({ name, sharingModel, fields: { parent: { type: 'master_detail', reference: master, required: true } } });
+  const objects: Record<string, unknown> = {
+    order: { name: 'order', sharingModel: 'private', fields: {} },
+    line: detail('line', 'order'), batch: detail('batch', 'line'), note: detail('note', 'order', 'private'), stray: detail('stray', 'gone'),
+  };
+  const of = (name: string) => writeScopeObjectOf({ getSchema: (object: string) => objects[object] } as any, name);
+
+  it('is the master at the top for a detail that follows it, and the object itself for every other', () => {
+    expect(['order', 'line', 'batch', 'note', 'stray', 'unknown'].map(of)).toEqual(['order', 'order', 'order', 'note', 'stray', 'unknown']);
+    expect(writeScopeObjectOf({}, 'line')).toBe('line');
   });
 });

@@ -788,9 +788,10 @@ has to reach both companies, the one the record is in and the one it goes to; se
 A record without a company leaves none. One marked with the top unit of a group is
 moved by a caller with the write scope `org` or `modifyAllRecords`, or one who
 belongs, or holds a `company` post, at that unit.
-`userActions.transfer` is not asked. A move keeps the owner. Who has the record
-scope `company` then reaches the record by its new company; nobody else's access
-changes. It leaves an entry in the record's history with the person, the time and
+For a detail that follows its master the write scope on the master counts.
+`userActions.transfer` is not asked. A move keeps the owner. The record scope
+`company`, and a row rule or a sharing rule whose condition names the column, then go
+by the new company; nobody else's access changes. It leaves an entry in the record's history with the person, the time and
 the two companies by id, in `metadata.old` and `metadata.new`; the entry's text
 says that the company changed and names neither.
 
@@ -877,6 +878,12 @@ master, which can go along; `none` and `other` count those without a company
 and those of another one, which stay. Every count is of what the caller can
 read, and `unavailable` counts the ids the caller's read did not answer.
 
+`unreached` stands only where records stay because the caller does not reach the
+company they are in: `{ ids, message }`, the ids and the sentence the move refuses them
+with. It names no company. `details[].unreached` is `{ count, message }`, the records of
+`byCompany` that stay for the same reason; with `companyId` also those the caller may
+not put in that company, where the detail does not follow the record.
+
 With `companyId` the answer also names the records that company cannot take,
 because it already holds their value of a
 [`unique: 'company'`](/docs/data-modeling/indexing#one-holder-per-company) field
@@ -916,7 +923,9 @@ company outside `companies` is refused `403 PERMISSION_DENIED`. Two members stan
 only where a form needs them: `companyName`, the name of a `companyId` that is not
 among `companies` (the record gets it and the caller could not choose it), and
 `noOwnCompany: true`, where the organization has several companies, none can be told
-and the caller belongs to none, so that a form does not ask for one.
+and the caller belongs to none and may name each of them, so that a form does not ask
+for one. A caller who belongs to none and holds a position with a `company` write scope
+is asked.
 
 ### `POST /data/sys_business_unit/company-change/preview`
 

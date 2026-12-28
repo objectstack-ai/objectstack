@@ -450,6 +450,8 @@ export interface MoveToCompanyDetailPreview {
   other: number;
   /** The objects under this one, whose records go along by the same rule. */
   below: Array<{ object: string; label: string }>;
+  /** Of the records of `byCompany`, how many stay, as `unreached` of the preview. Absent for none. */
+  unreached?: { count: number; message: string };
   /** Of the records that go along and those under them, the ones the company cannot take, as `duplicates` of the preview. */
   duplicates?: Array<{ object: string; id: string }>;
   /** Records that go along and were not compared, because one call compares only so many. */
@@ -464,6 +466,11 @@ export interface MoveToCompanyPreview {
   records: Array<{ companyId: string | null; count: number }>;
   /** Ids the caller's read did not answer. */
   unavailable: number;
+  /**
+   * [#46272] The records that stay because the caller does not reach the company
+   * they are in, and the sentence for the person. Absent for none.
+   */
+  unreached?: { ids: string[]; message: string };
   details: MoveToCompanyDetailPreview[];
   /**
    * [#44085] Records the company named in the request cannot take: it holds
@@ -509,7 +516,10 @@ export interface DefaultCompany {
   companies: CompanyOption[];
   /** The name of `companyId` where it is not among `companies`: the record gets it, and the caller could not choose it. */
   companyName?: string;
-  /** None can be told and the caller belongs to no company: do not ask for one, the record is created without. */
+  /**
+   * None can be told, and the caller belongs to no company and may name each of
+   * them: do not ask for one, the record is created without.
+   */
   noOwnCompany?: true;
 }
 

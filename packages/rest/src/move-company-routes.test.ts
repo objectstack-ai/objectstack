@@ -325,6 +325,14 @@ describe('[#44086] POST /data/:object/move-company/default', () => {
     expect(await ask([unit(EAST), unit(SOUTH)])).toMatchObject({ companyId: null, noOwnCompany: true });
     expect(await ask([unit(EAST), unit(SOUTH)], [{ user_id: 'u_manager', business_unit_id: EAST, organization_id: 'org_1' }])).not.toHaveProperty('noOwnCompany');
     expect(await ask([unit(EAST)])).not.toHaveProperty('noOwnCompany');
+
+    // One whose positions cover some companies on the object chooses, though they belong to none.
+    const nameableOwningCompanies = vi.fn(async (_object: string, _options: unknown) => ({ every: false }));
+    Object.assign(engine, { nameableOwningCompanies });
+    expect(await ask([unit(EAST), unit(SOUTH)])).not.toHaveProperty('noOwnCompany');
+    expect(nameableOwningCompanies.mock.calls[0]).toEqual(['account', { context: CALLER }]);
+    nameableOwningCompanies.mockResolvedValue({ every: true });
+    expect(await ask([unit(EAST), unit(SOUTH)])).toMatchObject({ noOwnCompany: true });
   });
 
   it.each([[undefined], [{}], [{ record: [] }], [{ record: {}, ids: [] }]])('refuses %j', async (body) => {

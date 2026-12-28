@@ -912,7 +912,9 @@ export interface RecordDepth {
  *
  * `countedUnits` stands beside `withoutCompany`: every unit of the organization
  * that is a company or a group's top now. A record marked with any other unit
- * names no company. Without the list only an empty mark does.
+ * names no company. Without the list only an empty mark does. `topOf` stands
+ * there too: the groups whose own top unit a post is held at. `companies` lists a
+ * group for a post in one of its companies as well.
  *
  * A request that reads several organizations judges each record by its own:
  * `organization` is the one the marks above are of, so a record of another one
@@ -924,6 +926,7 @@ export interface CompanyReach {
   readonly companies: readonly string[];
   readonly withoutCompany: boolean;
   readonly countedUnits?: readonly string[];
+  readonly topOf?: readonly string[];
   readonly organization?: string;
   readonly wholeOrganizations?: readonly string[];
 }

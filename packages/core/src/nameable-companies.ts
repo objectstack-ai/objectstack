@@ -12,6 +12,11 @@
  *    in an organization with fewer than two companies, where there is nothing to
  *    tell apart.
  *
+ * On a detail that follows its master (`controlled_by_parent`) a record scope has
+ * no effect (D6), so the write depth that counts is the one on its master, at the
+ * top of the chain where that is such a detail itself
+ * ({@link writeScopeObjectOf}). Modify All on the detail is no scope and counts.
+ *
  * A move also takes a record OUT of a company, so the one it is in has to be
  * among them too ({@link NameableCompanies.mayLeave}):
  *
@@ -42,6 +47,7 @@ import type { CompanyReach, RecordDepth } from '@objectstack/spec/contracts';
 import { resolveMemberCompanies } from './member-companies.js';
 import { resolveGroupCoverage } from './owning-company.js';
 import { OrganizationUnits, holdsUnits, type PostCompaniesEngine } from './post-companies.js';
+import { derivedScopeChainOf, type RegisteredSchema } from './security/primary-record-read-parents.js';
 
 /** The person's own depth on the object, as a record depth states it. */
 export type NamingDepth = Pick<RecordDepth, 'scope' | 'companies'>;
@@ -51,7 +57,7 @@ export interface NameableCompaniesRequest {
   readonly userId: string | null | undefined;
   /** The organization of the record. */
   readonly organizationId: string | null | undefined;
-  /** The person's write depth on the object. */
+  /** The person's write depth on the object ({@link writeScopeObjectOf}). */
   readonly depth: NamingDepth;
 }
 
@@ -69,6 +75,13 @@ export interface NameableCompanies {
 export const EVERY_COMPANY_NAMEABLE: NameableCompanies = Object.freeze({
   every: true, names: () => true, mayLeave: async () => true,
 });
+
+/** The object whose record scopes count for a record of `object`: itself, or, for a detail that follows its master, the master at the top of its chain. */
+export function writeScopeObjectOf(ql: Pick<PostCompaniesEngine, 'getSchema'>, object: string): string {
+  const get = (name: string) => (ql.getSchema?.(name) ?? undefined) as RegisteredSchema | undefined;
+  const { chain } = derivedScopeChainOf({ get, has: (name) => get(name) !== undefined }, object);
+  return chain[chain.length - 1]!;
+}
 
 /**
  * The companies a person may name. The module header is the rule.
@@ -96,12 +109,8 @@ export async function resolveNameableCompanies(ql: PostCompaniesEngine, request:
     mayLeave: async (mark) => {
       if (mark === null || own.companies.has(mark)) return true;
       const { covered, groupOf } = await resolveGroupCoverage([mark], units);
-      const below = [...covered.get(mark)?.companies ?? []];
-      if (groupOf.get(mark) === mark) {
-        // At the top of THIS group: the reach has the group and all of its companies, and stands at a top.
-        return reaches.some(({ withoutCompany, companies }) => withoutCompany && [mark, ...below].every((id) => companies.includes(id)));
-      }
-      return !below.includes(mark) || names(mark);
+      if (groupOf.get(mark) === mark) return reaches.some(({ topOf }) => topOf?.includes(mark));
+      return !covered.get(mark)?.companies.has(mark) || names(mark);
     },
   };
 }

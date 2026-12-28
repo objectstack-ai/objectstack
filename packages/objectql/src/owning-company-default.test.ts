@@ -212,6 +212,32 @@ describe('[#44086] the company a create form offers', () => {
         answers({ resolveWriteDepth: async () => { throw new Error('the store is away'); } });
         await expect(ids('zhang')).rejects.toThrow('the store is away');
       });
+
+      it('on a detail that follows its master by the write depth on the master, which has to be stated there', async () => {
+        const detail = { sharingModel: 'controlled_by_parent', ownership: 'user' };
+        engine.registry.registerObject({ name: 'line', label: 'line', ...detail, fields: { name, account: { ...master('account'), required: true } } } as any, 'pkg');
+        engine.registry.registerObject({ name: 'batch', label: 'batch', ...detail, fields: { name, line: { ...master('line'), required: true } } } as any, 'pkg');
+        const on = (object: string, who = 'zhang') =>
+          engine.owningCompanyTargets(object, { context: as(who) as any }).then((all) => all.map(({ id }) => id));
+        let scopes: Row = { account: 'org', line: 'own' };
+        let writable = true;
+        let bypass: string[] = [];
+        answers({
+          resolveWriteDepth: async (object: string) => ({ scope: scopes[object] ?? 'org' }),
+          canWriteObject: async (object: string) => (object === 'account' ? writable : true),
+          hasWriteBypass: async (object: string) => bypass.includes(object),
+        });
+        expect([await on('line'), await on('batch')]).toEqual([['east', 'south'], ['east', 'south']]);
+        scopes = { account: 'own', line: 'org', batch: 'org' };
+        expect([await on('line'), await on('batch'), await on('line', 'head')]).toEqual([['east'], ['east'], []]);
+        // Modify All on the detail is no scope.
+        bypass = ['batch'];
+        expect([await on('line'), await on('batch')]).toEqual([['east'], ['east', 'south']]);
+        // `org` of a service that knows no grant on the master is a scope nobody stated.
+        scopes = {};
+        writable = false;
+        expect(await on('line')).toEqual(['east']);
+      });
     });
 
     it('include a top unit that is the only company', async () => {

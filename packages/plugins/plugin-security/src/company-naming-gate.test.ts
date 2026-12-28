@@ -17,12 +17,14 @@ import { SecurityPlugin } from './security-plugin.js';
 
 type Row = Record<string, any>;
 
-const set = (name: string, grant: Record<string, unknown> = {}): PermissionSet => ({
-  name, label: name, objects: { account: { allowRead: true, allowCreate: true, allowEdit: true, allowTransfer: true, ...grant } },
-}) as any;
+const MAY = { allowRead: true, allowCreate: true, allowEdit: true, allowTransfer: true };
+/** `line` follows its master, the account; no set names `ledger`. */
+const set = (name: string, grant: Record<string, unknown> = {}, line: Record<string, unknown> = {}): PermissionSet =>
+  ({ name, label: name, objects: { account: { ...MAY, ...grant }, line: { ...MAY, ...line } } }) as any;
 const SETS = [
   set('member_default'), set('whole', { readScope: 'org', writeScope: 'org' }), set('all', { viewAllRecords: true, modifyAllRecords: true }),
   set('agent', { readScope: 'org', writeScope: 'org' }),
+  set('lines_whole', {}, { readScope: 'org', writeScope: 'org' }), set('lines_all', {}, { viewAllRecords: true, modifyAllRecords: true }),
 ];
 const unit = (id: string, kind: string, parent: string | null) =>
   ({ id, kind, parent_business_unit_id: parent, organization_id: 'org-1', active: true });
@@ -36,7 +38,9 @@ const TABLES: Record<string, Row[]> = {
 async function boot({ record = { id: 'a1', owner_id: 'u9', owning_company_id: 'east', organization_id: 'org-1' } as Row, tables = TABLES } = {}) {
   const schema = (object: string): any => ({
     name: object,
+    ...(object === 'line' ? { sharingModel: 'controlled_by_parent' } : {}),
     fields: {
+      ...(object === 'line' ? { account: { type: 'master_detail', reference: 'account', required: true } } : {}),
       id: { type: 'text' }, name: { type: 'text' }, organization_id: { type: 'lookup', reference: 'sys_organization' },
       owner_id: OWNER_FIELD_DEF, owning_company_id: OWNING_COMPANY_FIELD_DEF,
     },
@@ -92,8 +96,8 @@ async function boot({ record = { id: 'a1', owner_id: 'u9', owning_company_id: 'e
   return {
     find,
     hide: () => { visible = false; },
-    create: (who: string, data: unknown, more: Row = {}) => run({ object: 'account', operation: 'insert', data, options: {}, context: as(who, more) }),
-    createAs: (context: unknown, data: unknown) => run({ object: 'account', operation: 'insert', data, options: {}, context }),
+    create: (who: string, data: unknown, more: Row = {}, object = 'account') => run({ object, operation: 'insert', data, options: {}, context: as(who, more) }),
+    createAs: (context: unknown, data: unknown, object = 'account') => run({ object, operation: 'insert', data, options: {}, context }),
     move: (who: string, to: string, more: Row = {}) => run({
       object: 'account', operation: 'update', data: { owning_company_id: to }, options: { where: { id: 'a1' }, [MOVE_OWNING_COMPANY]: true }, context: as(who, more),
     }),
@@ -138,11 +142,21 @@ describe('[#46272] the company a create names', () => {
     expect(find.mock.calls.map(([object]) => object)).not.toContain('sys_business_unit_member');
   });
 
+  // The agent's own ceiling beside the person's reach is pinned over a real engine, in the dogfood suite.
   it('under a delegation is one the person reaches, whatever the agent may do', async () => {
     const { create } = await boot();
     const agent = { principalKind: 'agent', permissions: ['agent'], onBehalfOf: { userId: 'chen' } };
     expect(await create('bot', named('south'), agent)).toBe('reached');
     expect(await refusal(create('bot', named('east'), agent))).toMatchObject(DENIED);
+  });
+
+  it('on a detail that follows its master is judged by the write scope on the master, or by Modify All on the detail', async () => {
+    const { create } = await boot();
+    const line = (who: string, ...permissions: string[]) => create(who, { ...named('south'), account: 'a1' }, { permissions }, 'line');
+    expect(await line('nobody', 'whole')).toBe('reached');
+    expect(await line('nobody', 'all')).toBe('reached');
+    expect(await line('nobody', 'lines_all')).toBe('reached');
+    expect(await refusal(line('zhang', 'lines_whole')), 'a scope on the detail has no effect').toMatchObject(DENIED);
   });
 
   it('is the system\'s to name; an action\'s own code names what the person who started it could', async () => {
@@ -154,6 +168,9 @@ describe('[#46272] the company a create names', () => {
     expect(await createAs(action('zhang'), { name: 'none' })).toBe('reached');
     expect(await createAs(action('nobody', ORG_DEPTH), named('south'))).toBe('reached');
     expect(await refusal(createAs(action('zhang'), named('south')))).toMatchObject(DENIED);
+    // On an object none of the person's sets names, a scope that nobody stated is none.
+    expect(await createAs(action('zhang'), named('east'), 'ledger')).toBe('reached');
+    expect(await refusal(createAs(action('zhang'), named('south'), 'ledger'))).toMatchObject(DENIED);
   });
 
   it('is judged row by row in a preview, in the words of the write', async () => {
