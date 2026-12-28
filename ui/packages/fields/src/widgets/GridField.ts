@@ -5,6 +5,7 @@ import React from 'react';
 import type { InlineGridColumn } from '@objectstack/spec/data';
 import { evalFieldPredicate, evaluateExpressionDefault, readsOnlyOwnFields, recordFieldsRead, type FieldRulePredicate } from '@object-ui/core';
 import { resolveFieldCurrency, currencyFractionDigits } from '../currency.js';
+import { lineIdOf } from './grid-field/lineKeys.js';
 import {
   declaredPickWrites,
   judgePickWrites,
@@ -244,6 +245,49 @@ function runArith(expr: string, refOf: (id: string) => number | null): { parsed:
   return { parsed, value: parsed && !blank && Number.isFinite(result) ? result : null };
 }
 
+/** Is the column drawn until somebody uses the column chooser? */
+export function isShownByDefault(c: GridColumn): boolean {
+  return !c.defaultHidden || !!c.required;
+}
+
+/**
+ * The cells a pick in `col` fills by name: every other column that is neither a
+ * lookup nor worked out, save the targets of the lookup's declared `pairs`,
+ * which have their own source. None where the column opts out
+ * (`autofill: false`).
+ */
+export function sameNamedCopyTargets(
+  columns: readonly GridColumn[],
+  col: GridColumn,
+  pairs?: readonly LookupAutofillPair[],
+): string[] {
+  if (col.autofill === false) return [];
+  return columns
+    .filter((c) => c.name !== col.name && !c.computed && c.type !== 'lookup' && !pairs?.some((pair) => pair.target === c.name))
+    .map((c) => c.name);
+}
+
+/**
+ * What the same-named copy writes into the cell `name` on one pick: nothing or
+ * one write, by the rule {@link planLookupAutofill} describes. `previous` is
+ * what an earlier pick filled, `startedOn` the defaults nobody wrote.
+ */
+export function sameNamedPickWrites(
+  name: string,
+  record: unknown,
+  row: Readonly<Row> | null | undefined,
+  previous: Readonly<Row> | null | undefined,
+  startedOn: Readonly<Row> | null | undefined,
+): PickWrite[] {
+  const value = record && typeof record === 'object' ? (record as Row)[name] : undefined;
+  if (value === undefined) return [];
+  const held = row?.[name];
+  const mayFill = pickMayFill(held, name, previous);
+  if (isEmptyValue(value)) return mayFill && !isEmptyValue(held) ? [{ target: name, source: name, value, held }] : [];
+  const onItsDefault = !!startedOn && name in startedOn && sameValue(held, startedOn[name]);
+  return mayFill || onItsDefault ? [{ target: name, source: name, value, held }] : [];
+}
+
 /**
  * Build the row patch for a lookup-cell selection: set the FK column to the
  * chosen record's id, and (unless the column opts out with `autofill: false`)
@@ -295,22 +339,8 @@ export function planLookupAutofill(
   const mayWrite = declared?.mayWrite ?? (() => true);
   const filled = declared?.filled;
   const earlierFill = (target: string, source: string) => (filled ? { [source]: filled[target] } : declared?.previous);
-  const declaredTargets = new Set((declared?.pairs ?? []).map((p) => p.target));
-  if (col.autofill !== false && record && typeof record === 'object') {
-    for (const other of columns) {
-      if (other.name === col.name || other.computed || other.type === 'lookup' || !mayWrite(other.name)) continue;
-      if (declaredTargets.has(other.name)) continue;
-      const v = record[other.name];
-      if (v === undefined) continue;
-      const held = declared?.row?.[other.name];
-      const mayFill = pickMayFill(held, other.name, earlierFill(other.name, other.name));
-      if (isEmptyValue(v)) {
-        if (mayFill && !isEmptyValue(held)) writes.push({ target: other.name, source: other.name, value: v, held });
-        continue;
-      }
-      const onItsDefault = !!declared?.startedOn && other.name in declared.startedOn && sameValue(held, declared.startedOn[other.name]);
-      if (mayFill || onItsDefault) writes.push({ target: other.name, source: other.name, value: v, held });
-    }
+  for (const name of sameNamedCopyTargets(columns, col, declared?.pairs)) {
+    if (mayWrite(name)) writes.push(...sameNamedPickWrites(name, record, declared?.row, earlierFill(name, name), declared?.startedOn));
   }
   for (const pair of declared?.pairs ?? []) {
     if (!mayWrite(pair.target)) continue;
@@ -343,6 +373,84 @@ export function storedLineLock(
       evalFieldPredicate(rule, record, false, undefined, parent ? { parent } : undefined, { context: `readonlyWhen of field '${target}'` });
     return holds(recordOf()) || holds(recordOf(values));
   };
+}
+
+/**
+ * The cell values a `boolean` / `toggle` field's write is stored as, each with
+ * the boolean it stands for: the readings the engine's write normalisation
+ * (`BOOLEAN_READINGS` in `@objectstack/objectql`'s record validator) turns into
+ * a boolean before it validates a row, compared the same way (SameValueZero).
+ * Every other value is no reading, and is left as it is.
+ */
+export const BOOLEAN_READINGS: ReadonlyMap<unknown, boolean> = new Map<unknown, boolean>([
+  ['true', true],
+  ['1', true],
+  [1, true],
+  ['false', false],
+  ['0', false],
+  [0, false],
+]);
+
+/**
+ * A column over a `boolean` / `toggle` child field: the `select` column
+ * `@object-ui/plugin-form` derives for one, whose two options store the
+ * strings `'true'` / `'false'` (`optionsFor` in `deriveMasterDetail.ts`). A
+ * grid column carries no field definition, so this option pair is what names
+ * the field's type here.
+ */
+export function isBooleanSelectColumn(c: GridColumn): boolean {
+  if (c.type !== 'select' || !Array.isArray(c.options) || c.options.length !== 2) return false;
+  const values = new Set(c.options.map((o) => o.value));
+  return values.has('true') && values.has('false');
+}
+
+/**
+ * The row a column's `readonlyWhen` / `requiredWhen` predicate reads as
+ * `record`: the row, with each boolean column's cell read as the boolean it
+ * stands for. The select cell writes the string `'true'` / `'false'` into the
+ * row, so `record.won == true` compared a string and the cell marker showed
+ * the wrong state, while the server — which stores and judges the boolean —
+ * refused the row. Only the predicate's view changes: the cell still shows,
+ * and the row still saves, what the select wrote.
+ */
+export function ruleRecordOf(booleanColumns: readonly string[], row: Row | undefined): Record<string, unknown> {
+  const base: Row = row || {};
+  let out: Row | undefined;
+  for (const name of booleanColumns) {
+    const judged = BOOLEAN_READINGS.get(base[name]);
+    if (judged !== undefined) (out ??= { ...base })[name] = judged;
+  }
+  return out ?? base;
+}
+
+/** The columns whose cells a rule reads as yes or no. */
+export function booleanColumnsOf(columns: readonly GridColumn[]): string[] {
+  return columns.filter((c) => c.type === 'boolean' || isBooleanSelectColumn(c)).map((c) => c.name);
+}
+
+/** What the lock of a pick's targets on a line is judged by. */
+export interface LineLockContext {
+  /** Every column, hidden ones included. */
+  readonly columns: readonly GridColumn[];
+  readonly columnFields?: Readonly<Record<string, unknown>>;
+  readonly booleanColumns: readonly string[];
+  /** The lines as the server holds them; a line not among them stands for itself. */
+  readonly storedRows?: readonly Row[];
+  readonly parent?: Record<string, unknown>;
+}
+
+/** {@link storedLineLock} for a pick of `picked` in `lookup` on `line`; `undefined` on a line that is not saved yet. */
+export function lineLockAtPick(
+  { columns, columnFields, booleanColumns, storedRows, parent }: LineLockContext,
+  line: Row,
+  lookup: string,
+  picked: unknown,
+): PickTargetLock | undefined {
+  const lineId = lineIdOf(line);
+  if (lineId === undefined) return undefined;
+  const stored = storedRows?.find((r) => sameValue(lineIdOf(r), lineId)) ?? line;
+  return storedLineLock(columns, columnFields, (filledIn) =>
+    ruleRecordOf(booleanColumns, filledIn ? { ...line, ...filledIn, [lookup]: picked } : stored), parent);
 }
 
 /**

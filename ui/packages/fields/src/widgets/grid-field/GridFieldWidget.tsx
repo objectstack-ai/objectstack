@@ -36,6 +36,7 @@ import {
   withheldAutofillNow,
   withheldStillStands,
 } from '../lookupAutofill.js';
+import { cellNotesOf, untouchedDefaults, withCellNotes } from '../linePicks.js';
 import { fillsAfterPick, sameValue } from '../pickOverwriteRule.js';
 import { FileCell } from '../FileField.js';
 import { withUploadedFiles } from '../uploadedFiles.js';
@@ -78,8 +79,12 @@ import {
   isUntouchedNewRow,
   cellsNotCopied,
   lineCurrencies,
+  BOOLEAN_READINGS,
+  booleanColumnsOf,
+  isShownByDefault,
+  lineLockAtPick,
   planLookupAutofill,
-  storedLineLock,
+  ruleRecordOf,
   sumColumn,
   sumColumnByCurrency,
   totalAwaitsSave,
@@ -471,22 +476,6 @@ function cellDisplayText(c: GridColumn, value: any, locale: string, fileText: Ce
   return String(value);
 }
 
-/**
- * The cell values a `boolean` / `toggle` field's write is stored as, each with
- * the boolean it stands for: the readings the engine's write normalisation
- * (`BOOLEAN_READINGS` in `@objectstack/objectql`'s record validator) turns into
- * a boolean before it validates a row, compared the same way (SameValueZero).
- * Every other value is no reading, and is left as it is.
- */
-const BOOLEAN_READINGS: ReadonlyMap<unknown, boolean> = new Map<unknown, boolean>([
-  ['true', true],
-  ['1', true],
-  [1, true],
-  ['false', false],
-  ['0', false],
-  [0, false],
-]);
-
 /** What a copied line starts without: the options removed from the field since, which a new line may not hold (objectstack#45521). */
 function removedChoicesNotCopied(line: Row, columns: readonly GridColumn[]): Row {
   const left: Row = {};
@@ -498,38 +487,6 @@ function removedChoicesNotCopied(line: Row, columns: readonly GridColumn[]): Row
     }
   }
   return left;
-}
-
-/**
- * A column over a `boolean` / `toggle` child field: the `select` column
- * `@object-ui/plugin-form` derives for one, whose two options store the
- * strings `'true'` / `'false'` (`optionsFor` in `deriveMasterDetail.ts`). A
- * grid column carries no field definition, so this option pair is what names
- * the field's type here.
- */
-function isBooleanSelectColumn(c: GridColumn): boolean {
-  if (c.type !== 'select' || !Array.isArray(c.options) || c.options.length !== 2) return false;
-  const values = new Set(c.options.map((o) => o.value));
-  return values.has('true') && values.has('false');
-}
-
-/**
- * The row a column's `readonlyWhen` / `requiredWhen` predicate reads as
- * `record`: the row, with each boolean column's cell read as the boolean it
- * stands for. The select cell writes the string `'true'` / `'false'` into the
- * row, so `record.won == true` compared a string and the cell marker showed
- * the wrong state, while the server — which stores and judges the boolean —
- * refused the row. Only the predicate's view changes: the cell still shows,
- * and the row still saves, what the select wrote.
- */
-function ruleRecordOf(booleanColumns: readonly string[], row: Row | undefined): Record<string, unknown> {
-  const base: Row = row || {};
-  let out: Row | undefined;
-  for (const name of booleanColumns) {
-    const judged = BOOLEAN_READINGS.get(base[name]);
-    if (judged !== undefined) (out ??= { ...base })[name] = judged;
-  }
-  return out ?? base;
 }
 
 /**
@@ -867,24 +824,6 @@ function touched(row: Row): Row {
   return rest;
 }
 
-/**
- * What a line remembers about its cells beyond their values, for the pick's
- * overwrite rule (objectstack#43252): `keptDefaults`, the cells a person set to
- * the very value the line started on, and `picks`, by lookup column, the id the
- * last pick on THIS line stored and what this line's picks filled into its cells
- * (`fillsAfterPick`). The line holds it, not the grid: the same record picked on
- * another line says nothing about who wrote this one's price. A symbol key, as
- * {@link UNTOUCHED_NEW_ROW} is: it travels with the line through a reorder and
- * reaches no write payload, and a line read from the server has none.
- */
-const CELL_NOTES: unique symbol = Symbol('@object-ui/fields.cellNotes');
-interface CellNotes {
-  readonly keptDefaults?: readonly string[];
-  readonly picks?: Readonly<Record<string, { readonly id: unknown; readonly filled: Row }>>;
-}
-const cellNotesOf = (row: Row): CellNotes => (row as { [CELL_NOTES]?: CellNotes })[CELL_NOTES] ?? {};
-const withCellNotes = (patch: Row, notes: CellNotes): Row => Object.assign(patch, { [CELL_NOTES]: notes });
-
 /** A line the server already stores carries its id. */
 function rowHasId(row: Row): boolean {
   return lineIdOf(row) !== undefined;
@@ -1022,7 +961,7 @@ function GridFieldBody({
   );
 
   const booleanColumns = React.useMemo(
-    () => allColumns.filter((c) => c.type === 'boolean' || isBooleanSelectColumn(c)).map((c) => c.name),
+    () => booleanColumnsOf(allColumns),
     [allColumns],
   );
   // List mode: rows are read-only at-a-glance; editing happens in the full form.
@@ -1034,7 +973,7 @@ function GridFieldBody({
   const [extraShown, setExtraShown] = React.useState<Set<string>>(() => new Set());
   const optionalColumns = allColumns.filter((c) => c.defaultHidden && !c.required);
   const columns: GridColumn[] = allColumns.filter(
-    (c) => !c.defaultHidden || c.required || extraShown.has(c.name),
+    (c) => isShownByDefault(c) || extraShown.has(c.name),
   );
   // Every column an edit works out, drawn or not (objectstack#45096).
   const workedOutColumns: GridColumn[] = [
@@ -1195,14 +1134,10 @@ function GridFieldBody({
       const notes = cellNotesOf(row);
       const lastPick = notes.picks?.[col.name];
       const filled = lastPick && (heldId == null || heldId === '' || sameValue(heldId, lastPick.id)) ? lastPick.filled : {};
-      const startedOn = !newRowValues || rowHasId(row) ? null
-        : Object.fromEntries(Object.entries(newRowValues).filter(([name]) => !notes.keptDefaults?.includes(name)));
+      const startedOn = untouchedDefaults(row, newRowValues);
       const currency = gridAutofillCurrency(columns, picked?.sourceFields, record, columnCurrencies, tenantCurrency, columnFields, row);
       const mayWrite = (name: string) => fieldAccess?.mayWrite(name, rowHasId(row) ? 'stored' : 'new') ?? true;
-      const lineId = lineIdOf(line);
-      const stored = lineId === undefined ? undefined : storedRows?.find((r) => sameValue(lineIdOf(r), lineId)) ?? line;
-      const isLocked = stored
-        && storedLineLock(allColumns, columnFields, (filledIn) => ruleRecordOf(booleanColumns, filledIn ? { ...line, ...filledIn, [col.name]: option?.value } : stored), contextRecord);
+      const isLocked = lineLockAtPick({ columns: allColumns, columnFields, booleanColumns, storedRows, parent: contextRecord }, line, col.name, option?.value);
       const { patch: fills, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, filled, startedOn, mayWrite, isLocked }, currency);
       const patch: Row = { ...fills, [col.name]: option?.value };
       const { [col.name]: _reference, ...written } = fills;
