@@ -24,7 +24,8 @@ import {
     WebhookLegacyCleartextError,
     type LegacyDefinitionCredentialKey,
 } from './webhook-legacy-cleartext.js';
-import { UNDELIVERED_OBJECT_NAMES, undeliveredObjectReason } from './webhook-target-gate.js';
+import { undeliveredObjectReason } from './webhook-target-gate.js';
+import { isPlatformObject, liveObjectSchema, restrictedPlatformColumns } from './webhook-platform-objects.js';
 import {
     declaredWebhookActivationPath,
     declaredWebhookAddressOfRefId,
@@ -198,7 +199,7 @@ interface OptionalLogger {
 interface CachedSubscription {
     id: string;
     name: string;
-    objectName: string | undefined; // empty = matches all objects
+    objectName: string | undefined; // empty = matches every app object
     triggers: Set<WebhookTrigger>;
     url: string;
     method?: string;
@@ -337,6 +338,10 @@ export interface AutoEnqueuerOptions {
  * An event on `sys_http_delivery` or on the subscriptions object stops before
  * step 1: a delivery never triggers another delivery
  * (`webhook-target-gate.ts`, whose write gate refuses such a webhook at save).
+ *
+ * An event on a platform object reaches only the subscriptions that name that
+ * object, without the columns the platform restricts; a subscription with no
+ * object receives the events of app objects (`webhook-platform-objects.ts`).
  *
  * Net cost on the write path: one synchronous Map lookup (~microseconds)
  * plus one string comparison per candidate subscription.
@@ -1282,6 +1287,20 @@ export class AutoEnqueuer {
         }
     }
 
+    /**
+     * The subscriptions an event on `objectName` may go to: the ones naming the
+     * object and, for an app object, the ones without an object. Each of the
+     * latter that a platform object's event passes by is told so once.
+     */
+    private subscribersOf(objectName: string): CachedSubscription[] {
+        const named = this.subscriptions.get(objectName) ?? [];
+        const anyObject = this.subscriptions.get('*') ?? [];
+        if (anyObject.length === 0) return named;
+        if (!isPlatformObject(this.engine, objectName)) return [...named, ...anyObject];
+        for (const sub of anyObject) this.reportUndelivered(sub, objectName);
+        return named;
+    }
+
     /** Why events on `objectName` are never delivered, or `undefined` for an object that can be subscribed to. */
     private undeliveredReason(objectName: string | undefined): string | undefined {
         return undeliveredObjectReason(objectName)
@@ -1293,8 +1312,8 @@ export class AutoEnqueuer {
      * `objectName` are not delivered to it. A subscription NAMING the object
      * is in force and is never sent a record change, so it is a `warn` with the
      * fix: the object field for a stored row, the declaration in code or its
-     * activation switch for a declared webhook. One on any object only misses
-     * these objects, as documented, so it is an `info`.
+     * activation switch for a declared webhook. One without an object sends app
+     * records only, as documented, so it is an `info`.
      */
     private reportUndelivered(sub: CachedSubscription, objectName: string): void {
         if (this.undeliveredReported.has(sub.id)) return;
@@ -1317,8 +1336,9 @@ export class AutoEnqueuer {
             return;
         }
         this.logger?.info?.(
-            `[webhook-auto-enqueuer] webhook '${sub.name}' is on any object and receives every change except those `
-                + `on ${UNDELIVERED_OBJECT_NAMES.join(' and ')}, which are never delivered. Said once per webhook.`,
+            `[webhook-auto-enqueuer] webhook '${sub.name}' names no object, so it sends the changes of app objects `
+                + `only: a change on the platform object '${objectName}' is not sent. A platform object's changes are `
+                + 'sent only by a webhook that names it. Said once per webhook.',
             meta,
         );
     }
@@ -1479,10 +1499,7 @@ export class AutoEnqueuer {
         const trigger = mapActionToTrigger(action);
         if (!trigger) return;
 
-        const subs = [
-            ...(this.subscriptions.get(event.object) ?? []),
-            ...(this.subscriptions.get('*') ?? []),
-        ];
+        const subs = this.subscribersOf(event.object);
         if (subs.length === 0) return;
 
         // [#4626] The envelope's `payload` IS the spec's `DataEvent`
@@ -1654,7 +1671,9 @@ export class AutoEnqueuer {
      * through the generic-data-path non-exposure rules — credential-class
      * fields MASKED, `internal: true` fields OMITTED — by the one helper every
      * external write response goes through
-     * (`omitInternalFieldsFromWriteResponse`, `@objectstack/core`).
+     * (`omitInternalFieldsFromWriteResponse`, `@objectstack/core`), and without
+     * the columns the platform restricts on its own objects
+     * ({@link restrictedPlatformColumns}).
      *
      * The engine already projects both bodies where it publishes the event;
      * this is defence in depth at the one place the body leaves the box and is
@@ -1665,16 +1684,15 @@ export class AutoEnqueuer {
      * unregistered object) projects nothing.
      */
     private projectRecordBodies(object: string, payload: Record<string, unknown>): Record<string, unknown> {
-        let schema: unknown;
-        try {
-            schema = (this.engine as { getSchema?: (name: string) => unknown }).getSchema?.(object);
-        } catch { /* schema unavailable — nothing to project against */ }
+        const schema = liveObjectSchema(this.engine, object);
+        const restricted = restrictedPlatformColumns(schema);
         const out: Record<string, unknown> = { ...payload };
-        for (const key of ['before', 'after', 'changes'] as const) {
+        for (const key of ['before', 'previous', 'after', 'changes'] as const) {
             const body = out[key];
             if (!body || typeof body !== 'object' || Array.isArray(body)) continue;
             const copy = { ...(body as Record<string, unknown>) };
             omitInternalFieldsFromWriteResponse(schema, copy);
+            for (const column of restricted) delete copy[column];
             out[key] = copy;
         }
         return out;
@@ -1697,10 +1715,7 @@ export class AutoEnqueuer {
         const trigger = mapBulkActionToTrigger(action);
         if (!trigger) return;
 
-        const subs = [
-            ...(this.subscriptions.get(event.object!) ?? []),
-            ...(this.subscriptions.get('*') ?? []),
-        ];
+        const subs = this.subscribersOf(event.object!);
         if (subs.length === 0) return;
 
         // Same contract discipline as the per-record path: the payload IS the

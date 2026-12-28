@@ -1305,7 +1305,7 @@ describe('declared webhooks — one on the delivery or webhook object is never s
         await enqueuer.stop();
     });
 
-    it('a declared webhook with no object still receives every other object, and is told once at info', async () => {
+    it('a declared webhook with no object sends app records only, and is told so once at info', async () => {
         const log = logger();
         const engine = newEngine({ declared: { webhook: [declaredWebhook({ object: undefined })] } });
         const { enqueuer, realtime, calls } = await startEnqueuer(engine, log);
@@ -1314,7 +1314,7 @@ describe('declared webhooks — one on the delivery or webhook object is never s
         await realtime.publish(taskCreated());
         await flush();
         expect(calls.map((c) => (c.payload as any).object)).toEqual(['showcase_task']);
-        expect(log.info.mock.calls.filter(([m]) => String(m).includes('is on any object'))).toHaveLength(1);
+        expect(log.info.mock.calls.filter(([m]) => String(m).includes('names no object'))).toHaveLength(1);
         expect(log.warn).not.toHaveBeenCalled();
         await enqueuer.stop();
     });

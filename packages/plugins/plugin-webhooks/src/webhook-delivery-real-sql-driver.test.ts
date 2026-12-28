@@ -30,6 +30,7 @@ import { describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { IRealtimeService, RealtimeEventHandler, RealtimeEventPayload } from '@objectstack/spec/contracts';
+import { SysEmail } from '@objectstack/platform-objects/audit';
 import { HttpDelivery, MessagingService, SqlHttpOutbox, type EnqueueHttpInput } from '@objectstack/service-messaging';
 import { AutoEnqueuer, WEBHOOK_DEDUP_DIGEST_PREFIX, webhookDedupKey } from './auto-enqueuer.js';
 import { DeclaredWebhookSource, declaredWebhookRefId } from './declared-webhooks.js';
@@ -680,6 +681,72 @@ describe('a delivery never triggers another delivery on a real SqlDriver', () =>
             expect(deliveryEvents.length).toBeGreaterThanOrEqual(1);
             expect(enqueued).toBe(1 + own);
             expect(rows.map((r) => JSON.parse(r.payload_json).object)).toEqual(Array(1 + own).fill('probe_task'));
+        } finally {
+            await enqueuer.stop();
+            await driver.disconnect();
+        }
+    });
+});
+
+describe('a webhook sends no column the platform restricts, and one without an object sends app records only', () => {
+    it('stored and declared webhooks, on a real SqlDriver with the shipped mail log', async () => {
+        const driver = driverUnderTest();
+        const engine = new ObjectQL();
+        engine.registerDriver(driver, true);
+        await engine.init();
+        engine.registry.registerObject({ name: 'probe_task', label: 'Probe Task', fields: { title: { type: 'text', label: 'Title' } } } as any, 'test');
+        for (const object of [HttpDelivery, SysWebhook, SysEmail]) engine.registry.registerObject(object as any, 'test');
+        await engine.syncSchemas();
+        await installDefaultOrganization(engine);
+        const realtime = new FakeRealtime();
+        engine.setRealtimeService(realtime);
+        const messaging = new MessagingService({ logger: { info() {}, warn() {}, error() {}, debug() {} } as any });
+        messaging.setHttpOutbox(new SqlHttpOutbox(engine as any, { partitionCount: 1 }));
+        const { object: _object, ...anyObject } = { ...DECLARED, name: 'declared_any' };
+        const declared = [anyObject, { ...DECLARED, name: 'declared_mail', object: 'sys_email' }];
+        const enqueuer = new AutoEnqueuer(engine as any, realtime, (input: EnqueueHttpInput) => messaging.enqueueHttp(input), {
+            refreshIntervalMs: 0,
+            declaredWebhooks: new DeclaredWebhookSource(engine, { list: (type: string) => (type === 'webhook' ? declared : []) }),
+        });
+        try {
+            const ids: Record<string, string> = {
+                [declaredWebhookRefId('declared_any')]: 'declared, no object',
+                [declaredWebhookRefId('declared_mail')]: 'declared, names it',
+            };
+            for (const [name, object_name] of [['stored_any', null], ['stored_mail', 'sys_email']] as const) {
+                const row: any = await engine.insert('sys_webhook', {
+                    name, object_name, triggers: ['create', 'update'],
+                    url: 'https://receiver.invalid/stored', method: 'post', active: true,
+                }, SYSTEM);
+                ids[row.id] = object_name ? 'stored, names it' : 'stored, no object';
+            }
+            await enqueuer.start();
+
+            const mail: any = await engine.insert('sys_email', {
+                from_address: 'from@example.com', to_addresses: 'to@example.com', subject: 'Subject line',
+                body_text: 'synthetic-text-7a1c', body_html: '<p>synthetic-html-7a1c</p>', status: 'queued',
+            }, SYSTEM);
+            await engine.update('sys_email', { body_text: 'synthetic-text-9d2e' }, { where: { id: mail.id }, ...SYSTEM } as any);
+            await engine.insert('probe_task', { title: 'seed' }, SYSTEM);
+
+            const deliveries = async () => (await engine.find('sys_http_delivery', {}, SYSTEM)) as any[];
+            await waitFor(async () => (await deliveries()).length >= 6);
+            await new Promise((r) => setTimeout(r, 100));
+
+            const rows = await deliveries();
+            expect(rows.map((r) => `${ids[r.ref_id]}: ${JSON.parse(r.payload_json).object} ${r.label}`).sort()).toEqual([
+                'declared, names it: sys_email data.record.created',
+                'declared, names it: sys_email data.record.updated',
+                'declared, no object: probe_task data.record.created',
+                'stored, names it: sys_email data.record.created',
+                'stored, names it: sys_email data.record.updated',
+                'stored, no object: probe_task data.record.created',
+            ]);
+            for (const row of rows) {
+                expect(row.payload_json).not.toMatch(/synthetic-|body_text|body_html/);
+                const body = JSON.parse(row.payload_json);
+                if (body.object === 'sys_email') expect(body.after).toMatchObject({ id: mail.id, subject: 'Subject line' });
+            }
         } finally {
             await enqueuer.stop();
             await driver.disconnect();

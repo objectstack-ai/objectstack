@@ -1340,7 +1340,7 @@ describe('AutoEnqueuer — events on the delivery and webhook objects are never 
         await ae.stop();
     });
 
-    it('a webhook with no object still receives every other object', async () => {
+    it('a webhook with no object still receives every app object', async () => {
         const { ae, realtime, calls } = await start([webhook({ object_name: '', triggers: ALL_TRIGGERS })]);
         await publishAll(realtime, DELIVERY);
         await publishAll(realtime, 'contact');
@@ -1393,6 +1393,102 @@ describe('AutoEnqueuer — events on the delivery and webhook objects are never 
         engine.rows.sys_webhook[0].object_name = DELIVERY;
         await ae.refresh();
         expect(about(logger, 'moved')).toHaveLength(2);
+        await ae.stop();
+    });
+});
+
+// A webhook without an object sends app records only; one that names a
+// platform object sends its records without the columns the platform restricts.
+// Built from the live schema, so the fixtures declare what the registry would.
+describe('AutoEnqueuer — what a webhook sends of a platform object', () => {
+    const RESTRICTED = ['manage_platform_settings'];
+    const fields = {
+        id: { type: 'text' },
+        subject: { type: 'text' },
+        body: { type: 'textarea', requiredPermissions: RESTRICTED },
+        note: { type: 'text', requiredPermissions: [] },
+    };
+    const SCHEMAS: Record<string, unknown> = {
+        sys_probe_log: { name: 'sys_probe_log', fields },
+        probe_system: { name: 'probe_system', isSystem: true, fields },
+        probe_app: { name: 'probe_app', isSystem: false, fields },
+    };
+    const RECORD = { id: 'r-1', subject: 'S', body: 'B', note: 'N' };
+    const ALL_TRIGGERS = ['create', 'update', 'delete', 'bulk_update', 'bulk_delete'];
+
+    async function start(rows: any[]) {
+        const engine = new FakeEngine({ sys_webhook: rows });
+        (engine as unknown as { getSchema: (name: string) => unknown }).getSchema = (name) => SCHEMAS[name];
+        const realtime = new FakeRealtime();
+        const { enqueue, calls } = makeRecorder();
+        const logger = { info: vi.fn(), warn: vi.fn() };
+        const ae = new AutoEnqueuer(engine, realtime, enqueue, { refreshIntervalMs: 0, logger });
+        await ae.start();
+        return { ae, realtime, calls, logger };
+    }
+
+    it.each([
+        ['one marked isSystem', 'probe_system'],
+        ['one with the reserved name', 'sys_probe_log'],
+        ['one with the reserved name and no schema to read', 'sys_unregistered'],
+    ])('a webhook without an object sends no record and no bulk event of a platform object: %s', async (_label, object) => {
+        const { ae, realtime, calls, logger } = await start([
+            webhook({ id: 'wh-empty', name: 'empty', object_name: '', triggers: ALL_TRIGGERS }),
+            webhook({ id: 'wh-star', name: 'star', object_name: '*', triggers: ALL_TRIGGERS }),
+        ]);
+        await realtime.publish(event('created', object, RECORD));
+        await realtime.publish(event('updated', object, RECORD));
+        await realtime.publish(event('deleted', object, RECORD));
+        await realtime.publish(bulkEvent('updated', object, 3));
+        await realtime.publish(bulkEvent('deleted', object, 3));
+        await flush();
+        expect(calls).toEqual([]);
+        // Each webhook is told so once, as information.
+        expect(logger.info).toHaveBeenCalledTimes(2);
+        expect(logger.warn).not.toHaveBeenCalled();
+        await ae.stop();
+    });
+
+    it('a webhook without an object sends an app record whole', async () => {
+        const { ae, realtime, calls } = await start([webhook({ object_name: '', triggers: ALL_TRIGGERS })]);
+        await realtime.publish(event('created', 'probe_app', RECORD));
+        await realtime.publish(bulkEvent('updated', 'probe_app', 3));
+        await flush();
+        expect(calls.map((c) => c.label)).toEqual(['data.record.created', 'data.records.updated']);
+        expect((calls[0].payload as any).after).toEqual(RECORD);
+        await ae.stop();
+    });
+
+    it.each(['probe_system', 'sys_probe_log'])(
+        'a webhook that names %s sends its records without the restricted columns, in every record part',
+        async (object) => {
+            const { ae, realtime, calls } = await start([webhook({ object_name: object, triggers: ALL_TRIGGERS })]);
+            const ev = event('updated', object, RECORD);
+            const sent = { subject: 'S', note: 'N' };
+            Object.assign(ev.payload as any, {
+                changes: { ...sent, body: 'B' }, before: { ...sent, body: 'B' }, previous: { ...sent, body: 'B' },
+            });
+            await realtime.publish(ev);
+            await flush();
+            expect(calls).toHaveLength(1);
+            expect(calls[0].payload).toMatchObject({ object, recordId: 'r-1', action: 'updated' });
+            const { after, changes, before, previous } = calls[0].payload as any;
+            expect(after).toEqual({ id: 'r-1', ...sent });
+            expect([changes, before, previous]).toEqual([sent, sent, sent]);
+            // The realtime bus hands the same event to every subscriber.
+            expect((ev.payload as any).after).toEqual(RECORD);
+            await ae.stop();
+        },
+    );
+
+    it('a bulk event of a named platform object carries the count and no record', async () => {
+        const { ae, realtime, calls } = await start([webhook({ object_name: 'probe_system', triggers: ALL_TRIGGERS })]);
+        await realtime.publish(bulkEvent('updated', 'probe_system', 3));
+        await flush();
+        expect(calls).toHaveLength(1);
+        expect(Object.keys(calls[0].payload as object).sort()).toEqual(
+            ['action', 'id', 'matched', 'object', 'timestamp', 'type'],
+        );
         await ae.stop();
     });
 });
