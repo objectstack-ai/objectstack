@@ -345,12 +345,9 @@ has no key for it.
 
 A number without one list of records behind it is not clickable. That is a
 derived measure, such as a ratio, and a measure where its own filter or the
-dataset's names a field of a related record (`account.region`) in one of these
-places:
+dataset's names a field of a related record (`account.region`) in this place:
 
 - Under `$not`. Write the condition with `$ne` or `$nin` instead.
-- Under `$or`, beside a condition that does not need the same related record.
-- Through a lookup that holds several records (`multiple: true`).
 
 A number of a [balance measure](/docs/data-modeling/analytics#balance-measures) opens
 the records it read: everything before the period, or through its last day.
@@ -705,9 +702,17 @@ measures: [
 ```
 
 A row whose related record the caller cannot read is still counted by a measure
-that does not ask for that record, whichever measures stand beside it. Grouped
-by a field of that record, such rows stand together under `(restricted)`, with
-the rows that have no related record.
+that does not ask for that record, whichever measures stand beside it. For a
+caller whom a read rule on the related object restricts, grouping by a field of
+that record puts such rows together under `(restricted)`, with the rows that have
+no related record.
+
+A lookup that holds several records (`multiple: true`) can be filtered through: a
+row counts when one of its related records matches. Grouping by a field behind it,
+or a measure over one, is refused with `400 INVALID_FIELD`, because a row has no
+single value for it. So is a filter through it in a query that also has a measure
+over a related field, a group two relationships away or a related field under
+`$not`.
 
 A direct call to `/analytics/query` is narrower. There, a dotted related field
 in a measure's own `filter` is evaluated only on the native SQL path, and the

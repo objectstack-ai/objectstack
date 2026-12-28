@@ -148,7 +148,8 @@ export interface CrossObjectWhereReader {
 export const CROSS_OBJECT_JOIN_ROUTE =
   'The native-SQL strategy joins a dotted member, through every hop, on a SQL datasource ' +
   '(the driver-sql SQLite, PostgreSQL, MySQL and SQL Server dialects, and Turso), unless it ' +
-  'declines the query: a bucketed time dimension, a federated object, an object an engine ' +
+  'declines the query: a bucketed time dimension, a relationship that holds several records ' +
+  '(`multiple: true`), a federated object, an object an engine ' +
   'middleware is registered for, or a controlled_by_parent read scope sends the query to this ' +
   'strategy instead.';
 

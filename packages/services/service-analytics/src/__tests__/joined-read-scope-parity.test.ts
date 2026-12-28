@@ -19,6 +19,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { SharedRecordIds, type FilterCondition } from '@objectstack/spec/data';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { DatasetSchema } from '@objectstack/spec/ui';
 import { AnalyticsService } from '../analytics-service.js';
 import { AnalyticsServicePlugin } from '../plugin.js';
@@ -28,7 +30,7 @@ const { OS_TEST_POSTGRES_URL: PG, OS_TEST_MYSQL_URL: MYSQL } = process.env;
 const CELLS = [
   { label: 'sqlite', config: { client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } },
   { label: 'live postgres', config: PG ? { client: 'pg', connection: PG } : null, live: true },
-  { label: 'live mysql', config: MYSQL ? { client: 'mysql2', connection: MYSQL } : null, live: true },
+  { label: 'live mysql', config: MYSQL ? { client: 'mysql2', connection: MYSQL, pool: { min: 1, max: 1 } } : null, live: true },
 ];
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {}, child() { return quiet; } } as any;
@@ -36,6 +38,7 @@ const INVOICE = 'os46536_invoice';
 const ACCOUNT = 'os46536_account';
 const REP = 'os46536_rep';
 const PRODUCT = 'os46536_product';
+const SHARE = 'sys_record_share';
 const DATABASE = 'os46536_joined_scope';
 
 /** Run `statements` on the database the URL names, where this suite creates and drops its own. */
@@ -69,11 +72,11 @@ const REPS = [
   { id: 'r_s', area: 'south', quota: 9000 },
 ];
 const ACCOUNTS = [
-  { id: 'a_gold', tier: 'gold', note: null, credit: 100, since: '2024-01-02', rep: 'r_n' },
-  { id: 'a_gold2', tier: 'gold', note: 'vip', credit: 200, since: null, rep: 'r_s' },
+  { id: 'a_gold', tier: 'gold', vip: true, note: null, credit: 100, since: '2024-01-02', rep: 'r_n' },
+  { id: 'a_gold2', tier: 'gold', vip: false, note: 'vip', credit: 200, since: null, rep: 'r_s' },
   // Not readable, though its own rep is.
-  { id: 'a_silver', tier: 'silver', note: 'secret note', credit: 7000, since: '2020-05-06', rep: 'r_n' },
-  { id: 'a_silver2', tier: 'silver', note: null, credit: 7000, since: '2020-05-06', rep: 'r_n' },
+  { id: 'a_silver', tier: 'silver', vip: true, note: 'secret note', credit: 7000, since: '2020-05-06', rep: 'r_n' },
+  { id: 'a_silver2', tier: 'silver', vip: false, note: null, credit: 7000, since: '2020-05-06', rep: 'r_n' },
 ];
 const PRODUCTS = [
   { id: 'p_open', line: 'open', price: 5 },
@@ -99,6 +102,7 @@ const dataset = (extra: Record<string, unknown> = {}) => DatasetSchema.parse({
     { name: 'region', field: 'region', type: 'string' },
     { name: 'tier', field: 'account.tier', type: 'string' },
     { name: 'note', field: 'account.note', type: 'string' },
+    { name: 'vip', field: 'account.vip', type: 'boolean' },
     { name: 'credit', field: 'account.credit', type: 'number' },
     { name: 'since', field: 'account.since', type: 'date' },
     { name: 'line', field: 'product.line', type: 'string' },
@@ -161,12 +165,13 @@ for (const { label, config, live } of CELLS) {
       const register = (name: string, fields: Record<string, unknown>) =>
         engine.registry.registerObject({ name, label: name, fields } as never);
       register(REP, { area: text, quota: number });
-      register(ACCOUNT, { tier: text, note: text, credit: number, since: { type: 'date' }, rep: lookup(REP) });
+      register(ACCOUNT, { tier: text, vip: { type: 'boolean' }, note: text, credit: number, since: { type: 'date' }, rep: lookup(REP) });
       register(PRODUCT, { line: text, price: number });
       register(INVOICE, {
         region: text, channel: text, total: number,
         account: lookup(ACCOUNT), product: lookup(PRODUCT), others: { ...lookup(ACCOUNT), multiple: true },
       });
+      register(SHARE, { object_name: text, record_id: text, recipient_type: text, recipient_id: text });
       await engine.syncSchemas();
       await installDefaultOrganization(engine);
       // The engine's half of the reader's rules, which the security plugin is in a
@@ -270,6 +275,24 @@ for (const { label, config, live } of CELLS) {
         }
         expect(statements).toEqual([]);
       });
+
+      it.each(['native', 'engine'])('a filter through such a lookup, beside what only a join can answer, is refused by both names (%s)', async (path) => {
+        const why = `with a filter on "others.tier": the field "others" of "${INVOICE}" holds several records (\`multiple: true\`)`;
+        statements.length = 0;
+        for (const [selection, member, param, beside] of [
+          [{ measures: ['credits'], runtimeFilter: { 'others.tier': 'gold' } }, 'credits', 'measures', 'the measure "credits"'],
+          [{ dimensions: ['area'], measures: ['through_several'] }, 'area', 'dimensions', 'the grouping by "area"'],
+          [{ measures: ['through_several'], runtimeFilter: { $not: { 'account.tier': 'gold' } } }, 'account.tier', 'where', '$ne or $nin'],
+          [{ measures: ['invoices'], runtimeFilter: { $not: { 'others.tier': 'gold' } } }, 'others.tier', 'where', '$ne or $nin'],
+        ] as const) {
+          const refusal = await answer(path, selection).then(() => undefined, (e) => e);
+          expect(refusal, member).toMatchObject({ code: 'INVALID_FIELD', status: 400, member, param });
+          expect(refusal.message).toContain(why);
+          expect(refusal.message).toContain(beside);
+          expect(refusal.message).not.toMatch(/native-SQL/);
+        }
+        expect(statements).toEqual([]);
+      });
     });
 
     describe.each(['native', 'engine'])('the list behind a number holds the records it counted (%s)', (path) => {
@@ -280,7 +303,7 @@ for (const { label, config, live } of CELLS) {
       ])('%s', async (_name, measures) => {
         const { rows, drillRawRows, drillScopes } = await answer(path, { dimensions: ['region'], measures });
         expect(Object.keys(drillScopes!)).toEqual(measures);
-        const read = async (object: string, where: unknown) => await engine.find(object, { where, context: READER } as any) as Row[];
+        const read = async (object: string, where: unknown) => await engine.find(object, { where: where as FilterCondition, context: READER as ExecutionContext }) as Row[];
         const values = { credits: ['account', 'credit', ACCOUNT], prices: ['product', 'price', PRODUCT] } as Record<string, [string, string, string]>;
         for (const [i, row] of rows.entries()) {
           for (const measure of measures) {
@@ -316,10 +339,15 @@ for (const { label, config, live } of CELLS) {
         expect(groups).toEqual({ null: 2, vip: 1, '(restricted)': 3 });
       });
 
-      it.each(['asc', 'desc'] as const)('sorted by it (%s), and cut: the same rows in the same order', async (dir) => {
+      it.each([['note', 'asc'], ['note', 'desc'], ['vip', 'asc'], ['vip', 'desc']] as const)('sorted by %s (%s), and cut: the same rows in the same order', async (by, dir) => {
         for (const limit of [undefined, 1, 2, 3]) {
-          const selection = { dimensions: ['note', 'region'], measures: ['invoices'], order: { note: dir, region: 'asc' }, limit };
+          const selection = { dimensions: [by, 'region'], measures: ['invoices'], order: { [by]: dir, region: 'asc' }, limit };
           expect(plain((await native(selection)).rows), String(limit)).toEqual(plain((await answer('engine', selection)).rows));
+        }
+        if (by === 'vip') {
+          // The record nobody reached sorts by its label, before `false`.
+          const { rows } = await native({ dimensions: ['vip'], measures: ['invoices'], order: { vip: dir } });
+          expect(rows.map((row) => Number(row.invoices))).toEqual(dir === 'asc' ? [3, 1, 2] : [2, 1, 3]);
         }
       });
 
@@ -379,6 +407,56 @@ for (const { label, config, live } of CELLS) {
         // i7 is closed: in no group and in no total.
         const { rows } = await native({ dimensions: ['tier'], measures: ['total'] });
         expect(rows.reduce((sum, row) => sum + Number(row.total), 0)).toBe(63);
+      });
+    });
+
+    describe('a related object whose rule admits the records shared with the reader (ADR-0155)', () => {
+      const own = SCOPES[ACCOUNT];
+      beforeAll(async () => {
+        // Only the first is a grant to this reader on this object.
+        for (const [id, object_name, record_id, recipient_id] of [
+          ['s1', ACCOUNT, 'a_silver', READER.userId], ['s2', ACCOUNT, 'a_silver2', 'another'], ['s3', PRODUCT, 'a_silver2', READER.userId],
+        ]) await engine.insert(SHARE, { id, object_name, record_id, recipient_type: 'user', recipient_id }, { context: SYSTEM } as never);
+      });
+      afterAll(() => { SCOPES[ACCOUNT] = own; });
+
+      it.each<[string, () => Record<string, unknown>, Row[]]>([
+        ['beside its own rule', () => ({ $or: [own, { id: { $in: SharedRecordIds.read(ACCOUNT, READER.userId) } }] }), [
+          { tier: '(restricted)', invoices: 2, total: 36, gold_or_store: 1, credits: 0 },
+          { tier: 'gold', invoices: 3, total: 25, gold_or_store: 3, credits: 400 },
+          { tier: 'silver', invoices: 1, total: 2, gold_or_store: 1, credits: 7000 },
+        ]],
+        ['as its only rule', () => ({ id: { $in: SharedRecordIds.read(ACCOUNT, READER.userId) } }), [
+          { tier: '(restricted)', invoices: 5, total: 61, gold_or_store: 2, credits: 0 },
+          { tier: 'silver', invoices: 1, total: 2, gold_or_store: 1, credits: 7000 },
+        ]],
+      ])('%s', async (_name, scope, expected) => {
+        SCOPES[ACCOUNT] = scope();
+        // Values are bound before, inside and after the join that holds the subquery.
+        const selection = {
+          dimensions: ['tier'], measures: ['invoices', 'total', 'gold_or_store'], runtimeFilter: { region: { $in: ['emea', 'apac'] } },
+        };
+        const withCredits = { ...selection, measures: [...selection.measures, 'credits'] };
+        statements.length = 0;
+        const ours = await answer('native', withCredits);
+        expect(statements.join()).toMatch(/LEFT JOIN .*? ON .*?IN \(SELECT .*?sys_record_share.*? WHERE .*\bWHERE\b/s);
+        expect(sorted(ours.rows).map((row) => ({ ...row, credits: Number(row.credits ?? 0) }))).toEqual(expected);
+        // The engine path adds up no related field, so it is asked for the rest.
+        expect(sorted((await answer('engine', selection)).rows)).toEqual(expected.map(({ credits: _credits, ...row }) => row));
+        if (config!.client !== 'mysql2') return;
+        // The scope of a joined object is evaluated per joined row, whatever plan the server takes.
+        const plans = ['firstmatch', 'materialization', 'duplicateweedout', 'loosescan', 'subquery_materialization_cost_based', 'derived_merge'];
+        const counted = { dimensions: ['tier'], measures: ['invoices', 'total'] };
+        const rows = expected.map(({ tier, invoices, total }) => ({ tier, invoices, total }));
+        try {
+          for (let mask = 0; mask < 2 ** plans.length; mask++) {
+            const plan = plans.map((name, i) => `${name}=${(mask >> i) & 1 ? 'off' : 'on'}`).join(',');
+            await engine.execute(`set session optimizer_switch='${plan}'`);
+            for (const path of ['native', 'engine']) expect(sorted((await answer(path, counted)).rows), `${path} ${plan}`).toEqual(rows);
+          }
+        } finally {
+          await engine.execute('set session optimizer_switch=default');
+        }
       });
     });
 

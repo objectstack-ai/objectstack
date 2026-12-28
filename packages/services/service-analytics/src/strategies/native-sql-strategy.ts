@@ -1800,7 +1800,12 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // stand between the SELECT list and the `WHERE`.
     const joinConditions = new Map<string, string>();
     for (const [alias, scope] of joinScopes ?? []) {
-      if (scope?.sql) joinConditions.set(alias, numberPlaceholders(scope, params));
+      if (!scope?.sql) continue;
+      const condition = numberPlaceholders(scope, params);
+      // The scope of a joined object is evaluated per joined row; the key beside
+      // it finds the record.
+      const perRow = sqlDialectFor(ctx, tableName) === 'mysql';
+      joinConditions.set(alias, perRow ? `CASE WHEN ${condition} THEN 1 ELSE 0 END = 1` : condition);
     }
 
     // Build WHERE clause. The filter is a TREE, so it compiles recursively —
