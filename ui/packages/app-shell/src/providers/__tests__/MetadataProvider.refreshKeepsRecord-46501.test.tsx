@@ -61,6 +61,8 @@ vi.mock('../../views/RecordDetailView', () => ({
   },
 }));
 
+vi.mock('../../views/ObjectView', () => ({ ObjectView: () => <div data-testid="object-list" /> }));
+
 const connected = vi.hoisted(() => ({ adapter: null as unknown }));
 vi.mock('../AdapterProvider', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -394,16 +396,31 @@ describe('the refresh signal keeps an open record on the screen (objectstack#465
     });
   });
 
-  it.each([
-    ['whose own page', '/apps/crm/crm_visit/record/r1'],
-    ['of another app whose own page', '/apps/crm/fin_claim/record/r1'],
-  ])('a record %s lists an object this reader is not served stays when that object cannot be asked again', async (_what, url) => {
-    const page = await open(url);
+  it('an object that was not installed, and cannot be read once it is, is reported as a failed read, not as missing', async () => {
+    await open('/apps/crm/crm_account/record/r1');
+    act(() => go('/apps/crm/sys_unserved/record/r1'));
+    await settle();
+    expect(screen.queryByTestId('route-object-read-failed')).toBeNull();
+    server.objects = [...OBJECTS, { name: 'sys_unserved', _packageId: 'app.new', fields: {} }];
     server.failing.add('object/sys_unserved');
     server.failing.add('object?names=sys_unserved');
     await (await signal())();
-    expect(server.calls).toContain('object/sys_unserved');
-    expectKept(page);
+    expect(screen.getByTestId('route-object-read-failed')).toBeInTheDocument();
+  });
+
+  it('an app whose views could not be listed: a list in the next app waits for its bundle', async () => {
+    // Not by the object, nor from the list.
+    server.failing.add('view?object=crm_account').add('view');
+    await open('/apps/plain/crm_account/record/r1');
+    expect(server.calls).toContain('view');
+    let land!: () => void;
+    server.bundleHeld = new Promise<void>((resolve) => { land = resolve; });
+    act(() => go('/apps/crm/crm_account'));
+    await settle();
+    expect(server.calls).toContain('app/crm/bundle');
+    expect(screen.queryByTestId('object-list')).toBeNull();
+    land();
+    expect(await screen.findByTestId('object-list')).toBeInTheDocument();
   });
 
   it('CONTROL: another app’s record, opened while the new bundle is on the wire, waits for it', async () => {

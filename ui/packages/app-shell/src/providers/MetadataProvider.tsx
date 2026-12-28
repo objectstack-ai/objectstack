@@ -2468,8 +2468,9 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       // objectstack#35932 — a list refetching in place still answers: the
       // scope stays settled on the views it holds, so a refresh pulse never
       // sends a drawn route back to its skeleton (which remounts it). So does
-      // one that could not be read again (objectstack#46501).
-      if (typeAnswered(listed)) return { views: listed.items, settled: true };
+      // one that a pulse could not read again (objectstack#46501); one that
+      // never answered waits for an app's bundle.
+      if (typeAnswered(listed) && (listed.status !== 'error' || listed.items.length > 0 || pulsedBundleRef.current)) return { views: listed.items, settled: true };
       // `none` here is an app not entered YET: `peekBundle` answers null once
       // the commit has settled without one.
       if (peek) return { views: NO_VIEWS, settled: false };
@@ -2617,12 +2618,13 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
             if (!name || entry.items.some((it: any) => it?.name === name)) continue;
             const state = entry.names.get(name);
             if (state === 'answered') continue;
-            // objectstack#46501 — a name last answered missing keeps that
-            // answer while a refresh asks it again in place, and when that
-            // read fails, as a served one keeps its item above: a drawn page
-            // that names it stays.
-            if (state && entry.missing.includes(name)) continue;
             if (state === 'pending') {
+              // objectstack#46501 — a name last answered missing, asked again
+              // in place by a refresh, keeps that answer until the new one
+              // lands, as a served one keeps its item above: a drawn page that
+              // names it stays. One that then fails is reported below: a read
+              // that got no answer never says `missing`.
+              if (entry.missing.includes(name)) continue;
               namesSettled = false;
               continue;
             }
