@@ -734,7 +734,9 @@ function placedChild(relatedList: unknown): string | undefined {
  * {@link UNNAMED_MEMBER} for a use of a root that names no field
  * ({@link celRootMemberReads}). A field named in the text around the reads
  * counts too: a comment, a quoted string, an envelope's `meta`, which is
- * `prose` throughout.
+ * `prose` throughout. An envelope may carry an `ast` beside its `source`: a
+ * root's name in it is a use that names no field, since this reader knows no
+ * tree.
  */
 function predicateReads(value: unknown, roots: ReadonlySet<string>, prose = false): string[] {
     if (typeof value === 'string') return [...(prose ? [] : celRootMemberReads(value, roots)), ...proseRootMemberReads(value, roots)];

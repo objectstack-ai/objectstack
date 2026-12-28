@@ -677,6 +677,16 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
                 }
             });
 
+            it('leaves out a predicate whose `ast` holds the root, the one beside a `source` the reader sees included', () => {
+                for (const [root, , childReadable] of readers) {
+                    const ast = { op: '.', args: [{ op: 'id', args: root }, 'title'] };
+                    for (const value of [{ dialect: 'cel', source: 'true', ast }, { dialect: 'cel', ast }]) {
+                        const result = served('readonlyWhen', value as unknown as string, [...childReadable, 'title']);
+                        expect((result.document as any).fieldGroups[0].formColumns).toEqual([{ name: 'note' }]);
+                    }
+                }
+            });
+
             it('reads a long text of unclosed quotes once', () => {
                 const text = "'\\".repeat(200_000);
                 expect(celRootMemberReads(`${text} record.x`, new Set(['record']))).toEqual([UNNAMED_MEMBER]);

@@ -32,6 +32,11 @@ const TOKEN = new RegExp([
  * `undefined` for a text with a quote that nothing closes, which is no CEL. A
  * comment is looked for only between tokens, so `//` in a quoted string opens
  * none.
+ *
+ * `undefined` too where CEL readers may split a text in two ways: a quote after
+ * a backslash in a raw string (`r'\''`), and a carriage return alone in a
+ * comment. `cel-root-member-reads.test.ts` compares this reader with the
+ * platform's parser.
  */
 function tokenize(source: string): string[] | undefined {
     const tokens: string[] = [];
@@ -39,7 +44,9 @@ function tokenize(source: string): string[] | undefined {
     while (at < source.length) {
         if (source.startsWith('//', at)) {
             const end = source.indexOf('\n', at);
-            at = end === -1 ? source.length : end;
+            const next = end === -1 ? source.length : end;
+            if (/\r(?!\n|$)/.test(source.slice(at, next + 1))) return undefined;
+            at = next;
             continue;
         }
         TOKEN.lastIndex = at;
@@ -47,6 +54,7 @@ function tokenize(source: string): string[] | undefined {
         if (token === '"' || token === "'") return undefined;
         // Three quotes open a long string, never an empty one and a third quote.
         if ((token === '""' || token === "''") && source[at + 2] === token[0]) return undefined;
+        if (/^[rR]["']/.test(token) && /\\["']/.test(token)) return undefined;
         if (token.trim() !== '') tokens.push(token);
         at += token.length;
     }
@@ -55,9 +63,12 @@ function tokenize(source: string): string[] | undefined {
 
 const isIdentifier = (token: string | undefined): token is string => token !== undefined && /^[A-Za-z_]\w*$/.test(token);
 
-/** The text of a quoted string token, or `undefined` when it is none or holds an escape. */
+/** Whether a token can end the value a `.` reads a member of: a name, a literal, a closing bracket. */
+const isOperand = (token: string | undefined): boolean => token !== undefined && token !== 'in' && /^\w|["')\]}]$/.test(token);
+
+/** The text of a quoted string token, or `undefined` when it is none, holds an escape or is a string of bytes. */
 function plainString(token: string | undefined): string | undefined {
-    const match = token === undefined ? null : /^[bBrR]?("""|'''|"|')([\s\S]*)\1$/.exec(token);
+    const match = token === undefined ? null : /^[rR]?("""|'''|"|')([\s\S]*)\1$/.exec(token);
     return match && !match[2]!.includes('\\') ? match[2]! : undefined;
 }
 
@@ -103,8 +114,9 @@ export function celRootMemberReads(source: string, roots: ReadonlySet<string>): 
     const reads: string[] = [];
     tokens.forEach((token, index) => {
         if (!roots.has(token)) return;
-        const before = tokens[index - 1];
-        if (before === '.' || (before === '?' && tokens[index - 2] === '.')) return;
+        const dot = tokens[index - 1] === '?' ? index - 2 : index - 1;
+        // A dot with nothing before it to have members leaves the root a root.
+        if (tokens[dot] === '.' && isOperand(tokens[dot - 1])) return;
         if (!comparedWithNull(tokens, index)) reads.push(memberAt(tokens, index));
     });
     return reads;
