@@ -600,6 +600,89 @@ for (const database of DATABASES) {
       });
     });
 
+    describe('a row that is already gone does not end the pass', () => {
+      const SHARE = 'sys_record_share';
+      const TAKEN = 'shr_1';
+      const rowsLeft = async () => (await t.read(SHARE, { source_id: RULE })).map((row) => row.id);
+      /** A rule for people with a row for each of three, which a withdrawal removes one at a time. */
+      const bootPeople = async () => {
+        await boot();
+        const [record] = await t.deals(1);
+        await t.rule({ recipient_type: 'user', recipient_id: 'u_0' });
+        for (const n of [0, 1, 2]) {
+          await t.create(SHARE, {
+            id: `shr_${n}`, grant_key: `person_${n}`, object_name: DEAL, record_id: record, recipient_type: 'user', recipient_id: `u_${n}`,
+            access_level: 'read', source: 'rule', source_id: RULE, organization_id: ORG,
+          });
+        }
+      };
+      /** Hold the call that meets `when`, once, until the other server has removed {@link TAKEN}. */
+      const takenBefore = (host: object, verb: string, when: (...args: any[]) => boolean) => {
+        const calls = host as Record<string, (...args: any[]) => Promise<unknown>>;
+        const call = calls[verb]!.bind(host);
+        const taken = { yet: false };
+        calls[verb] = async (...args) => {
+          if (!taken.yet && when(...args)) {
+            taken.yet = true;
+            expect(await other.driver.delete(SHARE, TAKEN, {} as never)).toBe(true);
+          }
+          return call(...args);
+        };
+        return taken;
+      };
+      const itsDelete = {
+        'the engine reads it': () => takenBefore(t.one.ql, 'delete', (object, options) => object === SHARE && options.where.id === TAKEN),
+        'the database is told to delete it': () => takenBefore(t.one.driver, 'delete', (object, id) => object === SHARE && id === TAKEN),
+      };
+      const points = Object.entries(itsDelete);
+
+      it.each(points)('gone before %s: withdrawing the grants of a deleted rule finishes', async (_when, arm) => {
+        await bootPeople();
+        const taken = arm();
+        await t.one.ql.delete('sys_sharing_rule', { where: { id: RULE }, context: SYSTEM } as never);
+        expect(taken.yet).toBe(true);
+        expect(await rowsLeft()).toEqual([]);
+        expect(t.one.log).toEqual([]);
+      }, 60_000);
+
+      // On SQLite the other server cannot write while a transaction has read.
+      it.skipIf(!waits).each(points)('gone before %s, inside a transaction: it finishes and commits', async (_when, arm) => {
+        await bootPeople();
+        const taken = arm();
+        await t.one.ql.transaction(async () => {
+          expect(await t.one.rules.revokeRuleGrants(RULE)).toBe(3);
+          await t.one.ql.insert(DEAL, { id: 'after', stage: 'open', owner_id: 'u_owner', organization_id: ORG } as never, { context: SYSTEM } as never);
+        }, SYSTEM);
+        expect(taken.yet).toBe(true);
+        expect(await rowsLeft()).toEqual([]);
+        expect(await t.read(DEAL, { id: 'after' })).toHaveLength(1);
+      }, 60_000);
+
+      // The next two are what the package's other withdrawals send.
+      const deleteByCondition = () =>
+        t.one.ql.delete(SHARE, { where: { source: 'rule', source_id: RULE }, multi: true, context: SYSTEM } as never);
+
+      it('gone before a delete by a condition: that delete counts the rows it took and refuses nothing', async () => {
+        await bootPeople();
+        const taken = takenBefore(t.one.driver, 'deleteMany', (object) => object === SHARE);
+        expect(await deleteByCondition()).toBe(2);
+        expect(taken.yet).toBe(true);
+        expect(await rowsLeft()).toEqual([]);
+      }, 60_000);
+
+      it.skipIf(!waits)('and where a hook wants each row, so that the engine reads them first, the hook is told of those it took', async () => {
+        await bootPeople();
+        const told: unknown[] = [];
+        t.one.ql.registerHook('afterDelete', async (ctx: any) => { told.push(ctx.previous.id); }, { object: SHARE } as never);
+        // Between that read and the one that locks what is left of the rows.
+        const taken = takenBefore(t.one.driver, 'find', (object, _query, options) => object === SHARE && options?.lockRows === true);
+        expect(await deleteByCondition()).toBe(2);
+        expect(taken.yet).toBe(true);
+        expect(await rowsLeft()).toEqual([]);
+        expect(told).toEqual(['shr_0', 'shr_2']);
+      }, 60_000);
+    });
+
     it('two servers that run the rule at once store one row for each record', async () => {
       await boot();
       const ids = await t.deals(450);
