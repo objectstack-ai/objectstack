@@ -33,7 +33,7 @@ import { recoverableLazy } from './recoverableLazy.js';
 // so this does not pull the widget out of its lazy chunk (objectui#4037).
 import { formatAddress, type AddressValue } from './widgets/address-format.js';
 import { referenceRecordCache, referenceRecordKey, heldReferenceRecord } from './widgets/referenceRecordCache.js';
-import { ReferenceReadsContext } from './widgets/referenceReadsContext.js';
+import { ReferenceReadsContext, type ReferenceReadStateOf } from './widgets/referenceReadsContext.js';
 import { batchReferenceReads, type ReferenceReadBatches } from './widgets/referenceBatches.js';
 import { getPersonInitials } from './widgets/personDisplay.js';
 import { deriveHexBadgePalette } from './hexBadgePalette.js';
@@ -291,6 +291,25 @@ export function isLikelyOpaqueId(v: unknown): boolean {
 type LookupNameAnswer = { state: 'named'; name: string } | { state: 'absent' } | { state: 'pending' } | undefined;
 
 /**
+ * What the page holds of one record. A related list keeps the records it read
+ * under no display field, so a cell in a list looks there too, both to draw and
+ * before it asks (objectstack#46434).
+ */
+function heldLookupEntry(listRead: ReferenceReadStateOf | null, referenceTo: string, id: string | number, displayField: string | undefined) {
+  const own = lookupNameCache.get(referenceRecordKey(referenceTo, id, displayField));
+  if (own || !displayField || !listRead) return own;
+  const shared = lookupNameCache.get(referenceRecordKey(referenceTo, id));
+  return shared?.state === 'ok' || shared?.state === 'refused' ? shared : undefined;
+}
+
+/** Name to the list a record it has not settled, unless the page holds it. */
+function askListFor(listRead: ReferenceReadStateOf | null, referenceTo: string, id: string | number, displayField: string | undefined): void {
+  if (!listRead?.ask || listRead(referenceTo, id) !== 'pending') return;
+  const held = heldLookupEntry(listRead, referenceTo, id, displayField);
+  if (held?.state !== 'ok' && held?.state !== 'refused') listRead.ask(referenceTo, id, displayField);
+}
+
+/**
  * Fetch-on-demand resolver for foreign-key IDs that weren't expanded by the
  * server. Reads `dataSource` from SchemaRendererContext; safely no-ops if
  * the context isn't installed. Returns a {@link LookupNameAnswer}.
@@ -339,9 +358,9 @@ function useLookupName(
 
   React.useEffect(() => {
     if (!isResolvable) return;
-    const existing = lookupNameCache.get(cacheKey);
-    if (asked === 'pending' && existing?.state !== 'ok' && existing?.state !== 'refused') listRead?.ask?.(referenceTo!, value as string | number, displayField);
+    askListFor(listRead, referenceTo!, value as string | number, displayField);
     if (asked !== undefined) return;
+    const existing = heldLookupEntry(listRead, referenceTo!, value as string | number, displayField);
     if (existing && existing.state !== 'pending' && (existing as any).promise == null) return;
     if (existing?.state === 'pending') return;
 
@@ -392,11 +411,8 @@ function useLookupName(
   }, [cacheKey, isResolvable, asked, listRead, displayField, referenceTo, value, dataSource, store]);
 
   React.useEffect(() => {
-    if (!referenceTo || !listRead?.ask) return;
-    for (const id of others) {
-      const held = lookupNameCache.get(referenceRecordKey(referenceTo, id, displayField));
-      if (listRead(referenceTo, id) === 'pending' && held?.state !== 'ok' && held?.state !== 'refused') listRead.ask(referenceTo, id, displayField);
-    }
+    if (!referenceTo) return;
+    for (const id of others) askListFor(listRead, referenceTo, id, displayField);
   }, [others, listRead, referenceTo, displayField]);
 
   return (id) => {
@@ -405,9 +421,7 @@ function useLookupName(
     if (state === 'absent') return { state: 'absent' };
     const unanswered: LookupNameAnswer = state === 'pending' ? { state: 'pending' } : undefined;
     if (!isResolvable) return unanswered;
-    // A list keeps the records it read under no display field of their own.
-    const entry = lookupNameCache.get(referenceRecordKey(referenceTo!, id, displayField))
-      ?? (listRead ? lookupNameCache.get(referenceRecordKey(referenceTo!, id)) : undefined);
+    const entry = heldLookupEntry(listRead, referenceTo!, id, displayField);
     if (entry?.state === 'refused') return { state: 'absent' };
     if (entry?.state !== 'ok') return unanswered;
     if (entry.record == null) return { state: 'absent' };

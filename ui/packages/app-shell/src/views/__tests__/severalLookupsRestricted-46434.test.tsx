@@ -26,6 +26,7 @@ const schemas = (field: Record<string, unknown>): Record<string, unknown> => ({
     fields: {
       product: { type: 'text', label: 'Product' },
       order: { type: 'lookup', label: 'Order', reference: 'order' },
+      bill: { type: 'lookup', label: 'Bill', reference: 'bill' },
       bills: { type: 'lookup', label: 'Bills', reference: 'bill', multiple: true, ...field },
     },
   },
@@ -38,11 +39,11 @@ const page = (data: unknown[], more: Record<string, unknown> = {}) => ({ data, t
 let run = 0;
 
 /** Five lines of three bills each. Each case has bills of its own: a cell keeps what it read for the whole page. */
-function mount({ related, width }: Face, { names, field = {} }: { names: NameRead; field?: Record<string, unknown> }) {
+function mount({ related, width }: Face, { names, field = {}, alsoOne = false }: { names: NameRead; field?: Record<string, unknown>; alsoOne?: boolean }) {
   setWidth(width);
   run += 1;
   const bill = (line: number, entry: number) => `bill_${run}_${line}_${entry}`;
-  const rows = Array.from({ length: 5 }, (_, i) => ({ id: `l${i}`, product: `Part ${i}`, bills: [bill(i, 0), bill(i, 1), bill(i, 2)] }));
+  const rows = Array.from({ length: 5 }, (_, i) => ({ id: `l${i}`, product: `Part ${i}`, ...(alsoOne ? { bill: bill(i, 0) } : {}), bills: [bill(i, 0), bill(i, 1), bill(i, 2)] }));
   const bills = rows.flatMap((row) => row.bills);
   const seen = new Set<string>();
   const watch = new MutationObserver(() => bills.forEach((id) => { if (document.body.textContent?.includes(id)) seen.add(id); }));
@@ -63,7 +64,7 @@ function mount({ related, width }: Face, { names, field = {} }: { names: NameRea
       <ActionProvider>
         <SchemaRendererProvider dataSource={dataSource}>
           {related
-            ? <RelatedList title="Bill lines" type="table" api="bill_line" objectName="bill_line" referenceField="order" parentId="o1" columns={['product', 'bills']} dataSource={dataSource} />
+            ? <RelatedList title="Bill lines" type="table" api="bill_line" objectName="bill_line" referenceField="order" parentId="o1" columns={['product', ...(alsoOne ? ['bill'] : []), 'bills']} dataSource={dataSource} />
             : <ListView dataSource={dataSource} schema={{ type: 'list-view', objectName: 'bill_line', viewType: 'grid', fields: ['product', 'bills'], columns: [{ field: 'product' }, { field: 'bills', ...field }] } as any} />}
         </SchemaRendererProvider>
       </ActionProvider>
@@ -121,4 +122,19 @@ describe.each<[string, Face]>([
     expect(list.reads()).toEqual({ names: 1, own: 5 });
     expect(list.rawIdsLeft()).toHaveLength(10);
   });
+});
+
+// Two columns of a related list may name the same bills, each with a read of its own.
+it('[#46434] a failed read of the several takes away nothing the column with one bill settled', async () => {
+  let fail = () => {};
+  const failed = new Promise<never>((_, reject) => { fail = () => reject(new Error('503')); });
+  const list = mount({ related: true, width: 1280 }, {
+    alsoOne: true,
+    names: (ids) => (ids.length === 5 ? Promise.resolve(page([])) : failed),
+  });
+  await waitFor(() => expect(screen.getAllByText(RESTRICTED)).toHaveLength(10));
+  await act(async () => fail());
+  await flush();
+  expect(list.reads()).toEqual({ names: 2, own: 0 });
+  expect(screen.getAllByText(RESTRICTED)).toHaveLength(10);
 });

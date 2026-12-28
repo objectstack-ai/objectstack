@@ -64,8 +64,12 @@ export function bareReferences({ fields, rows, drawn }: {
   return found;
 }
 
-/** What one read settled about each id. `absent`: the reader may not open it, or it is gone. `open`: the cell reads as it does alone. */
-export type ReferenceSettlement = Record<string, 'absent' | 'open'>;
+/**
+ * What one read settled about each id. `absent`: the reader may not open it, or
+ * it is gone. `named`: the read brought the record. `open`: it settled nothing,
+ * so the cell reads as it does alone.
+ */
+export type ReferenceSettlement = Record<string, 'absent' | 'named' | 'open'>;
 
 /**
  * Read the names of `ids`, in one request. Never rejects.
@@ -90,7 +94,7 @@ export async function readReferenceNames(
   if (answer.state === 'open' && answer.error) console.warn(`[RelatedList] Failed to resolve lookups for ${fieldName}:`, answer.error);
   const records: any[] = answer.records;
   const named = new Set(records.map((record) => String(record?.id || record?._id)));
-  for (const id of ids) answers[String(id)] = answer.state !== 'open' && !named.has(String(id)) ? 'absent' : 'open';
+  for (const id of ids) answers[String(id)] = named.has(String(id)) ? 'named' : answer.state === 'open' ? 'open' : 'absent';
   // The records are kept as the cells' own reads would keep them, so a cell
   // draws from one, or is copied, without a read of its own. Until the
   // definition is there they are named by the one the page already holds.
@@ -108,6 +112,17 @@ export async function readReferenceNames(
 
 /** What the list has learned so far: object -> id -> answer. */
 export type ReferenceAnswers = Record<string, ReferenceSettlement>;
+
+/**
+ * The answers of one more read of `target`, added to the others. Two columns may
+ * name the same record, each with a read of its own: one that settled nothing
+ * takes away nothing another has settled (objectstack#46434).
+ */
+export function withSettlement(known: ReferenceAnswers, target: string, answers: ReferenceSettlement): ReferenceAnswers {
+  const settled = { ...known[target] };
+  for (const [id, answer] of Object.entries(answers)) if (answer !== 'open' || !settled[id]) settled[id] = answer;
+  return { ...known, [target]: settled };
+}
 
 /** What a cell under the list is told about one record; see `ReferenceReadsContext`. */
 export function referenceReadsOf(asked: readonly BareReferences[], answers: ReferenceAnswers): ReferenceReadStateOf {
