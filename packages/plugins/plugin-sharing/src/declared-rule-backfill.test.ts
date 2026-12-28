@@ -27,7 +27,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
+import { ObjectQL, ObjectQLPlugin, assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
@@ -481,7 +481,12 @@ describe('declared-rule backfill: a changed version', () => {
         };
       },
     });
-    const engine = { find: async () => [], insert: async () => ({}), update: async () => 0, delete: async () => 0 };
+    const engine = {
+      find: async () => [],
+      insert: async () => ({}),
+      update: async (_object: string, data: any, options?: any) => { assertEngineUpdateDispatch(data, options); return 0; },
+      delete: async (_object: string, options?: any) => { assertEngineDeleteDispatch(options); return 0; },
+    };
     const prepared = async (holding: () => Promise<ReadonlySet<string> | null>) => {
       halves.length = 0;
       const plan = await prepareDeclaredRuleBackfill({ engine, rules: rules(holding) });
