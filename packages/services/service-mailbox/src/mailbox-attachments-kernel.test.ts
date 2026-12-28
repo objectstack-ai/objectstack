@@ -58,6 +58,17 @@ const MAX_UPLOAD_BYTES = 1048;
 
 type Row = Record<string, any>;
 
+/** The caller-scoped file read of the `file-attachments` service, as an agent's read uses it. */
+interface RecordFileReader {
+  readRecordFileAs(
+    object: string,
+    recordId: string,
+    target: { attachmentId: string },
+    context: Record<string, unknown>,
+    options: { maxBytes: number },
+  ): Promise<{ bytes?: Uint8Array; download: { url: string } | null }>;
+}
+
 /** A settings service carrying only the saved upload size limit, as `StorageServicePlugin` reads it. */
 class UploadLimitSettingsPlugin implements Plugin {
   name = 'test.upload-limit-settings';
@@ -310,7 +321,7 @@ describe('[#46397] who downloads a message’s files where an organization restr
       where: { parent_object: 'sys_mail_message', parent_id: messageId, file_name: 'quote.pdf' },
       context: SYSTEM,
     } satisfies EngineQueryOptions)) as Row[];
-    const files = booted.kernel.getService<any>(FILE_ATTACHMENT_SERVICE);
+    const files = booted.kernel.getService<RecordFileReader>(FILE_ATTACHMENT_SERVICE);
     try {
       const read = await files.readRecordFileAs(
         'sys_mail_message', messageId, { attachmentId: String(attachment!.id) },
