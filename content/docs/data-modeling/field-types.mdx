@@ -657,18 +657,20 @@ which is the grid) the parent's form edits the children as rows of a table:
   derivation, so supply what the control needs (`options` for a select or multi-select,
   `reference` and `displayField` for a lookup, `max` for a rating).
 - **A column some documents have.** A column's `visibleWhen` is a CEL predicate over the header, read as
-  `parent`: with `{ name: 'shelf', visibleWhen: 'parent.has_shelves == true' }` the grid has the column
-  only while it is TRUE, and it follows the header as it is edited. It is asked once for the whole table, so
+  `parent`: with `{ name: 'shelf', visibleWhen: 'parent.has_shelves == true' }` the grid has the column only
+  while it is TRUE, and it follows the header as it is edited. It is asked once for the whole table, so
   `os validate` refuses a read of `record`; a rule about one line is the column's `readonlyWhen` or
-  `requiredWhen`. A line that holds a value keeps the column in view, and nothing is cleared; a
-  value the grid works out itself (`computed`) does not keep its column. While the column is away its cells are not
-  flagged as required, and the server still applies the child field's own rules: a child field that is always
-  `required` refuses every new line without a value, for a column nobody sees. Give that field `requiredWhen` with the
-  same predicate instead of `required`. The column shows while the header loads, or when the predicate cannot be evaluated. The header holds
-  only the id of a record it looks up, so `parent.warehouse.has_shelves` is refused: keep the value in a
-  header field, filled by the lookup's `lookupAutofill` with `overwrite: true`; without that, picking a
-  second warehouse leaves the first one's value. `defaultHidden` is a different key: it starts a
-  column that is there in the column chooser. The child field's own `visibleWhen` is not read by the grid.
+  `requiredWhen`. A line that holds a value keeps the column in view, and nothing is cleared; a value the grid
+  works out itself (`computed`) does not keep its column. While the column is away its cells are not flagged
+  as required, and the server still applies the child field's own rules: a child field that is always
+  `required` refuses every new line without a value, for a column nobody sees. Give that field `requiredWhen`
+  with the same predicate instead of `required` (on a `master_detail` child, whose rules may read `parent`).
+  The column shows while the header loads, or when the predicate cannot be evaluated. The header holds only
+  the id of a record it looks up, so `parent.warehouse.has_shelves` is refused: keep the value in a header
+  field, filled by the lookup's `lookupAutofill` with `overwrite: true`; without that, picking a second
+  warehouse leaves the first one's value. `defaultHidden` is a different key: it starts a column that is there
+  in the column chooser. The child field's own `visibleWhen` is not read by the grid. This is presentation,
+  not a permission: the API still serves the field. Use field permissions to keep a value from someone.
 - **File cells.** A `file` column is an upload control in the cell, with removable chips and
   thumbnails for images; `accept` and `multiple` restrict it. Derived columns map `file`,
   `image` and `avatar` child fields to `file` cells, an image field accepting `image/*`. Shown as

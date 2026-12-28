@@ -623,7 +623,59 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
             expect((thisWhole.document as any).fieldGroups[0]).not.toHaveProperty('amountField');
         });
 
-        it('[#46538] deletes a column\'s `visibleWhen` that reads a header field the caller is denied, and keeps the column and any other', () => {
+        describe('a served predicate that reads a field the reader may not see is left out, whichever way it is written', () => {
+            /** Every way `os validate` accepts a read of a field of the root `$`. */
+            const spellings = [
+                '$.secret_score > 0', '$ . secret_score > 0', '$ // the root\n.secret_score > 0', '$.?secret_score.orValue(0) > 0',
+                "$['secret_score'] > 0", '$["secret_score"] > 0', "$ [ 'secret_score' ] > 0", "$[?'secret_score'].orValue(0) > 0",
+                "$['''secret_score'''] > 0", '$["""secret_score"""] > 0', "$[r'secret_score'] > 0", "$['\\x73ecret_score'] > 0",
+                "$['secret_' + 'score'] > 0", 'has($.secret_score)', '($).secret_score > 0', '[$][0].secret_score > 0',
+                '[$].exists(r, r.secret_score > 0)', "{'a': $}.a.secret_score > 0", '(true ? $ : $).secret_score > 0',
+                "$.exists(k, k == 'secret_score')", "'secret_score' in $", '$ != null && ($).secret_score > 0',
+            ];
+            const readers = [
+                ['parent', 'the header field', ['note', 'rate', 'secret_score']],
+                ['record', 'the field of the row', ['note', 'rate']],
+            ] as const;
+            const served = (key: string, source: string, childReadable: readonly string[]) => maskWithChild({
+                name: 'thing', fields: fieldsWith({}),
+                fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'task', formColumns: [{ name: 'note', [key]: source }] }],
+            }, [...childReadable]);
+
+            describe.each(['visibleWhen', 'readonlyWhen', 'requiredWhen'])('%s', (key) => {
+                it.each(readers.flatMap(([root, of, childReadable]) => spellings.map((s) => [s.split('$').join(root), of, childReadable] as const)))(
+                    '%s, %s', (source, _of, childReadable) => {
+                        for (const written of [source, { dialect: 'cel', source }] as unknown as string[]) {
+                            const result = served(key, written, childReadable);
+                            expect((result.document as any).fieldGroups[0].formColumns).toEqual([{ name: 'note' }]);
+                            expect(result.fingerprint).not.toBe('');
+                        }
+                    },
+                );
+
+                it.each([
+                    "parent.title == 'x'", "parent['title'] == 'secret_score'", 'parent != null && parent.title != null', 'null != record && record.rate > 0',
+                    'record.note != null || parent.?title.orValue("") == "record"', 'record["rate"] > 0 && previous.rate > 0', 'true ? record.rate > 0 : false',
+                ])('keeps %s, whose fields the reader sees', (source) => {
+                    const column = { name: 'note', [key]: { dialect: 'cel', source, meta: { rationale: "It's about the record, as the record's owner asked" } } };
+                    const document = { name: 'thing', fields: fieldsWith({}), fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'task', formColumns: [column] }] };
+                    expect((maskWithChild(document, ['note', 'rate']).document as any).fieldGroups[0].formColumns).toEqual([column]);
+                });
+            });
+
+            it('judges a group of this object\'s own children against this object, and keeps every spelling while nothing is denied', () => {
+                const document = (source: string) => ({ name: 'thing', fields: fieldsWith({}), fieldGroups: [
+                    { key: 'parts', label: 'Parts', relatedList: 'thing.parent_id', formColumns: [{ name: 'title', readonlyWhen: source }] },
+                ] });
+                for (const source of spellings.map((s) => s.split('$').join('record'))) {
+                    expect((mask(document(source)) as any).fieldGroups[0].formColumns).toEqual([{ name: 'title' }]);
+                    const whole = applyObjectSchemaMask(document(source), project(['id', 'title', 'secret_score']));
+                    expect((whole.document as any).fieldGroups[0].formColumns).toEqual([{ name: 'title', readonlyWhen: source }]);
+                }
+            });
+        });
+
+        it('[#46538] keeps a column whose `visibleWhen` it leaves out, and any other column\'s', () => {
             const shown = { ...group, tableColumns: undefined, amountField: undefined, formColumns: [
                 { name: 'note', visibleWhen: { dialect: 'cel', source: 'parent.secret_score > 0' } },
                 { name: 'rate', visibleWhen: { dialect: 'cel', source: "parent.title == 'x'" } },
