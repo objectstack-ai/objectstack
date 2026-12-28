@@ -245,8 +245,8 @@ describe('a permission set saved live, with no draft beside it', () => {
   }, 60_000);
 });
 
-describe('an object saved live with a default row scope of its own', () => {
-  it('has the scope judged on the body being saved, not on the one it replaces', async () => {
+describe('an object saved live with a row scope or a membership key of its own', () => {
+  it('has them judged on the body being saved, not on the one it replaces', async () => {
     const ws = await workspace('rrdd');
     const scoped = (using: string, more: Record<string, unknown>) =>
       ({ ...ws.objectBody(more), defaultRowScope: { name: 'mine', operation: 'select', using } });
@@ -256,13 +256,20 @@ describe('an object saved live with a default row scope of its own', () => {
       expect(status, JSON.stringify(answer)).toBe(422);
       expect(answer.issues.map((i: any) => i.rule)).toEqual([RULE]);
     };
-    const saved = async (body: unknown) => {
-      const { status, body: answer } = await ws.putObject(body);
+    const saved = async (body: unknown, query?: string) => {
+      const { status, body: answer } = await ws.putObject(body, query);
       expect(status, JSON.stringify(answer)).toBe(200);
     };
 
     await refused(scoped('record.is_big == true', IS_BIG));
-    await saved(scoped('record.amount > 100', IS_BIG));
+    const keyed = (filter: string) =>
+      ({
+        ...ws.objectBody({ ...IS_BIG, parent: { type: 'lookup', label: 'Parent', reference: ws.object } }),
+        membershipKeys: { rrdd_parents: { userField: 'owner_id', valueField: 'parent', filter } },
+      });
+    await refused(keyed('is_big == true'));
+    await saved(keyed('amount > 100'));
+    await saved(scoped('record.amount > 100', IS_BIG), '&force=true');
     // The live object has no `region` yet.
     await saved(scoped("record.region == 'north'", REGION));
     // And it has a stored one here, which this save makes a formula.
