@@ -2520,13 +2520,11 @@ export class ObjectQL implements IObjectQLEngine {
   ): Promise<void> {
     // [#25522 cut 4] The body moved to `engine-realtime-publish.ts`, its docblock with it (see `RealtimePublishHost`).
     const readRealtimeService = () => this.realtimeService;
-    const readLogger = () => this.logger;
-    const readRegistry = () => this._registry;
+    const readLogger = () => this.logger, readRegistry = () => this._registry;
     const host: ThisParameterType<typeof publishBulkDataEvent> = {
       get realtimeService() { return readRealtimeService(); },
       get logger() { return readLogger(); },
-      get _registry() { return readRegistry(); },
-      systemWriteOrganization: () => this.systemWriteOrganization(),
+      get _registry() { return readRegistry(); }, systemWriteOrganization: () => this.systemWriteOrganization(),
     };
     return publishBulkDataEvent.call(host, action, object, input);
   }
