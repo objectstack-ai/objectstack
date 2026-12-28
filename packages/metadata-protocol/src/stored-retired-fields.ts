@@ -169,7 +169,8 @@ export function retiredFieldBootLine(references: readonly StoredRetiredFieldRefe
   const fields = [...new Set(open.map((r) => `\`${r.field}\``))].join(', ');
   return (
     `${open.length} place(s) in ${rowCount(open)} stored row rule(s), view(s) or flow(s) name ${fields}, a field the ` +
-    'platform no longer adds, on an object that does not declare it. A row rule on it matches no record. ' +
+    'platform no longer adds, on an object that does not declare it or could not be read. ' +
+    'A row rule on a missing field matches no record. ' +
     'Run `os migrate meta --stored` to list them.'
   );
 }

@@ -360,3 +360,36 @@ describe('loadMetaFromDb — a working store is untouched by the classification 
         expect(warn.mock.calls.some((c) => String(c[0]).startsWith(SKIPPED))).toBe(false);
     });
 });
+
+describe('loadMetaFromDb — rows that name a field the platform no longer adds', () => {
+    const FIELD = 'owning_business_unit_id';
+    const view = (id: string, column: string) => ({
+        id, type: 'view', name: `task.${id}`, state: 'active', package_id: null,
+        metadata: JSON.stringify({ name: `task.${id}`, object: 'task', viewKind: 'list', config: { type: 'grid', columns: [column] } }),
+    });
+
+    it('answers one line with the count and the command, judged when asked, with no further read', async () => {
+        const { engine } = engineWithRows([view('a', FIELD), view('b', FIELD), view('c', 'title')]);
+        const { retiredFieldNotice } = await new ObjectStackProtocolImplementation(engine).loadMetaFromDb();
+        const reads = engine.find.mock.calls.length;
+        // The object is registered only after the hydration, as a late package does it.
+        const task = { name: 'task', fields: { title: {} } as Record<string, unknown> };
+        engine.registry.getObject = (name: string) => (name === 'task' ? task : undefined);
+        engine.registry.getAllObjects = () => [task];
+
+        const line = retiredFieldNotice?.();
+        expect(line).toMatch(/^2 place\(s\) in 2 stored/);
+        expect(line).toContain(FIELD);
+        expect(line).toContain('os migrate meta --stored');
+
+        task.fields[FIELD] = {};
+        expect(retiredFieldNotice?.()).toBeUndefined();
+        expect(engine.find.mock.calls.length).toBe(reads);
+    });
+
+    it('answers no notice at all when no row names one', async () => {
+        const { engine } = engineWithRows([view('c', 'title')]);
+        const res = await new ObjectStackProtocolImplementation(engine).loadMetaFromDb();
+        expect(res).not.toHaveProperty('retiredFieldNotice');
+    });
+});
