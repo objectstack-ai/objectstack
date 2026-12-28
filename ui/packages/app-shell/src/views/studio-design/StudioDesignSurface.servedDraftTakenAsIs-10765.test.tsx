@@ -25,6 +25,10 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// The first load is paid at collection, not inside a case's timeout.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
