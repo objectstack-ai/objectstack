@@ -319,7 +319,7 @@ import type * as M213 from './security/company-coverage.zod.js';
 import type * as M214 from './data/related-list-record-link.zod.js';
 
 // ---------------------------------------------------------------------------
-// 939 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 940 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
