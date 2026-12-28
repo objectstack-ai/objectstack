@@ -19,14 +19,12 @@
  * owner means nothing, while its company does.
  *
  * ⛔ The company is a fact about the record. Of the permissions only the record
- * scope `company` reads it, so a move changes who reaches the record for those
- * who hold that scope and for nobody else. Nothing here allows or refuses by the
- * company a record is in: the write path's own judges do.
- *
- * A sharing rule that shares only within the record's company
- * (`sharedWith.withinRecordCompany`, plugin-sharing) does read it: such a rule
- * follows the move, so its people in the former company lose the record and those
- * in the new one get it.
+ * scope `company` reads it, and of the sharing rules only one that shares within
+ * the record's company (`sharedWith.withinRecordCompany`, plugin-sharing). So a
+ * move changes who reaches the record for those who hold that scope and for the
+ * people of such a rule: those in the former company lose the record, those in the
+ * new one get it. It changes nothing for anybody else. Nothing here allows or
+ * refuses by the company a record is in: the write path's own judges do.
  *
  * ## The target
  *

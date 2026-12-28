@@ -784,15 +784,13 @@ and keeps its value. Each record is written by id, as the caller, and
 needs edit on the record **and** the transfer grant (`allowTransfer` on the
 object, or `modifyAllRecords`), the one a change of owner needs.
 `userActions.transfer` is not asked. A move keeps the owner. Who has the record
-scope `company` then reaches the record by its new company; nobody else's access
-changes. It leaves an entry in the record's history with the person, the time and
+scope `company` then reaches the record by its new company. So does a
+[sharing rule](/docs/permissions/sharing-rules) that shares only within the
+record's company (`withinRecordCompany`): it shares the record with the holders
+of its position who cover the new company, and no longer with those who cover
+only the old one. Nobody else's access changes. A move leaves an entry in the record's history with the person, the time and
 the two companies by id, in `metadata.old` and `metadata.new`; the entry's text
 says that the company changed and names neither.
-
-The exception is a [sharing rule](/docs/permissions/sharing-rules) that shares
-only within the record's company (`withinRecordCompany`). It then shares the
-record with the holders of its position who cover the new company, and no longer
-with those who cover only the old one.
 
 **Body**:
 

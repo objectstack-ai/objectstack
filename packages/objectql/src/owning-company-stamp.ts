@@ -68,11 +68,12 @@
  * meanwhile is refused as a missing unit. A company derived here is not held,
  * nor is one a system write names, as with any link the platform fills. Where its unit is
  * deleted between the read and the commit, the mark names a unit that is gone:
- * it answers nothing for the next record, and only the record scope `company` reads it.
+ * it answers nothing for the next record, and it names no company to those who read it (below).
  *
- * ## The one sharing rule that reads it
+ * ## Who reads it for access
  *
- * A sharing rule that shares only within the record's company
+ * The record scope `company` of a permission set, and one kind of sharing rule. A
+ * sharing rule that shares only within the record's company
  * (`sharedWith.withinRecordCompany`, plugin-sharing) asks the mark which holders
  * of its position get the record. A mark whose unit is gone counts there as none.
  *
@@ -90,7 +91,7 @@
  * The system's, pinned to the write's organization and inside the write's
  * transaction. The mark is a fact about the record, not something handed to the
  * caller: a source or a master the caller cannot read refuses the insert in the
- * reference check, before anything is stored. Only the record scope `company` reads the mark.
+ * reference check, before anything is stored.
  */
 
 import {
