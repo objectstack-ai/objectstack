@@ -45,7 +45,7 @@ describe('a referenceNameVisible reference into a table whose name its own read 
       expect(found[0].message).toContain('`Record #<id>`');
     });
 
-    it(`'${target}': \`os validate\` and \`os build\` report it as a warning and no error, and the object save door lets it through`, () => {
+    it(`'${target}': \`os validate\` and \`os build\` report it as a warning and no error, and the object save door lets it through with the same advisory`, () => {
       const stack = { objects: [carrier(target)] };
       for (const command of ['validate', 'build'] as const) {
         const found = atKey(runAuthoringRules(command, { normalized: stack, parsed: stack }));
@@ -54,6 +54,7 @@ describe('a referenceNameVisible reference into a table whose name its own read 
       }
       const result = runRuntimeAuthoringRules({ type: 'object', item: carrier(target), context: { objects: [] } });
       expect(atKey(result.errors), dump(result)).toEqual([]);
+      expect(atKey(result.advisories).map((f) => f.severity), dump(result)).toEqual(['warning']);
     });
   }
 
