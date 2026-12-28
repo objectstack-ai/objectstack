@@ -790,10 +790,12 @@ export default defineHook({
   name: 'one_reading_per_day',
   object: 'reading',
   events: ['beforeInsert', 'beforeRestore'],
+  runAs: 'system', // count the readings the person cannot read too
   body: {
     language: 'js',
     capabilities: ['api.read'],
     source: `
+      if (!ctx.input.day) return; // a reading with no day is not this rule's to judge
       if (await ctx.api.object('reading').count({ where: { day: ctx.input.day } }) > 0)
         throw new Error('There is already a reading for this day.');
     `,
