@@ -1,6 +1,6 @@
 ---
-'@objectstack/objectql': minor
-'@objectstack/plugin-audit': minor
+'@objectstack/objectql': patch
+'@objectstack/plugin-audit': patch
 ---
 
 feat(objectql,plugin-audit)!: the compliance ledger serves a handler's source to authors and to holders of the audit capability
