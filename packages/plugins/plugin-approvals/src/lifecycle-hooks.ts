@@ -1323,13 +1323,17 @@ const FREE_MASTER_KEPT_MS = 250;
 /**
  * Bind the DETAIL-ROW lock (ruling A on the record-page edit card,
  * 「一起锁」): while a master record is held by a LOCKING pending approval, its
- * master-detail rows refuse insert, update and delete with `RECORD_LOCKED`.
+ * master-detail rows refuse insert, update and delete with `RECORD_LOCKED`, and
+ * a restore from the recycle bin as they refuse an insert.
  * The approver decides "this record with its lines"; lines that move during the
  * decision change what is being decided.
  *
  * ## Which masters a write touches
  *
  *   - insert → the master each `master_detail` FK of the new row names;
+ *   - restore → the same, of the row that comes back. The rows of one entry are
+ *     judged before any of them is written, so one refused row keeps the entry
+ *     in the bin whole;
  *   - update → the master the row stands under now (`previous`) AND, when the
  *     write sets the FK, the master it moves to — a reparent is checked at both
  *     ends, so a line can be neither pulled out of nor pushed into a locked
@@ -1429,8 +1433,6 @@ export function bindDetailRowLockHook(
     if (edges.length === 0) return;
     const automation = automationWriteOf(engine, ctx);
     if ((ctx?.session as any)?.isSystem && !automation) return;
-    // `beforeRestore` is bound for the hold on app automation.
-    if (event === 'restore' && !automation) return;
 
     const data = (ctx?.input?.data ?? {}) as Record<string, unknown>;
     // An update that changes nothing writes nothing (the record lock's own rule).
