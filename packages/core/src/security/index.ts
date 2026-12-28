@@ -286,7 +286,6 @@ export {
   storedSessionReadInput,
   admittingSessionAsk,
   keepWhileSessionHolds,
-  AdmittingSessionEndedError,
   isAdmittingSessionEndedError,
   type AdmittingSessionAsk,
 } from './admitting-session.js';
