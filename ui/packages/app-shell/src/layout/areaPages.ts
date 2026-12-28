@@ -3,12 +3,14 @@
 /**
  * Where a person last was in each area of each app, in this browser
  * (objectstack#46242): pressing an area opens that page again, and an app with
- * areas opens in the area last used there.
+ * areas opens in the area last used there. An app without areas keeps its one
+ * menu under an id of its own (`APP_MENU_ID`, objectstack#46560).
  *
  * Kept per person and organization (`scopedKey`), one record for all apps, an
  * app under its identity key. A page is kept relative to the app's address, so
  * it survives a change of that address, and without the console's overlay
  * params: it is the page that is opened again, not the drawer that lay over it.
+ * A list's filters are part of its address and are kept with it.
  *
  * A stored page is a hint. Whoever opens it checks first that the person still
  * sees an entry of the area that addresses it.

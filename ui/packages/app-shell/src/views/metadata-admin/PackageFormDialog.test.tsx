@@ -115,6 +115,45 @@ describe('PackageFormDialog — create mode', () => {
 });
 
 /**
+ * objectstack#46631 — an edit never creates an id, so a `409` there is never
+ * "already exists": the door refuses the organization customization package,
+ * whose manifest the platform keeps fixed, and the banner says why.
+ */
+describe('PackageFormDialog — a refused edit says the server\'s own reason (objectstack#46631)', () => {
+  const FIXED = 'Its manifest is fixed by the platform and is not edited over this API. Nothing was changed.';
+
+  it.each<[string, string]>([
+    ['a manifest the platform keeps fixed', FIXED],
+    ['a sentence that says "already exists" of something else', "A dependency on 'com.acme.core' already exists"],
+  ])('409: %s', async (_name, message) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        headers: new Headers(), ok: false,
+        status: 409,
+        text: async () => JSON.stringify({ success: false, error: { code: 'RESOURCE_CONFLICT', message } }),
+      })),
+    );
+    const onOpenChange = vi.fn();
+    render(
+      <PackageFormDialog
+        mode="edit"
+        open
+        onOpenChange={onOpenChange}
+        manifest={{ id: 'com.acme.fixed', name: 'Fixed', version: '0.1.0', type: 'module' }}
+      />,
+    );
+    fireEvent.click(await screen.findByTestId('package-form-submit'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('package-form-error')).toHaveTextContent(`${message} (RESOURCE_CONFLICT)`),
+    );
+    expect(screen.queryByText(t('engine.packages.create.exists', 'en-US'))).toBeNull();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+});
+
+/**
  * The capability refusal is localized (objectstack#8270).
  *
  * The server rejects package writes without the ADR-0066 `manage_metadata`

@@ -1752,6 +1752,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.objectPicker.showOutside': 'Show objects outside this package\u2019s dependencies ({count})',
   'engine.inspector.objectPicker.hideOutside': 'Hide objects outside this package\u2019s dependencies',
   'engine.inspector.objectPicker.outsideReason': '{package} can use only its own objects, the objects of the packages it declares as dependencies, and system objects. To use one of these, declare a dependency on the package it comes from.',
+  'engine.inspector.objectPicker.outsideReasonFixed': '{package} can use only its own objects and system objects here. The platform keeps this package\u2019s info fixed, so no dependency can be declared on it.',
   'engine.inspector.objectPicker.outsideFrom': 'From {package}',
   'engine.inspector.objectPicker.declareDependency': 'Declare a dependency',
   // Add affordances (used by OutlineStrip + custom previews)

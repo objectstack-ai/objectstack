@@ -119,6 +119,8 @@ export const GANTT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'gantt.readOnlyHint': 'Editing is disabled for this view.',
   'gantt.lockedHint': 'No edit permission',
   'gantt.writeFailed': 'Save failed — the change was rolled back',
+  // The sentence the record page's conflict dialog is headed by.
+  'detail.concurrentUpdateTitle': 'This record was modified by someone else',
   // The refused-read state (objectstack#35317) reuses the shared no-access
   // sentence the list page and the related list draw, so a host pack that
   // translates them translates this chart too; these rows are the

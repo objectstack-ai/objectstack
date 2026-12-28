@@ -4977,6 +4977,7 @@ const ar = {
       productHome: "الصفحة الرئيسية لـ {{product}}",
       addApp: 'إضافة تطبيق',
       areasOf: 'مناطق {{app}}',
+      lastPage: 'آخر صفحة: «{{page}}»',
     },
     activityFeed: {
       title: "النشاط الأخير",

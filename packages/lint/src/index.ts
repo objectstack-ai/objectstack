@@ -567,6 +567,7 @@ export {
   SHARING_RULE_RUNTIME_VARIABLE_CONDITION,
   SHARING_RULE_OBJECT_NOT_SHAREABLE,
   SHARING_RULE_OBJECT_CONTROLLED_BY_PARENT,
+  SHARING_RULE_OBJECT_WITHOUT_COMPANY,
 } from './validate-sharing-rule-enforceability.js';
 export type {
   SharingRuleEnforceabilityFinding,
@@ -1686,6 +1687,7 @@ export type { UserTextEntry, UserTextParams } from './finding-user-text.js';
 // `runtime.ts`'s header carries the measurement and what the narrowing buys.
 export {
   buildRuntimeWriteSnapshots,
+  EXTENSION_FIELD_TARGET_CLOSURE_JUDGED,
   narrowObjectsToPackageClosure,
   resolvePackageClosure,
   runRuntimeAuthoringRules,

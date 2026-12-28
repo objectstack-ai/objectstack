@@ -888,6 +888,10 @@ describe('validate_expression judges the field being authored at the formula sit
       const r = await validate(runtime, bridge(), { objectName: 'gp_stored', expression, site: 'formula', field: 'stamp' });
       expect(r.ok).toBe(true);
       expect(r.warnings.map((w: { message: string }) => ['warning', w.message])).toEqual(gate);
+      // [#46630] …under the rule id the save reports each by.
+      expect(r.warnings.map((w: { code?: string }) => w.code)).toEqual([
+        expression.includes('now()') ? 'stored-expression-volatile-input' : 'stored-expression-cross-record-input',
+      ]);
       const unnamed = await validate(runtime, bridge(), { objectName: 'gp_stored', expression, site: 'formula' });
       expect([unnamed.errors, unnamed.warnings], expression).toEqual([[], []]);
     }

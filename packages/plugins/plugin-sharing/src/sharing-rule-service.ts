@@ -56,6 +56,12 @@ import { optionLabelCriteriaRefusal, sameCriteria } from './rule-criteria-option
 import { ruleReferenceRefusal, storedRuleReferences } from './rule-reference-refusal.js';
 import { TeamGraphService, readMembershipToCompletion, readTeamMembersAmong, teamHasMember } from './team-graph.js';
 import { PositionGraphService, readPositionHoldings } from './position-graph.js';
+import {
+  RECORD_COMPANY_FIELD,
+  WITHIN_RECORD_COMPANY_POSITION_ONLY,
+  readPositionCompanyHolders,
+  sharesWithinRecordCompany,
+} from './position-company-holders.js';
 import { BusinessUnitGraphService } from './business-unit-graph.js';
 import type { DeclaredSharingRule, DeclaredSharingRuleSource } from './declared-sharing-rules.js';
 import { resolvePackageScopedName, type PackageScopedRefusal } from '@objectstack/objectql';
@@ -191,6 +197,7 @@ function rowFromRule(row: any): ServedSharingRule {
     criteria: parseCriteria(row.criteria_json),
     recipient_type: row.recipient_type as SharingRuleRecipientType,
     recipient_id: row.recipient_id,
+    within_record_company: row.within_record_company === true || row.within_record_company === 1,
     ...(row.recipient_expand_as ? { recipient_expand_as: String(row.recipient_expand_as) } : {}),
     // Projected through the normaliser, not cast: a rule row stored before
     // `full` was retired (#3865) must report the level it actually enforces.
@@ -243,7 +250,7 @@ export interface RuleSelection {
 /** The columns {@link rowFromRule} reads, for a read that must name them. */
 const RULE_ROW_FIELDS = [
   'id', 'organization_id', 'name', 'label', 'description', 'object_name', 'criteria_json', 'recipient_type',
-  'recipient_id', 'recipient_expand_as', 'access_level', 'active', 'managed_by', 'customized', 'created_at', 'updated_at',
+  'recipient_id', 'within_record_company', 'recipient_expand_as', 'access_level', 'active', 'managed_by', 'customized', 'created_at', 'updated_at',
 ];
 
 /**
@@ -314,6 +321,7 @@ function projectDeclaredRule(rule: DeclaredSharingRule, scope: DeclaredRuleScope
     criteria: rule.criteria,
     recipient_type: rule.recipientType,
     recipient_id: rule.recipientId,
+    within_record_company: rule.withinRecordCompany === true,
     ...(rule.expandAs ? { recipient_expand_as: rule.expandAs } : {}),
     access_level: normalizeStoredAccessLevel(rule.accessLevel),
     active: rule.active,
@@ -716,6 +724,7 @@ function rulePassVersion(rule: ServedSharingRule, unitRows = false): string {
     active: rule.active,
     organization: isDeclaredSharingRule(rule) ? !isDeploymentWideSharingRule(rule) : rule.organization_id,
     ...(unitRows ? { rows: 'unit' } : {}),
+    ...(sharesWithinRecordCompany(rule) ? { withinRecordCompany: true } : {}),
   });
 }
 
@@ -1208,6 +1217,16 @@ export class SharingRuleService implements ISharingRuleService {
           `(got ${JSON.stringify(input.recipientId)}) — a snake_case field name, not a principal id and not a dotted path`,
       );
     }
+    // [ADR-0117 D6] Never coerced: read as "off", a value such as `"true"` would
+    // share with more people than its author asked for.
+    if (input.withinRecordCompany !== undefined && typeof input.withinRecordCompany !== 'boolean') {
+      throw new Error(
+        `VALIDATION_FAILED: withinRecordCompany must be true or false (got ${JSON.stringify(input.withinRecordCompany)})`,
+      );
+    }
+    if (input.withinRecordCompany === true && input.recipientType !== 'position') {
+      throw new Error(`VALIDATION_FAILED: ${WITHIN_RECORD_COMPANY_POSITION_ONLY}`);
+    }
     // [#3896] `criteria` is as required as the fields above — and for a
     // sharper reason. Omitting `recipientId` yields a rule that shares with
     // nobody; omitting `criteria` used to yield one that shares EVERYTHING
@@ -1345,6 +1364,9 @@ export class SharingRuleService implements ISharingRuleService {
           return rowFromRule(row);
         }
       }
+      // [ADR-0117 D6] Not said: a position rule keeps what it says, and a rule moved to another kind of recipient says nothing.
+      const stored = rowFromRule(row);
+      const within = input.recipientType === 'position' && (input.withinRecordCompany ?? stored.within_record_company) === true;
       const patch: any = {
         id: row.id,
         label: input.label,
@@ -1353,6 +1375,7 @@ export class SharingRuleService implements ISharingRuleService {
         criteria_json: criteriaJson,
         recipient_type: input.recipientType,
         recipient_id: input.recipientId,
+        ...(within === stored.within_record_company ? {} : { within_record_company: within }),
         access_level: accessLevel,
         active,
         updated_at: now,
@@ -1379,6 +1402,7 @@ export class SharingRuleService implements ISharingRuleService {
       criteria_json: criteriaJson,
       recipient_type: input.recipientType,
       recipient_id: input.recipientId,
+      ...(input.withinRecordCompany === true ? { within_record_company: true } : {}),
       access_level: accessLevel,
       active,
       managed_by: input.managedBy ?? 'admin',
@@ -1709,7 +1733,8 @@ export class SharingRuleService implements ISharingRuleService {
   /**
    * [#44353] What the rules of `object` decide its grants by, as the rule hooks
    * tell the engine (`accessReads` of `IObjectQLEngine.registerHook`): each
-   * rule's criteria, and the column a `field` rule takes its recipients from.
+   * rule's criteria, the column a `field` rule takes its recipients from, and
+   * the company a rule that shares within it asks about.
    * `undefined` when a rule depends on more than the record itself: criteria
    * that cannot be read, that reach another record, or that read the date.
    *
@@ -1723,14 +1748,14 @@ export class SharingRuleService implements ISharingRuleService {
     const stored = (await this.readEveryRow('sys_sharing_rule', { object_name: object }, RULE_ROW_FIELDS)).map(rowFromRule);
     const declared = (this.declaredSource ? await this.declaredSource.list() : [])
       .filter((rule) => rule.object === object)
-      .map((rule) => ({ active: rule.active, criteria: rule.criteria, recipient_type: rule.recipientType, recipient_id: rule.recipientId }));
+      .map((rule) => projectDeclaredRule(rule, DEPLOYMENT_WIDE_SCOPE));
     const reads: unknown[] = [];
     for (const rule of [...stored, ...declared]) {
       if (!rule.active) continue;
       if (rule.criteria === null || typeof rule.criteria !== 'object') return undefined;
       if (!readsTheRecordAlone(rule.criteria) || criteriaReadsADay(rule.criteria)) return undefined;
       reads.push(rule.criteria);
-      if (rule.recipient_type === 'field') reads.push(rule.recipient_id);
+      reads.push(...this.recipientColumnsOf(rule));
     }
     return reads;
   }
@@ -2146,6 +2171,12 @@ export class SharingRuleService implements ISharingRuleService {
       isInert: (rule) => this.isInertMatchAll(rule),
       recipientsOnRow: (rule, row) => this.recipientsNamedOnRecord(rule, row),
       expandRecipient: (rule) => this.expandRecipient(rule, { onFailedLedgerRead }),
+      ...(sharesWithinRecordCompany(projections[0]) ? {
+        byCompany: {
+          fields: this.recipientColumnsOf(projections[0]),
+          read: async (rule: SharingRuleRow) => (await this.recipientsByCompany(rule, { onFailedLedgerRead })).ofRow,
+        },
+      } : {}),
       grant: (rule, recordId, recipientId) => this.grantOrAbsorbOrganizationRefusal(rule, recordId, recipientId, run),
       lower: (grantIds, level) => this.lowerGrants(grantIds, level),
       revoke: async (grantId) => { await this.sharing.revoke(grantId, SYSTEM_CTX); },
@@ -2763,7 +2794,12 @@ export class SharingRuleService implements ISharingRuleService {
    * the position switch asks so, because `0` would read as "nothing to
    * withdraw". Every other caller takes the default, on.
    *
-   * @returns how many RECIPIENTS were retired (not how many rows went).
+   * [ADR-0117 D6] A rule that shares only within the record's company reaches
+   * a person on some records and not on others, so "whom does it reach" has no
+   * answer without the record's company: {@link withdrawAcrossCompanies}.
+   *
+   * @returns how many RECIPIENTS were retired (not how many rows went), and
+   *   for a rule that shares only within the record's company how many grants.
    */
   async revokeRuleGrantsForRetiredRecipients(
     rule: SharingRuleRow,
@@ -2782,6 +2818,7 @@ export class SharingRuleService implements ISharingRuleService {
     // than a coincidence, and `field-recipient.test.ts` pins both halves.
     // [ADR-0170 D5] A row that names the unit is right whoever is in the unit.
     if (rule.recipient_type === 'field' || this.storesUnitRows(rule)) return 0;
+    if (rule.active && sharesWithinRecordCompany(rule)) return this.withdrawAcrossCompanies(rule, options);
     const granted = new Set<string>();
     /** The recipients again, by the object and the kind of recipient their rows name. */
     const holders = new Map<string, { named: Record<string, unknown>; recipients: Set<string> }>();
@@ -2819,6 +2856,42 @@ export class SharingRuleService implements ISharingRuleService {
       }
     }
     return [...granted].filter((recipientId) => !desired.has(recipientId)).length;
+  }
+
+  /**
+   * {@link revokeRuleGrantsForRetiredRecipients} for a rule that shares only
+   * within the record's company: the withdraw walk of the whole-rule pass
+   * (`rule-page-reconcile.ts`), which reads the rule's grants, the companies of
+   * the records they stand on, and the people, and creates no grant. The rows it
+   * finds stale go in set-based deletes at the end, as the recipient-axis revoke
+   * deletes. Nobody holding a grant, it costs the one read that says so.
+   */
+  private async withdrawAcrossCompanies(
+    rule: SharingRuleRow,
+    options: { onFailedLedgerRead?: FailedLedgerReadAnswer },
+  ): Promise<number> {
+    const held = await this.engine.find('sys_record_share', {
+      where: ruleGrantScope(rule), fields: ['id'], limit: 1, context: SYSTEM_CTX,
+    });
+    if (Array.isArray(held) && held.length === 0) return 0;
+    const stale: string[] = [];
+    const context = this.isInertMatchAll(rule) ? null : this.sweepContextOrReport(rule);
+    const nothing = async () => { throw new Error('[sharing-rule] a withdrawal writes no grant'); };
+    const { grantsRevoked } = await reconcileRuleInPages({
+      grants: this.systemReadPort(),
+      records: context && this.readPortIn(context),
+      grantScope: ruleGrantScope(rule),
+      desiredGrants: () => this.recipientsByCompany(rule, options),
+      grant: nothing,
+      lower: (grantIds) => this.lowerGrants(grantIds, rule.access_level),
+      revoke: async (grantId) => { stale.push(grantId); },
+      criteriaRefused: (err, fields) => this.criteriaReadRefused(rule, err, fields),
+    }, rule, { withdrawOnly: true });
+    const CHUNK = 200;
+    for (let i = 0; i < stale.length; i += CHUNK) {
+      await deleteInParts(this.engine, 'sys_record_share', { id: { $in: stale.slice(i, i + CHUNK) } });
+    }
+    return grantsRevoked;
   }
 
   /**
@@ -2894,6 +2967,9 @@ export class SharingRuleService implements ISharingRuleService {
     // [ADR-0170 D5] A row that names the unit is right whoever is in the unit.
     if (this.unitRules?.covers(projections[0])) return 0;
     const { engine } = this;
+    if (projections[0]?.active && sharesWithinRecordCompany(projections[0])) {
+      return this.withdrawAcrossCompaniesEverywhere([...projections], options.shouldStop, held);
+    }
     if (typeof engine.aggregate !== 'function') {
       let retired = 0;
       for (const projection of projections) retired += await this.revokeRuleGrantsForRetiredRecipients(projection);
@@ -2912,6 +2988,26 @@ export class SharingRuleService implements ISharingRuleService {
   }
 
   /**
+   * The boot's check of a declared rule that shares only within the record's
+   * company: the revoke half of its own pass, so it judges every grant by the
+   * company of its record. One walk over the rule's grants serves every
+   * organization; where that walk does not apply, one per projection.
+   */
+  private async withdrawAcrossCompaniesEverywhere(
+    projections: SharingRuleRow[],
+    shouldStop?: () => boolean,
+    held?: readonly DeclaredRuleHolder[],
+  ): Promise<number> {
+    if (held?.length === 0) return 0;
+    if (tenantColumnAcross(this.schemaReader(), projections) !== null) {
+      return (await this.reconcileAcrossOrganizations(projections, shouldStop, 'revoke'))?.grantsRevoked ?? 0;
+    }
+    let withdrawn = 0;
+    for (const projection of projections) withdrawn += await this.withdrawAcrossCompanies(projection, {});
+    return withdrawn;
+  }
+
+  /**
    * Which of `users` a declared rule reaches, in every organization at once:
    * the answer {@link expandRecipient} gives projection by projection, for the
    * kinds whose membership rows carry the organization themselves. `null` for a
@@ -2921,6 +3017,10 @@ export class SharingRuleService implements ISharingRuleService {
    * A business unit belongs to one organization and is read under that
    * organization's scope alone, so it reaches nobody through any other
    * projection: one expansion, in its own organization, is the whole answer.
+   *
+   * ⛔ Not asked of a rule that shares only within the record's company: a
+   * person is reached there on some records only
+   * ({@link withdrawAcrossCompaniesEverywhere}).
    */
   private async recipientReachAcross(rule: SharingRuleRow, users: readonly string[]): Promise<RecipientReach | null> {
     if (this.sharesWithNobody(rule)) return () => false;
@@ -3030,7 +3130,11 @@ export class SharingRuleService implements ISharingRuleService {
     const existing = await this.readRuleGrants(scope, ['id', 'record_id', 'access_level']);
     const held: Map<string, any[]> = rowsByGrant(existing, (row) => String(row.record_id));
 
-    if (!(await this.ruleReachesUser(rule, userId, reads))) {
+    // [ADR-0117 D6] Within the record's company the person is reached on the records of some companies only.
+    const reached = rule.active && sharesWithinRecordCompany(rule)
+      ? await this.recipientsByCompany(rule, reads, userId)
+      : null;
+    if (reached ? !reached.reaches : !(await this.ruleReachesUser(rule, userId, reads))) {
       for (const rows of held.values()) {
         for (const row of rows) await this.sharing.revoke(String(row.id), SYSTEM_CTX);
         pass.grantsRevoked += 1;
@@ -3039,7 +3143,7 @@ export class SharingRuleService implements ISharingRuleService {
     }
 
     pass.expandedUsers = 1;
-    const matchedIds = await this.findMatchingRecords(rule);
+    const matchedIds = await this.findMatchingRecords(rule, reached ? (row) => reached.ofRow(row).has(userId) : undefined);
     pass.matchedRecords = matchedIds.length;
     let skipped = 0;
     for (const recordId of matchedIds) {
@@ -3270,7 +3374,8 @@ export class SharingRuleService implements ISharingRuleService {
   }
 
   /**
-   * The ids of every record the rule matches, for a pass over one user.
+   * The ids of every record the rule matches, for a pass over one user; with
+   * `keep`, of those the ones whose row, {@link recipientColumnsOf} included, it keeps.
    *
    * EVERY matched id, read in keyset pages (`readEveryKeysetPage`, the
    * declared-rule reconcile's own paged read). It used to be one read capped
@@ -3298,18 +3403,22 @@ export class SharingRuleService implements ISharingRuleService {
    * refusal. Every other failure (an outage, a timeout, an unknown error)
    * rethrows as above and revokes nothing; the next pass reads again.
    */
-  private async findMatchingRecords(rule: SharingRuleRow): Promise<string[]> {
+  private async findMatchingRecords(
+    rule: SharingRuleRow,
+    keep?: (row: Record<string, unknown>) => boolean,
+  ): Promise<string[]> {
     if (this.isInertMatchAll(rule)) return [];
     // [#10119] The rule's own organization, when it has one — and nowhere
     // when it may sweep nowhere (ADR-0131 D8, {@link criteriaContext}).
     const context = this.sweepContextOrReport(rule);
     if (!context) return [];
     const filter = (rule.criteria ?? {}) as Record<string, unknown>;
+    const fields = keep ? ['id', ...this.recipientColumnsOf(rule)] : ['id'];
     try {
-      const rows = await readEveryKeysetPage(this.readPortIn(context), rule.object_name, filter, ['id']);
-      return rows.map((r) => String(r.id)).filter(Boolean);
+      const rows = await readEveryKeysetPage(this.readPortIn(context), rule.object_name, filter, fields);
+      return (keep ? rows.filter(keep) : rows).map((r) => String(r.id)).filter(Boolean);
     } catch (err) {
-      this.criteriaReadRefused(rule, err, ['id']);
+      this.criteriaReadRefused(rule, err, fields);
       return [];
     }
   }
@@ -3380,7 +3489,7 @@ export class SharingRuleService implements ISharingRuleService {
     const context = this.sweepContextOrReport(rule);
     if (!context) return null;
     const filter = { ...((rule.criteria ?? {}) as any), id: recordId };
-    const fields = rule.recipient_type === 'field' ? ['id', rule.recipient_id] : ['id'];
+    const fields = ['id', ...this.recipientColumnsOf(rule)];
     try {
       const rows = await this.engine.find(rule.object_name, {
         filter,
@@ -3426,8 +3535,50 @@ export class SharingRuleService implements ISharingRuleService {
     row: Record<string, unknown>,
     pass: RuleEvaluationPass,
   ): Promise<string[]> {
+    if (sharesWithinRecordCompany(rule)) return [...(await this.recipientsByCompany(rule, pass)).ofRow(row)];
     if (rule.recipient_type !== 'field') return this.expandRecipient(rule, pass);
     return this.recipientsNamedOnRecord(rule, row);
+  }
+
+  /**
+   * The columns of a matched record that say whom `rule` shares it with, beside
+   * the criteria: the one a `field` rule names, and the record's company for a
+   * rule that shares within it. An object without a company column has no
+   * company to read, so each of its records counts as one without a company.
+   */
+  private recipientColumnsOf(rule: SharingRuleRow): string[] {
+    if (rule.recipient_type === 'field') return [rule.recipient_id];
+    if (!sharesWithinRecordCompany(rule)) return [];
+    const fields = typeof this.engine.getSchema === 'function' ? this.engine.getSchema(rule.object_name)?.fields : undefined;
+    return !fields || typeof fields !== 'object' || RECORD_COMPANY_FIELD in fields ? [RECORD_COMPANY_FIELD] : [];
+  }
+
+  /**
+   * [ADR-0117 D6] Whom a rule that shares only within the record's company
+   * shares each record with (`position-company-holders.ts`): the one answer every
+   * road asks, for everybody, or with `userId` for that person alone. `reaches`
+   * says whether it reaches anybody at all. A switched-off position reaches
+   * nobody, as in {@link expandRecipient}. Where the organization has fewer than
+   * two companies the answer is a position rule's without the option.
+   *
+   * ⛔ A row that carries the width of a rule for a unit named by the record as well
+   * reaches nobody ({@link sharesWithinRecordCompany}, {@link sharesWithNobody}).
+   */
+  private async recipientsByCompany(
+    rule: SharingRuleRow,
+    pass: RuleEvaluationPass,
+    userId?: string,
+  ): Promise<DesiredRecipients & { reaches: boolean }> {
+    const rowFields = this.recipientColumnsOf(rule);
+    const alike = (everyone: ReadonlySet<string>) => ({ everyone, ofRow: () => everyone, rowFields, reaches: everyone.size > 0 });
+    if (this.sharesWithNobody(rule) || !(await this.positionConfersAccess(rule.recipient_id, pass))) return alike(new Set());
+    const holders = await readPositionCompanyHolders(this.engine, rule, userId);
+    if (holders) {
+      return { everyone: null, ofRow: (row) => holders.of(row[RECORD_COMPANY_FIELD]), rowFields, reaches: holders.anybody.size > 0 };
+    }
+    const positions = new PositionGraphService({ engine: this.engine, organizationId: rule.organization_id ?? null });
+    if (userId === undefined) return alike(new Set(await positions.expandPositionUsers(rule.recipient_id)));
+    return alike(new Set((await positions.holdsPosition(userId, rule.recipient_id)) ? [userId] : []));
   }
 
   /**
@@ -3507,6 +3658,7 @@ export class SharingRuleService implements ISharingRuleService {
     if (rule.recipient_type === 'field') {
       return { everyone: null, ofRow: (row) => new Set(this.recipientsNamedOnRecord(rule, row)) };
     }
+    if (sharesWithinRecordCompany(rule)) return this.recipientsByCompany(rule, pass);
     const everyone = new Set(await this.expandRecipient(rule, pass));
     return { everyone, ofRow: () => everyone };
   }
@@ -3536,6 +3688,13 @@ export class SharingRuleService implements ISharingRuleService {
       throw new Error(
         `[sharing-rule] rule '${rule.name ?? rule.id}' has a field recipient, which expands per RECORD — ` +
           'there is no rule-wide expansion to answer',
+      );
+    }
+    // [ADR-0117 D6] Nor has a rule that shares only within the record's company: {@link recipientsByCompany}.
+    if (sharesWithinRecordCompany(rule)) {
+      throw new Error(
+        `[sharing-rule] rule '${rule.name ?? rule.id}' shares only within the record's company, so whom it reaches ` +
+          'depends on the record: there is no rule-wide expansion to answer',
       );
     }
     const team = new TeamGraphService({

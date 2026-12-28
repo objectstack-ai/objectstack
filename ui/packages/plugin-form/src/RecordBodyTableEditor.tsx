@@ -498,6 +498,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
         <LineItemsField
           value={rows}
           storedRows={original}
+          linesOf={{ parentObject, childObject: objectName, relationshipField }}
           onChange={onChange}
           disabled={session.saving}
           // The header as the user has it in the open edit, not as stored: a
