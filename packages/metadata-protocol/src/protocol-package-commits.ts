@@ -119,6 +119,7 @@ import { permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError
 import { positionAdjustmentChanges, positionAdjustmentDoorRefusalError } from './protocol-position-adjustment-judge.js';
 import { hiddenHolderOf } from './protocol-hidden-rows.js';
 import { historyRowAttribution } from '@objectstack/metadata';
+import { revertWalk, type LiftableRefusal } from './protocol-commit-revert-walk.js';
 import { isMoveInCommit, isMoveInRevertCommit, ProtocolPackageMoveInFacet } from './protocol-package-move-in.js';
 import {
     commitRevertConfirmationRequired,
@@ -1511,7 +1512,10 @@ export class ProtocolPackageCommitsFacet {
      *   first, so an item is taken back before an item it depends on (a view
      *   before the new object it binds), except that every `form` item is
      *   walked after every `view` row the commit edited (ADR-0159 D5). Each
-     *   other item keeps its newest-first place.
+     *   other item keeps its newest-first place. A restore whose body
+     *   a judge refused is asked again once the revert has changed another
+     *   row ({@link revertWalk}): a view that names a field again is judged
+     *   with the object that holds the field back in place.
      * - **The hold** ({@link editedViewsNotPutBack}, ADR-0067 D3): a `form`
      *   item is taken back only once every `view` row the commit edited stands
      *   again. While one is in `failed[]`, the form goes into `failed[]` too,
@@ -1627,7 +1631,13 @@ export class ProtocolPackageCommitsFacet {
         // Reverse apply order so artifacts that depend on others (e.g. a view on
         // a new object) are removed before the thing they reference; every
         // `form` item after the `view` rows the commit edited (ADR-0159 D5).
-        for (const it of revertWalkOrder(items)) {
+        // A refusal another item can lift is asked again ({@link revertWalk}).
+        const liftable = new Map<CommitPlanItem, LiftableRefusal>();
+        const refusedForNow = (it: CommitPlanItem, entry: (typeof failed)[number], warning?: string): void => {
+            failed.push(entry);
+            liftable.set(it, { entry, rowsChanged: revertPlan.length, ...(warning !== undefined ? { warning } : {}) });
+        };
+        for (const it of revertWalk(revertWalkOrder(items), failed, liftable, () => revertPlan.length)) {
             // [ADR-0067 D3] What the comparison found for this item, and the
             // live version it was compared at: each write below is pinned to it.
             const planKey = commitPlanKey(it);
@@ -1658,7 +1668,7 @@ export class ProtocolPackageCommitsFacet {
             const notPutBack = singularPlanType(it) === 'form' ? editedViewsNotPutBack(items, [...failed, ...kept]) : [];
             if (notPutBack.length > 0) {
                 const keptView = notPutBack.some((n) => kept.some((k) => singularPlanType(k) === 'view' && k.name === n));
-                failed.push({
+                refusedForNow(it, {
                     type: it.type,
                     name: it.name,
                     error: `Commit item '${it.type}/${it.name}' was not reverted: the view row${notPutBack.length > 1 ? 's' : ''} `
@@ -1862,6 +1872,9 @@ export class ProtocolPackageCommitsFacet {
             // never as a revert the process acted on, and never as one that
             // wrote nothing. `notApplied` holds each such step's failure.
             let rowWritten: string | undefined;
+            // What a judge refused this item's restored body with, if one did:
+            // `restoreVersion` asks the judges before it writes anything.
+            let judgeRefusal: unknown;
             const notApplied: string[] = [];
             let notAppliedCode: string | undefined;
             // A revert that answers `success: true` is one the running process
@@ -2272,7 +2285,14 @@ export class ProtocolPackageCommitsFacet {
                         // the SINGULAR type, the spelling the write-through
                         // registers under. See {@link restoredBodyWriter}.
                         // [ADR-0146 D2] …and, for the pair's row, the override write gate.
-                        deriveRestoredBody,
+                        deriveRestoredBody: async (historyBody) => {
+                            try {
+                                return await deriveRestoredBody(historyBody);
+                            } catch (refusal) {
+                                judgeRefusal = refusal;
+                                throw refusal;
+                            }
+                        },
                         ...memberOption(member),
                         // [#37130] The platform's own record is never restored:
                         // refused into `failed[]` as {@link rollbackMetaItem}
@@ -2423,7 +2443,7 @@ export class ProtocolPackageCommitsFacet {
                 // the entry says so, so a caller never reads it as a revert
                 // that wrote nothing. Its row change is in `revertPlan`.
                 const failureText = clientFacingFailureText(e, 'revert failed');
-                failed.push({
+                const entry = {
                     type: it.type,
                     name: it.name,
                     error: rowWritten === undefined
@@ -2432,13 +2452,24 @@ export class ProtocolPackageCommitsFacet {
                             + `${failureText}. The stored row and what the process serves may disagree: resolve `
                             + 'the cause, then publish the item again.',
                     ...(failureCode ? { code: failureCode } : {}),
-                });
-                console.warn(
-                    `[protocol.revertCommit] revert of ${it.type}/${it.name} failed for commit `
-                    + `'${request.commitId}': ${e?.message ?? e}`,
-                );
+                };
+                const warning = `[protocol.revertCommit] revert of ${it.type}/${it.name} failed for commit `
+                    + `'${request.commitId}': ${e?.message ?? e}`;
+                // Only what a judge said of the restored body may be lifted by
+                // an item walked later, so it is logged only if it stands after
+                // the walk. Every other refusal is final here: the store's own
+                // can come after its row write (`CONCURRENT_UPDATE` on a
+                // connection with no transaction), and says what is stored.
+                if (judgeRefusal !== undefined && judgeRefusal === e && declaresClientRefusal(e)) {
+                    refusedForNow(it, entry, warning);
+                } else {
+                    failed.push(entry);
+                    console.warn(warning);
+                }
             }
         }
+
+        for (const { warning } of liftable.values()) if (warning !== undefined) console.warn(warning);
 
         // Record the revert as its own commit (append-only history),
         // environment-wide like the commit it reverts (ADR-0131 D6/D7).
