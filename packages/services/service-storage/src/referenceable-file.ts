@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { askedByAWrite } from '@objectstack/core';
 import { RAW_FILE_VALUES_CONTEXT_KEY } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 
@@ -71,7 +72,9 @@ export function systemReadContext(organizationId?: string | null): Record<string
  *
  *  1. The row as the acting organization reaches it ({@link systemReadContext}).
  *  2. [#25692] Then, when the plugin bound a read verdict and the write has a
- *     caller, whether that caller may read it.
+ *     caller, whether that caller may read it, asked on the write's behalf
+ *     (`askedByAWrite`): a file read through a record the caller may only read
+ *     is not one they may take.
  *
  * [#26043] When a caller is asked about, a file it may not read and an id the
  * lookup cannot see are one answer, `'refused'`, so a write door cannot tell
@@ -89,7 +92,7 @@ export async function findReferenceableFile(
   const row = await engine.findOne('sys_file', { where: { id: fileId }, context: systemReadContext(organizationId) });
   if (!caller || !authorizeRead) return row ?? null;
   if (!row) return 'refused';
-  return (await authorizeRead(row, caller)) ? row : 'refused';
+  return (await askedByAWrite(() => authorizeRead(row, caller))) ? row : 'refused';
 }
 
 /**

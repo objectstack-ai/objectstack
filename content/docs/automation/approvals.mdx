@@ -133,7 +133,7 @@ cannot drift apart — and it keeps reporting it even with a fallback declared, 
 check cannot read the column and cannot know the fallback resolves either.
 </Callout>
 
-Approving is itself a gated action — model "may approve" as a capability (`approve_invoice`) the approver's permission set grants, and gate the approve action's `requiredPermissions` on it so the gate is enforced on **both** the UI and the server.
+Approving is itself a gated action — model "may approve" as a capability (`approve_invoice`) the approver's permission set grants, and gate the approve action's `requiredPermissions` on it so the gate is enforced on **both** the UI and the server. Such an action runs on the record, so the approver also needs read access of their own to the record: the read a waiting step gives them runs no action on it. The platform's own decision actions run on the approval request and need none.
 
 ## Approval nodes in practice
 

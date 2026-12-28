@@ -50,10 +50,10 @@
  * stays on the class, the contract, and its function keeps the placeholder.
  */
 
-import { controlledByParentMasterOf, referenceTargetOf, resolveInjectedColumnProvenance, type EngineQueryOptions } from '@objectstack/spec/data';
+import { referenceTargetOf, resolveInjectedColumnProvenance, type EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { SystemFieldName } from '@objectstack/spec/system';
-import { askedByAWrite, isUserBanInForce, isVouchedReference, keepsFlowWriteReferenceCheck, USER_BAN_FIELDS } from '@objectstack/core';
+import { isUserBanInForce, isVouchedReference, keepsFlowWriteReferenceCheck, USER_BAN_FIELDS } from '@objectstack/core';
 import { declaresServerFault } from '@objectstack/types';
 import { DatasourceUnavailableError } from './driver-connect-errors.js';
 import { ValidationError, buildFieldError } from './validation/record-validator.js';
@@ -317,13 +317,6 @@ export async function assertReferencesResolve(
   const fields = schema?.fields;
   if (!fields || !data) return;
 
-  // [ruling 6429330267] The master a `controlled_by_parent` row stands under
-  // decides who may write the row, so whether the caller reads it is asked on
-  // the write's behalf: a right to read alone puts no row under a record.
-  const governing = (schema.sharingModel ?? schema.security?.sharingModel) === 'controlled_by_parent'
-    ? controlledByParentMasterOf(fields)?.field
-    : undefined;
-
   const refused: Array<{ name: string; def: any; value: unknown; target: string; code?: 'reference_user_banned'; fault?: unknown }> = [];
   for (const name of Object.keys(fields)) {
     // [#4441, narrowing kept by #4743] A `readonly` field is never the
@@ -427,10 +420,9 @@ export async function assertReferencesResolve(
       }
       let resolved: boolean | null;
       try {
-        const callerDoor = () => this.callerReadableReferenceExists(target, v, context);
-        resolved = !callerReads
-          ? await this.referenceExists(target, v, context)
-          : await (name === governing ? askedByAWrite(callerDoor) : callerDoor());
+        resolved = callerReads
+          ? await this.callerReadableReferenceExists(target, v, context)
+          : await this.referenceExists(target, v, context);
       } catch (err) {
         if (!(err instanceof ReferenceReadFault)) throw err;
         refused.push({ name, def, value: v, target, fault: err.fault });

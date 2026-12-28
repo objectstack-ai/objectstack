@@ -293,7 +293,9 @@ threads whose `thread_id` is `sys_attachment:<attachment id>`. In the Console
 the comment button on a file's row, and in the file's preview, opens it.
 
 - **Reading and posting** ask the attachment, and so the record: whoever can
-  read the record can read and write the comments on its files.
+  read the record can read and write the comments on its files. An approver who
+  reads the record only because an approval step waits on them reads the comments
+  and does not write one.
 - **Moderating** (editing or removing another person's comment) asks the
   record the attachment is on: a by-id update of that record by that caller
   would be admitted. A grant on `sys_attachment` itself does not decide it. On

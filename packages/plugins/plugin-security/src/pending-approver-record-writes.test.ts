@@ -9,12 +9,13 @@
 // Whoever reads the record by another right (owner, share, View All, Modify All)
 // keeps every one of these writes, a step waiting on them or not.
 //
-// The details that ask for READ on their master by declaration, and the share
-// link, are `pending-approver-read-admission.test.ts`'s.
+// The details that ask for READ on their master by declaration are
+// `pending-approver-read-admission.test.ts`'s, and so is a share link on each
+// sharing model.
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { SysBusinessUnit, SysBusinessUnitMember } from '@objectstack/platform-objects/identity';
-import { SysRecordShare } from '@objectstack/plugin-sharing';
+import { ShareLinkService, SysRecordShare, SysShareLink } from '@objectstack/plugin-sharing';
 import { defaultPermissionSets } from './objects/index.js';
 import { DEFAULT_ORGANIZATION_ID } from './default-organization.testkit.js';
 import { bootApprovals, closeEngines, grantsOf, outcome, textField, type Harness } from './__tests__/pending-approver.testkit.js';
@@ -40,6 +41,7 @@ const REPORTS = setWith('qa_pd_writes_reports_rows', { readScope: 'own', writeSc
 const VIEW_ALL = setWith('qa_pd_view_all', { readScope: 'own', writeScope: 'own_and_reports', viewAllRecords: true });
 const MODIFY_ALL = setWith('qa_pd_modify_all', { readScope: 'own', writeScope: 'own', modifyAllRecords: true });
 const COMPANY = setWith('qa_pd_company', { readScope: 'company', writeScope: 'company' });
+const COMPANY_WRITE = setWith('qa_pd_company_write', { readScope: 'own', writeScope: 'company' });
 /** Row rules on the write verbs. */
 const MEMBER = {
   ...setWith('qa_pd_member', {}),
@@ -51,16 +53,16 @@ const context = (set: { name: string }, extra: Record<string, unknown> = {}) =>
 
 /** Two companies side by side. The records of `d_review` are the East's; the others name none. */
 const [EAST, SOUTH] = ['u_east', 'u_south'];
-/** Holds the `company` depth at a post there. */
-const atPostIn = (unit: string) => context(COMPANY, { permissionSetAddresses: [{ packageId: null, name: COMPANY.name, posts: [{ position: 'qa_pd_post', unit }] }] });
+/** Holds a set with the `company` depth at a post there. */
+const atPostIn = (unit: string, set = COMPANY) => context(set, { permissionSetAddresses: [{ packageId: null, name: set.name, posts: [{ position: 'qa_pd_post', unit }] }] });
 
 /** `d_review` and `d_shared` are someone else's, `d_own` is the approver's, and each has a second record; a step waits on both of `waitingOn`. */
 const boot = async (waitingOn: readonly string[]) => {
   const h = await bootApprovals({
-    permissions: [...defaultPermissionSets, NOTHING, EVERY_ROW, REPORTS, VIEW_ALL, MODIFY_ALL, COMPANY, MEMBER],
+    permissions: [...defaultPermissionSets, NOTHING, EVERY_ROW, REPORTS, VIEW_ALL, MODIFY_ALL, COMPANY, COMPANY_WRITE, MEMBER],
     fallbackPermissionSet: NOTHING.name,
-    objects: [SysRecordShare, SysBusinessUnit, SysBusinessUnitMember, ...([[CASE, 'private'], [NOTICE, 'public_read_write']] as const).flatMap(([record, sharingModel]) => [
-      { name: record, label: record, sharingModel, fields: { name: textField('name') } },
+    objects: [SysRecordShare, SysShareLink, SysBusinessUnit, SysBusinessUnitMember, ...([[CASE, 'private'], [NOTICE, 'public_read_write']] as const).flatMap(([record, sharingModel]) => [
+      { name: record, label: record, sharingModel, publicSharing: { enabled: true }, fields: { name: textField('name') } },
       {
         name: lineOf(record), label: lineOf(record), sharingModel: 'controlled_by_parent',
         fields: {
@@ -98,6 +100,7 @@ const stored = async (h: Harness, record: string) => ({
   records: (await h.engine.find(record, { context: SYS })).map((r: any) => `${r.id}=${r.name}/${r.owner_id}`).sort(),
   lines: (await h.engine.find(lineOf(record), { context: SYS })).map((r: any) => `${r.id}=${r.name}/${r.record}`).sort(),
   shares: (await h.engine.find('sys_record_share', { context: SYS })).map((r: any) => `${r.record_id}/${r.recipient_id}`).sort(),
+  links: (await h.engine.find('sys_share_link', { context: SYS })).map((r: any) => r.record_id),
 });
 
 /** Every write of the record `d_<key>` and of its lines; the last two leave no record. */
@@ -143,6 +146,7 @@ const SCENES = [
   ['private record, read depth own, write depth org', CASE, context(EVERY_ROW)],
   ['private record, read depth own, write depth own_and_reports', CASE, context(REPORTS)],
   ['private record of a company their post is not in', CASE, atPostIn(SOUTH)],
+  ['private record of the company their post is in, read depth own, write depth company', CASE, atPostIn(EAST, COMPANY_WRITE)],
   ['public_read_write record, an external member', NOTICE, context(MEMBER, { audience: 'external', posture: 'EXTERNAL' })],
 ] as const;
 
@@ -190,33 +194,42 @@ describe('a step on a record opens its read, and no write of the record or of it
   }
 });
 
-describe('a step on a record opens its read, and no change of its shares', () => {
+describe('a step on a record opens its read, and no change of its shares and links', () => {
   const shareWrites = (key: string, standing: string, ctx: any): Record<string, (h: Harness) => Promise<unknown>> => ({
     'share it': (h) => h.sharing.grant({ object: CASE, recordId: `d_${key}`, recipientType: 'user', recipientId: 'u_approver', accessLevel: 'edit' }, ctx),
     'take a share away': (h) => h.sharing.revoke(standing, ctx),
+    'make a link to it': (h) => new ShareLinkService({ engine: h.engine as any }).createLink({ object: CASE, recordId: `d_${key}` }, ctx),
   });
   /** The code a share door leads its message with. */
   const answer = async (run: () => Promise<unknown>) => {
     try { await run(); return 'done'; } catch (e) { return String((e as Error).message).split(':')[0]; }
   };
 
-  it('private record, write depth own_and_reports: a share is granted and revoked as if no step waited', async () => {
-    const ctx = context(REPORTS);
+  for (const [scene, ctx] of [
+    ['write depth own_and_reports', context(REPORTS)],
+    ['of a company their post is not in', atPostIn(SOUTH)],
+    ['of the company their post is in, read depth own, write depth company', atPostIn(EAST, COMPANY_WRITE)],
+  ] as const) it(`private record, ${scene}: its shares and links change as if no step waited`, async () => {
     const [waiting, none] = [await boot(['d_review']), await boot([])];
     const before = await stored(waiting, CASE);
     for (const [what, write] of Object.entries(shareWrites('review', 's_standing', ctx))) {
       const [a, b] = [await answer(() => write(waiting)), await answer(() => write(none))];
-      expect.soft([a, b], what).toEqual(['PERMISSION_DENIED', 'NOT_FOUND']);
+      if (what === 'make a link to it') expect.soft([a, b], what).toEqual(Array(2).fill(`Not permitted to share ${CASE}/d_review`));
+      else expect.soft([a, b], what).toEqual(['PERMISSION_DENIED', 'NOT_FOUND']);
       expect.soft(await stored(waiting, CASE), `${what}: stored`).toEqual(before);
     }
   });
 
-  it('who reads it by another right shares and unshares it, a step waiting on them or not', async () => {
-    for (const [key, standing, set] of [['own', 's_standing_own', REPORTS], ['review', 's_standing', VIEW_ALL]] as const) {
+  it('who reads it by another right shares it, unshares it and makes a link to it, a step waiting on them or not', async () => {
+    for (const [right, key, standing, ctx] of [
+      ['their own', 'own', 's_standing_own', context(REPORTS)],
+      ['View All', 'review', 's_standing', context(VIEW_ALL)],
+      ['company', 'review', 's_standing', atPostIn(EAST)],
+    ] as const) {
       const [waiting, none] = [await boot([`d_${key}`]), await boot([])];
-      for (const [what, write] of Object.entries(shareWrites(key, standing, context(set)))) {
-        expect([await answer(() => write(waiting)), await answer(() => write(none))], `${set.name}: ${what}`).toEqual(['done', 'done']);
-        expect(await stored(waiting, CASE), `${set.name}: ${what}: stored`).toEqual(await stored(none, CASE));
+      for (const [what, write] of Object.entries(shareWrites(key, standing, ctx))) {
+        expect([await answer(() => write(waiting)), await answer(() => write(none))], `${right}: ${what}`).toEqual(['done', 'done']);
+        expect(await stored(waiting, CASE), `${right}: ${what}: stored`).toEqual(await stored(none, CASE));
       }
     }
   });

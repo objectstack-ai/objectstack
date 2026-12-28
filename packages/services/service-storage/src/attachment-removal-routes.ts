@@ -5,6 +5,7 @@ import {
   ANONYMOUS_DENY_CODE,
   ANONYMOUS_DENY_MESSAGE,
   ANONYMOUS_DENY_STATUS,
+  askedByAWrite,
   evaluateAuthGate,
   isApiKeyLifecycleRefusalError,
   isAuthzStoreUnavailableError,
@@ -194,8 +195,8 @@ export async function renameAttachment(
   const callerId = context.userId;
   if (!callerId) throw new Error('renameAttachment: the caller context names no user');
 
-  // The row, read as the caller, so every read gate decides.
-  const row = (await engine.findOne(RENAMED_OBJECT, { where: { id }, context })) as
+  // The row, read as the caller, so every read gate decides, on behalf of the write below.
+  const row = (await askedByAWrite(() => engine.findOne(RENAMED_OBJECT, { where: { id }, context }))) as
     | Record<string, unknown>
     | null
     | undefined;
