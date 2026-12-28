@@ -127,9 +127,10 @@
  *     starts: an action body, a hook body, a flow run, elevated or not, and a
  *     paused run from the request that resumes it on. A context that
  *     carries a session's token and no mark lost it on the way, and is refused
- *     `503`. A write that no person's session started is not asked. A host's own auth instance can keep its sessions outside
- *     `sys_session`: with no row there, that instance is asked
- *     ({@link sessionHeldByAuthInstance}).
+ *     `503`. A write that no person's request is carrying out now, such as a
+ *     run a timer resumes, is not asked. A host's own auth instance can keep
+ *     its sessions outside `sys_session`: with no row there, that instance is
+ *     asked ({@link sessionHeldByAuthInstance}).
  *  3. Every un-revoke this hook admits clears `revoked_reason`, the platform
  *     administrator's included, so a restored key carries no stale reason.
  *  4. A user-context revoke of a row that carries no reason, by a caller with

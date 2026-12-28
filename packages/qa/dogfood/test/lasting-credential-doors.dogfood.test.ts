@@ -107,7 +107,28 @@ const APP = {
       { id: 'e1', source: 'start', target: 'pause' }, { id: 'e2', source: 'pause', target: 'restore', ...(label ? { label } : {}) },
       { id: 'e3', source: 'restore', target: 'end' }, ...(label ? [{ id: 'e4', source: 'pause', target: 'end', label: 'reject' }] : []),
     ],
-  }))],
+  })), {
+    name: 'lcd_restore_key_each', label: 'Restore', type: 'screen', status: 'active', runAs: 'system',
+    variables: [{ name: 'items', type: 'list', isInput: true }],
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'each', type: 'map', label: 'Each', config: { collection: { dialect: 'cel', source: 'items' }, flowName: 'lcd_restore_key_item', itemObject: 'lcd_event' } },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [{ id: 'e1', source: 'start', target: 'each' }, { id: 'e2', source: 'each', target: 'end' }],
+  }, {
+    name: 'lcd_restore_key_item', label: 'Restore', type: 'autolaunched', status: 'active', runAs: 'system',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'restore', type: 'update_record', label: 'Restore', config: { objectName: 'sys_api_key', filter: { id: { dialect: 'cel', source: 'record.key_id' } }, fields: { revoked: false } } },
+      { id: 'pause', type: 'approval', label: 'Approve', config: { approvers: [{ type: 'user', value: ADMIN.email }] } },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'restore' }, { id: 'e2', source: 'restore', target: 'pause' },
+      { id: 'e3', source: 'pause', target: 'end', label: 'approve' }, { id: 'e4', source: 'pause', target: 'end', label: 'reject' },
+    ],
+  }],
 };
 
 let stack: VerifyStack;
@@ -507,6 +528,28 @@ describe.each([
     expect(await DOORS['PATCH /data/sys_api_key/:id']!.works(), text).toBe(restored);
   }, 60_000);
 });
+
+it.each([['holds', 1], ['has ended', 0]] as const)('a delete whose session %s, of a record whose approval a batch waits for: the batch\'s next item restores the key %i time(s)', async (session, restored) => {
+  await stopOwnKey();
+  const starter = await signIn();
+  const { id: liveKeyId } = await ok(call(starter.headers, '/keys', { name: `k${++sequence}` }));
+  const items: Array<{ id: string; key_id: string }> = [];
+  for (const key_id of [liveKeyId, stoppedKeyId]) {
+    const made: any = await engine.insert('lcd_event', { name: 'Item', starts_at: new Date(), ends_at: new Date() }, SYS);
+    items.push({ id: (Array.isArray(made) ? made[0] : made).id, key_id });
+  }
+  const started = await ok(call(starter.headers, '/automation/lcd_restore_key_each/trigger', { params: { items } }));
+  expect(await rows('sys_approval_request', { record_id: items[0]!.id, status: 'pending' }), JSON.stringify(started)).toBe(1);
+  const deleter = await signIn();
+  if (session === 'has ended') await end(deleter.sessionId);
+
+  const res = await call(deleter.headers, `/data/lcd_event/${items[0]!.id}`, undefined, 'DELETE');
+
+  expect(res.status, await res.text()).toBe(200);
+  expect(await rows('sys_approval_request', { record_id: items[0]!.id, status: 'cancelled' })).toBe(1);
+  expect(await DOORS['PATCH /data/sys_api_key/:id']!.works()).toBe(restored);
+  expect(await rows('sys_approval_request', { record_id: items[1]!.id, status: 'pending' })).toBe(restored);
+}, 60_000);
 
 it('a script body sees nothing of the session that admitted its caller', async () => {
   const { headers } = await signIn();

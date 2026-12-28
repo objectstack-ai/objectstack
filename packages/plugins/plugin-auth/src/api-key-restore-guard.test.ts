@@ -1083,10 +1083,11 @@ describe('a caller a session admitted restores a key only while that session hol
 
 describe('auth-plugin registers the guard on `kernel:ready`, after the ADR-0092 D2 guard', () => {
   it('one beforeUpdate hook on sys_api_key, at a priority after the identity write guard', async () => {
-    const registered: Array<{ event: string; options: any }> = [];
+    const registered: Array<{ event: string; handler: any; options: any }> = [];
     const engine = {
-      registerHook: (event: string, _handler: unknown, options: any) => { registered.push({ event, options }); },
+      registerHook: (event: string, handler: unknown, options: any) => { registered.push({ event, handler, options }); },
       getSchema: () => undefined,
+      find: async () => [],
     };
     const ready: Array<() => Promise<void>> = [];
     const ctx = {
@@ -1118,5 +1119,16 @@ describe('auth-plugin registers the guard on `kernel:ready`, after the ADR-0092 
     ]);
     expect(d2?.options.priority).toBe(10);
     expect(API_KEY_RESTORE_GUARD_PRIORITY).toBeGreaterThan(d2!.options.priority);
+
+    // It asks the plugin's own auth instance about a session no row stands for.
+    const listSessions = vi.fn(async (userId: string) => [{ id: 'held', userId, expiresAt: new Date(Date.now() + 60_000) }]);
+    vi.spyOn((plugin as any).authManager, 'getAuthContext').mockResolvedValue({ internalAdapter: { listSessions } });
+    const data: Record<string, unknown> = { revoked: false };
+    await restore[0]!.handler({
+      object: 'sys_api_key', input: { data }, previous: { revoked: true, user_id: OWNER },
+      session: { userId: OWNER, [Symbol.for('objectstack.core.admittedSession')]: { sessionId: 'held', userId: OWNER } },
+    });
+    expect(listSessions).toHaveBeenCalledWith(OWNER);
+    expect(data.revoked_reason).toBeNull();
   });
 });
