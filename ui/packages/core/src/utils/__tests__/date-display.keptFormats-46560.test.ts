@@ -17,6 +17,14 @@ afterEach(() => {
 const day = { year: 'numeric', month: 'short', day: 'numeric' } as const;
 const instant = new Date('2024-07-04T23:30:15Z');
 
+/** Every formatter asked for from here on, each still the runtime's own. */
+function recordFormatters() {
+  const Runtime = Intl.DateTimeFormat;
+  return vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (locales?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
+    return new Runtime(locales, options);
+  } as never);
+}
+
 describe('a kept formatter', () => {
   it.each(['en-US', 'zh-CN', 'de', 'ar', undefined])('answers what the runtime answers, in %s', (locale) => {
     for (const zone of [undefined, 'Asia/Shanghai', 'America/New_York']) {
@@ -32,19 +40,15 @@ describe('a kept formatter', () => {
   });
 
   it('is built once for the many dates of a column', () => {
-    formatDate('2023-01-01', undefined, { locale: 'fr' });
-    const built = vi.spyOn(Intl, 'DateTimeFormat');
+    const built = recordFormatters();
     const own = vi.spyOn(Date.prototype, 'toLocaleDateString');
     for (let i = 1; i <= 28; i++) formatDate(`2023-02-${String(i).padStart(2, '0')}`, undefined, { locale: 'fr' });
-    expect(built).not.toHaveBeenCalled();
+    expect(built).toHaveBeenCalledTimes(1);
     expect(own).not.toHaveBeenCalled();
   });
 
   it("reads the viewer's clock off the date, and keeps no formatter that holds their zone", () => {
-    const Runtime = Intl.DateTimeFormat;
-    const built = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (locales?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
-      return new Runtime(locales, options);
-    } as never);
+    const built = recordFormatters();
     // Half past seven the next morning, where the viewer is.
     const elsewhere = Object.assign(new Date(instant), { getDate: () => 5, getHours: () => 7 });
     expect(formatDate(elsewhere, undefined, { locale: 'en-GB' })).toBe('5 Jul 2024');
