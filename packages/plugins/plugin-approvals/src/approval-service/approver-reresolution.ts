@@ -48,18 +48,24 @@
  * origin does not say which entry asked, so whoever holds it in this one is
  * looked up and everyone else stays.
  *
- * A slate left with no person goes to the step's `fallbackApprovers` where it
- * declares `onEmptyApprovers: 'fallback'`, and to the organization's
- * administrators otherwise. `auto_approve` and `fail` say what becomes of a
- * step as it opens. This one is open and waiting on people, and saving a
- * business unit neither approves a record nor ends a flow run: an administrator
- * decides it.
+ * A position nobody holds for the record leaves its address, as in a step that
+ * opens with these companies. Where everyone else has answered, the step waits
+ * on that slot and nobody is asked again: who has to sign does not depend on
+ * who approved first. They are asked again only where the approvals given
+ * satisfy the step as it stands now, because an approval has to end it.
+ *
+ * A step whose entries lead to no person at all goes to its
+ * `fallbackApprovers` where it declares `onEmptyApprovers: 'fallback'`, and to
+ * the organization's administrators otherwise. `auto_approve` and `fail` say
+ * what becomes of a step as it opens. This one is open and waiting on people,
+ * and saving a business unit neither approves a record nor ends a flow run: an
+ * administrator decides it.
  *
  * ## What a failure does
  *
  * One request that cannot be looked up again (a read that failed) keeps its
- * slate, is reported at `error`, and is tried again at the next such write or
- * start. The others go on: a read they share (the companies, the units at the
+ * slate, is reported at `error`, and is tried again ({@link TRIED_AGAIN} says
+ * when). The others go on: a read they share (the companies, the units at the
  * top) is kept for the pass once it answers, and asked again where it failed.
  */
 
@@ -115,6 +121,10 @@ export type PositionStepSource = (organizationId?: string) => Promise<Reresoluti
 
 const COMMENT = 'The organization has more than one company now, so the approvers of a position on this step were '
   + 'looked up again by the company of the record.';
+
+/** When a request that was not looked up, or not in full, is looked up next: what {@link bindCompanyStructureHook} hears, and the start. */
+const TRIED_AGAIN = 'It is tried again at the next start, and when a company is added, a unit becomes a company or stops being '
+  + 'one, or a unit moves';
 
 /** What the timeline entry of an escalation says where it found nobody to hand the step to. */
 export const ESCALATION_NOT_APPLIED = ' — not applied: ';
@@ -504,16 +514,15 @@ export async function reresolvePositionSteps(deps: ReresolutionDeps, organizatio
       logger?.warn?.(
         '[approvals] a pending step keeps approvers who could not be looked up again by the company of its record: the '
         + 'request does not say which approver entry asked them, and no entry names them today. They can still read and '
-        + 'decide it. It is tried again when the companies change, and at the next start; an administrator can '
-        + 'reassign their slots now.',
+        + `decide it. ${TRIED_AGAIN}; an administrator can reassign their slots now.`,
         { request: String(request.id), organizationId: org, approvers: unplaced },
       );
     } catch (err: any) {
       report.failed++;
       logger?.error?.(
         '[approvals] the approvers of a pending step could not be looked up again by the company of its record. It keeps '
-        + 'the approvers found before the organization had several companies, who can still read and decide it. It is '
-        + 'tried again when the companies change, and at the next start; an administrator can reassign it now.',
+        + 'the approvers found before the organization had several companies, who can still read and decide it. '
+        + `${TRIED_AGAIN}; an administrator can reassign it now.`,
         err instanceof Error ? err : undefined,
         { request: String(request.id), organizationId: org, error: err?.message ?? String(err) },
       );
@@ -532,8 +541,8 @@ interface HookEngine {
  * or was one, or a unit moved: where several companies count in its organization
  * now, the pending position steps opened before are looked up again, inside the
  * write. A unit that changed its organization asks for both, the one it left and
- * the one it entered. Any other unit that is added or changes its kind moves no
- * company, and nothing is looked up.
+ * the one it entered. Any other unit that is added or changes its kind looks
+ * nothing up, and neither does a unit that is deleted.
  *
  * A failure here is not thrown to the write of the unit: a request that could
  * not be looked up is reported there, and one that stops the whole pass here.
@@ -546,7 +555,8 @@ export function bindCompanyStructureHook(engine: HookEngine, lookUpAgain: Positi
     const unit = ctx?.result && typeof ctx.result === 'object' ? ctx.result : ctx?.input?.data;
     const changed = (column: string) => (previous?.[column] ?? null) !== (unit?.[column] ?? null);
     const company = [previous, unit].some((row) => row?.kind === 'company');
-    // A unit that is new has nothing below it; one that moves can have companies there.
+    // A unit that moves can have companies below it. A new one that is no company has none there, unless they were
+    // written before it: then the next start, or the next change named here, looks them up.
     if (!(company && changed('kind')) && !(previous && ['parent_business_unit_id', 'organization_id'].some(changed))) return;
     const organizations = new Set<string>([unit?.organization_id, previous?.organization_id].filter(Boolean).map(String));
     for (const organization of organizations.size ? organizations : [undefined]) {
@@ -555,7 +565,7 @@ export function bindCompanyStructureHook(engine: HookEngine, lookUpAgain: Positi
       } catch (err: any) {
         logger?.error?.(
           '[approvals] the pending approval steps could not be looked up by company after a business unit changed. Each '
-          + 'keeps the approvers it has. It is tried again when the companies change, and at the next start.',
+          + `keeps the approvers it has. ${TRIED_AGAIN}.`,
           err instanceof Error ? err : undefined,
           { businessUnit: unit?.id ?? previous?.id, organizationId: organization ?? null, error: err?.message ?? String(err) },
         );
