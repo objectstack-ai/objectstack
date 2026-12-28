@@ -253,6 +253,8 @@ export * from './utils/readable-ids-driver-refusal.js';
 // same reason: the engine's seam answers it now, each evaluator on its own card.
 export * from './utils/fixed-read-leaf-refusal.js';
 export * from './utils/fixed-read-leaf-mysql-plan.js';
+// [ADR-0172 D3] …and the one value a long list is bound as, for the same two compilers.
+export * from './utils/long-list-one-value.js';
 
 // [#12350 / ADR-0126 §4] THE activation-ledger row contract, parameterized by
 // `metadata_type`. Same reason as the two entries above: its consumers —

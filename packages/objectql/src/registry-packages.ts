@@ -760,7 +760,7 @@ export class PackagesFacet {
   }
 
   /** The body of `SchemaRegistry#updatePackageManifest`; the method's docblock there is its contract. */
-  static updatePackageManifest(this: Pick<PackagesHost, 'getPackage' | 'log'>, id: string, patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string> }): InstalledPackage | undefined {
+  static updatePackageManifest(this: Pick<PackagesHost, 'getPackage' | 'log'>, id: string, patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string>; syncable?: boolean }): InstalledPackage | undefined {
     const pkg = this.getPackage(id);
     if (!pkg) return undefined;
     const manifest = pkg.manifest as Record<string, unknown>;
@@ -768,6 +768,7 @@ export class PackagesFacet {
     if (patch.description !== undefined) manifest.description = patch.description;
     if (patch.version !== undefined) manifest.version = patch.version;
     if (patch.dependencies !== undefined) manifest.dependencies = { ...patch.dependencies };
+    if (patch.syncable !== undefined) manifest.syncable = patch.syncable;
     pkg.updatedAt = new Date().toISOString();
     this.log(`[Registry] Updated package manifest: ${id}`);
     return pkg;

@@ -22,6 +22,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Knex } from 'knex';
+import { LONG_LIST_MEMBERS } from '@objectstack/core';
 import { SharedRecordIds, UnitSharedRecordIds, lowerFilterCondition } from '@objectstack/spec/data';
 import { DIALECT_CELLS, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 import { SqlDriver } from './sql-driver.js';
@@ -47,11 +48,11 @@ const idSql = (type: 'text' | 'uuid' | 'integer') =>
 
 const seamed = (where: unknown): any => lowerFilterCondition(where, { isDatetimeColumn: () => false });
 /** What the sharing service asks: the caller's own records, or shared with them, or with a unit of theirs. */
-const scope = (object: string) => seamed({
+const scope = (object: string, units: readonly string[] = [UNIT]) => seamed({
   $or: [
     { owner_id: PERSON },
     { id: { $in: SharedRecordIds.read(object, PERSON) } },
-    { id: { $in: UnitSharedRecordIds.read({ object, user: PERSON, recipientType: 'unit_and_subordinates', organization: 'org_a', units: [UNIT] }) } },
+    { id: { $in: UnitSharedRecordIds.read({ object, user: PERSON, recipientType: 'unit_and_subordinates', organization: 'org_a', units }) } },
   ],
 });
 
@@ -140,6 +141,15 @@ function declareManyShares(cell: DialectCell): void {
           expect(await subplansOf(sql.replace(GUARD, '"record_id" <> $1'), bindings)).toEqual(['SubPlan', 'SubPlan']);
         });
       }
+
+      it(`${table}: a set of units bound as one value (ADR-0172 D3) leaves both subqueries hashed, and answers the same records`, async () => {
+        const units = [UNIT, ...Array.from({ length: LONG_LIST_MEMBERS }, (_, i) => `unit_none_${i}`)];
+        const count = () => driver.count(table, { where: scope(table, units) });
+        const { sql, bindings } = await statementOf(count);
+        expect(sql).toMatch(/"recipient_id" = ANY\(\$\d+\)/);
+        expect(await subplansOf(sql, bindings)).toEqual(['hashed SubPlan', 'hashed SubPlan']);
+        expect(await count()).toBe(MANY);
+      });
 
       it(`${table}: every shared record is answered once`, async () => {
         expect(await driver.count(table, { where: scope(table) })).toBe(MANY);

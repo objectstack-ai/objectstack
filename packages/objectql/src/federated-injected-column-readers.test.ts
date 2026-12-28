@@ -745,6 +745,10 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'keeps the lock off a remote table when a row is read again; it reads and names no injected column',
   },
+  'summary-unmoved-parent.ts#proofFor :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'has the parent of a roll-up on a remote table written without a locked read first; it reads and names no injected column',
+  },
   'number-comparand-declared-type-door.ts#declaredFactsOf :: referenceTargetOf()': {
     disposition: 'not-a-read',
     why: 'asks how the related record is keyed, to judge the comparand the caller wrote; it reads no row and names no column of its own',

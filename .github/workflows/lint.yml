@@ -3656,6 +3656,17 @@ jobs:
         continue-on-error: true
         run: node scripts/report-test-timings.mjs --self-test
 
+      # A test file's `// test-budget:` header is read on the change that writes
+      # it (#46483), by the reader the weekly timings refresh uses
+      # (`readTestBudget`). That refresh asks only files over the 10 s line and
+      # runs after the merge, so a header it refuses used to land green and then
+      # end the weekly diff. Every tracked test file, whatever its speed; no
+      # build, about a second.
+      - name: Every test-budget header can be read
+        id: every-test-budget-header-can-be-read
+        continue-on-error: true
+        run: node scripts/measure-test-shard-timings.mjs --check-budgets
+
       # The test-leftover report's own instrument (#23880, ruling 乙). ci.yml's
       # test jobs run `scripts/ci/report-test-leftovers.mjs snapshot` / `report`,
       # which exit 0 on every path BY RULING -- report only, never a gate -- so

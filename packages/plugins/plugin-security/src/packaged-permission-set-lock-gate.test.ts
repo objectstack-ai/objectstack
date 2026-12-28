@@ -89,19 +89,15 @@ const body = (name: string) => ({ name, label: 'Pinned', objects: {} });
 function makeFakeEngine(opts?: { listItemsThrows?: boolean }) {
   const rows = new Map<string, Row>();
   const historyRows: Row[] = [];
-  const keyOf = (w: Record<string, unknown>, table = 'sys_metadata') =>
-    `${table}|${String(w.type)}|${String(w.name)}|${String(w.state ?? 'active')}`;
-  const findRow = (where: Record<string, unknown>) => {
-    if (where.id !== undefined) {
-      for (const [k, r] of rows) if (r.id === where.id) return { key: k, row: r };
-      return null;
-    }
-    const k = keyOf(where);
-    const r = rows.get(k);
-    return r ? { key: k, row: r } : null;
-  };
+  /** A metadata row's address: two packages may each store one of a name. */
+  const keyOf = (r: Record<string, unknown>) =>
+    `sys_metadata|${String(r.type)}|${String(r.name)}|${String(r.state ?? 'active')}|${String(r.package_id ?? '')}`;
   const meetsScalars = (r: Row, where?: Record<string, unknown>) => Object.entries(where ?? {})
     .every(([k, v]) => (v !== null && typeof v === 'object') || (r[k] ?? null) === v);
+  const findRow = (table: string, where: Record<string, unknown>) => {
+    for (const [key, row] of rows) if (row.__table === table && meetsScalars(row, where)) return { key, row };
+    return null;
+  };
   const declaredItems = [
     { name: PACKAGED_SET, label: 'Support Agent', _packageId: PKG, objects: {} },
     { name: SHADOW_SET, label: 'Drafted', _packageId: 'sys_metadata', objects: {} },
@@ -139,7 +135,7 @@ function makeFakeEngine(opts?: { listItemsThrows?: boolean }) {
       assertEngineFindOnePredicate(table, opts2);
       // A version's history row, as a restore reads it back.
       if (table === 'sys_metadata_history') return historyRows.find((h) => meetsScalars(h, opts2.where)) ?? null;
-      return findRow(opts2.where)?.row ?? null;
+      return findRow(table, opts2.where)?.row ?? null;
     },
     async insert(table: string, data: Record<string, unknown>) {
       if (table === 'sys_metadata_history') {
@@ -150,21 +146,21 @@ function makeFakeEngine(opts?: { listItemsThrows?: boolean }) {
       }
       // A metadata row is keyed by its address; a row of any other table (a
       // package commit) by its own id, so a second one never replaces the first.
-      const k = table === 'sys_metadata' ? keyOf(data, table) : `${table}|${String(data.id ?? rows.size + 1)}`;
+      const k = table === 'sys_metadata' ? keyOf(data) : `${table}|${String(data.id ?? rows.size + 1)}`;
       const row: Row = { id: `r_${rows.size + 1}`, __table: table, ...data };
       rows.set(k, row);
       return { id: row.id as string };
     },
-    async update(_t: string, data: Record<string, unknown>, opts2: { where: Record<string, unknown> }) {
+    async update(table: string, data: Record<string, unknown>, opts2: { where: Record<string, unknown> }) {
       assertEngineUpdateDispatch(data, opts2);
-      const found = findRow(opts2.where);
+      const found = findRow(table, opts2.where);
       if (!found) throw new Error('not found');
       rows.set(found.key, { ...found.row, ...data });
       return { id: found.row.id as string };
     },
-    async delete(_t: string, opts2: { where: Record<string, unknown> }) {
+    async delete(table: string, opts2: { where: Record<string, unknown> }) {
       assertEngineDeleteDispatch(opts2);
-      const found = findRow(opts2.where);
+      const found = findRow(table, opts2.where);
       if (!found) return { deleted: 0 };
       rows.delete(found.key);
       return { deleted: 1 };
@@ -689,6 +685,65 @@ describe('[#34401] restoring or deleting a package\'s own set N beside another n
       expect(res.message).toContain('reset to artifact default');
     }, 30_000);
   }
+});
+
+// [ADR-0150 D3, #46317] A disabled package's stored row changes no answer of a
+// save of the set an enabled package ships. fin is the disabled package; crm
+// ships N, alone or beside hr, which has another namespace. Each case is a
+// comparison: the same rows with fin's among them, loaded first or last, and
+// without it.
+describe('[#46317] a permission set\'s save answers the same beside a disabled package\'s stored row', () => {
+  const ADDRESSES = [undefined, CRM, CRM_PAIR] as const;
+  const envelope = (err: unknown) => ({
+    code: (err as { code?: unknown } | null)?.code,
+    status: (err as { status?: unknown } | null)?.status,
+    byTheLock: err instanceof PackagedPermissionSetLockedError,
+  });
+
+  /** Rows of N under `holders`, loaded in that order as a boot does, with fin disabled: what each save answers. */
+  async function answers(shippers: readonly string[], holders: ReadonlyArray<string | null>) {
+    const { engine, protocol, registry, gate } = await composition('shipped first', shippers);
+    for (const holder of holders) {
+      await engine.insert('sys_metadata', {
+        type: 'permission', name: N, package_id: holder, state: 'active', version: 1, metadata: JSON.stringify(setOf(`cap_row_${holder}`)),
+      });
+    }
+    registry.disablePackage(FIN);
+    await (protocol as unknown as { loadMetaFromDb(): Promise<unknown> }).loadMetaFromDb();
+    const stored = structuredClone(metaRowsOf(engine));
+    expect(stored.map((r) => r.package_id)).toEqual(holders);
+
+    const answered: Record<string, unknown> = {};
+    for (const packageId of ADDRESSES) {
+      const to = packageId ?? 'no package';
+      for (const mode of ['draft', 'publish'] as const) {
+        const err = await save(protocol, { type: 'permission', name: N, item: setOf('cap_saved'), mode, ...(packageId ? { packageId } : {}) });
+        answered[`${mode}, ${to}`] = envelope(err);
+        expect(metaRowsOf(engine), `${mode}, ${to}: nothing written`).toEqual(stored);
+      }
+      // The lock alone, which the seal answers ahead of at the save.
+      answered[`the lock, ${to}`] = envelope(await gate(packageId));
+    }
+    return answered;
+  }
+
+  const refused = Object.fromEntries(ADDRESSES.flatMap((packageId) => {
+    const to = packageId ?? 'no package';
+    const seal = { code: 'NOT_OVERRIDABLE', status: 403, byTheLock: false };
+    return [[`draft, ${to}`, seal], [`publish, ${to}`, seal], [`the lock, ${to}`, { ...seal, byTheLock: true }]];
+  }));
+
+  it.each([
+    ['one enabled package ships it', [CRM]],
+    ['one enabled package and the disabled one ship it', [CRM, FIN]],
+    ['two enabled packages ship it', [CRM, HR]],
+    ['two enabled packages and the disabled one ship it', [CRM, HR, FIN]],
+  ] as const)('%s: a save addressed to no package, to the shipper or to its customization pair is refused, nothing written', async (_how, shippers) => {
+    for (const beside of [CRM, null]) {
+      expect(await answers(shippers, [beside]), `${beside}, without fin's row`).toEqual(refused);
+      for (const holders of [[FIN, beside], [beside, FIN]]) expect(await answers(shippers, holders), holders.join()).toEqual(refused);
+    }
+  }, 30_000);
 });
 
 // [ADR-0151 D3, #42134] The composed `permission` registration — the lock,
