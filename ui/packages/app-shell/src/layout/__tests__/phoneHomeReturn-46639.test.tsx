@@ -65,6 +65,14 @@ describe('the way back on a phone', () => {
     expect(seen).toEqual({ back: HOME, opener: HOME });
   });
 
+  it('a dialog in the address, opened and then closed, is still the page the home opened', async () => {
+    start(HOME);
+    await go('/apps/crm/lead/record/r1');
+    await go('/apps/crm/lead/record/r1?form=edit');
+    await go('/apps/crm/lead/record/r1', { replace: true });
+    expect(seen).toEqual({ back: HOME, opener: HOME });
+  });
+
   it.each(['/apps/crm', '/apps/crm/inbox', '/apps/crm/system/approvals'])(
     'a page reached from %s returns to its app menu, though the home was open before',
     async (firstLevel) => {

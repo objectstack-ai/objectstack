@@ -19,8 +19,8 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
-import { render, screen, cleanup } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen, cleanup } from '@testing-library/react';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
 // The layout's reach includes `import('@objectstack/lint')` (the draft
 // preview bar's capability lint): pay that load during collection, not inside
@@ -63,6 +63,7 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/metadata-core';
 
 import { ConsoleLayout, isAppDocsPath, isRecordPagePath } from '../ConsoleLayout';
+import { forgetPhoneHomeReturn, usePhoneHomeReturn } from '../phoneHomeReturn';
 import { NavigationProvider } from '../../context/NavigationContext';
 
 const APP = { name: 'crm', label: 'CRM', active: true, navigation: [] };
@@ -84,14 +85,14 @@ function RecordPageStub() {
   );
 }
 
-function mountAt(path: string, width: number) {
+function mountAt(path: string, width: number, page: React.ReactNode = <RecordPageStub />) {
   setWidth(width);
   return render(
     <I18nProvider instance={createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false })} persistLanguage={false}>
       <MemoryRouter initialEntries={[path]}>
         <NavigationProvider>
           <ConsoleLayout activeAppName="crm" activeApp={APP} onAppChange={vi.fn()} objects={[]}>
-            <RecordPageStub />
+            {page}
           </ConsoleLayout>
         </NavigationProvider>
       </MemoryRouter>
@@ -152,6 +153,31 @@ describe('a phone record page draws one bar (objectstack#28483)', () => {
   it('at 767 px, one pixel under the breakpoint, the record route is already on its phone face', () => {
     mountAt(RECORD, 767);
     expect(document.querySelectorAll('header')).toHaveLength(0);
+  });
+});
+
+describe('the layout records the way back to the home (objectstack#46639)', () => {
+  const HOME = '/apps/com.objectstack.workbench/component/workbench/home';
+  function Page() {
+    const navigate = useNavigate();
+    return (
+      <button type="button" onClick={() => navigate('/apps/crm/crm_lead')}>
+        {`back: ${usePhoneHomeReturn() ?? 'app menu'}`}
+      </button>
+    );
+  }
+  afterEach(forgetPhoneHomeReturn);
+
+  it('a page opened from the home, in another app, goes back to the home', () => {
+    mountAt(HOME, 390, <Page />);
+    fireEvent.click(screen.getByRole('button', { name: /^back:/ }));
+    expect(screen.getByRole('button', { name: `back: ${HOME}` })).toBeInTheDocument();
+  });
+
+  it('CONTROL — one opened from the app menu does not', () => {
+    mountAt('/apps/crm', 390, <Page />);
+    fireEvent.click(screen.getByRole('button', { name: /^back:/ }));
+    expect(screen.getByRole('button', { name: 'back: app menu' })).toBeInTheDocument();
   });
 });
 

@@ -11,8 +11,9 @@
  * the workbench's block registry (`workbenchHomeBlocks.tsx`). The default
  * page draws, top to bottom: the greeting and the line summing up what is
  * waiting; the ask-AI slot; the app Dock below the desktop-home width (one
- * untitled row of product apps, then 「All apps」; on a phone a four-by-two grid
- * right under the greeting, objectstack#39886; a desktop lists the apps in the
+ * untitled row of product apps, then 「All apps」; on a phone a four-by-two grid,
+ * objectstack#39886, with the workbench's menu entries under it,
+ * objectstack#46639; a desktop lists the apps in the
  * home's left menu, objectstack#46560); then one column, the full width of the page: 「Today」
  * (approvals, notifications), 「Recent」 on a phone
  * (objectstack#39948), the 「Add app」 start wizard (objectstack#39874), the

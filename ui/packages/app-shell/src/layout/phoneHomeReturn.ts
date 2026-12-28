@@ -22,13 +22,15 @@ interface Trail {
   home: string | null;
   /** The history entry shown last. */
   lastKey: string | null;
+  /** Its path. */
+  lastPath: string | null;
   /** Whether that entry is the home itself. */
   lastIsHome: boolean;
   /** The history entry opened from the home with nothing in between. */
   directKey: string | null;
 }
 
-const EMPTY: Trail = { home: null, lastKey: null, lastIsHome: false, directKey: null };
+const EMPTY: Trail = { home: null, lastKey: null, lastPath: null, lastIsHome: false, directKey: null };
 let trail: Trail = EMPTY;
 
 /** Forget the way back (tests). */
@@ -37,12 +39,12 @@ export function forgetPhoneHomeReturn(): void {
 }
 
 /** Whether the entry `key` was opened from the home itself, asked before or after it is recorded. */
-function openedFromHome(key: string, replaced: boolean): boolean {
+function openedFromHome(key: string, pathname: string, replaced: boolean): boolean {
   if (trail.home === null) return false;
   if (key === trail.directKey) return true;
   if (key === trail.lastKey) return false;
   // A replaced entry (a redirect, a changed query) is still the page the home opened.
-  return trail.lastIsHome || (replaced && trail.lastKey === trail.directKey);
+  return trail.lastIsHome || ((replaced || pathname === trail.lastPath) && trail.lastKey === trail.directKey);
 }
 
 /** Records the page in view. The console layout calls it once, for every page of every app. */
@@ -52,14 +54,15 @@ export function useRecordPhoneHomeReturn(): void {
   useLayoutEffect(() => {
     const tab = phoneTabOf(pathname);
     if (tab !== null) {
-      trail = { home: tab === 'home' ? pathname : null, lastKey: key, lastIsHome: tab === 'home', directKey: null };
+      trail = { home: tab === 'home' ? pathname : null, lastKey: key, lastPath: pathname, lastIsHome: tab === 'home', directKey: null };
       return;
     }
     if (key === trail.lastKey) return;
     trail = {
       ...trail,
-      directKey: openedFromHome(key, replaced) ? key : trail.directKey,
+      directKey: openedFromHome(key, pathname, replaced) ? key : trail.directKey,
       lastKey: key,
+      lastPath: pathname,
       lastIsHome: false,
     };
   }, [key, pathname, replaced]);
@@ -76,7 +79,7 @@ export function usePhoneHomeReturn(): string | null {
  * for a page whose own 「‹」 goes one step back rather than to the first level.
  */
 export function usePhoneHomeOpener(): string | null {
-  const { key } = useLocation();
+  const { key, pathname } = useLocation();
   const replaced = useNavigationType() === NavigationType.Replace;
-  return openedFromHome(key, replaced) ? trail.home : null;
+  return openedFromHome(key, pathname, replaced) ? trail.home : null;
 }

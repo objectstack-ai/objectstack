@@ -74,8 +74,11 @@ vi.mock('./MetadataInspector', () => ({
   useMetadataInspector: () => ({ showDebug: false, toggle: () => {} }),
 }));
 
+// The page's reach loads this on first use; pay that at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { RecordDetailView } from './RecordDetailView';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
+import { forgetPhoneHomeReturn, useRecordPhoneHomeReturn } from '../layout/phoneHomeReturn';
 import { recordPagePushState } from './recordPagePush';
 
 const APP = 'demo';
@@ -316,6 +319,58 @@ describe('the record page on a phone (objectstack#27058)', () => {
     expect(back.textContent).toBe('Leads');
     expect(back.getAttribute('href')).toBe(`/apps/${APP}/${LEAD}`);
     expect(pageBar()!.querySelector('[data-record-top-bar-position]')).toBeNull();
+  });
+
+  describe('opened from the platform home (objectstack#46639)', () => {
+    const HOME = '/apps/com.objectstack.workbench/component/workbench/home';
+    const RECORD = `/apps/${APP}/${LEAD}/record/r-1`;
+    afterEach(forgetPhoneHomeReturn);
+
+    /** The console layout's part: it records each page, the home first. */
+    function openFromHome(state?: unknown, search = '') {
+      const objects = objectsWith([action('convert', 'Convert Lead')]);
+      function Home() {
+        const navigate = useNavigate();
+        return <button type="button" data-testid="open" onClick={() => navigate(`${RECORD}${search}`, { state })} />;
+      }
+      function Recorded({ children }: { children: React.ReactNode }) {
+        useRecordPhoneHomeReturn();
+        return children;
+      }
+      render(
+        <MemoryRouter initialEntries={[HOME]}>
+          <MetadataCtx.Provider value={metadataFor(objects)}>
+            <Recorded>
+              <Routes>
+                <Route path={HOME} element={<Home />} />
+                <Route
+                  path="/apps/:appName/:objectName/record/:recordId"
+                  element={<RecordDetailView dataSource={makeDataSource() as never} objects={objects} onEdit={() => {}} />}
+                />
+              </Routes>
+            </Recorded>
+            <Where />
+          </MetadataCtx.Provider>
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByTestId('open'));
+    }
+    const back = () => pageBar()!.querySelector('[data-record-crumb-back]') as HTMLAnchorElement;
+
+    it('「‹ Home」 goes back to the home', async () => {
+      openFromHome();
+      await barDrawn();
+      expect(back().textContent).toBe('Home');
+      fireEvent.click(back());
+      await waitFor(() => expect(where()).toBe(HOME));
+    });
+
+    it('a page that says where it was opened from keeps its own way back', async () => {
+      openFromHome({ from: { pathname: `/apps/${APP}/${LEAD}`, label: 'All leads' } });
+      await barDrawn();
+      expect(back().textContent).toBe('Leads');
+      expect(back().getAttribute('href')).toBe(`/apps/${APP}/${LEAD}`);
+    });
   });
 
   it('the header: the subtitle from the first two declared text highlights; no strip under it (objectstack#35891)', async () => {

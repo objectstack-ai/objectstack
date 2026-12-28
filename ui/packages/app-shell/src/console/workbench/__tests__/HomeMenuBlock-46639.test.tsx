@@ -40,9 +40,11 @@ vi.mock('../../../providers/ExpressionProvider', async (importOriginal) => ({
 const runAction = vi.fn();
 vi.mock('../../../hooks/useNavActionDispatch', () => ({ useNavActionDispatch: () => runAction }));
 let hidden = false;
+let pending = false;
 vi.mock('../../../hooks/useLauncherApps', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useServedApps: (list: unknown[]) => (hidden ? [] : list),
+  useLauncherApps: (list: unknown[]) => ({ apps: list, pending }),
 }));
 
 // The block's reach loads these on first use; pay that at collection.
@@ -72,6 +74,7 @@ const names = (root: HTMLElement = screen.getByTestId('home-menu-block')) =>
 beforeEach(() => {
   unreadable = [];
   hidden = false;
+  pending = false;
   runAction.mockReset();
 });
 afterEach(cleanup);
@@ -108,6 +111,11 @@ describe('the phone home menu block', () => {
     expect(draw([HOME, APPROVALS]).container).toBeEmptyDOMElement();
     cleanup();
     hidden = true;
+    expect(draw([HOME, TASKS]).container).toBeEmptyDOMElement();
+  });
+
+  it('draws nothing until it is known whether a permission set hides the workbench', () => {
+    pending = true;
     expect(draw([HOME, TASKS]).container).toBeEmptyDOMElement();
   });
 

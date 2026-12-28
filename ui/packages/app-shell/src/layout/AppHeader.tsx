@@ -439,9 +439,6 @@ export function AppHeader({
   // another type starts none of them (objectui#12980).
   const metadata = useMetadata();
   const metadataApps = metadata.apps;
-  const phoneBackLabel = phoneHomeReturn
-    ? t('console.shortcuts.goHome', { defaultValue: 'Back to home' })
-    : t('layout.appSwitcher.backToAppHome', { defaultValue: 'Back to the app menu' });
   // The views a server read served, already translated — `/meta/view`, and the
   // object document's own `listViews` (objectui#11295, objectui#11336). Read
   // only on an object's view route, the one title that labels a view
@@ -481,6 +478,12 @@ export function AppHeader({
   // ADR-0048 (A) — appNameKey may be a package id (route segment); match by it.
   const currentApp = matchAppBySegment(metadataApps || [], appNameKey);
   const phoneWorkbench = isApp && phone && isWorkbenchApp(currentApp);
+  // Drawn up to 767 px, so it takes the place of the product mark, which shows from 640 px.
+  const phoneProductHead = phoneWorkbench && phoneTab;
+  // The workbench's own first level is the home.
+  const phoneBackLabel = phoneHomeReturn || phoneWorkbench
+    ? t('console.shortcuts.goHome', { defaultValue: 'Back to home' })
+    : t('layout.appSwitcher.backToAppHome', { defaultValue: 'Back to the app menu' });
 
   // The help menu's owner link for the app's docs (ADR-0048).
   const currentAppPackageId = (currentApp as any)?._packageId as string | undefined;
@@ -780,9 +783,9 @@ export function AppHeader({
                 })
               : t('layout.appSwitcher.backToHome', { defaultValue: 'Back to app start page' })
           }
-          className={isApp ? 'max-sm:hidden' : undefined}
+          className={phoneProductHead ? 'hidden' : isApp ? 'max-sm:hidden' : undefined}
         />
-        {isApp && (
+        {isApp && !phoneProductHead && (
           <span
             aria-hidden
             data-testid="app-bar-home-separator"
@@ -860,7 +863,7 @@ export function AppHeader({
                 dropdown in the same slot, so the chip below still follows it
                 (objectui#12913). */}
             {phoneWorkbench ? (
-              phoneTab && <PhoneProductHead />
+              phoneProductHead && <PhoneProductHead />
             ) : activeAppName && onAppChange ? (
               <div className="flex items-center min-w-0">
                 <AppSwitcher

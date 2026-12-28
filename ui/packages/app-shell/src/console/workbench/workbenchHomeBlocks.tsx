@@ -18,9 +18,9 @@
  *
  * The arrangement is the page's ({@link workbenchHomeLayout}): its regions in
  * the order written, each region's blocks in the order written. One narrow-
- * screen rearrangement is the console's, the same blocks reordered: on a phone
- * (below 768 px) the apps block moves right under the greeting and draws as a
- * grid (objectstack#39886).
+ * screen arrangement is the console's: on a phone (below 768 px) the apps block
+ * always draws, as a grid (objectstack#39886) under the greeting and the ask
+ * box, and the workbench's menu block follows it (objectstack#46639).
  *
  * @module
  */

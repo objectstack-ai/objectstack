@@ -36,6 +36,7 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { AppSwitcher } from '../AppSwitcher';
+import { useRegisterUnsavedEdits } from '../../chrome/unsavedEdits';
 import { OpenAppAreasProvider, usePublishOpenAppAreas } from '../OpenAppAreasContext';
 import { readAreaMemory, rememberArea } from '../areaPages';
 import type { OpenAppAreas } from '../appAreas';
@@ -122,6 +123,22 @@ describe("a phone's app switcher over apps with areas (objectstack#46242)", () =
     await act(async () => void fireEvent.click(inSheet('Stock')));
     expect(page.path).toBe('/apps/erp');
     expect(readAreaMemory({ userId: null, orgId: null }, 'erp').last).toBe('stock');
+  });
+
+  it('asks before a pick leaves unsaved edits, and stays when the answer is no (objectstack#46639)', async () => {
+    const ask = vi.fn(() => false);
+    vi.stubGlobal('confirm', ask);
+    function Edits() {
+      useRegisterUnsavedEdits(true, 'Leave?');
+      return null;
+    }
+    render(<Edits />);
+    draw('/apps/erp/order/new');
+    fireEvent.click(pill());
+    await act(async () => void fireEvent.click(inSheet('Stock')));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(page.path).toBe('/apps/erp/order/new');
+    expect(readAreaMemory({ userId: null, orgId: null }, 'erp').last).not.toBe('stock');
   });
 
   it("opens another app's areas from its arrow, and the app's menu page from its row", async () => {

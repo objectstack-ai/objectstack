@@ -14,7 +14,7 @@ Below 768 px:
 - **Home** in the bottom bar opens the home from every app. It used to open the current app's menu, which the back arrow opens.
 - The back arrow on a page opened from the home returns to the home, at the same scroll position. A page opened from an app's menu still returns to that menu.
 - The top of an app shows one name: the open area's, or the app's where it has no areas. The accessible name keeps both.
-- The app switcher no longer lists the workbench. Pressing an app or one of its areas opens the app's menu page, in the area last used or the one pressed. It used to open the page last open there.
+- The app switcher no longer lists the workbench. Pressing an app or one of its areas opens the app's menu page, in the area last used or the one pressed. An app with areas used to open on the page last open there.
 - An override of `workbench_home` that leaves out or hides `workbench:apps` still draws the apps on a phone.
 
 Windows from 768 px wide are unchanged.

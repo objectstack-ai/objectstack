@@ -171,6 +171,8 @@ vi.mock('../../../runtime-config', () => ({
 }));
 vi.mock('../../../hooks/useInboxBell', () => ({ useInboxBell: () => ({ markRead: vi.fn() }) }));
 vi.mock('../../deployment-notice/DeploymentNotice', () => ({ DeploymentNotice: () => null }));
+// Its entries are `HomeMenuBlock-46639`'s; here only where the home draws it.
+vi.mock('../HomeMenuBlock', () => ({ HomeMenuBlock: () => <nav data-testid="home-menu-stub" /> }));
 vi.mock('../../home/ConnectAssistantCard', () => ({ ConnectAssistantCard: () => null }));
 vi.mock('../../home/RecoveryPasswordReminder', () => ({ RecoveryPasswordReminder: () => null }));
 // The console layout mounts the palette above every app page; 「All apps」
@@ -777,6 +779,17 @@ describe('WorkbenchHomePage: an enterprise arranges its own home (objectstack#39
       ['workbench:today'],
     ]);
     expect(types(undefined)).toEqual([lead]);
+  });
+
+  it('the menu block is drawn after the apps on a phone, and not from 768 px up (objectstack#46639)', () => {
+    setViewportWidth(390);
+    render(<WorkbenchHomePage />);
+    const menu = screen.getByTestId('home-menu-stub');
+    expect(screen.getByTestId('workbench-app-dock').compareDocumentPosition(menu)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    cleanup();
+    setViewportWidth(768);
+    render(<WorkbenchHomePage />);
+    expect(screen.queryByTestId('home-menu-stub')).not.toBeInTheDocument();
   });
 
   it('a phone whose home page is not served still draws the apps', () => {
