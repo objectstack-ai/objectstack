@@ -99,7 +99,7 @@ driver ships that contract as a zod schema, exported from `@objectstack/spec/dat
 | `driver` | Contract | Keys |
 | :--- | :--- | :--- |
 | `postgres` \| `postgresql` \| `pg` | `PostgresConfigSchema` | `url`, `host`, `port`, `database`, `username`, `password`, `ssl`, `schema`, `applicationName`, `statementTimeout`, `autoMigrate` |
-| `mysql` \| `mysql2` \| `mariadb` | `MysqlConfigSchema` | `url`, `host`, `port`, `database`, `username`, `password`, `ssl`, `autoMigrate` |
+| `mysql` \| `mysql2` \| `mariadb` | `MysqlConfigSchema` | `url`, `host`, `port`, `database`, `username`, `password`, `ssl`, `allowPublicKeyRetrieval`, `autoMigrate` |
 | `sqlite` \| `sqlite3` | `SqliteConfigSchema` | `filename`, `autoMigrate` |
 | `sqlite-wasm` \| `wasm-sqlite` | `SqliteWasmConfigSchema` | `filename`, `persist` |
 | `mongodb` | `MongoConfigSchema` | `url`, `host`, `port`, `database`, `username`, `password`, `authSource`, `options` |
@@ -395,6 +395,34 @@ new SqlDriver({
 MySQL is a **supported deployment target**, and everything on this page's
 PostgreSQL section applies unchanged — the same `SqlDriver`, the same
 connect-timeout defaults, the same tenant scoping.
+
+### Signing in to MySQL 8: use TLS
+
+A new user on MySQL 8 signs in with `caching_sha2_password`. Over a connection
+without TLS the client refuses that sign-in, and the server does not start. Turn
+on TLS in the connection URL, or in the datasource:
+
+```bash
+export OS_DATABASE_URL='mysql://app:secret@db.example.com:3306/myapp?ssl={"rejectUnauthorized":true}'
+```
+
+```typescript
+defineDatasource({
+  name: 'warehouse',
+  driver: 'mysql',
+  config: { host: 'db.example.com', database: 'warehouse', username: 'app', ssl: true },
+});
+```
+
+A MySQL server that made its own certificate is refused with `self-signed certificate
+in certificate chain`. Give the platform the server's `ca.pem`: start it with
+`NODE_EXTRA_CA_CERTS=/path/to/ca.pem`, or set `ca` in the datasource's `ssl` block.
+
+On a network you trust, such as a database on the same machine, you can sign in
+without TLS: add `?allowPublicKeyRetrieval=true` to the URL, or set
+`allowPublicKeyRetrieval: true` in the datasource's `config`. The client then asks
+the server for its public key and cannot check whose key it gets, so anyone on the
+network path can offer their own and read the password. It is never on by itself.
 
 ### MySQL dialect caveats
 

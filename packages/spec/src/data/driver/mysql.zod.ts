@@ -120,6 +120,18 @@ export const MysqlConfigSchema = lazySchema(() => strictObject(
    */
   ssl: DriverSslToggleSchema.optional().meta({ title: 'Use SSL/TLS' }),
 
+  /**
+   * Lets `mysql2` ask the server for its public key when the connection has no
+   * TLS, which a `caching_sha2_password` user (the default since MySQL 8) needs
+   * there. Off unless declared: nothing proves that the key is the server's.
+   */
+  allowPublicKeyRetrieval: z.boolean().optional()
+    .describe(
+      'Let a `caching_sha2_password` user (the MySQL 8 default) sign in without TLS. '
+      + 'Anyone on the network path can then read the password: prefer `ssl`.',
+    )
+    .meta({ title: 'Allow public key retrieval' }),
+
   /** Dev-only, loosen-only schema self-heal (#2186). */
   autoMigrate: SqlAutoMigrateSchema.optional().meta({ title: 'Auto-migrate schema' }),
 })
