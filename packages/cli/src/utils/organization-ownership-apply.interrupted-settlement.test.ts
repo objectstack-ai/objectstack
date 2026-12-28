@@ -237,4 +237,14 @@ describe('organization-ownership --apply: a re-run finishes what an interrupted 
     expect(clean).toMatchObject({ switches: [{ metadata_type: 'sharing_rule', name: 'share_a', package_id: PKG, active: 0 }], rules: [], grants: [] });
     expect(unfinished).toEqual([]);
   });
+
+  it('stored copies of a rule that differ: stopped at any write, the re-run writes no switch either and keeps the grants', async () => {
+    const { clean, unfinished } = await stoppedAtEachWrite(() => {
+      rule('srule_a_on', 'share_a', { customized: 0, active: 1 });
+      rule('srule_b_off', 'share_a', { customized: 0, active: 0 });
+      grant('grant_a', 'srule_a_on');
+    });
+    expect(clean).toMatchObject({ switches: [], rules: [], grants: [{ id: 'grant_a', source_id: 'share_a' }] });
+    expect(unfinished).toEqual([]);
+  });
 });

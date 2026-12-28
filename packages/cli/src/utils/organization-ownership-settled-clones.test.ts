@@ -433,12 +433,20 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     expect(switches()).toEqual([]);
   });
 
-  it('a package an edited webhook names picks none of two holders, a disabled one among them: no switch is written, and the run says so', async () => {
-    webhook('whk_1', 'deal_won', { customized: 1, active: 0 });
+  it.each<[string, Record<string, unknown>, Array<[string | null, number]>]>([
+    ['switched off', { active: 0 }, [[null, 0], [PKG, 0], ['com.example.off', 0]]],
+    ['edited beyond its switch', { url: 'https://hooks.example/moved' }, [[null, 0], [PKG, 0], ['com.example.off', 0]]],
+    ['switched on', { active: 1 }, []],
+  ])('the package an edited webhook names picks none of its holders: an off is written for each, a disabled one among them, an on is only reported: %s', async (_why, over, written) => {
+    declaredWebhooks = [declaredWebhook('deal_won', { packageId: null }), declaredWebhook('deal_won')];
+    webhook('whk_1', 'deal_won', { customized: 1, ...over });
     const ports = { list: async () => declaredWebhooks, disabled: async () => [{ name: 'deal_won', packageId: 'com.example.off' }] };
     const report = await apply(ledger(), 'single', { declaredWebhooks: ports });
-    expect(switches()).toEqual([]);
-    expect(step(report, 'declared-webhooks').notes).toContainEqual(expect.stringMatching(/'com\.example\.app', 'com\.example\.off'\), and its definition names 'com\.example\.app', which does not decide/));
+    expect(rows('SELECT package_id, active FROM sys_metadata_activation ORDER BY package_id')).toEqual(
+      written.map(([package_id, active]) => ({ package_id, active })).sort((a, b) => String(a.package_id ?? '').localeCompare(String(b.package_id ?? ''))),
+    );
+    const [note] = step(report, 'declared-webhooks').notes;
+    expect(note).toMatch(written.length ? /webhook\/deal_won, POST .*deal_won\?package=com\.example\.app, POST .*\?package=com\.example\.off\./ : /which does not decide between them.*no switch row was written/);
   });
 
   it.each([{ secret: 'declared' }, { headers: { 'X-Key': 'declared' } }])('a declaration that carries a credential is never only switched: %j', async (credential) => {
@@ -522,7 +530,7 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     insert('sys_metadata_activation', { id: 'a1', metadata_type: 'webhook', name: 'deal_won', package_id: null, active: 1 });
     webhook('whk_1', 'deal_won', { customized: 1, active: 0 });
     await apply(ledger());
-    expect(rows('SELECT package_id, active FROM sys_metadata_activation ORDER BY package_id')).toEqual([{ package_id: null, active: 1 }]);
+    expect(rows('SELECT package_id, active FROM sys_metadata_activation ORDER BY package_id')).toEqual([{ package_id: null, active: 1 }, { package_id: PKG, active: 0 }]);
   });
 
   it('a copy edited after it was read is not deleted, and the next run keeps the edit', async () => {

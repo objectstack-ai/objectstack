@@ -472,7 +472,7 @@ describe('ownership shape generation 1 — the ceremony steps an 18.0 database o
     });
   }
 
-  it('5a [#32695] two holders, a customized copy whose definition names one of them: no switch row, said naming both', async () => {
+  it('5a [#32695] two holders, a copy switched on whose definition names one of them: no switch row, said naming both', async () => {
     const report = await apply(ledger(), { webhookList: [declaredWebhook('deal_won', 'com.example.other'), ...WEBHOOKS] });
     expect(rows(`SELECT name FROM sys_metadata_activation WHERE metadata_type = 'webhook' AND name = 'deal_won'`)).toEqual([]);
     expect(step(report, 'declared-webhooks').notes.filter((n) => n.includes('whk_switched') && n.includes('no switch row was written'))).toHaveLength(1);
