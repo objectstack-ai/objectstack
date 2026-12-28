@@ -50,6 +50,7 @@ import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
 import { AuthProvider, ActiveOrganizationStorage } from '@object-ui/auth';
 import type { AuthClient, AuthOrganization } from '@object-ui/auth';
 import { deriveRelatedLists } from '../../utils/deriveRelatedLists';
+import { pruneUnregisteredRecordPageObjects, recordPageChildObjects } from '../../views/recordPageChildObjects';
 // The console's draft bar loads the linter lazily: pay that load while the file
 // is collected, never inside a case's timeout (`check:test-source-alias`).
 import '@objectstack/lint';
@@ -242,6 +243,7 @@ const server = {
   calls: [] as string[],
   peek: null as Peek | null,
   objects: OBJECTS,
+  apps: [] as Doc[],
   pages: [] as Doc[],
   /** By-name object reads the server answers with this error envelope instead (objectstack#29878). */
   refuse: {} as Record<string, { httpStatus: number; code: string }>,
@@ -272,7 +274,7 @@ function makeAdapter() {
           }
           server.calls.push(options?.packageId ? `${type}?package=${options.packageId}` : type);
           const all: Doc[] =
-            type === 'object' ? server.objects : type === 'app' ? [OPS_APP, REQUIRES_APP, CRM_APP] : type === 'page' ? server.pages : [];
+            type === 'object' ? server.objects : type === 'app' ? server.apps : type === 'page' ? server.pages : [];
           const items = options?.packageId ? all.filter((o) => o._packageId === options.packageId) : all;
           return Promise.resolve({ type, items: structuredClone(items) });
         },
@@ -344,6 +346,7 @@ const drawnRelated = () => (screen.getByTestId('record-view').getAttribute('data
 beforeEach(() => {
   server.calls = [];
   server.objects = OBJECTS;
+  server.apps = [OPS_APP, REQUIRES_APP, CRM_APP];
   server.pages = [];
   server.refuse = {};
   server.holdNames = null;
@@ -934,5 +937,69 @@ describe('a synthesized record page’s stream objects ride the route’s one pr
     expect((screen.getByTestId('record-view').textContent ?? '').split(',')).not.toContain('sys_audit_log');
     expect(screen.getByTestId('reaction-store')).toHaveTextContent('none');
     expect(drawnRelated()).toEqual(registryRelated('crm_account'));
+  });
+});
+
+/**
+ * objectstack#46443 — a slotted page may list an object that does not point at
+ * the record. Nothing asked for it, and the record view leaves out a list whose
+ * object it is not handed, so the list was missing with no message.
+ */
+describe('a record route with a slotted page reads the objects its slots list (objectstack#46443)', () => {
+  const related = (objectName: string) => ({ type: 'record:related_list', properties: { objectName } });
+  const slotted = (...objectNames: string[]) => ({
+    name: 'account_detail', type: 'record', object: 'crm_account', kind: 'slotted', isDefault: true,
+    slots: { tabs: { type: 'page:tabs', items: objectNames.map((name) => ({ label: name, children: [related(name)] })) } },
+  });
+  const open = async (page: Doc, app = CRM_APP as Doc, url = `/apps/${String(app.name)}/crm_account/record/r1`) => {
+    server.pages = [page];
+    server.peek = { status: 'ready', items: serverBundle(app) };
+    boot(url);
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('crm_activity'));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no further request follows
+    await settle();
+  };
+
+  it('the object is there from the first render, and the slots keep their list', async () => {
+    const page = slotted('crm_campaign', 'crm_contact');
+    await open(page);
+    expect(recordViewRenders[0]).toContain('crm_campaign');
+    expect(pruneUnregisteredRecordPageObjects(page, new Set(recordViewRenders[0]))).toBe(page);
+    // One presence read carries it, with what the route asks anyway; no list, no by-name read.
+    expect(objectCalls()).toEqual(['object?names=sys_user,crm_campaign,sys_comment_reaction']);
+  });
+
+  it('a reference rail entry in a slot is read the same way', async () => {
+    await open({
+      ...slotted(),
+      slots: { aside: { type: 'record:reference_rail', properties: { entries: [{ objectName: 'crm_campaign' }] } } },
+    });
+    expect(recordViewRenders[0]).toContain('crm_campaign');
+  });
+
+  it('an object this install does not register is asked once, never by name, and its list is left out', async () => {
+    const page = slotted('crm_retired', 'crm_campaign');
+    await open(page);
+    expect(objectCalls()).toEqual(['object?names=sys_user,crm_campaign,crm_retired,sys_comment_reaction']);
+    expect(recordPageChildObjects(pruneUnregisteredRecordPageObjects(page, new Set(recordViewRenders[0])))).toEqual(['crm_campaign']);
+  });
+
+  it('an object a menu entry requires as well is waited for too', async () => {
+    const app: Doc = { ...REQUIRES_APP, navigation: [{ ...objectEntry('crm_account'), requiresObject: 'crm_campaign' }] };
+    server.apps = [app];
+    await open(slotted('crm_campaign'), app);
+    expect(recordViewRenders[0]).toContain('crm_campaign');
+  });
+
+  it('what its rows link to is read beside it', async () => {
+    server.objects = OBJECTS.map((o) => (o.name === 'crm_campaign' ? { ...o, fields: { partner: { type: 'lookup', reference: 'crm_partner' } } } : o))
+      .concat({ name: 'crm_partner', _packageId: 'app.partner', fields: {} });
+    await open(slotted('crm_campaign'));
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('crm_partner'));
+  });
+
+  it('CONTROL: a slotted page that lists only what points at the record asks nothing more', async () => {
+    await open(slotted('crm_contact'));
+    expect(objectCalls()).toEqual(['object?names=sys_user,sys_comment_reaction']);
   });
 });

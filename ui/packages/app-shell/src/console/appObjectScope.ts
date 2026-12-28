@@ -69,7 +69,11 @@
  * name it does not hold, an object of another package pointing at the record's
  * among them (the registry was 561 KB of `crm_app`'s 1.58 MB record route).
  * Until the bundle has answered it waits; an object outside the navigation, no
- * bundle, or draft preview reads the registry as before.
+ * bundle, or draft preview reads the registry as before. objectstack#46443 — a
+ * slotted page is the synthesized page with its slots filled, so its route reads
+ * the objects its slots list too (`recordPageChildObjects`): one that does not
+ * point at the record's object is in none of the names above, and
+ * `RecordDetailView` leaves out a list whose object it is not handed.
  *
  * An object's create and edit forms and its bare data list
  * (`:objectName/new`, `:objectName/record/:recordId/edit`,
@@ -120,6 +124,7 @@ import { matchAppBySegment } from '../utils/appRoute.js';
 import { COMMAND_PALETTE_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_PARAM } from '../urlParams.js';
 import type { ReadNamesWithoutViews } from '../hooks/useObjectPresence.js';
 import { BUNDLE_MISS, BUNDLE_PENDING, declaredPointerChildren, useBundledReads, type ReferencingRead } from '../providers/bundledReads.js';
+import { recordPageChildObjects } from '../views/recordPageChildObjects.js';
 import { authoredRecordPageApplies } from '../views/recordPageSurface.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 
@@ -532,11 +537,15 @@ export interface PagesRead {
  * the route's app (`PageSchema.apps`, read by the app's NAME, never the route
  * segment), else the object's default record page (`defaultRecordPageObject`),
  * else its first record page that is not a print page (one that declares
- * `print`). Only a full page is returned. A slotted page, or none, returns
+ * `print`).
+ *
+ * `page` is that page when it is a full one. A slotted page, or none, leaves it
  * `null`: the view synthesizes that page, and derives its related
  * lists from every object that points at the record's object. So does a full
- * page where it does not apply (objectstack#36150): on a phone, unless the URL
- * names it or the object keeps its own page (`authoredRecordPageApplies`).
+ * page where it does not apply (objectstack#36150): on a phone or embedded,
+ * unless the URL names it or the object keeps its own page
+ * (`authoredRecordPageApplies`). `slotObjects` are the objects a slotted page's
+ * slots list (objectstack#46443); its slots are drawn on every surface.
  */
 function declaredRecordPage(
   pages: readonly unknown[],
@@ -544,10 +553,8 @@ function declaredRecordPage(
   pageName: string | undefined,
   appName: string | undefined,
   phone: boolean,
-): unknown {
-  // objectstack#36150 — the record route is the full page, never embedded:
-  // the drawer reads the registry beside the route's scope.
-  if (!authoredRecordPageApplies({ embedded: false, phone, objectName, requestedPageName: pageName })) return null;
+  embedded: boolean,
+): { page: unknown; slotObjects: readonly string[] } {
   const page = pageName
     ? pages.find((p) => isRecord(p) && p.name === pageName && isRecordPageOf(p, objectName))
     : (() => {
@@ -555,7 +562,10 @@ function declaredRecordPage(
         const scoped = appName ? candidates.find((p) => defaultRecordPageObject(p, appName) === objectName) : undefined;
         return scoped ?? candidates.find((p) => defaultRecordPageObject(p) === objectName) ?? candidates.find((p) => !(isRecord(p) && isRecord(p.print)));
       })();
-  return isRecord(page) && page.kind !== 'slotted' ? page : null;
+  if (!isRecord(page)) return { page: null, slotObjects: NO_NAMES };
+  if (page.kind === 'slotted') return { page: null, slotObjects: recordPageChildObjects(page.slots) };
+  const applies = authoredRecordPageApplies({ embedded, phone, objectName, requestedPageName: pageName });
+  return { page: applies ? page : null, slotObjects: NO_NAMES };
 }
 
 /**
@@ -702,15 +712,8 @@ export function navigationNames(navigation: unknown, pick: (item: Record<string,
   return out;
 }
 
-/**
- * The objects an app's entries require (`requiresObject`), in its `navigation`
- * and in every `areas[].navigation`: the sidebar draws and gates both
- * (objectui#12980). objectstack#34244 — asked first in the presence read
- * ({@link readObjectPresence}), so one this runtime does not register is never
- * asked by name, and the gate hides its entry on that answer.
- */
-export function appRequiredObjectNames(app: Record<string, unknown> | undefined): string[] {
-  const pick = (item: Record<string, unknown>) => item.requiresObject;
+/** {@link navigationNames} over an app's `navigation` and every `areas[].navigation`. */
+function appEntryNames(app: Record<string, unknown> | undefined, pick: (item: Record<string, unknown>) => unknown): string[] {
   const areas: unknown[] = Array.isArray(app?.areas) ? app.areas : [];
   return [
     ...navigationNames(app?.navigation, pick),
@@ -719,13 +722,25 @@ export function appRequiredObjectNames(app: Record<string, unknown> | undefined)
 }
 
 /**
- * The objects the app's navigation opens, which the command palette reads
+ * The objects an app's entries require (`requiresObject`), in its `navigation`
+ * and in every `areas[].navigation`: the sidebar draws and gates both
+ * (objectui#12980). objectstack#34244 — asked first in the presence read
+ * ({@link readObjectPresence}), so one this runtime does not register is never
+ * asked by name, and the gate hides its entry on that answer.
+ */
+export function appRequiredObjectNames(app: Record<string, unknown> | undefined): string[] {
+  return appEntryNames(app, (item) => item.requiresObject);
+}
+
+/**
+ * The objects the app's entries open, in its `navigation` and in every
+ * `areas[].navigation` (objectstack#46443), which the command palette reads
  * while it is open. objectstack#34244 — an entry that requires the object it
  * opens is gated on it, so that object is asked by name only once the presence
  * read has answered it served ({@link servedRequiredObjectNames}).
  */
 function paletteObjectNames(readObjectScope: ReadObjectScope, app: Record<string, unknown> | undefined): string[] {
-  const opened = navigationNames(app?.navigation, (item) => (item.type === 'object' ? item.objectName : undefined));
+  const opened = appEntryNames(app, (item) => (item.type === 'object' ? item.objectName : undefined));
   const required = new Set(appRequiredObjectNames(app));
   if (!opened.some((name) => required.has(name))) return opened;
   const served = new Set(servedRequiredObjectNames(readObjectScope, app));
@@ -794,6 +809,8 @@ export function readAppObjectScope(
   readObjectsReferencing?: (objectName: string) => ReferencingRead,
   /** objectstack#36150 — the viewport is a phone's (`usePhoneViewport`), as the record view reads it. */
   phone = false,
+  /** objectstack#46443 — the record is embedded in another page ({@link useEmbeddedRecordObjects}), never the route itself. */
+  embedded = false,
 ): AppObjectScopeRead {
   const route = matchObjectScopeRoute(subPath, hostPaths);
   const candidate = !!route && !!readObjectScope && !hasRecordFormOverlay(search);
@@ -822,7 +839,12 @@ export function readAppObjectScope(
     // whole registry.
     if (!app) return { candidate, scope: null, ready: false, ...NOT_READ };
     const pagesRead = readPages?.(route.objectName);
-    if (!pagesRead?.settled) {
+    // objectstack#46443 — an embedded record draws the standard page whatever
+    // its pages are, so its names start beside them; it is drawn once they say
+    // what a slotted page lists.
+    const standardPage =
+      embedded && !authoredRecordPageApplies({ embedded, phone, objectName: route.objectName, requestedPageName: route.pageName });
+    if (!pagesRead?.settled && !standardPage) {
       // objectstack#35455 — the route's object starts beside the page list
       // instead of one round trip after it: both arms that read it (a declared
       // page, and a synthesized page the bundle can say the related objects
@@ -841,7 +863,9 @@ export function readAppObjectScope(
       }
       return { candidate, scope: PENDING_OBJECT_SCOPE, ready: false, ...NOT_READ, ...(routeObject ? { routeObject } : {}) };
     }
-    const page = declaredRecordPage(pagesRead.pages, route.objectName, route.pageName, typeof app.name === 'string' ? app.name : undefined, phone);
+    const { page, slotObjects } = declaredRecordPage(
+      pagesRead?.pages ?? [], route.objectName, route.pageName, typeof app.name === 'string' ? app.name : undefined, phone, embedded,
+    );
     if (!page) {
       // objectstack#29552 — the synthesized page: its related lists are
       // derived from every object that points at the record's object, which
@@ -852,10 +876,10 @@ export function readAppObjectScope(
       const referencing = readObjectsReferencing?.(route.objectName);
       if (referencing?.state === 'pending') return { candidate, scope: PENDING_OBJECT_SCOPE, ready: false, ...NOT_READ };
       if (referencing?.state !== 'hit') return { candidate, scope: null, ready: false, ...NOT_READ };
-      return {
-        candidate,
-        ...readObjectRouteNames(readObjectScope, app, route.objectName, search, referencing.value, true, referencing.byServer === true),
-      };
+      const read = readObjectRouteNames(
+        readObjectScope, app, route.objectName, search, referencing.value, true, referencing.byServer === true, slotObjects,
+      );
+      return { candidate, ...read, ready: read.ready && pagesRead?.settled === true };
     }
     const extra = [route.objectName, ...servedRequiredObjectNames(readObjectScope, app)];
     if (new URLSearchParams(search).has(COMMAND_PALETTE_PARAM)) {
@@ -909,7 +933,10 @@ export function readAppObjectScope(
  * ({@link recordStreamObjectNames}); the route waits for those too.
  * `relatedLinks` (objectstack#42692): the related objects are not the app
  * bundle's, so what their rows link to is asked beside them, and not waited for
- * ({@link askLinkTargets}).
+ * ({@link askLinkTargets}). `slotObjects` (objectstack#46443): the objects the
+ * slots of the object's slotted page list. The route waits for what the
+ * presence read says of them, because the page leaves out a list whose object
+ * it is not handed: absent must mean not registered, never not asked.
  */
 function readObjectRouteNames(
   readObjectScope: ReadObjectScope,
@@ -919,6 +946,7 @@ function readObjectRouteNames(
   relatedNames: readonly string[] = [],
   synthesizedRecordPage = false,
   relatedLinks = false,
+  slotObjects: readonly string[] = [],
 ): Omit<AppObjectScopeRead, 'candidate'> {
   // With no name, nothing: the provider reads an empty names-only ask as the
   // whole registry (objectstack#29552, an app's root).
@@ -948,7 +976,9 @@ function readObjectRouteNames(
   const asked = read(names);
   const first = relatedNames.length > 0 ? inRelatedOrder(asked, relatedNames) : asked;
   const routeDef = objectName ? first.objects.find((o: any) => o?.name === objectName) : undefined;
-  if (relatedLinks) askLinkTargets(readObjectScope, names, first.objects.filter((o: any) => relatedNames.includes(o?.name)));
+  const placed = slotObjects.filter((name) => name !== objectName && !relatedNames.includes(name));
+  const linking = relatedLinks ? [...relatedNames, ...placed] : placed;
+  if (linking.length > 0) askLinkTargets(readObjectScope, names, first.objects.filter((o: any) => linking.includes(o?.name)));
   // objectstack#41809 — a synthesized record page's stream objects (the ones
   // it waits for, and the discussion's reaction object it asks beside them)
   // ride the lookup targets' ONE presence read, instead of a by-name read
@@ -956,11 +986,12 @@ function readObjectRouteNames(
   // carried (objectstack#35306); one it leaves out, absent or refused alike,
   // is never asked by name, and the stream it feeds stays off.
   const lookupCandidates = routeDef ? lookupTargetNames(routeDef) : [];
-  const streamCandidates = synthesizedRecordPage && routeDef ? recordStreamObjectNames(routeDef) : [];
+  // objectstack#46443 — what the slots list rides the same read, and is waited for the same way.
+  const waitedCandidates = synthesizedRecordPage && routeDef ? [...recordStreamObjectNames(routeDef), ...placed] : [];
   const beside = synthesizedRecordPage && routeDef ? [RECORD_REACTION_OBJECT] : [];
-  const served = routeDef ? servedByName(readObjectScope, undefined, names, [...lookupCandidates, ...streamCandidates, ...beside]) : [];
+  const served = routeDef ? servedByName(readObjectScope, undefined, names, [...lookupCandidates, ...waitedCandidates, ...beside]) : [];
   const lookups = served.filter((name) => lookupCandidates.includes(name));
-  const streamNames = served.filter((name) => streamCandidates.includes(name));
+  const waitedNames = served.filter((name) => waitedCandidates.includes(name));
   // The lookup targets are asked without views, through the same scope as the
   // route's names: a lookup cell links and names its target and reads none of
   // its views, and a target outside the app bundle (`sys_user`) composed with
@@ -982,9 +1013,9 @@ function readObjectRouteNames(
     !childRead ||
     failedNamesOf(childRead).length > 0 ||
     (childRead.settled && children.every((name) => childRead.missing.includes(name) || first.objects.some((o: any) => o?.name === name)));
-  if (lookups.length === 0 && streamCandidates.length === 0) return { scope: first, ready: ready && childrenDone, ...routeOutcome };
+  if (lookups.length === 0 && waitedCandidates.length === 0) return { scope: first, ready: ready && childrenDone, ...routeOutcome };
   if (lookups.length > 0) readNames(lookups);
-  if (streamCandidates.length === 0) return { scope: first, ready: ready && childrenDone, ...routeOutcome };
+  if (waitedCandidates.length === 0) return { scope: first, ready: ready && childrenDone, ...routeOutcome };
   // objectstack#29878 — the stream objects are asked the same way, once the
   // route's object says it needs them, and the route waits for them: the
   // record view reads them on its first render, where the page payload's ask
@@ -994,14 +1025,14 @@ function readObjectRouteNames(
   // object only). objectstack#41809 — the wait is for the presence read's
   // answer, then for the served names it answered (no request of their own)
   // to be in the scope this route hands the view.
-  const { presence, held } = readObjectPresence(readObjectScope, undefined, streamCandidates.filter((name) => !names.includes(name)));
+  const { presence, held } = readObjectPresence(readObjectScope, undefined, waitedCandidates.filter((name) => !names.includes(name)));
   const decided = held !== null && routeReadDone(presence as unknown as AppObjectScope);
-  const streamRead = streamNames.length > 0 ? readNames(streamNames) : null;
-  const streamDone =
-    !streamRead ||
-    failedNamesOf(streamRead).length > 0 ||
-    (streamRead.settled && streamNames.every((name) => first.objects.some((o: any) => o?.name === name)));
-  return { scope: first, ready: ready && childrenDone && decided && streamDone, ...routeOutcome };
+  const waitedRead = waitedNames.length > 0 ? readNames(waitedNames) : null;
+  const waitedDone =
+    !waitedRead ||
+    failedNamesOf(waitedRead).length > 0 ||
+    (waitedRead.settled && waitedNames.every((name) => waitedRead.missing.includes(name) || first.objects.some((o: any) => o?.name === name)));
+  return { scope: first, ready: ready && childrenDone && decided && waitedDone, ...routeOutcome };
 }
 
 /**
@@ -1300,14 +1331,13 @@ export interface EmbeddedRecordObjects {
   failedAnswer: AnsweredLoadFailure | null;
 }
 
-const NO_PAGES: PagesRead = { pages: [], settled: true };
-
 /**
  * objectstack#42692 — the objects a record embedded in a page that is not its
  * own route (the inbox's right pane) draws with: what its record route would
  * read, by name, whichever app hosts the record. The record's object, the
- * objects that point at it (its related lists), its lookup targets and its
- * streams' objects; or, for an object that keeps its authored page when
+ * objects that point at it (its related lists), its lookup targets, its
+ * streams' objects and the objects the slots of its slotted page list
+ * (objectstack#46443); or, for an object that keeps its authored page when
  * embedded (`authoredRecordPageApplies`), the objects that page binds.
  *
  * Where the objects that point at it cannot be known by name (a draft preview,
@@ -1356,7 +1386,6 @@ function useEmbeddedRecordRead(): (objectName: string) => AppObjectScopeRead {
     [],
     undefined,
     (name) => {
-      if (!authoredRecordPageApplies({ embedded: true, phone: false, objectName, requestedPageName: null })) return NO_PAGES;
       if (readRecordPages) return readRecordPages(name);
       const pages = metadata.pages;
       const status = getTypeStatus?.('page');
@@ -1364,6 +1393,8 @@ function useEmbeddedRecordRead(): (objectName: string) => AppObjectScopeRead {
     },
     undefined,
     objectsReferencing,
+    false,
+    true,
   );
 }
 

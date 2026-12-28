@@ -47,10 +47,11 @@ vi.mock('../../views/metadata-admin/metadataClientFactory', async (importOrigina
   }),
 }));
 
-const drawn = vi.hoisted(() => ({ objects: [] as Array<{ name: string }> }));
+const drawn = vi.hoisted(() => ({ objects: [] as Array<{ name: string }>, first: null as string[] | null }));
 vi.mock('../../views/RecordDetailView', () => ({
   RecordDetailView: (props: { objects: Array<{ name: string }>; objectNameOverride: string }) => {
     drawn.objects = props.objects;
+    drawn.first ??= props.objects.map((o) => o.name);
     return <div data-testid="record-stub">{props.objectNameOverride}</div>;
   },
 }));
@@ -100,6 +101,9 @@ const PAGES: Doc[] = [
 const DESK = { name: 'desk', _packageId: 'app.desk', navigation: [{ id: 'n1', type: 'object', objectName: 'desk_case' }] };
 const SALES = { name: 'sales', _packageId: 'app.sales', navigation: [{ id: 'n1', type: 'object', objectName: 'sales_deal' }] };
 
+/** A page the server serves in this case alone. */
+let slottedPage: Doc | null = null;
+
 function deskBundle() {
   const items = new Map<string, Map<string, { item: unknown; envelope: Record<string, unknown> }>>();
   const put = (type: string, docs: Doc[]) =>
@@ -139,7 +143,7 @@ function makeAdapter(server: Server) {
       readItemsOfObject: async (type: 'page' | 'view', objectName: string) => {
         calls.push(`${type}?object=${objectName}`);
         if (server.byObject === 'refused') throw refusal(503);
-        return structuredClone((type === 'page' ? PAGES : VIEWS).filter((it) => it.object === objectName));
+        return structuredClone((type === 'page' ? [...PAGES, ...(slottedPage ? [slottedPage] : [])] : VIEWS).filter((it) => it.object === objectName));
       },
     }),
     getClient: () => ({
@@ -232,6 +236,8 @@ beforeEach(() => {
   previewList.calls = [];
   previewList.serve = (type) => structuredClone(type === 'app' ? [DESK, SALES] : type === 'object' ? SERVED : type === 'view' ? VIEWS : type === 'page' ? PAGES : []);
   drawn.objects = [];
+  drawn.first = null;
+  slottedPage = null;
   childObjects = [];
   undrawn = 0;
   linksOf = null;
@@ -286,6 +292,19 @@ describe('a record embedded in the inbox reads by object (objectstack#42692)', (
     expect(calls.filter((c) => c.includes('sales_item'))).toHaveLength(1);
   });
 
+  // objectstack#46443 — the slots of a slotted page are drawn embedded too.
+  it('an object its slotted page lists is read as well, though it does not point at the record', async () => {
+    slottedPage = {
+      name: 'deal_page', type: 'record', object: 'sales_deal', kind: 'slotted',
+      slots: { tabs: [{ type: 'record:related_list', properties: { objectName: 'unrelated' } }] },
+    };
+    const { calls } = await open('sales_deal');
+    expect(drawn.first).toContain('unrelated');
+    expect(pointing(drawn.objects, 'sales_deal')).toEqual(['sales_zeta', 'sales_alpha']);
+    expect(wholeLists(calls)).toEqual([]);
+    expect(calls).not.toContain('object/unrelated');
+  });
+
   it('of an object no app lists in its menu: the same', async () => {
     const { calls } = await open('lone_order');
     expect(pointing(drawn.objects, 'lone_order')).toEqual(['lone_line']);
@@ -312,7 +331,9 @@ describe('a record embedded in the inbox reads by object (objectstack#42692)', (
   ])('%s: the views come from the view list', async (_label, over) => {
     const { calls } = await open('sales_deal', over);
     await waitFor(() => expect(defaultViewLabel(drawn.objects, 'sales_alpha')).toEqual(['All sales_alpha']));
-    expect(wholeLists(calls)).toEqual(['view']);
+    // objectstack#46443 — and the pages from the page list: the slots name objects
+    // to read. `RecordDetailView`, a stub here, reads the same pages itself.
+    expect(wholeLists(calls)).toEqual(['page', 'view']);
   });
 
   it('a draft preview reads the draft lists, and asks nothing by object', async () => {
