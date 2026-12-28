@@ -26,9 +26,9 @@
  * ## The target
  *
  * A company the engine offers for the object ({@link MoveCompanyEngine.owningCompanyTargets}):
- * one the caller can read, in the records' organization, never the top unit of
- * a group. {@link assertTargetCompany} is the one place that decides it. The
- * engine judges the value again on each write.
+ * one the caller can read and reaches, in the records' organization, never the top
+ * unit of a group. {@link assertTargetCompany} refuses any other before the first
+ * write. The write path judges the value again on each record.
  *
  * ## The details
  *
@@ -98,8 +98,8 @@ export interface MoveCompanyEngine extends Pick<UserWorkEngine, 'getConfigs' | '
   /** The registered object definition, `undefined` when no object has the name. */
   getSchema(object: string): unknown;
   /**
-   * The companies this caller may put a record of `object` in, by name.
-   * `organizationId` is the organization the records are in, where the caller's
+   * The companies this caller may put a record of `object` in, by name: those
+   * they can read and may name (`nameable-companies.ts`). `organizationId` is the organization the records are in, where the caller's
    * context names none.
    */
   owningCompanyTargets(object: string, options: { organizationId?: string; context: unknown }): Promise<OwningCompanyTarget[]>;
@@ -290,7 +290,9 @@ async function assertTargetCompany(
 ): Promise<void> {
   const targets = await engine.owningCompanyTargets(object, { ...(organizationId !== undefined ? { organizationId } : {}), context });
   if (!targets.some((target) => target.id === companyId)) {
-    throw invalid(`companyId "${companyId}" is no company of the organization that you can choose`, 'companyId');
+    throw invalid(
+      `companyId "${companyId}" is no company of the organization that you can choose for '${object}': you can choose a company you `
+        + "belong to, or one your write scope on the object covers", 'companyId');
   }
 }
 

@@ -53,6 +53,10 @@
  * write asks for a move to another company (`move-record-company.ts` in
  * `@objectstack/core`, [#44086]); so a system write and a move are judged here.
  *
+ * Whether a person REACHES the company they name is not asked here: the
+ * authorization step has refused that before ([#46272], `company-naming-gate.ts`
+ * in `@objectstack/plugin-security`).
+ *
  * ⛔ A unit is looked up inside the write's organization only, by a system write
  * too ({@link organizationOf}): the organization the context names, and where it
  * names none, the record's. Where neither names one (an object without the
@@ -158,9 +162,10 @@ export function carriesOwningCompany(schema: unknown): boolean {
 }
 
 /**
- * May this caller name the company of a record it creates? Anyone who may create
- * it, but the guest (ADR-0138 D1): an anonymous caller assigns nobody, a company
- * no more than an owner, so the create-side read-only strip keeps the column.
+ * May this caller name a company on a record it creates at all? Anyone who may
+ * create it, but the guest (ADR-0138 D1): an anonymous caller assigns nobody, a
+ * company no more than an owner, so the create-side read-only strip keeps the
+ * column. WHICH company is the authorization step's (module header).
  */
 export function callerMayNameOwningCompany(schema: unknown, context: ExecutionContext | undefined): boolean {
   const guest = context?.principalKind === 'guest' && !context.userId;

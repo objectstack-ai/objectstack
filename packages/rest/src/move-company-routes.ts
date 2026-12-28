@@ -27,9 +27,12 @@
  *   companies on offer. It writes nothing.
  * - The default answers `{ companyId, companies }`: the company the create would
  *   be given if the form named none (`null` for none), and the ones to choose
- *   from. It writes nothing. It asks for the create grant and for nothing else:
- *   whoever may create a record may choose its company. A caller who may not read
- *   the column on the object is told no company.
+ *   from: those the caller reaches on the object. It writes nothing. It asks for
+ *   the create grant and for nothing else. A caller who may not read the column on
+ *   the object is told no company. Two members stand only where a form needs them:
+ *   `companyName`, for a company the record gets and the caller could not choose
+ *   (a line under a master of another company), and `noOwnCompany`, where none can
+ *   be told and the caller belongs to none, so a form does not ask for one.
  * - The unit preview answers what saving another kind or another parent of
  *   business units would do to the company of people and of records
  *   (`UnitCompanyPreview`). It writes nothing, and every read is the caller's
@@ -48,8 +51,11 @@ import {
     moveRecordsToCompany,
     previewMoveToCompany,
     previewUnitCompanyChange,
+    resolveMemberCompanies,
     UserWorkTransferRefusal,
     type MoveCompanyEngine,
+    type OwningCompanyTarget,
+    type PostCompaniesEngine,
     type UnitCompanyChange,
 } from '@objectstack/core';
 import { handleRouteError, nestedRefusalEnvelope } from './error-response.js';
@@ -201,6 +207,24 @@ async function callerOfNewRecord(
     return { mayCreate: mayCreate === true, readsCompany: readable?.includes(SystemFieldName.OWNING_COMPANY_ID) === true };
 }
 
+/** What the default answers beside the company and the choice: see the module header. */
+async function formHintsOf(
+    engine: CompanyEngine, companyId: string | null, companies: readonly OwningCompanyTarget[], organizationId: string | undefined, context: unknown,
+): Promise<{ companyName?: string; noOwnCompany?: true }> {
+    if (companyId !== null) {
+        if (companies.some((company) => company.id === companyId)) return {};
+        const [unit] = await engine.find(UNIT_OBJECT, { where: { id: companyId }, fields: ['id', 'name'], limit: 1, context });
+        return isText(unit?.name) ? { companyName: unit.name } : {};
+    }
+    // Nothing to choose from: the form asks for nothing anyway.
+    if (companies.length === 0) return {};
+    const { userId, tenantId } = (context ?? {}) as { userId?: unknown; tenantId?: unknown };
+    const own = await resolveMemberCompanies(engine as unknown as PostCompaniesEngine, {
+        userId: isText(userId) ? userId : '', organizationId: isText(tenantId) ? tenantId : organizationId,
+    });
+    return own.companies.size === 0 && !own.fewerThanTwoCompanies ? { noOwnCompany: true } : {};
+}
+
 /**
  * Register the company routes: `RestServer#registerMoveCompanyEndpoints`' body,
  * called by that method with the server as `this`.
@@ -285,12 +309,13 @@ export function registerMoveCompanyEndpoints(this: MoveCompanyRouteHost, basePat
                 companyObjectDefinition(engine, object);
                 const caller = await callerOfNewRecord(await this.resolveSecurityService(environmentId, req), object, context);
                 if (!caller.mayCreate) return sendError(res, 403, 'PERMISSION_DENIED', `You may not create records of '${object}'`);
-                const organizationId = record[SystemFieldName.ORGANIZATION_ID];
+                const named = record[SystemFieldName.ORGANIZATION_ID];
+                const organizationId = isText(named) ? named : undefined;
                 const [companyId, companies] = await Promise.all([
                     caller.readsCompany ? engine.defaultOwningCompany(object, record, context) : null,
-                    engine.owningCompanyTargets(object, { ...(isText(organizationId) ? { organizationId } : {}), context }),
+                    engine.owningCompanyTargets(object, { ...(organizationId !== undefined ? { organizationId } : {}), context }),
                 ]);
-                return sendOk(res, { companyId, companies });
+                return sendOk(res, { companyId, companies, ...(await formHintsOf(engine, companyId, companies, organizationId, context)) });
             } catch (err) {
                 return sendRefusal(res, err, object);
             }

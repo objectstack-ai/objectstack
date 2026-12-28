@@ -540,11 +540,12 @@ describe('operation message catalog — the queue refusal, a sentence per verb',
   });
 });
 
-/** The refusal of a move to another company, said by plugin-security's `move-owning-company-gate`. */
-describe('operation message catalog — the refusal of a move to another company', () => {
-  it('every locale says it in a sentence of its own, placeholder-free and naming no grant or API name', () => {
+/** The refusals of a company a person names, said by plugin-security (step 3.5 and `company-naming-gate.ts`). */
+describe('operation message catalog — the refusals of a company', () => {
+  it.each(['record_company_change_denied', 'record_company_assign_denied', 'record_company_unreached'] as const)(
+    'every locale says %s in a sentence of its own, placeholder-free and naming no grant or API name', (key) => {
     for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
-      const text = catalog.record_company_change_denied;
+      const text = catalog[key];
       expect(text, locale).toBeTruthy();
       expect(text, locale).not.toMatch(/\{\{|allowTransfer|modifyAllRecords|owning_company_id|\[Security\]/);
       for (const sibling of ['permission_denied', 'record_owner_change_denied', 'record_queue_change_denied'] as const) {

@@ -30,14 +30,25 @@
  *
  * The companies of the organization that the caller can read, each judged by the
  * write's own rule (`stampOwningCompanies` on a row that names it): never the
- * top unit of a group, never a unit of another organization.
+ * top unit of a group, never a unit of another organization. And of those, the
+ * ones the caller may name on the object ([#46272], `resolveNameableCompanies`
+ * in `@objectstack/core`): the rule the authorization step refuses a create and a
+ * move by, over the write depth the `security` service answers. A kernel without
+ * that service limits nothing, here as on the write.
  */
 
+import {
+  EVERY_COMPANY_NAMEABLE,
+  resolveNameableCompanies,
+  type NameableCompanies,
+  type NamingDepth,
+  type PostCompaniesEngine,
+} from '@objectstack/core';
 import { referenceTargetOf, resolveInjectedSystemColumns } from '@objectstack/spec/data';
-import type { Logger } from '@objectstack/spec/contracts';
+import type { ISecurityService, Logger } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { SystemFieldName } from '@objectstack/spec/system';
-import type { ObjectQL } from './engine.js';
+import { SECURITY_SERVICE_SOURCE_SLOT, type ObjectQL } from './engine.js';
 import { isReadRefusal } from './engine-file-reference-hydration.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
 import { callerMayNameOwningCompany, stampOwningCompanies, type OwningCompanyHost } from './owning-company-stamp.js';
@@ -115,6 +126,28 @@ export async function defaultOwningCompany(
   return company !== undefined && await readAsCaller(engine, UNIT_OBJECT, company, ['id'], context, logger) ? company : null;
 }
 
+/** The caller's write depth on `object`, or `undefined` in a kernel without a `security` service. A service that fails answers for nobody: it throws. */
+async function writeDepthOf(engine: ObjectQL, object: string, context: ExecutionContext): Promise<NamingDepth | undefined> {
+  const source = (engine as unknown as Record<symbol, unknown>)[SECURITY_SERVICE_SOURCE_SLOT];
+  let service: Partial<Pick<ISecurityService, 'resolveWriteDepth' | 'resolveWriteScope'>> | undefined;
+  try {
+    service = typeof source === 'function' ? await source() : undefined;
+  } catch {
+    // Not registered: nothing limits a write in this kernel either.
+    return undefined;
+  }
+  if (typeof service?.resolveWriteDepth === 'function') return service.resolveWriteDepth(object, context as never);
+  return typeof service?.resolveWriteScope === 'function' ? { scope: await service.resolveWriteScope(object, context as never) } : undefined;
+}
+
+/** The companies this caller may name on `object`. One who acts for a person has that person's own companies, whatever either's depth. */
+async function nameableBy(engine: ObjectQL, object: string, context: ExecutionContext, organizationId: string | null): Promise<NameableCompanies> {
+  const depth = await writeDepthOf(engine, object, context);
+  if (!depth) return EVERY_COMPANY_NAMEABLE;
+  const userId = idOf(context.onBehalfOf?.userId) ?? idOf(context.userId);
+  return resolveNameableCompanies(engine as unknown as PostCompaniesEngine, { userId, organizationId, depth });
+}
+
 /** The companies this caller may put a record of `object` in, by name. `organizationId`: the record's, where the context names none. */
 export async function owningCompanyTargets(
   engine: ObjectQL, object: string, options: { organizationId?: string; context: ExecutionContext },
@@ -122,8 +155,9 @@ export async function owningCompanyTargets(
   const { context, organizationId } = options;
   const schema = engine.getSchema(object);
   if (!schema || !callerMayNameOwningCompany(schema, context) || !engine.getSchema(UNIT_OBJECT)) return [];
+  const organization = idOf(context.tenantId) ?? organizationId ?? null;
   const units = await engine.find(UNIT_OBJECT, {
-    where: { kind: 'company', [SystemFieldName.ORGANIZATION_ID]: idOf(context.tenantId) ?? organizationId ?? null },
+    where: { kind: 'company', [SystemFieldName.ORGANIZATION_ID]: organization },
     fields: ['id', 'name'],
     context,
   }) as Row[];
@@ -139,8 +173,11 @@ export async function owningCompanyTargets(
       throw err;
     }
   };
-  return units
-    .filter((_, index) => allowed(index))
+  const companies = units.filter((_, index) => allowed(index));
+  if (companies.length === 0) return [];
+  const nameable = await nameableBy(engine, (schema as { name?: string }).name ?? object, context, organization);
+  return companies
+    .filter((unit) => nameable.names(String(unit.id)))
     .map((unit) => ({ id: String(unit.id), name: idOf(unit.name) ?? String(unit.id) }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -45,6 +45,8 @@
  * | `record_queue_change_denied` | they tried to change which queue an existing record is in (put it in one, take it out, or move it to another) without the right to | ask an administrator |
  * | `record_queue_assign_denied` | they tried to create a record in a queue they do not belong to | leave the queue blank or choose one they belong to, or ask an administrator |
  * | `record_company_change_denied` | they tried to move this record to another company without the right to | ask an administrator |
+ * | `record_company_assign_denied` | they tried to create a record in a company they do not reach (ADR-0117 D2) | leave the company blank or choose one they reach, or ask an administrator |
+ * | `record_company_unreached` | they tried to move a record out of, or into, a company they do not reach (ADR-0117 D4) | ask an administrator |
  * | `master_record_edit_denied` / `master_record_read_denied` (and their `_opaque` forms) | they wrote a `controlled_by_parent` record (a detail) without the edit access (or, where the detail asks it, the read access) its master record requires | ask the master record's owner, or an administrator |
  * | `field_edit_denied` / `field_edit_denied_opaque` | they changed a field their permissions do not let them edit | undo that change, or ask an administrator |
  * | `record_locked` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change a record an approval in progress holds | wait until that approval is complete |
@@ -594,6 +596,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'You do not have permission to create a record in that queue. Leave the queue blank or choose a queue you belong to, or contact your administrator.',
     record_company_change_denied:
       'You do not have permission to move this record to another company. Contact your administrator if it needs to be moved.',
+    record_company_assign_denied:
+      'You can create a record only in a company you belong to, or in one your permissions for this kind of record cover. Leave the company blank or choose another, or contact your administrator.',
+    record_company_unreached:
+      'You can move a record only between companies you belong to, or that your permissions for this kind of record cover. Contact your administrator if it needs to be moved.',
     master_record_edit_denied:
       'You need edit access to the {{master}} this record belongs to. Contact the person who owns that {{master}}, or your administrator, if you need access.',
     master_record_edit_denied_opaque:
@@ -814,6 +820,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_queue_change_denied: '您无权更改这条记录所在的队列，如需调整请联系管理员。',
     record_queue_assign_denied: '您无权在该队列中创建记录，请将队列留空或选择您所属的队列，或联系管理员。',
     record_company_change_denied: '您无权把这条记录转到其他公司，如需调整请联系管理员。',
+    record_company_assign_denied: '您只能把记录建在自己所属的公司，或您对这类记录的权限覆盖的公司。请将公司留空或选择其他公司，或联系管理员。',
+    record_company_unreached: '您只能在自己所属的公司，或您对这类记录的权限覆盖的公司之间转移记录，如需调整请联系管理员。',
     master_record_edit_denied: '您需要拥有这条记录所属{{master}}的编辑权限，如需访问请联系该{{master}}的负责人或管理员。',
     master_record_edit_denied_opaque: '您需要拥有这条记录所属上级记录的编辑权限，如需访问请联系管理员。',
     master_record_read_denied: '您需要拥有这条记录所属{{master}}的查看权限，如需访问请联系该{{master}}的负责人或管理员。',
@@ -1003,6 +1011,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       '指定したキューにレコードを作成する権限がありません。キューを空欄にするか自分が所属するキューを選択するか、管理者にお問い合わせください。',
     record_company_change_denied:
       'このレコードを別の会社に移す権限がありません。移動が必要な場合は管理者にお問い合わせください。',
+    record_company_assign_denied:
+      'レコードを作成できるのは、自分が所属する会社、またはこの種類のレコードに対する自分の権限が及ぶ会社だけです。会社を空欄にするか別の会社を選択するか、管理者にお問い合わせください。',
+    record_company_unreached:
+      'レコードを移せるのは、自分が所属する会社、またはこの種類のレコードに対する自分の権限が及ぶ会社の間だけです。移動が必要な場合は管理者にお問い合わせください。',
     master_record_edit_denied:
       'このレコードが属する{{master}}の編集権限が必要です。アクセスが必要な場合は、その{{master}}の担当者または管理者にお問い合わせください。',
     master_record_edit_denied_opaque:
@@ -1226,6 +1238,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No tiene permiso para crear un registro en esa cola. Deje la cola vacía o elija una cola a la que pertenezca, o póngase en contacto con su administrador.',
     record_company_change_denied:
       'No tiene permiso para mover este registro a otra empresa. Póngase en contacto con su administrador si es necesario moverlo.',
+    record_company_assign_denied:
+      'Solo puede crear un registro en una empresa a la que pertenezca o en una que abarquen sus permisos para este tipo de registro. Deje la empresa vacía o elija otra, o póngase en contacto con su administrador.',
+    record_company_unreached:
+      'Solo puede mover un registro entre empresas a las que pertenezca o que abarquen sus permisos para este tipo de registro. Póngase en contacto con su administrador si es necesario moverlo.',
     master_record_edit_denied:
       'Necesita acceso de edición al registro de {{master}} al que pertenece este registro. Póngase en contacto con la persona responsable de ese registro de {{master}} o con su administrador si necesita acceso.',
     master_record_edit_denied_opaque:
