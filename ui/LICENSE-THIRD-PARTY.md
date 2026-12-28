@@ -10,7 +10,10 @@ redistributed in an Apache-2.0 work; each keeps its own licence and notice.
 ## Vercel AI Elements
 
 - **Upstream:** <https://elements.ai-sdk.dev/> · <https://registry.ai-sdk.dev>
-- **License:** MIT © Vercel, Inc.
+- **License:** Apache-2.0. Copyright 2023 Vercel, Inc. The text is the one in
+  [LICENSE](./LICENSE). Earlier versions of this file said MIT; upstream has
+  carried an Apache-2.0 `LICENSE` since 2025-08-20, before these files were
+  copied.
 - **Vendored into:** `packages/plugin-chatbot/src/elements/*.tsx`
 - **Components:** `conversation`, `message`, `prompt-input`, `reasoning`,
   `tool`, `sources`, `suggestion`, `code-block`, `loader`, `shimmer`.

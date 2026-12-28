@@ -1,7 +1,7 @@
 # @object-ui/plugin-chatbot
 
 Chatbot interface plugin for Object UI with full AI SDUI support, built on
-[Vercel AI Elements](https://elements.ai-sdk.dev) (MIT) and
+[Vercel AI Elements](https://elements.ai-sdk.dev) (Apache-2.0) and
 [shadcn/ui](https://ui.shadcn.com) (MIT).
 
 > Why AI Elements? They give us a production-grade, shadcn-style chat
