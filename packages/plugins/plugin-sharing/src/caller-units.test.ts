@@ -12,6 +12,7 @@
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { withRequestGrantRows } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysBusinessUnit, SysBusinessUnitMember, SysOrganization } from '@objectstack/platform-objects/identity';
@@ -35,7 +36,10 @@ beforeAll(async () => {
   await ql.init();
   ql.registerApp({
     id: 'com.objectstack.qa.caller-units', name: 'caller units', version: '1.0.0', type: 'plugin', scope: 'system',
-    objects: [SysOrganization, SysBusinessUnit, SysBusinessUnitMember],
+    objects: [
+      SysOrganization, SysBusinessUnit, SysBusinessUnitMember,
+      { name: 'sys_position', label: 'Position', tenancy: { enabled: false }, fields: { name: { name: 'name', type: 'text' } } },
+    ],
   } as never);
   await ql.syncSchemas();
 });
@@ -190,5 +194,94 @@ describe('[ADR-0170 D2] a read that fails', () => {
     }
     // The next operation reads again.
     expect(await new CallerUnits(ql as never).of('ann')).toHaveLength(2);
+  });
+});
+
+describe('[#46525] inside one inbound request the rows are read once', () => {
+  const sys = { context: { isSystem: true } };
+  const ask = (engine: SharingEngine, user = 'ann') => new CallerUnits(engine).of(user).then(sorted);
+  const LOW = [{ organization: A, direct: ['a_low'], reach: ['a_low', 'a_mid', 'a_top'] }];
+  let engine: SharingEngine;
+  let reads: string[];
+  beforeEach(async () => {
+    await member('ann', 'a_low', A);
+    ({ engine, reads } = watched());
+    // The first question sets the write watch: a request older than it holds nothing.
+    await withRequestGrantRows(() => ask(engine));
+    reads.length = 0;
+  });
+
+  it('for one person, however many operations ask; outside a request each operation reads', async () => {
+    await withRequestGrantRows(async () => {
+      expect(await ask(engine)).toEqual(LOW);
+      const once = reads.length;
+      for (let i = 0; i < 4; i++) expect(await ask(engine)).toEqual(LOW);
+      expect(reads).toHaveLength(once);
+      expect(await ask(engine, 'bob'), 'another person is another answer').toEqual([]);
+      expect(await ask(engine)).toEqual(LOW);
+    });
+    reads.length = 0;
+    await ask(engine);
+    const alone = reads.length;
+    await ask(engine);
+    expect(reads).toHaveLength(2 * alone);
+  });
+
+  it.each<[string, () => Promise<unknown>, unknown]>([
+    ['the membership is deleted', () => ql.delete('sys_business_unit_member', { where: { id: 'ann-a_low' }, ...sys } as never), []],
+    ['the membership ends', () => ql.update('sys_business_unit_member', { effective_to: at(-DAY) }, { where: { id: 'ann-a_low' }, ...sys } as never), []],
+    ['the unit is switched off', () => ql.update('sys_business_unit', { active: false }, { where: { id: 'a_low' }, ...sys } as never), []],
+    ['the unit is moved to the top', () => ql.update('sys_business_unit', { parent_business_unit_id: null }, { where: { id: 'a_low' }, ...sys } as never), [{ organization: A, direct: ['a_low'], reach: ['a_low'] }]],
+    ['the unit and its memberships are deleted', async () => {
+      await ql.delete('sys_business_unit_member', { where: { id: 'ann-a_low' }, ...sys } as never);
+      await ql.delete('sys_business_unit', { where: { id: 'a_low' }, ...sys } as never);
+    }, []],
+    ['a second membership begins', () => ql.insert('sys_business_unit_member', { id: 'ann-b_low', user_id: 'ann', business_unit_id: 'b_low', organization_id: B }, sys as never),
+      [...LOW, { organization: B, direct: ['b_low'], reach: ['b_low', 'b_top'] }]],
+  ])('%s in the same request: the next operation answers it', async (_what, change, after) => {
+    await withRequestGrantRows(async () => {
+      expect(await ask(engine)).toEqual(LOW);
+      await change();
+      expect(await ask(engine)).toEqual(after);
+    });
+  });
+
+  it('a write to a position ends the hold', async () => {
+    await withRequestGrantRows(async () => {
+      await ask(engine);
+      const once = reads.length;
+      await ql.insert('sys_position', { id: 'p1', name: 'clerk' }, sys as never);
+      // What a write that names no unit cannot change is read again all the same.
+      await driver.execute("UPDATE sys_business_unit SET active = 0 WHERE id = 'a_low'");
+      expect(await ask(engine)).toEqual([]);
+      expect(reads.length).toBeGreaterThan(once);
+    });
+  });
+
+  it('a membership whose last day passes within the request is judged from the same rows', async () => {
+    await driver.execute(`UPDATE sys_business_unit_member SET effective_to = '${at(DAY)}' WHERE id = 'ann-a_low'`);
+    await withRequestGrantRows(async () => {
+      expect(await ask(engine)).toEqual(LOW);
+      const once = reads.length;
+      vi.useFakeTimers({ now: Date.now() + 3 * DAY, toFake: ['Date'] });
+      try {
+        expect(await ask(engine)).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(reads).toHaveLength(once);
+    });
+  });
+
+  it('a unit switched off and rolled back is on again afterwards', async () => {
+    await withRequestGrantRows(async () => {
+      expect(await ask(engine)).toEqual(LOW);
+      await expect(ql.transaction(async () => {
+        await ql.update('sys_business_unit', { active: false }, { where: { id: 'a_low' }, ...sys } as never);
+        expect(await ask(engine)).toEqual([]);
+        throw new Error('undo');
+      }, sys.context as never)).rejects.toThrow('undo');
+      expect(await ask(engine)).toEqual(LOW);
+    });
   });
 });
