@@ -10,7 +10,8 @@
 //   ├─ East (company) └─ East sales (department): Zhang, and Li who may transfer
 //   └─ South (company)
 //
-// An account with contacts; a quote under it, and lines under the quote.
+// An account with contacts; a quote under it, and lines under the quote. An
+// account's ERP number and a quote's number are unique inside a company (#44085).
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
@@ -38,9 +39,9 @@ const object = (id: string, label: string, fields: Record<string, unknown>) => O
 const master = (reference: string) => Field.masterDetail(reference, { label: 'Of', required: true });
 
 const objects = [
-  object(ACCOUNT, 'Account', {}),
+  object(ACCOUNT, 'Account', { erp_number: Field.text({ label: 'ERP number', unique: 'company' }) }),
   object(CONTACT, 'Contact', { account: master(ACCOUNT) }),
-  object(QUOTE, 'Quote', { account: master(ACCOUNT) }),
+  object(QUOTE, 'Quote', { account: master(ACCOUNT), number: Field.text({ label: 'Number', unique: 'company' }) }),
   object(LINE, 'Quote line', { quote: master(QUOTE) }),
 ];
 
@@ -220,6 +221,30 @@ describe('[#44086] a person chooses the company of a record', () => {
     expect(report).toMatchObject({ updated: 2, failed: 1, failures: [{ id: 'mvc_no_such_record' }] });
     expect(await companyOf(ACCOUNT, one)).toBe('mvc_south');
     expect(await companyOf(ACCOUNT, two)).toBe('mvc_south');
+  });
+
+  it('[#44085] a record whose number the other company has is refused, it alone, and the preview named it', async () => {
+    await create('zhang', ACCOUNT, { erp_number: 'E-1', [COLUMN]: 'mvc_south' });
+    const other = await create('zhang', ACCOUNT, { [COLUMN]: 'mvc_south' });
+    await create('zhang', QUOTE, { account: other, number: 'Q-1' });
+    // Both companies may have it.
+    const same = await create('zhang', ACCOUNT, { erp_number: 'E-1' });
+    const free = await create('zhang', ACCOUNT, { erp_number: 'E-2' });
+    const [taken, open] = [await create('zhang', QUOTE, { account: free, number: 'Q-1' }), await create('zhang', QUOTE, { account: free, number: 'Q-2' })];
+
+    const ask = { ids: [same, free], companyId: 'mvc_south' };
+    const preview = await call('li', `${ACCOUNT}/move-company/preview`, ask);
+    expect(preview.duplicates).toEqual([same]);
+    expect(preview.details).toEqual([expect.objectContaining({ object: QUOTE, duplicates: [{ object: QUOTE, id: taken }], notCompared: 0 })]);
+    // Zhang may not move records, so is not told which numbers South uses.
+    expect(await call('zhang', `${ACCOUNT}/move-company/preview`, ask)).not.toHaveProperty('duplicates');
+
+    const report = await call('li', `${ACCOUNT}/move-company`, { ...ask, details: [QUOTE] });
+    expect(report).toMatchObject({ updated: 1, failed: 1, moved: [{ id: free }], failures: [{ id: same, code: 'UNIQUE_VIOLATION' }] });
+    expect(report.details[0]).toMatchObject({ object: QUOTE, updated: 1, failed: 1, failures: [{ id: taken, code: 'UNIQUE_VIOLATION' }] });
+    expect(report.failures[0].message).not.toMatch(/South|erp_number|mvc_/);
+    expect(await Promise.all([companyOf(ACCOUNT, same), companyOf(ACCOUNT, free), companyOf(QUOTE, taken), companyOf(QUOTE, open)]))
+      .toEqual(['mvc_east', 'mvc_south', 'mvc_east', 'mvc_south']);
   });
 
   it('the top unit, a department and an unknown unit are refused before anything is written', async () => {

@@ -6287,6 +6287,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/rest/src/meta-shipped-beside-disabled-row.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-shipped-beside-disabled-row.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-shipped-beside-disabled-row.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/rest/src/meta-view-label-not-invented.test.ts",
       "verb": "findOne",
       "pinned": 1
