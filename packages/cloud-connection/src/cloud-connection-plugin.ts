@@ -159,6 +159,8 @@ import {
     type TenancyPostureSource,
     credentialUseClientFor,
     transportPeerAddressOf,
+    admittingSessionAsk,
+    isAdmittingSessionEndedError,
 } from '@objectstack/core';
 import type { AuthSessionApi, IAuthService, IObjectQLEngine } from '@objectstack/spec/contracts';
 import { inProcessSessionReadInput } from '@objectstack/types';
@@ -1396,6 +1398,13 @@ export class CloudConnectionPlugin implements Plugin {
                     // stable across re-binds (claim verified cloud-side).
                     const stored = this.ledger.read();
                     const runtimeVersion = await reportedRuntimeVersion();
+                    // The binding outlives the request, and the control plane
+                    // makes it: asked right before, from the stored session.
+                    await admittingSessionAsk({
+                        authService: session.readFrom.authService,
+                        headers: c.req.raw.headers,
+                        userId: session.userId,
+                    })();
                     const bindResp = await fetch(`${cloudUrl}/api/v1/cloud-connection/bind`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', ...(cloudApiKey ? { Authorization: `Bearer ${cloudApiKey}` } : {}) },
@@ -1441,6 +1450,10 @@ export class CloudConnectionPlugin implements Plugin {
                     }
                     return c.json(bindJson, bindResp.status as any);
                 } catch (err: any) {
+                    if (isAdmittingSessionEndedError(err)) {
+                        return c.json({ success: false, error: { code: err.code, message: err.message } }, err.status);
+                    }
+                    if (isAuthzStoreUnavailableError(err)) throw err;
                     ctx.logger?.error?.('[CloudConnectionPlugin] bind/poll failed', err instanceof Error ? err : new Error(String(err)));
                     return c.json({ success: false, error: { code: 'ENVIRONMENT_BIND_FAILED', message: String(err?.message ?? err) } }, 502);
                 }

@@ -99,6 +99,11 @@ export interface AdminUserEndpointDeps {
   /** Is the better-auth phoneNumber plugin wired (#2766 V1.5)? */
   phoneNumberEnabled?(): boolean;
   /**
+   * Does the session that admitted the administrator still hold in the store?
+   * Asked right before a password is written, which cannot be taken back.
+   */
+  sessionHolds?: AdmittingSessionAsk;
+  /**
    * Is SSO-only mode on (`AuthManager.isSsoOnlyMode()`)? Read per call. Under
    * it, set-user-password refuses an IdP-provisioned target other than the
    * administrator themselves (`sso-only-local-password.ts`). Absent ⇒ off.
@@ -256,6 +261,7 @@ export interface EndpointResult {
   };
 }
 
+import { isAdmittingSessionEndedError, isAuthzStoreUnavailableError, type AdmittingSessionAsk } from '@objectstack/core';
 import { devSeedPasswordChoiceRefusal } from './dev-seed-credential.js';
 import { passwordRefusalInWords } from './password-refusal-words.js';
 import { createUserRefusalInWords } from './account-refusal-words.js';
@@ -960,6 +966,7 @@ export async function runAdminCreateUser(
   }
 
   const createAccount = async (): Promise<CreatedAccount | EndpointResult> => {
+    await deps.sessionHolds?.();
     let created: { user?: { id?: string; email?: string; name?: string } } | null;
     try {
       const authApi = await deps.getAuthApi();
@@ -1446,6 +1453,7 @@ export async function runAdminSetUserPassword(
     // credential account or create one for SSO/invite-onboarded users.
     const hashed = await authCtx.password.hash(resolved.password);
     const accounts = await authCtx.internalAdapter.findAccounts(userId);
+    await deps.sessionHolds?.();
     if (accounts.find((a) => a?.providerId === 'credential')) {
       await authCtx.internalAdapter.updatePassword(userId, hashed);
     } else {
@@ -1457,6 +1465,7 @@ export async function runAdminSetUserPassword(
       });
     }
   } catch (error) {
+    if (isAdmittingSessionEndedError(error) || isAuthzStoreUnavailableError(error)) throw error;
     return mapAuthApiError(error, 'set-user-password failed', deps.logger);
   }
 
