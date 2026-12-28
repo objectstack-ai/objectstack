@@ -283,6 +283,93 @@ describe('[ADR-0117] the company of old records', () => {
     expect(marksOf('payment')).toEqual({ p1: null, p2: 'east' });
   });
 
+  describe('[#44085] a number that is unique inside a company', () => {
+    const DUPLICATE = { object: 'bill', companyId: 'east', companyName: 'The east' };
+    beforeEach(() => {
+      define({ name: 'bill', fields: { name, number: { type: 'text', label: 'Number', unique: 'company' } } });
+      define({ name: 'bill_line', fields: { name, bill: master('bill') } });
+      old('bill', 'there', { owning_company_id: 'east', number: 'INV-001' });
+      old('bill', 'same', { owner_id: 'zhang', number: 'INV-001' });
+      old('bill', 'other_company', { owner_id: 'chen', number: 'INV-001' });
+      old('bill', 'fine', { owner_id: 'zhang', number: 'INV-002' });
+      old('bill', 'without', { owner_id: 'zhang', number: null });
+      old('bill_line', 'line', { bill: 'same' });
+    });
+
+    it('leaves the one record empty and lists it, on the dry run as on the apply, and fills the others', async () => {
+      const preview = await run(false);
+      expect(d.writes).toEqual([]);
+      const result = await run(true);
+      for (const report of [preview, result]) {
+        expect(report).toMatchObject({ empty: 5, decided: 4, undecided: 0, failures: [], duplicates: [{ ...DUPLICATE, recordId: 'same' }] });
+        expect(report.organizations[0]!.objects[0]).toMatchObject({ object: 'bill', empty: 4, decided: 3, duplicates: 1 });
+      }
+      expect(counts(result)).toEqual(counts(preview));
+      expect(marksOf('bill')).toEqual({ there: 'east', same: null, other_company: 'south', fine: 'east', without: 'east' });
+      // What is made from it takes the company it would have had.
+      expect(markOf('bill_line', 'line')).toBe('east');
+    });
+
+    it('says which records, that a person has to act, and does not call it a failed write', async () => {
+      const preview = formatOwningCompanyBackfillReport(await run(false)).join('\n');
+      expect(preview).toContain('number already used in their company, would stay empty: 1');
+      expect(preview).toContain('1 record(s) would stay without a company: it already has a record with the same value');
+      expect(preview).toContain('  • bill same: The east (east)');
+      const result = formatOwningCompanyBackfillReport(await run(true)).join('\n');
+      expect(result).toContain('1 record(s) stay without a company');
+      expect(result).toContain('Change the value on one of the two records, then run it again.');
+      expect(result).not.toContain('could not be written');
+    });
+
+    it('fills it once the number is another', async () => {
+      await run(true);
+      d.storeFor('bill').get('same')!.number = 'INV-003';
+      expect(await run(true)).toMatchObject({ empty: 1, written: 1, duplicates: [] });
+    });
+
+    it('of two old records with one number the first is filled, across pages too', async () => {
+      d.storeFor('bill').clear();
+      for (let i = 0; i < 700; i += 1) old('bill', `b${String(i).padStart(5, '0')}`, { owner_id: 'zhang', number: `N${i % 600}` });
+      const preview = await run(false);
+      const result = await run(true);
+      expect(preview.duplicates).toHaveLength(100);
+      expect(preview.duplicates[0]).toEqual({ ...DUPLICATE, recordId: 'b00600' });
+      expect([result.duplicates, result.written]).toEqual([preview.duplicates, 600]);
+    });
+
+    it('a number whose write failed is free for the next record that has it', async () => {
+      define({ name: 'bill', fields: { name, number: { type: 'text', label: 'Number', unique: 'company' } },
+        validations: [{ type: 'script', name: 'closed', message: 'Closed', condition: 'record.name == "first"', severity: 'error' }] });
+      old('bill', 'first', { owner_id: 'zhang', number: 'INV-009' });
+      old('bill', 'second', { owner_id: 'zhang', number: 'INV-009' });
+      const report = await run(true);
+      expect(report.failures.map((f) => f.recordId)).toEqual(['first']);
+      expect(report.duplicates.map((f) => f.recordId)).toEqual(['same']);
+      expect([markOf('bill', 'first'), markOf('bill', 'second')]).toEqual([null, 'east']);
+    });
+
+    it('a number another writer takes meanwhile is a duplicate as well, and the rest of the batch is written', async () => {
+      const updateMany = d.driver.updateMany;
+      d.driver.updateMany = async (o: string, ast: any, ...rest: any[]) => {
+        if (JSON.stringify(ast.where).includes('"fine"')) throw Object.assign(new Error('UNIQUE constraint failed: index'), { code: 'SQLITE_CONSTRAINT_UNIQUE' });
+        return updateMany(o, ast, ...rest);
+      };
+      const report = await run(true);
+      expect(report).toMatchObject({ empty: 5, decided: 3, written: 3, failures: [] });
+      expect(report.duplicates.map((f) => f.recordId)).toEqual(['fine', 'same']);
+      expect(counts(report)[0]).toEqual(['org_1', 'bill', { south: 1, east: 1 }, 0]);
+      expect(markOf('bill', 'without')).toBe('east');
+    });
+
+    it('before the column is there, the old records are compared with each other only', async () => {
+      old('bill', 'twin', { owner_id: 'zhang', number: 'INV-002' });
+      for (const row of d.storeFor('bill').values()) delete row.owning_company_id;
+      const report = await backfillOwningCompanies(engine, silent, { columnAbsent: () => true });
+      expect(report.duplicates.map((f) => f.recordId)).toEqual(['twin']);
+      expect(JSON.stringify(d.reads.filter(({ object }) => object === 'bill'))).not.toContain('owning_company_id');
+    });
+  });
+
   it('before the column is there, every record reads as empty', async () => {
     for (const [object, id, row] of [['b_order', 'ord', { owner_id: 'chen' }], ['a_invoice', 'inv', { owner_id: 'zhang', order: 'ord' }]] as const) {
       old(object, id, row);

@@ -14,6 +14,8 @@
  *   composed: refused in both modes.
  * - A database that the new release has not booted on yet has no column: the dry
  *   run reads its records as empty.
+ * - A record whose number its company already has (`unique: 'company'`) stays
+ *   empty and is listed, before and after.
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -68,7 +70,7 @@ const hostManifest = {
 };
 const instManifest = {
   id: INST, name: 'ocbi', version: '2.1.0', type: 'app', namespace: 'ocbi',
-  objects: [{ name: 'ocbi_visit', label: 'Visit', fields: { title: text('title') } }],
+  objects: [{ name: 'ocbi_visit', label: 'Visit', fields: { title: text('title'), number: { ...text('number'), unique: 'company' } } }],
 };
 const artifact = (...manifests: unknown[]) => ({
   manifest: { id: 'com.example.snlbundle', name: 'snlbundle', version: '1.0.0', type: 'app' },
@@ -166,7 +168,7 @@ beforeAll(async () => {
   await old('ocbh_order', 'ord', 'chen', { account: 'acc' });
   await old('ocbh_contract', 'con', 'zhang', { order: 'ord' });
   await old('ocbh_invoice', 'inv', 'zhang', { account: 'acc', order: 'ord' });
-  await old('ocbi_visit', 'vis', 'chen');
+  await old('ocbi_visit', 'vis', 'chen', { number: 'V-001' });
 }, CASE_TIMEOUT_MS);
 
 afterAll(() => {
@@ -251,8 +253,30 @@ describe('owning-companies over an installed app the release loads', () => {
     expect(await stored()).toEqual(EMPTY);
   }, CASE_TIMEOUT_MS);
 
+  it('[#44085] a record whose number its company already has stays empty and is listed; the run is no failure', async () => {
+    await sql(db, `INSERT INTO ocbi_visit (id, title, number, owner_id, organization_id, owning_company_id) VALUES ('held', 'held', 'V-001', 'chen', '${ORG}', 'south')`);
+    const duplicates = [{ object: 'ocbi_visit', recordId: 'vis', companyId: 'south', companyName: 'SOUTH' }];
+    for (const mode of [[], ['--apply', '--yes']]) {
+      const { payload, exitCode } = await run(...mode, '--json');
+      expect(payload.report).toMatchObject({ empty: 6, decided: 4, undecided: 1, duplicates, failures: [] });
+      expect(exitCode).toBe(0);
+    }
+    expect(await stored()).toMatchObject({ ...FILLED, vis: [null, OLD, 'head'] });
+
+    // Nothing else is left to write, and that is not "nothing to fill".
+    const again = await run();
+    expect(again.printed).toContain('  • ocbi_visit vis: SOUTH (south)');
+    expect(again.printed).toContain('Nothing to write: 1 record(s) hold a number their company already uses, and 1 have no company that can be decided.');
+    // The database is what refuses it: a write past the command does not pass either.
+    await expect(sql(db, "UPDATE ocbi_visit SET owning_company_id = 'south' WHERE id = 'vis'")).rejects.toThrow(/UNIQUE/);
+  }, CASE_TIMEOUT_MS);
+
   it('a database without the column yet: the dry run reads its records as empty, and --apply adds it', async () => {
     for (const table of ['ocbh_account', 'ocbh_order', 'ocbh_contract', 'ocbh_invoice', 'ocbi_visit']) {
+      // The index of a number that is unique inside a company holds the column.
+      for (const { name } of await sql(db, `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = '${table}' AND sql LIKE '%owning_company_id%'`)) {
+        await sql(db, `DROP INDEX "${name}"`);
+      }
       await sql(db, `ALTER TABLE ${table} DROP COLUMN owning_company_id`);
     }
     expect(counts((await run('--json')).payload)).toEqual(COUNTS);

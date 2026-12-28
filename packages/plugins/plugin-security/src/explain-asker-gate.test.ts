@@ -52,6 +52,7 @@
 // the write's own composition would admit the row.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { isAskedByAWrite } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { PermissionSetSchema } from '@objectstack/spec/security';
@@ -66,7 +67,7 @@ import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.j
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 import { PermissionEvaluator } from './permission-evaluator.js';
-import { explainAccess, explainAccessForAsker, type ExplainEngineDeps, type ExplainInput } from './explain-engine.js';
+import { explainAccess, explainAccessForAsker, explainRecordsForAsker, type ExplainEngineDeps, type ExplainInput } from './explain-engine.js';
 import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
 
 const SYS = { context: { isSystem: true } } as never;
@@ -580,6 +581,40 @@ describe('the read question, engine level: who it is asked of, and how often', (
       expect(rls?.outcome, verb).toBe('excluded');
       expect(rls?.rowFilter, verb).toEqual({ name: 'open' });
       expect(rls?.detail, verb).toMatch(/^The principal cannot read this record, so its by-id \w+ answers 404 RECORD_NOT_FOUND/);
+    }
+  });
+
+  it('[ruling 6429330267] a record the principal reads for itself alone: the write is not admitted, to the principal and to another asker alike, and the read is', async () => {
+    for (const asker of [EXPLAINED, ASKER]) {
+      for (const verb of VERBS) {
+        const onTheWritesBehalf = door(EXPLAINED);
+        const d = await explainFor({ ...deps(door()), recordAbsentToWrite: onTheWritesBehalf }, { object: OBJECT, operation: verb, context: EXPLAINED, recordId: STORED.id }, asker);
+        const write = WRITE_VERBS.includes(verb);
+        expect(d.record, verb).toMatchObject({ recordId: STORED.id, visible: !write });
+        expect(onTheWritesBehalf, `${verb}: asked of a write, once`).toHaveBeenCalledTimes(write ? 1 : 0);
+        if (write) expect(layerRecord(d, 'rls')?.detail, verb).toMatch(/^The principal reads this record by a right to read alone/);
+      }
+    }
+  });
+
+  it('[ruling 6429330267] many records at once: each is told as it is told alone, one the principal cannot read and one it reads for itself alone, in either order', async () => {
+    const [HIDDEN_ROW, FOR_ITSELF] = ['r_hidden', 'r_for_itself'];
+    const d: ExplainEngineDeps = {
+      ...deps(async (_o, id, c) => c === EXPLAINED && id === HIDDEN_ROW),
+      ql: { getSchema: () => ({ name: OBJECT, sharingModel: 'private', fields: { owner_id: { type: 'text' } } }) },
+      fetchRecord: async (_o, id) => ({ ...STORED, id }),
+      recordAbsentToWrite: async () => true,
+      sharingReadFilter: async () => ({ id: { $in: isAskedByAWrite() ? [] : [FOR_ITSELF] } }),
+    };
+    const asker = { context: ASKER, cannotRead: async () => false };
+    for (const verb of WRITE_VERBS) {
+      const input = { object: OBJECT, operation: verb, context: EXPLAINED };
+      for (const ids of [[HIDDEN_ROW, FOR_ITSELF], [FOR_ITSELF, HIDDEN_ROW]]) {
+        const alone = [];
+        for (const recordId of ids) alone.push((await explainAccessForAsker(d, { ...input, recordId }, asker)).record);
+        expect(alone, verb).toEqual(ids.map((recordId) => ({ recordId, visible: false, decidedBy: 'sharing' })));
+        expect((await explainRecordsForAsker(d, () => d, input, ids, asker)).records, `${verb}: ${ids.join(', ')}`).toEqual(alone);
+      }
     }
   });
 

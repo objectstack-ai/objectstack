@@ -768,6 +768,7 @@ export {
     OWNING_COMPANY_BACKFILL_DRY_RUN_NOTE,
 } from './owning-company-backfill.js';
 export type {
+    OwningCompanyBackfillDuplicate,
     OwningCompanyBackfillEngine,
     OwningCompanyBackfillFailure,
     OwningCompanyBackfillLogger,

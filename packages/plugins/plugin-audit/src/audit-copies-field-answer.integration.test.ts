@@ -188,7 +188,9 @@ describe('the audit copies of a record are served only where the reader\'s field
     expect(JSON.stringify(await ledger(MEMBER))).toContain(V.secret2);
     expect(await refusalOf(() => engine.find(ACTIVITY, { where: { ...scoped(), summary: { $contains: 'x' } }, context: MEMBER })))
       .toBeUndefined();
-    expect(await refusalOf(() => engine.find(LEDGER, { where: { new_value: { $contains: 'x' } }, context: MEMBER })))
+    // (The parent is named: with none, the query could match a row about a stored metadata item,
+    // which only an author or a holder of the audit capability may ask; `ledger-stored-item-rows`.)
+    expect(await refusalOf(() => engine.find(LEDGER, { where: { ...scoped(), new_value: { $contains: 'x' } }, context: MEMBER })))
       .toBeUndefined();
     expect(await refusalOf(() =>
       engine.find(ACTIVITY, { where: scoped(), orderBy: [{ field: 'summary', order: 'asc' }], context: MEMBER })))
