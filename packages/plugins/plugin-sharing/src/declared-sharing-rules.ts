@@ -168,9 +168,8 @@ export interface DeclaredSharingRule {
   recipientId: string;
   /**
    * [ADR-0172 D1] The width of a rule that takes its business unit from a field of the
-   * record (`record-unit-rule.ts`). The key is not authorable yet. A declaration that
-   * reaches the registry with it all the same carries it here, so that the rule is not
-   * served as a plain `field` rule.
+   * record (`record-unit-rule.ts`), as the declaration gives it: a word this version does
+   * not know is carried too, so that the rule is not served as a plain `field` rule.
    */
   expandAs?: string;
   accessLevel: ShareAccessLevel;

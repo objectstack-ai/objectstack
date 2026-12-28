@@ -244,16 +244,16 @@ export const SysSharingRule = ObjectSchema.create({
     // [ADR-0172 D1] The width of a rule that takes its business unit from a field
     // of each record (`record-unit-rule.ts`). Text and not a select: a word a
     // later release stored has to be read back as it is, so that the rule is
-    // refused and not served as something else. Both doors that store a rule
-    // refuse the column until an author can write the key (`rule-reference-refusal.ts`).
+    // refused and not served as something else. Both doors that store a rule judge it
+    // (`rule-reference-refusal.ts`).
     recipient_expand_as: Field.text({
       label: 'Business unit reach',
       required: false,
-      // Off the form, and ⛔ not `readonly`: a write that names it has to reach the
-      // refusal, and the engine would drop a read-only value and store the rule.
+      // Off the form, which has no control for it yet, and ⛔ not `readonly`: the
+      // engine would drop the value and store a rule that takes the unit for a user.
       hidden: true,
       maxLength: 100,
-      description: 'For a rule that shares each record with the business unit one of its fields names: whether the units below it are included. Not available yet.',
+      description: 'For a rule that shares each record with the business unit one of its fields names: whether the units below it are included.',
       group: 'System',
     }),
 

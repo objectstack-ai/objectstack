@@ -21,11 +21,8 @@ import { UNIT_WORDS } from './unit-rule-pass.js';
 /** The column of `sys_sharing_rule` that holds the width. */
 export const EXPAND_AS_COLUMN = 'recipient_expand_as';
 
-/** A rule as this plugin serves it: with the width, which the contract does not carry until an author can write it. */
-export type ServedSharingRule = SharingRuleRow & { readonly recipient_expand_as?: string | null };
-
 /** The parts of a rule that say whom it names. */
-export type RuleRecipient = Pick<ServedSharingRule, 'recipient_type' | 'recipient_expand_as'>;
+export type RuleRecipient = Pick<SharingRuleRow, 'recipient_type' | 'recipient_expand_as'>;
 
 /** The width `rule` carries, known here or not; `null` for every rule without one. */
 export function expandAsOf(rule: RuleRecipient): string | null {

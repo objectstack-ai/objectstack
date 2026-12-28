@@ -141,6 +141,7 @@ import { OwnedObjectBypassError } from './bypass-objects.js';
 import { reportUnitRowStorageAtBoot, storesUnitRows } from './unit-row-storage.js';
 import { installHierarchy, type InstalledHierarchy } from './hierarchy/hierarchy-wiring.js';
 import type { GuardableEngine } from './hierarchy/manager-chain-org-gate.js';
+import { RecordUnitBinding } from './record-unit-binding.js';
 import { reportUnservedUnitRules, scheduleUnitRowUpkeep, UNIT_ROW_UPKEEP_JOB_NAME, UnitRowUpkeep } from './unit-row-upgrade.js';
 import { CallerUnits } from './caller-units.js';
 import { OWN_SHARE_READ_OBJECT, ownShareRead } from './own-share-read.js';
@@ -548,6 +549,9 @@ export class SharingServicePlugin implements Plugin {
   /** [ADR-0170 D7] Where grants name a unit: what keeps them so beside servers of an earlier release, and where it is scheduled. */
   private unitRowUpkeep?: UnitRowUpkeep;
   private unitRowUpkeepJobs?: IJobService;
+  /** [ADR-0172 D2] There too: what binds the hooks of the rules that take their unit from the record, and how it stops hearing of changes. */
+  private recordUnits?: RecordUnitBinding;
+  private recordUnitsUnheard?: () => void;
   /** The declared-rule backfill has ended, or this start had none to run. */
   private declaredRuleBackfillDone = false;
   /** Where each rule's whole-rule recompute stands, across restarts. */
@@ -1035,6 +1039,7 @@ export class SharingServicePlugin implements Plugin {
     this.stopping = true;
     // The pass after a time zone change likewise.
     await this.zoneChanges?.stop();
+    this.recordUnitsUnheard?.();
     // The pass over passed dates likewise: it ends before its next person, and
     // leaves its watermark where the next boot's run starts.
     try { await this.passedDatesJobs?.cancel?.(PASSED_DATES_JOB_NAME); } catch { /* the job service is already gone */ }
@@ -1100,8 +1105,12 @@ export class SharingServicePlugin implements Plugin {
    * through them, and a record saved the other way would lose its unit's row.
    */
   private async startUnitRowStorage(engine: IObjectQLEngine, ruleService: SharingRuleService, ctx: PluginContext): Promise<boolean> {
-    if (!storesUnitRows(reportUnitRowStorageAtBoot(engine as any, ctx.logger as any))) return false;
-    ruleService.storeUnitRows();
+    const answer = reportUnitRowStorageAtBoot(engine as any, ctx.logger as any);
+    if (!storesUnitRows(answer)) {
+      ruleService.storePersonRows(answer.unmet[0]?.reason);
+      return false;
+    }
+    ruleService.storeUnitRows({ recordUnits: {} });
     this.unitRowUpkeep = new UnitRowUpkeep({
       engine,
       rules: ruleService,
@@ -1110,6 +1119,13 @@ export class SharingServicePlugin implements Plugin {
       shouldStop: () => this.stopping,
       bootPassesDone: () => this.ruleGrantsBootReconciled && this.declaredRuleBackfillDone,
     });
+    this.recordUnits = new RecordUnitBinding({
+      engine: engine as any, rules: ruleService, look: () => this.unitRowUpkeep!.run(), logger: ctx.logger as any,
+    });
+    this.recordUnits.bind();
+    let protocol: unknown;
+    try { protocol = ctx.getService('protocol'); } catch { /* a kernel with no door that saves metadata */ }
+    this.recordUnitsUnheard = this.recordUnits.followMutations(protocol);
     let jobs: IJobService | undefined;
     try { jobs = ctx.getService<IJobService>('job'); } catch { /* not composed — said by the scheduler */ }
     this.unitRowUpkeepJobs = await scheduleUnitRowUpkeep(this.unitRowUpkeep, jobs, ctx.logger as any);
@@ -1130,6 +1146,8 @@ export class SharingServicePlugin implements Plugin {
     try { startedEngine = ctx.getService<IObjectQLEngine>('objectql'); }
     catch { /* not up yet: `kernel:ready` below installs the hierarchy, or says there is no engine */ }
     if (startedEngine) this.installHierarchyOnce(ctx, startedEngine);
+    // [ADR-0172 D2] After the engine has taken the reloaded objects in, on the same hook.
+    ctx.hook('metadata:reloaded', async () => { await this.recordUnits?.refresh(); });
     ctx.hook('kernel:ready', async () => {
       // The engine SEEN WHOLE (`registerHook` / `unregisterHooksByPackage` /
       // `registerMiddleware` are all bound below), which is the `objectql`
@@ -1450,7 +1468,7 @@ export class SharingServicePlugin implements Plugin {
           // [#42847] …and so must the refusal of any other reference that names
           // nothing: an unknown object, position, team, business unit, queue,
           // recipient field or criteria field (`defineRule`'s own verdict).
-          if (this.service) bindRuleReferenceGuard(engine, this.service);
+          if (this.service) bindRuleReferenceGuard(engine, this.service, this.ruleService);
 
           // [ADR-0131 D6 regime C] …and so must the refusal of a row, new or
           // renamed, that takes a declared rule's name: `defineRule` makes it
@@ -1458,8 +1476,9 @@ export class SharingServicePlugin implements Plugin {
           // under another name plus the declared rule switched off in the
           // activation ledger, whose writes reconcile its grants at once.
           bindDeclaredRuleNameGuard(engine, this.ruleService);
-          // [ADR-0170 D5] Under unit rows the switch and what it removes are one transaction.
-          bindSharingRuleActivationReconcile(engine, this.ruleService, unitRows ? { requireTransaction: true } : {});
+          // [ADR-0170 D5, ADR-0172 D2] Under unit rows the switch and what it removes are one transaction,
+          // or one savepoint of the caller's.
+          bindSharingRuleActivationReconcile(engine, this.ruleService, unitRows ? { requireTransaction: 'savepoint' } : {});
 
           // [#2909 T1] Stamp `customized` on admin edits of seeded rules so
           // a customized copy keeps answering for its name — the declared
@@ -1857,6 +1876,8 @@ export class SharingServicePlugin implements Plugin {
       // because their object's storage cannot serve such a grant, and what the
       // passes below have to move. See `unit-row-upgrade.ts`.
       if (this.unitRowUpkeep) {
+        // [ADR-0172 D2] The seeds and the late plugins have registered their objects by now.
+        this.recordUnits?.bind();
         try {
           reportUnservedUnitRules(
             await ruleService.listEveryRule({}, { isSystem: true } as any), (rule) => ruleService.unitRuleRefusal(rule), ctx.logger as any,
@@ -1865,6 +1886,10 @@ export class SharingServicePlugin implements Plugin {
           ctx.logger.warn('SharingServicePlugin: the report of business-unit rules that share nothing failed', { error: err?.message });
         }
         await this.unitRowUpkeep.beforeBootPasses();
+      } else {
+        await ruleService.reportUnservedRecordUnitRules().catch((err: any) => ctx.logger.warn(
+          'SharingServicePlugin: the report of the rules that take a business unit from the record failed', { error: err?.message },
+        ));
       }
       try {
         // [#4433] EVERY stored rule, not `activeOnly` — a deactivated rule's

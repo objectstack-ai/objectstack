@@ -21,13 +21,30 @@
  * runs, and runs the whole pass of a rule that
  *
  *  - has a row that names a person;
- *  - is declared, and whose recorded version is the earlier release's; or
+ *  - is declared, and whose recorded version is the earlier release's;
+ *  - takes its unit from the record, and whose row of its pass does not carry the
+ *    version the rule has now (below); or
  *  - is owed a pass nobody runs: the write of a record that could not settle its
  *    rows says so (`unit-rule-record-write.ts`), and so does a pass that failed.
  *
  * It also removes rows that name a unit and whose `source_id` is no rule for a unit
  * that is served. A look that finds nothing makes three or four short reads of an index
  * for each rule that has rows, whatever their number, and none of the records.
+ *
+ * ## A rule that takes its unit from the record (ADR-0172 D7)
+ *
+ * A server of the release before it sees a plain `field` rule. It settles the records it
+ * saves as one, and removes rows of units; neither leaves a trace, so a start owes every
+ * served rule of this kind a whole pass, a declared one included, whatever is recorded
+ * ({@link UnitRowUpkeep.beforeBootPasses}; a stored rule has one at every start).
+ *
+ * It also changes such a rule without the lock of the object. A save open on a server of
+ * this release, which read the rule as it was, can then commit a row the rule no longer
+ * gives. That server clears the version in the rule's row, or writes one computed without
+ * the width, so a look finds it, and puts the pass after that save by the same lock
+ * (`UnitRuleRows.orderPass`). What remains is one interval after the later of the two
+ * commits, or two, plus the pass; longer while a transaction that wrote a record of the
+ * object stays open.
  *
  * ## The five lines of ADR-0169 D4 for a change of definition
  *
@@ -70,8 +87,8 @@ export const UNIT_ROW_UPKEEP_INTERVAL_MS = 5 * 60_000;
 /** What the upkeep asks of the rule service. */
 export type UnitRowUpkeepRules = Pick<
   SharingRuleService,
-  | 'declaredRuleScopesKnown' | 'evaluateRule' | 'listDeclaredRules' | 'listEveryRule' | 'reconcileDeclaredRule'
-  | 'storesUnitRows' | 'unitRuleRefusal' | 'withdrawUnservedUnitRows'
+  | 'declaredRuleScopesKnown' | 'evaluateRule' | 'listDeclaredRules' | 'listEveryRule' | 'orderRecordUnitPass'
+  | 'reconcileDeclaredRule' | 'storesUnitRows' | 'unitPassVersion' | 'unitRuleRefusal' | 'withdrawUnservedUnitRows'
 >;
 
 export interface UnitRowUpkeepDeps {
@@ -124,33 +141,43 @@ export class UnitRowUpkeep {
   private seen: ReadonlyMap<string, string> = new Map();
   /** The rules whose pass failed in the last run: nobody runs those either. */
   private failedBefore: ReadonlySet<string> = new Set();
+  /** The start could not owe what it owes: the first run does. */
+  private startOwes = false;
 
   constructor(private readonly deps: UnitRowUpkeepDeps) {}
 
   /**
    * Before the passes of a start: remove the rows that name a unit under no served
    * rule for one, and owe each declared rule that still has rows of people its pass,
-   * which a recorded version would otherwise spare it. Never throws.
+   * which a recorded version would otherwise spare it, and each that takes its unit
+   * from the record as well (module doc). Never throws.
    */
   async beforeBootPasses(): Promise<void> {
-    const { passes, logger } = this.deps;
+    const { logger } = this.deps;
     try {
       const standing = await this.standing();
       await this.withdrawUnserved(standing, { atStart: true });
-      const owed: string[] = [];
-      for (const rule of standing.rules.values()) {
-        if (isDeclaredSharingRule(rule) && this.isServedUnitRule(rule) && standing.held.get(rule.id)?.people) owed.push(rule.id);
-      }
-      if (owed.length === 0) return;
-      await passes.ensure(owed, standing.passes);
-      await passes.owe(owed);
+      await this.oweAtStart(standing);
     } catch (error) {
+      this.startOwes = true;
       logger?.warn?.(
         'SharingServicePlugin: could not read which sharing rules for a business unit still hold grants stored for each person; '
           + 'the run a few minutes from now looks again',
         { error: messageOf(error) },
       );
     }
+  }
+
+  private async oweAtStart(standing: Standing): Promise<void> {
+    const { passes } = this.deps;
+    const owed: string[] = [];
+    for (const rule of standing.rules.values()) {
+      if (!isDeclaredSharingRule(rule) || !this.isServedUnitRule(rule)) continue;
+      if (namesUnitOnRecord(rule) || standing.held.get(rule.id)?.people) owed.push(rule.id);
+    }
+    if (owed.length === 0) return;
+    await passes.ensure(owed, standing.passes);
+    if (await passes.mark(owed) < owed.length) throw new Error('no row could be written for some of the rules');
   }
 
   /** One look, and the passes it finds owed. A call during a run answers that run's report. */
@@ -171,7 +198,12 @@ export class UnitRowUpkeep {
   private async look(): Promise<UnitRowUpkeepReport> {
     const report = { passed: [] as string[], failed: [] as string[], withdrawn: 0, stopped: false };
     if (this.stopping || this.deps.bootPassesDone?.() === false) return { ...report, stopped: true };
-    const standing = await this.standing();
+    let standing = await this.standing();
+    if (this.startOwes) {
+      await this.oweAtStart(standing);
+      this.startOwes = false;
+      standing = await this.standing();
+    }
     report.withdrawn = await this.withdrawUnserved(standing);
     const waiting = this.waiting(standing.passes);
     const failed = new Set<string>();
@@ -228,6 +260,7 @@ export class UnitRowUpkeep {
     // Begun and not known to have stopped: another server runs it, and would hold the rule against this one.
     const pass = standing.passes.get(rule.id);
     if (pass?.owed && pass.begun) return false;
+    if (namesUnitOnRecord(rule) && pass?.version !== this.deps.rules.unitPassVersion(rule)) return true;
     const declared = standing.declared.get(rule.id);
     if (declared && isDeclaredSharingRule(rule) && standing.versions.get(rule.id) === declaredRuleVersion(declared)) return true;
     return standing.held.get(rule.id)?.people === true;
@@ -238,6 +271,7 @@ export class UnitRowUpkeep {
     const { engine, rules, shouldStop } = this.deps;
     const refused = rule.active && rules.unitRuleRefusal(rule) !== null;
     try {
+      if (rule.active && !refused) await rules.orderRecordUnitPass(rule);
       if (!isDeclaredSharingRule(rule)) {
         await rules.evaluateRule(rule.id, SYSTEM_CTX);
         return true;
@@ -385,14 +419,15 @@ export async function scheduleUnitRowUpkeep(
 /**
  * [ADR-0170 D3, "Where it cannot run"] Name each active rule for a business unit on an
  * object whose storage cannot match a person to a unit. It shares nothing, and the
- * start goes on.
+ * start goes on. One that takes its unit from the record says so itself, at `error`, in
+ * the pass every start runs of it (`UnitRuleRows`).
  */
 export function reportUnservedUnitRules(
   rules: readonly SharingRuleRow[], refusalOf: (rule: SharingRuleRow) => string | null, logger?: OptionalSharingLogger,
 ): string[] {
   const named = new Map<string, string>();
   for (const rule of rules) {
-    const reason = rule.active && !named.has(rule.id) ? refusalOf(rule) : null;
+    const reason = rule.active && !namesUnitOnRecord(rule) && !named.has(rule.id) ? refusalOf(rule) : null;
     if (reason !== null) named.set(rule.id, reason);
   }
   for (const [rule, reason] of named) {

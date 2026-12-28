@@ -26,11 +26,11 @@ export const OWDModel = z.enum([
  * `criteria` is the single enforced rule form (field-value predicates,
  * compiled to `criteria_json` and materialised as `sys_record_share`).
  * `owner`-type rules ("share records owned by members of X") were REMOVED
- * from the authoring surface: they depend on live team/position membership,
- * which the static materialiser cannot track (a membership change would have
- * to re-materialise every dependent rule). They return as an enforced form if
- * membership-reactive materialisation is designed; until then a rule that
- * validates but silently does nothing is an authoring trap (ADR-0078).
+ * from the authoring surface, because no executor ever ran one, and a rule that
+ * validates and then silently does nothing is an authoring trap (ADR-0078). A
+ * change of membership is no longer what stands in the way: it re-materialises
+ * the `position`, `team` and `queue` rules it reaches, and a grant to a business
+ * unit names the unit and is matched to its members at read time (ADR-0170).
  */
 export const SharingRuleType = z.enum([
   'criteria',     // Based on field values (e.g. Status = 'Open')
@@ -116,6 +116,11 @@ export const SharingLevel = enumWithRetiredValues([
  *   bootstrap's `mapRecipientType` maps `field` through, and
  *   `SharingRuleService.expandRecipientForRecord` reads the named column on
  *   each matched record — never rule-wide, and never wider than the column.
+ *   With `expandAs` ({@link SharingRuleExpandAs}) the field names a BUSINESS
+ *   UNIT instead of a user, and the record is shared with that unit, or with it
+ *   and the units below it (ADR-0169 D1, ADR-0172). It is declared and never
+ *   inferred from the field: without the key a field that holds a unit is
+ *   refused as a recipient, and is not read as a user.
  *
  * ⛔ No `manager` member (same ruling). "Share with the owner's manager" is
  * authored as a user field the application stores on the record — a snapshot
@@ -144,6 +149,19 @@ export const ShareRecipientType = z.enum([
   'queue',
   'field',
 ]);
+
+/**
+ * [ADR-0169 D1, ADR-0172 D1] What the field of a `type: 'field'` recipient names
+ * when it names no user: a business unit, and how far below it the rule reaches.
+ * Each value is the rule-wide recipient type of the same word, so a record is
+ * shared as a rule naming that unit would share it.
+ *
+ * - `business_unit` — the members of the unit the record names.
+ * - `unit_and_subordinates` — those, and the members of every unit below it.
+ *
+ * ⛔ A value joins this list with the executor that serves it, never before.
+ */
+export const SharingRuleExpandAs = z.enum(['business_unit', 'unit_and_subordinates']);
 
 /**
  * Base Sharing Rule
@@ -181,11 +199,11 @@ const BaseSharingRuleSchema = strictObject(
     },
     guidance: {
       ownedBy:
-        '`ownedBy` belongs to the removed `owner`-type sharing rule — it depends on live ' +
-        'team/position membership, which the static materialiser cannot track, so it was ' +
-        'removed from the authoring surface (ADR-0078). Only `criteria` rules are ' +
-        'authorable; express membership-shaped access via RLS dynamic membership ' +
-        '(§7.3.1) or business-unit depth scopes (ADR-0057).',
+        '`ownedBy` belongs to the removed `owner`-type sharing rule, which no executor ever ran, so it was ' +
+        'removed from the authoring surface (ADR-0078). Only `criteria` rules are authorable. To share each ' +
+        "record with the business unit it belongs to, name the record's own unit field: " +
+        "`sharedWith: { type: 'field', value: 'owning_unit', expandAs: 'business_unit' }`. Access that follows " +
+        'the owner of a record is a business-unit depth scope of a permission set (ADR-0057).',
     },
     history:
       'Until this shape was closed, these were dropped silently — the rule still parsed, so a share the ' +
@@ -209,6 +227,12 @@ const BaseSharingRuleSchema = strictObject(
   {
     surface: 'this sharing-rule recipient',
     aliases: { id: 'value', target: 'value' },
+    guidance: {
+      resolveAs:
+        '`resolveAs` belongs to the approver of an approval step, not to a sharing rule. The key here is ' +
+        "`expandAs`: with `type: 'field'` it says that the field names a business unit, and how far the rule " +
+        "reaches (`expandAs: 'business_unit'` or `expandAs: 'unit_and_subordinates'`).",
+    },
     history:
       'Until this shape was closed, these were dropped silently — the recipient still parsed, so the ' +
       'grant could land on the wrong principal without a diagnostic.',
@@ -218,10 +242,32 @@ const BaseSharingRuleSchema = strictObject(
     value: z.string().describe(
       'The recipient principal: the id or code of the user / team / position / business unit, the machine ' +
       'name of a queue — or, for ' +
-      "`type: 'field'`, the snake_case name of a user-typed field on the record whose value names the " +
-      'user or users to share each matched record with',
+      "`type: 'field'`, the snake_case name of a field on the record: a user-typed one whose value names the " +
+      'user or users to share each matched record with, or, with `expandAs`, one that names a business unit',
+    ),
+    expandAs: SharingRuleExpandAs.optional().describe(
+      "Only with `type: 'field'`: the field names a business unit, and each matched record is shared with the " +
+      'members of that unit (`business_unit`), or of it and every unit below it (`unit_and_subordinates`). ' +
+      'The field is a single lookup or master-detail to `sys_business_unit` that the application declares. ' +
+      'Without this key the field names users',
     ),
   }).superRefine((recipient, ctx) => {
+    // [ADR-0169 D1] Beside any other type the key would say nothing: those name
+    // their recipient themselves. Refused, not ignored (ADR-0078).
+    if (recipient.expandAs !== undefined && recipient.type !== 'field') {
+      const unit = recipient.type === 'business_unit' || recipient.type === 'unit_and_subordinates';
+      ctx.addIssue({
+        code: 'custom',
+        path: ['expandAs'],
+        message:
+          `\`sharedWith.expandAs\` belongs to \`type: 'field'\` alone (got type '${recipient.type}'). It says what the ` +
+          'named field of the record holds. ' +
+          (unit
+            ? 'This rule names its business unit itself, and `type` already says how far it reaches: delete the key.'
+            : "Delete the key, or name the record's business-unit field: " +
+              "`{ type: 'field', value: 'owning_unit', expandAs: 'business_unit' }`."),
+      });
+    }
     // [#14103] A `field` recipient's `value` is a FIELD NAME, not a principal id,
     // so it has a grammar the other members' opaque ids do not: the machine-name
     // shape every `FieldSchema.name` carries. Refusing here, at authoring, keeps
@@ -255,16 +301,20 @@ const BaseSharingRuleSchema = strictObject(
         code: 'custom',
         path: ['value'],
         message:
-          `\`sharedWith.value\` must name a user-typed field on the record when \`type\` is 'field' ` +
-          `(got ${JSON.stringify(recipient.value)}). ` +
-          'A field name is snake_case (`assignees`, `manager_user`) — not a principal id and not a dotted ' +
-          'path: the recipient is read from that one column on each matched record, never walked from it. ' +
-          "To share with the owner's manager, store the manager in a user field on the record and name that field.",
+          `\`sharedWith.value\` must name a ${recipient.expandAs === undefined ? 'user-typed' : 'business-unit'} field ` +
+          `on the record when \`type\` is 'field' (got ${JSON.stringify(recipient.value)}). ` +
+          (recipient.expandAs === undefined
+            ? 'A field name is snake_case (`assignees`, `manager_user`) — not a principal id and not a dotted ' +
+              'path: the recipient is read from that one column on each matched record, never walked from it. ' +
+              "To share with the owner's manager, store the manager in a user field on the record and name that field."
+            : 'A field name is snake_case (`owning_unit`) — not the id of a business unit and not a dotted path: the unit ' +
+              'is read from that one column on each matched record. To share with one unit that is the same for every ' +
+              "record, name it in `value` with `type: 'business_unit'` and no `expandAs`."),
       });
     }
   }).describe(
     'The recipient of the shared access: a principal resolved once per rule, or — `type: field` — the ' +
-    'user or users named by a field on each matched record',
+    'user or users, or with `expandAs` the business unit, named by a field on each matched record',
   ),
 
   // ADR-0010 — runtime protection envelope (internal — set by loader).
@@ -307,12 +357,14 @@ export const CriteriaSharingRuleSchema = lazySchema(() => BaseSharingRuleSchema.
  * — plus `field`, the record-relative recipient (#14103): resolved per matched
  * record from a user-typed column on it. Its services half, #15072, landed:
  * `expandRecipientForRecord` resolves it per record, so a `field` rule seeds
- * at bootstrap like any other instead of being skipped there.
+ * at bootstrap like any other instead of being skipped there. With `expandAs`
+ * that column names a business unit, and the grant is one row that names the
+ * unit (ADR-0172).
  *
  * The whole authorable surface is enforced — nothing here validates and then
  * silently does nothing (ADR-0078). Removed to keep it that way: `owner`-type
- * rules (`ownedBy` — live-membership-dependent, needs membership-reactive
- * re-materialisation that is not designed yet) and the `group` / `guest`
+ * rules (`ownedBy` — no executor ever ran one; membership itself is followed
+ * today, see {@link SharingRuleType}) and the `group` / `guest`
  * recipients (`group` renamed → `team`; anonymous access is the public-form
  * grant / share-link surface). A `condition` the compiler cannot lower
  * (functions, cross-object traversal) is skipped and logged — never seeded as
@@ -330,7 +382,7 @@ export const CriteriaSharingRuleSchema = lazySchema(() => BaseSharingRuleSchema.
  * authoring shape is only as safe as the least-validating path that writes it.
  *
  * Kept as the `SharingRuleType`-discriminated form so a future enforced rule
- * type (e.g. membership-reactive owner-based) re-joins as a union member.
+ * type (e.g. an owner-based one) re-joins as a union member.
  */
 export const SharingRuleSchema = CriteriaSharingRuleSchema;
 
@@ -342,6 +394,7 @@ export type CriteriaSharingRule = z.input<typeof CriteriaSharingRuleSchema>;
 export type CriteriaSharingRuleParsed = z.infer<typeof CriteriaSharingRuleSchema>;
 export type OWDModel = z.input<typeof OWDModel>;
 export type ShareRecipientType = z.input<typeof ShareRecipientType>;
+export type SharingRuleExpandAs = z.input<typeof SharingRuleExpandAs>;
 export type SharingLevel = z.input<typeof SharingLevel>;
 export type SharingRuleType = z.input<typeof SharingRuleType>;
 
