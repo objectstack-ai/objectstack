@@ -413,7 +413,7 @@ export function ObjectSettingsPanel({
             {t(sharingDescKey, locale)}
           </p>
           {editOptions.length > 0 && audiences.includes('company') && (
-            <p data-testid="owd-company-note" className="text-[11px] text-muted-foreground">
+            <p data-testid="owd-company-note" className="text-2xs text-muted-foreground">
               {t('engine.studio.settings.whoCompanyNote', locale)}
             </p>
           )}

@@ -77,6 +77,7 @@ import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js'
 import { navItemLabelText } from '../metadata-admin/previews/navItemLabel.js';
 import { readFields } from '../metadata-admin/previews/object-fields-io.js';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
+import { isCompanySharingModel } from '@objectstack/spec/data';
 import { audiencesFor, type VisibilityAudience } from '../defaultVisibilityChoices.js';
 import {
   cbpMasterDetailDefaultsRequired,
@@ -842,6 +843,15 @@ export function PackageOwdOverviewPanel({
   }, [doSave, locale]);
 
   const say = (key: string) => t(key, locale);
+  // The line for a customer with one company, where a row offers "own company" or, read-only, shows it.
+  const saysOwnCompany =
+    loaded &&
+    !loadError &&
+    rowState.some(({ row, edit }) =>
+      readOnly
+        ? isCompanySharingModel(edit.internal)
+        : edit.internal !== 'controlled_by_parent' && row.audiences.includes('company'),
+    );
   return (
     <div className="flex h-full flex-col" data-testid="owd-overview">
       {/* objectui#12456 — the overview's title and subtitle are the item
@@ -1009,6 +1019,11 @@ export function PackageOwdOverviewPanel({
               })}
             </tbody>
           </table>
+        )}
+        {saysOwnCompany && (
+          <p data-testid="owd-company-note" className="mt-3 px-2 text-2xs text-muted-foreground">
+            {t('engine.studio.settings.whoCompanyNote', locale)}
+          </p>
         )}
       </div>
     </div>

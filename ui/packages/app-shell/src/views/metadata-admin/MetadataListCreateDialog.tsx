@@ -293,21 +293,23 @@ function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated
                   onPick={(m) => setOwd(m as CustomSharingModel)}
                   className="h-auto rounded px-2 py-1 text-[12px]"
                   testId="create-object-owd"
+                  describedBy="create-object-owd-means"
                 />
               </label>
               <label className="block">
-                <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.settings.sharingEdit', locale)}</span>
+                <span className="mb-1 block text-2xs text-muted-foreground">{t('engine.studio.settings.sharingEdit', locale)}</span>
                 <StudioPicker
                   value={owd}
                   options={editOptions}
                   onPick={(m) => setOwd(m as CustomSharingModel)}
-                  className="h-auto rounded px-2 py-1 text-[12px]"
+                  className="h-auto rounded px-2 py-1 text-xs"
                   testId="create-object-owd-edit"
+                  describedBy="create-object-owd-means"
                 />
               </label>
             </div>
-            <span className="mt-1 block text-[11px] text-muted-foreground">{t(OWD_DESC_KEYS[owd], locale)}</span>
-            <span className="mt-1 block text-[11px] text-muted-foreground">{t('engine.studio.settings.whoCompanyNote', locale)}</span>
+            <span id="create-object-owd-means" className="mt-1 block text-[11px] text-muted-foreground">{t(OWD_DESC_KEYS[owd], locale)}</span>
+            <span className="mt-1 block text-2xs text-muted-foreground">{t('engine.studio.settings.whoCompanyNote', locale)}</span>
             <span className="mt-1 block text-[11px] text-muted-foreground">{t('engine.studio.data.owdHint', locale)}</span>
           </div>
         </>

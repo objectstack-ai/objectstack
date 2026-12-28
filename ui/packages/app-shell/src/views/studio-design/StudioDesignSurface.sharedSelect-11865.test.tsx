@@ -215,6 +215,10 @@ describe('New object picks its record sharing with the shared Select (objectui#1
     const trigger = await openNewObject();
     expect(trigger).toHaveAccessibleName(en('engine.studio.settings.sharingModel'));
     expect(screen.getByTestId('create-object-owd-edit')).toHaveAccessibleName(en('engine.studio.settings.sharingEdit'));
+    // What the choice means is read with either picker.
+    for (const id of ['create-object-owd', 'create-object-owd-edit']) {
+      expect(screen.getByTestId(id)).toHaveAccessibleDescription(en('engine.studio.settings.sharingDescPrivate'));
+    }
   });
 
   it.each(OWD_WRITES.map((row) => [`→ ${row[0]} / ${row[1]}`, ...row] as const))('%s', async (_name, see, edit, json) => {

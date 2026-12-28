@@ -4,7 +4,7 @@
  * objectstack#41583 — "check a person's access" answers in plain words, read
  * from the explain report's structured fields:
  *
- *  1. for the three seed cases — allowed through a position, allowed through
+ *  1. for the seed cases — allowed through a position, allowed through
  *     a personal exception, denied — the dialog's 能 / 不能 and its source are
  *     the engine's answer for the same inputs: `explainSeedCases.fixture.json`
  *     is a byte-identical copy of `@objectstack/plugin-security`'s
@@ -38,7 +38,7 @@ import { endDayOf } from '../positions/members/membersModel.js';
 // Seeded from this file (the DOM environment's `URL` is not node's, so no `new URL(rel, import.meta.url)`).
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SEED = JSON.parse(readFileSync(join(HERE, 'explainSeedCases.fixture.json'), 'utf8')) as Record<
-  'position' | 'exception' | 'denied',
+  'position' | 'exception' | 'denied' | 'company' | 'companyExternal',
   ExplainDecision
 >;
 
@@ -66,7 +66,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 import { ExplainAccessDialog, explainAnswerOf, type ExplainObjectOption } from './ExplainAccessDialog';
 
 const POSITIONS: Record<string, string> = { sales_rep: '销售代表', everyone: '全体成员' };
-const SETS: Record<string, string> = { crm_sales_user: 'CRM 销售用户', deal_desk: '交易审批台', member_default: '成员基础权限' };
+const SETS: Record<string, string> = { crm_sales_user: 'CRM 销售用户', deal_desk: '交易审批台', member_default: '成员基础权限', external_default: '外部成员基础权限' };
 const positionLabel = (name: string) => POSITIONS[name] ?? name;
 const setLabel = (name: string) => SETS[name] ?? name;
 
@@ -563,20 +563,32 @@ describe('[#41802] an adjusted answer is marked as adjusted', () => {
     expect(say(opened, '商机', 'update').lines[0]).toBe('来自：岗位「销售代表」 → 权限集「CRM 销售用户」（本组织已调整；应用默认：不允许）。');
   });
 
+  it('own company is said on the engine\'s own answer, whose depth is `own`; an external member is told only the depth', () => {
+    for (const d of [SEED.company, SEED.companyExternal]) {
+      expect(layerOf(d, 'depth').scope).toBe('own');
+      expect(d.principal).not.toHaveProperty('posture');
+    }
+    expect(say(SEED.company, '客户', 'update').lines.join('')).toContain('能编辑哪些记录：按默认：本公司可编辑。');
+    expect(say(SEED.companyExternal, '客户', 'update').lines.join('')).toContain('能编辑哪些记录：本人负责的，加上默认可见的');
+    // A depth wider than `own` is still what the answer says: the default comes with it.
+    const wider = structuredClone(SEED.company);
+    layerOf(wider, 'depth').scope = 'own_and_reports';
+    expect(say(wider, '客户', 'update').lines.join('')).toContain('本人及下属负责的，加上默认可见的');
+  });
+
   it('own company is named where it opens records to this person for this operation, and nowhere else', () => {
     const reach = (operation: ExplainDecision['operation'], model: string, effect: 'private' | 'read' | 'public', posture?: 'EXTERNAL') => {
-      const d = structuredClone(SEED.position);
+      const d = structuredClone(SEED.company);
       d.operation = operation;
       if (posture) d.principal.posture = posture;
       layerOf(d, 'owd_baseline').owd = { model, effect };
-      layerOf(d, 'depth').scope = undefined;
       return say(ExplainDecisionSchema.parse(d), '客户', operation as 'read').lines.join('');
     };
     expect(reach('read', 'company_read', 'private')).toContain('本公司可查看');
-    expect(reach('update', 'company_read', 'private')).toContain('仅负责人');
+    expect(reach('update', 'company_read', 'private')).toContain('本人负责的');
     expect(reach('update', 'public_read_company_write', 'private')).toContain('所有人可查看，本公司可编辑');
-    expect(reach('delete', 'company_read_write', 'private')).toContain('仅负责人');
-    expect(reach('read', 'company_read', 'private', 'EXTERNAL')).toContain('仅负责人');
+    expect(reach('delete', 'company_read_write', 'private')).toContain('本人负责的');
+    expect(reach('read', 'company_read', 'private', 'EXTERNAL')).toContain('本人负责的');
   });
 
   it('R1: with no provenance in the report, the phase-1 sentences stand unchanged', () => {

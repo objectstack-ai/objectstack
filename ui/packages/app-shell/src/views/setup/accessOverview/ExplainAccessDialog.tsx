@@ -31,6 +31,7 @@ import { useLocalization, useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter, useMetadata } from '@object-ui/react';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { defaultVisibilityReach, isCompanySharingModel, isCustomSharingModel } from '@objectstack/spec/data';
+import { BUILTIN_IDENTITY_ORG_EXTERNAL } from '@objectstack/spec/identity';
 import type { ExplainDecision } from '@objectstack/spec/security';
 import { membershipOrganization } from '../../metadata-admin/organization-members.js';
 import { readCandidates, type MemberPerson } from '../positions/members/membersReads.js';
@@ -197,10 +198,12 @@ function rowRulesOf(d: ExplainDecision): 'limits' | 'mayLimit' | 'none' {
 /**
  * Whether "own company" in the declared default opens records to this person for
  * this operation. `effect` is only what is left without it. It opens reading and
- * editing, never a delete, and nothing to an external member.
+ * editing, never a delete, and nothing to an external member. The report says
+ * the `posture` only where a record is asked about, and the positions always.
  */
 function opensToOwnCompany(d: ExplainDecision, owd: Owd): boolean {
-  if (!isCompanySharingModel(owd.model) || d.principal.posture === 'EXTERNAL') return false;
+  if (!isCompanySharingModel(owd.model)) return false;
+  if (d.principal.posture === 'EXTERNAL' || d.principal.positions?.includes(BUILTIN_IDENTITY_ORG_EXTERNAL)) return false;
   const { read, write } = defaultVisibilityReach(owd.model);
   if (d.operation === 'read' || d.operation === 'export') return read === 1;
   return d.operation === 'update' && write === 1;
@@ -224,14 +227,16 @@ function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
   }
   const owd = layerOf(d, 'owd_baseline')?.owd;
   const depth = layerOf(d, 'depth');
-  if (depth?.scope) {
+  const byCompany = owd !== undefined && opensToOwnCompany(d, owd);
+  // The depth `own` is there for every member; own company in the default opens more than it.
+  if (depth?.scope && !(byCompany && depth.scope === 'own')) {
     return w.c('explain.records', {
       op: verb,
       reach: w.c(`explain.reach.${depth.scope}` as AccessOverviewCopyKey),
     });
   }
   if (!owd) return null;
-  const owdKey = opensToOwnCompany(d, owd) ? sharingCopyKey(owd.model!) : sharingCopyKey(
+  const owdKey = byCompany ? sharingCopyKey(owd.model!) : sharingCopyKey(
     owd.effect === 'private'
       ? 'private'
       : owd.effect === 'read'

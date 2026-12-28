@@ -925,7 +925,7 @@ export function DefaultVisibilityDialog({
         >
           <div className="grid gap-4 sm:grid-cols-2">
             {(['see', 'edit'] as const).map((side) => (
-              <div key={side} className="space-y-2" role="radiogroup" aria-labelledby={`owd-${side}-title`} data-testid={`owd-${side}`}>
+              <div key={side} className="space-y-2" role="radiogroup" aria-labelledby={`owd-${side}-title`} aria-describedby={side === 'edit' ? 'owd-limit' : undefined} data-testid={`owd-${side}`}>
                 <div id={`owd-${side}-title`} className="text-sm font-medium">{c(side === 'see' ? 'owd.who.see' : 'owd.who.change')}</div>
                 {audiences.map((value) => {
                   // Narrowing who sees takes editing along, so the control never holds a pair the save would refuse.
@@ -964,7 +964,7 @@ export function DefaultVisibilityDialog({
           </div>
           <div className="space-y-1 text-xs text-muted-foreground" data-testid="owd-notes">
             {audiences.includes('company') ? <p>{c('owd.who.companyNote')}</p> : null}
-            <p>{c('owd.who.limit')}</p>
+            <p id="owd-limit">{c('owd.who.limit')}</p>
           </div>
           {changed ? (
             <div

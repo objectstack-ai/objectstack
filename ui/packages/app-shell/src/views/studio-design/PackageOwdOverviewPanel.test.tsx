@@ -228,6 +228,35 @@ describe('PackageOwdOverviewPanel — read-only', () => {
   });
 });
 
+describe('PackageOwdOverviewPanel — the line for a customer with one company', () => {
+  it('stands under the table where a row offers own company', async () => {
+    renderPanel(freshServer());
+    await screen.findByTestId('owd-row-crm_account');
+    expect(screen.getByTestId('owd-company-note')).toHaveTextContent(t('engine.studio.settings.whoCompanyNote', 'en-US'));
+  });
+
+  it('is absent where no row offers it, and where a read-only package shows no such value', async () => {
+    const parentOnly = freshServer();
+    parentOnly.objects = { crm_case: parentOnly.objects.crm_case! };
+    const { unmount } = renderPanel(parentOnly);
+    await screen.findByTestId('owd-row-crm_case');
+    expect(screen.queryByTestId('owd-company-note')).toBeNull();
+    unmount();
+
+    renderPanel(freshServer(), { readOnly: true });
+    await screen.findByTestId('owd-row-crm_account');
+    expect(screen.queryByTestId('owd-company-note')).toBeNull();
+  });
+
+  it('stands in a read-only package that has such a value', async () => {
+    const server = freshServer();
+    server.objects.crm_account!.sharingModel = 'company_read';
+    renderPanel(server, { readOnly: true });
+    await screen.findByTestId('owd-row-crm_account');
+    expect(screen.getByTestId('owd-company-note')).toBeTruthy();
+  });
+});
+
 describe('PackageOwdOverviewPanel — deep-link highlight', () => {
   it('marks the highlighted object row', async () => {
     renderPanel(freshServer(), { highlightObject: 'crm_contact' });

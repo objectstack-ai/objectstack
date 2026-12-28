@@ -720,6 +720,7 @@ describe('[#41795] who sees records by default, set through the default visibili
     });
     expect(within(dialog).getByRole('radiogroup', { name: '谁能看' })).toBe(within(dialog).getByTestId('owd-see'));
     expect(within(dialog).getByRole('radiogroup', { name: '谁能改' })).toBe(within(dialog).getByTestId('owd-edit'));
+    expect(within(dialog).getByTestId('owd-edit')).toHaveAccessibleDescription('「谁能改」不会超过「谁能看」，因为看不到的记录不能改。');
     expect(within(dialog).getByTestId('owd-notes')).toHaveTextContent('只有一家公司的话，不用管「本公司」，它等于所有人。');
     expect(choices('edit')).toEqual(['owner', 'company', 'everyone *']);
 
