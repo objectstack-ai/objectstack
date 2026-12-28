@@ -176,10 +176,17 @@ export function flattenNavigation(items: readonly any[]): any[] {
   return flattenNavigationWithGroups(items).map((leaf) => leaf.item);
 }
 
-/** The app's served navigation tree, or `undefined` when it serves none. */
+/**
+ * The app's served navigation, its `navigation` then every
+ * `areas[].navigation` (objectstack#46479), or `undefined` when it serves none.
+ */
 function navigationOf(app: unknown): unknown[] | undefined {
-  const navigation = app && typeof app === 'object' ? (app as { navigation?: unknown }).navigation : undefined;
-  return Array.isArray(navigation) ? navigation : undefined;
+  const { navigation, areas } = (app && typeof app === 'object' ? app : {}) as { navigation?: unknown; areas?: unknown };
+  const trees = [
+    navigation,
+    ...(Array.isArray(areas) ? areas : []).map((area) => (area as { navigation?: unknown } | null)?.navigation),
+  ].filter(Array.isArray);
+  return trees.length > 0 ? trees.flat() : undefined;
 }
 
 /** The report names the `type: 'report'` entries of `items` name, at any depth. */
