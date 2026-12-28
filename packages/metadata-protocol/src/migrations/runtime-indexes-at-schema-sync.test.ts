@@ -250,6 +250,16 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
         expect(standing.verdict).toBe('unreadable');
         expect(standing.detail).toContain('no such column: v');
         expect(standing.detail).not.toContain(SENTINEL);
+
+        // Whether the organization column takes NULL, which MySQL is asked on its own.
+        const refusingForm = async (sql: string) => {
+            if (sql.includes('is_nullable')) throw fault;
+            return [{ present: 1, version: '8.0.46' }];
+        };
+        const setting = await readRuntimeIndexStanding(refusingForm, SYS_SETTING_TABLE, 'mysql2');
+        expect(setting.verdict).toBe('unreadable');
+        expect(setting.detail).toContain('no such column: v');
+        expect(setting.detail).not.toContain(SENTINEL);
     });
 
     it('readRuntimeIndexStanding: the declared index of the same name is `missing`, and an absent table costs no refused statement', async () => {

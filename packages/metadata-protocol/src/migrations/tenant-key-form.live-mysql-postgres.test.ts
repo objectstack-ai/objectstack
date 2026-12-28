@@ -277,6 +277,21 @@ for (const dialect of DIALECTS) {
             expect(await definitions()).toEqual(built);
         });
 
+        it('a pass after the boot went on holds nothing back, and rebuilds an index a table rebuild lost', async () => {
+            const { schemaSynced, ready } = boot(false);
+            await schemaSynced();
+            await ready();
+            const built = await definitions();
+            if (dialect.client === 'mysql2') {
+                // A table rebuild loses no index there, so a kernel builds each one once.
+                expect(await schemaSynced()).toEqual(['built-earlier', 'built-earlier']);
+                return;
+            }
+            for (const index of [SETTING_INDEX, PREFERENCE_INDEX]) await db.exec(`DROP INDEX ${index}`);
+            expect(await schemaSynced()).toEqual(['created', 'created']);
+            expect(await definitions()).toEqual(built);
+        });
+
         it('a database that lost its guard to a refused boot gets it back from the next boot that goes on', async () => {
             await loseTheGuard();
             for (const table of TABLES) {
