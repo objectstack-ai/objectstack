@@ -2016,6 +2016,13 @@ const zhHant = {
       noSingleDateDimension: '該報表的時間範圍未指定維度，而資料集“{{dataset}}”聲明瞭 {{total}} 個日期維度（{{found}}），這裡需要恰好一個。請在報表的 dateRange.dimension 中指定日期維度。',
       dimensionWithoutField: '資料集“{{dataset}}”的日期維度“{{dimension}}”沒有對應的欄位，報表無法按這段時間篩選。',
     },
+    userFilters: {
+      label: '報表篩選',
+      covers: '選中一項就包含它下面的所有層級，並且只統計你能開啟的記錄。',
+      coversChosen: '選中後只統計選中的記錄，不包含它們下面的層級。',
+      tooLarge: '“{{label}}”中的選擇連同下級超過 {{limit}} 條記錄。請選擇更下面的一級再檢視數字。',
+      belowUnreadable: '讀取不到“{{label}}”中所選項的下級，因此不顯示數字（{{reason}}）。',
+    },
     aggregate: {
       count: '計數',
       countDistinct: '去重計數',
@@ -4205,6 +4212,7 @@ const zhHant = {
     },
     saveFailed: '部分改動沒有儲存：{{reason}}',
     editorOpen: '請先儲存或取消儀表盤、報表的修改，再進入設計模式。',
+    nothingChangedHere: '設計模式下不能在這裡做任何更改。',
     menu: {
       title: '選單',
       addItem: '新增選單項',

@@ -2016,6 +2016,13 @@ const zh = {
       noSingleDateDimension: '该报表的时间范围未指定维度，而数据集“{{dataset}}”声明了 {{total}} 个日期维度（{{found}}），这里需要恰好一个。请在报表的 dateRange.dimension 中指定日期维度。',
       dimensionWithoutField: '数据集“{{dataset}}”的日期维度“{{dimension}}”没有对应的字段，报表无法按这段时间筛选。',
     },
+    userFilters: {
+      label: '报表筛选',
+      covers: '选中一项就包含它下面的所有层级，并且只统计你能打开的记录。',
+      coversChosen: '选中后只统计选中的记录，不包含它们下面的层级。',
+      tooLarge: '“{{label}}”中的选择连同下级超过 {{limit}} 条记录。请选择更下面的一级再查看数字。',
+      belowUnreadable: '读取不到“{{label}}”中所选项的下级，因此不显示数字（{{reason}}）。',
+    },
     aggregate: {
       count: '计数',
       countDistinct: '去重计数',
@@ -4205,6 +4212,7 @@ const zh = {
     },
     saveFailed: '部分改动没有保存：{{reason}}',
     editorOpen: '请先保存或取消仪表盘、报表的修改，再进入设计模式。',
+    nothingChangedHere: '设计模式下不能在这里做任何更改。',
     menu: {
       title: '菜单',
       addItem: '添加菜单项',

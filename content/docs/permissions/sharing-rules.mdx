@@ -13,8 +13,8 @@ security is the one layer that narrows.
 
 ## Organization-Wide Defaults (OWD)
 
-Each object declares its baseline with `sharingModel` — one of exactly four
-canonical values (the legacy aliases `read` / `read_write` /
+Each object declares its baseline with `sharingModel` — one of the
+values below and nothing else (the legacy aliases `read` / `read_write` /
 `full` were removed):
 
 ```typescript
@@ -28,7 +28,10 @@ export const LeaveRequest = ObjectSchema.create({
 | Value | Description |
 |-------|-------------|
 | `private` | Owner only (+ scope-depth grants and record shares) |
+| `company_read` | The owner and the people of the record's company read; writes stay owner-scoped |
+| `company_read_write` | The people of the record's company read and edit |
 | `public_read` | All users can read; writes stay owner-scoped |
+| `public_read_company_write` | All users can read; the people of the record's company edit |
 | `public_read_write` | All users can read and edit |
 | `controlled_by_parent` | Access follows the master record (master-detail children): a write asks edit access on it, or only read access with `sharing.controlledByParent.writeRequiresMasterRead: true`; a row whose optional master is empty is its owner's, plus View All / Modify All on the object |
 
@@ -50,9 +53,44 @@ export const LeaveRequest = ObjectSchema.create({
 > where the object is saved live or published (Studio, the metadata API, MCP)
 > and by `os validate`, `os build` and `os lint`
 > (`security-private-no-readable-owner`). Declare `ownership: 'user'` to keep the
-> object private to each record's owner, or one of the other three models. An
+> object private to each record's owner, or `public_read`, `public_read_write`
+> or `controlled_by_parent`. An
 > object already stored or installed that way still loads, and the server names
 > it in a warning at start.
+
+### Own company
+
+In a group of companies, "own company" is the middle answer between "the owner"
+and "everyone", for reading and for editing apart: with
+`public_read_company_write` the whole group reads the customers and each company
+edits its own.
+
+- **Whose company.** A record is its company's by the company it is marked with
+  (`owning_company_id`), and a person belongs to the companies of every business
+  unit they are a member of. The positions they hold do not count here. Someone
+  who is a member of units in two companies has both.
+- **A record marked with the group itself** is reached by the people of every
+  company in it. A record marked with no company is reached by nobody this way,
+  and a person in no business unit gets nothing by it.
+- **With fewer than two companies it reads as "everyone".** An app may declare
+  it before the second company exists. An agent acting for a person is the
+  exception: it updates then only what it updates on a `private` object.
+- **Editing means updating.** Deleting, giving the record to another owner and
+  managing its shares stay with the owner and with those a permission set gives
+  that right. `allowTransfer` alone gives a colleague no change of owner: the
+  record has to be theirs, or they may edit it by another right, such as an edit
+  share. Moving it to another queue or another company is refused the same way.
+  With fewer than two companies the grant works as under `public_read_write`.
+- **External members and guests get nothing by it**, however many companies
+  there are.
+- **The object's records have to name a company.** The platform marks records
+  that have a user owner (`ownership: 'user'`, the default) in tables it stores.
+  On any other object these values are refused, where the object is declared and
+  where it is saved. A `controlled_by_parent` detail takes none: it follows its
+  master.
+
+It adds access and takes none away: shares, sharing rules and the record scopes of
+permission sets work as beside `private`, and reach across companies.
 
 ### How `viewAllRecords` / `modifyAllRecords` interact with the OWD
 
@@ -134,10 +172,9 @@ Two things the bits do **not** override, regardless of the OWD:
 - **The Layer 0 tenant wall** — always ANDs on top.
 
 None of this is an enterprise/open-core split: both bits are enforced by the
-open-source `plugin-security`. The only enterprise-resolved axis is the
-**hierarchy depth scopes** (`own_and_reports` / `unit` / `unit_and_below`),
-which fail closed to owner-only without the `@objectstack/security-enterprise`
-resolver.
+open-source `plugin-security`, and the **hierarchy depth scopes**
+(`own_and_reports` / `unit` / `unit_and_below`) by the open-source
+`plugin-sharing`.
 
 **Recipe — "owners edit their own records, supervisors edit all":** bind an
 OR-widening RLS policy to a supervisor position in a permission set, e.g.

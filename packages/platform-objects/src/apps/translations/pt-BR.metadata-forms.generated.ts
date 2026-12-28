@@ -3501,6 +3501,14 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Detalhamento",
         helpText: "Clique em uma linha/célula agregada para abrir os registros subjacentes"
       },
+      userFilters: {
+        label: "Filtros do leitor",
+        helpText: "Por que as pessoas podem filtrar este relatório ao lê-lo. O que elas escolhem não é salvo."
+      },
+      "userFilters.dimensions": {
+        label: "Filtrar por",
+        helpText: "Agrupamentos da fonte de dados que apontam para registros, como um armazém ou um grupo de itens. Um grupo inclui também os grupos abaixo dele."
+      },
       blocks: {
         label: "Blocos",
         helpText: "Sub-relatórios vinculados a conjuntos de dados (somente relatório combinado)"
@@ -3855,6 +3863,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "measures.duration": {
         label: "Duração",
         helpText: "Mede o tempo entre dois campos de data e hora de cada registro."
+      },
+      "measures.balance": {
+        label: "Saldo",
+        helpText: "Lê tudo antes do período escolhido, ou até o último dia dele, em vez de apenas o que está dentro do período. Para somas e contagens, como o estoque no início e no fim de um mês."
       },
       "measures.synonyms": {
         label: "Sinônimos",

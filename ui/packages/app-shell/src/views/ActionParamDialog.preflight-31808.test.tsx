@@ -38,7 +38,8 @@ vi.mock('@object-ui/fields', async (importOriginal) => ({
   ),
 }));
 
-import { SchemaRendererContext } from '@object-ui/react';
+import { MemoryRouter } from 'react-router-dom';
+import { MetadataCtx, SchemaRendererContext } from '@object-ui/react';
 import { ActionParamDialog, type ParamDialogState } from './ActionParamDialog';
 import { resolveParamDialogCompanion } from './actionDialogCompanion';
 
@@ -95,10 +96,12 @@ let apiFetch: ReturnType<typeof vi.fn>;
  */
 async function openDialog(
   action: Record<string, unknown>,
-  { record = { id: 'pkg_1', name: 'crm' }, fill }: {
+  { record = { id: 'pkg_1', name: 'crm' }, fill, wrapper }: {
     /** `null`: a runner whose context names no record. */
     record?: Record<string, unknown> | null;
     fill?: PreflightReadFiller;
+    /** What stands around the dialog, for a case that needs a router or metadata. */
+    wrapper?: React.ComponentType<{ children: React.ReactNode }>;
   } = {},
 ) {
   const runner = new ActionRunner(record ? { record } : {});
@@ -114,7 +117,7 @@ async function openDialog(
       </SchemaRendererContext.Provider>
     );
   }
-  render(<Host />);
+  render(<Host />, { wrapper });
   runner.setParamCollectionHandler((params, dispatched, _interpolate, _run, interpolateRead) =>
     new Promise((resolve) => {
       void resolveParamDialogCompanion(undefined, dispatched?.name, undefined, {
@@ -497,5 +500,45 @@ describe('a param\'s `visible` reads the preflight answer (objectstack#44049)', 
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe('a linked value of the answer (objectstack#46181)', () => {
+  const metadata = { apps: [], getItem: async (_type: string, name: string) => ({ name }) } as never;
+  const inApp = ({ children }: { children: React.ReactNode }) => (
+    <MetadataCtx.Provider value={metadata}>
+      <MemoryRouter initialEntries={['/apps/cloud/package/record/pkg_1']}>{children}</MemoryRouter>
+    </MetadataCtx.Provider>
+  );
+  const fields = [
+    { path: 'verdict.findingSet', format: 'text', recordLink: { object: 'finding_set', recordId: 'verdict.id' } },
+    { path: 'findings', format: 'table', columns: [{ path: 'table', recordLink: { object: 'finding', recordId: 'id' } }] },
+  ];
+  const fill = () => {
+    fireEvent.change(screen.getByTestId('widget-environment_id'), { target: { value: 'env_1' } });
+    fireEvent.change(screen.getByTestId('widget-version'), { target: { value: '2.0.0' } });
+  };
+
+  it('opens its record in a new tab, so what the user typed stays', async () => {
+    apiFetch.mockResolvedValue(answer({
+      success: true,
+      data: { findings: [{ id: 'f1', table: 'crm_account' }], verdict: { id: 'v1', findingSet: 'set-1' } },
+    }));
+    await openDialog(installAction({ fields }), { wrapper: inApp });
+    fill();
+    const field = await screen.findByRole('link', { name: 'set-1' });
+    expect(field.getAttribute('href')).toBe('/apps/cloud/finding_set/record/v1');
+    expect(field.getAttribute('target')).toBe('_blank');
+    const cell = screen.getByRole('link', { name: 'crm_account' });
+    expect(cell.getAttribute('href')).toBe('/apps/cloud/finding/record/f1');
+    expect(cell.getAttribute('target')).toBe('_blank');
+  });
+
+  it('draws plain text where no router stands above', async () => {
+    apiFetch.mockResolvedValue(answer({ success: true, data: { findings: [], verdict: { id: 'v1', findingSet: 'set-1' } } }));
+    await openDialog(installAction({ fields }));
+    fill();
+    expect((await screen.findAllByText('set-1')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });

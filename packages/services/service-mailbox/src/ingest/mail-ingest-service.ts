@@ -80,7 +80,7 @@
  *    read gate serves (Q4 A). A mailbox in another organization is not found.
  */
 
-import { FILE_ATTACHMENT_SERVICE, type IFileAttachmentService } from '@objectstack/spec/contracts';
+import { FILE_ATTACHMENT_SERVICE, type IFileAccessDelegate, type IFileAttachmentService } from '@objectstack/spec/contracts';
 import { keysetWalk } from '@objectstack/types';
 import {
   MAILBOX_ADMIN_CAPABILITY,
@@ -88,6 +88,7 @@ import {
   MAIL_ASSOCIATION_OBJECT,
   MAIL_MESSAGE_OBJECT,
 } from '../mail-read-visibility.js';
+import { mailDownloadBasis, mayReadMailFiles } from '../mail-file-access.js';
 import { dedupeKeyOf } from './dedupe-key.js';
 import { parseInlineForward } from './inline-forward.js';
 import {
@@ -355,8 +356,11 @@ function describeRefusal(err: unknown): string {
  * The ingest seam and the re-match action. The engine is resolved on each
  * call, never cached at construction, so a plugin may build this before the
  * engine's own registration completes.
+ *
+ * It is also the `IFileAccessDelegate` that `sys_mail_message` names: which
+ * file reads and downloads of a message it admits is `mail-file-access.ts`.
  */
-export class MailIngestService {
+export class MailIngestService implements IFileAccessDelegate {
   private readonly matcher: MailRecordMatcher;
   /** Whether the absence of the identity objects the door reads has been said. */
   private reportedNoIdentityObjects = false;
@@ -529,6 +533,19 @@ export class MailIngestService {
     );
     for await (const page of walk.pages()) await this.rematchPage(engine, organizationId, page, result);
     return result;
+  }
+
+  /** `IFileAccessDelegate`: may this caller read a message's files? */
+  authorizeFileRead(messageId: string, context: unknown): Promise<boolean> {
+    return mayReadMailFiles(this.options.engine(), messageId, context);
+  }
+
+  /** `IFileAccessDelegate`: what a download of a message's files is judged on. */
+  downloadBasis(
+    messageId: string,
+    context: unknown,
+  ): Promise<{ own: boolean; records: Array<{ object: string; recordId: string }> }> {
+    return mailDownloadBasis(this.options.engine(), messageId, context);
   }
 
   private async rematchPage(

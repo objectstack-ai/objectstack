@@ -280,6 +280,16 @@ export {
   type RequestSessionReadHandle,
 } from './request-session-read.js';
 
+// What a door asks before it hands out something that outlives the request:
+// does the session that admitted the caller still hold in the store?
+export {
+  storedSessionReadInput,
+  admittingSessionAsk,
+  keepWhileSessionHolds,
+  isAdmittingSessionEndedError,
+  type AdmittingSessionAsk,
+} from './admitting-session.js';
+
 // The ONE own-row delete door (`DELETE <route>` removes one row, only the
 // caller's own): read as the caller, check the owner column, remove as the
 // system attributed to the caller. Each object supplies its door descriptor.
@@ -991,6 +1001,9 @@ export {
   recordsNameAnOrganization,
   unitedCompanyReach,
 } from './company-reach.js';
+export {
+  OWN_COMPANY_DEFAULT_WITHHELD_KEY, ownCompanyDefaultWithheld, withOwnCompanyDefaultWithheld, withOwnCompanyDefaultWithheldFromTransfer,
+} from './own-company-default.js';
 
 // [#11968] Authorization caching SUBSTRATE, TTL-bounded and invalidated over a
 // best-effort cross-node channel — the channel contract and the boot-time

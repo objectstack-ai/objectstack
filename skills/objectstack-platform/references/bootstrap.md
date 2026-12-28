@@ -202,10 +202,8 @@ resolve through it:
 - **Tier-gated** — `ai`, `ai-studio`, `i18n`, `ui`, `auth`: dedicated blocks
   in `serve.ts` `run()` open their tier instead
   (`ai`/`ai-studio` through the intent-driven AI block).
-- **Enterprise / cloud** — `hierarchy-security` ships in
-  `@objectstack/security-enterprise`, loaded through `plugins[]`; `ai-seat`,
-  `governance`, `audit-compliance` and `access-policy-console` are resolved
-  only by cloud's objectos-runtime.
+- **Cloud** — `ai-seat`, `governance`, `audit-compliance` and
+  `access-policy-console` are resolved only by cloud's objectos-runtime.
 
 The authoritative list is `PLATFORM_CAPABILITY_TOKENS`
 (`@objectstack/spec`, `kernel/platform-capabilities.ts`) — an unknown token is
@@ -215,8 +213,7 @@ The authoritative list is `PLATFORM_CAPABILITY_TOKENS`
   explicit instance in `plugins:` always shadows capability resolution.
 - **Declaring is a demand** covers a provider-table token or `ai`/`ai-studio`
   YOU declared; one the platform auto-injects for you stays best-effort (warn
-  and continue). An enterprise / cloud token with no provider only warns at
-  boot.
+  and continue). A cloud token with no provider only warns at boot.
 - **`auth` implies `email`**, even under `--preset minimal`: auth callbacks
   need the mail service.
 - **Keep `automation` whenever `plugins:` lists a connector** — connector

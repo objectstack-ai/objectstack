@@ -102,6 +102,34 @@ function rowSlotOf(row: { package_id?: unknown }): string | null {
 }
 
 /**
+ * [#46404, ADR-0150 D3] The row of a code-only type a delete on the legacy
+ * raw-engine path removes, of every stored row of the name (`rows`, in the
+ * order the store answers them). FROM (`main` 7644abf8): the first one,
+ * whatever its package and state.
+ *
+ *  - Naming a package: that package's row, and no other.
+ *  - Naming none: never a disabled package's ({@link hiddenHolderOf}). Of
+ *    several others, the first one, as before.
+ *  - A draft discard removes a draft. A delete removes the published row, and
+ *    a draft where no published row is addressed, as before.
+ */
+function codeOnlyRowToRemove<R extends { package_id?: unknown; state?: unknown }>(
+    engine: unknown,
+    request: { type: string; name: string; packageId?: string | null; state?: string },
+    rows: readonly R[],
+): R | undefined {
+    const hidden = request.packageId == null
+        ? hiddenHolderOf(engine, request.type, request.name, rows.map(rowSlotOf))
+        : undefined;
+    const addressed = rows.filter((row) => {
+        const slot = rowSlotOf(row);
+        return request.packageId != null ? slot === request.packageId : slot === null || hidden?.(slot) === undefined;
+    });
+    const draft = addressed.find((row) => row.state === 'draft');
+    return request.state === 'draft' ? draft : addressed.find((row) => row.state !== 'draft') ?? draft;
+}
+
+/**
  * [#32692, ADR-0150 D4] Whether the boot hydration registers the stored row
  * `(type, name)` bound to `packageId` into that package's own overlay slot,
  * where the reads naming the package serve it: the row is bound to a package
@@ -500,13 +528,13 @@ export class ProtocolDiffDeleteLoadFacet {
         }> {
         // [#28355] A refusal that carries no row of its own leaves its `denied` row here.
         return withRefusalAudit((entry) => host.recordMetadataAudit(entry), {
-            operation: 'delete', type: request.type, name: request.name, actor: request.actor,
+            operation: 'delete', type: request.type, name: request.name, packageId: request.packageId, actor: request.actor,
             source: 'protocol.deleteMetaItem',
         }, () => host.deleteMetaItemUnaudited(request));
     }
 
     /** [#28355] The body of {@link deleteMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async deleteMetaItemUnaudited(host: Pick<ProtocolHost, 'authoringChannel' | 'assertLockAllowsDelete' | 'declinesStoredRow' | 'deleteMetaItemUnaudited' | 'dropObjectStorage' | 'dropStorageRemainingRowsRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'environmentId' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'metadataConflictRefusal' | 'originGatedRemovalRefusal' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'readItemActiveRows' | 'readMetaItemFace' | 'recordMetadataAudit' | 'recordOptimisticConflictAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseRemoval' | 'registryAllowsOverlay' | 'restoreArtifactRegistryView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'shouldDropStorage' | 'storedParentForToken' | 'applyRegistryWriteThrough' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers'>, request: DeleteMetaItemRequest): Promise<{
+    static async deleteMetaItemUnaudited(host: Pick<ProtocolHost, 'authoringChannel' | 'assertLockAllowsDelete' | 'declinesStoredRow' | 'deleteMetaItemUnaudited' | 'dropObjectStorage' | 'dropStorageRemainingRowsRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'environmentId' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'metadataConflictRefusal' | 'originGatedRemovalRefusal' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'readItemActiveRows' | 'optimisticConflictAuditEntry' | 'readMetaItemFace' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseRemoval' | 'registryAllowsOverlay' | 'restoreArtifactRegistryView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'shouldDropStorage' | 'storedParentForToken' | 'applyRegistryWriteThrough' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers'>, request: DeleteMetaItemRequest): Promise<{
             success: boolean;
             message?: string;
             reset?: boolean;
@@ -741,6 +769,9 @@ export class ProtocolDiffDeleteLoadFacet {
             let heldRefusal: Error | undefined;
             // The position a rename moves the holders to, announced once this one is gone.
             let renamedTo: string | undefined;
+            // [#44363] The package of the row the removal addresses, once
+            // resolved: the conflict row below records it; before, not known.
+            let resolvedPackageId: string | null | undefined;
 
             try {
                 const targetState: 'active' | 'draft' = request.state === 'draft' ? 'draft' : 'active';
@@ -961,6 +992,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     && holdsEnvironmentOwnAction(singularTypeForRepo, await counted.readItemActiveRows(singularTypeForRepo, request.name));
                 const packageId: string | null = request.packageId
                     ?? (environmentAction || removesEnvironmentRow ? null : draftAddress !== undefined ? draftAddress.key : rowsAtAddress.packageId);
+                resolvedPackageId = packageId;
                 // [ADR-0150 D2, #34401, #34402] Whether a code-shipped item
                 // sits under THIS address, which the two receipts below claim: a
                 // package's own item of a sealed package-scoped type beside
@@ -1292,6 +1324,8 @@ export class ProtocolDiffDeleteLoadFacet {
                     type: request.type,
                     name: request.name,
                     organizationId: null,
+                    // [#44363] The package of the row this delete removed.
+                    packageId,
                     operation: 'delete',
                     outcome: 'allowed',
                     code: 'ok',
@@ -1410,14 +1444,18 @@ export class ProtocolDiffDeleteLoadFacet {
                         `${request.type}/${request.name}`,
                         `${request.type}/${request.name} has been modified since you loaded it.`,
                     );
-                    await host.recordOptimisticConflictAudit({
-                        type: request.type,
-                        name: request.name,
-                        operation: 'delete',
-                        ...(request.actor ? { actor: request.actor } : {}),
-                        source: 'protocol.deleteMetaItem',
-                        expectedParent: err.expectedParent,
-                        actualHead: err.actualHead,
+                    // [#44363] The entry with the package of the row the removal addressed.
+                    await host.recordMetadataAudit({
+                        ...host.optimisticConflictAuditEntry({
+                            type: request.type,
+                            name: request.name,
+                            operation: 'delete',
+                            ...(request.actor ? { actor: request.actor } : {}),
+                            source: 'protocol.deleteMetaItem',
+                            expectedParent: err.expectedParent,
+                            actualHead: err.actualHead,
+                        }),
+                        ...(resolvedPackageId !== undefined ? { packageId: resolvedPackageId } : {}),
                     });
                     throw conflict;
                 }
@@ -1488,8 +1526,33 @@ export class ProtocolDiffDeleteLoadFacet {
             // authorized the caller to remove, addressed by the protocol's own
             // `scopedWhere` and then by id. Principal-less, the engine refuses
             // both.
-            const existing = await host.findEnvironmentRow('sys_metadata', { where: scopedWhere, context: { isSystem: true } });
+            //
+            // [#46404, ADR-0150 D3] Every row of the name, then the one this
+            // request addresses ({@link codeOnlyRowToRemove}).
+            const rows = await host.findEnvironmentRows('sys_metadata', { where: scopedWhere, context: { isSystem: true } });
+            const existing = codeOnlyRowToRemove(host.engine, request, rows);
+            const discardsDraft = request.state === 'draft';
+            // What a receipt says remains at this address: rows of the state
+            // removed, never a disabled package's, as the repository path's.
+            const others = rows.filter((row) => row !== existing && (row.state === 'draft') === discardsDraft).map(rowSlotOf);
+            const remaining = countedRowHolders(
+                host, singularTypeForRepo, request.name, [...new Set(others.filter((id): id is string => id !== null))].sort(),
+            );
+            const unboundRemains = others.includes(null);
+            const namedBesideOthers = request.packageId != null && (remaining.length > 0 || unboundRemains);
             if (!existing) {
+                if (namedBesideOthers) {
+                    return {
+                        success: true,
+                        reset: false,
+                        message: discardsDraft
+                            ? `No pending draft of ${request.type}/${request.name} is bound to package '${request.packageId}', so nothing was discarded: ${remainingRowsPhrase(remaining, unboundRemains, 'draft')}.`
+                            : `No row of ${request.type}/${request.name} is bound to package '${request.packageId}', so nothing was deleted: ${remainingRowsPhrase(remaining, unboundRemains, 'row')}.`,
+                    };
+                }
+                if (discardsDraft) {
+                    return { success: true, reset: false, message: `No pending draft for ${request.type}/${request.name}.` };
+                }
                 return {
                     success: true,
                     reset: false,
@@ -1565,9 +1628,18 @@ export class ProtocolDiffDeleteLoadFacet {
                 // path), so there is no cursor to report. That asymmetry is
                 // pre-existing and deliberate — the split does not touch it.
                 ...(legacyDeleteProjection ? { projectionApplied: legacyDeleteProjection } : {}),
-                message: artifactBacked
-                    ? `Customization overlay deleted — ${request.type}/${request.name} reset to artifact default.`
-                    : `Deleted ${singularTypeForRepo} '${request.name}' — it no longer exists.`,
+                //
+                // [#46404] A draft discard, and a delete naming a package
+                // beside another row, say what the repository path says there.
+                message: discardsDraft
+                    ? `Draft discarded${rowSlotOf(existing) !== null ? ` (package=${rowSlotOf(existing)})` : ''} — ${request.type}/${request.name}.`
+                    : namedBesideOthers
+                        ? (artifactBacked
+                            ? `Customization overlay deleted (package=${request.packageId}) — ${request.type}/${request.name} still carries another overlay: ${remainingRowsPhrase(remaining, unboundRemains, 'row')}.`
+                            : `Deleted ${singularTypeForRepo} '${request.name}' (package=${request.packageId}), and it still exists: ${remainingRowsPhrase(remaining, unboundRemains, 'row')}.`)
+                        : artifactBacked
+                            ? `Customization overlay deleted — ${request.type}/${request.name} reset to artifact default.`
+                            : `Deleted ${singularTypeForRepo} '${request.name}' — it no longer exists.`,
             };
         } catch (err: any) {
             // [#8136] Same rule as the repository path's exit above — one

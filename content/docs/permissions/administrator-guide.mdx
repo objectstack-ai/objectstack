@@ -184,7 +184,7 @@ Three similarly-named things, three different jobs — don't mix them up:
 
 | Object | Job |
 |:--|:--|
-| **Business unit** (`sys_business_unit`) | The hierarchy. Drives visibility depth (`unit`, `unit_and_below`; enforced by the enterprise edition, owner-only on the Community edition) and delegated-admin boundaries |
+| **Business unit** (`sys_business_unit`) | The hierarchy. Drives visibility depth (`unit`, `unit_and_below`) and delegated-admin boundaries |
 | **Team** (`sys_team`) | Flat collaboration group. Teams *receive* sharing; they never carry capability |
 | **Organization** (`sys_organization`) | The tenant itself — your company's account, not a node inside it |
 
@@ -196,8 +196,7 @@ still do what those allow until the assignment ends. To end that too, set
 **Valid Until** on the assignment or remove it. People above the unit whose
 visibility depth reaches down still see the records of its members and of the
 units below it.
-As everywhere, that depth is answered by the enterprise edition's hierarchy
-resolver; on the Community edition it stays owner-only. A delegated administrator gives
+A delegated administrator gives
 nothing in it or through it to the units below, and can still remove what was
 given there
 ([details](/docs/permissions/delegated-administration#a-unit-that-is-switched-off)).
@@ -270,7 +269,8 @@ person's primary unit.
 
 | When a date passes | What follows |
 |:--|:--|
-| Depth-based visibility (answered by the enterprise edition's hierarchy resolver), queues, approvers of a request opened from then on, delegated administration | At once: each reads the dates when it is asked |
+| Queues, approvers of a request opened from then on, delegated administration | At once: each reads the dates when it is asked |
+| Depth-based visibility (who a person sees through their unit, the units below it or their reports) | Within about a minute |
 | The records a sharing rule shares with the unit, where [the unit gets one grant](/docs/permissions/sharing-rules#a-business-unit-gets-one-grant) (PostgreSQL and SQLite) | At once |
 | Those records on another database, and the person's primary unit | A background pass follows the date within about five minutes. While the server is down nothing passes; the first pass after a start catches up |
 
@@ -535,9 +535,13 @@ Content-Type: application/json
 { "sharingModel": "private" }
 ```
 
-- `sharingModel` is `private`, `public_read`, `public_read_write`, or `null`
-  to restore the app's value. A value equal to the app's is not stored.
-- A value wider than the app's needs `"confirmWidening": true` beside it.
+- `sharingModel` is `private`, `company_read`, `company_read_write`,
+  `public_read`, `public_read_company_write`, `public_read_write`, or `null` to
+  restore the app's value. A value equal to the app's is not stored. The three
+  with `company` open records to the people of
+  [the record's own company](/docs/permissions/sharing-rules#own-company), and
+  are refused `400 VALIDATION_FAILED` on an object whose records name none.
+- A value wider than the app's lets more people read, or more people edit. It needs `"confirmWidening": true` beside it.
   Without it the door answers `400 VALIDATION_FAILED` naming
   `confirmWidening`, and nothing is saved.
 - An object that takes no change is refused `400 VALIDATION_ERROR` with the

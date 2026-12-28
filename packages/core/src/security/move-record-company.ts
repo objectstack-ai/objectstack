@@ -18,10 +18,11 @@
  * not asked: it is off by default on a `controlled_by_parent` detail, whose
  * owner means nothing, while its company does.
  *
- * ⛔ The company is a fact about the record. The record scope `company` decides
- * access by it, and so does a row rule or a sharing rule whose condition names the
- * column, so a move can change who reaches the record. Nothing here allows or
- * refuses by the company a record is in: the write path's own judges do.
+ * ⛔ The company is a fact about the record. The record scope `company`, a default
+ * visibility that says "own company", and a row rule or a sharing rule whose
+ * condition names the column decide access by it, so a move can change who reaches
+ * the record. Nothing here allows or refuses by the company a record is in: the
+ * write path's own judges do.
  *
  * ## The target
  *

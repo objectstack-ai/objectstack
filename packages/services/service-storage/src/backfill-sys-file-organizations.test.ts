@@ -570,4 +570,14 @@ describe('[#46141] sys_file organization backfill: a file only an attachment ver
     expect(applied.written).toBe(0);
     expect(engine._rows('sys_file')[0]!.organization_id).toBeNull();
   });
+
+  it('stays NULL when the attachment of the version is gone, even where the version row carries an organization', async () => {
+    const engine = createFakeEngine({
+      schemas: versionSchemas,
+      rows: versionRows([{ id: 'v1', attachment_id: 'a-gone', file_id: 'f-old', organization_id: 'org_A' }]),
+    });
+    const applied = await runSysFileOrganizationBackfill(engine, { dryRun: false });
+    expect(applied.written).toBe(0);
+    expect(engine._rows('sys_file')[0]!.organization_id).toBeNull();
+  });
 });

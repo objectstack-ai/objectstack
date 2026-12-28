@@ -4071,6 +4071,7 @@ const de = {
     },
     saveFailed: 'Einige Änderungen wurden nicht gespeichert: {{reason}}',
     editorOpen: 'Speichern oder verwerfen Sie zuerst Ihre Änderungen am Dashboard oder Bericht, dann wechseln Sie in den Designmodus.',
+    nothingChangedHere: 'Im Designmodus lässt sich hier nichts ändern.',
     menu: {
       title: 'Menü',
       addItem: 'Menüeintrag hinzufügen',
@@ -4813,6 +4814,13 @@ const de = {
       datasetUnreadable: "Der Zeitraum dieses Berichts nennt keine Dimension, und das Dataset {{dataset}} konnte nicht gelesen werden, um seine Datumsdimension zu finden ({{reason}}).",
       noSingleDateDimension: "Der Zeitraum dieses Berichts nennt keine Dimension, und das Dataset {{dataset}} deklariert {{total}} Datumsdimensionen ({{found}}), benötigt wird genau eine. Nennen Sie die Datumsdimension in dateRange.dimension des Berichts.",
       dimensionWithoutField: "Das Dataset {{dataset}} nennt kein Feld für seine Datumsdimension {{dimension}}, daher lässt sich der Bericht nicht auf diesen Zeitraum eingrenzen.",
+    },
+    userFilters: {
+      label: "Berichtsfilter",
+      covers: "Schließt alles darunter ein. Gezählt werden nur Datensätze, die Sie öffnen können.",
+      coversChosen: "Eine Auswahl zählt nur die gewählten Datensätze, nichts darunter.",
+      tooLarge: "Ihre Auswahl in „{{label}}“ umfasst mit allem darunter mehr als {{limit}} Datensätze. Wählen Sie etwas weiter unten, um die Zahlen zu sehen.",
+      belowUnreadable: "Was unter Ihrer Auswahl in „{{label}}“ liegt, konnte nicht gelesen werden, daher werden die Zahlen nicht angezeigt ({{reason}}).",
     },
     aggregate: {
       count: "Anzahl",

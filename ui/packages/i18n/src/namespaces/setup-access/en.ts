@@ -98,7 +98,6 @@ const en = {
         colFrom: "From",
         scope: {
           default: "Object default",
-          levelHint: "“{{scopeUnit}}” and “{{scopeUnitAndBelow}}” need the enterprise edition’s hierarchy; the open-source edition falls back to {{scopeOwn}}.",
         },
         viaEveryone: "{{set}} (everyone)",
         rulesNote: "Record scope is further widened by each permission set’s record scope rules; rules are combined with OR.",

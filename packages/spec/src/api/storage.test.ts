@@ -133,6 +133,21 @@ describe('CompleteUploadRequestSchema', () => {
   it('should reject missing fileId', () => {
     expect(() => CompleteUploadRequestSchema.parse({})).toThrow();
   });
+
+  it('should accept newVersionOf with its attachment alone, and with a note and the file last seen', () => {
+    for (const newVersionOf of [{ attachmentId: 'att_1' }, { attachmentId: 'att_1', note: 'x'.repeat(1024), expectedFileId: 'file_1' }]) {
+      expect(CompleteUploadRequestSchema.parse({ fileId: 'file_2', newVersionOf }).newVersionOf).toEqual(newVersionOf);
+    }
+  });
+
+  it.each([
+    ['no attachment', {}],
+    ['an empty attachment id', { attachmentId: '' }],
+    ['a note over the limit', { attachmentId: 'att_1', note: 'x'.repeat(1025) }],
+    ['an empty expected file', { attachmentId: 'att_1', expectedFileId: '' }],
+  ])('should reject newVersionOf with %s', (_what, newVersionOf) => {
+    expect(CompleteUploadRequestSchema.safeParse({ fileId: 'file_2', newVersionOf }).success).toBe(false);
+  });
 });
 
 describe('PresignedUrlResponseSchema', () => {

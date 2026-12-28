@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, it, expect } from 'vitest';
 import { ObjectQL } from './engine.js';
-import { canRunInSavepoint, openTransactionKind, runInSavepoint } from './open-transaction.js';
+import { canRunInSavepoint, openCommitGroup, openTransactionKind, runInSavepoint } from './open-transaction.js';
 
 function engineWith(ambient: unknown, closed: unknown[] = []) {
   return {
@@ -129,6 +130,26 @@ describe('a write in a savepoint of the open transaction', () => {
     await t.engine.transaction(() => runInSavepoint(t.engine, () => t.insert('sp_row')));
     expect(t.written.map((w) => w.handle)).toEqual([undefined, 'main']);
     expect(await runInSavepoint({}, async () => 'ran')).toBe('ran');
+  });
+
+  it('answers one commit group for a transaction and its savepoints, and none once it is over', async () => {
+    const t = await boot();
+    const seen: unknown[] = [];
+    let late!: () => unknown;
+    expect(openCommitGroup({})).toBeUndefined();
+    expect(openCommitGroup(t.engine)).toBeUndefined();
+    await t.engine.transaction(async () => {
+      seen.push(openCommitGroup(t.engine));
+      late = AsyncLocalStorage.bind(() => openCommitGroup(t.engine));
+      for (let i = 0; i < 2; i += 1) await runInSavepoint(t.engine, async () => { seen.push(openCommitGroup(t.engine)); });
+    });
+    await t.engine.transaction(async () => { seen.push(openCommitGroup(t.engine)); });
+    expect(seen[0]).toBeDefined();
+    expect(seen[1]).toBe(seen[0]);
+    expect(seen[2]).toBe(seen[0]);
+    expect(seen[3]).toBeDefined();
+    expect(seen[3]).not.toBe(seen[0]);
+    expect(late()).toBeUndefined();
   });
 
   it('says beforehand whether a write would get a savepoint', async () => {

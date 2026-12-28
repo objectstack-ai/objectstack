@@ -45,6 +45,8 @@ import {
   // precedent) and their organization claim vetted under the posture in force.
   resolveUserAuthzGrants,
   vetOrganizationClaim,
+  // [#46397] The objects read through the record they name (ADR-0139 D7).
+  PRIMARY_RECORD_READ_OBJECTS,
 } from '@objectstack/core';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type {
@@ -2072,7 +2074,9 @@ function buildFileReadAuthorizer(
  * bare `{ userId }` would not do), and the verb is the file-attachments
  * service's caller-scoped `attachUploadAs`, looked up per request: it asks
  * every check, and its `sys_attachment` insert vouches for that one file id
- * and for nothing else. A request that resolves no user is refused
+ * and for nothing else. An upload that is the next version of an attachment
+ * (`newVersionOf`) goes to `uploadNewVersionAs` the same way. A request that
+ * resolves no user is refused
  * `AUTH_REQUIRED` / `401`; a kernel whose file-attachments service is not
  * registered, `SERVICE_UNAVAILABLE` / `503`. Everything else is the verb's own
  * answer, thrown with its declared `code` and `status` for the door to relay.
@@ -2121,13 +2125,17 @@ function buildUploadAttacher(
     } catch {
       service = undefined;
     }
-    if (!service || typeof service.attachUploadAs !== 'function') {
-      throw refusal(
+    const unavailable = () =>
+      refusal(
         503,
         'SERVICE_UNAVAILABLE',
         'The file-attachments service is not registered in this kernel, so an upload cannot be attached.',
       );
+    if ('attachmentId' in upload) {
+      if (!service || typeof service.uploadNewVersionAs !== 'function') throw unavailable();
+      return service.uploadNewVersionAs(upload, context);
     }
+    if (!service || typeof service.attachUploadAs !== 'function') throw unavailable();
     return service.attachUploadAs(upload, context);
   };
 }
@@ -2313,14 +2321,23 @@ async function mayDownloadReadableFile(
 
 /**
  * [#46121] Whether the caller may download the files of these records of
- * `object`, all of which they read: they may edit one of them, by the parent-EDIT
- * verdict that lets them attach a file to it ({@link mayEditAttachmentParent}).
+ * `object`, all of which they read: they may edit what lets them read the
+ * file, by the parent-EDIT verdict that lets them attach a file to a record
+ * ({@link mayEditAttachmentParent}). What that is depends on the object:
  *
- * A platform object's files follow the business record its rows are about,
- * where the object names a service that knows it: a file filed with an approval
- * decision is judged on the record under approval
- * (`IFileAccessDelegate.recordOfFileOwner`). Otherwise they keep the read rule:
- * a profile picture belongs to no record that somebody edits.
+ *  - A business object: one of these records.
+ *  - [#46397] A task or a note, which every reader of the record it names reads
+ *    too (ADR-0139 D7): the row itself, or the record it names. Asking the row
+ *    first keeps an assignee's own work theirs, and leaves nothing to gain by
+ *    clearing the pointer. A row about no record, or about one that is gone or
+ *    that they cannot read, is its editors' alone.
+ *  - A platform object that names a service which knows what its rows are about
+ *    (`IFileAccessDelegate.downloadBasis`): one of the records that service
+ *    names, or nothing further where it says the row is the caller's own. A
+ *    file filed with an approval decision is judged on the record under
+ *    approval; a mail's on the records it is linked to and on its mailbox.
+ *  - Any other platform object keeps the read rule: a profile picture belongs
+ *    to no record that somebody edits.
  */
 async function mayDownloadFilesOf(
   registry: StorageGateRegistry,
@@ -2336,31 +2353,66 @@ async function mayDownloadFilesOf(
       return undefined;
     }
   };
-  if (hasPlatformObjectPrefix(object)) {
-    const delegateName = (engine as any).getObject?.(object)?.fileAccessDelegate;
-    const delegate = delegateName ? service<IFileAccessDelegate>(String(delegateName)) : undefined;
-    if (typeof delegate?.recordOfFileOwner !== 'function') return true;
-    for (const id of recordIds) {
-      const about = await delegate.recordOfFileOwner(id);
-      if (!about) continue;
-      // A record of a platform object is nobody's business record either.
-      if (hasPlatformObjectPrefix(about.object)) return true;
-      if (await mayDownloadFilesOf(registry, engine, about.object, [about.recordId], context)) return true;
+  const mayEditOneOf = async (parent: string, ids: string[]): Promise<boolean> => {
+    for (const id of ids) {
+      const mayEdit = await mayEditAttachmentParent(
+        { getSharing: () => service<ISharingService>('sharing'), getSecurity: () => service<ISecurityService>('security'), logger: {} },
+        parent,
+        id,
+        context,
+        'file download',
+        async () => (await recordsReadOf(engine, parent, [id], context))[0],
+      );
+      if (mayEdit) return true;
     }
     return false;
+  };
+  /** One of the records a row is about, which the caller reads and may edit. */
+  const mayEditOneNamed = async (records: ReadonlyArray<{ object: string; recordId: string }>): Promise<boolean> => {
+    const idsByObject = new Map<string, Set<string>>();
+    for (const named of records) {
+      let ids = idsByObject.get(named.object);
+      if (!ids) idsByObject.set(named.object, (ids = new Set()));
+      ids.add(named.recordId);
+    }
+    for (const [parent, ids] of idsByObject) {
+      if (await mayEditOneOf(parent, await recordsReadOf(engine, parent, [...ids], context))) return true;
+    }
+    return false;
+  };
+
+  if (!hasPlatformObjectPrefix(object)) return mayEditOneOf(object, recordIds);
+
+  if (PRIMARY_RECORD_READ_OBJECTS.includes(object)) {
+    return (await mayEditOneOf(object, recordIds)) || mayEditOneNamed(await primaryRecordsOf(engine, object, recordIds));
   }
+
+  const delegateName = (engine as any).getObject?.(object)?.fileAccessDelegate;
+  const delegate = delegateName ? service<IFileAccessDelegate>(String(delegateName)) : undefined;
+  if (delegateName && !delegate) return false; // the service that knows is missing
+  if (typeof delegate?.downloadBasis !== 'function') return true;
   for (const id of recordIds) {
-    const mayEdit = await mayEditAttachmentParent(
-      { getSharing: () => service<ISharingService>('sharing'), getSecurity: () => service<ISecurityService>('security'), logger: {} },
-      object,
-      id,
-      context,
-      'file download',
-      async () => (await recordsReadOf(engine, object, [id], context))[0],
-    );
-    if (mayEdit) return true;
+    const basis = await delegate.downloadBasis(id, context);
+    if (basis.own === true || (await mayEditOneNamed(basis.records))) return true;
   }
   return false;
+}
+
+/** [#46397] The record each of these tasks or notes names, read as the system. One about none names none. */
+async function primaryRecordsOf(
+  engine: IDataEngine,
+  object: string,
+  ids: string[],
+): Promise<Array<{ object: string; recordId: string }>> {
+  const rows = (await (engine as any).find(object, {
+    where: { id: { $in: ids } },
+    fields: ['object_name', 'record_id'],
+    limit: ids.length,
+    context: { isSystem: true },
+  })) as Array<Record<string, unknown>>;
+  return rows
+    .filter((row) => row.object_name && row.record_id)
+    .map((row) => ({ object: String(row.object_name), recordId: String(row.record_id) }));
 }
 
 /**

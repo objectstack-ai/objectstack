@@ -500,6 +500,14 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-served-read',
     reason: "resolves a seed's references at install, under the system identity; serves nothing to a caller",
   },
+  // [#46507] The stored metadata tables' rule, asked of a query that reaches them through a reference field.
+  'packages/metadata-protocol/src/protocol-list-query-params.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "`storedMetadataRelationEvaluateRefusal` names the object an `expand` entry's reference field points at, only " +
+      "to ask whether the query evaluates a stored metadata table's body or content-hash column there; it answers a " +
+      'refusal of the whole query or nothing, reads no row, and serves no field, name, order or match of the target',
+  },
   // [#44613] The upgrade preview's seed keys: which records the seeds of the new version name.
   'packages/objectql/src/package-upgrade-seed-keys.ts': {
     kind: 'not-a-served-read',

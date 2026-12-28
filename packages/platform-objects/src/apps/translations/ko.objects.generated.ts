@@ -1281,7 +1281,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_business_unit: {
     label: "사업부",
     pluralLabel: "사업부",
-    description: "회사 구조로, 본부, 부서, 지역, 사무소를 나타냅니다. 공유 규칙은 레코드를 한 사업부, 또는 사업부와 그 하위 사업부와 공유할 수 있습니다. 구성원은 그 액세스를 얻고, 떠나면 잃습니다. 권한 세트가 한 사업부의 모든 레코드를 읽게 하려면(읽기 범위 'unit') 엔터프라이즈 에디션이 필요합니다.",
+    description: "회사 구조로, 본부, 부서, 지역, 사무소를 나타냅니다. 공유 규칙은 레코드를 한 사업부, 또는 사업부와 그 하위 사업부와 공유할 수 있습니다. 구성원은 그 액세스를 얻고, 떠나면 잃습니다. 권한 세트로 구성원이 자기 사업부의 모든 레코드를 읽게 할 수도 있습니다(읽기 범위 'unit').",
     fields: {
       name: {
         label: "이름"
@@ -4353,6 +4353,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "이름"
+      },
+      package_id: {
+        label: "패키지 ID"
       },
       operation: {
         label: "작업",

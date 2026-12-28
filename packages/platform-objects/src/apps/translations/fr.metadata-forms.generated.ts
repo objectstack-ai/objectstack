@@ -3501,6 +3501,14 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Exploration",
         helpText: "Cliquer sur une ligne/cellule agrégée pour ouvrir les enregistrements sous-jacents"
       },
+      userFilters: {
+        label: "Filtres du lecteur",
+        helpText: "Ce par quoi on peut filtrer ce rapport en le lisant. Les choix faits ne sont pas enregistrés."
+      },
+      "userFilters.dimensions": {
+        label: "Filtrer par",
+        helpText: "Regroupements de la source de données qui pointent vers des enregistrements, comme un entrepôt ou un groupe d’articles. Un groupe comprend aussi les groupes situés en dessous."
+      },
       blocks: {
         label: "Blocs",
         helpText: "Sous-rapports liés à un jeu de données (rapport joint uniquement)"
@@ -3855,6 +3863,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "measures.duration": {
         label: "Durée",
         helpText: "Mesure le temps entre deux champs date-heure de chaque enregistrement."
+      },
+      "measures.balance": {
+        label: "Solde",
+        helpText: "Lit tout ce qui précède la période choisie, ou jusqu’à son dernier jour, au lieu de ce qui s’y trouve. Pour les sommes et les nombres, comme un stock en début et en fin de mois."
       },
       "measures.synonyms": {
         label: "Synonymes",

@@ -88,9 +88,9 @@
  * The system's, pinned to the write's organization and inside the write's
  * transaction. The mark is a fact about the record, not something handed to the
  * caller: a source or a master the caller cannot read refuses the insert in the
- * reference check, before anything is stored. The record scope `company`
- * decides access by the mark, and so does a row rule or a sharing rule whose
- * condition names the column.
+ * reference check, before anything is stored. The record scope `company`, a default
+ * visibility that says "own company", and a row rule or a sharing rule whose
+ * condition names the column decide access by the mark.
  */
 
 import {

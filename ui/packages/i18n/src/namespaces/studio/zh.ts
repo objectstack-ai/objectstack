@@ -58,7 +58,6 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.scope.value.unit_and_below': '本部门及下级',
   'perm.scope.value.company': '本公司',
   'perm.scope.value.org': '全组织',
-  'perm.scope.hierarchyHint': '需要企业版；否则仅限本人',
   'perm.scope.readTip': '读取范围：本权限集的读取按用户在组织中的位置覆盖哪些记录。',
   'perm.scope.writeTip': '写入范围：本权限集的编辑与删除按用户在组织中的位置覆盖哪些记录。',
   'perm.scope.lockedByViewAll': '“查看所有记录”已授予全组织读取，读取范围不再适用。取消勾选“查看所有记录”后可设置。',

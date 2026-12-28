@@ -4168,6 +4168,7 @@ const fr = {
     },
     saveFailed: 'Certaines modifications n’ont pas été enregistrées : {{reason}}',
     editorOpen: 'Enregistrez ou abandonnez vos modifications du tableau de bord ou du rapport avant de passer en mode conception.',
+    nothingChangedHere: 'Rien ne peut être modifié ici en mode Conception.',
     menu: {
       title: 'Menu',
       addItem: 'Ajouter un élément de menu',
@@ -4925,6 +4926,13 @@ const fr = {
       datasetUnreadable: "La période de ce rapport ne nomme aucune dimension, et le jeu de données « {{dataset}} » n’a pas pu être lu pour trouver sa dimension de date ({{reason}}).",
       noSingleDateDimension: "La période de ce rapport ne nomme aucune dimension, et le jeu de données « {{dataset}} » déclare {{total}} dimensions de date ({{found}}) alors qu’il en faut exactement une. Nommez la dimension de date dans dateRange.dimension du rapport.",
       dimensionWithoutField: "Le jeu de données « {{dataset}} » n’indique aucun champ pour sa dimension de date « {{dimension}} », le rapport ne peut donc pas être limité à cette période.",
+    },
+    userFilters: {
+      label: "Filtres du rapport",
+      covers: "Comprend tout ce qui se trouve en dessous. Seuls les enregistrements que vous pouvez ouvrir sont comptés.",
+      coversChosen: "Un choix ne compte que les enregistrements choisis, rien de ce qui se trouve en dessous.",
+      tooLarge: "Votre choix dans « {{label}} » couvre plus de {{limit}} enregistrements avec tout ce qui se trouve en dessous. Choisissez un niveau plus bas pour voir les chiffres.",
+      belowUnreadable: "Ce qui se trouve sous votre choix dans « {{label}} » n’a pas pu être lu, les chiffres ne sont donc pas affichés ({{reason}}).",
     },
     aggregate: {
       count: "Compter",

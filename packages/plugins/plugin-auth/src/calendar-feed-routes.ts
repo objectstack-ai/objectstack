@@ -72,10 +72,12 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import {
   accountScopeAuthGate,
+  admittingSessionAsk,
   AuthzStoreUnavailableError,
   evaluateAuthGate,
   isAuthzStoreUnavailableError,
   isUserBanInForce,
+  keepWhileSessionHolds,
   readOrganizationTextLocale,
   registerOwnRowDeleteRoute,
   resolveRequestExecutionContext,
@@ -87,6 +89,7 @@ import {
   ANONYMOUS_DENY_MESSAGE,
   ANONYMOUS_DENY_STATUS,
   USER_BAN_FIELDS,
+  type AdmittingSessionAsk,
   type OwnRowDeleteDoor,
   type OwnRowDeleteRoutesDeps,
   type RequestAuthService,
@@ -447,6 +450,8 @@ async function handleCreate(req: IHttpRequest, res: IHttpResponse, deps: Calenda
       return;
     }
     const id = (inserted as { id?: unknown } | undefined)?.id;
+    await keepWhileSessionHolds(sessionHolds(req, deps, context), () =>
+      engine.delete(CALENDAR_FEED_OBJECT, { where: { id }, context: { ...SYSTEM_CONTEXT, tenantId: organizationId } as ExecutionContext }));
     sendOk(res, { id, label, token_prefix: token.prefix, ...feedUrl(deps, token.raw) }, 201);
   } catch (err) {
     answerThrown(res, err, 'The calendar link could not be made because of an error on the server.', where);
@@ -485,6 +490,8 @@ async function handleReset(req: IHttpRequest, res: IHttpResponse, deps: Calendar
     }
     const label = await currentLabel(deps, engine, row, context, organizationId);
     const token = generateCalendarFeedToken();
+    // Before the write: a reset replaces the old secret, which cannot be put back.
+    await sessionHolds(req, deps, context)();
     await engine.update(CALENDAR_FEED_OBJECT, { id, label, token_hash: token.hash, token_prefix: token.prefix, last_used_at: null }, {
       context: { ...SYSTEM_CONTEXT, ...writerOf(context), ...(organizationId ? { tenantId: organizationId } : {}) },
     });
@@ -492,6 +499,11 @@ async function handleReset(req: IHttpRequest, res: IHttpResponse, deps: Calendar
   } catch (err) {
     answerThrown(res, err, 'The calendar link could not be reset because of an error on the server.', where);
   }
+}
+
+/** Does the session that admitted the caller still hold in the store? */
+function sessionHolds(req: IHttpRequest, deps: CalendarFeedRoutesDeps, context: ExecutionContext): AdmittingSessionAsk {
+  return admittingSessionAsk({ authService: deps.getAuth(), headers: headersOf(req), userId: context.userId as string });
 }
 
 /**

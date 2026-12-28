@@ -15,7 +15,10 @@ import type {
   IOwnershipQueueService,
   EngineFixedReadLeafClass,
 } from '@objectstack/spec/contracts';
-import { SharedRecordIds, isPlatformObjectSchema, resolveInjectedColumnProvenance, type FixedReadLeaf } from '@objectstack/spec/data';
+import {
+  SharedRecordIds, defaultVisibilityOf, isPlatformObjectSchema, resolveInjectedColumnProvenance,
+  type DefaultVisibilityBucket, type FixedReadLeaf,
+} from '@objectstack/spec/data';
 import {
   normalizeTenancyPosture,
   postureEnforcesWall,
@@ -51,6 +54,9 @@ import { primaryRecordReadArms, type PrimaryRecordArmEngine } from './primary-re
 import { hasPhantomOwnerAnchor, isFederatedObject } from './federated-phantom-anchors.js';
 import { CallerUnits } from './caller-units.js';
 import { companyDepthAdmitsWrite, companyDepthArms, companyDepthColumns } from './company-depth-arm.js';
+import {
+  OwnCompanyDefault, defaultOpensToOwnCompany, ownCompanyAdmits, ownCompanyArms, ownCompanyColumns, type OwnCompanyReach,
+} from './own-company-default.js';
 import { recordsSharedWithUnits, unitShareArms, withRuleNames } from './unit-share-arms.js';
 import { depthSupportOf, HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE, stampedReadDepth, stampedWriteDepth, type HierarchyDepthSupport } from './record-depth-stamp.js';
 import { DEFAULT_BYPASS_OBJECTS, ownedObjectBypassDisregardedNotice } from './bypass-objects.js';
@@ -298,7 +304,9 @@ const QUEUE_FIELD = 'queue';
 
 /**
  * Effective sharing model — collapses the authorable OWD vocabulary onto the
- * three behaviours this service enforces:
+ * three behaviours this service enforces before "own company" is added
+ * (`defaultVisibilityOf`, `@objectstack/spec/data`, splits a value; the
+ * own-company part is `own-company-default.ts`):
  *   - `private`              → owner-only read + write
  *   - `public_read`          → everyone reads, owner writes
  *   - `public_read_write`    → public (no record-level filter); a DELETE
@@ -319,13 +327,8 @@ const QUEUE_FIELD = 'queue';
  * parse at authoring. A stored value this function does not recognise
  * fails CLOSED to `private` (never silently public).
  */
-export function effectiveSharingModel(schema: any): 'private' | 'read' | 'public' {
-  const m = schema?.sharingModel ?? schema?.security?.sharingModel;
-  if (m === 'private') return 'private';
-  if (m === 'public_read') return 'read';
-  if (m === 'public_read_write' || m === 'controlled_by_parent') return 'public';
-  if (m == null) return isPlatformObjectSchema(schema) ? 'public' : 'private';
-  return 'private';
+export function effectiveSharingModel(schema: any): DefaultVisibilityBucket {
+  return defaultVisibilityOf(schema).bucket;
 }
 
 /**
@@ -387,7 +390,8 @@ function owdForPrincipal(
  */
 export function ownershipDecidesDeleteOnOpenWrites(schema: any): boolean {
   const declared = schema?.sharingModel ?? schema?.security?.sharingModel;
-  return declared === 'public_read_write' && hasOwnerField(schema) && !hasPhantomOwnerAnchor(schema);
+  return declared !== 'controlled_by_parent' && declared != null && effectiveSharingModel(schema) === 'public'
+    && hasOwnerField(schema) && !hasPhantomOwnerAnchor(schema);
 }
 
 /**
@@ -539,8 +543,8 @@ export const PHANTOM_ANCHOR_WRITE_DENY_NOTICE =
 
 /**
  * [ADR-0057] The provider of the `hierarchy-security` capability, read from the
- * capability registry so this line names the SAME package `os validate`,
- * `os verify` and `os serve` name for the token.
+ * capability registry so the notices name the package the platform names for
+ * the token.
  */
 const HIERARCHY_SECURITY_PROVIDER =
   PLATFORM_CAPABILITY_PROVIDERS['hierarchy-security'].package;
@@ -551,14 +555,15 @@ const HIERARCHY_SECURITY_PROVIDER =
  * while no `hierarchy-scope-resolver` service is registered — the moment
  * {@link SharingService.resolveOwnerScopeIds} falls back to owner-only. A
  * functional degradation (the scope is narrower, nothing is lost), hence WARN.
- * The CLI says the same at `os serve` start; this is the line a runtime booted
- * without the CLI prints.
+ * `SharingServicePlugin` hands the service its own resolver, or the one a
+ * distribution registers. So this is the line of a host that builds the service
+ * itself without one, and of a distribution's resolver that could not be built:
+ * the error `hierarchy-wiring.ts` logs before it names that cause.
  */
 export const HIERARCHY_RESOLVER_ABSENT_NOTICE =
-  '[sharing] hierarchy scope NOT widened: capability "hierarchy-security" has no provider — ' +
-  `no hierarchy-scope-resolver service is registered (${HIERARCHY_SECURITY_PROVIDER} provides it), ` +
+  '[sharing] hierarchy scope NOT widened: this service was given no hierarchy resolver, ' +
   'so the hierarchy scopes (`own_and_reports`, `unit`, `unit_and_below`) behave as owner-only. ' +
-  `Install ${HIERARCHY_SECURITY_PROVIDER} and add its plugin to \`plugins[]\` to widen them. ` +
+  `Mount SharingServicePlugin of ${HIERARCHY_SECURITY_PROVIDER}, which brings one, to widen them. ` +
   'Logged once per boot.';
 
 /**
@@ -681,6 +686,8 @@ export interface SharingTenancyProbe {
   readonly posture?: TenancyPosture | string;
   /** Pre-ADR-0105 shape: "is the hard organization wall on?" */
   readonly isolationActive?: boolean;
+  /** The one organization of an installation without a wall between organizations. */
+  defaultOrgId?(): Promise<string | null>;
 }
 
 /**
@@ -849,6 +856,8 @@ export class SharingService implements ISharingService {
   private hierarchyResolverAbsenceNoted = false;
   /** [ADR-0090 Addendum] Has {@link HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE} been logged? One line per boot. */
   private hierarchyResolverDepthLegsNoted = false;
+  /** [ADR-0168 D3.1] What an object's default visibility gives the people of a record's company. */
+  private readonly ownCompany: OwnCompanyDefault;
 
   constructor(options: SharingServiceOptions) {
     this.engine = options.engine;
@@ -858,6 +867,7 @@ export class SharingService implements ISharingService {
     this.ownershipQueues = options.ownershipQueues;
     this.approvals = options.approvals;
     this.logger = options.logger;
+    this.ownCompany = new OwnCompanyDefault({ engine: this.engine, tenancy: this.tenancy, logger: this.logger });
     this.defaultBypassObjects = new Set(DEFAULT_BYPASS_OBJECTS);
     this.authorBypassObjects = new Set(
       (options.bypassObjects ?? []).filter((name) => !this.defaultBypassObjects.has(name)),
@@ -970,6 +980,9 @@ export class SharingService implements ISharingService {
     // DECLARES its owner column keeps ordinary scoping, and every local object
     // is untouched; see `federated-phantom-anchors.ts`.
     if (hasPhantomOwnerAnchor(schema)) return this.pendingApprovalRowsOnly(object, context);
+    // [ADR-0168 D3.1] Asked first: where own company reads as everyone, there is no scope to build.
+    const ownCompany = await this.ownCompany.reach(schema, context, 'read');
+    if (ownCompany === 'every') return null;
     const ownerIds = await this.resolveOwnerScopeIds(context, readDepth);
     const ownerMatch: Record<string, unknown> = ownerIds.length === 1
       ? { [OWNER_FIELD]: ownerIds[0] }
@@ -980,7 +993,7 @@ export class SharingService implements ISharingService {
     const queueMatch = await this.queueSittingMatch(schema, context);
     // [ADR-0117 D6] The `company` depth goes by the record's company, so it is
     // an arm of its own beside the owners.
-    const disjuncts: unknown[] = [ownerMatch, ...companyDepthArms('read', readDepth)];
+    const disjuncts: unknown[] = [ownerMatch, ...companyDepthArms('read', readDepth), ...ownCompanyArms(ownCompany)];
     if (queueMatch) disjuncts.push(queueMatch);
     // [ADR-0155 D3] The records shared to the caller, as the share-grant leaf:
     // the engine hands it to the driver, which evaluates it as a semi-join on
@@ -1031,6 +1044,26 @@ export class SharingService implements ISharingService {
    */
   async listApprovalReadGrants(object: string, recordId: string, context: ExecutionContext): Promise<string[]> {
     return [...((await this.pendingApproverReadGrants(object, context)).get(String(recordId)) ?? [])];
+  }
+
+  /**
+   * [ADR-0168 D3.1] Does the object's default visibility admit the caller to
+   * `recordId` for the company it is marked with? `every` where own company
+   * reads as everyone (fewer than two companies), `null` for no. What `explain`
+   * names; the gates ask the same arm.
+   */
+  async ownCompanyDefaultAdmits(
+    object: string,
+    recordId: string,
+    context: ExecutionContext,
+    opClass: 'read' | 'write',
+  ): Promise<'company' | 'every' | null> {
+    const schema = this.engine.getSchema?.(object);
+    if (!schema || this.shouldBypass(object, context) || !hasOwnerField(schema)) return null;
+    const reach = await this.ownCompany.reach(schema, context, opClass);
+    if (reach === null || reach === 'every') return reach;
+    const rowOf = await this.readWriteVerdictRows(object, [recordId], ['id', ...ownCompanyColumns(schema)]);
+    return ownCompanyAdmits(reach, rowOf(recordId)) ? 'company' : null;
   }
 
   /**
@@ -1117,6 +1150,9 @@ export class SharingService implements ISharingService {
     // single-record gates refuse each one (`matchesOwnerScope` reads no owner);
     // the bulk scope admits nothing either, and no share row is consulted.
     if (hasPhantomOwnerAnchor(schema)) return { id: '__deny_all__' };
+    // [ADR-0168 D3.1] The update arm only: a default opens no delete.
+    const ownCompany = verb === 'update' ? await this.ownCompany.reach(schema, context, 'write') : null;
+    if (ownCompany === 'every') return null;
     const ownerIds = await this.resolveOwnerScopeIds(context, writeDepth);
     const ownerMatch: Record<string, unknown> = ownerIds.length === 1
       ? { [OWNER_FIELD]: ownerIds[0] }
@@ -1135,7 +1171,7 @@ export class SharingService implements ISharingService {
     // queue and deletes none of it (rows, never verbs — the delete arm above
     // returned before this line).
     const queueMatch = await this.queueSittingMatch(schema, context);
-    const disjuncts: unknown[] = [ownerMatch, ...companyArms];
+    const disjuncts: unknown[] = [ownerMatch, ...companyArms, ...ownCompanyArms(ownCompany)];
     if (queueMatch) disjuncts.push(queueMatch);
     // [ADR-0155 D3, ③ ruled A] The records shared to the caller at a
     // {@link WRITE_ACCESS_LEVELS} level, as the leaf's write form: the engine
@@ -1523,7 +1559,9 @@ export class SharingService implements ISharingService {
    *    write-open, {@link ownershipDecidesDeleteOnOpenWrites}); an object with
    *    no owner field `abstain`; a principal-less context `deny`;
    * 5. ownership, widened by write DEPTH, `allow` ({@link matchesOwnerScope},
-   *    and for the `company` depth `company-depth-arm.ts`);
+   *    and for the `company` depth `company-depth-arm.ts`), and, UPDATE only,
+   *    [ADR-0168 D3.1] the record's company where the object's default
+   *    visibility lets own company change a record (`own-company-default.ts`);
    * 6. UPDATE only — an explicit write-level share (`edit`, plus
    *    not-yet-normalised `full`), to the caller or, [ADR-0170 D4] by a rule,
    *    to one of the caller's business units, `allow`, [ADR-0155 ② ruled R2] on an object
@@ -1569,8 +1607,9 @@ export class SharingService implements ISharingService {
     // admit — exactly what the per-record gate did, which reached step 4 only
     // for those records.
     let objectLevelError: { error: unknown } | null = null;
+    let schema: any;
     try {
-      const schema = this.engine.getSchema?.(object);
+      schema = this.engine.getSchema?.(object);
       if (!schema) return recordIds.map(() => 'abstain');
       if (verb === 'update' && hasQueueColumn(schema) && context?.userId && !isGuestPrincipal(context)) {
         queues = this.ownershipQueues?.() ?? undefined;
@@ -1619,9 +1658,16 @@ export class SharingService implements ISharingService {
     // [ADR-0170 D2] Read at the first record that asks, once for the call.
     const units = new CallerUnits(this.engine, this.logger);
 
-    const fields = [
+    // [ADR-0168 D3.1] Asked at the first record ownership does not admit, once for the call.
+    const opensToCompany = verb === 'update' && defaultOpensToOwnCompany(schema, 'write');
+    let ownCompanyReach: Promise<OwnCompanyReach> | undefined;
+    const viaOwnCompany = async (row: Record<string, unknown> | undefined): Promise<boolean> =>
+      opensToCompany && ownCompanyAdmits(await (ownCompanyReach ??= this.ownCompany.reach(schema, context, 'write')), row);
+
+    const fields = [...new Set([
       'id', OWNER_FIELD, ...(queues ? [QUEUE_FIELD, 'organization_id'] : []), ...companyDepthColumns(writeDepth),
-    ];
+      ...(opensToCompany ? ownCompanyColumns(schema) : []),
+    ])];
     const verdicts: SharingWriteVerdict[] = new Array(count);
     const levelRefused: string[] = [];
     const awaitingBypass: number[] = [];
@@ -1642,7 +1688,8 @@ export class SharingService implements ISharingService {
             chunkLevelRefused.push(chunkIds[k]);
           } else if (objectLevel) {
             chunkVerdicts[k] = objectLevel;
-          } else if (await this.matchesOwnerScope(object, row, context, owners) || companyDepthAdmitsWrite(writeDepth, row)) {
+          } else if (await this.matchesOwnerScope(object, row, context, owners) || companyDepthAdmitsWrite(writeDepth, row)
+            || await viaOwnCompany(row)) {
             chunkVerdicts[k] = 'allow';
           } else {
             undecided.push(k);
@@ -1963,7 +2010,7 @@ export class SharingService implements ISharingService {
    * yes. [ADR-0111 D1 DEPTH] A HIERARCHY MANAGER whose write DEPTH
    * (`unit` / `unit_and_below` / `own_and_reports`) covers the record's owner →
    * yes. Everything else — a missing record, a principal-less context, a probe
-   * failure, a deployment without plugin-security or the enterprise resolver —
+   * failure, a deployment without plugin-security or a hierarchy resolver —
    * fails CLOSED to `false`.
    */
   async canManageShares(

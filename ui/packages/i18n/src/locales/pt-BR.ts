@@ -4167,6 +4167,7 @@ const pt = {
     },
     saveFailed: 'Algumas alterações não foram salvas: {{reason}}',
     editorOpen: 'Salve ou descarte as alterações do painel ou do relatório antes de entrar no modo de design.',
+    nothingChangedHere: 'Nada pode ser alterado aqui no modo de design.',
     menu: {
       title: 'Menu',
       addItem: 'Adicionar item de menu',
@@ -4924,6 +4925,13 @@ const pt = {
       datasetUnreadable: "O período deste relatório não indica nenhuma dimensão, e não foi possível ler o conjunto de dados “{{dataset}}” para encontrar sua dimensão de data ({{reason}}).",
       noSingleDateDimension: "O período deste relatório não indica nenhuma dimensão, e o conjunto de dados “{{dataset}}” declara {{total}} dimensões de data ({{found}}) quando precisa de exatamente uma. Indique a dimensão de data em dateRange.dimension do relatório.",
       dimensionWithoutField: "O conjunto de dados “{{dataset}}” não indica nenhum campo para sua dimensão de data “{{dimension}}”, por isso o relatório não pode ser limitado a este período.",
+    },
+    userFilters: {
+      label: "Filtros do relatório",
+      covers: "Inclui tudo o que está abaixo. Só são contados os registros que você pode abrir.",
+      coversChosen: "Ao escolher, só são contados os registros escolhidos, nada do que está abaixo.",
+      tooLarge: "Sua escolha em “{{label}}” abrange mais de {{limit}} registros com tudo o que está abaixo. Escolha algo mais abaixo para ver os números.",
+      belowUnreadable: "Não foi possível ler o que está abaixo da sua escolha em “{{label}}”, por isso os números não são exibidos ({{reason}}).",
     },
     aggregate: {
       count: "Contar",

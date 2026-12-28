@@ -4172,6 +4172,7 @@ const es = {
     },
     saveFailed: 'Algunos cambios no se guardaron: {{reason}}',
     editorOpen: 'Guarda o descarta los cambios del panel de control o del informe antes de entrar en el modo de diseño.',
+    nothingChangedHere: 'Aquí no se puede cambiar nada en el modo de diseño.',
     menu: {
       title: 'Menú',
       addItem: 'Añadir elemento de menú',
@@ -4929,6 +4930,13 @@ const es = {
       datasetUnreadable: "El periodo de este informe no indica ninguna dimensión y no se pudo leer el conjunto de datos «{{dataset}}» para encontrar su dimensión de fecha ({{reason}}).",
       noSingleDateDimension: "El periodo de este informe no indica ninguna dimensión y el conjunto de datos «{{dataset}}» declara {{total}} dimensiones de fecha ({{found}}) cuando necesita exactamente una. Indique la dimensión de fecha en dateRange.dimension del informe.",
       dimensionWithoutField: "El conjunto de datos «{{dataset}}» no indica ningún campo para su dimensión de fecha «{{dimension}}», por lo que el informe no se puede limitar a este periodo.",
+    },
+    userFilters: {
+      label: "Filtros del informe",
+      covers: "Incluye todo lo que está por debajo. Solo se cuentan los registros que puedes abrir.",
+      coversChosen: "Si eliges algo, solo se cuentan los registros elegidos, nada de lo que está por debajo.",
+      tooLarge: "Tu selección en «{{label}}» abarca más de {{limit}} registros con todo lo que está por debajo. Elige algo más abajo para ver las cifras.",
+      belowUnreadable: "No se pudo leer lo que está por debajo de tu selección en «{{label}}», así que no se muestran las cifras ({{reason}}).",
     },
     aggregate: {
       count: "Contar",

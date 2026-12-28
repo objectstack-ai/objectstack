@@ -482,9 +482,37 @@ resultDialog:
     - { path: client.client_secret, label: Client Secret, format: secret }
 ```
 
-Each `fields[].path` is a dot path into `result.data`. The per-field `format` (`qrcode`, `code-list`, `secret`, `text`, `json`, `datetime`, `table`) controls rendering. `datetime` takes an ISO 8601 instant, a date-time with `Z` or a `±hh:mm` offset (what `toISOString()` answers), and draws it as a `datetime` field cell does: in the workspace time zone (with none set, the deployment's default, never the viewer's own, except on a host that declares `viewerTimeZone` in its runtime config, the cloud control plane, which uses the viewer's own) and the display language; a copy copies the string as answered. Any other value (a date-only string, a date-time with no zone, a number) draws as `json`. `table` draws an array as rows and requires `columns: [{ path, label?, format? }]`, one entry per cell, with `path` read in one element of the array; `columns` is refused beside any other format, and a cell takes any format but `table`.
+Each `fields[].path` is a dot path into `result.data`. The per-field `format` (`qrcode`, `code-list`, `secret`, `text`, `json`, `datetime`, `table`) controls rendering. `datetime` takes an ISO 8601 instant, a date-time with `Z` or a `±hh:mm` offset (what `toISOString()` answers), and draws it as a `datetime` field cell does: in the workspace time zone (with none set, the deployment's default, never the viewer's own, except on a host that declares `viewerTimeZone` in its runtime config, the cloud control plane, which uses the viewer's own) and the display language; a copy copies the string as answered. Any other value (a date-only string, a date-time with no zone, a number) draws as `json`. `table` draws an array as rows and requires `columns: [{ path, label?, format?, recordLink? }]`, one entry per cell, with `path` read in one element of the array; `columns` is refused beside any other format, and a cell takes any format but `table`.
 
 When the answer draws a `table` with at least one column that is not `secret`, the dialog also has **Print** and **Export**. Print puts the title, the description and every field on paper, all rows of every table included, with a table's headings again on each sheet. Export writes the tables alone: an XLSX has one sheet per table, a CSV has them one after another, each under its label, and values are written as the dialog shows them, with two differences: a number is a number in the XLSX, and a text that opens with `=`, `+`, `-`, `@` or `|` gets a tab in front, so that a spreadsheet does not run it as a formula. A `qrcode` value is printed and written as its text. A field or column with `format: secret` is on neither. Whoever may run the action may print and export its answer; the object's export permission is not asked, so leave out of the answer any rows a person should not take away.
+
+#### Open a record from the result: `recordLink`
+
+An action that creates records can let the user open them from its result. `recordLink: { object, recordId }` makes a shown value open one record: `object` is the object's name, and `recordId` is the dot path of the id, read where `path` is read (in one element of the array for a table column). The value keeps its own text.
+
+```yaml
+resultDialog:
+  title: Draft bills created
+  acknowledge: Done
+  fields:
+    - path: bills
+      label: Bills
+      format: table
+      columns:
+        - { path: supplier, label: Supplier }
+        - path: number
+          label: Bill
+          recordLink: { object: erp_purchase_bill, recordId: id }
+```
+
+A field outside a table takes it too: `{ path: number, label: Bill, format: text, recordLink: { object: erp_purchase_bill, recordId: id } }`.
+
+- **The result is not lost.** The record opens in the same window and the dialog shrinks to a small panel beside it, with the links of the other records and a button that opens the dialog again. On a phone it is a bar. It stays, the browser's Back included, until the user closes it; another person signing in or a change of organization takes it away too. Closing it does not take the user off the record: `onSuccess.navigate` is not run once a link has opened a record in this window. Ctrl, Cmd or the middle mouse button opens a new tab and leaves the dialog as it is.
+- **A value shown once stays in front.** When the dialog also shows a `secret`, a `qrcode` or a `code-list`, the record opens in a new tab and the dialog does not move. The links of a [preflight](#showing-a-server-read-before-submit-preflight) panel open a new tab too.
+- **Plain text when there is nothing to open:** the row has no id, or the user may not open the object.
+- **Refused at parse**, with a message that says what to write: a missing member, a `recordId` that is not a dot path (`${row.id}` is not one), and a format that draws no line of text (`json`, `table`, `secret`, `qrcode`, `code-list`). The dialog's default `format` counts, so a field outside a table needs `format: text` when the dialog declares none. On a `table`, put `recordLink` on the column.
+- An `object` that nothing defines is reported by `os validate` as `object-reference-unknown`.
+- These two checks read the actions an app or an object declares. An action written into a page component or a view's `bulkActionDefs` is not checked there; a `recordLink` that cannot work opens nothing.
 
 #### ⚠️ That `target` is not interchangeable with the SDK's registration door
 
