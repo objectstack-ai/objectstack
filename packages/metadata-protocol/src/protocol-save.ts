@@ -45,6 +45,7 @@ import { PROTOCOL_VERSION, stripReadDecorations } from '@objectstack/spec/kernel
 import { describeAtRestFinding } from '@objectstack/spec/automation';
 import { collectDecisionModeReview, collectViewAllFieldsReview } from './stored-migration.js';
 import { judgeStoredViewBulkActions, servedInvalidOf } from './protocol-stored-view-selection.js';
+import { storedRetiredFieldReferences } from './stored-retired-fields.js';
 import { withStoredPairRuleRenames } from './protocol-stored-pair-validation-rule-rename.js';
 import type {
     StoredFlowCanonicalization,
@@ -3103,6 +3104,7 @@ export class ProtocolSaveFacet {
             rows: [],
             decisionModeReview: [],
             viewAllFieldsReview: [],
+            retiredFieldReferences: [],
         };
 
         // Two scoped queries rather than one unfiltered scan: `state` is an
@@ -3218,6 +3220,14 @@ export class ProtocolSaveFacet {
                 });
                 continue;
             }
+
+            // The places that name a field the platform no longer adds, read
+            // off the stored body before anything below reports or converts the
+            // row: they are listed whatever its outcome, and nothing rewrites them.
+            report.retiredFieldReferences?.push(...storedRetiredFieldReferences(
+                { id: base.id, type: singular, name: base.name, organizationId, packageId, state },
+                row.metadata, host.engine.registry,
+            ));
 
             // [ADR-0131 D6] An organization-scoped row is reported, never
             // re-saved: the protocol refuses every organization-scoped write,

@@ -38,6 +38,7 @@
 
 import { ALL_CONVERSIONS } from '@objectstack/spec';
 import { formatStoredOwnFieldRows, storedOwnFieldRows, type StoredOwnFieldRow } from './stored-own-field-rows.js';
+import { formatRetiredFieldReferences, retiredFieldReferenceIsOpen, type StoredRetiredFieldReference } from './stored-retired-fields.js';
 
 /**
  * What a caller with a live automation engine hands back for a stored `flow`
@@ -284,6 +285,15 @@ export interface StoredMigrationReport {
    * {@link StoredViewAllFieldsReview}.
    */
   viewAllFieldsReview: StoredViewAllFieldsReview[];
+  /**
+   * The places in a stored row rule, view or flow that name a field the
+   * platform no longer adds, on an object that does not have it or could not
+   * be read, in scan order, on a preview and an apply run alike. No pass
+   * rewrites them: the field meant instead is the app's to say. A place that
+   * needs a person makes the run not clean ({@link storedMigrationClean}).
+   * Every run of this pass answers it; absent on a report from an older one.
+   */
+  retiredFieldReferences?: StoredRetiredFieldReference[];
 }
 
 /**
@@ -376,11 +386,20 @@ export interface StoredViewAllFieldsReview {
  * nothing for any run of this pass to do about it. The same holds for the
  * View All Fields review list ({@link StoredMigrationReport.viewAllFieldsReview}),
  * whose rows take the protocol-19 meaning as stored.
+ *
+ * A place that names a field the platform no longer adds
+ * ({@link StoredMigrationReport.retiredFieldReferences}) does move it, for the
+ * reason an INVALID row does: a row rule on such a field matches no record, and
+ * a green run would hide that. A person fixes the row and the next run is
+ * clean. The one listed place that does not is a flow expression whose record
+ * the flow does not name while some object has the field: it may be right, and
+ * no edit could take it off the list ({@link retiredFieldReferenceIsOpen}).
  */
 export function storedMigrationClean(report: StoredMigrationReport): boolean {
   // `?? 0`: a report from a protocol older than the field (the CLI reads the
   // project stack's protocol, which can be an older release) judged no row.
-  return report.pending === 0 && report.failed === 0 && (report.servedInvalid ?? 0) === 0;
+  return report.pending === 0 && report.failed === 0 && (report.servedInvalid ?? 0) === 0
+    && !(report.retiredFieldReferences ?? []).some(retiredFieldReferenceIsOpen);
 }
 
 /**
@@ -654,6 +673,8 @@ export function formatStoredMigrationReport(report: StoredMigrationReport): stri
         'way takes the entry off this list. No run of this pass writes it.',
     );
   }
+
+  lines.push(...formatRetiredFieldReferences(report.retiredFieldReferences ?? [], describeScope));
 
   if (report.scanned === 0) {
     // "Nothing to convert" and "nothing was looked at" are different claims,
