@@ -19,8 +19,6 @@ export interface NoticeLabels {
   version: (pkg: string) => string | undefined;
 }
 
-const SHARING = new Set(['private', 'public_read', 'public_read_write']);
-
 /**
  * A cell value in words: allowed or not, a record scope, an app's visibility,
  * a default visibility, from the access vocabulary; a value it has no word for
@@ -30,7 +28,8 @@ export function valueText(value: unknown, c: UpgradeNoticesC): string {
   if (value === true) return c('value.allowed');
   if (value === false || value === undefined || value === null) return c('value.notAllowed');
   if (typeof value === 'string') {
-    if (SHARING.has(value)) return c(`value.${value}` as 'value.private');
+    const visibility = `value.${value}`;
+    if (isAccessWordKey(visibility)) return c(visibility);
     const scope = `scope.${value}`;
     if (isAccessWordKey(scope)) return c(scope);
     const app = `apps.${value}`;

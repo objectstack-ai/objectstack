@@ -93,6 +93,9 @@ const DEFAULT_VISIBILITY: Readonly<Record<string, AccessVocabularyMessageId>> = 
   private: 'securityAccessVisibilityPrivate',
   public_read: 'securityAccessVisibilityPublicRead',
   public_read_write: 'securityAccessVisibilityPublicReadWrite',
+  company_read: 'securityAccessVisibilityCompanyRead',
+  company_read_write: 'securityAccessVisibilityCompanyReadWrite',
+  public_read_company_write: 'securityAccessVisibilityPublicReadCompanyWrite',
 };
 
 const word = (id: AccessVocabularyMessageId): { key: string; fallback: string } => ({ key: `messages.${id}`, fallback: VOCAB[id] });
