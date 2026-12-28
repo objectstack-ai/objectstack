@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ObjectKernel, type PluginContext } from '@objectstack/core';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
+import { ObjectQLPlugin, runInSavepoint, type ObjectQL } from '@objectstack/objectql';
 import { SysOrganization } from '@objectstack/platform-objects/identity';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects/plugin';
 import { InMemoryCryptoProvider, SettingsServicePlugin, SettingsValidationError, type SettingsService } from '@objectstack/service-settings';
@@ -205,6 +205,31 @@ for (const { label, concurrent, config } of CELLS) {
       expect(await t.records()).toEqual([]);
       await t.save('USD');
       await t.engine.insert(BILL, { ...bill('kept'), code: 'USD' }, SYS);
+      expect(await t.records()).toEqual(['USD']);
+    }, 120_000);
+
+    it('a first row undone by a caller’s savepoint, in a unit that commits, leaves no record and nothing remembered', async () => {
+      const t = await fresh();
+      await t.save('CNY');
+      let fail = true;
+      // Registered after the record's own hook: the record is written, then this one fails the insert.
+      (t.engine as unknown as { registerHook(event: string, handler: () => void, options: object): void })
+        .registerHook('afterInsert', () => { if (fail) throw new Error('a later hook fails'); }, { object: BILL, packageId: 'com.pin.firstuse46460' });
+      await t.engine.transaction(async (trx: unknown) => {
+        const context = { context: { ...(trx as object), tenantId: ORG } } as never;
+        await expect(runInSavepoint(t.engine, () => t.engine.insert(BILL, bill('undone'), context))).rejects.toThrow('a later hook fails');
+        // The unit goes on and commits other work.
+        await t.settings.set('localization', 'timezone', 'Asia/Tokyo', { tenantId: ORG });
+      });
+      expect(await t.bills()).toEqual([]);
+      expect(await t.records()).toEqual([]);
+      // Given a moment for anything queued for the commit to run.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(await t.currency()).toMatchObject({ value: 'CNY', locked: false });
+      await t.save('USD');
+      fail = false;
+      const row = await t.engine.insert(BILL, { ...bill('kept'), code: 'USD' }, SYS) as Record<string, unknown>;
+      expect(Number(row.amount_home)).toBe(100);
       expect(await t.records()).toEqual(['USD']);
     }, 120_000);
 

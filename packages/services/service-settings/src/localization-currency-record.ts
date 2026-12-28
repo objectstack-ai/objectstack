@@ -30,7 +30,9 @@
  *    the organization's key until the unit ends, by locking the key's lock row
  *    (a row of `internal:home-currency-hold`, made ahead of the unit, never
  *    deleted, and saying nothing); the record itself is written in the unit
- *    once a row is in fact stored, with the code that read was answered. So
+ *    once a row is in fact stored, with the code read again under that lock.
+ *    It is remembered here only from the committed table, because a caller's
+ *    savepoint can undo the row and its record in a unit that commits. So
  *    the row and its record commit or roll back together, a unit that read
  *    the currency and stored no row leaves nothing, and no record is ever
  *    taken back. Another first writer of the same organization waits on the
@@ -280,8 +282,6 @@ export class HomeCurrencyRecord {
   private standing: boolean | 'again' = false;
   /** The language of the save the lock last let through for a key ({@link saveAdmitted}). */
   private readonly saveLocales = new Map<string, string | undefined>();
-  /** The keys a unit of this process holds, each with the code its reads were answered ({@link holdInUnit}). */
-  private readonly holds = new Map<string, { code: string }>();
   /** How many times each key's record was dropped: a recording that began before a drop remembers nothing after it. */
   private readonly dropped = new Map<string, number>();
   /** The keys whose row is known to exist ({@link ensureSlot}). */
@@ -454,13 +454,7 @@ export class HomeCurrencyRecord {
     // Under the lock: a unit that held the key has ended, and what it recorded or saved is committed.
     const since = await this.readRow(engine, organizationId);
     if (since) return since.value;
-    const inForce = await this.host.getCascade('localization', 'currency', organizationId === null ? {} : { tenantId: organizationId });
-    if (isUnset(inForce.value)) return undefined;
-    const held = { code: String(inForce.value) };
-    this.holds.set(key, held);
-    engine.runWhenOpenUnitSettles?.(() => {
-      if (this.holds.get(key) === held) this.holds.delete(key);
-    });
+    // The cascade answers, and answers the same until this unit ends or gives the lock back.
     return undefined;
   }
 
@@ -557,15 +551,30 @@ export class HomeCurrencyRecord {
     const key = homeCurrencyRecordKey(organizationId);
     const engine = this.engineOf();
     if (!this.opts.write || !engine || this.known.get(key) || !this.unitOpen(engine)) return;
-    const locked = await this.lockSlot(engine, organizationId);
+    await this.lockSlot(engine, organizationId);
     if (await this.readRow(engine, organizationId)) return;
-    const code = (locked ? this.holds.get(key)?.code : undefined)
-      // The read every conversion makes: for rows of no organization, the only organization's record.
-      ?? (await this.host.get('localization', 'currency', organizationId === null ? {} : { tenantId: organizationId })).value;
+    // Read now, under the lock this insert's own read took and still holds: the
+    // code its row was converted into. A code kept from an earlier read could
+    // predate a lock that a caller's savepoint gave back. For rows of no
+    // organization this is the only organization's record, as every conversion reads.
+    const code = (await this.host.get('localization', 'currency', organizationId === null ? {} : { tenantId: organizationId })).value;
     if (isUnset(code)) return;
-    const stored = String(await runInSavepoint(engine, () => this.host.recordOnce(HOME_CURRENCY_RECORD_NAMESPACE, key, String(code))));
+    await runInSavepoint(engine, () => this.host.recordOnce(HOME_CURRENCY_RECORD_NAMESPACE, key, String(code)));
+    const drops = this.dropped.get(key) ?? 0;
     engine.runWhenOpenUnitSettles?.((outcome) => {
-      if (outcome === 'committed') this.remember(key, stored);
+      if (outcome !== 'committed') return;
+      // The unit committed, but a caller's savepoint may have undone this row and
+      // its record inside it: remember what the table holds, never what was written.
+      // Until that read answers, "none" is not assumed either: the next ask reads the table.
+      this.noneUntil.delete(key);
+      const read = async () => {
+        const row = await this.readRow(engine, organizationId);
+        if (row && (this.dropped.get(key) ?? 0) === drops) this.remember(key, row.value);
+      };
+      const run = () => void read().catch((err: any) => this.opts.logger?.warn(
+        `SettingsServicePlugin: could not read the home-currency record of ${whoOf(organizationId).toLowerCase()} after its first use (${err?.message ?? err}); the next read does.`));
+      if (typeof engine.runOutsideOpenUnits === 'function') engine.runOutsideOpenUnits(run);
+      else run();
     });
   }
 
