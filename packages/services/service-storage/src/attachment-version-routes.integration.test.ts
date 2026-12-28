@@ -138,6 +138,16 @@ describe.each([
     expect(one).toEqual({ ...before.body.data.versions[0], current: false });
   });
 
+  it('a rename shows on the current version, and the old versions keep their names', async () => {
+    const { id, files } = await atVersion(2);
+    await service().handleAttachmentDoor(new Request(`http://tenant.example/api/v1/attachments/${id}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json', 'x-test-user': ALICE }, body: JSON.stringify({ file_name: 'renamed.txt' }),
+    }));
+    expect((await attachmentRow(id))?.file_name, 'CONTROL the rename landed').toBe('renamed.txt');
+    const names = ((await list(id, ALICE)).body.data.versions as Row[]).map((v) => [v.versionNumber, v.fileName]);
+    expect(names).toEqual([[2, 'renamed.txt'], [1, `${files[0]}.txt`]]);
+  });
+
   it('restoring version 1 at version 3 makes version 4 of its file, copies nothing and removes nothing', async () => {
     const { id, files } = await atVersion(3);
     const filesBefore = await stack.engine.count('sys_file', { context: SYS } as never);

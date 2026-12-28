@@ -102,7 +102,8 @@ export async function readAttachmentVersions(
     .filter((row) => open.has(String(row.file_id)))
     .map((row) => entryOf(row, Number(row.version_number), false));
   if (own) {
-    entries.push(entryOf(own, Number(own.version_number), true));
+    // A rename is written to the attachment alone.
+    entries.push({ ...entryOf(own, Number(own.version_number), true), fileName: text(attachment.file_name) });
   } else {
     // No row names the current file: the attachment was pointed at it by hand.
     // It has the attachment's number, or the one after when a row has that.
