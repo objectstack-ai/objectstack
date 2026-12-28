@@ -178,7 +178,7 @@ returned in full by `GET /api/v1/data/sys_webhook`.
 | `url`             | text      | External endpoint that receives each delivery, sent with the row's `method`.       |
 | `method`          | select    | HTTP method — one of `POST` / `PUT` / `PATCH` / `DELETE`. Default `POST`. No `GET`: every delivery carries the event as its body ([see below](#stored-get-webhooks-are-parked)). |
 | `description`     | textarea  | Free-text description.                                                              |
-| `active`          | boolean   | Inactive webhooks are skipped by the dispatcher. Default `true`.                    |
+| `active`          | boolean   | Inactive webhooks are skipped by the dispatcher. Default `true`. An active one is saved by someone who can read all it sends ([see below](#who-can-save-a-webhook)). |
 | `definition_json` | textarea  | Optional. Serialised `Webhook` JSON (`WebhookSchema` from `@objectstack/spec/automation`) — the per-attempt `timeoutMs` and the rest of the authored envelope; an absent or empty value is read as `{}`. **Not** the signing secret and **not** the custom headers: each has its own encrypted column below. |
 | `headers_secret`  | secret    | Custom HTTP headers sent with every delivery, authored as a JSON object of string values (`{"Authorization": "Bearer …"}`) — a `Field.secret`, the same channel as `signing_secret`. Encrypted on write into `sys_secret`; the row keeps only an opaque ref and every read path returns a mask, so the headers are not recoverable over the data API. Leave the mask untouched when editing to keep the current value. A plaintext that is not a flat map of string values is refused at the write door (`VALIDATION_ERROR` / `400`), not at the next delivery. |
 | `signing_secret`  | secret    | The HMAC-SHA256 key (`Field.secret`). Encrypted on write into `sys_secret`; the row keeps only an opaque ref and every read path returns a mask, so the key is not recoverable over the data API. Leave the mask untouched when editing to keep the current value. |
@@ -283,6 +283,44 @@ clearing the triggers of an active one. A switched-off one saves without
 triggers, and a row stored active with no trigger before the rule is still
 read, edited, repaired, switched off and deleted. Older text forms of
 `triggers` that name an event (`create,update`) count as having one.
+
+### Who can save a webhook
+
+A webhook sends whole records to another system. So to save one, you must be
+able to read everything it sends: **every record** of the object in your
+organization, and **every field** a delivery carries. The rights on `sys_webhook`
+alone are not enough. A webhook without an object sends every app object, so you
+must be able to read all of each of them. A webhook limited to one company asks
+the same as one without the limit.
+
+- **It is asked once, when you save.** That is when you create a webhook, change
+  one that stays active, or switch one on. A delivery is not asked, so a webhook
+  that is stored keeps sending, also when the person who saved it can no longer
+  read the object or has left.
+- **Switching off and deleting are not asked.** Anyone who may edit or delete
+  the row can do so. You can also save a webhook switched off and have somebody
+  else switch it on.
+- **A field you see masked counts as one you cannot read**, because the webhook
+  sends its real value. A field that asks for a permission of its own is read by
+  the people who hold that permission. That goes for administrators too.
+- **A webhook declared in code is not asked.** Nobody saves it: the package that
+  declares it does.
+
+Who that is depends on the deployment:
+
+- **One organization.** An organization administrator reads what the object's
+  sharing gives them. They can save a webhook on an object whose records
+  everybody reads. On an object whose records are private, a platform
+  administrator saves it, or you grant View All on that object to the people who
+  manage webhooks.
+- **Several organizations, kept apart from each other.** An organization
+  administrator reads all of their own organization's app records, so they can
+  save the webhook. The records of other organizations do not count.
+
+A refusal is `403 PERMISSION_DENIED`. It names the object and says whether you
+are missing records or how many fields. `503 SERVICE_UNAVAILABLE` means that the
+server could not check, because its security service is missing or gave no
+answer. Nothing is saved then; try again, or save the webhook switched off.
 
 ### Objects a webhook cannot subscribe to
 

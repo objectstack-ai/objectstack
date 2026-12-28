@@ -39,6 +39,7 @@ import { censusWebhookEgressTargets, type WebhookEgressCensus } from './webhook-
 import { createWebhookRedeliverGuard } from './redeliver-guard.js';
 import { bindWebhookTargetGate, unbindWebhookTargetGate } from './webhook-target-gate.js';
 import { bindWebhookCompanyGate, unbindWebhookCompanyGate } from './webhook-owning-company.js';
+import { bindWebhookSavePermissionGate, unbindWebhookSavePermissionGate } from './webhook-save-permission-gate.js';
 import { bindWebhookProvenanceStamp, unbindWebhookProvenanceStamp } from './webhook-provenance.js';
 import {
     bindWebhookHeadersShapeGate,
@@ -418,6 +419,7 @@ export class WebhookOutboxPlugin implements Plugin {
         if (this.targetGateEngine) {
             try { unbindWebhookTargetGate(this.targetGateEngine); } catch { /* best effort */ }
             try { unbindWebhookCompanyGate(this.targetGateEngine as any); } catch { /* best effort */ }
+            try { unbindWebhookSavePermissionGate(this.targetGateEngine); } catch { /* best effort */ }
             this.targetGateEngine = undefined;
         }
         if (this.boundEngine) {
@@ -439,7 +441,7 @@ export class WebhookOutboxPlugin implements Plugin {
         await this.destroy();
     }
 
-    /** Bind the target gate and the company gate once, to the data engine, when there is one. */
+    /** Bind the target gate, the company gate and the save permission gate once, to the data engine, when there is one. */
     private bindTargetGate(ctx: PluginContext): void {
         if (this.targetGateEngine) return;
         const engine = this.tryGetService<IDataEngine>(ctx, ['objectql', 'data']);
@@ -447,6 +449,11 @@ export class WebhookOutboxPlugin implements Plugin {
         this.targetGateEngine = engine;
         bindWebhookTargetGate(engine as any, ctx.logger as any);
         bindWebhookCompanyGate(engine as any);
+        bindWebhookSavePermissionGate(
+            engine as any,
+            () => this.tryGetService<ISecurityService>(ctx, ['security']),
+            ctx.logger as any,
+        );
     }
 
     private getMessaging(ctx: PluginContext): MessagingHttpSurface | undefined {
