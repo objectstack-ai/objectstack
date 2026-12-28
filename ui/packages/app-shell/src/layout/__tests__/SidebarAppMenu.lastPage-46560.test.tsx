@@ -87,10 +87,12 @@ const dispatchNavAction = vi.fn();
 vi.mock('../../hooks/useNavActionDispatch', () => ({
   useNavActionDispatch: () => dispatchNavAction,
 }));
-let openApp = 'crm';
-vi.mock('../../context/NavigationContext', () => ({
-  useNavigationContext: () => ({ context: 'app', currentAppName: openApp }),
-}));
+vi.mock('../../context/NavigationContext', async () => {
+  const { useLocation: useRoute } = await import('react-router-dom');
+  return {
+    useNavigationContext: () => ({ context: 'app', currentAppName: useRoute().pathname.split('/')[2] }),
+  };
+});
 // The sidebar also imports the per-selector scope-key derivation (#3500) to
 // build Studio's home link; keep those exports on the mock or the module is
 // missing them at import time.
@@ -197,7 +199,6 @@ function Page() {
 function Shell() {
   const { pathname } = useLocation();
   const name = pathname.split('/')[2] ?? '';
-  openApp = name;
   return (
     <>
       <PageProbe />
