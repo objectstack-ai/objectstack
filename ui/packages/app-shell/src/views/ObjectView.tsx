@@ -121,7 +121,7 @@ import { listDraftPreference, listDraftScope, useListDraft } from './listDraftSt
 import { useObjectViewViewCrud, useRuntimeCreateApp } from './objectViewViewCrud.js';
 import { mayManageViews, sharedViewItemKey, useBuiltInListStaging, useSharedViewStaging, useViewSharing } from './objectViewViewSharing.js';
 import { useDesignModeActive, useDesignModeChange } from '../layout/designMode.js';
-import { designModeRecordSource, useDesignModeRecordRefusal } from './designModeRecords.js';
+import { designModeRecordSource, useDesignModeRecordRefusal, useHeldInDesignMode } from './designModeRecords.js';
 import { sharedMappingDoors } from './objectViewSharedMapping.js';
 import { useObjectViewNewField, useStagedPersonalColumns, viewWithColumn, viewWithoutStaged, listStateWithoutStaged, boardWithoutStaged } from './objectViewNewField.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
@@ -242,7 +242,11 @@ const VIEWS_NOT_READ: any[] = [];
  * definition is known to exist, so every hook below runs unconditionally on
  * every render of this component — no early return sits between hook calls.
  */
-function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: ConsoleObjectViewProps) {
+function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, externalRefreshKey }: ConsoleObjectViewProps) {
+    // objectstack#46438 — in Design mode no record form opens: New, a row's
+    // Edit, an empty calendar day. The page's other ways to write past the
+    // list's data source (Import, the two bulk dialogs) are held as they open.
+    const onEdit = useHeldInDesignMode(openRecordForm);
     const navigate = useNavigate();
     // The router's root href, basename included: the join every console host
     // publishing `recordHref` uses (`documentHref`, objectui#12233).
@@ -355,11 +359,13 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         const { eligible, skipped } = changeOwnerEligibleRows(objectDef as any, records ?? [], changeOwnerScope);
         setBulkChangeOwner({ rows: eligible, skipped });
     }, [objectDef, changeOwnerScope]);
+    const onBulkChangeOwner = useHeldInDesignMode(openBulkChangeOwner);
     // objectstack#44086 — the list's Move to Another Company, reached and asked
     // for as Change Owner is, where the records have a company to show.
     const bulkMoveCompanyReachable = recordsHaveCompany(objectDef);
     const bulkMoveCompanyOffered = useListMoveCompanyOffered(objectDef as any, listSelecting);
     const [bulkMoveCompany, setBulkMoveCompany] = useState<Record<string, unknown>[] | null>(null);
+    const onBulkMoveCompany = useHeldInDesignMode(setBulkMoveCompany);
 
     // The page's favorites entry, in the header's overflow menu (objectui#12427):
     // it pins the app's own navigation entry for this list when the app has one,
@@ -503,6 +509,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
 
     // Import wizard open/close state — toolbar entry triggers it.
     const [showImport, setShowImport] = useState(false);
+    const openImport = useHeldInDesignMode(setShowImport);
 
     // objectstack#25992 slice 5: identity import and the managed-environment Users
     // marker moved to `./objectViewIdentity.tsx`.
@@ -1606,9 +1613,9 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             // 「Save as my view」 alone).
             draftsSummaries: !isEnvironmentList && !!activeView,
         },
-        onBulkChangeOwner: bulkChangeOwnerReachable ? openBulkChangeOwner : undefined,
+        onBulkChangeOwner: bulkChangeOwnerReachable ? onBulkChangeOwner : undefined,
         bulkChangeOwnerOffered,
-        onBulkMoveCompany: bulkMoveCompanyReachable ? setBulkMoveCompany : undefined,
+        onBulkMoveCompany: bulkMoveCompanyReachable ? onBulkMoveCompany : undefined,
         bulkMoveCompanyOffered,
         onEffectiveFilterChange: viewComments.onEffectiveFilterChange,
         fieldCreation: newField.fieldCreation,
@@ -1658,7 +1665,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         objectCanImport,
         importVisible,
         importDisabled,
-        setShowImport,
+        setShowImport: openImport,
         listFavorite,
         isEnvironmentList,
         toolbarBar,
@@ -1676,7 +1683,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         objectDesc,
         createButton,
         importShown,
-        setShowImport,
+        setShowImport: openImport,
         importDisabled,
         t,
         listActions,
@@ -1702,7 +1709,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const phoneMoreEntries = {
         description: phoneDescription,
         importShown,
-        setShowImport,
+        setShowImport: openImport,
         importDisabled,
         listFavorite,
         leading: listSelectable ? (

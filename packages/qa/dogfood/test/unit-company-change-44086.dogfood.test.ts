@@ -83,6 +83,7 @@ describe('[#44086] a business unit gets another kind or another parent', () => {
 
   beforeAll(async () => {
     stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], {
+      companies: 'any-number',
       security: new SecurityPlugin({
         defaultPermissionSets: [...securityDefaultPermissionSets, baseline],
         fallbackPermissionSet: baseline.name,

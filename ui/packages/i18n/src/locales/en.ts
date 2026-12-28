@@ -231,6 +231,7 @@ const en = {
     recordStillLoading: 'This record is still loading. Try again in a moment.',
     // Any action pressed in a design or preview surface: it does not run (objectstack#46307).
     notRunInPreview: 'Actions run only on the real page, not in this preview.',
+    notRunInDesignMode: 'This action doesn’t run in Design mode.',
     // A `type: 'api'` action whose backing service this deployment does not
     // run or cannot reach (503 SERVICE_UNAVAILABLE, 501 NOT_IMPLEMENTED, a route
     // miss), shown instead of the server's operator prose (objectstack#36840).
@@ -635,8 +636,10 @@ const en = {
       passwordProtected: 'This file is password-protected and cannot be previewed. Please download it.',
       previewFailed: 'A preview of this file could not be generated. Please download it.',
       converterBusy: 'The preview service is busy. Try again in a moment, or download the file.',
+      limitReached: "This month's online previews are used up. Please download the file.",
       viewOnlyCannotShow: 'This file cannot be shown here, and you do not have permission to download it. Ask someone who can edit this record.',
       viewOnlyBusy: 'The preview service is busy. Try again in a moment.',
+      viewOnlyLimitReached: "This month's online previews are used up.",
       viewOnlySheets: 'Showing the first {{limit}} rows of each sheet.',
       retry: 'Try again',
       print: 'Print',

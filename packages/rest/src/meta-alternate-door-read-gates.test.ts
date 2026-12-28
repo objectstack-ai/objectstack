@@ -1473,7 +1473,19 @@ describe('[#46075] handler source is served to authors', () => {
     const VENDOR = { name: 'vendor', label: 'Vendor', fields: { name: { type: 'text' }, rate: { type: 'number' } }, _packageId: 'crm' };
     const SETTLE_NOW = { name: 'settle_now', label: 'Settle now', type: 'script', objectName: 'invoice', body: scriptBody(SETTLE_SOURCE), _packageId: 'crm' };
     const FLAG_NOW = { name: 'flag_now', label: 'Flag now', type: 'script', objectName: 'invoice', visible: 'record.bill > 0', body: scriptBody(FLAG_SOURCE), _packageId: 'crm' };
-    const SOURCE_STORE: Record<string, any[]> = { object: [INVOICE, VENDOR], action: [SETTLE_NOW, FLAG_NOW] };
+    // A hook and a job carry their handler the same way, and are served by the same rule.
+    const GUARD_SOURCE = 'if (ctx.input.total < 0) throw new Error("A total is never negative");';
+    const STAMP_SOURCE = 'record.total * 2';
+    const NIGHTLY_SOURCE = 'const open = await ctx.api.object("invoice").find({ where: { total: { $gt: 0 } } });\nreturn { swept: open.length };';
+    const GUARD_TOTAL = { name: 'guard_total', label: 'Guard total', object: 'invoice', events: ['beforeUpdate'], priority: 100, body: scriptBody(GUARD_SOURCE), _packageId: 'crm' };
+    // An expression body is a body: one rule for every `body.source`.
+    const STAMP_TOTAL = { name: 'stamp_total', label: 'Stamp total', object: 'invoice', events: ['beforeInsert'], body: { language: 'expression', source: STAMP_SOURCE }, _packageId: 'crm' };
+    // A hook that names its code and carries none: nothing to withhold.
+    const NAMED_HOOK = { name: 'named_hook', label: 'Named', object: 'invoice', events: ['afterInsert'], handler: 'registeredHandler', _packageId: 'crm' };
+    const NIGHTLY = { name: 'nightly_sweep', label: 'Nightly sweep', schedule: { type: 'cron', expression: '0 1 * * *' }, enabled: true, body: scriptBody(NIGHTLY_SOURCE), _packageId: 'crm' };
+    const SOURCE_STORE: Record<string, any[]> = {
+        object: [INVOICE, VENDOR], action: [SETTLE_NOW, FLAG_NOW], hook: [GUARD_TOTAL, STAMP_TOTAL, NAMED_HOOK], job: [NIGHTLY],
+    };
     const findSourced = (type: unknown, name: unknown): any => (SOURCE_STORE[singular(type)] ?? []).find((i) => i.name === name);
     const ALL_FIELDS: Record<string, string[]> = { invoice: ['name', 'total', 'bill'], vendor: ['name', 'rate'] };
 
@@ -1570,7 +1582,7 @@ describe('[#46075] handler source is served to authors', () => {
         return out;
     }
 
-    const SOURCES = [SETTLE_SOURCE, RERATE_SOURCE, FLAG_SOURCE];
+    const SOURCES = [SETTLE_SOURCE, RERATE_SOURCE, FLAG_SOURCE, GUARD_SOURCE, STAMP_SOURCE, NIGHTLY_SOURCE];
     function expectNoSource(res: any) {
         for (const source of SOURCES) expect(text(res)).not.toContain(JSON.stringify(source).slice(1, -1));
         expect(text(res)).not.toContain('"source"');
@@ -1673,7 +1685,7 @@ describe('[#46075] handler source is served to authors', () => {
     });
 
     describe('one validator is never shared by a caller served the source and one served without it', () => {
-        for (const [type, name] of [['object', 'invoice'], ['action', 'settle_now']] as const) {
+        for (const [type, name] of [['object', 'invoice'], ['action', 'settle_now'], ['hook', 'guard_total'], ['job', 'nightly_sweep']] as const) {
             it(`${type}: the cached arm answers an author and a member who reads every field two validators, on one server`, async () => {
                 const server = setupSourced('author');
                 const author = await driveItem(server.rest, type, name);
@@ -1719,8 +1731,8 @@ describe('[#46075] handler source is served to authors', () => {
     }
 
     describe('the shared chains the runtime dispatcher calls (both transports)', () => {
-        for (const type of ['object', 'action'] as const) {
-            const name = type === 'object' ? 'invoice' : 'settle_now';
+        for (const type of ['object', 'action', 'hook', 'job'] as const) {
+            const name = { object: 'invoice', action: 'settle_now', hook: 'guard_total', job: 'nightly_sweep' }[type];
             it(`createMetaListAnswer, ${type}: no source for a non-author, the source for an author`, async () => {
                 for (const who of EVERY_CALLER) {
                     const answer: any = await createMetaListAnswer(sourcedChainSources(who), { metaType: type, query: {}, previewDrafts: false })(
@@ -1751,6 +1763,76 @@ describe('[#46075] handler source is served to authors', () => {
             const help = INVOICE.actions[3]!;
             const listed = await createMetaListReadGate(sourcedChainSources('member'), 'action')([help]);
             expect(listed[0]).toBe(help);
+        });
+    });
+
+    /** What a hook or a job door owes `who` for `stored`: every key as stored, its body with or without its text. */
+    function expectHandlerServed(res: any, who: SourceCallerName, stored: any, marker: string) {
+        expect(res.statusCode).toBe(200);
+        const documents = documentsNamed(res.body, stored.name, marker);
+        expect(documents.length).toBeGreaterThan(0);
+        const author = AUTHORS.includes(who);
+        const { source: _withheld, ...bodyWithoutText } = stored.body;
+        for (const document of documents) {
+            const { body, ...rest } = document;
+            const { body: _storedBody, ...storedRest } = stored;
+            expect(rest).toMatchObject(storedRest);
+            expect(body).toEqual(author ? stored.body : bodyWithoutText);
+        }
+        if (!author) expectNoSource(res);
+    }
+
+    describe('a hook and a job: handler source is served to authors', () => {
+        const HANDLERS = [
+            ['hook', GUARD_TOTAL, 'events'],
+            ['hook', STAMP_TOTAL, 'events'],
+            ['job', NIGHTLY, 'schedule'],
+        ] as const;
+
+        for (const who of EVERY_CALLER) {
+            for (const [type, stored, marker] of HANDLERS) {
+                it(`GET /meta/${type} (the list), ${stored.name} — ${who}`, async () => {
+                    expectHandlerServed(await driveList(setupSourced(who).rest, type), who, stored, marker);
+                });
+                for (const [doorName, door] of Object.entries(SOURCED_DOORS)) {
+                    it(`GET /meta/${type}/${stored.name} — ${doorName} — ${who}`, async () => {
+                        expectHandlerServed(await door.drive(setupSourced(who).rest, type, stored.name), who, stored, marker);
+                    });
+                }
+            }
+
+            it(`a hook that names its code and carries none is served as stored — ${who}`, async () => {
+                const res = await driveItem(setupSourced(who).rest, 'hook', 'named_hook');
+                expect(res.statusCode).toBe(200);
+                expect(documentsNamed(res.body, 'named_hook', 'events')[0]).toMatchObject({ handler: 'registeredHandler', events: ['afterInsert'] });
+            });
+        }
+
+        for (const [type, stored, marker] of HANDLERS) {
+            it(`${type} ${stored.name}: ?state=draft serves a draft reader who may not author (setup.access) the draft without the source`, async () => {
+                const { rest, protocol } = setupSourced('setup-admin');
+                const res = await driveItem(rest, type, stored.name, '', { state: 'draft' });
+                expect(protocol.getMetaItem).toHaveBeenCalledWith(expect.objectContaining({ state: 'draft' }));
+                expectHandlerServed(res, 'setup-admin', stored, marker);
+            });
+
+            it(`${type} ${stored.name}: ?state=draft serves the whole draft to an author, who saves back what it loads`, async () => {
+                expectHandlerServed(await driveItem(setupSourced('author').rest, type, stored.name, '', { state: 'draft' }), 'author', stored, marker);
+            });
+        }
+
+        it('the list gate and the item gate serve the system the whole hook and the whole job, and never mutate what they were handed', async () => {
+            const system = { ...sourcedChainSources('member'), resolveCaller: async () => ({ isSystem: true }) };
+            for (const [type, stored] of HANDLERS) {
+                const items = [clone(stored)];
+                expect(await createMetaListReadGate(system, type)(items)).toBe(items);
+                const whole = await createMetaItemReadGate(system, type, stored.name, items, { arms: 'all', app: 'gate' })(items[0]);
+                expect(whole).toEqual({ kind: 'serve', document: items[0] });
+
+                const listed = await createMetaListReadGate(sourcedChainSources('member'), type)(items);
+                expect(JSON.stringify(listed)).not.toContain('"source"');
+                expect(items[0]).toEqual(stored);
+            }
         });
     });
 

@@ -475,31 +475,9 @@ Even inside your own worktree, operate defensively:
    sized by its locale files, no governed surface: its seat lands it on ACCEPT.
    Read the PR's file list (`get_files`), **its author and its size** before you arm anything.
 
-   **Green means the gate-carrying jobs' `conclusion` is `success`** — `in_progress` is not a pass, and
-   arming a red PR hides it ([why](docs/agents/multi-agent-discipline.md#arming-a-red-pr-hides-it)). Always
-   read *two* things: the queue branch **and** `origin/main`. And **the queue enforces only the required set**:
-   `Lint & Repo Gates` (all `check:*` gates), `TypeScript Type Check`, `Test Core`, `Build Core`,
-   `Governed Surface Queue Guard`, `Lint UI`, `Type Check UI`, `Test UI`, `Build & E2E UI`, `Live E2E UI`,
-   `Dogfood Regression Gate` and `Temporal Conformance (live PG + MySQL)`; any other check is advisory
-   ([why](docs/agents/multi-agent-discipline.md#advisory-checks-ride-through)). A required context is matched by
-   check-run name, so a rename detaches its gate silently — treat those names as contract. **Two speeds** —
-   PR runs carry the fast set (a draft's, so its arming green, without `Test Core` and `Test UI`: marking it ready starts both, an armed
-   PR waits), queue runs add the dogfood shards and, of both, only runtime's; `main`'s scheduled runs carry the full
-   battery, a push run both suites and the main-only jobs
-   ([detail](docs/agents/multi-agent-discipline.md#two-speeds-which-runs-carry-which-battery)). **Main-red:** a
-   full-battery red is its lane's first work — triage files it under the main-red convention, the lane's next PR fixes
-   it, and ⛔ no lane PR arms the queue meanwhile.
-
-   **Re-arm awareness** ([measured](docs/agents/multi-agent-discipline.md#re-arm-awareness)): a red queue build
-   ejects your entry and drops auto-merge, and collateral eviction is silent — neither on `main` nor in the
-   queue means dropped; diagnose against `merge-queue-triage.yml`'s comment, then re-arm once, never
-   reflexively; ready *first*, arm *second* (back to draft drops an unqueued PR's auto-merge); a red after ready
-   ⇒ draft *before* the fix is pushed, then review again; a stale red clears only with a new commit (`git merge origin/main`), never by
-   re-running; ⛔ never probe whether a direct `gh pr merge` is refused.
-
-   **Fallback, when the queue is unavailable:** merge serially, only after remote CI is
-   fully green, rebasing other open branches before merging the next
-   ([why](docs/agents/multi-agent-discipline.md#the-serial-merge-fallback)).
+   **Before you arm, re-arm or merge, read
+   [`landing-operations.md`](.claude/skills/pm-dispatch/references/landing-operations.md)**: what green means, the
+   required set, the two speeds, main-red, re-arming and the fallback when the queue is unavailable.
 8. **Testing needs a server? Start your own temporary one — never stop someone else's**
    ([why](docs/agents/multi-agent-discipline.md#why-you-never-stop-someone-elses-server)). ⛔ One process
    table per container: **kill only a PID you recorded, and wait only on one, never a name** — `pgrep -f` matches the

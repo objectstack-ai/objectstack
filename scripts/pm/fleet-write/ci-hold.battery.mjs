@@ -15,11 +15,13 @@ const NOW = Date.UTC(2026, 11, 25, 13, 5);
 /** In group 0, so the group adds nothing to a case that is not about groups. */
 const PULL = GROUPS * 1000;
 const CARD = 77;
+/** A card that is always there and always p1. */
+const URGENT = 78;
 const READY = { op: 'pr_ready', pull: PULL };
 
 export async function ciHoldBattery({ t, main, packRequest, send, exitForResult, EXIT_CI_HELD, EXIT_OK, SESSION, SESSION_ENV, TOKEN, paceFor, writeActions }) {
   /** `waits`: minutes a job waited, per slot, newest first; the last one stands for every older slot, `null` for no run. */
-  const github = ({ waits = [0.1], pull = {}, cardLabels = [], files = ['packages/core/src/a.ts'], down = () => false, service = false, takes = 'comment, labels_add, labels_remove' } = {}) => {
+  const github = ({ waits = [0.1], pull = {}, cardLabels = [], cardStatus = 200, files = ['packages/core/src/a.ts'], down = () => false, service = false, takes = 'comment, labels_add, labels_remove' } = {}) => {
     const it = { dispatched: [], reads: [] };
     const runs = new Map();
     const waitIn = (from) => { const i = Math.round((slotAt(0, NOW).from - from) / SLOT_MS); return waits[Math.min(i, waits.length - 1)]; };
@@ -30,6 +32,9 @@ export async function ciHoldBattery({ t, main, packRequest, send, exitForResult,
       if (init?.method === 'POST') { it.dispatched.push(JSON.parse(init.body)); return answer(204, null); }
       it.reads.push(path);
       if (down(path)) return answer(503, { message: 'down' });
+      if (path === `/issues/${CARD}` && cardStatus === 0) throw new Error('no answer');
+      if (path === `/issues/${CARD}` && cardStatus !== 200) return answer(cardStatus, { message: 'no card' });
+      if (path === `/issues/${URGENT}`) return answer(200, { labels: [{ name: 'priority:p1' }] });
       if (path === `/issues/${CARD}`) return answer(200, { labels: cardLabels.map((name) => ({ name })) });
       if (path.endsWith('/files')) { const from = (Number(u.searchParams.get('page')) - 1) * 100; return answer(200, files.slice(from, from + 100).map((filename) => ({ filename }))); }
       if (path.startsWith('/pulls/')) return answer(200, { number: Number(path.slice(7)), draft: true, labels: [], body: `Fixes #${CARD}`, head: { ref: 'claude/x', repo: { full_name: RELAY_REPO } }, ...pull });
@@ -100,6 +105,10 @@ export async function ciHoldBattery({ t, main, packRequest, send, exitForResult,
   t('⭐ unreadable run lists, job lists or the pull itself hold nothing', [await passes({ down: (path) => path.includes('lint.yml') }), await passes({ down: (path) => path.endsWith('/jobs') }), await passes({ down: (path) => path.startsWith('/pulls/') })], Array(3).fill('success'));
   const unread = await stroke({ ...BUSY, down: (path) => path.startsWith('/issues/') });
   t('⭐ a card or a file list that cannot be read lets the pull go too, and the log says which', [unread.state, unread.logs.includes(`its card #${CARD} could not be read`), await passes({ down: (path) => path.endsWith('/files') })], ['success', true, 'success']);
+  const cardAnswers = async (...statuses) => Promise.all(statuses.map((cardStatus) => passes({ cardStatus })));
+  t('⭐ a card that is not there (404, 410) is no urgent card: the pull is held', await cardAnswers(404, 410), ['held', 'held']);
+  t('…while no answer, a 5xx, and an answer that refuses the reader (401, 403, 429) say nothing about the card: the pull goes', await cardAnswers(0, 500, 503, 401, 403, 429), Array(6).fill('success'));
+  t('…and beside a card that is not there, a p1 card and a change to CI still let the pull go', [await passes({ cardStatus: 404, pull: { body: `Fixes #${CARD}\nFixes #${URGENT}` } }), await passes({ cardStatus: 404, files: ['scripts/ci/x.mjs'] })], ['success', 'success']);
   const many = Array(100).fill('a.ts');
   t('…and a change to CI is found past the first 100 files; 101 files without one are held', [await passes({ files: [...many, 'scripts/ci/x.mjs'] }), await passes({ files: [...many, 'b.ts'] })], ['success', 'held']);
   t('another repository and another op wait for nothing', [(await stroke(BUSY, { repo: 'objectstack-ai/cloud' })).state, (await stroke(BUSY, { actions: [{ op: 'pr_draft', pull: PULL }] })).state], ['success', 'success']);

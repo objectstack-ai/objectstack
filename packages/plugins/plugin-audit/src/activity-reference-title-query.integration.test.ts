@@ -61,7 +61,9 @@ const OBJECT_REFUSED = { userId: 'u_rtq_object', tenantId: 'org_1', positions: [
 /** Served every field of every object; the object-level admission of {@link CLOSED} throws. */
 const ADMISSION_THROWS = { userId: 'u_rtq_throws', tenantId: 'org_1', positions: ['org_member'] };
 /** Served every field of every object, admitted to every object. */
-const CONTROL = { userId: 'u_rtq_control', tenantId: 'org_1', positions: ['org_member'] };
+// An author: a query over the stream's text that names no parent can match a row about a stored
+// metadata item, which a caller who may not author metadata is refused (`activity-stored-item-rows`).
+const CONTROL = { userId: 'u_rtq_control', tenantId: 'org_1', positions: ['org_member'], systemPermissions: ['manage_metadata'] };
 
 /** Synthetic titles. */
 const T = { one: 'RTQTITLEONE81', two: 'RTQTITLETWO82', c1: 'RTQCLOSEDONE83', c2: 'RTQCLOSEDTWO84', none: 'RTQNOMATCH85' };

@@ -29,6 +29,7 @@ import {
 } from '@object-ui/core';
 import { usePressedRecord } from './ActionRecordContext.js';
 import { usePreviewMode } from './previewModeFlag.js';
+import { useDesignModeHold } from './designModeHold.js';
 import { useActionRunnerDisplayLocale, useActionRunnerTenantCurrency, useActionRunnerTranslator } from './actionRunnerTranslator.js';
 import { useRunnerScopeBindings } from '../hooks/useRunnerScopeBindings.js';
 
@@ -142,6 +143,7 @@ export const ActionProvider: React.FC<ActionProviderProps> = ({
     return r;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(context), previewing]);
+  useDesignModeHold(runner);
 
   // The roots of the surrounding predicate scope this runner's bag binds —
   // `current_user` (objectui#11242) and `features`, the deployment's public auth

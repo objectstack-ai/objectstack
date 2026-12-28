@@ -154,10 +154,12 @@ type AdmittingSessionRecheck =
  * read the session with, and hands out the key only when the answer is still
  * this caller's live session:
  *
- *  - **Read from the store, never from this request.** The auth service's own
- *    `getSession` is called directly, not through the request's session-read
- *    carrier (`readRequestSession`, `@objectstack/core`), which may answer
- *    with the read the identity step made when the request arrived.
+ *  - **Read from the store, never from this request, never from a copy held in
+ *    this process.** The auth service's own `getSession` is called directly,
+ *    not through the request's session-read carrier (`readRequestSession`,
+ *    `@objectstack/core`), which may answer with the read the identity step
+ *    made when the request arrived; and it is asked with better-auth's
+ *    `disableCookieCache`, which reads the session row itself.
  *  - `admits`: the read answers a session for `userId` that has not expired.
  *  - `refused`: it answers no session (ended, revoked, expired), another
  *    user, or the auth service offers no session read at all, although a
@@ -181,7 +183,9 @@ async function recheckAdmittingSession(
         const auth = authService as { api?: AuthSessionApi; getApi?: () => Promise<AuthSessionApi | undefined> };
         const api = auth.api ?? (typeof auth.getApi === 'function' ? await auth.getApi() : undefined);
         if (typeof api?.getSession !== 'function') return { verdict: 'refused' };
-        read = await api.getSession(inProcessSessionReadInput(sessionHeadersOf(context.request?.headers)));
+        const input = inProcessSessionReadInput(sessionHeadersOf(context.request?.headers));
+        const query = { ...input.query, disableCookieCache: true };
+        read = await api.getSession({ headers: input.headers, query });
     } catch (cause) {
         return { verdict: 'unreadable', cause };
     }
