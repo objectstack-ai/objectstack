@@ -38,6 +38,7 @@ import { migrateLegacyWebhookSecrets } from './migrate-webhook-secrets.js';
 import { censusWebhookEgressTargets, type WebhookEgressCensus } from './webhook-egress-census.js';
 import { createWebhookRedeliverGuard } from './redeliver-guard.js';
 import { bindWebhookTargetGate, unbindWebhookTargetGate } from './webhook-target-gate.js';
+import { bindWebhookCompanyGate, unbindWebhookCompanyGate } from './webhook-owning-company.js';
 import { bindWebhookProvenanceStamp, unbindWebhookProvenanceStamp } from './webhook-provenance.js';
 import {
     bindWebhookHeadersShapeGate,
@@ -416,6 +417,7 @@ export class WebhookOutboxPlugin implements Plugin {
         await this.autoEnqueuer?.stop();
         if (this.targetGateEngine) {
             try { unbindWebhookTargetGate(this.targetGateEngine); } catch { /* best effort */ }
+            try { unbindWebhookCompanyGate(this.targetGateEngine as any); } catch { /* best effort */ }
             this.targetGateEngine = undefined;
         }
         if (this.boundEngine) {
@@ -437,13 +439,14 @@ export class WebhookOutboxPlugin implements Plugin {
         await this.destroy();
     }
 
-    /** Bind the target gate once, to the data engine, when there is one. */
+    /** Bind the target gate and the company gate once, to the data engine, when there is one. */
     private bindTargetGate(ctx: PluginContext): void {
         if (this.targetGateEngine) return;
         const engine = this.tryGetService<IDataEngine>(ctx, ['objectql', 'data']);
         if (!engine) return;
         this.targetGateEngine = engine;
         bindWebhookTargetGate(engine as any, ctx.logger as any);
+        bindWebhookCompanyGate(engine as any);
     }
 
     private getMessaging(ctx: PluginContext): MessagingHttpSurface | undefined {

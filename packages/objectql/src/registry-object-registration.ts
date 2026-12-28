@@ -46,7 +46,9 @@
  */
 
 import { withPackagedClosedStates, withoutClosedStateFieldBreaches } from './registry-closed-state-fold.js';
-import { foldInheritFrom, objectOwningCompanyColumnRefusal, withoutExtensionOwningCompanyColumn } from './owning-company-declaration.js';
+import {
+  foldInheritFrom, objectCompanyUniqueRefusal, objectOwningCompanyColumnRefusal, withoutExtensionCompanyUnique, withoutExtensionOwningCompanyColumn,
+} from './owning-company-declaration.js';
 import { withOwnerFieldProtections } from './registry-owner-field-protection.js';
 import { noteExtensionResults } from './extension-results.js';
 import { BASE_FIELD_DISPLAY_WHITELIST, isInjectedColumnDefinition, materializeTreeSelfReferences, provisionPrimary, resolveInjectedSystemColumns } from '@objectstack/spec/data';
@@ -63,6 +65,7 @@ import { applyProtection } from '@objectstack/spec/shared';
 import { isCustomerLayerPackage } from '@objectstack/spec/kernel';
 import { newFoldedRuleLedger, noteFoldedRules, packageRuleHoldersOf, rememberValidationRuleProvenance, reportHeldPairRules } from './registry-pair-validation-rules.js';
 import { isObjectLessActionKey, standaloneActionOwnerKey } from './action-governance.js';
+import { inForceOwnAction, withShippedActionGates } from './registry-own-action-override.js';
 import { recordCurrencyFollowRefusal, recordCurrencySummaryRefusal } from './record-currency-aggregate-door.js';
 import { recordUnitSummaryRefusal } from './record-unit-aggregate-door.js';
 import type { RecordCurrencyFollowRefusedError } from './record-currency-aggregate-door.js';
@@ -251,6 +254,10 @@ export class ObjectRegistrationFacet {
       // the platform writes a record's company in.
       const companyRefusal = objectOwningCompanyColumnRefusal(schema);
       if (companyRefusal) return { refusal: companyRefusal };
+      // [ADR-0120, note of 2026-12-27] …and a `unique: 'company'` where there
+      // is no such column to compare by.
+      const companyUniqueRefusal = objectCompanyUniqueRefusal(schema);
+      if (companyUniqueRefusal) return { refusal: companyUniqueRefusal };
     }
 
     // [ADR-0095 D1 note; ruling E′ item 4] An `extend` contribution never sets
@@ -960,8 +967,10 @@ export class ObjectRegistrationFacet {
         if (governQueue) extension = this.withoutExtensionQueueField(extension, contrib.packageId);
         // [ADR-0117] …and its own `owning_company_id`, likewise.
         const companyColumn = withoutExtensionOwningCompanyColumn(baseDefinition, extension, contrib.packageId);
-        extension = companyColumn.extension;
-        this.reportExtensionPlacements(companyColumn.notes);
+        // [ADR-0120, note of 2026-12-27] …and a `unique: 'company'` the object cannot hold.
+        const companyUnique = withoutExtensionCompanyUnique(baseDefinition, companyColumn.extension, contrib.packageId);
+        extension = companyUnique.extension;
+        this.reportExtensionPlacements([...companyColumn.notes, ...companyUnique.notes]);
         // [#28809] The judge, asked of the owner's fields as the OWNER declares
         // them (what the install door and `os validate` read), never as an
         // extension's `fields` redeclared them; the merge applies only what it
@@ -1162,7 +1171,8 @@ export class ObjectRegistrationFacet {
     for (const placementNote of notes) {
       if (this.extensionPlacementNotesWarned.has(placementNote.key)) continue;
       this.extensionPlacementNotesWarned.add(placementNote.key);
-      console.warn(placementNote.message);
+      if (placementNote.notEnforced) console.error(placementNote.message);
+      else console.warn(placementNote.message);
     }
   }
 
@@ -1254,7 +1264,11 @@ export class ObjectRegistrationFacet {
    * MetadataService copy bridged from {@link getAllObjects}, or a stored row
    * written back from a served read. An action the object already declares
    * keeps the object's declaration, the precedence the router applies (rung 1
-   * before rung 2); when the two declarations differ, the ObjectQL plugin
+   * before rung 2). [ADR-0146 D2/D9] The one exception is a declared override
+   * of that very action: on the SERVED layer it replaces the object's entry
+   * whole, in the entry's place ({@link inForceOwnAction}), as it replaces the
+   * standalone item, so the run doors judge the declaration whose body they
+   * run. When two shipped declarations differ, the ObjectQL plugin
    * reports the pair at boot ({@link FIND_BOUND_ACTION_COLLISIONS}). A target no
    * package registers is refused at boot, not here — see
    * {@link findUnboundActionTargets}.
@@ -1272,24 +1286,29 @@ export class ObjectRegistrationFacet {
     if (typeof objectName !== 'string' || objectName === '') return body;
     const declared = (body as { actions?: unknown }).actions;
     const base: any[] = Array.isArray(declared) ? declared : [];
+    const served = layer === 'served';
+    const collection = this.metadata.get('action');
+    const bound = !collection || collection.size === 0 ? [] : served ? this.boundServedActions(true) : this.boundCodeActions();
+    const objectPackage = (body as { _packageId?: unknown })._packageId;
+    const own = served && bound.length > 0
+      ? base.map((action) => inForceOwnAction(action, objectName, objectPackage, bound, () => this.boundCodeActions()))
+      : base;
     // [#28877] On the SERVED layer the object's own actions that launch into a
     // disabled package are withheld too ({@link isActionWithheldByDisabledPackage}),
     // as an attached one is: the same-stack merge puts a bound action here, not
     // in the collection below. The code layer is the artifact as shipped and
     // keeps them. A withheld name still blocks an attached twin of that name,
     // so nothing stands in for it.
-    const kept = layer === 'served' ? base.filter((action) => !this.isActionWithheldByDisabledPackage(action)) : base;
+    const kept = served ? own.filter((action) => !this.isActionWithheldByDisabledPackage(action)) : own;
     const present = new Set<unknown>(base.map((action) => action?.name));
     const fresh: any[] = [];
-    const collection = this.metadata.get('action');
-    if (collection && collection.size > 0) {
-      for (const action of layer === 'code' ? this.boundCodeActions() : this.boundServedActions()) {
-        if (standaloneActionOwnerKey(action) !== objectName || present.has(action.name)) continue;
-        present.add(action.name);
-        fresh.push(action);
-      }
+    for (const action of bound) {
+      if (standaloneActionOwnerKey(action) !== objectName || present.has(action.name)) continue;
+      if (served && this.isActionWithheldByDisabledPackage(action)) continue;
+      present.add(action.name);
+      fresh.push(served ? withShippedActionGates(action, () => this.boundCodeActions()) : action);
     }
-    if (fresh.length === 0 && kept.length === base.length) return body;
+    if (fresh.length === 0 && kept.length === base.length && kept.every((action, i) => action === base[i])) return body;
     // The object's own actions keep their served order, untouched; the
     // attached ones follow, ordered among themselves by `order`.
     return { ...body, actions: [...kept, ...sortActionsByOrder(fresh)] };
@@ -1318,14 +1337,17 @@ export class ObjectRegistrationFacet {
    *
    * The registry holds no org-scoped row (the protocol's hydration declines
    * one), so nothing here crosses an organization. A disabled package's items
-   * are left out, as the rest of its items are withheld.
+   * are left out, as the rest of its items are withheld; `includeWithheld`
+   * keeps them, for the reader that places a customization over the object's
+   * own entry and must not fall back to the shipped action when the
+   * customization in force is withheld ({@link attachBoundActions}).
    *
    * ⛔ Not the boot audits' population: a runtime row naming an object no
    * package registers must not fail a boot, so {@link findUnboundActionTargets}
    * and {@link FIND_BOUND_ACTION_COLLISIONS} keep reading
    * {@link boundCodeActions}.
    */
-  static boundServedActions(this: Pick<ObjectRegistrationHost, 'isActionWithheldByDisabledPackage' | 'metadata' | 'rankedForPackage'>): any[] {
+  static boundServedActions(this: Pick<ObjectRegistrationHost, 'isActionWithheldByDisabledPackage' | 'metadata' | 'rankedForPackage'>, includeWithheld = false): any[] {
     const collection = this.metadata.get('action');
     if (!collection) return [];
     // [#33127, ADR-0150 D4] A stored row in a package overlay slot shadows the
@@ -1366,7 +1388,7 @@ export class ObjectRegistrationFacet {
       if (parseOverlaySlotKey(key) !== undefined ? !servedOverlays.has(key) : overlaid(key, action)) continue;
       if (isObjectLessActionKey(standaloneActionOwnerKey(action))) continue;
       // [#28877] …and so is an action that launches into a disabled package.
-      if (this.isActionWithheldByDisabledPackage(action)) continue;
+      if (!includeWithheld && this.isActionWithheldByDisabledPackage(action)) continue;
       out.push(action);
     }
     return out;
@@ -1376,13 +1398,15 @@ export class ObjectRegistrationFacet {
    * [#24400] The standalone `action` items code packages ship that are bound
    * to an object — the population {@link findUnboundActionTargets} and
    * {@link FIND_BOUND_ACTION_COLLISIONS} audit. A disabled package's actions
-   * are left out, as the rest of its items are withheld.
+   * are left out, as the rest of its items are withheld, and so is a package's
+   * overlay slot: it holds a stored customization, which wears the envelope of
+   * the package it customizes and is not what that package ships.
    */
   static boundCodeActions(this: Pick<ObjectRegistrationHost, 'isPackageDisabled' | 'metadata'>): any[] {
     const out: any[] = [];
-    for (const action of this.metadata.get('action')?.values() ?? []) {
+    for (const [key, action] of this.metadata.get('action') ?? []) {
       if (!action || typeof action !== 'object' || typeof (action as any).name !== 'string') continue;
-      if (!isCodeArtifactBody(action)) continue;
+      if (parseOverlaySlotKey(key) !== undefined || !isCodeArtifactBody(action)) continue;
       if (isObjectLessActionKey(standaloneActionOwnerKey(action))) continue;
       if (this.isPackageDisabled((action as any)._packageId)) continue;
       out.push(action);

@@ -108,7 +108,8 @@ sharing at the caller's write depth, the master of a `controlled_by_parent`
 parent, and both legs of an on-behalf-of (agent) request — so a caller who can
 update the parent record by id can also attach files to it, and a caller who
 cannot, still cannot. A caller whose write depth on the parent object is
-`unit`, `unit_and_below` or `org` attaches wherever that depth lets them update.
+`unit`, `unit_and_below`, `company` or `org` attaches wherever that depth lets them
+update.
 
 The same rule governs every check that asks about the parent: attaching,
 detaching or editing another user's attachment, re-pointing an attachment to
@@ -324,6 +325,31 @@ another user's row it offers Rename to a holder of the edit grant on
 `sys_attachment`, and Delete, through the data API, to a holder of the delete
 grant.
 
+## Comments on an attachment
+
+An attachment has its own discussion, apart from its record's: the comment
+threads whose `thread_id` is `sys_attachment:<attachment id>`. In the Console
+the comment button on a file's row, and in the file's preview, opens it.
+
+- **Reading and posting** ask the attachment, and so the record: whoever can
+  read the record can read and write the comments on its files.
+- **Moderating** (editing or removing another person's comment) asks the
+  record the attachment is on: a by-id update of that record by that caller
+  would be admitted. A grant on `sys_attachment` itself does not decide it. On
+  an attachment that no longer exists, or that names no record, only the author
+  may change a comment.
+
+On a record whose object sets `enable: { feeds: false }`, the Console shows no
+comment button on the files either.
+
+Removing the attachment removes its discussion from view with it: the comment
+rows stay in `sys_comment`, and no one but the system reads them again, since a
+comment is readable only through what it hangs off.
+
+A mention or reply notice about such a comment opens the record at that file,
+with the comment in view:
+`/<object>/<record id>?attachment=<attachment id>&comments=<thread>`.
+
 ## Download — authenticated & parent-scoped
 
 For **`scope: 'attachments'`** files (those created through the Attachments
@@ -365,6 +391,50 @@ requires only a signed-in caller (`AUTH_REQUIRED`, 401, otherwise). A browser's
 `<img src>` sends the session cookie set at sign-in, so a signed-in page keeps
 rendering these files. Only a file marked `acl: 'public_read'` is served to a
 caller with no session: mark a file that way when it must render before sign-in.
+
+### View on screen only
+
+An organization can keep people who only view a record from downloading its
+files. The hosted plans and the Enterprise edition offer a switch for it in
+**Setup → Access policy**; originals may be downloaded until an administrator
+turns that off. The open edition has no such switch: there, whoever may read a
+file may download it.
+
+Where downloads are restricted, a caller who may read a file downloads it when any one of
+these holds:
+
+- they may edit the record that holds the file, or for a file filed with an
+  approval decision, the record under approval (for an attachment on several
+  records, one of those they read): the same check that lets them attach a file.
+  A record locked while its approval is pending does not take this away;
+- for a file on a task or a note, they may edit the task or note, or the record it
+  names, if they read that record. A task or note about no record is its editors'
+  alone;
+- for a file on an inbound mail, they may edit one of the records the mail is
+  linked to, own the mailbox it arrived in, or hold `manage_mailboxes`;
+- they uploaded the file;
+- they are the platform administrator;
+- no business record holds the file: an upload no record has claimed yet, or a
+  file of any other platform object, such as a profile picture.
+  Files marked `acl: 'public_read'` are not affected either.
+
+Everyone else is refused by both download endpoints with
+`FILE_DOWNLOAD_NOT_PERMITTED` (403) and sees the file on screen:
+
+- `GET /storage/files/:fileId/preview` and `/preview/url` answer an Office file's
+  PDF copy as before and, for these callers, also a PDF, picture, plain text,
+  audio or video file itself, to be shown in place. `/preview/url` also answers a
+  CSV or SVG file, which the Console draws. An API key alone is refused.
+- A type with no preview, such as a ZIP archive, can be neither seen nor
+  downloaded by them.
+- A picture still loads in an `<img>` from `GET /storage/files/:fileId`.
+- An AI assistant acting for them reads the file's content and gets no download
+  link.
+- They cannot put the file on another record, which would make them its editor.
+
+The person's browser still receives what it shows. This keeps copies off the
+usual paths; it does not stop a screenshot, or someone who reads the browser's own
+traffic.
 
 ### How a downloaded file is answered
 
@@ -444,6 +514,7 @@ without one.
 | Withdraw one's own upload (`DELETE /api/v1/attachments/:id`) | the row's `uploaded_by` is the caller, and the caller reads it; no delete grant | `UNAUTHENTICATED` (401) / `RECORD_NOT_FOUND` (404) / `PERMISSION_DENIED` (403) |
 | Rename (`PATCH /api/v1/attachments/:id`) | the caller reads the attachment, then is its uploader (no edit grant), or holds the edit grant and may edit the parent record | `UNAUTHENTICATED` (401) / `VALIDATION_ERROR` (400) / `RECORD_NOT_FOUND` (404) / `RECORD_NOT_ACCESSIBLE` (403) / `PERMISSION_DENIED` (403) |
 | Download | session + owner-or-parent-read (attachments scope); session only for a file with no parent; none for `acl: 'public_read'` | `AUTH_REQUIRED` (401) / `ATTACHMENT_DOWNLOAD_DENIED` (403) |
+| Download where the organization restricts it ([view on screen only](#view-on-screen-only)) | the same, and edit of the record, being the uploader or the platform administrator; not asked for a file no business record holds | `FILE_DOWNLOAD_NOT_PERMITTED` (403) |
 
 ## See also
 

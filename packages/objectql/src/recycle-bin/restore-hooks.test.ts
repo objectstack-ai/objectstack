@@ -110,6 +110,9 @@ describe('the context of a restore hook', () => {
 
   it('runs each phase where the contract says: before the first write, and before the roll-ups and the event', async () => {
     const { engine, driver, entry } = await boot();
+    // [#46412] A contact the entry does not hold: the account comes back with a total of 1, and only a total that moves is written.
+    await driver.create('contact', { id: 'c2', name: 'Bob', account: 'a1' });
+    driver.calls.length = 0;
     for (const event of ['beforeRestore', 'afterRestore']) engine.registerHook(event, (ctx: HookContext) => void driver.calls.push(`${event} ${ctx.object}`), { object: ['account', 'contact'] });
     engine.setRealtimeService({ publish: async (e: Row) => void driver.calls.push(`${e.type} ${e.object}`) } as never);
     await engine.restore(entry, SYSTEM);

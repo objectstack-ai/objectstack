@@ -541,22 +541,23 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "唯一性範圍（ADR-0120）。未設定：不唯一。已棄用的裸 true（等同於 global）不在選項中；帶有它的索引會保留該值，直到你選擇一個範圍。",
         options: {
           global: "全域 — 整個安裝內僅一筆，恰好依這些欄",
-          organization: "組織 — 每個組織僅一筆（驅動程式會在前面加上組織欄）"
+          organization: "組織 — 每個組織僅一筆（驅動程式會在前面加上組織欄）",
+          company: "公司 — 每家公司僅一筆（依每筆記錄所屬的公司比較）"
         }
       },
       ownership: {
         label: "歸屬模型",
         helpText: "記錄歸屬模型。留空依 user 處理。",
         options: {
-          user: "使用者 — 可改派的 owner_id 加 owning_business_unit_id",
-          business_unit: "業務單位 — 僅 owning_business_unit_id，無 owner_id",
+          user: "使用者 — 可改派的 owner_id 加 owning_company_id",
+          business_unit: "業務單位 — 無 owner_id",
           org: "組織",
           none: "無 — 無逐筆記錄擁有者，兩個錨點都沒有"
         }
       },
       owningCompany: {
         label: "歸屬公司來源",
-        helpText: "新記錄的公司取自哪些相關記錄，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：依序查看本物件的這些查找欄位，取第一個已填寫且其記錄有公司的；都沒有時取負責人的公司。不設定時，明細取主記錄的公司，其他記錄取負責人的公司。只在建立記錄時讀取一次。"
+        helpText: "新記錄的公司取自哪些相關記錄，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：依序查看本物件的這些查找欄位，取第一個已填寫且其記錄有公司的；都沒有時取負責人的公司。不設定時，明細取主記錄的公司，其他記錄取負責人的公司。由流程或鉤子以系統身分建立的記錄，先取觸發它的那筆記錄的公司，再取負責人的公司。只在建立記錄時讀取一次。"
       },
       "owningCompany.inheritFrom": {
         label: "查找欄位",
@@ -3499,6 +3500,14 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       drilldown: {
         label: "下鑽",
         helpText: "點選聚合後的列/儲存格，開啟其底層記錄"
+      },
+      userFilters: {
+        label: "使用者篩選",
+        helpText: "使用者看報表時可以依什麼篩選。所選內容不會儲存"
+      },
+      "userFilters.dimensions": {
+        label: "可篩選的分組",
+        helpText: "資料來源中指向記錄的分組，例如倉庫或物料群組。選取一個群組時，也包含它下面的群組"
       },
       blocks: {
         label: "分塊",

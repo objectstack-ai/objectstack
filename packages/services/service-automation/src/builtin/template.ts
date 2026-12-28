@@ -25,7 +25,7 @@
 
 import { templateEngine } from '@objectstack/formula';
 import { markGuardRefusal } from '../guard-refusal.js';
-import { isSkippedScopeKey, scopeContainer } from '../scope-key-segments.js';
+import { bindPath, isPlainObject, isSkippedScopeKey, scopeContainer } from '../scope-key-segments.js';
 
 export type VariableMap = Map<string, unknown>;
 
@@ -61,8 +61,12 @@ export class FlowTextTemplateError extends Error {
  *
  * The nesting follows the 17.x interpolator's precedence: a declared variable
  * wins over a flat key sharing its head (`{a.b}` walked `a`'s value and never
- * read a flat `a.b`), so such a key is not merged into the variable. And it builds
- * fresh containers only — a variable's own object is never written into.
+ * read a flat `a.b`), so such a key is not merged into the variable. Between two
+ * flat dotted keys where one lies inside an object held under the other, the one
+ * that entered the run later is read, as a condition reads it (`celScope`): what
+ * an assignment sets as `n1.calc.fee` is read over the `fee` of an object held as
+ * `n1.calc`. Any other value held on the way (a list, a text, `null`) is read as
+ * it is. And no value the run holds is written into.
  *
  * It follows the rule `../scope-key-segments.ts` states for every scope
  * builder here, the CEL one included: every container it creates (the root
@@ -70,32 +74,31 @@ export class FlowTextTemplateError extends Error {
  */
 export function textTemplateScope(variables: VariableMap): Record<string, unknown> {
     const scope = scopeContainer();
-    const fresh = new WeakSet<object>();
-    const dotted: Array<[string, unknown]> = [];
+    const owned = new WeakSet<object>([scope]);
+    const dotted: Array<[string[], unknown]> = [];
     for (const [key, value] of variables) {
-        if (isSkippedScopeKey(key.split('.'))) continue;
-        if (key.includes('.')) dotted.push([key, value]);
+        const segments = key.split('.');
+        if (isSkippedScopeKey(segments)) continue;
+        if (segments.length > 1) dotted.push([segments, value]);
         else scope[key] = value;
     }
-    for (const [key, value] of dotted) {
-        const segments = key.split('.');
-        let cursor: Record<string, unknown> | undefined = scope;
-        for (let i = 0; i < segments.length - 1 && cursor; i++) {
-            const next: unknown = cursor[segments[i]!];
-            if (next === undefined) {
-                const container = scopeContainer();
-                fresh.add(container);
-                cursor[segments[i]!] = container;
-                cursor = container;
-            } else {
-                cursor = typeof next === 'object' && next !== null && fresh.has(next)
-                    ? (next as Record<string, unknown>)
-                    : undefined;
-            }
-        }
-        if (cursor) cursor[segments[segments.length - 1]!] = value;
+    const undeclared = dotted.filter(([[head]]) => scope[head!] === undefined);
+    for (const [segments, value] of undeclared) {
+        if (!runsThroughValue(scope, segments)) bindPath(scope, segments, value, owned);
     }
     return scope;
+}
+
+/** Whether the path `segments` runs through a value that is no plain object. */
+function runsThroughValue(scope: Record<string, unknown>, segments: readonly string[]): boolean {
+    let at = scope;
+    for (const segment of segments.slice(0, -1)) {
+        const next = at[segment];
+        if (next === undefined) return false;
+        if (!isPlainObject(next)) return true;
+        at = next;
+    }
+    return false;
 }
 
 /**
@@ -168,6 +171,13 @@ const NO_CURRENCY_PROBE = 'XXX';
 /** Record that `context`'s run could not read its organization's default currency. */
 export function noteTenantCurrencyReadFault(context: object, err: unknown): void {
     tenantCurrencyReadFaults.set(context, err instanceof Error ? err.message : String(err));
+}
+
+/** `context` with the note of `from`, whose copy it is: a copy is another object, and holds none of its own. */
+export function carryTenantCurrencyReadFault<C extends object>(from: object, context: C): C {
+    const fault = tenantCurrencyReadFaults.get(from);
+    if (fault !== undefined) tenantCurrencyReadFaults.set(context, fault);
+    return context;
 }
 
 /**

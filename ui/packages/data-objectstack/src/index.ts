@@ -97,6 +97,7 @@ import {
   markSwitchedOffActions,
   convertFiltersToAST,
   emulateBatchTransaction,
+  applyOwningCompanyOffer,
   normalizeSchemaReferenceKeys,
   isApiAccessDeniedError,
   declaredUserMessage,
@@ -127,6 +128,7 @@ import {
   type StartingAnswer,
 } from './startingEnvironment';
 import { authoredBuffer } from './authored-layers';
+import { WriteGuards, type PendingWrite, type WriteGuard } from './writeGuard';
 import {
   ObjectStackError,
   MetadataNotFoundError,
@@ -1051,6 +1053,7 @@ export {
 
 // objectstack#43217 — the console's boot waits for its environment as long.
 export { ENVIRONMENT_START_BUDGET_MS } from './startingEnvironment';
+export { WriteCancelledError, type PendingWrite, type WriteGuard, type WriteSettled } from './writeGuard';
 
 /**
  * Read the cross-object atomic-batch capability from a `discovery` document
@@ -3867,6 +3870,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   // whose response carried `droppedFields` (objectstack-ai/objectstack#3431 / objectstack-ai/objectstack#3455) so the app
   // shell can surface a toast instead of the strip passing silently.
   private writeWarningListeners = new Set<WriteWarningListener>();
+  private readonly writeGuards = new WriteGuards();
 
   // Subscribers registered via onSaveAdvisory(). Emitted after a metadata save
   // through THIS adapter's `ObjectStackClient` whose 200 carried a non-empty
@@ -4950,6 +4954,14 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
+   * Ask `guard` before an update is sent (objectstack#44086): see
+   * {@link WriteGuard}. Returns a function that takes it away again.
+   */
+  guardWrites(guard: WriteGuard): () => void {
+    return this.writeGuards.add(guard);
+  }
+
+  /**
    * Subscribe to metadata save-advisory events — the runtime authoring gate's
    * advisory findings on a save that SUCCEEDED (#4237; backend
    * objectstack#7435). Returns an unsubscribe function.
@@ -5313,6 +5325,19 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     data: Partial<T>,
     opts?: { ifMatch?: string; onMentionsWithheld?: (ids: string[]) => void },
   ): Promise<T> {
+    return this.writeGuards.around(
+      [{ resource, records: [{ id: String(id), data: data as Record<string, unknown> }] }],
+      () => this.sendUpdate(resource, id, data, opts),
+      () => [[true]],
+    );
+  }
+
+  private async sendUpdate(
+    resource: string,
+    id: string | number,
+    data: Partial<T>,
+    opts?: { ifMatch?: string; onMentionsWithheld?: (ids: string[]) => void },
+  ): Promise<T> {
     await this.connect();
     try {
       const result = await this.client.data.update<T>(
@@ -5427,6 +5452,19 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     ids: ReadonlyArray<string | number>,
     patch: Partial<T>,
   ): Promise<BulkWriteResult> {
+    const asked = (ids ?? []).map((id) => String(id));
+    return this.writeGuards.around(
+      [{ resource, records: asked.map((id) => ({ id, data: patch as Record<string, unknown> })) }],
+      () => this.sendBulkUpdate(resource, ids, patch),
+      ({ errors }) => [asked.map((id) => !errors.some((error) => error.id === id))],
+    );
+  }
+
+  private async sendBulkUpdate(
+    resource: string,
+    ids: ReadonlyArray<string | number>,
+    patch: Partial<T>,
+  ): Promise<BulkWriteResult> {
     await this.connect();
     if (!ids || ids.length === 0) return { succeeded: 0, errors: [] };
     const strIds = ids.map((id) => String(id));
@@ -5476,6 +5514,17 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * a list that draws the writes itself is not read again.
    */
   async updateRecords(
+    resource: string,
+    records: ReadonlyArray<RecordUpdate<T>>,
+  ): Promise<RecordUpdateOutcome<T>[]> {
+    return this.writeGuards.around(
+      [{ resource, records: records.map(({ id, data }) => ({ id: String(id), data: data as Record<string, unknown> })) }],
+      () => this.sendUpdateRecords(resource, records),
+      (outcomes) => [records.map(({ id }) => outcomes.some((outcome) => outcome.ok && outcome.id === String(id)))],
+    );
+  }
+
+  private async sendUpdateRecords(
     resource: string,
     records: ReadonlyArray<RecordUpdate<T>>,
   ): Promise<RecordUpdateOutcome<T>[]> {
@@ -5597,6 +5646,35 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     operations: BatchTransactionOperation[],
     options?: BatchTransactionOptions,
   ): Promise<{ results: any[] }> {
+    // One question per object the batch updates records of. It is stored as a whole or not at all.
+    const writes = new Map<string, PendingWrite>();
+    for (const { object, action, id, data } of operations) {
+      if (action !== 'update' || id == null) continue;
+      const write = writes.get(object) ?? { resource: object, records: [] };
+      write.records.push({ id: String(id), data: data ?? {} });
+      writes.set(object, write);
+    }
+    return this.writeGuards.around(
+      [...writes.values()],
+      () => this.sendBatchTransaction(operations, options),
+      () => [...writes.values()].map(({ records }) => records.map(() => true)),
+    );
+  }
+
+  /** The writes a batch's emulation runs one by one: their guards were asked about the batch. */
+  private unguarded(): DataSource<T> {
+    const writes: Pick<DataSource<T>, 'create' | 'update' | 'delete'> = {
+      create: (resource, data) => this.create(resource, data),
+      update: (resource, id, data, opts) => this.sendUpdate(resource, id, data, opts),
+      delete: (resource, id, opts) => this.delete(resource, id, opts),
+    };
+    return writes as DataSource<T>;
+  }
+
+  private async sendBatchTransaction(
+    operations: BatchTransactionOperation[],
+    options?: BatchTransactionOptions,
+  ): Promise<{ results: any[] }> {
     // Ensure discovery (and thus the objectstack-ai/objectstack#3298 capability) is loaded so the
     // decision below is declarative, not "fire a batch and read the status".
     await this.connect();
@@ -5617,7 +5695,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // Already degraded on a non-declaring backend — skip the SDK call.
     // (Unreachable once `guaranteed`: that path never sets `batchUnsupported`.)
     if (!guaranteed && this.batchUnsupported) {
-      return emulateBatchTransaction(this, operations);
+      return emulateBatchTransaction(this.unguarded(), operations);
     }
 
     const save = options?.save ?? newRepeatableSave();
@@ -5746,7 +5824,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
           'saves on this backend are best-effort, not transactional.',
       );
     }
-    return emulateBatchTransaction(this, operations);
+    return emulateBatchTransaction(this.unguarded(), operations);
   }
 
   /**
@@ -5779,6 +5857,15 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   async bulk(resource: string, operation: 'create' | 'update' | 'delete', data: Partial<T>[]): Promise<T[]> {
+    const rows = operation === 'update' ? ((data ?? []) as Array<Record<string, unknown>>).filter((row) => row.id) : [];
+    return this.writeGuards.around(
+      [{ resource, records: rows.map((row) => ({ id: String(row.id), data: row })) }],
+      () => this.sendBulk(resource, operation, data),
+      () => [rows.map(() => true)],
+    );
+  }
+
+  private async sendBulk(resource: string, operation: 'create' | 'update' | 'delete', data: Partial<T>[]): Promise<T[]> {
     await this.connect();
 
     if (!data || data.length === 0) {
@@ -6543,6 +6630,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       // through — so no consumer needs a dual-key fallback. `reference_to` is
       // never stamped. Idempotent on the cached object.
       normalizeSchemaReferenceKeys(schema);
+      // objectstack#44083 — shown or hidden by the session's answer, on every read of the cached copy.
+      applyOwningCompanyOffer(schema);
 
       return schema;
     } catch (error: unknown) {
@@ -6573,7 +6662,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
 
   /** {@link getObjectSchema}'s answer when the cache holds it, with no request. */
   peekObjectSchema(objectName: string): unknown {
-    return normalizeSchemaReferenceKeys(this.metadataCache.getCachedSync(objectName));
+    return applyOwningCompanyOffer(normalizeSchemaReferenceKeys(this.metadataCache.getCachedSync(objectName)));
   }
 
   /**

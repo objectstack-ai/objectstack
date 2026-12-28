@@ -541,22 +541,23 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Escopo de unicidade (ADR-0120). Não definido: não é único. O true simples obsoleto (que significa global) não é oferecido; um índice que o tenha o mantém até você escolher um escopo.",
         options: {
           global: "Global — um único detentor em toda a instalação, exatamente sobre estas colunas",
-          organization: "Organização — um detentor por organização (o driver antepõe a coluna de organização)"
+          organization: "Organização — um detentor por organização (o driver antepõe a coluna de organização)",
+          company: "Empresa — um detentor por empresa, conforme a empresa indicada em cada registro"
         }
       },
       ownership: {
         label: "Propriedade",
         helpText: "Modelo de propriedade dos registros. Ausente equivale a user.",
         options: {
-          user: "Usuário — owner_id reatribuível mais owning_business_unit_id",
-          business_unit: "Unidade de negócio — apenas owning_business_unit_id, sem owner_id",
+          user: "Usuário — owner_id reatribuível mais owning_company_id",
+          business_unit: "Unidade de negócio — sem owner_id",
           org: "Organização",
           none: "Nenhum — sem proprietário por registro, nenhuma das duas âncoras"
         }
       },
       owningCompany: {
         label: "Origem da empresa",
-        helpText: "Quais registros relacionados dão a empresa a um registro novo, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estes campos de busca do objeto são consultados em ordem, e responde o primeiro que está preenchido e cujo registro tem empresa; caso contrário, vale a empresa do proprietário. Sem definição, um detalhe recebe a empresa do registro mestre, e qualquer outro registro a do proprietário. Lido uma única vez, na criação do registro."
+        helpText: "Quais registros relacionados dão a empresa a um registro novo, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estes campos de busca do objeto são consultados em ordem, e responde o primeiro que está preenchido e cujo registro tem empresa; caso contrário, vale a empresa do proprietário. Sem definição, um detalhe recebe a empresa do registro mestre, e qualquer outro registro a do proprietário. Um registro que um fluxo ou hook cria como sistema recebe a empresa do registro que o disparou antes da do proprietário. Lido uma única vez, na criação do registro."
       },
       "owningCompany.inheritFrom": {
         label: "Campos de busca",
@@ -3499,6 +3500,14 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       drilldown: {
         label: "Detalhamento",
         helpText: "Clique em uma linha/célula agregada para abrir os registros subjacentes"
+      },
+      userFilters: {
+        label: "Filtros do leitor",
+        helpText: "Por que as pessoas podem filtrar este relatório ao lê-lo. O que elas escolhem não é salvo."
+      },
+      "userFilters.dimensions": {
+        label: "Filtrar por",
+        helpText: "Agrupamentos da fonte de dados que apontam para registros, como um armazém ou um grupo de itens. Um grupo inclui também os grupos abaixo dele."
       },
       blocks: {
         label: "Blocos",

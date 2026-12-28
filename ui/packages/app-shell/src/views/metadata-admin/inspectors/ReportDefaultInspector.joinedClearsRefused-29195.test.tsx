@@ -95,6 +95,7 @@ const MAXIMAL: Record<string, unknown> = {
   chart: { type: 'bar', xAxis: 'stage', yAxis: 'total_amount' },
   dateRange: { dimension: 'close_quarter', defaultRange: 'this_quarter', allowCustomRange: false },
   exportOptions: { formats: ['csv'], includeHeaders: true, fileNamePrefix: 'pipeline' },
+  userFilters: { dimensions: ['owner'] },
 };
 
 /**

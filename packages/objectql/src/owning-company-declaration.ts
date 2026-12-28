@@ -10,6 +10,10 @@
  *    an object's own field under the platform column's name;
  *  - {@link withoutExtensionOwningCompanyColumn}: the same for an extension's
  *    field, dropped at the fold;
+ *  - {@link objectCompanyUniqueRefusal}: the registration-door refusal of
+ *    `unique: 'company'` on an object without the column;
+ *  - {@link withoutExtensionCompanyUnique}: the same for an extension's,
+ *    not built at the fold;
  *  - {@link foldInheritFrom}: an extension's `owningCompany.inheritFrom`
  *    entries put into the served object's list.
  *
@@ -20,6 +24,7 @@
 
 import {
   OWNING_COMPANY_FIELD_DEF,
+  companyUniqueWithoutCompany,
   declaresOwnOwningCompanyColumn,
   isInjectedColumnDefinition,
   isPlatformOwningCompanyColumn,
@@ -66,6 +71,30 @@ export function objectOwningCompanyColumnRefusal(schema: unknown): Error | null 
   if (!declaresOwnOwningCompanyColumn(schema)) return null;
   const name = (schema as { name?: unknown }).name;
   return new ObjectOwningCompanyColumnRefusedError(typeof name === 'string' ? name : '(unnamed)');
+}
+
+/**
+ * An object declares `unique: 'company'` on a field or an index, and the
+ * platform writes no company on its records, so nothing could enforce it.
+ * `INVALID_METADATA`, as the refusal above. ⛔ Never narrowed to another scope.
+ */
+export class ObjectCompanyUniqueRefusedError extends Error {
+  readonly code = 'INVALID_METADATA' as const;
+  readonly status = 422;
+  readonly httpStatus = 422;
+
+  constructor(readonly objectName: string, message: string) {
+    super(message);
+    this.name = 'ObjectCompanyUniqueRefusedError';
+  }
+}
+
+/** The registration door's check: the refusal, or `null`. A base layer only; an extension's declaration is judged at the fold. */
+export function objectCompanyUniqueRefusal(schema: unknown): Error | null {
+  const [first] = companyUniqueWithoutCompany(schema);
+  if (!first) return null;
+  const name = (schema as { name?: unknown }).name;
+  return new ObjectCompanyUniqueRefusedError(typeof name === 'string' ? name : '(unnamed)', first.message);
 }
 
 /**
@@ -134,6 +163,38 @@ export function withoutExtensionOwningCompanyColumn(
   const message = `[Registry] ${owningCompanyColumnReserved(`An extension of object "${String(base.name)}"${from(packageId)}`)} `
     + "The extension's field is ignored and the platform's column stands.";
   return { extension: kept, notes: [{ key: `${String(base.name)}|${packageId ?? ''}|${COLUMN}`, packageId, message }] };
+}
+
+/**
+ * [ADR-0120, note of 2026-12-27 under D1] An extension's body without the
+ * `unique: 'company'` that the object it extends cannot hold; the body itself
+ * where the object has the company column, or none is declared. The field stays,
+ * not unique; the index is left out, so no key of another scope is built in its
+ * place. Each is named, at `error`: the constraint is not enforced.
+ */
+export function withoutExtensionCompanyUnique(
+  base: ServiceObject,
+  extension: ServiceObject,
+  packageId: string | undefined,
+): { extension: ServiceObject; notes: ExtensionPlacementNote[] } {
+  const breaches = companyUniqueWithoutCompany(base, extension, `[Registry] The extension of object "${String(base.name)}"${from(packageId)}`);
+  if (breaches.length === 0) return { extension, notes: [] };
+  const fields = { ...(extension.fields as AnyRecord | undefined) };
+  const dropped = new Set<unknown>();
+  for (const { path: [where, key] } of breaches) {
+    if (where === 'fields') fields[key] = { ...(fields[key] as AnyRecord), unique: false };
+    else dropped.add(key);
+  }
+  const indexes = extension.indexes?.filter((_, i) => !dropped.has(i));
+  return {
+    extension: { ...extension, ...(extension.fields ? { fields } : {}), ...(indexes ? { indexes } : {}) } as ServiceObject,
+    notes: breaches.map(({ path, message }) => ({
+      key: `${String(base.name)}|${packageId ?? ''}|${path.join('.')}`,
+      packageId,
+      message: `${message} It is NOT enforced: no unique index is built for it.`,
+      notEnforced: true,
+    })),
+  };
 }
 
 /** The entries of an object's own list that the insert does not follow, each named: a body registered unparsed can carry them. */

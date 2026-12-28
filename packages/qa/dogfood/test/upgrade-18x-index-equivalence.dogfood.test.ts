@@ -64,31 +64,50 @@ const COALESCE_INDEXES_18_0: Array<{ name: string; sql: string }> = fixtureSql
     sql: line.replace(/;\s*$/, ''),
   }));
 
-/** Every UNIQUE index of `file` whose DDL keys the organization column. */
-function organizationUniqueIndexes(file: string): UniqueIndex[] {
-  const db = new DatabaseSync(file, { readOnly: true });
-  try {
-    return (
-      db
-        .prepare("SELECT name, tbl_name AS \"table\", sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name")
-        .all() as unknown as UniqueIndex[]
-    ).filter((i) => /^CREATE UNIQUE INDEX/i.test(i.sql) && /organization_id/.test(i.sql));
-  } finally {
-    db.close();
-  }
+/** One read-only query against a store. */
+type Query = (sql: string) => Promise<unknown[]>;
+
+/** Asks a database FILE no server has open: before a boot, or after a stop. */
+const fromFile =
+  (file: string): Query =>
+  async (sql) => {
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      return db.prepare(sql).all();
+    } finally {
+      db.close();
+    }
+  };
+
+/**
+ * Asks a RUNNING server, through its own connection. Its file is not the
+ * answer: the store lives in the driver's memory and is written to the file
+ * behind each statement, so the file can still hold the state from before the
+ * boot (#46217).
+ */
+const fromServer =
+  (stack: VerifyStack): Query =>
+  async (sql) => {
+    const ql = (await stack.kernel.getServiceAsync('objectql')) as {
+      getDriverForObject(object: string): { execute(sql: string): Promise<unknown> };
+    };
+    return (await ql.getDriverForObject('sys_migration').execute(sql)) as unknown[];
+  };
+
+/** Every UNIQUE index of the store whose DDL keys the organization column. */
+async function organizationUniqueIndexes(query: Query): Promise<UniqueIndex[]> {
+  const indexes = (await query(
+    "SELECT name, tbl_name AS \"table\", sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name",
+  )) as UniqueIndex[];
+  return indexes.filter((i) => /^CREATE UNIQUE INDEX/i.test(i.sql) && /organization_id/.test(i.sql));
 }
 
-/** Whether `table`'s organization column is physically NOT NULL in `file`. */
-function organizationNotNull(file: string, table: string): boolean {
-  const db = new DatabaseSync(file, { readOnly: true });
-  try {
-    const row = db.prepare("SELECT \"notnull\" AS nn FROM pragma_table_info(?) WHERE name = 'organization_id'").get(table) as
-      | { nn: number }
-      | undefined;
-    return row?.nn === 1;
-  } finally {
-    db.close();
-  }
+/** Whether `table`'s organization column is physically NOT NULL in the store. */
+async function organizationNotNull(query: Query, table: string): Promise<boolean> {
+  const rows = (await query(
+    `SELECT "notnull" AS nn FROM pragma_table_info('${table}') WHERE name = 'organization_id'`,
+  )) as Array<{ nn: number }>;
+  return rows[0]?.nn === 1;
 }
 
 type DriftEntry = { table: string; category: string; op: { type: string } };
@@ -132,7 +151,7 @@ describe('[18.x step 7b] the organization key part across the 18.0 → HEAD upgr
     let before: UniqueIndex[] = [];
 
     beforeAll(async () => {
-      before = organizationUniqueIndexes(ceremonied);
+      before = await organizationUniqueIndexes(fromFile(ceremonied));
       stack = await bootFixture(ceremonied);
     }, 300_000);
 
@@ -140,8 +159,8 @@ describe('[18.x step 7b] the organization key part across the 18.0 → HEAD upgr
       await stack?.stop();
     });
 
-    it("sys_email_template stays nullable and keeps its 18.0 COALESCE index: the certification is what carries it", () => {
-      expect(organizationNotNull(ceremonied, 'sys_email_template')).toBe(false);
+    it("sys_email_template stays nullable and keeps its 18.0 COALESCE index: the certification is what carries it", async () => {
+      expect(await organizationNotNull(fromServer(stack!), 'sys_email_template')).toBe(false);
       const kept = before.filter((i) => COALESCE_ORG.test(i.sql)).map((i) => i.name);
       expect(kept).toContain('uniq_sys_email_template_organization_id_name_locale');
     });
@@ -188,7 +207,7 @@ describe('[18.x step 7b] the organization key part across the 18.0 → HEAD upgr
       expect((grant[0]!.op as { dropIndexNames?: string[] }).dropIndexNames).toEqual(['uniq_sys_user_permission_set_ac248331']);
     });
 
-    it('the 11 organization composites 18.0 declared survive the HEAD boot byte for byte', () => {
+    it('the 11 organization composites 18.0 declared survive the HEAD boot byte for byte', async () => {
       // The other two are runtime-managed: the metadata protocol's own
       // migrations rebuild them on every boot over the plain organization key —
       // `sys_setting`'s identity index, and `sys_notification_preference`'s
@@ -198,7 +217,7 @@ describe('[18.x step 7b] the organization key part across the 18.0 → HEAD upgr
       // keeps it too, and the leg above is its retirement.
       const declared = COALESCE_INDEXES_18_0.filter((i) => !RUNTIME_MANAGED_INDEX.test(i.name));
       expect(declared).toHaveLength(11);
-      const after = new Map(organizationUniqueIndexes(restored).map((i) => [i.name, i.sql]));
+      const after = new Map((await organizationUniqueIndexes(fromServer(stack!))).map((i) => [i.name, i.sql]));
       for (const index of declared) expect(after.get(index.name), index.name).toBe(index.sql);
     });
   });
@@ -226,15 +245,18 @@ describe('[18.x step 7b] the organization key part across the 18.0 → HEAD upgr
         // the ones whose equivalence is under test. (The runtime-managed
         // indexes are their migrations', rebuilt every boot.)
         const tenantTables = [
-          ...new Set(organizationUniqueIndexes(born).map((i) => i.table).filter((t) => !RUNTIME_MANAGED_TABLES.has(t))),
+          ...new Set(
+            (await organizationUniqueIndexes(fromServer(first))).map((i) => i.table).filter((t) => !RUNTIME_MANAGED_TABLES.has(t)),
+          ),
         ];
         await relaxTenantColumns(ql, tenantTables);
       } finally {
         await first.stop();
       }
+      const stopped = await organizationUniqueIndexes(fromFile(born));
       const db = new DatabaseSync(born);
       try {
-        for (const index of organizationUniqueIndexes(born)) {
+        for (const index of stopped) {
           // A runtime-managed index is its migration's, rebuilt every boot.
           if (RUNTIME_MANAGED_TABLES.has(index.table)) continue;
           const sql = index.sql.replace(/\(\s*([`"]?)organization_id\1\s*([,)])/, "(COALESCE($1organization_id$1, '__global__')$2")
@@ -254,21 +276,18 @@ describe('[18.x step 7b] the organization key part across the 18.0 → HEAD upgr
       await stack?.stop();
     });
 
-    it('is the 18.0.0 shape: a verified generation-1 birth marker, no NOT NULL tenant column, COALESCE indexes', () => {
-      const db = new DatabaseSync(born, { readOnly: true });
-      try {
-        const marker = db.prepare('SELECT verified_at, details FROM sys_migration WHERE id = ?').get(
-          'adr-0131-organization-ownership',
-        ) as { verified_at: unknown; details: string } | undefined;
-        expect(marker?.verified_at).toBeTruthy();
-        expect(JSON.parse(marker!.details).birth?.shapeGeneration).toBe(1);
-      } finally {
-        db.close();
-      }
+    it('is the 18.0.0 shape: a verified generation-1 birth marker, no NOT NULL tenant column, COALESCE indexes', async () => {
+      const query = fromServer(stack!);
+      const [marker] = (await query(
+        "SELECT verified_at, details FROM sys_migration WHERE id = 'adr-0131-organization-ownership'",
+      )) as Array<{ verified_at: unknown; details: string }>;
+      expect(marker?.verified_at).toBeTruthy();
+      expect(JSON.parse(marker!.details).birth?.shapeGeneration).toBe(1);
       expect(respelled.length, 'the store holds COALESCE organization indexes').toBeGreaterThanOrEqual(10);
+      const indexes = await organizationUniqueIndexes(query);
       for (const index of respelled) {
-        const table = organizationUniqueIndexes(born).find((i) => i.name === index.name)!.table;
-        expect(organizationNotNull(born, table), `${table}.organization_id`).toBe(false);
+        const table = indexes.find((i) => i.name === index.name)!.table;
+        expect(await organizationNotNull(query, table), `${table}.organization_id`).toBe(false);
       }
     });
 
@@ -276,8 +295,8 @@ describe('[18.x step 7b] the organization key part across the 18.0 → HEAD upgr
       expectNoDestructiveIndexDrift(await managedDrift(stack!));
     });
 
-    it('every COALESCE index survives the HEAD boot byte for byte', () => {
-      const after = new Map(organizationUniqueIndexes(born).map((i) => [i.name, i.sql]));
+    it('every COALESCE index survives the HEAD boot byte for byte', async () => {
+      const after = new Map((await organizationUniqueIndexes(fromServer(stack!))).map((i) => [i.name, i.sql]));
       for (const index of respelled) expect(after.get(index.name), index.name).toBe(index.sql);
     });
   });
@@ -294,8 +313,8 @@ describe('[18.x step 7b] the organization key part across the 18.0 → HEAD upgr
       await stack?.stop();
     });
 
-    it('keys every organization unique index on the plain column: no COALESCE organization key part anywhere', () => {
-      const indexes = organizationUniqueIndexes(fresh);
+    it('keys every organization unique index on the plain column: no COALESCE organization key part anywhere', async () => {
+      const indexes = await organizationUniqueIndexes(fromServer(stack!));
       expect(indexes.length, 'the fresh store holds organization unique indexes').toBeGreaterThanOrEqual(13);
       expect(indexes.filter((i) => COALESCE_ORG.test(i.sql)).map((i) => i.name)).toEqual([]);
     });

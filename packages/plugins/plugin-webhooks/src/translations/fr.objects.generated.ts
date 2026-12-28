@@ -34,6 +34,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Objet",
         help: "L’objet dont les modifications d’enregistrements envoient ce webhook."
       },
+      record_company_id: {
+        label: "Entreprise",
+        help: "Envoyer uniquement les modifications des enregistrements qui appartiennent à cette entreprise, et non aux entreprises situées en dessous. Laissez vide pour envoyer les modifications de tous les enregistrements. L'unité supérieure d'un groupe ne peut pas être choisie."
+      },
       triggers: {
         label: "Déclencheurs",
         help: "Les modifications d’enregistrements qui envoient ce webhook. Les options groupées se déclenchent quand de nombreux enregistrements sont mis à jour ou supprimés en une fois, et envoient le nombre d’enregistrements modifiés au lieu des enregistrements eux-mêmes.",
@@ -126,6 +130,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     _validations: {
       active_webhook_has_trigger: {
         message: "Choisissez au moins un déclencheur. Un webhook actif sans déclencheur n’envoie jamais rien. Pour le conserver sans déclencheur, désactivez « Actif »."
+      },
+      company_webhook_has_no_bulk_trigger: {
+        message: "Un webhook limité à une entreprise ne peut pas utiliser les déclencheurs groupés : une modification groupée indique combien d’enregistrements ont changé, pas à quelle entreprise ils appartiennent. Retirez les déclencheurs groupés ou laissez « Entreprise » vide."
       }
     },
     _relatedLists: {

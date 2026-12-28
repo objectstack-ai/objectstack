@@ -24,7 +24,7 @@ import { reservedIdentityNamesCelList, reservedIdentityNameMessage } from './res
  * reserved by ADR-0057 D4). Positions never bind to a business unit at the
  * definition level — that recreates the position-per-department explosion.
  * The anchor has exactly three consumers: the depth anchor for this
- * assignment's readScope/writeScope (enterprise hierarchy resolver), the
+ * assignment's readScope/writeScope (hierarchy resolver), the
  * ADR-0090 D12 delegated-administration boundary ("assignments you create
  * must target your subtree" — enforced by the delegated-admin gate), and the
  * audit fact ("manager OF WHAT"). Capability bits are never BU-scoped.
@@ -170,8 +170,8 @@ export const SysUserPosition = ObjectSchema.create({
       label: 'Delegated From',
       required: false,
       description:
-        'The delegator whose authority this row carries (职务代理). ' +
-        'A row with delegated_from set is not itself delegatable and not self-renewable — chains are cut both ways.',
+        'The person whose authority this assignment carries while someone stands in for them. The stand-in ' +
+        'cannot delegate it further and cannot renew it.',
     }),
 
     // [#9046] The same declared-but-inert D5 pair as on

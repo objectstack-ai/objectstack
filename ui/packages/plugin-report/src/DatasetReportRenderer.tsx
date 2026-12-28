@@ -186,6 +186,7 @@ import {
   type ReportPeriod,
   type ReportTimeWindow,
 } from './ReportDateRange';
+import { ReportUserFilterControls, useReportUserFilters } from './ReportUserFilters';
 
 type Row = Record<string, unknown>;
 
@@ -302,6 +303,13 @@ interface DatasetReportLike {
    * container by the spec, and not read there.
    */
   dateRange?: unknown;
+  /**
+   * The filters the report gives its reader (`ReportSchema.userFilters`): one
+   * record picker per named dataset dimension, joined to every query — see
+   * `ReportUserFilters.tsx`. Refused on a `joined` container by the spec, and
+   * not read there.
+   */
+  userFilters?: unknown;
   label?: unknown;
   description?: unknown;
   blocks?: DatasetReportLike[];
@@ -3003,7 +3011,18 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
     period && dateDimension.status === 'ready' && dateDimension.field
       ? reportOpenEndedFilter(dateDimension.field, period)
       : undefined;
-  const scopeFilter = mergeFilters(outerFilter, periodFilter);
+  // The filters the report gives its reader (`userFilters`, objectstack#46446)
+  // join in the same place, for the same reason. A `joined` container has none.
+  const userFilters = useReportUserFilters({
+    name: String(report.name ?? ''),
+    dataset: String(report.dataset ?? ''),
+    declared: presentation === 'joined' ? undefined : report.userFilters,
+    callerPackage: reportPackageId,
+  });
+  const scopeFilter = mergeFilters(
+    mergeFilters(outerFilter, periodFilter),
+    userFilters.scope.status === 'ready' ? userFilters.scope.filter : undefined,
+  );
   // 「Compare with previous period」 (objectstack#36645) — the viewer's, like
   // the period itself, and keyed on the same declaration.
   const [comparePicked, setComparePicked] = React.useState<{ key: string; on: boolean } | null>(null);
@@ -3166,6 +3185,12 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
   // is known would show every period under a chip naming one.
   const periodPending = !!dateRangeDecl && dateDimension.status === 'loading';
   const periodError = dateDimension.status === 'error' ? dateDimension.message : undefined;
+  // The same for a choice in a tree whose records are still being read, are too
+  // many, or cannot be read: numbers under it would be the wrong ones.
+  const scopePending = periodPending || userFilters.scope.status === 'loading';
+  const scopeError: { message?: string; forbidden?: boolean; refusal?: string } | undefined = periodError
+    ? { message: periodError }
+    : userFilters.scope.status === 'error' ? userFilters.scope : undefined;
 
   // The chart precedes the grouped / flat table, and follows the cross-tab:
   // the ruling on objectstack-ai/objectstack#20293 draws a matrix's chart
@@ -3205,9 +3230,10 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
         ) : null}
         <ReportExportControl exportOptions={report.exportOptions} label={report.label} name={report.name} snapshot={tableSnapshot} dataSource={dataSource} />
       </div>
-      {periodError ? (
-        <FetchStates status="error" error={periodError} />
-      ) : periodPending ? (
+      <ReportUserFilterControls controls={userFilters.controls} choose={userFilters.choose} />
+      {scopeError ? (
+        <FetchStates status="error" error={scopeError.message} forbidden={scopeError.forbidden} refusal={scopeError.refusal} />
+      ) : scopePending ? (
         <FetchStates status="loading" />
       ) : (
         <>

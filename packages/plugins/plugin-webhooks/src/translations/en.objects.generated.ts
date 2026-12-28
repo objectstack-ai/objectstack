@@ -34,6 +34,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Object",
         help: "The object whose record changes send this webhook."
       },
+      record_company_id: {
+        label: "Company",
+        help: "Send only the changes of records that belong to this company, not to the companies below it. Leave it empty to send the changes of every record. The top unit of a group cannot be chosen."
+      },
       triggers: {
         label: "Triggers",
         help: "Which record changes send this webhook. The bulk options fire when many records are updated or deleted at once, and send how many records changed instead of the records themselves.",
@@ -126,6 +130,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     _validations: {
       active_webhook_has_trigger: {
         message: "Choose at least one trigger. An active webhook with no trigger never sends anything. To keep it without triggers, switch Active off."
+      },
+      company_webhook_has_no_bulk_trigger: {
+        message: "A webhook limited to a company cannot use the bulk triggers: a bulk change says how many records changed, not whose they are. Remove the bulk triggers, or leave Company empty."
       }
     },
     _relatedLists: {

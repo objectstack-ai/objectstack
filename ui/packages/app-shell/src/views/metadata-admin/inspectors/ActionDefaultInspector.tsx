@@ -88,6 +88,7 @@ import { expressionSource, writeExpressionSource } from './expression-envelope.j
 import { IconPickerWidget } from '../widgets.js';
 import { ScriptCapabilitiesField } from './ScriptCapabilitiesField.js';
 import { ParamCallerCheckField } from './ParamCallerCheckField.js';
+import { ObjectPicker as SharedObjectPicker } from './ObjectPicker.js';
 
 /* ─────────────── constants ─────────────── */
 
@@ -289,6 +290,15 @@ const RESOLVABLE_PARAM_TYPES: ReadonlySet<string> = new Set<string>([
  */
 function asParamFieldType(value: string): ResolvableParamFieldType | undefined {
   return RESOLVABLE_PARAM_TYPES.has(value) ? (value as ResolvableParamFieldType) : undefined;
+}
+
+/**
+ * The types whose inline param must name its object: `ActionParamSchema`
+ * refuses one without `reference` (objectstack#46170), and requires it on no
+ * other type this panel offers.
+ */
+function namesReferenceObject(type: string | undefined): boolean {
+  return type === 'lookup' || type === 'master_detail';
 }
 
 /**
@@ -1192,15 +1202,21 @@ export function ActionDefaultInspector({
                   <Button type="button" variant="ghost" size="icon" className="h-6 w-6" disabled={readOnly} aria-label={tr('engine.inspector.action.removeInput')} onClick={() => onPatch({ params: spliceArray(params, i, null) })}><Trash2 className="h-3.5 w-3.5" /></Button>
                 </div>
               </div>
+              {/* A bound input takes its type, options and object from the field. Those
+                  chosen before the binding are dropped with it: this panel then hides
+                  their controls, and the dialog ranks the param's own over the field's. */}
               {objectName ? (
-                <FieldPicker label={tr('engine.inspector.action.bindToField')} objectName={objectName} value={p.field} onCommit={(v) => patchParam(i, { field: v || undefined })} disabled={readOnly} />
+                <FieldPicker label={tr('engine.inspector.action.bindToField')} objectName={objectName} value={p.field} onCommit={(v) => patchParam(i, v ? { field: v, type: undefined, options: undefined, reference: undefined } : { field: undefined })} disabled={readOnly} />
               ) : null}
               {!p.field && (
                 <InspectorTextField label={tr('engine.inspector.action.paramName')} value={p.name ?? ''} onCommit={(v) => patchParam(i, { name: v })} placeholder={tr('engine.inspector.action.paramNamePlaceholder')} disabled={readOnly} mono />
               )}
               <InspectorTextField label={tr('engine.inspector.action.paramLabel')} value={localize(p.label)} onCommit={(v) => patchParam(i, { label: v })} disabled={readOnly} />
               {!p.field && (
-                <InspectorSelectField label={tr('engine.inspector.action.paramTypeLabel')} value={p.type || undefined} options={localizeOptions(PARAM_TYPE_OPTS, locale)} onCommit={(v) => patchParam(i, { type: asParamFieldType(v) })} disabled={readOnly} />
+                <InspectorSelectField label={tr('engine.inspector.action.paramTypeLabel')} value={p.type || undefined} options={localizeOptions(PARAM_TYPE_OPTS, locale)} onCommit={(v) => patchParam(i, { type: asParamFieldType(v), ...(p.reference !== undefined && !namesReferenceObject(v) ? { reference: undefined } : {}) })} disabled={readOnly} />
+              )}
+              {!p.field && namesReferenceObject(p.type) && (
+                <SharedObjectPicker label={tr('designer.field.relatedObject')} value={p.reference ?? ''} onCommit={(v) => patchParam(i, { reference: v || undefined })} placeholder={tr('designer.field.objectNamePlaceholder')} disabled={readOnly} locale={locale} objectsOnly />
               )}
               {/* `select` is the one offered spelling whose runtime widget reads
                   `options` — see ParamOptionsEditor for why this is a control

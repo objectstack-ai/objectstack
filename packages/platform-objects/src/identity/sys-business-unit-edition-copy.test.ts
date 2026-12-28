@@ -1,13 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// The Business Unit page says what a unit does in the open edition, and what
-// needs the enterprise edition (#30210 row 1). It used to say units are "used
-// to scope data and reports", while scoping a permission set's read access by
-// unit (`readScope: 'unit'` and the other hierarchy scopes) is refused at
-// compile without `requires: ['hierarchy-security']`, which only
-// `@objectstack/security-enterprise` provides. What does work in the open
-// edition is a sharing rule naming a unit (or a unit and the units under it),
-// whose access follows membership in and out.
+// The Business Unit page says what a unit does: a sharing rule naming a unit (or
+// a unit and the units under it), whose access follows membership in and out,
+// and a permission set whose read access is scoped by unit (`readScope: 'unit'`
+// and the other hierarchy scopes). It used to say units are "used to scope data
+// and reports" (#30210 row 1), and later that the read scope needs the
+// enterprise edition; record sharing applies it on every edition (ADR-0057).
 //
 // The unit's `timezone` help used to say date boundaries are computed in it.
 // Nothing reads the column (the same reading as `sys_organization.timezone`,
@@ -21,18 +19,20 @@ const zhUnit = () =>
   (zhCNObjects as unknown as Record<string, { description?: string; fields?: Record<string, { help?: string }> }>)
     .sys_business_unit;
 
-describe('sys_business_unit: the page says what the open edition gives and what needs enterprise (#30210)', () => {
-  it('names sharing rules as what a unit drives, and the enterprise requirement for unit-scoped read access', () => {
+describe('sys_business_unit: the page says what a unit does (#30210)', () => {
+  it('names sharing rules and the unit read scope as what a unit drives, and no edition', () => {
     const d = SysBusinessUnit.description ?? '';
     expect(d).toMatch(/[Ss]haring rules/);
-    expect(d).toMatch(/enterprise edition/);
+    expect(d).toMatch(/read scope 'unit'/);
+    expect(d).not.toMatch(/enterprise/i);
     expect(d).not.toMatch(/used to scope data and reports/);
   });
 
   it('the zh-CN page text says the same, not the old scoping claim', () => {
     const d = zhUnit()?.description ?? '';
     expect(d).toMatch(/共享规则/);
-    expect(d).toMatch(/企业版/);
+    expect(d).toMatch(/读取范围「unit」/);
+    expect(d).not.toMatch(/企业版/);
     expect(d).not.toMatch(/划定数据和报表的范围/);
   });
 

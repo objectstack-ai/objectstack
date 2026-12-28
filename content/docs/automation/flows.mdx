@@ -1812,6 +1812,45 @@ able to read that record: give its user or API key read access to the object. A
 value there that names no one record answers **400** `VALIDATION_FAILED`. Output
 the flow does not read as a record id is taken as it is.
 
+**`output` takes a place the run holds nothing in.** It adds to what the run
+holds and writes over none of it. A key that would land on, inside or above a
+name the run holds answers **400** `INVALID_SIGNAL`, names the key, and leaves
+the run parked. Such a name is a variable, the trigger's `record` and `previous`,
+a column of the record, what a step wrote, and what the waiting step published
+at its pause (`waitUntil` of a timed `wait`). The place counts, not the
+spelling: at a step `ask`, `{ "calc.fee": 1 }` and `{ "calc": { "fee": 1 } }`
+are both `ask.calc.fee`. The place under the id of another step of the flow is
+that step's, also where the run has not reached it or takes a branch around it.
+A list is sent whole: beside `items: [1, 2]`, in the same `output` or in an
+earlier answer, a key `items.0` or `items.count` is refused the same way. So are
+a key of more than 100 dot-separated parts, and keys that have more than 10,000
+together.
+
+So give a waiting step an id of its own: `wait_payment`, not `payment` beside a
+variable `payment`, and no id that another step's id starts with (`ask` and
+`ask.calc`). A variable declared under the step's id (`wait_payment.amount`) is a
+place for the answer as long as it has no value before it: declare it with no
+`defaultValue` and not as an input, and let a condition ask whether the answer is
+there (`has(vars.wait_payment) && has(vars.wait_payment.amount)`). Registering a
+flow logs a `warn` for a step whose id is taken, or whose variable has such a
+value; the flow still runs.
+
+**A step that is asked again takes its answer again.** Where a `back` edge
+returns to the waiting step, what an earlier resume of that step sent may be
+sent again. A value the flow has changed since is the flow's, even where the
+change only trimmed a text, and the second answer to it is refused. Assign what
+you make of an answer to a name of the flow's own and leave the step's name as
+it was sent:
+
+```typescript
+{ id: 'tidy', type: 'assignment', label: 'Tidy', config: { assignments: {
+  note_clean: { dialect: 'cel', source: 'trim(ask.note)' },   // not 'ask.note'
+} } }
+```
+
+A run that was already paused at such a second round when its server was upgraded
+to this rule takes the answer under a name it has not used.
+
 A run that waits on a flow it called hands the resume down, and the called
 flow's own step is the one that asks. A decision the approvals service makes is
 not a caller's resume: it names the `approve`, `reject` or `revise` edge itself.
@@ -3108,14 +3147,41 @@ holds the old name can no longer be restored: a rollback to it is refused, as is
 writing the name back. So change every reader in the same release, and try the
 rename as a draft first.
 
+The names with a `$` belong to the engine, at the start of a name and after a dot
+in it. A start binds no variable with a `.$` in its name: one declared as
+`cfg.$mode` has no value in the run, its `defaultValue` included, and registering
+the flow logs a `warn` that names it. Call it `cfg_mode`. A column of the
+trigger's record with such a name is read through `record`.
+
 Each run starts from its own copy of a declared object or list `defaultValue`
 and of the trigger record (`record` and `$record`). A dotted write under a value
 the run holds (`cfg.mode`, `record.x`) is read back by the run's expressions —
 conditions and CEL values — and leaves the value itself as it was, so a text
-hole (`{{ cfg.mode }}`) and `$record` read the value, not the write. To show or
+hole (`{{ cfg.mode }}`) and `$record` read the value, not the write. A text hole
+reads the write in one case: where the value is an object kept under a dotted
+name itself, as what a step or an answer keeps under the step's id
+(`{{ ask.calc.fee }}` after an assignment to `ask.calc.fee`, where the run holds
+an object as `ask.calc`). To show or
 keep a computed value, assign it to a variable of its own and read that. One run
 never changes the flow's default, the next run's values, or the object the
 trigger handed over.
+
+A dotted write into a list takes a position the list has, or the one right after
+its end: with a list of two in `tags`, `tags.0` and `tags.2` are read back as
+`tags[0]` and `tags[2]`. Any other part (`tags.5`, `tags.length`, `tags.first`)
+is left out of what the run's expressions read, and `tags` stays as long as it
+was. The assignment step still completes and the run's variables show the name,
+so nothing in the run reports it: check `size(tags)` where it matters. Positions
+are taken in the order the flow first assigned each name, and assigning a name
+again does not move it. Where the list was assigned before its positions,
+assigning the whole list again keeps those positions, which are then read over
+the new list. So build a list by assigning its positions in order, or as one
+value in a variable whose positions the flow does not assign.
+
+Every approval step of a run reads a write under `record` (`record.band`) in its
+approver expressions and in the record its request keeps, before and after a
+pause alike (at an approval, a wait or a screen), as long as the flow has not
+assigned another value to `record` itself.
 
 ### `defaultValue` — declaring a variable is not the same as binding it
 
@@ -3669,13 +3735,16 @@ and is read as `vars["current_user"]` / `vars["vars"]`.
    and `os validate` judges it too; a start guard holds at every edge and branch — spell
    it `record.budget != null`, which both doors accept, and `has()` is no guard.
    The columns the platform adds count too: `owner_id`, `created_by`,
-   `updated_by`, `owning_business_unit_id`, `owning_company_id`, `queue` and `organization_id` are
+   `updated_by`, `owning_company_id`, `queue` and `organization_id` are
    `null` on a row a system write, a seed or a guest left them empty in, and a
    `synced` object's `_sync_` columns can be `null` too, so they need the same
    guard; `created_at` and `updated_at` are stamped on every
-   stored row, so an ordering comparison on them needs none, but arithmetic on
-   them and a `previous.` read (`null` on a create) still need it, at
-   `os build` and the publish gate alike.
+   stored row, so an ordering comparison on them, or a span measured from them
+   (`now() - record.created_at > duration('1h')`), needs none, but a
+   `previous.` read (`null` on a create) still needs it, at `os build` and the
+   publish gate alike. Subtracting one from the other is refused, guard or
+   none, since both are held as text: convert first,
+   `datetime(record.updated_at) - datetime(record.created_at)`.
 </Callout>
 
 <Callout type="info">

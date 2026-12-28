@@ -70,7 +70,7 @@
 import type { RecordDepth, SharingWriteVerdict } from '@objectstack/spec/contracts';
 import type { PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
-import { resolveRecordDepth } from './record-depth.js';
+import { resolveCeilingDepth, resolveRecordDepth } from './record-depth.js';
 import { isOwnerAnchorUnprovable } from '@objectstack/spec/data';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
 import { isExternalAudienceContext, withoutOperationPrivateKeys } from '@objectstack/core';
@@ -91,6 +91,7 @@ import {
  * for which members are getters.
  */
 export interface SharingVerdictsHost {
+  readonly companyDepth: SecurityPlugin['companyDepth'];
   readonly logger: SecurityPlugin['logger'];
   readonly permissionEvaluator: SecurityPlugin['permissionEvaluator'];
   readonly ql: SecurityPlugin['ql'];
@@ -113,7 +114,7 @@ type RlsFilterOptions = NonNullable<Parameters<SecurityPlugin['computeLayeredRls
 
 /** The body of `SecurityPlugin#resolveSharingReadFilter`; the method's docblock there is its contract. */
 export async function resolveSharingReadFilter(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext'>,
+  this: Pick<SharingVerdictsHost, 'companyDepth' | 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext'>,
   object: string,
   context: any,
   resolvedSets?: PermissionSet[],
@@ -185,7 +186,7 @@ export async function resolveSharingReadFilter(
  * not resolve, or has no part in the operation's organization, grants nothing.
  */
 async function externalWriteGrantPatch(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'permissionEvaluator' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
+  this: Pick<SharingVerdictsHost, 'companyDepth' | 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'permissionEvaluator' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
   rlsOperation: string,
   object: string,
   context: any,
@@ -206,8 +207,7 @@ async function externalWriteGrantPatch(
     sets = speaks ? await setsOf(holder) : [];
     if (!writeBypassWithheld(context)) {
       const agentSets = resolvedSets ?? (await setsOf(context));
-      // A ceiling that declares no depth narrows none (`intersectDelegatedScope`).
-      depths[0] = { scope: this.permissionEvaluator.getDeclaredScope('write', object, agentSets, { isPrivate: meta.isPrivate }) ?? 'org' };
+      depths[0] = await resolveCeilingDepth(this, 'write', object, context, agentSets, { isPrivate: meta.isPrivate });
     }
     depths.push(sets.length > 0 ? await resolveRecordDepth(this, 'write', object, holder, sets, { isPrivate: meta.isPrivate }) : undefined);
   } else {
@@ -225,7 +225,7 @@ async function externalWriteGrantPatch(
 
 /** The body of `SecurityPlugin#resolveSharingCanEdit`; the method's docblock there is its contract. */
 export async function resolveSharingCanEdit(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
+  this: Pick<SharingVerdictsHost, 'companyDepth' | 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   object: string,
   recordId: string,
   context: any,
@@ -255,7 +255,7 @@ export async function resolveSharingCanEdit(
 
 /** The body of `SecurityPlugin#resolveWriteScopeForSharing`; the method's docblock there is its contract. */
 export async function resolveWriteScopeForSharing(
-  this: Pick<SharingVerdictsHost, 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolvePermissionSetsForContext'>,
+  this: Pick<SharingVerdictsHost, 'companyDepth' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolvePermissionSetsForContext'>,
   object: string,
   context: any,
   resolvedSets?: PermissionSet[],
@@ -272,7 +272,7 @@ export async function resolveWriteScopeForSharing(
 
 /** The body of `SecurityPlugin#resolveSharingWriteVerdict`; the method's docblock there is its contract. */
 export async function resolveSharingWriteVerdict(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
+  this: Pick<SharingVerdictsHost, 'companyDepth' | 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   rlsOperation: string,
   object: string,
   recordId: string,
@@ -362,7 +362,7 @@ const PREDICATE_WRITE_FLOOR_DECISION_BATCH = 25;
  * record, logged once.
  */
 export async function resolveSharingWriteVerdicts(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
+  this: Pick<SharingVerdictsHost, 'companyDepth' | 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   rlsOperation: string,
   object: string,
   recordIds: readonly string[],
@@ -434,7 +434,7 @@ export async function resolveSharingWriteVerdicts(
  * whose verdict cannot be resolved is a `deny`, so it keeps its floor.
  */
 export async function predicateWriteFloorDropIds(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
+  this: Pick<SharingVerdictsHost, 'companyDepth' | 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   rlsOperation: string,
   object: string,
   candidateIds: readonly (string | number | bigint)[],
@@ -468,7 +468,7 @@ export async function predicateWriteFloorDropIds(
  * its verdict is `allow`, as there.
  */
 async function predicateWriteFloorDropIdsAsSet(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
+  this: Pick<SharingVerdictsHost, 'companyDepth' | 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   rlsOperation: string,
   object: string,
   candidateIds: readonly (string | number | bigint)[],
@@ -625,7 +625,7 @@ export async function resolveModifyAllRecordAccess(
  * {@link PREDICATE_WRITE_FLOOR_DECISION_BATCH}; the answers are the same.
  */
 export async function modifyAllRecordAccessIds(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
+  this: Pick<SharingVerdictsHost, 'companyDepth' | 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   rlsOperation: string,
   object: string,
   recordIds: readonly (string | number | bigint)[],

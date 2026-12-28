@@ -16,8 +16,10 @@ import type { ServedOrganizations } from '@objectstack/core';
 import type { FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, ResumeSignal, ScreenSpec } from '@objectstack/spec/contracts';
 import type { HandedOverResult } from './handed-over-result.js';
+import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
-import { hasReservedVariableKeySegment } from './scope-key-segments.js';
+import { hasReservedVariableKeySegment, isEngineVariable } from './scope-key-segments.js';
+import { namesAnsweredRecord, writeAnswer, writeStepOutput } from './step-answers.js';
 import type { StepLogEntry } from './engine-run-log.js';
 
 /**
@@ -92,6 +94,16 @@ export function isEngineBuilt(signal: ResumeSignal): boolean {
 }
 
 /**
+ * Whether `signal` is a caller's: neither the engine's own nor the owning
+ * service's (`RESUME_AUTHORITY_SERVICE`: an approval's decision names its own
+ * branch and values). A caller supplies only what the waiting step asks for.
+ * Neither marker can arrive in a request body.
+ */
+export function isCallersSignal(signal: ResumeSignal): boolean {
+    return !isEngineBuilt(signal) && !signal[RESUME_AUTHORITY_SERVICE];
+}
+
+/**
  * Whether an incoming resume signal ALREADY carries a completed subflow
  * child's output — the engine-built up-bubble, i.e. the signal
  * `bubbleToParent` builds with `buildSubflowResumeSignal` when a delegated
@@ -114,16 +126,6 @@ export function carriesSubflowChildOutput(signal: ResumeSignal): boolean {
     if ((signal as Record<symbol, unknown>)[ENGINE_BUILT_SIGNAL] !== true) return false;
     const output = signal.output;
     return typeof output === 'object' && output !== null && 'output' in output;
-}
-
-/**
- * Variable names the flow engine owns: `$runId`, `$flowName`, `$flowLabel`,
- * `$record`, `$error`, `$parentRunId`, `$parentMapNode`, `$parentOutputVariable`,
- * and the node-scoped `<nodeId>.$mapState` / `$mapItemDone` / `$mapItemOutput`.
- * Authors never write here.
- */
-function isEngineVariable(name: string): boolean {
-    return name.startsWith('$') || name.includes('.$');
 }
 
 /**
@@ -180,22 +182,22 @@ export function applyResumeSignal(
 ): string[] {
     const trusted = (signal as Record<symbol, unknown>)[ENGINE_BUILT_SIGNAL] === true;
     const rejected: string[] = [];
-    const writes: Array<[string, unknown]> = [];
-
     // `output` is merged under the suspended node's id, so downstream edges
     // branch on it exactly as for a normally-executed node.
-    for (const [key, value] of Object.entries(signal.output ?? {})) {
-        writes.push([`${nodeId}.${key}`, value]);
-    }
+    const output = signal.output ?? {};
     // Bare flow variables — a `screen` node's collected inputs land under their
     // plain names so downstream CEL envelopes, text-slot holes and conditions
     // read them directly (e.g. `new_assignee` → update_record fields).
-    for (const [key, value] of Object.entries(signal.variables ?? {})) {
-        writes.push([key, value]);
-    }
+    const inputs = signal.variables ?? {};
 
-    for (const [name] of writes) {
-        if (!trusted && isEngineVariable(name)) rejected.push(name);
+    for (const [name, value] of [
+        ...Object.entries(output).map(([key, sent]) => [`${nodeId}.${key}`, sent] as const),
+        ...Object.entries(inputs),
+    ]) {
+        if (trusted) break;
+        if (isEngineVariable(name)) rejected.push(name);
+        // The record of a step's answers, in the spelling that nests it.
+        else if (namesAnsweredRecord(value)) rejected.push(`${name} (it holds a \`$answered\` key)`);
     }
     // No key with a reserved segment from a caller's signal (see
     // {@link reservedResumeSignalKeys}, which `resume` asks first).
@@ -203,7 +205,11 @@ export function applyResumeSignal(
     // Reject as a whole — never a partial application.
     if (rejected.length) return rejected;
 
-    for (const [name, value] of writes) variables.set(name, value);
+    // A caller's `output` takes only places the run does not hold, and is
+    // recorded as the step's answer (`./step-answers.ts`).
+    if (isCallersSignal(signal)) writeAnswer(variables, nodeId, output);
+    else writeStepOutput(variables, nodeId, output);
+    for (const [name, value] of Object.entries(inputs)) variables.set(name, value);
     return [];
 }
 

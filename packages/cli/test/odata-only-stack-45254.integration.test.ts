@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 45 — spawns the real producer once per single-cause fixture: five `os serve` boots, started together in one beforeAll (an OData plugin alone, one beside a DefaultDatasourcePlugin, one beside the stack's own DriverPlugin, one custom driver that is both the store and an external datasource, one in production with no database URL); no CI reading yet
+// test-budget: 50 — spawns the real producer once per single-cause fixture: five `os serve` boots, started together in one beforeAll (an OData plugin alone, one beside a DefaultDatasourcePlugin, one beside the stack's own DriverPlugin, one custom driver that is both the store and an external datasource, one in production with no database URL); slowest CI reading 39.33 s (scheduled run 51840539085) x 1.25, rounded up
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';

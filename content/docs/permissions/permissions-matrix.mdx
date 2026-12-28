@@ -327,8 +327,7 @@ graph TD
 - **Scope depth** — grant a permission set `readScope: 'unit'` /
   `'unit_and_below'`; the owner-match widens to the caller's unit (or its
   subtree). A position assignment's `business_unit_id` anchor decides *which*
-  unit that means for multi-unit users. Enterprise edition
-  only: on the Community edition these scopes behave as owner-only.
+  unit that means for multi-unit users.
 - **Sharing-rule recipients** — share with
   `{ type: 'unit_and_subordinates', value: 'east' }` to reach everyone in the
   East subtree, or `{ type: 'position', value: 'sales_manager' }` to reach a
@@ -385,7 +384,7 @@ flowchart TD
 | 1 | **Object Permission** | Does any resolved permission set grant this operation on the object? |
 | 2 | **OWD** | Is the object public? If so, grant access immediately |
 | 3 | **Record Ownership** | Does the user own this record? |
-| 4 | **Scope Depth** | Does a `readScope` / `writeScope` grant (`own_and_reports` / `unit` / `unit_and_below` / `org`) widen the owner-match to cover the record's owner? |
+| 4 | **Scope Depth** | Does a `readScope` / `writeScope` grant (`own_and_reports` / `unit` / `unit_and_below` / `org`) widen the owner-match to cover the record's owner, or does a `company` one cover the record's company? |
 | 5 | **Sharing Rules** | Did a criteria sharing rule materialize a share for this user on this record? |
 | 6 | **Manual Sharing** | Was this record explicitly shared with the user (`sys_record_share`, `source: 'manual'`)? |
 | 7 | **Field-Level Security** | Which fields is the user allowed to see/edit? |

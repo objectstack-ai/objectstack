@@ -70,7 +70,7 @@ export const SysAttachment = ObjectSchema.create({
     file_id: Field.lookup('sys_file', {
       label: 'File',
       required: true,
-      description: 'The sys_file storage entry being attached',
+      description: 'The stored file this attachment points to.',
       group: 'File',
     }),
 
@@ -79,7 +79,7 @@ export const SysAttachment = ObjectSchema.create({
       required: false,
       searchable: true,
       maxLength: 255,
-      description: 'Denormalised copy of sys_file.name for fast list rendering',
+      description: "The stored file's name, copied here so that lists load quickly.",
       group: 'File',
     }),
 

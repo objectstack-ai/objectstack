@@ -220,7 +220,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "オブジェクト",
-        help: "共有対象レコードのオブジェクト短縮名（例: ai_conversation、contracts_contract）"
+        help: "共有レコードが属するオブジェクト。"
       },
       record_id: {
         label: "レコード",

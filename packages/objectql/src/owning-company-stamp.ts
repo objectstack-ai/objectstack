@@ -49,8 +49,9 @@
  * insert is also judged as the lookup it is, by the engine's reference check,
  * which runs first: a unit the caller cannot read answers there as one that does
  * not exist, so this refusal tells nobody about a unit they cannot see. On an
- * update a non-system caller's value is taken by the read-only strip, so only a
- * system write is judged here.
+ * update a non-system caller's value is taken by the read-only strip, unless the
+ * write asks for a move to another company (`move-record-company.ts` in
+ * `@objectstack/core`, [#44086]); so a system write and a move are judged here.
  *
  * ⛔ A unit is looked up inside the write's organization only, by a system write
  * too ({@link organizationOf}): the organization the context names, and where it
@@ -67,15 +68,15 @@
  * meanwhile is refused as a missing unit. A company derived here is not held,
  * nor is one a system write names, as with any link the platform fills. Where its unit is
  * deleted between the read and the commit, the mark names a unit that is gone:
- * it answers nothing for the next record, and no permission reads it.
+ * it answers nothing for the next record, and only the record scope `company` reads it.
  *
  * ## On which objects
  *
  * An object with an owning person whose column is the platform's own and has
  * storage behind it ({@link carriesOwningCompany}). An object of the
- * `ownership: 'business_unit'` tier has no such column. ⛔ Its
- * `owning_business_unit_id`, on every tier, is another fact (it may be a
- * department) and is neither written nor judged here. A kernel with no
+ * `ownership: 'business_unit'` tier has no such column. ⛔ A
+ * field of an app's own named `owning_business_unit_id` is another fact (it may
+ * be a department) and is neither written nor judged here. A kernel with no
  * `sys_business_unit` derives nothing.
  *
  * ## As which identity
@@ -83,7 +84,7 @@
  * The system's, pinned to the write's organization and inside the write's
  * transaction. The mark is a fact about the record, not something handed to the
  * caller: a source or a master the caller cannot read refuses the insert in the
- * reference check, before anything is stored. No permission reads the mark.
+ * reference check, before anything is stored. Only the record scope `company` reads the mark.
  */
 
 import {

@@ -11,7 +11,7 @@
  * MetadataService → SchemaRegistry, and only the last of those three has been
  * through `applySystemFields`. So an overlay-backed answer reported the
  * platform's own columns — `created_at`, `created_by`, `updated_at`,
- * `updated_by`, `organization_id`, `owner_id`, `owning_business_unit_id` — as
+ * `updated_by`, `organization_id`, `owner_id` — as
  * simply ABSENT, while a registry-backed answer for the same object reported
  * them present. Whether an object carries an overlay is invisible to the caller.
  * An author reading the overlay-backed answer concludes the columns do not
@@ -159,7 +159,7 @@ const authored = (name: string) => ({
 /** The columns the platform provisions on such an object, absent any declaration. */
 const INJECTED = [
     'created_at', 'created_by', 'updated_at', 'updated_by',
-    'organization_id', 'owner_id', 'owning_business_unit_id', 'owning_company_id',
+    'organization_id', 'owner_id', 'owning_company_id',
     // [ADR-0142 D3] the ownership queue rides with `owner_id`.
     'queue',
 ] as const;
@@ -243,7 +243,6 @@ describe('[#6562] every /meta object read exit serves the effective schema', () 
                     expect(served!.fields[field], field).toMatchObject({ readonly: true, system: true });
                 }
                 expect(served!.fields.organization_id).toMatchObject({ readonly: true, system: true });
-                expect(served!.fields.owning_business_unit_id).toMatchObject({ readonly: true, system: true });
                 expect(served!.fields.owning_company_id).toMatchObject({ readonly: true, system: true });
                 // Ownership is TRANSFERABLE — `owner_id` and its ownership queue
                 // (ADR-0142 D3) are the injected columns that are `system` but
@@ -320,14 +319,14 @@ describe('[#6562] the opt-out rows are the spec derivation’s, re-derived nowhe
             { managedBy: 'better-auth' }, []],
         ['systemFields.audit: false — no audit family',
             { systemFields: { audit: false } },
-            ['organization_id', 'owner_id', 'owning_business_unit_id', 'owning_company_id', 'queue']],
+            ['organization_id', 'owner_id', 'owning_company_id', 'queue']],
         ['systemFields.tenant: false — no tenant anchor',
             { systemFields: { tenant: false } },
-            ['created_at', 'created_by', 'updated_at', 'updated_by', 'owner_id', 'owning_business_unit_id', 'owning_company_id',
+            ['created_at', 'created_by', 'updated_at', 'updated_by', 'owner_id', 'owning_company_id',
                 'queue']],
         ['tenancy.enabled: false — the schema-level shared-catalog declaration',
             { tenancy: { enabled: false } },
-            ['created_at', 'created_by', 'updated_at', 'updated_by', 'owner_id', 'owning_business_unit_id', 'owning_company_id',
+            ['created_at', 'created_by', 'updated_at', 'updated_by', 'owner_id', 'owning_company_id',
                 'queue']],
         ['ownership: org — no per-record ownership anchor, either tier',
             { ownership: 'org' },
@@ -335,17 +334,9 @@ describe('[#6562] the opt-out rows are the spec derivation’s, re-derived nowhe
         ['ownership: none — likewise',
             { ownership: 'none' },
             ['created_at', 'created_by', 'updated_at', 'updated_by', 'organization_id']],
-        // Not an opt-out row — the one tier that SPLITS the two anchors
-        // (ADR-0117 D1). It belongs in this table anyway: the read surface must
-        // report `owner_id` as ABSENT on a unit-owned object, and serving a
-        // person-owner on a row that has none is the same lie the rows above
-        // guard against, pointing the other way. Authorable since #5678, so this
-        // shape now arrives from authored metadata rather than only from an
-        // engine-side derivation no author could reach.
-        ['ownership: business_unit — the unit anchor WITHOUT owner_id',
+        ['ownership: business_unit — likewise: no person owns the record, and no unit column stands in (ADR-0117)',
             { ownership: 'business_unit' },
-            ['created_at', 'created_by', 'updated_at', 'updated_by', 'organization_id',
-                'owning_business_unit_id']],
+            ['created_at', 'created_by', 'updated_at', 'updated_by', 'organization_id']],
     ];
 
     for (const [label, opts, expected] of cases) {
@@ -444,6 +435,24 @@ describe('[#6562] the write path takes back exactly what the read added (#4326)'
         expect(stored.label).toBe('Invoice (edited)');
         // Everything except the edited key is byte-identical to the first save.
         expect({ ...stored, label: firstStored.label }).toEqual(firstStored);
+    });
+
+    it('a document an earlier version served, with its owning_business_unit_id column, is stored without it', async () => {
+        const { protocol, rows } = await seed('crm_invoice');
+        const served: any = (await protocol.getMetaItem({ type: 'object', name: 'crm_invoice' })).item;
+        expect(served.fields).not.toHaveProperty('owning_business_unit_id');
+        const column = {
+            type: 'lookup', reference: 'sys_business_unit', required: false, hidden: true, readonly: true, system: true,
+            description: 'Record-level business-unit ownership (ADR-0117 D1). Server-stamped scope anchor; NULL until the stamping middleware lands.',
+        };
+        // Studio saves the whole body it read before the upgrade, in English and in Chinese.
+        for (const label of ['Owning Business Unit', '所属业务单元']) {
+            await protocol.saveMetaItem({
+                type: 'object', packageId: TEST_PKG, name: 'crm_invoice',
+                item: { ...served, label: `Invoice ${label}`, fields: { ...served.fields, owning_business_unit_id: { ...column, label } } },
+            });
+            expect(Object.keys(storedBody(rows, 'crm_invoice').fields), label).toEqual(['amount']);
+        }
     });
 
     it('keeps the checksum stable across an injection-only round-trip', async () => {

@@ -45,7 +45,7 @@ export function servedMessagesFor(tables: ServedVocabulary, locale: string): Rec
 }
 
 /**
- * The five record-scope words, each served as a word no copy table could hold,
+ * The record-scope words, each served as a word no copy table could hold,
  * so a page that spells a scope itself is caught (objectstack#43150).
  */
 export const SCOPES_REWORDED: Record<string, string> = {
@@ -53,6 +53,7 @@ export const SCOPES_REWORDED: Record<string, string> = {
   securityAccessValueScopeOwnAndReports: 'S2',
   securityAccessValueScopeUnit: 'S3',
   securityAccessValueScopeUnitAndBelow: 'S4',
+  securityAccessValueScopeCompany: 'S6',
   securityAccessValueScopeOrg: 'S5',
 };
 

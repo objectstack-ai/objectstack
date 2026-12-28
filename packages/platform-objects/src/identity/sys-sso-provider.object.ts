@@ -703,7 +703,10 @@ export const SysSsoProvider = ObjectSchema.create({
       defaultValue: false,
       trackHistory: true,
       description:
-        'OIDC only. Read the email, name and groups from the identity provider’s verified ID token and do not call its userinfo endpoint. Turn it on for Microsoft Entra ID, whose userinfo answer carries no groups and no preferred_username. Off by default: a provider with a userinfo endpoint reads its claims from that answer. Change it with “Edit Sign-In Options”.',
+        'OIDC only. Read the email, name and groups from the identity provider’s verified ID token and do ' +
+        'not call its userinfo endpoint. Turn it on for Microsoft Entra ID, whose userinfo answer carries ' +
+        'no groups and no user name. Off by default: a provider with a userinfo endpoint reads its claims ' +
+        'from that answer. Change it with “Edit Sign-In Options”.',
       group: 'Identity',
     }),
 

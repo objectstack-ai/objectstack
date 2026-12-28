@@ -152,6 +152,7 @@ describe('[#44082] a record the system creates names its company', () => {
 
   beforeAll(async () => {
     stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], {
+      companies: 'any-number',
       automation: true,
       extraPlugins: [new RecordChangeTriggerPlugin()],
       security: new SecurityPlugin({
@@ -276,7 +277,7 @@ describe('[#44082] a record the system creates names its company', () => {
         expect(await companyOf(TASK, `${how}:empty`)).toBe('ocw_east');
         for (const refused of results.slice(2)) {
           expect(refused.field).toBe(COLUMN);
-          expect(refused.error).toMatch(/is not a company of this organization/);
+          expect(refused.error).toMatch(/is not a company of this organization; .*, or leave it empty/);
         }
         expect(await ql.count(TASK, { where: { name: `${how}:top` }, ...SYS })).toBe(0);
       });

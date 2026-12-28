@@ -83,6 +83,24 @@
  * records ({@link judgedOnOtherRecords}), or with a condition on one
  * ({@link readsRelated}): each entry must find what the earlier ones wrote,
  * their roll-ups included.
+ *
+ * ## In a transaction that is already open
+ *
+ * A refused entry leaves the earlier ones written there, and the caller decides.
+ * Not where a hook on the object's updates asks with `requireTransaction:
+ * 'savepoint'` (ADR-0172 D2): then the whole call runs in one savepoint, and a
+ * refused entry undoes every entry. The entries open none themselves
+ * ({@link inTheUnitOfTheCall}): they are open at once, and a driver has one
+ * savepoint of a handle open at a time.
+ *
+ * ## An error that a middleware kept
+ *
+ * Where the call has one unit for all its entries, its own transaction or that
+ * savepoint, an entry that failed may have written before it did, and only the
+ * end of the unit undoes that. So a middleware that catches the error of an
+ * entry's own work does not save the call: the entries after it run, and then the
+ * call throws the first such error, and all of it is undone
+ * ({@link inTheUnitOfTheCall}).
  */
 
 import type { EngineUpdateEachEntry, EngineUpdateEachResult, IDataDriver } from '@objectstack/spec/contracts';
@@ -132,6 +150,11 @@ interface Outcome {
 function keepStaleSummary(error: unknown, stale: Outcome['stale']): void {
   if (!(error instanceof SummaryRecomputeError)) throw error;
   stale.push(...error.failures);
+}
+
+/** The error of an entry this module ended on purpose. It is no refusal. */
+class EntryEnded extends Error {
+  constructor() { super('updateEach: this entry was ended'); }
 }
 
 /** The run of one entry. */
@@ -291,21 +314,53 @@ export async function updateEach(
   const fields = host.getSchema(object)?.fields ?? {};
   const joins = !judgedOnOtherRecords(host, rollUps, object) && !entries.some((entry) => readsRelated(entry.where, fields))
     && driver.supports?.lockRows === true && typeof driver.updateMany === 'function' && !isExternalDriverFloor(driver);
+  const own = host.opensAfterAbortUnit('afterUpdate', object, context, entries.map((entry) => entry.data));
+  const inSavepoint = typeof own === 'object' ? own.around() : undefined;
+  /** The first entry that failed, whoever caught its error since. */
+  let refused: { error: unknown } | undefined;
   const run = async (inContext: ExecutionContext | undefined, inTransaction: boolean): Promise<Outcome> => {
     const outcome: Outcome = { unchanged: [], stale: [] };
-    if (inTransaction && joins && entries.length > 1) await runJoined(host, driver, object, entries, inContext, outcome);
-    else await runOneByOne(host, object, entries, inContext, outcome);
+    if (inTransaction && joins && entries.length > 1) await runJoined(entryHost, driver, object, entries, inContext, outcome);
+    else await runOneByOne(entryHost, object, entries, inContext, outcome);
+    if (refused) throw refused.error;
     return outcome;
   };
   const defaultDriver = unit.defaultDriver ? unit.drivers.get(unit.defaultDriver) : undefined;
   const opens = !open && driver === defaultDriver && driverSupportsTransactions(defaultDriver);
+  // Undone as a whole on a refusal, so an entry needs no unit of its own.
+  const entryHost = opens || inSavepoint ? inTheUnitOfTheCall(host, (error) => { refused ??= { error }; }) : host;
+  // The open transaction may be another datasource's: then none holds these rows.
+  const runWhereItIs = () => run(context, open && host.buildDriverOptions(object, context)?.transaction !== undefined);
   const { unchanged, stale } = opens
     ? await engine.transaction((inContext: ExecutionContext) => run(inContext, true), context)
-    // The open transaction may be another datasource's: then none holds these rows.
-    : await run(context, open && host.buildDriverOptions(object, context)?.transaction !== undefined);
+    : await (inSavepoint ? inSavepoint(runWhereItIs) : runWhereItIs());
   const answer: EngineUpdateEachResult = { changed: entries.length - unchanged.length, unchanged };
   if (stale.length > 0) throw new SummaryRecomputeError(stale, answer);
   return answer;
+}
+
+/**
+ * `host` for the entries of a call that is in one unit already: an entry asks for
+ * no savepoint of its own, and tells `refused` of the error its own work ended in,
+ * before a middleware around it can catch that. A stale roll-up is none: the entry
+ * is stored.
+ */
+function inTheUnitOfTheCall(host: UpdateHost, refused: (error: unknown) => void): UpdateHost {
+  return Object.create(host, {
+    opensAfterAbortUnit: {
+      value: () => 'covered',
+    },
+    inAfterAbortUnit: {
+      value: async (write: () => Promise<unknown>) => {
+        try {
+          return await write();
+        } catch (error) {
+          if (!(error instanceof SummaryRecomputeError) && !(error instanceof EntryEnded)) refused(error);
+          throw error;
+        }
+      },
+    },
+  }) as UpdateHost;
 }
 
 /** Every entry as the ordinary conditional update it stands for. `first` is the position of `entries[0]` in the call. */
@@ -483,7 +538,7 @@ class Part {
   private async end(run: EntryRun): Promise<void> {
     if (!run.held) return;
     run.ended = true;
-    run.held.reject(new Error('updateEach: this entry was ended'));
+    run.held.reject(new EntryEnded());
     await run.settled;
   }
 

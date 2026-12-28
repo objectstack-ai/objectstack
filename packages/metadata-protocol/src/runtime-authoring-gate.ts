@@ -644,15 +644,14 @@ export function findFlowCycleGaps(args: { type: string; name: string; body: unkn
  *
  * ## The defect this closes
  *
- * `own_and_reports` / `unit` / `unit_and_below` are enforced only by the
- * enterprise hierarchy resolver (the `hierarchy-scope-resolver` service that
- * `@objectstack/security-enterprise` registers, capability `hierarchy-security`,
- * ADR-0057). Without it the open sharing service fails closed to owner-only. So
+ * `own_and_reports` / `unit` / `unit_and_below` are enforced only through a
+ * hierarchy resolver (the `hierarchy-scope-resolver` service, ADR-0057), which
+ * `@objectstack/plugin-sharing` brings. A runtime without one enforces them as
+ * owner-only. So
  * a permission set granting one of them on such a runtime is metadata that says
  * one thing while the runtime does another — the inert declaration ADR-0078
- * forbids and ADR-0049 calls worse than absent. `defineStack` already refuses
- * the same grant at authoring time (`STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED`);
- * a runtime save accepted it with no word.
+ * forbids and ADR-0049 calls worse than absent. A runtime save accepted it
+ * with no word.
  *
  * ## Why it is gate-local, and why a draft hears it too
  *
@@ -663,11 +662,11 @@ export function findFlowCycleGaps(args: { type: string; name: string; body: unkn
  * refusal waits for the publish, the verb that would make the grant live.
  *
  * The scope list and the opening sentence are `@objectstack/spec`'s
- * {@link findHierarchyScopeGrants}, the ones `defineStack` reads.
+ * {@link findHierarchyScopeGrants}, the ones the adjustment door reads too.
  */
 export const HIERARCHY_SCOPE_CAPABILITY_REQUIRED = 'hierarchy-scope-capability-required';
 
-/** The kernel service the enterprise hierarchy resolver registers under (ADR-0057). */
+/** The kernel service a hierarchy resolver registers under (ADR-0057). */
 export const HIERARCHY_SCOPE_RESOLVER_SERVICE = 'hierarchy-scope-resolver' as const;
 
 /**
@@ -679,9 +678,8 @@ export const HIERARCHY_SCOPE_RESOLVER_SERVICE = 'hierarchy-scope-resolver' as co
  * each appending its own remedy.
  */
 export function hierarchyScopeUnenforcedSentence(finding: string): string {
-    return `${finding}. No hierarchy resolver is mounted on this runtime: hierarchy scopes require the ` +
-        `enterprise capability \`hierarchy-security\` (@objectstack/security-enterprise), so this grant ` +
-        `would be enforced as 'own' (owner-only).`;
+    return `${finding}. No hierarchy resolver is mounted on this runtime (@objectstack/plugin-sharing ` +
+        `brings one), so this grant would be enforced as 'own' (owner-only).`;
 }
 
 /**
@@ -696,8 +694,7 @@ export function hierarchyScopeUnenforcedSentence(finding: string): string {
  * there the object is named by API name.
  *
  * PURE — resolver presence arrives as an argument. Absent (a host with no
- * service registry, such as the CLI) nothing is judged: `defineStack` is that
- * host's door.
+ * service registry, such as the CLI) nothing is judged.
  */
 export function findHierarchyScopeCapabilityGaps(args: {
     /** Singular metadata type of the item being written. */
@@ -725,8 +722,8 @@ export function findHierarchyScopeCapabilityGaps(args: {
         path: `permissions.${setName}.objects.${g.object}.${g.key}`,
         message: hierarchyScopeUnenforcedSentence(g.finding),
         hint:
-            `Set ${g.key} to 'own' or 'org', or publish this permission set on a runtime that mounts the ` +
-            `enterprise hierarchy resolver (\`hierarchy-security\`).`,
+            `Set ${g.key} to 'own' or 'org', or publish this permission set on a runtime that mounts a ` +
+            `hierarchy resolver (@objectstack/plugin-sharing).`,
         userMessage: hierarchyScopeUserMessage({
             permissionSet: labelOf(body, setName),
             object: labelOf(args.objects?.find((o) => isRec(o) && o.name === g.object), g.object),
@@ -848,6 +845,10 @@ export const CLOSURE_CONTEXT_KEY_BY_TYPE = {
     // the batch publishes, or the same package install writes, resolves as a
     // subflow target ({@link withPendingFlowNames}).
     flow: 'flows',
+    // [#41954] A batch's hook drafts, read for the same subtraction on an
+    // OBJECT write of the same batch ({@link objectWriteHookSubjects}) and for
+    // nothing else; never folded in as subjects themselves.
+    hook: 'hooks',
     // [#33152] A batch's extension drafts, folded onto their targets in
     // `objects` ({@link foldPendingObjectExtensions}), never a context
     // collection of their own (see {@link RuntimePendingDeclarations}).
@@ -1100,12 +1101,36 @@ export function objectWriteFlowSubjects(
     pendingFlows: readonly unknown[] | undefined,
 ): readonly unknown[] | undefined {
     if ((type !== 'object' && type !== 'permission') || liveFlows === undefined) return undefined;
-    if (!pendingFlows || pendingFlows.length === 0) return liveFlows;
+    return withoutRedrafted(liveFlows, pendingFlows);
+}
+
+/**
+ * [#41954] The hooks an OBJECT write is judged against as subjects
+ * (`RuntimeStackContext.hooks`): the written package's live hooks, minus every
+ * hook this write's own batch redrafts, for the reasons
+ * {@link objectWriteFlowSubjects} states. A redrafted hook is judged on its own
+ * write against the batch's objects, so a batch that rewrites the condition
+ * and makes the field a reference is the way out, not a refusal.
+ *
+ * `undefined` for every write type but `object`: no other write carries hooks.
+ */
+export function objectWriteHookSubjects(
+    type: string,
+    liveHooks: readonly unknown[] | undefined,
+    pendingHooks: readonly unknown[] | undefined,
+): readonly unknown[] | undefined {
+    if (type !== 'object' || liveHooks === undefined) return undefined;
+    return withoutRedrafted(liveHooks, pendingHooks);
+}
+
+/** The live entries whose name no pending draft carries. */
+function withoutRedrafted(live: readonly unknown[], pending: readonly unknown[] | undefined): readonly unknown[] {
+    if (!pending || pending.length === 0) return live;
     const redrafted = new Set<string>();
-    for (const entry of pendingFlows) {
+    for (const entry of pending) {
         if (isRec(entry) && typeof entry.name === 'string' && entry.name !== '') redrafted.add(entry.name);
     }
-    return liveFlows.filter((entry) => !(isRec(entry) && typeof entry.name === 'string' && redrafted.has(entry.name)));
+    return live.filter((entry) => !(isRec(entry) && typeof entry.name === 'string' && redrafted.has(entry.name)));
 }
 
 /**
@@ -1463,6 +1488,14 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     flows?: readonly unknown[];
     /**
+     * [#41954] The written package's live hook declarations, stated by the
+     * host on an OBJECT write, whose subjects the hook condition traversal
+     * check judges against the written object (`RuntimeStackContext.hooks`).
+     * Ignored on every other write type; the batch's hook drafts are
+     * subtracted, never added ({@link objectWriteHookSubjects}).
+     */
+    hooks?: readonly unknown[];
+    /**
      * [#10377] The declarations this write's own BATCH is publishing alongside
      * it — folded into the five collections above by
      * {@link mergePendingDeclarations} before any rule runs, and [#33152] its
@@ -1765,6 +1798,8 @@ export function evaluateRuntimeAuthoringGate(args: {
     );
     // [#32666] The flows an object or permission-set write judges as subjects; none on any other type.
     const subjectFlows = objectWriteFlowSubjects(args.type, args.flows, args.pending?.flows);
+    // [#41954] …and the hooks an object write judges as subjects.
+    const subjectHooks = objectWriteHookSubjects(args.type, args.hooks, args.pending?.hooks);
     // [#32666] …and, on that write, the objects the SUBJECT differential judges
     // them against: the fold WITHOUT the written object's own draft. The item
     // IS that draft, so with it folded in the gate's stored universe was the
@@ -1781,7 +1816,9 @@ export function evaluateRuntimeAuthoringGate(args: {
     // that newly leaves a stored dataset's total ungrouped is this write's at
     // "Publish all" and the package-bound draft verdict, as at the item doors.
     const subjectObjects = args.type === 'object'
-        && ((subjectFlows !== undefined && subjectFlows.length > 0) || carriesWrittenItem(args.pending?.objects, args.name))
+        && ((subjectFlows !== undefined && subjectFlows.length > 0)
+            || (subjectHooks !== undefined && subjectHooks.length > 0)
+            || carriesWrittenItem(args.pending?.objects, args.name))
         ? foldPendingObjectExtensions(
             mergePendingDeclarations(args.objects ?? [], withoutWrittenItem(args.pending?.objects, args.name)),
             args.pending?.objectExtensions,
@@ -1819,6 +1856,7 @@ export function evaluateRuntimeAuthoringGate(args: {
             books: mergePendingDeclarations(args.books ?? [], args.pending?.books),
             datasets: mergePendingDeclarations(args.datasets ?? [], args.pending?.datasets),
             ...(subjectFlows !== undefined ? { flows: subjectFlows } : {}),
+            ...(subjectHooks !== undefined ? { hooks: subjectHooks } : {}),
         },
         ...(subjectObjects !== undefined ? { subjectObjects } : {}),
         ...(subjectPermissions !== undefined ? { subjectPermissions } : {}),

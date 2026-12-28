@@ -35,7 +35,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       role: {
         label: "平台角色",
-        help: "遺留的 better-auth 角色標量（admin、user 等）。ObjectStack 不再寫入該欄位。要授予平台管理員身分，請將該使用者已驗證的電子郵件加入 `OS_PLATFORM_OWNER_EMAIL`；在 `single` 租用戶態勢下，`sys_user_permission_set` 中一條未限定範圍的 `admin_full_access` 授權同樣可以賦予該身分。"
+        help: "舊版本留下的角色文字，ObjectStack 不再寫入。要讓使用者成為平台管理員，請將其已驗證的電子郵件加入 `OS_PLATFORM_OWNER_EMAIL`。在單一租用戶模式下，為該使用者指派權限集「管理員 — 完整存取」且不限定範圍，也有同樣的效果。"
       },
       banned: {
         label: "已停權",
@@ -69,7 +69,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       password_changed_at: {
         label: "密碼修改時間",
-        help: "最近一次修改密碼的時間。支撐 password_expiry_days（密碼有效期）；系統維護。"
+        help: "最近一次變更密碼的時間。設定「密碼有效期限（天）」從此時開始計算。由系統維護。"
       },
       phone_number: {
         label: "手機號碼",
@@ -89,7 +89,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       mfa_required_at: {
         label: "MFA 強制生效時間",
-        help: "強制 MFA 首次對該使用者生效的時間（寬限期計時起點）。支撐 mfa_required；系統維護。"
+        help: "設定「要求多重要素驗證」首次對該使用者生效的時間，寬限期從此時開始計算。由系統維護。"
       },
       last_login_at: {
         label: "最近登入時間",
@@ -101,7 +101,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       ai_access: {
         label: "AI 存取權限",
-        help: "該使用者是否佔用一個 AI 席位。席位授予 `ai_seat` 能力，可使用應用程式內的 AI 助手（build 和 ask）。可佔用席位的使用者數受許可證所含席位數限制。"
+        help: "該使用者是否佔用一個 AI 席位。席位授予使用應用程式內 AI 助手的能力，可以用來搭建和提問。可佔用席位的使用者數受許可證所含席位數限制。"
       },
       principal_kind: {
         label: "主體類型",
@@ -128,7 +128,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       primary_business_unit_id: {
         label: "主屬業務單位",
-        help: "該使用者的主屬業務單位——sys_business_unit_member.is_primary 的去規範化投影，由 plugin-sharing 維護。使使用者查詢欄位無需遍歷成員關係關聯表即可依業務單位篩選候選人。請勿直接編輯；請透過業務單位成員關係設定。"
+        help: "該使用者的主屬業務單位，取自標為「主任職」的業務單位成員關係，便於依業務單位篩選人員。請勿在此編輯，請在成員關係中設定。"
       },
       source: {
         label: "身分來源",
@@ -573,7 +573,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "撤銷原因",
-        help: "工作階段被撤銷的原因（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、dev_seed_retired、password_reset 等）。"
+        help: "工作階段被提前結束的原因：閒置太久（`idle_timeout`）、達到最長時限（`absolute_max`）、工作階段數過多（`concurrent_cap`）、位址不被允許（`ip_not_allowed`）、由使用者結束（`user_revoked`）、由管理員結束（`admin`）、組織成員身分已終止（`organization_membership_ended`）、使用者重設了密碼（`password_reset`）、管理員重設了密碼（`admin_password_reset`）、開發用初始密碼已停用（`dev_seed_retired`）、單一登入提供者已刪除（`sso_provider_deleted`），或因工作階段沒有記錄登入方式而需要重新登入（`sso_sign_in_renewal`）。"
       },
       sso_provider_id: {
         label: "SSO 提供方",
@@ -698,7 +698,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       previous_password_hashes: {
         label: "歷史密碼雜湊",
-        help: "以往密碼雜湊的 JSON 陣列（數量上限為 password_history_count）；僅用於防止重複使用。由系統維護。"
+        help: "以往密碼的雜湊值，JSON 格式，只用於防止重複使用舊密碼。保留的數量由設定「密碼歷程（禁止重複使用）」決定。由系統維護。"
       }
     },
     _views: {
@@ -1281,7 +1281,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_business_unit: {
     label: "業務單位",
     pluralLabel: "業務單位",
-    description: "公司的組織結構——事業部、部門、區域和辦公地點。共用規則可以把記錄共用給某個業務單位，或某個業務單位及其下級單位：成員獲得這些存取權限，離開後即失去。讓權限集依業務單位讀取全部記錄（讀取範圍「unit」）需要企業版。",
+    description: "公司的組織結構——事業部、部門、區域和辦公地點。共用規則可以把記錄共用給某個業務單位，或某個業務單位及其下級單位：成員獲得這些存取權限，離開後即失去。權限集也可以讓成員讀取本業務單位的全部記錄（讀取範圍「unit」）。",
     fields: {
       name: {
         label: "名稱"
@@ -1739,7 +1739,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "鍵",
-        help: "偏好設定鍵（例如 theme、locale、plugin.ai.auto_save）"
+        help: "這是哪一項偏好設定，例如佈景主題或語言。"
       },
       value: {
         label: "值",
@@ -1913,7 +1913,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       client_discovery_id: {
         label: "用戶端發現 ID",
-        help: "提供方在發現路徑上查詢該用戶端所用的不透明識別碼，與公開的 `client_id` 相互獨立"
+        help: "提供方在探索流程中查詢該用戶端所用的識別碼，與公開的「用戶端 ID」不同。"
       },
       client_secret: {
         label: "用戶端金鑰",
@@ -1943,7 +1943,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       token_endpoint_auth_method: {
         label: "權杖端點驗證方式",
-        help: "例如 client_secret_basic、client_secret_post、none"
+        help: "用戶端申請權杖時怎樣證明身分，例如在要求標頭中帶上密鑰（`client_secret_basic`）、在要求本文中帶上密鑰（`client_secret_post`），或者不需要證明（`none`）。"
       },
       grant_types: {
         label: "授權類型",
@@ -1959,7 +1959,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       client_credentials_scopes: {
         label: "用戶端憑證範圍",
-        help: "用戶端在 client_credentials 授權中可申請的 scopes 的 JSON 序列化清單（該授權下沒有進行同意的使用者）——與管理使用者委託授權的 `scopes` 相互獨立"
+        help: "用戶端以自己的身分（沒有使用者參與同意）登入時可以申請的範圍，JSON 清單。代表使用者時可以申請的範圍見「允許的範圍」。"
       },
       subject_type: {
         label: "主體類型",
@@ -1967,11 +1967,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       jwks: {
         label: "JWKS",
-        help: "用戶端的 JSON Web Key Set（用於 private_key_jwt / 簽章請求驗證）"
+        help: "用戶端的公開金鑰集（JWKS），用於驗證用戶端簽章的內容：它的要求和身分證明。"
       },
       jwks_uri: {
         label: "JWKS URI",
-        help: "用戶端 JSON Web Key Set 的 URL"
+        help: "用戶端發布其公開金鑰集（JWKS）的網址。"
       },
       dpop_bound_access_tokens: {
         label: "DPoP 繫結存取權杖",
@@ -2471,7 +2471,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       skip_user_info: {
         label: "僅從 ID 權杖讀取宣告",
-        help: "僅適用於 OIDC。從身分識別提供者已驗證的 ID 權杖讀取電子郵件、名稱和群組，不呼叫其 userinfo 端點。Microsoft Entra ID 需開啟此項：它的 userinfo 回應不含群組，也不含 preferred_username。預設關閉：設定了 userinfo 端點的提供者從該回應讀取宣告。請透過「編輯登入選項」修改。"
+        help: "僅適用於 OIDC。從身分識別提供者已驗證的 ID 權杖讀取電子郵件、名稱和群組，不呼叫其 userinfo 端點。Microsoft Entra ID 需開啟此項：它的 userinfo 回應不含群組，也不含使用者名稱。預設關閉：設定了 userinfo 端點的提供者從該回應讀取宣告。請透過「編輯登入選項」修改。"
       },
       sign_out_of_idp: {
         label: "同時登出公司登入",
@@ -3190,7 +3190,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       profile_source_id: {
         label: "資料來源",
-        help: "目前為該使用者提供資料的 sys_scim_user 投影"
+        help: "目前為該使用者提供資料的 SCIM 使用者。"
       },
       revision: {
         label: "修訂版本",
@@ -3450,7 +3450,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       suppressed_channels: {
         label: "已抑制的通道",
-        help: "因對該租用戶不可用而在扇出時被跳過的通道，格式為 [{channel, reason}]；reason 為封閉集合：transport_not_configured"
+        help: "此通知沒有發送的通道及各自的原因，JSON 格式。目前只有一種原因：該通道尚未設定發送方式。"
       },
       dedup_key: {
         label: "去重鍵",
@@ -3462,7 +3462,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "來源記錄",
-        help: "source_object 中的記錄 ID"
+        help: "來源記錄的 ID，所屬物件見「來源物件」。"
       },
       actor_id: {
         label: "執行人",
@@ -3531,11 +3531,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "檔案",
-        help: "被附加的 sys_file 儲存條目"
+        help: "此附件指向的已儲存檔案。"
       },
       file_name: {
         label: "檔案名稱",
-        help: "sys_file.name 的去規範化副本，用於快速清單呈現"
+        help: "已儲存檔案的名稱，在此保存一份副本，使清單載入更快。"
       },
       mime_type: {
         label: "MIME 類型"
@@ -3604,7 +3604,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "附件（JSON）",
-        help: "附件的 JSON 陣列，元素形狀為 { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }。在 plugin-email 預算（SYS_EMAIL_ATTACHMENT_LIMIT_BYTES，合計原始大小 256 KiB —— 最壞約 350 KB 的 base64）以內的內容以 base64 存放在 `inline`；超出的內容存入 file-storage 能力，元素改為攜帶 `storageKey`，因此兩種情況下列體積都有界。filename/contentType/size/hash 是**永久**稽核證據；列外內容屬於傳送工件，在列到達終態並經過寬限窗後被刪除，屆時 `storageKey` 由 `contentReclaimedAt` 取代。"
+        help: "附件清單，JSON 格式：每個附件的檔案名稱、類型、大小、雜湊值，以及內容或內容的存放位置。總共不超過 256 KB 的內容保存在此處；更大的內容交由檔案儲存能力保存，在傳送結束一段時間後刪除。檔案名稱、類型、大小和雜湊值作為稽核證據長期保留。"
       },
       status: {
         label: "狀態",
@@ -3634,7 +3634,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "關聯記錄",
-        help: "related_object 中的記錄 ID"
+        help: "關聯記錄的 ID，所屬物件見「關聯物件」。"
       },
       sent_by: {
         label: "傳送者"
@@ -3690,7 +3690,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "附件（JSON）",
-        help: "附件的 JSON 陣列，元素形狀為 { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }。在 plugin-email 預算（SYS_EMAIL_ATTACHMENT_LIMIT_BYTES，合計原始大小 256 KiB —— 最壞約 350 KB 的 base64）以內的內容以 base64 存放在 `inline`；超出的內容存入 file-storage 能力，元素改為攜帶 `storageKey`，因此兩種情況下列體積都有界。filename/contentType/size/hash 是**永久**稽核證據；列外內容屬於傳送工件，在列到達終態並經過寬限窗後被刪除，屆時 `storageKey` 由 `contentReclaimedAt` 取代。"
+        help: "附件清單，JSON 格式：每個附件的檔案名稱、類型、大小、雜湊值，以及內容或內容的存放位置。總共不超過 256 KB 的內容保存在此處；更大的內容交由檔案儲存能力保存，在傳送結束一段時間後刪除。檔案名稱、類型、大小和雜湊值作為稽核證據長期保留。"
       },
       status: {
         label: "狀態",
@@ -3720,7 +3720,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "關聯記錄",
-        help: "related_object 中的記錄 ID"
+        help: "關聯記錄的 ID，所屬物件見「關聯物件」。"
       },
       sent_by: {
         label: "傳送者"
@@ -3743,7 +3743,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "名稱",
-        help: "點分隔的 snake_case 識別資訊（例如 auth.password_reset）"
+        help: "傳送時用來指定此範本的名稱：小寫英文單字，用點和底線連接，例如 `auth.password_reset`。"
       },
       package_id: {
         label: "套件",
@@ -3800,11 +3800,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       variables_json: {
         label: "變數（JSON）",
-        help: "形如 {name,type,required,description} 的 JSON 陣列"
+        help: "範本使用的變數，JSON 清單：每個變數的名稱、類型、說明，以及是否必填。"
       },
       managed_by: {
         label: "管理方",
-        help: "記錄來源：platform = 框架內建 / package = 應用程式或套件宣告（啟動時根據宣告的 email_template 中繼資料寫入）/ admin = 在應用搭建中建立。",
+        help: "範本的來源：「平台」是系統內建的，「套件」由應用程式或套件宣告、在伺服器啟動時寫入，「管理員」是在應用搭建中建立的。",
         options: {
           platform: "平台",
           package: "套件",
@@ -3833,7 +3833,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "任務名稱",
-        help: "唯一任務識別資訊（snake_case），在整個安裝範圍內唯一——背景工作目錄屬於該部署本身，而非某個組織"
+        help: "工作的名稱，在整個安裝範圍內唯一。背景工作屬於部署本身，而不屬於某個組織。"
       },
       schedule_type: {
         label: "排程類型",
@@ -3979,7 +3979,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       queue: {
         label: "佇列",
-        help: "邏輯佇列名稱（snake_case）"
+        help: "此訊息所在的佇列。"
       },
       idempotency_key: {
         label: "冪等鍵",
@@ -3991,7 +3991,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_json: {
         label: "中繼資料（JSON）",
-        help: "序列化的中繼資料包（tenant_id、source_record 等）"
+        help: "此訊息的附加資訊，JSON 格式，例如所屬組織和來源記錄。"
       },
       status: {
         label: "狀態",
@@ -4166,7 +4166,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "套件 ID",
-        help: "遺留套件清單 ID 字串。新記錄請使用 package_version_id。"
+        help: "此項目所屬套件的 ID。不屬於任何套件時為空。"
       },
       package_version_id: {
         label: "套件版本",
@@ -4428,7 +4428,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "項目",
-        help: "JSON：[{ type, name, existedBefore, prevVersion }]——復原計畫。"
+        help: "此次提交變更的內容，JSON 格式：每一項的類型、名稱、之前是否存在，以及之前的版本。用於復原這次提交。"
       },
       item_count: {
         label: "項目數"
@@ -4458,7 +4458,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "鍵",
-        help: "命名空間內的識別資訊鍵（snake_case）。"
+        help: "設定在其命名空間內的名稱。"
       },
       scope: {
         label: "範圍",
@@ -4474,11 +4474,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       value: {
         label: "值",
-        help: "JSON 編碼的值。encrypted=true 時為 Null（見 value_enc）。"
+        help: "設定的值，JSON 格式。「已加密」開啟時為空，值存放在「加密值」中。"
       },
       encrypted: {
         label: "已加密",
-        help: "為 true 時，值會以靜態加密方式儲存在 value_enc 中；value 列為 null。"
+        help: "開啟後，值會加密存放在「加密值」中，「值」保持為空。"
       },
       locked: {
         label: "已鎖定",
@@ -4532,15 +4532,15 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "鍵",
-        help: "命名空間內的識別資訊鍵（snake_case）。"
+        help: "設定在其命名空間內的名稱。"
       },
       value: {
         label: "值",
-        help: "JSON 編碼的值。加密儲存時為空（見「加密值」）。"
+        help: "設定的值，JSON 格式。「已加密」開啟時為空，值存放在「加密值」中。"
       },
       encrypted: {
         label: "已加密",
-        help: "開啟後，值加密存放在「加密值」中，「值」一列為空。"
+        help: "開啟後，值會加密存放在「加密值」中，「值」保持為空。"
       },
       locked: {
         label: "已鎖定",
@@ -4552,7 +4552,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       value_enc: {
         label: "加密值",
-        help: "儲存密文的 sys_secret 記錄的控制代碼。僅在加密儲存時有值。"
+        help: "指向保存加密後內容的金鑰記錄。僅在「已加密」開啟時有值。"
       },
       updated_by: {
         label: "更新者",
@@ -4567,7 +4567,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "不透明控制代碼。參照儲存在寫入方各自的持有欄中 —— `sys_setting.value_enc`、業務記錄上的 `secret:` 參照，或資料來源的 `credentialsRef`；因此某列未被 `sys_setting` 參照，並不等於它未被參照。"
+        help: "金鑰的識別碼。使用金鑰的一方會保存這個識別碼，可能是設定、業務記錄、資料來源或稽核日誌的封存資料。因此，沒有任何設定指向的金鑰仍可能在使用中。"
       },
       created_at: {
         label: "建立時間",
@@ -4587,7 +4587,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       kms_key_id: {
         label: "KMS 金鑰 ID",
-        help: "外部 KMS 控制代碼（ARN、GCP resource id 或 `local`）。"
+        help: "外部 KMS 控制代碼（ARN、GCP 資源 ID 或 `local`）。"
       },
       alg: {
         label: "演算法",
@@ -4678,7 +4678,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "請求 ID",
-        help: "與 sys_audit_log / tracing 關聯。"
+        help: "作出此次變更的要求的 ID。沒有記錄時為空。"
       }
     },
     _views: {
@@ -4800,15 +4800,15 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "偏差發現時間",
-        help: "本部署最近一次經由 OS_ALLOW_LAX_* 逃生開關「放行」一個其自身已驗證契約會拒絕的值的時間。刻意「不」清空 verified_at:它只撤回該憑證所授權內容中不可逆的那一半——位元組刪除停止，驗證與墓碑化照常進行。下一次 apply 模式執行時清空。"
+        help: "自上次實際寫入的執行以來，本部署首次放行不符合自身已驗證規則的值的時間，原因是開啟了放行開關（`OS_ALLOW_LAX_*`）。此後不再徹底刪除檔案內容；驗證和刪除標記照常進行，「通過自檢時間」也保留。下一次實際寫入的執行會清空此時間。"
       },
       deviation_detail: {
         label: "偏差詳細資料（JSON）",
-        help: "deviation_observed_at 背後的第一個反例，JSON 編碼（object、field、type、parse issue）,便於維運人員找到關閉了不可逆門禁的那個值。"
+        help: "引起「偏差發現時間」的第一個值，JSON 格式：所在的物件、欄位、類型，以及問題所在。可用它找到使徹底刪除停止的那個值。"
       },
       columns_moved_at: {
         label: "欄遷移時間",
-        help: "本部署最近一次完成該遷移「欄遷移」的時間——即把已遷移的欄改為新類型、並將其中的值重寫為新編碼的那一步。它是獨立於 applied_at 和 verified_at 的證據，後兩者只證明回填及其自檢：一個部署可以兩者都有，卻仍以舊編碼儲存。為空恰恰表示這一點，是預期的穩態而非錯誤——這也是無法讀取本欄位的消費方必須作出的假設。"
+        help: "本部署最近一次完成欄遷移的時間，即把相關的欄改為新類型，並把其中的值改寫為新格式。「寫入執行時間」和「通過自檢時間」不包含這一步：兩者都有值時，資料仍可能是舊格式。為空就表示這種情況，屬於正常狀態，不是錯誤。"
       },
       created_at: {
         label: "建立時間"
@@ -4828,11 +4828,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       run_id: {
         label: "執行 ID",
-        help: "識別某個計畫的一次執行。每列由（run_id, seq）唯一確定。"
+        help: "識別某個計畫的一次執行。「序號」是條目在本次執行內的編號。"
       },
       seq: {
         label: "序號",
-        help: "單次執行內從 0 開始遞增的序號。先後順序以它為準：created_at 在時鐘精度較低時可能相同，也可能有偏差，因此復原時從不依它排序。"
+        help: "條目在本次執行內的編號，從 0 開始遞增。先後順序以此編號為準，而不是「建立時間」：兩個條目的時間可能相同，時鐘也可能有偏差。"
       },
       kind: {
         label: "類型",
@@ -4848,7 +4848,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       migration_id: {
         label: "遷移 ID",
-        help: "本次執行所屬的具名遷移（如有），對應 sys_migration.id。"
+        help: "本次執行所屬的具名遷移（如有）。"
       },
       plan_hash: {
         label: "計畫雜湊",
@@ -4887,7 +4887,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_type: {
         label: "中繼資料類型",
-        help: "成品的註冊類型（'flow'、'action'、'position'、'permission'、'sharing_rule'、'webhook'、'queue'、'assignment_rule'、'agent'）。"
+        help: "此列啟用或停用的是哪一類內容，例如流程、動作、權限集或 Webhook。"
       },
       name: {
         label: "名稱",
@@ -4925,7 +4925,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "來源",
-        help: "金鑰的來源。`local`：在本主機上透過 `os plugin trust add` 新增。`platform` 和 `cloud` 預留給從市集簽章鏈快取的金鑰，目前沒有任何功能寫入。",
+        help: "金鑰的來源。「本機」：在本主機上用 `os plugin trust add` 新增。「平台」和「雲端」預留給來自應用市集簽章的金鑰，目前還沒有金鑰使用。",
         options: {
           local: "本機",
           platform: "平台",
@@ -4942,7 +4942,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       added_by: {
         label: "新增者",
-        help: "誰新增了該金鑰：對於 `local` 金鑰，是執行 `os plugin trust add` 的作業系統帳號。"
+        help: "誰新增了該金鑰。來源為「本機」的金鑰，是執行 `os plugin trust add` 的作業系統帳號。"
       },
       added_at: {
         label: "新增時間",
@@ -4968,11 +4968,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "時鐘 ID",
-        help: "約定的時鐘 ID。`lifecycle` 是 ObjectQL 的生命週期清理，`sharing_passed_dates` 是在業務單位成員關係和崗位分配的日期到點時使其生效的任務。每個時鐘一列。"
+        help: "此列記錄的是哪個時鐘：清理舊資料的工作，或者在業務單位成員關係和職位指派的日期到點時使其生效的工作。每個時鐘一列。"
       },
       last_swept_at: {
         label: "上次清理時間",
-        help: "`lifecycle`：上一次清理在此資料儲存上無政策錯誤完成的時間；如果資料儲存是由本程序從空庫建立的，則為發現庫為空的時間，因為其中不可能有更早的列。`sharing_passed_dates`：在此時間之前到點的日期均已處理。"
+        help: "對於清理舊資料的工作：上一次在此資料儲存區上無原則錯誤完成的時間；如果資料儲存區是由伺服器從空庫建立的，則為發現庫為空的時間。對於成員關係和指派的日期：在此時間之前到點的日期均已處理。"
       },
       created_at: {
         label: "建立時間"
@@ -5005,7 +5005,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       snapshot: {
         label: "快照",
-        help: "刪除時的級聯集合：先是主記錄，然後依級聯順序是其明細，再加上刪除時被清空的 set_null 參照。不包含秘密通道的參照。"
+        help: "刪除時的記錄內容：先是主記錄，然後是其明細記錄，再加上因刪除而被清空的指向它們的關聯。不包含密鑰。"
       },
       deleted_by: {
         label: "刪除者",
@@ -5021,7 +5021,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "清除期限",
-        help: "清除期限，刪除時依 deleted_at 加 retention_days 寫入。在此之前不會清除任何項目。"
+        help: "條目可以被徹底清除的時間：「刪除時間」加上「保留期（天）」，在刪除時確定。在此之前系統不會自動清除；有權管理回收站的人可以提前清除。"
       },
       organization_id: {
         label: "組織",

@@ -16,7 +16,7 @@
  */
 
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { loadHanRomanizer, romanizeHan, romanizerPending, slugify } from './slugHan';
+import { loadHanRomanizer, romanizeHan, romanizeHanByCharacter, romanizerPending, slugify } from './slugHan';
 import * as entry from './index';
 
 /** The `slugify` transform as every door applies it. */
@@ -51,6 +51,7 @@ describe('romanizeHan before the dictionary has loaded', () => {
 
   it('returns the text unchanged and reports the Chinese text as pending', () => {
     expect(fresh.romanizeHan('售后支持')).toBe('售后支持');
+    expect(fresh.romanizeHanByCharacter('售后支持')).toBe('售后支持');
     expect(fresh.romanizerPending('售后支持')).toBe(true);
   });
 
@@ -90,6 +91,11 @@ describe('romanizeHan once the dictionary has loaded', () => {
     expect(slug('绿色')).toBe('lvse');
   });
 
+  it('spells character by character, a polyphone still by its word', () => {
+    expect(slugify(romanizeHanByCharacter('维保复测'))).toBe('wei_bao_fu_ce');
+    expect(slugify(romanizeHanByCharacter('银行 B'))).toBe('yin_hang_b');
+  });
+
   it('keeps Latin words and digits where they were', () => {
     expect(slug('维修Center 2号')).toBe('weixiu_center_2_hao');
   });
@@ -118,6 +124,7 @@ describe('the package entry', () => {
   it('exports the one implementation, not a copy', () => {
     expect(entry.slugify).toBe(slugify);
     expect(entry.romanizeHan).toBe(romanizeHan);
+    expect(entry.romanizeHanByCharacter).toBe(romanizeHanByCharacter);
     expect(entry.loadHanRomanizer).toBe(loadHanRomanizer);
   });
 });

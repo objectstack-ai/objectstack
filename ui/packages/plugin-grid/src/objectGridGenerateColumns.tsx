@@ -9,7 +9,7 @@
 import React, { useCallback } from 'react';
 import type { ObjectGridSchema, DataSource, ListColumn, ViewData } from '@object-ui/types';
 import { isSystemManagedField } from '@object-ui/types';
-import { useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope } from '@object-ui/react';
+import { useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, type RowRecordLinkOf } from '@object-ui/react';
 import { resolveGridCellRendering, gridCellRendererForFixedKey, linkCellRenderer, BADGE_PREFIX_RENDERER_KEY } from './cellRendererResolution';
 import { isWithheldGridColumn } from './maskedColumn';
 import { humanizeLabel, MaskedCellRenderer, resolveFormulaValueType } from '@object-ui/fields';
@@ -70,7 +70,7 @@ export function alignsAsNumber(
 export function useObjectGridGenerateColumns({
   schema, dataSource, data, dataConfig, hasInlineData, objectName, objectSchema, objectFields,
   objectTypesPending, schemaFields, schemaColumns, perms, navigation, executeAction, predicateScope,
-  resolveFieldLabel, translateOptions, uiLanguage, recordLinkAdornment, rowOpensRecord, relatedColumn,
+  resolveFieldLabel, translateOptions, uiLanguage, recordLinkAdornment, rowOpensRecord, rowRecordLink, relatedColumn,
 }: {
   schema: ObjectGridSchema;
   dataSource: DataSource | undefined;
@@ -94,10 +94,23 @@ export function useObjectGridGenerateColumns({
   recordLinkAdornment?: (record: any) => React.ReactNode;
   /** objectstack#33317 — `false` ⇒ the host's row click opens nothing (`ObjectGrid`'s prop). */
   rowOpensRecord?: boolean;
+  /** objectstack#46178 — the record each row leads to instead of its own (`ObjectGrid`'s prop). */
+  rowRecordLink?: RowRecordLinkOf;
   /** The columns that show a field of the related record (`useRelatedColumns`). */
   relatedColumn: RelatedColumnResolver;
 }) {
   const { t } = useGridTranslation();
+  // Where a row's link leads: its own record, or, from the first column (`field`),
+  // the record the host says the row leads to (objectstack#46178). A first
+  // column that shows another field says which record that is, in its title.
+  const rowObject = schema.objectName;
+  const handleRowClick = navigation.handleClick;
+  const linkTargetOf = useCallback((row: any, field?: string) => {
+    const lead = field === undefined ? null : rowRecordLink?.(row) ?? null;
+    return lead
+      ? { onActivate: () => lead.open(), objectName: lead.objectName, recordId: lead.recordId, title: lead.field === field ? undefined : lead.hint }
+      : { onActivate: () => handleRowClick(row), objectName: rowObject, recordId: rowRecordId(row) };
+  }, [rowRecordLink, handleRowClick, rowObject]);
   // A related column's face. `null` also where the host's rows carry the value
   // under the dotted name itself: that column is the host's own join, and it is
   // drawn from the row as before.
@@ -563,10 +576,8 @@ export function useObjectGridGenerateColumns({
                 return (
                   <LinkCell
                     testId={isPrimaryField ? 'primary-field-link' : 'link-cell'}
-                    onActivate={() => navigation.handleClick(row)}
+                    {...linkTargetOf(row, colIndex === 0 ? col.field : undefined)}
                     opens={rowOpensRecord}
-                    objectName={schema.objectName}
-                    recordId={rowRecordId(row)}
                     wrap={col.wrap}
                     trailing={adornsLink ? recordLinkAdornment?.(row) : undefined}
                     align={inferredAlign}
@@ -584,10 +595,8 @@ export function useObjectGridGenerateColumns({
                 return (
                   <LinkCell
                     testId={isPrimaryField ? 'primary-field-link' : 'link-cell'}
-                    onActivate={() => navigation.handleClick(row)}
+                    {...linkTargetOf(row, colIndex === 0 ? col.field : undefined)}
                     opens={rowOpensRecord}
-                    objectName={schema.objectName}
-                    recordId={rowRecordId(row)}
                     wrap={col.wrap}
                     trailing={adornsLink ? recordLinkAdornment?.(row) : undefined}
                     align={inferredAlign}
@@ -824,10 +833,8 @@ export function useObjectGridGenerateColumns({
               return (
                 <LinkCell
                   testId="primary-field-link"
-                  onActivate={() => navigation.handleClick(row)}
+                  {...linkTargetOf(row, fieldName)}
                   opens={rowOpensRecord}
-                  objectName={schema.objectName}
-                  recordId={rowRecordId(row)}
                   trailing={recordLinkAdornment?.(row)}
                   align={inferredAlign}
                 >
@@ -839,10 +846,8 @@ export function useObjectGridGenerateColumns({
             cellRenderer = (value: any, row: any) => (
               <LinkCell
                 testId="primary-field-link"
-                onActivate={() => navigation.handleClick(row)}
+                {...linkTargetOf(row, fieldName)}
                 opens={rowOpensRecord}
-                objectName={schema.objectName}
-                recordId={rowRecordId(row)}
                 trailing={recordLinkAdornment?.(row)}
                 align={inferredAlign}
               >
@@ -1104,7 +1109,7 @@ export function useObjectGridGenerateColumns({
     });
 
     return generatedColumns;
-  }, [objectSchema, objectFields, objectTypesPending, schemaFields, schemaColumns, dataConfig, hasInlineData, objectName, navigation.handleClick, executeAction, data, resolveFieldLabel, translateOptions, schema.objectName, perms, uiLanguage, dataSource, predicateScope, recordLinkAdornment, rowOpensRecord, synthesizeFieldColumn, relatedFaceOf, relatedDraft, holdsNumber, t]);
+  }, [objectSchema, objectFields, objectTypesPending, schemaFields, schemaColumns, dataConfig, hasInlineData, objectName, navigation.handleClick, executeAction, data, resolveFieldLabel, translateOptions, schema.objectName, perms, uiLanguage, dataSource, predicateScope, recordLinkAdornment, rowOpensRecord, linkTargetOf, synthesizeFieldColumn, relatedFaceOf, relatedDraft, holdsNumber, t]);
 
   return { generateColumns, synthesizeFieldColumn };
 }

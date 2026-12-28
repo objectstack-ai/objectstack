@@ -161,6 +161,11 @@ const FAMILY: Record<string, string[]> = {
   // stack is shut down. A refused plan writes no plan file, so the fixture
   // directory gains nothing.
   'migrate organization-ownership': [],
+  // A dry run is its DEFAULT and the only form driven here: a read-only boot, no
+  // row written. `--dev` resolves the auth secret, so the business units are
+  // composed. No table exists in the fixture, so the face driven here is its
+  // empty report.
+  'migrate owning-companies': ['--dev'],
   // A preview is its DEFAULT and the only form driven here: without `--apply`
   // it boots read-only and moves nothing. No table exists in the fixture, so
   // the face driven here is its empty listing.

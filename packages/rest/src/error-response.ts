@@ -1204,15 +1204,18 @@ export function thrownAnswerIsBareNotFound(error: any, object?: string): boolean
  * `refusal.status === 'refused'` and that one reason — so this package names no
  * core class, exactly as {@link packageScopedRefusalCandidates} does.
  *
- * The history and diff doors do a CURRENT-document read first, and now thread
+ * The history and diff doors do a CURRENT-document read first, and thread
  * `?package=` through it. A named package that holds no item of the name has no
- * current document AT THAT HOLDER to gate — so the door treats this ONE refusal
- * as "no current document" and falls through to its `?package=` VERSIONS read
- * (which already takes the selector) to decide the answer, instead of letting
- * the refusal short-circuit the whole door into a `409`. It is deliberately
- * NARROW: the AMBIGUOUS refusal a BARE name of two holders throws carries
- * `reason: 'ambiguous-in-environment'`, so it is false here and still answers
- * `409`, and every other refusal of the current read is unchanged.
+ * current document AT THAT HOLDER — but the name IS held, so on this ONE
+ * refusal `fetchCurrentMetaDocument` reads the current document AGAIN by name
+ * alone and the door carries on with what that read answers: the other
+ * holder's document, which the per-caller gate judges (a caller it refuses is
+ * refused, and no version is served), or that read's own refusal (a bare name
+ * two OTHER holders hold still answers `409`). The `?package=` VERSIONS read
+ * keeps the selector. It is deliberately NARROW: the AMBIGUOUS refusal a BARE
+ * name of two holders throws carries `reason: 'ambiguous-in-environment'`, so
+ * it is false here and still answers `409`, and every other refusal of the
+ * current read is rethrown unchanged.
  */
 export function thrownAnswerIsNotHeldByQualifier(error: unknown): boolean {
     if (typeof error !== 'object' || error === null) return false;

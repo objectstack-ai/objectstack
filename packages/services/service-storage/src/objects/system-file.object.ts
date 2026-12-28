@@ -299,7 +299,10 @@ export const SystemFile = ObjectSchema.create({
     deleted_at: Field.datetime({
       label: 'Deleted At',
       description:
-        'Tombstone timestamp — set when the last sys_attachment reference to an attachments-scope file is removed; the lifecycle TTL reaps the row (and its storage bytes, via the sys_file reap guard) after the grace window. Also set on a committed file uploaded through an upload link that named no record, cleared when a record takes it, so the same TTL reclaims an upload no record ever took. NULL for every other live row.',
+        "When the file was marked for deletion: when its last attachment was removed, when a record's file " +
+        'field stopped using it, or when it was uploaded through a link and has not been added to a record. ' +
+        'After a grace period the file and its content are deleted. Cleared when a record starts to use the ' +
+        'file.',
     }),
   },
 

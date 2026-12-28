@@ -10,7 +10,7 @@ import * as React from 'react';
 import { cn, Badge, Button, useIsMobile } from '@object-ui/components';
 import { Stamp, Loader2, Send, UserRoundX } from 'lucide-react';
 import { toast } from 'sonner';
-import { useObjectTranslation } from '@object-ui/react';
+import { useObjectTranslation, usePreviewMode } from '@object-ui/react';
 import { getCellRenderer } from '@object-ui/fields';
 import type { FieldMetadata } from '@object-ui/types';
 import {
@@ -41,6 +41,7 @@ import { ApprovalStepLine } from './approval-progress/ApprovalStepLine.js';
 import { DecisionProgressIndicator } from './approval-progress/DecisionProgressIndicator.js';
 import { eligibleApproverCount } from './approval-progress/eligibleApprovers.js';
 import { ApprovalActionTimeline } from './approval-progress/ApprovalActionTimeline.js';
+import { useDesignModeActive } from '../layout/designMode.js';
 
 /**
  * RecordApprovalsPanel — the record page's read-only approval surface
@@ -383,6 +384,8 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
   const [actions, setActions] = React.useState<ApprovalActionLite[]>([]);
   const [actionsLoading, setActionsLoading] = React.useState(false);
   const [reminding, setReminding] = React.useState(false);
+  const previewing = usePreviewMode();
+  const inDesignMode = useDesignModeActive();
 
   /**
    * Resolve the pending approvers the SERVER could not name (`77f846a8b`).
@@ -451,6 +454,20 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
 
   const handleRemind = React.useCallback(async () => {
     if (!pendingRequest) return;
+    // A preview draws a real record's request, and the reminder does not go
+    // through the action runner a preview holds, so it is held here
+    // (objectstack#46307).
+    if (previewing) {
+      toast.info(String(t('actions.notRunInPreview', {
+        defaultValue: 'Actions run only on the real page, not in this preview.',
+      })));
+      return;
+    }
+    // Nor in the app's Design mode (objectstack#46438).
+    if (inDesignMode) {
+      toast.info(String(t('actions.notRunInDesignMode')));
+      return;
+    }
     setReminding(true);
     try {
       const out = await remindApprovalRequest(pendingRequest.id);
@@ -468,7 +485,7 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
     } finally {
       setReminding(false);
     }
-  }, [pendingRequest, reloadActions, tr]);
+  }, [pendingRequest, previewing, inDesignMode, reloadActions, t, tr]);
 
   // After all hooks: an unavailable plugin or a record with no requests
   // renders no chrome at all.

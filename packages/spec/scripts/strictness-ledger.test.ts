@@ -107,7 +107,8 @@ describe('site counting reads the AST, not the source text', () => {
     // `preflight.seed` strictObject sites.)
     // (12 → 13 at #34391, which ADDED the `table` column row's strictObject
     // site, `ActionAnswerTableColumnSchema`.)
-    expect(countSites(at('ui/action.zod.ts'))).toBe(13);
+    // (13 → 14 at #46181, which ADDED `ActionAnswerRecordLinkSchema`.)
+    expect(countSites(at('ui/action.zod.ts'))).toBe(14);
   });
 
   it('counts a call the source wraps across lines (`z\\n  .object({`)', () => {

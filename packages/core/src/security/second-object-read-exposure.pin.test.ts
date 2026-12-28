@@ -457,11 +457,32 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-served-read',
     reason: 'authoring-time static analysis of metadata; reads no record',
   },
+  // [#46178] A related list's `recordLink.recordId` judged as a single reference of the child: asks only whether a
+  // target is declared.
+  'packages/lint/src/related-list-record-link.ts': {
+    kind: 'not-a-served-read',
+    reason: 'authoring-time static analysis of metadata; reads no record',
+  },
   // [#45942] A form total's line amount, followed through a reference to the field that closes it: judged on the
   // declared permissions, and names the target's field in the message only.
   'packages/lint/src/validate-form-total-visibility.ts': {
     kind: 'not-a-served-read',
     reason: 'authoring-time static analysis of metadata; reads no record',
+  },
+  // [#44086] A record moved to another company: which objects are details of it.
+  'packages/core/src/security/move-record-company.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      'names the object a `master_detail` field points at, to find the details of a record; the details are counted and ' +
+      'moved as the caller, on an object whose own exposure serves `update` (asked here), and the answer carries counts, ' +
+      'ids and company names, never a field of the target',
+  },
+  // [#44086] The company a new record would be given: the source document or master the form names.
+  'packages/objectql/src/owning-company-default.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "asks whether the caller can read the record a declared source or the master points at, projected to `id`; the " +
+      "answer is the company the insert itself would write, never a field of that record",
   },
   // [#35146] The post-publish build probes' two landed-data checks.
   'packages/metadata-protocol/src/build-probes.ts': {

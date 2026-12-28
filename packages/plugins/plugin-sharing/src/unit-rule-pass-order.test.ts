@@ -14,16 +14,27 @@
  * On PostgreSQL and MySQL a writer that meets a page waits for it. SQLite has one
  * lock for the file: the writer is refused at once and sends its write
  * again, and to a page every record is held while anyone writes.
+ *
+ * ## No case may measure the machine
+ *
+ * These run on a shared runner that can stand still for seconds. So nothing here
+ * expects a thing to have happened within a time: a case waits for the event itself
+ * ({@link until}, {@link watched}). A pause stands only where a slow machine can make
+ * the case prove less and never make it fail: before "it has not ended yet".
+ * {@link NOT_COMING_MS} is no measure either: it ends a wait for what never comes.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEAL, ORG, SYSTEM } from './__tests__/rule-pass.testkit.js';
+import { DEAL, deferred, ORG, SYSTEM } from './__tests__/rule-pass.testkit.js';
 import {
   bootUnitDatabase, DATABASES, DECLARED, declaredRule, pause, RULE, UNIT, type UnitDatabase, type UnitDatabaseOptions, type UnitServer,
 } from './__tests__/unit-rule-pass.testkit.js';
 
 /** Long enough for a statement to reach the database and wait there. */
 const REACHES_THE_LOCK_MS = 200;
+/** What has not come by then waits for something that waits for it: the case fails, and says so. */
+const NOT_COMING_MS = 30_000;
 
 /** A promise, and whether it has ended. */
 function watched<T>(promise: Promise<T>) {
@@ -33,19 +44,43 @@ function watched<T>(promise: Promise<T>) {
   return { state, done };
 }
 
+type Watched = ReturnType<typeof watched>;
+
+/** Ask until `holds`, or until `work` has ended, after which it never will. The expectation that follows says which. */
+async function until(holds: () => Promise<boolean>, work: Watched): Promise<void> {
+  for (;;) {
+    const { ended } = work.state;
+    if (await holds() || ended) return;
+    await pause(20);
+  }
+}
+
+/** `event`, or an error that names it once it is not coming. */
+async function coming(what: string, event: Promise<unknown>): Promise<void> {
+  let timer!: ReturnType<typeof setTimeout>;
+  const never = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`never came: ${what}`)), NOT_COMING_MS); });
+  try {
+    await Promise.race([event, never]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 for (const database of DATABASES) {
   describe.skipIf(!database.url)(`[ADR-0170 D5] a pass of a unit rule beside another writer · ${database.id}`, () => {
     let t: UnitDatabase;
     let other: UnitServer;
     const waits = database.id !== 'sqlite';
     const boot = async (options: UnitDatabaseOptions = {}) => {
-      t = await bootUnitDatabase(database, options);
+      // Longer than the product's own patience, which a stalled runner can use up between two statements of a case.
+      t = await bootUnitDatabase(database, { patienceMs: NOT_COMING_MS, ...options });
       other = await t.boot();
       await t.unit(3);
     };
     afterEach(async () => { await t?.close(); });
 
     const recordsOf = async (rule = RULE) => (await t.rowsOf(rule)).map((row) => row.record_id);
+    const recordsAre = async (ids: readonly string[]) => JSON.stringify(await recordsOf()) === JSON.stringify(ids);
     const owed = async (rule = RULE) => Boolean((await t.read('sys_sharing_rule_pass', { rule }))[0]?.owed);
     const editRecord = (id: string, data: Record<string, unknown>) =>
       other.ql.update(DEAL, { id, ...data }, { context: SYSTEM } as never);
@@ -84,7 +119,9 @@ for (const database of DATABASES) {
         await reached;
         if (waits) {
           // It goes on past the held record and stores the rest meanwhile.
-          await expect.poll(() => recordsOf(), { timeout: 5000 }).toEqual(ids.filter((id) => id !== heldId));
+          const others = ids.filter((id) => id !== heldId);
+          await until(() => recordsAre(others), pass);
+          expect(await recordsOf()).toEqual(others);
         } else {
           await pause(REACHES_THE_LOCK_MS);
         }
@@ -224,6 +261,20 @@ for (const database of DATABASES) {
       }, 60_000);
     });
 
+    /**
+     * What "waits" means. The passes a server runs after its rule writes run one after
+     * another, so the second save's pass begins once the first's has ended, and that is no
+     * fault. ⛔ The WRITE of the second save may not wait for that pass: it holds its rule,
+     * or on SQLite the file, and the pass may be waiting for just that, so both would stand
+     * until the pass runs out of patience.
+     *
+     * The write may meet the page in flight, never the pass:
+     *  - the same rule: on PostgreSQL and MySQL the page holds the rule's row, on SQLite the file;
+     *  - another rule, for a unit or for a person: on PostgreSQL and MySQL the page holds nothing
+     *    of it, on SQLite the file.
+     * So in every row and on every database it is stored before the pass begins its next page.
+     * And the first save ends although the second's pass has not begun.
+     */
     describe('a second save on the server that runs the pass of the first', () => {
       const OTHER_RULE = 'srule_other';
       it.each([
@@ -239,15 +290,55 @@ for (const database of DATABASES) {
         await t.evaluate(t.one, second);
         const save = (id: string, access_level: string) =>
           t.one.ql.update('sys_sharing_rule', { id, access_level }, { context: SYSTEM } as never);
+
+        const order: string[] = [];
+        const stuck = deferred();
+        const event = (what: string) => {
+          const { promise, resolve } = deferred();
+          return {
+            what, promise,
+            happened: () => { order.push(what); resolve(); },
+            /** Wait for it. What never comes is put into the order, and the case ends there. */
+            awaited: () => coming(what, promise).catch((error: Error) => { order.push(error.message); stuck.resolve(); }),
+          };
+        };
+        const begun = event('the second save has begun');
+        const stored = event('the second save is stored');
+        const firstEnded = event('the first save has ended');
+        const secondEnded = event('the second save has ended');
+
+        // Which of the two saves a call belongs to, its pass included.
+        const of = new AsyncLocalStorage<'first' | 'second'>();
+        const driver = t.one.driver as unknown as Record<'update' | 'commit' | 'beginTransaction', (...args: any[]) => Promise<unknown>>;
+        const { update, commit, beginTransaction } = driver;
+        let written: unknown;
+        driver.update = (object, id, data, options) => {
+          if (of.getStore() === 'second' && object === 'sys_sharing_rule') written = options?.transaction;
+          return update.call(driver, object, id, data, options);
+        };
+        driver.commit = async (transaction) => {
+          await commit.call(driver, transaction);
+          if (written !== undefined && transaction === written) stored.happened();
+        };
+        // The first pass begins no further page until the second save is stored.
+        driver.beginTransaction = async (...options) => {
+          if (of.getStore() === 'first' && order.includes(begun.what)) await stored.awaited();
+          return beginTransaction.apply(driver, options);
+        };
+        // And the second pass does not begin until the first save has ended.
+        const evaluate = t.one.rules.evaluateRule.bind(t.one.rules);
+        t.one.rules.evaluateRule = async (...args) => {
+          if (of.getStore() === 'second') await firstEnded.awaited();
+          return evaluate(...args);
+        };
+
         // Started beside the pass and not in it: there it would join the transaction of the page.
-        let begin!: () => void;
-        const begun = new Promise<void>((resolve) => { begin = resolve; });
-        t.one.atRecordLock('before', async () => { begin(); await pause(REACHES_THE_LOCK_MS); });
-        const started = Date.now();
-        const first = save(RULE, 'edit');
-        await begun;
-        await Promise.all([first, save(second, second === RULE ? 'read' : 'edit')]);
-        expect(Date.now() - started).toBeLessThan(8_000);
+        t.one.atRecordLock('before', async () => { begun.happened(); await pause(REACHES_THE_LOCK_MS); });
+        const first = of.run('first', () => save(RULE, 'edit')).then(firstEnded.happened);
+        await begun.promise;
+        const both = Promise.all([first, of.run('second', () => save(second, second === RULE ? 'read' : 'edit')).then(secondEnded.happened)]);
+        await Promise.race([both, stuck.promise]);
+        expect(order).toEqual([begun, stored, firstEnded, secondEnded].map(({ what }) => what));
 
         const level = second === RULE ? 'read' : 'edit';
         expect((await t.rowsOf()).map((row) => [row.record_id, row.access_level])).toEqual(ids.map((id) => [id, level]));
@@ -359,7 +450,10 @@ for (const database of DATABASES) {
         // Written before the rule is there, committed after its pass had to begin.
         const records = await open(other, writeRecords);
         const rule = watched(t.sent(newRule));
-        if (waits) await expect.poll(() => recordsOf(), { timeout: 5000 }).toEqual(['d00001', 'd00002']);
+        if (waits) {
+          await until(() => recordsAre(['d00001', 'd00002']), rule);
+          expect(await recordsOf()).toEqual(['d00001', 'd00002']);
+        }
         await records.release();
         await rule.done;
         expect(await recordsOf()).toEqual(OWED);
@@ -398,9 +492,9 @@ for (const database of DATABASES) {
           // It adds a row of its own and touches none that is stored, so the rule's write has nothing of it to wait for.
           const record = await open(other, () => editRecord('c00000', { stage: 'open' }));
           const rule = watched(t.sent(async () => { await change(); await t.one.drained(); }));
-          await Promise.race([rule.done, pause(10 * REACHES_THE_LOCK_MS)]);
           // MySQL's statement waits for the row all the same, and SQLite lets nobody else write.
-          if (database.id === 'postgres' && what !== 'lowered') expect(rule.state.ended).toBe(true);
+          if (database.id === 'postgres' && what !== 'lowered') await coming('the end of the rule’s write and its pass', rule.done);
+          else await Promise.race([rule.done, pause(10 * REACHES_THE_LOCK_MS)]);
           await record.release();
           await rule.done;
           await Promise.all([t.one.drained(), other.drained()]);
@@ -419,8 +513,12 @@ for (const database of DATABASES) {
             const before = await rule();
             changed = watched(t.sent(change));
             // Not until its pass has ended, which waits for this record.
-            if (waits) await expect.poll(rule).not.toBe(before);
-            else await pause(REACHES_THE_LOCK_MS);
+            if (waits) {
+              await until(async () => await rule() !== before, changed);
+              expect(await rule()).not.toBe(before);
+            } else {
+              await pause(REACHES_THE_LOCK_MS);
+            }
           });
           await editRecord('c00000', { stage: 'open' });
           await changed.done;
@@ -431,28 +529,32 @@ for (const database of DATABASES) {
 
       it('a record another transaction holds is judged once it is free, and one held for too long leaves the rule owed', async () => {
         if (!waits) return; // There the other transaction holds the file, and the record's own write is refused.
-        await bootDeals({ patienceMs: 1500 });
+        await bootDeals();
+        const hasty = await t.boot({ patienceMs: 1500 });
         await t.rule();
         await t.evaluate();
-        // Held between the commit of the write and the read that locks the record.
-        const heldFor = async (ms: number, id: string, change: Record<string, unknown> = { owner_id: 'u_holds' }) => {
+        // Held between the commit of the write and the read that locks the record, for a while or until the write gives up.
+        const saveHeld = async (server: UnitServer, id: string, change: Record<string, unknown> = { owner_id: 'u_holds' }) => {
+          const held = deferred();
           let holder!: Awaited<ReturnType<typeof hold>>;
-          t.one.atRecordLock('before', async () => { holder = await hold([id], change); });
-          const saved = watched(t.one.ql.update(DEAL, { id, stage: 'open' }, { context: SYSTEM } as never));
-          await Promise.race([pause(ms), saved.done]);
+          server.atRecordLock('before', async () => { holder = await hold([id], change); held.resolve(); });
+          const saved = watched(server.ql.update(DEAL, { id, stage: 'open' }, { context: SYSTEM } as never));
+          await Promise.race([held.promise, saved.done]);
+          await (server === hasty ? saved.done : pause(300));
           await holder.release();
           await saved.done;
         };
-        await heldFor(300, 'c00000');
+        await saveHeld(t.one, 'c00000');
         expect(await recordsOf()).toContain('c00000');
         expect(await owed()).toBe(false);
 
         // The holder takes it out of the condition again, and saw no row of it to remove.
-        await heldFor(300, 'c00002', { stage: 'closed' });
+        await saveHeld(t.one, 'c00002', { stage: 'closed' });
         expect(await recordsOf()).not.toContain('c00002');
 
-        await heldFor(10_000, 'c00001');
-        expect(t.one.log.filter((line) => line.level === 'error').map((line) => line.message)).toEqual([expect.stringContaining('could not be settled')]);
+        expect(complaints()).toEqual([]);
+        await saveHeld(hasty, 'c00001');
+        expect(hasty.log.filter((line) => line.level === 'error').map((line) => line.message)).toEqual([expect.stringContaining('could not be settled')]);
         expect(await owed()).toBe(true);
       }, 60_000);
 
@@ -496,6 +598,89 @@ for (const database of DATABASES) {
           );
         }, 60_000);
       });
+    });
+
+    describe('a row that is already gone does not end the pass', () => {
+      const SHARE = 'sys_record_share';
+      const TAKEN = 'shr_1';
+      const rowsLeft = async () => (await t.read(SHARE, { source_id: RULE })).map((row) => row.id);
+      /** A rule for people with a row for each of three, which a withdrawal removes one at a time. */
+      const bootPeople = async () => {
+        await boot();
+        const [record] = await t.deals(1);
+        await t.rule({ recipient_type: 'user', recipient_id: 'u_0' });
+        for (const n of [0, 1, 2]) {
+          await t.create(SHARE, {
+            id: `shr_${n}`, grant_key: `person_${n}`, object_name: DEAL, record_id: record, recipient_type: 'user', recipient_id: `u_${n}`,
+            access_level: 'read', source: 'rule', source_id: RULE, organization_id: ORG,
+          });
+        }
+      };
+      /** Hold the call that meets `when`, once, until the other server has removed {@link TAKEN}. */
+      const takenBefore = (host: object, verb: string, when: (...args: any[]) => boolean) => {
+        const calls = host as Record<string, (...args: any[]) => Promise<unknown>>;
+        const call = calls[verb]!.bind(host);
+        const taken = { yet: false };
+        calls[verb] = async (...args) => {
+          if (!taken.yet && when(...args)) {
+            taken.yet = true;
+            expect(await other.driver.delete(SHARE, TAKEN, {} as never)).toBe(true);
+          }
+          return call(...args);
+        };
+        return taken;
+      };
+      const itsDelete = {
+        'the engine reads it': () => takenBefore(t.one.ql, 'delete', (object, options) => object === SHARE && options.where.id === TAKEN),
+        'the database is told to delete it': () => takenBefore(t.one.driver, 'delete', (object, id) => object === SHARE && id === TAKEN),
+      };
+      const points = Object.entries(itsDelete);
+
+      it.each(points)('gone before %s: withdrawing the grants of a deleted rule finishes', async (_when, arm) => {
+        await bootPeople();
+        const taken = arm();
+        await t.one.ql.delete('sys_sharing_rule', { where: { id: RULE }, context: SYSTEM } as never);
+        expect(taken.yet).toBe(true);
+        expect(await rowsLeft()).toEqual([]);
+        expect(t.one.log).toEqual([]);
+      }, 60_000);
+
+      // On SQLite the other server cannot write while a transaction has read.
+      it.skipIf(!waits).each(points)('gone before %s, inside a transaction: it finishes and commits', async (_when, arm) => {
+        await bootPeople();
+        const taken = arm();
+        await t.one.ql.transaction(async () => {
+          expect(await t.one.rules.revokeRuleGrants(RULE)).toBe(3);
+          await t.one.ql.insert(DEAL, { id: 'after', stage: 'open', owner_id: 'u_owner', organization_id: ORG } as never, { context: SYSTEM } as never);
+        }, SYSTEM);
+        expect(taken.yet).toBe(true);
+        expect(await rowsLeft()).toEqual([]);
+        expect(await t.read(DEAL, { id: 'after' })).toHaveLength(1);
+      }, 60_000);
+
+      // The next two are what the package's other withdrawals send.
+      const deleteByCondition = () =>
+        t.one.ql.delete(SHARE, { where: { source: 'rule', source_id: RULE }, multi: true, context: SYSTEM } as never);
+
+      it('gone before a delete by a condition: that delete counts the rows it took and refuses nothing', async () => {
+        await bootPeople();
+        const taken = takenBefore(t.one.driver, 'deleteMany', (object) => object === SHARE);
+        expect(await deleteByCondition()).toBe(2);
+        expect(taken.yet).toBe(true);
+        expect(await rowsLeft()).toEqual([]);
+      }, 60_000);
+
+      it.skipIf(!waits)('and where a hook wants each row, so that the engine reads them first, the hook is told of those it took', async () => {
+        await bootPeople();
+        const told: unknown[] = [];
+        t.one.ql.registerHook('afterDelete', async (ctx: any) => { told.push(ctx.previous.id); }, { object: SHARE } as never);
+        // Between that read and the one that locks what is left of the rows.
+        const taken = takenBefore(t.one.driver, 'find', (object, _query, options) => object === SHARE && options?.lockRows === true);
+        expect(await deleteByCondition()).toBe(2);
+        expect(taken.yet).toBe(true);
+        expect(await rowsLeft()).toEqual([]);
+        expect(told).toEqual(['shr_0', 'shr_2']);
+      }, 60_000);
     });
 
     it('two servers that run the rule at once store one row for each record', async () => {

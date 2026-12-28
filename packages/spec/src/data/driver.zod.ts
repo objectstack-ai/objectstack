@@ -131,12 +131,13 @@ export const DriverOptionsSchema = lazySchema(() => z.object({
    * `PRECONDITION_REQUIRED` (428) when no transaction reaches that driver.
    *
    * The engine sends it for a caller's held read, and on its own account for
-   * the rows of some writes. One such is a predicate delete whose target is
-   * referenced by delete-family lookups: it reads the matched ids, walks the
-   * cascade, then deletes those rows by id. Under the lock a concurrent writer
-   * cannot move a matched row out of the caller's predicate between that read
-   * and the delete and still see the row deleted, so a guard such as "delete
-   * only if still pending" holds for the whole unit of work.
+   * the rows of some writes: `DriverCapabilities.lockRows` lists them. One
+   * such is a predicate delete whose target is referenced by delete-family
+   * lookups: it reads the matched ids, walks the cascade, then deletes those
+   * rows by id. Under the lock a concurrent writer cannot move a matched row
+   * out of the caller's predicate between that read and the delete and still
+   * see the row deleted, so a guard such as "delete only if still pending"
+   * holds for the whole unit of work.
    */
   lockRows: z.boolean().optional().describe('find() inside a transaction: lock the returned rows against concurrent writers until the transaction ends (a SQL row lock); honoured only by a driver declaring supports.lockRows'),
 
@@ -223,8 +224,9 @@ const capRemoved = (key: string, mechanism: string) =>
  *   can carry `aggregate()` without compiling that key (and a subclass can
  *   inherit a compiler its own transport refuses).
  * - `lockRows` — opt-IN for `DriverOptions.lockRows` on `find()`: the engine
- *   sends the lock request on a predicate delete's matched-row read only when
- *   the bit is set and the read runs inside a transaction.
+ *   sends the lock request, for a caller's held read and for the reads of its
+ *   own writes that `DriverCapabilities.lockRows` lists, only when the bit is
+ *   set and the read runs inside a transaction.
  * - `skipLockedRows` — opt-IN for `DriverOptions.skipLockedRows`: code that
  *   calls a driver's `find()` itself reads it first. The engine passes the
  *   request on to no driver, and reads the bit to say in its refusal whether
@@ -484,15 +486,41 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * refused, `permission denied for table`, so the predicate delete described
    * below fails there. MySQL wants `DELETE` or `UPDATE` beside `SELECT`.
    *
-   * What the engine does with it: a predicate delete on an object that
-   * delete-family lookups reference reads the matched ids inside the unit of
-   * work, walks the cascade, and deletes those rows by id. With the bit set it
-   * sends that read with `lockRows`, so the caller's predicate cannot stop
-   * holding for a matched row before the delete. Without it, or outside a
-   * transaction (the `'split'` cascade plan, or a driver with no
-   * transactions), the read takes no lock and a concurrent commit between the
-   * read and the delete is not seen: the memory, MongoDB and OData drivers
-   * keep that window.
+   * What the engine does with it. With the bit set, and only inside a
+   * transaction, it sends these reads with `lockRows`:
+   *
+   * - A caller's held read: `find()` or `findOne()` with `lockRows` in its
+   *   trailing options (`ReadLockOptions`).
+   * - A predicate delete on an object that delete-family lookups reference.
+   *   It reads the matched ids inside the unit of work, walks the cascade, and
+   *   deletes those rows by id, so the caller's predicate cannot stop holding
+   *   for a matched row before the delete. A delete by id under an `expect`
+   *   condition reads its row the same way before such a walk. Where the
+   *   driver answers `IDataDriver.rowHoldFor` for the object, the engine holds
+   *   the rows through that member instead.
+   * - A predicate (`multi: true`) update or delete that matched several rows
+   *   of an object with `after*` hooks. It reads the ids that still match
+   *   again, in id order, and writes those rows, so the hooks run for the rows
+   *   it wrote.
+   * - An update that stores an expression (a field with a column and an
+   *   `expression`), by id or by predicate. It reads its rows again after the
+   *   `beforeUpdate` hooks and works the value out from what it read.
+   * - An update with `increment`. It reads the row again and judges the
+   *   bounds on it (`atomicIncrement` below).
+   * - `updateEach`. It reads the rows its entries match in id order, all
+   *   entries together.
+   *
+   * Without the bit, or where no transaction reaches the driver (the
+   * `'split'` cascade plan, or a driver with no transactions), none of these
+   * reads takes a lock. The held read is refused. The cascade delete does not
+   * see a concurrent commit between its read and the delete: the memory,
+   * MongoDB and OData drivers keep that window. A predicate write that wrote
+   * any row runs its hooks for every row it read. The stored expression is
+   * worked out from a second read that takes no lock. The `increment` hands
+   * the number it read to `incrementById()` as a condition. `updateEach` runs
+   * its entries one by one. On a federated object the predicate write and the
+   * stored expression take no lock either, since its remote role may hold no
+   * privilege to lock.
    *
    * Why a bit and not the option alone: an option a driver silently ignores is
    * a lock the engine believes it holds and does not. The bit is the driver's
@@ -501,7 +529,11 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * A driver that does not declare the bit ignores the key when it is called
    * directly, outside the engine: its `find()` answers the rows unlocked and
    * says nothing (the memory, MongoDB and OData drivers read the key nowhere).
-   * A direct caller reads this bit before it relies on a lock.
+   * A direct caller reads this bit before it relies on a lock. The platform's
+   * own direct callers are the version check of the cross-object batch route,
+   * the version check of a record write that names `expectedVersion`, and the
+   * sharing rules that grant to a business unit, which send `skipLockedRows`
+   * with it.
    *
    * Optional; absence means `false`, like `batchSchemaSync`.
    */

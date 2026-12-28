@@ -107,7 +107,9 @@ export const SysUnmanagedCopy = ObjectSchema.create({
       label: 'Base Row Created At',
       readonly: true,
       maxLength: 64,
-      description: 'The created_at stamp of the base\'s package-store row when the copy landed; a later base under the same id has another.',
+      description:
+        'When the base package was created, read from the package store at the time of the copy. A base ' +
+        'created later under the same ID has a different time.',
     }),
   },
 

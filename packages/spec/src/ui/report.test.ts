@@ -714,3 +714,83 @@ describe('ReportSchema refuses a chart `seriesBy` that cannot split', () => {
     expect(refused.length).toBeGreaterThan(0);
   });
 });
+
+/**
+ * #46446 — the filters a report gives its reader. The shape checks itself here;
+ * whether a name is a dimension of the dataset, and points to records, is
+ * `@objectstack/lint`'s `validate-report-user-filters.ts`.
+ */
+describe('ReportSchema.userFilters', () => {
+  const stock = (extra: Record<string, unknown> = {}) => ({
+    name: 'stock', label: 'Stock', type: 'summary',
+    dataset: 'stock_ledger', rows: ['item', 'warehouse'], values: ['quantity'],
+    ...extra,
+  });
+  const issuesOf = (doc: unknown) => {
+    const r = ReportSchema.safeParse(doc);
+    return r.success ? [] : r.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
+  };
+  const RIGHT_FORM = "Write `userFilters: { dimensions: ['warehouse', 'item'] }`";
+
+  it('carries the dimensions through in order, one that is in neither `rows` nor `columns` included', () => {
+    const parsed = ReportSchema.parse(stock({ userFilters: { dimensions: ['warehouse', 'item', 'item_group'] } }));
+    expect(parsed.userFilters).toEqual({ dimensions: ['warehouse', 'item', 'item_group'] });
+  });
+
+  it('a report without the key parses exactly as before', () => {
+    expect(ReportSchema.parse(stock())).toEqual({ ...stock(), drilldown: true });
+  });
+
+  it('refuses a bare list with one sentence that gives the right form', () => {
+    const [issue, ...rest] = issuesOf(stock({ userFilters: ['warehouse', 'item'] }));
+    expect(rest).toEqual([]);
+    expect(issue!.path).toBe('userFilters');
+    expect(issue!.message).toContain('a bare list was given');
+    expect(issue!.message).toContain(RIGHT_FORM);
+  });
+
+  it('refuses `fields`, the list view\'s spelling, with the right form', () => {
+    const issues = issuesOf(stock({ userFilters: { fields: [{ field: 'warehouse' }] } }));
+    const issue = issues.find((i) => i.message.includes('`fields`'));
+    expect(issue?.path).toBe('userFilters');
+    expect(issue?.message).toContain('a report names dimensions of its dataset');
+    expect(issue?.message).toContain(RIGHT_FORM);
+  });
+
+  it.each(['element', 'tabs', 'showAllRecords', 'allowAddTab'])('refuses the list view\'s `%s` by name', (key) => {
+    const [issue] = issuesOf(stock({ userFilters: { dimensions: ['warehouse'], [key]: 'dropdown' } }));
+    expect(issue!.message).toContain(`\`${key}\` is a member of a list view's or a page's \`userFilters\``);
+  });
+
+  it('refuses a dimension named twice, at the second one', () => {
+    const [issue, ...rest] = issuesOf(stock({ userFilters: { dimensions: ['item', 'warehouse', 'item'] } }));
+    expect(rest).toEqual([]);
+    expect(issue!.path).toBe('userFilters.dimensions.2');
+    expect(issue!.message).toContain('names the dimension `item` twice');
+  });
+
+  it('refuses an empty name at its place', () => {
+    const [issue, ...rest] = issuesOf(stock({ userFilters: { dimensions: ['item', ''] } }));
+    expect(rest).toEqual([]);
+    expect(issue!.path).toBe('userFilters.dimensions.1');
+    expect(issue!.message).toContain('holds an empty name');
+  });
+
+  it('needs `dimensions`', () => {
+    expect(issuesOf(stock({ userFilters: {} })).map((i) => i.path)).toEqual(['userFilters.dimensions']);
+  });
+
+  it('is refused on a joined report and on a block, each with the way out', () => {
+    const block = { name: 'on_hand', dataset: 'stock_ledger', rows: ['item'], values: ['quantity'] };
+    const joined = { name: 'stock_joined', label: 'Stock', type: 'joined', blocks: [block] };
+    const [container, ...rest] = issuesOf({ ...joined, userFilters: { dimensions: ['item'] } });
+    expect(rest).toEqual([]);
+    expect(container!.path).toBe('userFilters');
+    expect(container!.message).toMatch(/^a `joined` report takes no `userFilters`/);
+    expect(container!.message).toContain('non-joined report of its own');
+
+    const [onBlock] = issuesOf({ ...joined, blocks: [{ ...block, userFilters: { dimensions: ['item'] } }] });
+    expect(onBlock!.path).toBe('blocks.0');
+    expect(onBlock!.message).toContain('`userFilters` is a key of a non-joined report, not of a block');
+  });
+});

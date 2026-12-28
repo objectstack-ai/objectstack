@@ -258,7 +258,7 @@ async function hierarchyScopeRefusal(
         handled: true,
         response: deps.error(
             `${sentences} Set ${grants.length === 1 ? `${first.key} on '${first.object}'` : 'each of these cells'} to 'own' or 'org', `
-            + 'or adjust this set on a runtime that mounts the enterprise hierarchy resolver (`hierarchy-security`). Nothing was saved.',
+            + 'or adjust this set on a runtime that mounts a hierarchy resolver (@objectstack/plugin-sharing). Nothing was saved.',
             400,
             {
                 code: 'VALIDATION_ERROR',

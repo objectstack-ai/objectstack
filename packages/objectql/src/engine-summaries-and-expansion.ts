@@ -43,20 +43,24 @@ import type { QueryAST, ServiceObject } from '@objectstack/spec/data';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { withTransientRetry } from '@objectstack/core';
+import { summaryKeysMoved } from './summary-batch-accumulation.js';
 import { SummaryRecomputeError, type SummaryRecomputeFailure } from './summary-errors.js';
-import { aggregateSummaryValue, aggregateSummaryValues, summaryEmptySetValue } from './summary-aggregate.js';
+import { aggregateSummaryValue, aggregateSummaryValues, aggregateSummaryValuesTogether, summaryEmptySetValue, summaryRowsKey } from './summary-aggregate.js';
 import { ruleReadKey, summaryFieldsReadByRules, type RuleReads } from './summary-rule-reads.js';
 import { conversionsPassed, convertedFields, type ConvertingAmount } from './summary-computed-values.js';
 import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
 import { rowsSavedTogether, RowsToldApartError, type WriteBeside } from './insert-rows-together.js';
 import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
+import { settleTotals, type WrittenTotals } from './summary-recompute-settle.js';
+import { heldUnmoved, seemUnmoved, type ComputedParent } from './summary-unmoved-parent.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, hookMatchesObject, hookNamesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
 import { isKernelPackageScope } from './engine-actions.js';
 import { hooksAndFunctionsHost } from './engine-facet-hosts.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
+import { OwedRollUps } from './summary-batch-owed.js';
 
 /**
  * The engine's own mark on the master `update` a roll-up recompute issues
@@ -97,9 +101,18 @@ export interface SummaryBatchScope {
    * write under this same transaction is recorded: the recompute at the end
    * runs here, so a write under any other transaction (one a hook or a nested
    * batch opened and may already have committed) recomputes at once, inside
-   * its own transaction, as outside any scope.
+   * its own transaction, as outside any scope. [ADR-0172 D2] A savepoint of one
+   * write is in the transaction around it ({@link SummaryBatchScope.inSavepoint}).
    */
   transaction: unknown;
+  /** What the transaction above and each savepoint open in it owe, by their handle (`summary-batch-owed.ts`). */
+  owed: Map<unknown, OwedRollUps>;
+  /**
+   * [ADR-0172 D2] A write opened the savepoint `nested` in `open`. Call one of the
+   * two answers when it ends: what it owes joins `open`, or is dropped, and what it
+   * had recomputed for writes made before it is owed again.
+   */
+  inSavepoint: (open: unknown, nested: unknown) => { released: () => Promise<void>; undone: () => void };
   /**
    * [#44239] Opened with `readsCurrent`: what is recorded runs before an
    * operation that could read the pre-batch value (`summary-batch-current-reads.ts`).
@@ -140,10 +153,6 @@ export interface SummaryBatchScope {
    * which may write one.
    */
   accessReads: Map<() => unknown, Promise<HookAccessReads>>;
-  /** [#44239] The early run in progress: a second reader waits for it, never reads beside it. */
-  settling?: Promise<void>;
-  /** [#44239] What an early run could not recompute, thrown with the end's own failures. */
-  failures: SummaryRecomputeFailure[];
   /**
    * Set once the outermost callback has settled. Work the callback started
    * and did not await still sees this scope ambiently; a write it makes after
@@ -151,14 +160,6 @@ export interface SummaryBatchScope {
    * recompute has already run.
    */
   closed: boolean;
-  /**
-   * The recorded recomputes, merged per child object and caller
-   * ({@link summaryBatchKey}): each entry is one recompute when the scope ends.
-   * A row is recorded as the foreign keys the recompute reads off it, a copy
-   * taken when it was recorded, so a later strip of the row a caller is
-   * answered with (`omitInternalFieldsFromWriteResponse`) cannot move it.
-   */
-  entries: Map<string, { childObject: string; execCtx: ExecutionContext | undefined; records: Record<string, unknown>[]; previous: Record<string, unknown>[] }>;
 }
 
 /**
@@ -185,6 +186,11 @@ function summaryBatchKey(childObject: string, execCtx: ExecutionContext | undefi
 function writeTransactionOf(host: Pick<SummariesAndExpansionHost, 'isClosedUnitHandle' | 'txStore'>, execCtx: ExecutionContext | undefined): unknown {
   const explicit = execCtx?.transaction;
   return explicit !== undefined && !host.isClosedUnitHandle(explicit) ? explicit : host.txStore.getStore()?.transaction;
+}
+
+/** What `scope` owes as the work running now sees it: in a savepoint of one write its own, else (another transaction too) that of the transaction the scope was opened in. */
+function owedNow(host: Pick<SummariesAndExpansionHost, 'isClosedUnitHandle' | 'txStore'>, scope: SummaryBatchScope): OwedRollUps {
+  return scope.owed.get(writeTransactionOf(host, undefined)) ?? scope.owed.get(scope.transaction)!;
 }
 
 /**
@@ -291,9 +297,9 @@ function convertedRowKey(object: string, id: unknown, execCtx: ExecutionContext 
 }
 
 /** [#44307] Is a recorded recompute of `scope` one whose parent converts an amount from the roll-up? It must run at the rate, the code and the date its lines were saved under. */
-function pendingConverts(host: Pick<SummariesAndExpansionHost, '_registry' | 'getSummaryDescriptors' | 'summaryIndex'>, scope: SummaryBatchScope): boolean {
+function pendingConverts(host: Pick<SummariesAndExpansionHost, '_registry' | 'getSummaryDescriptors' | 'isClosedUnitHandle' | 'summaryIndex' | 'txStore'>, scope: SummaryBatchScope): boolean {
   const { conversions } = ruleReadsOf(host);
-  return conversions.size > 0 && [...scope.entries.values()].some(({ childObject }) =>
+  return conversions.size > 0 && owedNow(host, scope).pending().some(({ childObject }) =>
     host.getSummaryDescriptors(childObject).some((d) => conversions.has(ruleReadKey(d.parentObject, d.summaryField))));
 }
 
@@ -376,34 +382,31 @@ export interface SummariesAndExpansionHost {
 }
 
 /**
- * Run every recompute `scope` recorded, take them off it, and add what failed
- * to {@link SummaryBatchScope.failures}. One that throws, where a parent that
- * cannot be written is a failure, stays recorded for the next run and is
- * thrown once the others have run.
+ * Run every recompute `owes` has pending, take each off it, and add what failed
+ * to its failures. One that throws, where a parent that cannot be written is a
+ * failure, stays recorded for the next run and is thrown once the others have
+ * run.
  */
 async function runRecorded(
   host: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'isClosedUnitHandle' | 'logger' | 'summaryBatchStore' | 'summaryIndex' | 'summaryRetryOptions' | 'txStore' | 'update'>,
-  scope: SummaryBatchScope,
+  owes: OwedRollUps,
 ): Promise<void> {
-  const recorded = [...scope.entries];
-  scope.entries.clear();
   let thrown: { error: unknown } | undefined;
-  for (const [key, entry] of recorded) {
+  for (const { owed, pieces } of owes.begin()) {
     try {
-      scope.failures.push(...await SummariesAndExpansionFacet.recomputeSummaries.call(host, entry.childObject, entry.records, entry.previous, entry.execCtx));
+      owes.failures.push(...await SummariesAndExpansionFacet.recomputeSummaries.call(host, owed.childObject, owed.records, owed.previous, owed.execCtx));
+      owes.settled(pieces);
     } catch (error) {
       thrown ??= { error };
-      const since = scope.entries.get(key);
-      scope.entries.set(key, since ? { ...entry, records: [...entry.records, ...since.records], previous: [...entry.previous, ...since.previous] } : entry);
     }
   }
   if (thrown) throw thrown.error;
 }
 
 /** [#44239] In a `readsCurrent` scope, could `op` tell what is pending from what is stored ({@link needsPendingRollUps})? */
-function readsPending(host: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'logger' | 'summaryBatchStore'>, scope: SummaryBatchScope, op: Pick<OperationContext, 'object' | 'operation' | 'ast'>): boolean | Promise<boolean> {
+function readsPending(host: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'isClosedUnitHandle' | 'logger' | 'summaryBatchStore' | 'txStore'>, scope: SummaryBatchScope, op: Pick<OperationContext, 'object' | 'operation' | 'ast'>): boolean | Promise<boolean> {
   if (!scope.readsCurrent) return false;
-  return needsPendingRollUps(op, [...scope.entries.values()].map((entry) => entry.childObject), rollUpReadsOf(host, scope));
+  return needsPendingRollUps(op, owedNow(host, scope).pending().map((owed) => owed.childObject), rollUpReadsOf(host, scope));
 }
 
 /** What {@link needsPendingRollUps} reads, from this engine and `scope`. */
@@ -458,9 +461,10 @@ async function outsideScope<T>(host: Pick<SummariesAndExpansionHost, 'summaryBat
 
 /** [#44239] Run what `scope` recorded before its end, outside it, while `needed()` says so; asked again after each wait, since a write beside this one may have recorded more. */
 async function settleEarly(host: ThisParameterType<typeof SummariesAndExpansionFacet.deferSummaryRecompute>, scope: SummaryBatchScope, needed: () => boolean | Promise<boolean>): Promise<void> {
-  while (!scope.closed && (scope.settling || (scope.entries.size > 0 && await needed()))) {
-    scope.settling ??= outsideScope(host, scope, () => runRecorded(host, scope)).finally(() => { scope.settling = undefined; });
-    await scope.settling;
+  const owes = owedNow(host, scope);
+  while (!scope.closed && (owes.settling || (owes.pending().length > 0 && await needed()))) {
+    owes.settling ??= outsideScope(host, scope, () => runRecorded(host, owes)).finally(() => { owes.settling = undefined; });
+    await owes.settling;
   }
 }
 
@@ -867,8 +871,24 @@ export class SummariesAndExpansionFacet {
    * who only inserted an invoice came to read as the contract's last editor.
    * Insert, update, delete and a re-parent of a child all reach the master
    * through this one write, so they all stamp the same way.
+   *
+   * # Two saves that overlap (#46117)
+   *
+   * The total is read, and then written. Another save of a line can land
+   * between the two, so each total is read once more after the write, and
+   * written again if it moved (`summary-recompute-settle.ts`).
+   *
+   * # A total that has not moved (#46412)
+   *
+   * A parent that stores every total already is not written, so nothing of it
+   * runs (`summary-unmoved-parent.ts`). It is read again after that as after a
+   * write. The roll-ups above it are checked all the same, and written only
+   * where they are wrong: a request sent again after `ERR_SUMMARY_RECOMPUTE`
+   * repairs whichever record of the chain the first one left stale. `above` is
+   * that check, and holds the totals it has seen, so records that lead back to
+   * themselves end.
    */
-  static async recomputeSummaries(this: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'isClosedUnitHandle' | 'logger' | 'summaryBatchStore' | 'summaryIndex' | 'summaryRetryOptions' | 'txStore' | 'update'>, childObject: string, records: any, previous: any, execCtx?: ExecutionContext): Promise<SummaryRecomputeFailure[]> {
+  static async recomputeSummaries(this: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'isClosedUnitHandle' | 'logger' | 'summaryBatchStore' | 'summaryIndex' | 'summaryRetryOptions' | 'txStore' | 'update'>, childObject: string, records: any, previous: any, execCtx?: ExecutionContext, above?: Set<string>): Promise<SummaryRecomputeFailure[]> {
     const descriptors = this.getSummaryDescriptors(childObject);
     if (descriptors.length === 0) return [];
 
@@ -877,7 +897,8 @@ export class SummariesAndExpansionFacet {
     // settles (`deferSummaryRecompute`). Nothing else of the write moves —
     // its hooks, validation, audit and realtime ran where they run. No
     // failure can be reported here, so none is: the scope reports them.
-    // Only a write under the scope's own transaction is recorded; one under
+    // Only a write under the scope's own transaction, or in a savepoint a
+    // write has in it, is recorded; one under
     // another (a hook's `ctx.api.transaction`, a nested atomic batch) may
     // commit before the scope ends, so it recomputes now, inside it. A
     // roll-up a rule reads is not recorded either (ruling 6928862195 B): it
@@ -885,7 +906,8 @@ export class SummariesAndExpansionFacet {
     // own rule judging the recompute's write, read it as one-by-one updates
     // would. Nor is one under an amount that is yet to be converted (#44307).
     const scope = this.summaryBatchStore.getStore();
-    if (scope && !scope.closed && writeTransactionOf(this, execCtx) === scope.transaction && !rollUpReadByARule(this, descriptors)
+    const owes = scope?.owed.get(writeTransactionOf(this, execCtx));
+    if (scope && !scope.closed && owes?.records && !rollUpReadByARule(this, descriptors)
       && !awaitsConversion(this, scope, descriptors, [records, previous].flat(), execCtx)) {
       // [#44239] A child a hook wrote recomputes at once, after what is
       // pending: the rest of the operation the hook belongs to reads the total.
@@ -899,11 +921,8 @@ export class SummariesAndExpansionFacet {
         if (r && typeof r === 'object') for (const f of fkFields) keys[f] = (r as Record<string, unknown>)[f];
         return keys;
       };
-      const key = summaryBatchKey(childObject, execCtx);
-      let entry = scope.entries.get(key);
-      if (!entry) { entry = { childObject, execCtx, records: [], previous: [] }; scope.entries.set(key, entry); }
-      for (const r of Array.isArray(records) ? records : records ? [records] : []) entry.records.push(keysOf(r));
-      for (const p of Array.isArray(previous) ? previous : previous ? [previous] : []) entry.previous.push(keysOf(p));
+      const keysOfAll = (rows: unknown) => (Array.isArray(rows) ? rows : rows ? [rows] : []).map(keysOf);
+      owes.owe(summaryBatchKey(childObject, execCtx), { childObject, execCtx, records: keysOfAll(records), previous: keysOfAll(previous) });
       return [];
     }
     // The elevation described above. Built once per call, spread from the
@@ -925,7 +944,8 @@ export class SummariesAndExpansionFacet {
 
     // [#33795] Each parent the write touched is written ONCE, carrying all of
     // its summary fields — not once per field. And a batch costs one
-    // aggregate per descriptor — not one per parent: every descriptor's value
+    // aggregate per descriptor, and one more to check it after the writes
+    // (#46117) — not one per parent: every descriptor's value
     // for every touched parent is computed first (one grouped aggregate per
     // descriptor), then the parents are written. The values are the ones the
     // per-parent loop computed: the same aggregate function over the same
@@ -939,6 +959,13 @@ export class SummariesAndExpansionFacet {
       const ids = new Set<string>();
       for (const r of recs) { const v = r?.[desc.fkField]; if (v != null && v !== '') ids.add(String(v)); }
       for (const p of prevs) { const v = p?.[desc.fkField]; if (v != null && v !== '') ids.add(String(v)); }
+      if (above) {
+        for (const id of ids) {
+          const total = `${desc.parentObject}|${desc.summaryField}|${id}`;
+          if (above.has(total)) ids.delete(id);
+          above.add(total);
+        }
+      }
       if (ids.size === 0) continue;
       idsByDesc.set(desc, [...ids]);
       for (const parentId of ids) {
@@ -976,13 +1003,65 @@ export class SummariesAndExpansionFacet {
     // Retry a transient failure (a turso `fetch failed` on the parent
     // aggregate/update) with backoff — a network blip here used to leave
     // the parent summary silently stale (framework#3147).
-    const writeParent = (parentObject: string, parentId: string, fields: Record<string, unknown>) => withTransientRetry(async () => {
-      await this.update(
+    const writeParent = (parentObject: string, parentId: string, fields: Record<string, unknown>) => withTransientRetry(
+      () => this.update(
         parentObject,
         { id: parentId, ...fields },
         { context: systemCtx, [SUMMARY_RECOMPUTE_WRITE]: true } as any,
-      );
-    }, this.summaryRetryOptions);
+      ), this.summaryRetryOptions);
+
+    // [#46412] The parents that seem to store their totals already. An answer
+    // that does not come leaves none out: each is written.
+    const unmovedOf = async <P extends ComputedParent>(parents: readonly P[]): Promise<Map<P, Record<string, unknown> | undefined>> => {
+      try {
+        return await withTransientRetry(() => seemUnmoved(this.facade, parents, systemCtx, above !== undefined), this.summaryRetryOptions);
+      } catch (err) {
+        this.logger.warn('Roll-up summary: what its parent records store could not be read, so each is written', {
+          childObject, error: (err as any)?.message,
+        });
+        return new Map();
+      }
+    };
+    // The parents left alone, with the row they were read as.
+    const leftAlone = new Map<ComputedParent, Record<string, unknown>>();
+    // What the parent answers once its totals stand: its row when it stores
+    // them already, else the row the write leaves.
+    const storeTotals = async (parent: ComputedParent, unmoved: ReadonlyMap<ComputedParent, Record<string, unknown> | undefined>): Promise<unknown> => {
+      if (unmoved.has(parent)) {
+        const row = unmoved.get(parent) ?? await withTransientRetry(() => heldUnmoved(this.facade, parent, systemCtx), this.summaryRetryOptions);
+        if (row) {
+          leftAlone.set(parent, row);
+          return row;
+        }
+      }
+      return await writeParent(parent.parentObject, parent.parentId, parent.fields);
+    };
+    // The roll-ups that read a figure of `parent` just computed: those its
+    // write would have recomputed.
+    const linksAbove = (parentObject: string, fields: Readonly<Record<string, unknown>>) => summaryKeysMoved(this.getSummaryDescriptors(parentObject), fields, this._registry.getObject(parentObject));
+    // Check the totals above the parents left alone, one check for all of one
+    // object. A failure is told of the parents it is above, as the write of
+    // each would have told it.
+    const checkAbove = async (failed: (parent: ComputedParent, err: unknown) => void): Promise<void> => {
+      for (const parentObject of new Set([...leftAlone.keys()].map((parent) => parent.parentObject))) {
+        const below = [...leftAlone].filter(([parent]) => parent.parentObject === parentObject && parent.links.length > 0);
+        if (below.length === 0) continue;
+        try {
+          const stale = await SummariesAndExpansionFacet.recomputeSummaries.call(
+            this, parentObject, below.map(([parent, row]) => Object.fromEntries(parent.links.map((link) => [link, row[link]]))), undefined, systemCtx, above ?? new Set(),
+          );
+          if (stale.length === 0) continue;
+          const up = this.getSummaryDescriptors(parentObject);
+          for (const [parent, row] of below) {
+            const own = stale.filter((failure) => up.some((desc) => desc.parentObject === failure.parentObject && desc.summaryField === failure.field && String(row[desc.fkField]) === failure.parentId));
+            if (own.length > 0) failed(parent, new SummaryRecomputeError(own, row));
+          }
+        } catch (err) {
+          for (const [parent] of below) failed(parent, err);
+        }
+      }
+      leftAlone.clear();
+    };
 
     // [#44986] A roll-up without a parent record has no total to keep, so it
     // does not fail the child's write: a cascade can remove the parent before
@@ -1006,6 +1085,64 @@ export class SummariesAndExpansionFacet {
       return true;
     };
 
+    // One parent — a single-row write — asks today's one-parent aggregate,
+    // statement for statement. Several ask one grouped aggregate per chunk of
+    // ids. Both read the computation `summary-aggregate.ts` owns (#6063).
+    const totalsNow = (desc: SummaryDescriptor, parentIds: string[]) => withTransientRetry(async () => {
+      if (parentIds.length === 1) {
+        return new Map([[parentIds[0], await aggregateSummaryValue(this.facade, desc, parentIds[0], systemCtx)]]);
+      }
+      return await aggregateSummaryValues(this.facade, desc, parentIds, systemCtx);
+    }, this.summaryRetryOptions);
+
+    // Every total in `asked`, less those that failed. [#46215] Totals of the
+    // same rows of one parent are one question. When it fails, each is asked
+    // alone, with its own retries and its own failure.
+    const totalsOf = async (asked: ReadonlyMap<SummaryDescriptor, string[]>, failed: (desc: SummaryDescriptor, parentIds: string[], err: unknown) => void) => {
+      const found = new Map<SummaryDescriptor, Map<string, unknown>>();
+      const together = new Map<string, { parentId: string; descs: SummaryDescriptor[] }>();
+      for (const [desc, [parentId, another]] of asked) {
+        if (parentId === undefined || another !== undefined) continue;
+        const key = `${parentId}|${summaryRowsKey(desc)}`;
+        const same = together.get(key) ?? { parentId, descs: [] };
+        same.descs.push(desc);
+        together.set(key, same);
+      }
+      for (const { parentId, descs } of together.values()) {
+        if (descs.length < 2) continue;
+        try {
+          const totals = await aggregateSummaryValuesTogether(this.facade, descs, parentId, systemCtx);
+          descs.forEach((desc, at) => found.set(desc, new Map([[parentId, totals[at]]])));
+        } catch { /* asked one by one */ }
+      }
+      for (const [desc, parentIds] of asked) {
+        if (found.has(desc)) continue;
+        try {
+          found.set(desc, await totalsNow(desc, parentIds));
+        } catch (err) {
+          failed(desc, parentIds, err);
+        }
+      }
+      return found;
+    };
+
+    // [#46117] A save beside this one can have moved a total between the read
+    // of it and the write. So each is read again after the write, and written
+    // again if it moved and nobody else has written it since.
+    const settle = (written: WrittenTotals[], failed: (parent: WrittenTotals, desc: SummaryDescriptor, err: unknown) => void) => settleTotals(written, {
+      read: totalsOf,
+      stored: async (parentObject, parentId, fields) => (await this.facade.findOne(parentObject, { where: { id: parentId }, fields: ['id', ...fields], context: systemCtx })) as Record<string, unknown> | null,
+      write: async (parentObject, parentId, fields) => {
+        try {
+          return (await writeParent(parentObject, parentId, fields)) ?? null;
+        } catch (err) {
+          if (await parentIsAbsent(parentObject, parentId, err)) return undefined;
+          throw err;
+        }
+      },
+      failed,
+    });
+
     if (reachesChild()) {
       for (const { parentObject, parentId, descs } of writes.values()) {
         const fields: Record<string, unknown> = {};
@@ -1025,43 +1162,41 @@ export class SummariesAndExpansionFacet {
           }
         }
         if (computed.length === 0) continue;
+        let answered: unknown;
         try {
-          await writeParent(parentObject, parentId, fields);
+          const parent: ComputedParent = { parentObject, parentId, fields, links: linksAbove(parentObject, fields) };
+          answered = await storeTotals(parent, await unmovedOf([parent]));
         } catch (err) {
           if (await parentIsAbsent(parentObject, parentId, err)) continue;
           for (const desc of computed) recordFailure(desc, parentId, err);
+          continue;
         }
+        const totals = new Map(computed.map((desc) => [desc, fields[desc.summaryField]]));
+        if (!above || leftAlone.size === 0) await settle([{ parentObject, parentId, totals, answered }], (_parent, desc, err) => recordFailure(desc, parentId, err));
+        await checkAbove((_parent, err) => { for (const desc of computed) recordFailure(desc, parentId, err); });
       }
       return failures;
     }
 
-    const values = new Map<SummaryDescriptor, Map<string, unknown>>();
-    for (const [desc, parentIds] of idsByDesc) {
-      try {
-        values.set(desc, await withTransientRetry(async () => {
-          // One parent — a single-row write — asks today's one-parent
-          // aggregate, statement for statement. Several ask one grouped
-          // aggregate per chunk of ids. Both read the computation
-          // `summary-aggregate.ts` owns (#6063).
-          if (parentIds.length === 1) {
-            return new Map([[parentIds[0], await aggregateSummaryValue(this.facade, desc, parentIds[0], systemCtx)]]);
-          }
-          return await aggregateSummaryValues(this.facade, desc, parentIds, systemCtx);
-        }, this.summaryRetryOptions));
-      } catch (err) {
-        for (const parentId of parentIds) recordFailure(desc, parentId, err);
-      }
-    }
+    const values = await totalsOf(idsByDesc, (desc, parentIds, err) => {
+      for (const parentId of parentIds) recordFailure(desc, parentId, err);
+    });
     // [#44313] Each parent's failures are kept apart until all have run, so the
     // caller reads them in the order of the parents whichever ended first.
-    const queue = [...writes.values()].map((write) => ({ ...write, failed: [] as Array<[SummaryDescriptor, unknown]> }));
-    const writeOne = async ({ parentObject, parentId, descs, failed }: (typeof queue)[number]): Promise<void> => {
-      const fields: Record<string, unknown> = {};
-      const computed = descs.filter((desc) => values.has(desc));
+    const queue = [...writes.values()].map((write) => {
+      const computed = write.descs.filter((desc) => values.has(desc));
+      const fields = Object.fromEntries(computed.map((desc) => [desc.summaryField, values.get(desc)!.get(write.parentId)]));
+      return { ...write, computed, fields, links: linksAbove(write.parentObject, fields), failed: [] as Array<[SummaryDescriptor, unknown]> };
+    });
+    const unmoved = await unmovedOf(queue.filter((parent) => parent.computed.length > 0));
+    const written = new Map<WrittenTotals, (typeof queue)[number]>();
+    const writeOne = async (parent: (typeof queue)[number]): Promise<void> => {
+      const { parentObject, parentId, computed, fields, failed } = parent;
       if (computed.length === 0) return;
-      for (const desc of computed) fields[desc.summaryField] = values.get(desc)!.get(parentId);
       try {
-        await writeParent(parentObject, parentId, fields);
+        const answered = await storeTotals(parent, unmoved);
+        if (above && leftAlone.has(parent)) return;
+        written.set({ parentObject, parentId, totals: new Map(computed.map((desc) => [desc, fields[desc.summaryField]])), answered }, parent);
       } catch (err) {
         if (await parentIsAbsent(parentObject, parentId, err)) return;
         // The one write carried every field below, so each is as stale as
@@ -1075,6 +1210,8 @@ export class SummariesAndExpansionFacet {
     const atOnce = queue.length > 1 && writeTransactionOf(this, execCtx) === undefined && parentsAreIndependent(this, objects, descriptors)
       ? Math.min(PARENTS_AT_ONCE, queue.length) : 1;
     await Promise.all(Array.from({ length: atOnce }, inTurn));
+    await settle([...written.keys()], (parent, desc, err) => { written.get(parent)?.failed.push([desc, err]); });
+    await checkAbove((left, err) => { for (const parent of queue) if (parent === left) for (const desc of parent.computed) parent.failed.push([desc, err]); });
     for (const { parentId, failed } of queue) for (const [desc, err] of failed) recordFailure(desc, parentId, err);
     return failures;
   }
@@ -1084,8 +1221,9 @@ export class SummariesAndExpansionFacet {
    * ONE batch for roll-up summaries. Every `summary` recompute a write inside
    * it would run is recorded instead, and runs once when the callback
    * settles: per child object and caller, one grouped aggregate per summary
-   * field per id chunk and one write per parent (a roll-up cycle keeps its
-   * per-parent order), instead of one recompute per row. Optional on
+   * field per id chunk, one write per parent and the aggregate once more to
+   * check it (a roll-up cycle keeps its per-parent order), instead of one
+   * recompute per row. Optional on
    * `IObjectQLEngine` by ruling 6922040858;
    * the bulk update doors probe for it.
    *
@@ -1120,7 +1258,10 @@ export class SummariesAndExpansionFacet {
    * `ctx.api.transaction`, an atomic batch reached from inside a non-atomic
    * one) recomputes at once, inside that transaction, as outside any scope:
    * that transaction may commit before the scope ends, and its recompute
-   * belongs before its commit.
+   * belongs before its commit. [ADR-0172 D2] A savepoint a write has inside the
+   * scope's transaction is not another one: its writes are deferred with the
+   * rest, and rolled back it takes nothing of the others with it
+   * (`summary-batch-owed.ts`).
    * A write recorded after the callback settled (work it started and did not
    * await) recomputes at once.
    *
@@ -1135,9 +1276,11 @@ export class SummariesAndExpansionFacet {
     const open = this.summaryBatchStore.getStore();
     if (open && !open.closed) return await callback();
 
+    const transaction = writeTransactionOf(this, undefined);
+    const owes = new OwedRollUps(true);
     const scope: SummaryBatchScope = {
-      closed: false, transaction: writeTransactionOf(this, undefined), entries: new Map(),
-      readsCurrent: options?.readsCurrent === true, failures: [],
+      closed: false, transaction, owed: new Map([[transaction, owes]]),
+      readsCurrent: options?.readsCurrent === true,
       converted: new Map(), conversionsEnded: 0, accessReads: new Map(),
       storingTogether: async (object, insert) => {
         const together = scope.together = { object, watched: scope.readsCurrent && this.getSummaryDescriptors(object).length > 0, told: false };
@@ -1154,6 +1297,25 @@ export class SummariesAndExpansionFacet {
           if (together.told && this.summaryIndex) toldApart.set(this.summaryIndex, (toldApart.get(this.summaryIndex) ?? new Set()).add(object));
         }
       },
+      inSavepoint: (open, nested) => {
+        const around = scope.owed.get(open);
+        const own = new OwedRollUps(around?.records === true, around ?? owes);
+        scope.owed.set(nested, own);
+        return {
+          released: async () => {
+            scope.owed.delete(nested);
+            own.release();
+            // Work nobody waited for: the scope's own run is over.
+            if (scope.closed) await runRecorded(this, owes);
+          },
+          undone: () => {
+            scope.owed.delete(nested);
+            // What the scope learned of rows and rules written in there is not so.
+            endConversions(scope);
+            scope.accessReads.clear();
+          },
+        };
+      },
       settle: () => settleEarly(this, scope, () => scope.readsCurrent),
       beforeRawCommand: async () => {
         if (scope.together?.watched) { scope.together.told = true; throw new RowsToldApartError(scope.together.object); }
@@ -1162,7 +1324,7 @@ export class SummariesAndExpansionFacet {
         scope.accessReads.clear();
       },
       rowConverted: (object, id, image, filled, execCtx) => {
-        if (scope.closed || id === undefined || id === null || writeTransactionOf(this, execCtx) !== scope.transaction) return;
+        if (scope.closed || id === undefined || id === null || !scope.owed.get(writeTransactionOf(this, execCtx))?.records) return;
         const passed = new Set<string>();
         for (const amount of convertingAmountsOf(this, object)) if (conversionsPassed(amount, image, filled)) passed.add(amount.amountField);
         if (passed.size > 0) scope.converted.set(convertedRowKey(object, id, execCtx), passed);
@@ -1180,8 +1342,8 @@ export class SummariesAndExpansionFacet {
     // caller's commit.
     const recompute = async (): Promise<SummaryRecomputeFailure[]> => {
       scope.closed = true;
-      await runRecorded(this, scope);
-      return scope.failures;
+      await runRecorded(this, owes);
+      return owes.failures;
     };
 
     const release = scope.readsCurrent ? countReadsCurrentScope() : undefined;

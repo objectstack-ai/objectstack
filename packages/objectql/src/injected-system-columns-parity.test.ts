@@ -9,7 +9,6 @@ import { applySystemFields } from './index.js';
 import {
   TENANT_SCOPE_FIELD_DEF,
   OWNER_FIELD_DEF,
-  OWNING_BUSINESS_UNIT_FIELD_DEF,
   AUDIT_FIELD_DEFS,
   platformProvisionsStorage,
   resolveInjectedColumnProvenance,
@@ -97,8 +96,7 @@ describe('[#5378] resolveInjectedSystemColumns ↔ applySystemFields parity', ()
       expect(plan.tenant, `${label}: tenant`).toBe(injected.has('organization_id') || declared.has('organization_id'));
       expect(plan.audit, `${label}: audit`).toBe(injected.has('created_at') || declared.has('created_at'));
       expect(plan.owner, `${label}: owner`).toBe(injected.has('owner_id') || declared.has('owner_id'));
-      expect(plan.owningBusinessUnit, `${label}: owningBusinessUnit`)
-        .toBe(injected.has('owning_business_unit_id') || declared.has('owning_business_unit_id'));
+      expect(injected.has('owning_business_unit_id'), `${label}: owning_business_unit_id`).toBe(false);
       expect(plan.owningCompany, `${label}: owningCompany`)
         .toBe(injected.has('owning_company_id') || declared.has('owning_company_id'));
       expect(plan.sync, `${label}: sync`).toBe(injected.has('_sync_source') || declared.has('_sync_source'));
@@ -147,7 +145,6 @@ describe('[#5378] resolveInjectedSystemColumns ↔ applySystemFields parity', ()
       const afterFields = after.fields as Record<string, unknown>;
       expect(afterFields.organization_id).toEqual(TENANT_SCOPE_FIELD_DEF);
       expect(afterFields.owner_id).toEqual(OWNER_FIELD_DEF);
-      expect(afterFields.owning_business_unit_id).toEqual(OWNING_BUSINESS_UNIT_FIELD_DEF);
       expect(afterFields.owning_company_id).toEqual(OWNING_COMPANY_FIELD_DEF);
       for (const [name, tableDef] of Object.entries(AUDIT_FIELD_DEFS)) {
         expect(afterFields[name], name).toEqual(tableDef);

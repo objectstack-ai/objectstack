@@ -48,6 +48,7 @@ import { POSITION_EXTENSION_TYPE, registerStoredPositionExtension, resyncStoredP
 import { PERMISSION_EXTENSION_TYPE, registerStoredPermissionExtension, resyncStoredPermissionExtensions, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
+import { holderPhrase, type HiddenHolderOf } from './protocol-hidden-rows.js';
 import {
     boundPackageOf,
     bundleMemberOf,
@@ -60,6 +61,7 @@ import {
 } from './protocol-package-bindings.js';
 import type { HydrationOptions, ShippingPackages, UnboundOwnerRefusalState } from './protocol-package-bindings.js';
 import { bundleMemberDiscriminator } from './protocol-bundle-members.js';
+import { recordAwaitingOverride } from './protocol-awaited-override-base.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import { isPairRowRemoval } from './protocol-packaged-base-refusal.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
@@ -70,6 +72,7 @@ import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import { declinesLeftoverDocRow, type LeftoverDocRegistry, recordPackagelessDocRow, SEALED_SIBLING_TYPES } from './protocol-leftover-doc-heal.js';
 import { isNameHolderType, takesOwnPackageSlot } from './protocol-own-package-item.js';
+import { recordBareSlotRow } from './protocol-slot-beside-disabled-rows.js';
 import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordDeclinedViewRow, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
@@ -574,7 +577,8 @@ function declinedStrangerRow(
  * ⛔ Never `position` or `capability`: the cold boot refuses such a row
  * (ADR-0048 N.3, `findEnvironmentHeldSecurityCatalogNames` in
  * `@objectstack/objectql`) by finding it in the registry, so a row kept out
- * here would let that boot start.
+ * here would let that boot start. While its package is disabled the reads
+ * answer without it ({@link recordBareSlotRow}).
  */
 const STRANGER_ROW_DECLINED_TYPES: ReadonlySet<string> = new Set(['form']);
 
@@ -718,17 +722,21 @@ export class ProtocolRegistryHydrationFacet {
         if (ownerPackageId === 'sys_metadata') {
             return ObjectStackProtocolImplementation.unboundOwnerPackageRefusal(name, rowPackageId, unboundOwnerState);
         }
+        const { hidden } = unboundOwnerState;
+        const [rowHidden, ownerHidden] = [hidden?.(rowPackageId) !== undefined, hidden?.(ownerPackageId) !== undefined];
         const err: any = new Error(
-            `Cannot layer object '${name}': the overlay is bound to package `
-            + `'${rowPackageId}', but the object is owned by package '${ownerPackageId}'. `
+            `Cannot layer object '${name}': the overlay is bound to `
+            + `${holderPhrase(rowPackageId, hidden, `package '${rowPackageId}'`)}, but the object is owned by `
+            + `${holderPhrase(ownerPackageId, hidden, `package '${ownerPackageId}'`)}. `
             + `An object has exactly one registry entry, so it can carry exactly one overlay layer — bind the `
-            + `customization to '${ownerPackageId}', or have '${rowPackageId}' extend the object instead. `
+            + `customization to ${ownerHidden ? 'the package that owns the object' : `'${ownerPackageId}'`}, or have `
+            + `${rowHidden ? 'the package the overlay is bound to' : `'${rowPackageId}'`} extend the object instead. `
             + `See docs/adr/0029-kernel-object-ownership-and-platform-objects-decomposition.md.`,
         );
         err.code = 'OBJECT_OVERLAY_PACKAGE_MISMATCH';
         err.status = 422;
-        err.packageId = rowPackageId;
-        err.ownerPackageId = ownerPackageId;
+        if (!rowHidden) err.packageId = rowPackageId;
+        if (!ownerHidden) err.ownerPackageId = ownerPackageId;
         err.docs = 'docs/adr/0029-kernel-object-ownership-and-platform-objects-decomposition.md';
         return err;
     }
@@ -1298,6 +1306,17 @@ export class ProtocolRegistryHydrationFacet {
             }
         }
         registry.registerItem(type, registered, 'name' as any, undefined, overlaySlot ? { storedRowPackage: rowPackage } : undefined);
+        // [ADR-0150 D3] …and which package the row in the bare slot is bound to
+        // is recorded, so the reads can answer as without it while that package
+        // is disabled ({@link recordBareSlotRow}). ⛔ Never declined here: the
+        // cold boot looks for the row in the slot, and an enable serves it.
+        if (!overlaySlot) recordBareSlotRow(registry, type, rowName, bundleMemberOf(type, data), options.packageId, registered);
+        // [ADR-0146 D9] …and a declared `action` override whose base has not
+        // registered yet is recorded, so the base's install lays it under the
+        // base's envelope ({@link recordAwaitingOverride}).
+        if (canonicalType === 'action' && overlaySlot && rowPackage !== undefined) {
+            recordAwaitingOverride(registry, host, rowName, rowPackage, registered);
+        }
         // [#32820] A package-less row wearing the envelope of the one holder
         // served now is recorded, so an enable serving a second holder builds
         // it again ({@link healSoleHolderEnvelopes}); any other registration
@@ -2882,13 +2901,15 @@ export class ProtocolRegistryHydrationFacet {
             name: string,
             deletedPackage: string | null,
             remainingPackages: readonly string[],
-            unboundRemains: boolean,): Error & { code: 'RESOURCE_CONFLICT'; status: 409 } {
-        const which = deletedPackage !== null ? ` (package=${deletedPackage})` : '';
+            unboundRemains: boolean,
+            /** [ADR-0150 D3] Stated for a delete that named no package: what the refusal may not name. */
+            hidden?: HiddenHolderOf,): Error & { code: 'RESOURCE_CONFLICT'; status: 409 } {
+        const which = deletedPackage !== null && hidden?.(deletedPackage) === undefined ? ` (package=${deletedPackage})` : '';
         const err = new Error(
             'Send the delete again without dropStorage to remove this row and keep the table, or delete the '
             + "object's other rows first and drop the table with the last one. Nothing was deleted. "
             + `After this delete${which}, ${type} '${name}' is still served: `
-            + `${remainingRowsPhrase(remainingPackages, unboundRemains, 'row')}, and the object's records are in its table. `
+            + `${remainingRowsPhrase(remainingPackages, unboundRemains, 'row', hidden)}, and the object's records are in its table. `
             + "dropStorage drops an object's table only with the object's last row.",
         ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
         err.code = 'RESOURCE_CONFLICT';

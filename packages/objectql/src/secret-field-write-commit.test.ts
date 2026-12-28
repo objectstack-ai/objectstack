@@ -329,6 +329,21 @@ describe('[#27495] a sys_secret row exists only while a committed row names it',
       expect(secrets().map((s) => s.id).sort()).toEqual(before.sort());
     });
 
+    it('[#46292] an update refused for a field a hook set late sends no credential row, by id and by predicate', async () => {
+      await seed('v1', 'old');
+      const hook = (body: (ctx: any) => void) => (async (ctx: any) => body(ctx)) as never;
+      engine.registerHook('afterUpdate', hook(() => {}), { object: VAULT, requireTransaction: 'savepoint', transactionFields: ['tier'] } as never);
+      engine.registerHook('beforeUpdate', hook((ctx) => { ctx.input.data.tier = 'silver'; }), { object: VAULT });
+      const sent: string[] = [];
+      const { create } = d.driver;
+      d.driver.create = function (o: string, ...rest: unknown[]) { sent.push(o); return create.call(this, o, ...rest); };
+      for (const target of [{ where: { id: 'v1' } }, { where: { name: 'v1' }, multi: true }]) {
+        await expect(engine.update(VAULT, { token: 'new' }, { ...target, ...SYSTEM })).rejects.toMatchObject({ code: 'ERR_TRANSACTION_UNSUPPORTED' });
+      }
+      expect(sent).toEqual([]);
+      expect(stored('v1').tier).toBe('gold');
+    });
+
     it('an aborting afterInsert rolls the credential row back with the record', async () => {
       bindHooksToEngine(engine, [
         { name: 'veto', object: VAULT, events: ['afterInsert'], handler: () => { throw new Error('refused by the hook'); } } as unknown as Hook,

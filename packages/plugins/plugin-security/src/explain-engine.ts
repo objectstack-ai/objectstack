@@ -51,7 +51,8 @@ import type {
 import type { FieldMaskingRule } from '@objectstack/spec/data';
 import { controlledByParentMasterOf, controlledByParentWriteRequiresMasterRead, isOwnerAnchorUnprovable } from '@objectstack/spec/data';
 import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
-import { describeDepthUnits, resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
+import { NO_COMPANY_DEPTH, type CompanyDepthAsker } from './company-depth.js';
+import { depthName, describeDepthCompanies, describeDepthUnits, resolveCeilingDepth, resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
 import type {
   AuthzPosture,
   ExplainDecision,
@@ -91,7 +92,7 @@ import {
 import { grantSetNameOf } from './grant-permission-set-name.js';
 import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-ends.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
-import { isExternalAudienceContext, isUnownedBusinessObject, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { askedByAWrite, isAskedByAWrite, isExternalAudienceContext, isUnownedBusinessObject, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
 import { externalGrantHolder } from './external-owd-grant-stamp.js';
 import { unitShareRule, withUnitShareSentences, type UnitShareAnswer, type UnitShareRow } from './explain-unit-shares.js';
 import { owdBaselineSentence, ROW_RULE_MISSING, rowRuleMissingReading, type OwdReading } from './explain-unowned-rows.js';
@@ -369,6 +370,8 @@ export interface ExplainEngineDeps {
   /** The middleware's own set resolution (baseline + everyone semantics included). */
   resolveSets: (context: any) => Promise<PermissionSet[]>;
   evaluator: PermissionEvaluator;
+  /** [ADR-0117 D6] The `company` depth the middleware asks with. Absent, it adds nothing. */
+  companyDepth?: CompanyDepthAsker;
   getObjectSecurityMeta: (object: string) => Promise<{
     isPrivate: boolean;
     /** [#44927] With `isPrivate`, the posture the doors skip a View All holder's row rules on (`posturePermits`). Absent reads as `false`: the rules stay. */
@@ -586,8 +589,8 @@ export interface ExplainEngineDeps {
   fixedReadLeafRefusalLog?: ReadableIdsRefusalLog;
   /**
    * [#26188 · ADR-0057] Is a hierarchy resolver mounted (the
-   * `hierarchy-scope-resolver` service the enterprise `hierarchy-security`
-   * capability registers)? Without one the sharing service evaluates a
+   * `hierarchy-scope-resolver` service, which record sharing brings)?
+   * Without one the sharing service evaluates a
    * hierarchy read depth as 'own', and the depth layer's record cell says so
    * instead of blaming the depth. Absent → not known, and the cell reads as
    * before.
@@ -757,6 +760,13 @@ export interface ExplainEngineDeps {
    * which a refused read is answered for every record id alike).
    */
   recordAbsentToCaller?: (object: string, recordId: string, context: any) => Promise<boolean>;
+  /**
+   * [ruling 6429330267] The same question as the by-id write doors ask it, on
+   * the write's behalf (`askedByAWrite`, `@objectstack/core`): a record the
+   * principal reads by a right to read alone is absent here, and its write is
+   * refused. Asked of a by-id write whose principal does read the record.
+   */
+  recordAbsentToWrite?: (object: string, recordId: string, context: any) => Promise<boolean>;
 }
 
 export interface ExplainInput {
@@ -1207,7 +1217,8 @@ export function delegatedOrganizationRefusal(
     : undefined;
 }
 
-const SCOPE_ORDER = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'] as const;
+/** The names of a depth in one row, for a report that shows one. `company` goes by another key than its neighbours. */
+const SCOPE_ORDER = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org'] as const;
 
 /**
  * [ADR-0090 D10] The NARROWER of two access-depth scopes (min rank). Unknown
@@ -1272,6 +1283,9 @@ export function intersectDelegatedScope(
   if (ceilingScope === undefined) {
     return { agentLegScope: 'org', narrowedByCeiling: false };
   }
+  // [ADR-0117 D6] `company` goes by another key than an owner's depth, so it
+  // can leave out a record the person reaches by any of them, their own included.
+  if (ceilingScope === 'company') return { agentLegScope: 'company', narrowedByCeiling: true };
   return {
     agentLegScope: ceilingScope,
     narrowedByCeiling: narrowerScope(ceilingScope, delegatorScope) !== delegatorScope,
@@ -2784,7 +2798,7 @@ async function applyRecordAttribution(
                       // above as admitted, never as this.
                       : depthScope !== 'org' && deps.hierarchyResolverMounted?.() === false
                         ? depthRecord(sharingMatches === false ? 'excluded' : 'not_evaluated',
-                            "Hierarchy resolver absent — requires enterprise; depth evaluated as 'own'. The caller's " +
+                            "Hierarchy resolver absent; depth evaluated as 'own'. The caller's " +
                             `'${depthScope}' read depth reaches no owner beyond the caller on this deployment` +
                             (sharingMatches === false
                               ? `, and the record's owner (${ownerLabel}) is not the caller; a share may still widen ` +
@@ -3071,7 +3085,11 @@ export async function explainAccessForAsker(
   // by-id write guard, the master leg of a read), and the principal's READ
   // pass below asks it again: each (principal, record) pair is read once.
   const askerOnce = askedOncePerRecord(asker);
-  return explainOnce({ ...deps, recordAbsentToCaller: askedOnce(deps.recordAbsentToCaller) }, input, askerOnce);
+  return explainOnce({
+    ...deps,
+    recordAbsentToCaller: askedOnce(deps.recordAbsentToCaller),
+    recordAbsentToWrite: askedOnce(deps.recordAbsentToWrite),
+  }, input, askerOnce);
 }
 
 /**
@@ -3110,14 +3128,16 @@ export async function explainRecordsForAsker(
   const decision = decisionOf({ ...pass, layers: structuredClone(pass.layers) }, undefined);
   // The sharing read filter is the principal's, for the object: no record id
   // reaches it, so it is asked once per (object, context) for the batch, as
-  // one explanation asks it once.
+  // one explanation asks it once. A write's own question (`askedByAWrite`) is
+  // another question, and so are the two reads memoised below.
   const readFilters = new Map<unknown, Map<string, Promise<unknown | null>>>();
   const sharedReadFilter = (ask: NonNullable<ExplainEngineDeps['sharingReadFilter']>) =>
     (object: string, context: any): Promise<unknown | null> => {
       let byObject = readFilters.get(context);
       if (!byObject) readFilters.set(context, (byObject = new Map()));
-      let answer = byObject.get(object);
-      if (!answer) byObject.set(object, (answer = ask(object, context)));
+      const key = `${isAskedByAWrite()}\u0000${object}`;
+      let answer = byObject.get(key);
+      if (!answer) byObject.set(key, (answer = ask(object, context)));
       return answer;
     };
   const verdictById = new Map<string, NonNullable<ExplainDecision['record']>>();
@@ -3132,6 +3152,7 @@ export async function explainRecordsForAsker(
       {
         ...recordDeps,
         recordAbsentToCaller: askedOnce(recordDeps.recordAbsentToCaller),
+        recordAbsentToWrite: askedOnce(recordDeps.recordAbsentToWrite),
         ...(recordDeps.sharingReadFilter ? { sharingReadFilter: sharedReadFilter(recordDeps.sharingReadFilter) } : {}),
         ...(recordDeps.resolveFixedReadLeaf ? { resolveFixedReadLeaf: batchedLeafRead(recordDeps.resolveFixedReadLeaf) } : {}),
         ...(recordDeps.resolveReadableParentRecord
@@ -3189,7 +3210,11 @@ function askedOnce(
  * cannot: the write never gets past that read, so the attribution shown is the
  * read's, and it says so.
  */
-function principalReadPreface(operation: ExplainOperation): string {
+function principalReadPreface(operation: ExplainOperation, readsForItself: boolean): string {
+  if (readsForItself) {
+    return `The principal reads this record by a right to read alone, which decides no write, so its by-id ${operation} ` +
+      'is refused. This attribution is of the read without that right: ';
+  }
   return `The principal cannot read this record, so its by-id ${operation} answers 404 RECORD_NOT_FOUND, as an id ` +
     'no row carries does. This attribution is of that read: ';
 }
@@ -3200,12 +3225,12 @@ function principalReadPreface(operation: ExplainOperation): string {
  * read's (prefaced), and the tenant layer's verdict, which its record decides,
  * follows it. The object-level fields stay the write's own.
  */
-function attributeThePrincipalsRead(layers: ExplainLayer[], read: ExplainDecision, operation: ExplainOperation): void {
+function attributeThePrincipalsRead(layers: ExplainLayer[], read: ExplainDecision, operation: ExplainOperation, readsForItself: boolean): void {
   const readLayers = new Map(read.layers.map((l) => [l.layer, l]));
   for (const layer of layers) {
     const readLayer = readLayers.get(layer.layer);
     if (!layer.record || !readLayer?.record) continue;
-    layer.record = { ...readLayer.record, detail: principalReadPreface(operation) + (readLayer.record.detail ?? '') };
+    layer.record = { ...readLayer.record, detail: principalReadPreface(operation, readsForItself) + (readLayer.record.detail ?? '') };
     if (layer.layer === 'tenant_isolation') layer.verdict = readLayer.verdict;
   }
 }
@@ -3840,30 +3865,28 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
 
   // ── 6. depth ───────────────────────────────────────────────────────────
   const opClass = dataOp === 'find' ? 'read' : 'write';
-  const agentDepth = await resolveRecordDepth(
-    { permissionEvaluator: deps.evaluator, ql: deps.ql }, opClass, object, context, sets, { isPrivate: secMeta.isPrivate },
+  const depthHost = { permissionEvaluator: deps.evaluator, ql: deps.ql, companyDepth: deps.companyDepth ?? NO_COMPANY_DEPTH };
+  const agentDepth = await (delegatorSets ? resolveCeilingDepth : resolveRecordDepth)(
+    depthHost, opClass, object, context, sets, { isPrivate: secMeta.isPrivate },
   );
   // [ADR-0090 D10 — ruling 2026-09-08] The delegated row set is the AND of the
   // two identity legs, so the depth a reader of this report cares about is the
   // narrower of them — and a ceiling that DECLARES no depth contributes no
   // narrowing at all (`intersectDelegatedScope`). The agent leg here is the
   // SAME value the middleware stashes as `__readScope` (`security-plugin.ts`
-  // step 2.6), computed by the SAME function from the SAME two evaluator calls,
+  // step 2.6), computed by the SAME function (`resolveCeilingDepth`),
   // so a report saying "narrowed to 'own'" can never sit beside a query that
   // was not narrowed.
   const delegatorDepth = delegatorSets
     ? await resolveRecordDepth(
-        { permissionEvaluator: deps.evaluator, ql: deps.ql }, opClass, object, delegatorContextForRls, delegatorSets, { isPrivate: secMeta.isPrivate },
+        depthHost, opClass, object, delegatorContextForRls, delegatorSets, { isPrivate: secMeta.isPrivate },
       )
     : null;
-  const delegatorScope = delegatorDepth?.scope ?? null;
+  const delegatorScope = delegatorDepth ? depthName(delegatorDepth) : null;
   const delegated = delegatorSets
-    ? intersectDelegatedScope(
-        deps.evaluator.getDeclaredScope(opClass, object, sets, { isPrivate: secMeta.isPrivate }),
-        delegatorScope!,
-      )
+    ? intersectDelegatedScope(depthName(agentDepth), delegatorScope!)
     : null;
-  const scope = delegated ? narrowerScope(delegated.agentLegScope, delegatorScope!) : agentDepth.scope;
+  const scope = delegated ? narrowerScope(delegated.agentLegScope, delegatorScope!) : depthName(agentDepth);
   const depthApplies = owd.effect !== 'public';
   // The scope as the `depth` layer's structured `scope` (ruling 「允许加只读字段」):
   // the same value `detail` names, published only as one of the canonical depths.
@@ -3884,7 +3907,8 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
         `${depthSupport === 'none' ? '' : "assignment BU anchors narrow which unit 'unit*' means, "}ADR-0090 Addendum).` +
         // The units of the person whose posts the depth comes from: the
         // delegator's on an on-behalf-of ask, whose own leg is a ceiling.
-        await describeDepthUnits(deps.ql, delegatorDepth ?? agentDepth, depthSupport),
+        await describeDepthUnits(deps.ql, delegatorDepth ?? agentDepth, depthSupport) +
+        await describeDepthCompanies(deps.ql, delegatorDepth ?? agentDepth),
     contributors: [],
     ...(depthApplies && reportedScope ? { scope: reportedScope } : {}),
   });
@@ -4127,17 +4151,29 @@ async function explainRecordOnPass(
   // the write. A second, read-operation pass yields it: no write-operation
   // pass composes the read's row-level security, read filter, read depth or
   // view bypass.
-  const principalCannotRead =
+  const addressedByIdWrite =
     !askerCannotRead &&
-    !askerIsPrincipal &&
     (rlsOp === 'update' || rlsOp === 'delete') &&
     !capsDeny &&
     crudAllowed &&
-    Boolean(context?.userId) &&
+    Boolean(context?.userId);
+  const principalCannotRead =
+    addressedByIdWrite &&
+    !askerIsPrincipal &&
     readQuestion !== undefined &&
     (await readQuestion(object, recordId, context));
+  // [ruling 6429330267] The door decides on the read asked on the write's
+  // behalf. A principal who reads the record and is not returned it there, the
+  // asker itself included, reads it by a right to read alone, and the write
+  // stops at that read as it does at the other.
+  const writeQuestion = deps.recordAbsentToWrite;
+  const readsForItself =
+    addressedByIdWrite &&
+    !principalCannotRead &&
+    writeQuestion !== undefined &&
+    (await writeQuestion(object, recordId, context));
   const out = await applyRecordAttribution({
-    deps: askerCannotRead || principalCannotRead ? { ...deps, fetchRecord: async () => null } : deps,
+    deps: askerCannotRead || principalCannotRead || readsForItself ? { ...deps, fetchRecord: async () => null } : deps,
     object, recordId, engineOp: dataOp, rlsOp, context, sets, layers, owd, capsDeny, crudAllowed,
     vamaEffective, vamaSets, declaredColumns, depthScope: scope,
     ...(delegatorSets && delegatorContextForRls ? { delegator: { sets: delegatorSets, context: delegatorContextForRls } } : {}),
@@ -4145,9 +4181,12 @@ async function explainRecordOnPass(
     ...(pendingApproverScope ? { pendingApproverScope } : {}),
   });
   recordVerdict = out.record;
-  if (principalCannotRead) {
-    const read = await explainOnce(deps, { object, operation: 'read', context, recordId }, asker);
-    attributeThePrincipalsRead(layers, read, operation);
+  if (principalCannotRead || readsForItself) {
+    const readPass = { object, operation: 'read', context, recordId } as const;
+    const read = readsForItself
+      ? await askedByAWrite(() => explainOnce({ ...deps, recordAbsentToCaller: writeQuestion }, readPass, asker))
+      : await explainOnce(deps, readPass, asker);
+    attributeThePrincipalsRead(layers, read, operation, readsForItself);
     // A read story that reaches no refusal names no decider: the door's
     // answer stands, `visible: false`, and no layer is credited with it.
     const readDecider = read.record && read.record.visible === false ? read.record.decidedBy : undefined;

@@ -68,7 +68,7 @@ import {
   homeAmountRateFromLookupError,
   homeAmountRateFromOf,
 } from './data/record-currency-path';
-import { AUDIT_FIELD_DEFS } from './data/injected-system-column-provenance';
+import { AUDIT_FIELD_DEFS, companyUniqueWithoutCompany } from './data/injected-system-column-provenance';
 import { pageComponentSlotPositions } from './ui/component.zod';
 import { SeedSchema } from './data/seed.zod';
 
@@ -97,7 +97,7 @@ import { applyPermissionExtensionPairGate } from './security/permission-extensio
 import { AUDIENCE_ANCHOR_POSITIONS } from './identity/position.zod';
 import { BUILTIN_IDENTITY_NAMES } from './identity/builtin-identity-names';
 import { refuseDishonestPositionRenamedFrom } from './identity/position-renamed-from';
-import { PermissionSetSchema, findHierarchyScopeGrants } from './security/permission.zod';
+import { PermissionSetSchema } from './security/permission.zod';
 import { judgePermissionSetOwnerBinding } from './security/permission-set-owner-binding';
 import { judgeCollectionItemOwnerStamp, OWNER_STAMP_JUDGED_COLLECTIONS } from './kernel/collection-item-owner-stamp';
 import { isCustomizationPackage } from './kernel/customization-package';
@@ -477,6 +477,45 @@ interface VisibleObjectExtension {
   /** `ext.priority ?? 200`, the registry's own default (`engine.ts`, the `objectExtensions` loop). */
   readonly priority: number;
   readonly fields: Record<string, unknown>;
+}
+
+/**
+ * [ADR-0171 D3] A syncable package is never code, so no stack carries one.
+ *
+ * A package that declares `syncable: true` lives in the environment's store as
+ * a writable base and is synced with its files by `os pull` and `os push`.
+ * Built into a stack it would be registered from code beside its stored rows:
+ * two sources for each item, and the code one read-only in Studio. Refused on
+ * the schema rather than in `defineStack` alone, so every reader of a stack
+ * (`defineStack`, `os validate`, `os build`, the artifact reader) gives the
+ * same answer. The two commands read their source as authored and put it
+ * through this schema without the key.
+ *
+ * Judged per package: the stack's own manifest, and each `packages[i]` body's.
+ */
+function refuseSyncablePackageInStack(
+  config: { manifest?: unknown; packages?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  const judge = (manifest: unknown, path: (string | number)[]): void => {
+    if (typeof manifest !== 'object' || manifest === null) return;
+    const { id, syncable } = manifest as { id?: unknown; syncable?: unknown };
+    if (syncable !== true) return;
+    const [named, folder] = typeof id === 'string' && id !== '' ? [`Package '${id}'`, `packages/${id}/`] : ['This package', 'packages/<package id>/'];
+    ctx.addIssue({
+      code: 'custom',
+      path: [...path, 'syncable'],
+      message: `${named} declares \`syncable: true\`: it is stored in the environment and synced with its files, `
+        + 'so it is never built or loaded as code (ADR-0171). Keep it out of the stack: '
+        + `its files stay in \`${folder}\`, which no config imports. To ship it as code instead, remove \`syncable\`.`,
+    });
+  };
+  judge(config.manifest, ['manifest']);
+  if (!Array.isArray(config.packages)) return;
+  config.packages.forEach((entry: unknown, i: number) => {
+    if (typeof entry !== 'object' || entry === null) return;
+    judge((entry as { manifest?: unknown }).manifest, ['packages', i, 'manifest']);
+  });
 }
 
 /**
@@ -2613,7 +2652,8 @@ export const ObjectStackDefinitionSchema = lazySchema(() => strictObject({
   .superRefine(refuseAuthoredToolPlatformStamp)
   .superRefine(applyControlledByParentExtensionGate)
   .superRefine(applyPositionExtensionPairGate)
-  .superRefine(applyPermissionExtensionPairGate));
+  .superRefine(applyPermissionExtensionPairGate)
+  .superRefine(refuseSyncablePackageInStack));
 
 export type ObjectStackDefinition = z.input<typeof ObjectStackDefinitionSchema>;
 /** Post-parse shape of {@link ObjectStackDefinition} — defaults applied, transforms run (ADR-0122). */
@@ -3168,6 +3208,36 @@ function collectObjectNames(config: ObjectStackDefinition): Set<string> {
     }
   }
   return names;
+}
+
+/**
+ * [ADR-0120, note of 2026-12-27 under D1] The `unique: 'company'` an extension
+ * declares on an object that has no company column. The extension's own text
+ * does not say what that object is, so its parse cannot refuse it; here the
+ * object may be in the stack. One that is not is judged by the registry, which
+ * does not build the declaration and names it.
+ */
+function collectExtensionCompanyUniqueErrors(config: ObjectStackDefinition): string[] {
+  const bodies: Array<{ body: Record<string, unknown>; at: string }> = [
+    { body: config as unknown as Record<string, unknown>, at: '' },
+    ...(Array.isArray(config.packages) ? config.packages : []).map((entry, i) => ({
+      body: (isRecord(entry) && isRecord(entry.manifest) ? entry.manifest : {}) as Record<string, unknown>,
+      at: `packages[${i}].manifest.`,
+    })),
+  ];
+  const held = new Map<string, Record<string, unknown>>();
+  for (const { body } of bodies) {
+    for (const object of Array.isArray(body.objects) ? body.objects : []) {
+      if (isRecord(object) && typeof object.name === 'string' && !held.has(object.name)) held.set(object.name, object);
+    }
+  }
+  return bodies.flatMap(({ body, at }) =>
+    (Array.isArray(body.objectExtensions) ? body.objectExtensions : []).flatMap((extension: unknown, i: number) => {
+      const target = isRecord(extension) && typeof extension.extend === 'string' ? held.get(extension.extend) : undefined;
+      if (!target) return [];
+      return companyUniqueWithoutCompany(target, extension, `The extension of object \`${String(target.name)}\``)
+        .map(({ path, message }) => `${at}objectExtensions[${i}].${path.join('.')}: ${message}`);
+    }));
 }
 
 /**
@@ -4680,26 +4750,12 @@ class StackSingleAppViolationError extends StackRefusalError {
 }
 
 /**
- * [ADR-0112 · #15963] A permission grant uses a HIERARCHY scope while `requires`
- * omits `hierarchy-security` — {@link validateHierarchyScopeCapability}, the
- * declared-capability class that fails CLOSED. Spelled `_REQUIRED` like the
- * ledger's other "a declaration is owed and absent" refusals
- * (`WRITABLE_PACKAGE_REQUIRED`).
- */
-class StackHierarchyScopeCapabilityRequiredError extends StackRefusalError {
-  readonly code = 'STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED';
-
-  constructor(message: string, issues: readonly string[]) {
-    super('StackHierarchyScopeCapabilityRequiredError', message, issues);
-  }
-}
-
-/**
  * [ADR-0112 · #15963] An auto-launched flow is declared while `requires` omits
  * `triggers`, `automation`, or both — the pair that installs its trigger
  * (#20332) — {@link validateTriggerCapability}, the declared-capability class
  * that fails SILENT. One code for every arm: which token is missing is in the
- * finding, not in the code. Same `_REQUIRED` spelling as its hierarchy sibling.
+ * finding, not in the code. Spelled `_REQUIRED` like the ledger's other "a
+ * declaration is owed and absent" refusals (`WRITABLE_PACKAGE_REQUIRED`).
  */
 class StackTriggerCapabilityRequiredError extends StackRefusalError {
   readonly code = 'STACK_TRIGGER_CAPABILITY_REQUIRED';
@@ -4712,10 +4768,10 @@ class StackTriggerCapabilityRequiredError extends StackRefusalError {
 /**
  * [ADR-0112 · ruling A on #24910] A webhook is declared while `requires` omits
  * `webhooks`, `realtime`, or both — the pair that dispatches it —
- * {@link validateWebhookCapability}, the third declared-capability refusal and,
- * like its trigger sibling, of the class that fails SILENT. One code for every
+ * {@link validateWebhookCapability}, a declared-capability refusal and, like its
+ * trigger sibling, of the class that fails SILENT. One code for every
  * arm: which token is missing is in the finding, not in the code. Same
- * `_REQUIRED` spelling as its trigger and hierarchy siblings.
+ * `_REQUIRED` spelling as its trigger sibling.
  */
 class StackWebhookCapabilityRequiredError extends StackRefusalError {
   readonly code = 'STACK_WEBHOOK_CAPABILITY_REQUIRED';
@@ -6646,6 +6702,9 @@ function validateCrossReferences(
   // Same placement: an extension's `place` resolves against its own package
   // body's objects, whether or not the stack defines the extended object (#35901).
   errors.push(...collectExtensionPlacementErrors(config));
+  // Same placement: an extension's `unique: 'company'` is judged against the
+  // object it extends, where the stack or one of its bodies holds that object.
+  errors.push(...collectExtensionCompanyUniqueErrors(config));
 
   // Same placement: what a sourced mapping alone decides (a parameter named
   // twice, an upsertKey nothing writes) needs no object (ADR-0153 D1–D4).
@@ -7296,29 +7355,7 @@ function mergeActionsIntoObjects(config: ObjectStackDefinition): ObjectStackDefi
  * ```
  */
 /**
- * [ADR-0057] HIERARCHY access scopes (`unit` / `unit_and_below` /
- * `own_and_reports`) are an ENTERPRISE capability — their enforcement ships in
- * `@objectstack/security-enterprise`, not the open edition. A stack that uses
- * one MUST declare `requires: ['hierarchy-security']`; otherwise the open
- * runtime would silently fail closed to owner-only (the metadata would lie,
- * ADR-0049). This makes that an authoring-time error instead.
- */
-function validateHierarchyScopeCapability(data: unknown): string[] {
-  const d = data as { requires?: unknown; permissions?: unknown };
-  const requires = Array.isArray(d?.requires) ? (d.requires as string[]) : [];
-  if (requires.includes('hierarchy-security')) return [];
-  // The scope list and the finding sentence are shared with the runtime
-  // metadata save/publish gate, which judges the same grant (#26188).
-  return findHierarchyScopeGrants(d?.permissions).map((g) =>
-    `${g.finding}. ` +
-    `Declare \`requires: ['hierarchy-security']\` (provided by @objectstack/security-enterprise) — ` +
-    `the open edition cannot enforce it and would fail closed to owner-only.`,
-  );
-}
-
-/**
- * Auto-launched flows are an ENFORCED capability class, exactly like the
- * hierarchy scopes above: the trigger that fires a `record_change` /
+ * Auto-launched flows are an ENFORCED capability class: the trigger that fires a `record_change` /
  * `schedule` / `time_relative` / `api` flow ships in `@objectstack/trigger-*`
  * and is installed by the PAIR `requires: ['automation', 'triggers']`.
  * `triggers` mounts the trigger plugins
@@ -7338,10 +7375,9 @@ function validateHierarchyScopeCapability(data: unknown): string[] {
  * engine's boot audit names the missing `triggers` after deploy (`declares a
  * '…' trigger but is NOT bound`); the missing `automation` is named only by
  * the trigger plugin's warn and the CLI banner's `the automation engine is
- * not enabled — they will never run`, and nothing before that. That is the
- * fail-SILENT half of the pair: a hierarchy scope without its capability fails
- * closed (a user notices the missing rows); an autolaunched flow without its
- * trigger fails silent (the automation simply does not happen). Refuse it
+ * not enabled — they will never run`, and nothing before that. An autolaunched
+ * flow without its trigger fails SILENT: the automation simply does not happen,
+ * and no user sees missing rows. Refuse it
  * here, at authoring, in the boot audit's own words — one vocabulary, moved
  * from post-deploy to author time. ⛔ `triggers` never IMPLIES `automation`
  * here either: that would switch on a service the author did not name.
@@ -7410,9 +7446,8 @@ function validateTriggerCapability(data: unknown): string[] {
 }
 
 /**
- * Declared webhooks are the THIRD declared-capability class (ruling A on
- * #24910), beside the hierarchy scopes and the auto-launched flows above, and
- * of the fail-SILENT kind, like the flows. A declared webhook is dispatched by
+ * Declared webhooks are a declared-capability class (ruling A on #24910)
+ * beside the auto-launched flows above, and of the fail-SILENT kind, like them. A declared webhook is dispatched by
  * the PAIR `requires: ['webhooks', 'realtime']`:
  *
  *   · `webhooks` mounts `@objectstack/plugin-webhooks`
@@ -7504,8 +7539,8 @@ function validateWebhookCapability(data: unknown): string[] {
  * reference that NO runtime provides, so every runtime would otherwise SILENTLY
  * ignore it (declared ≠ enforced). Fail at the producer, loudly (Prime
  * Directive #12): the vocabulary is the union of every token the framework CLI
- * and cloud's objectos-runtime resolve, plus the enterprise plugin-provided ones
- * (`hierarchy-security` / `ai-seat` / `governance`). The legacy `aiStudio` /
+ * and cloud's objectos-runtime resolve (`ai-seat` / `governance` are the
+ * latter's). The legacy `aiStudio` /
  * `aiSeat` aliases were removed in #3308, so those now reject too. A RETIRED
  * capability (`RETIRED_PLATFORM_CAPABILITY_GUIDANCE`, e.g. `reports`) rejects
  * with its retirement prescription instead of the typo advice. Returns one
@@ -7989,13 +8024,6 @@ function buildDefinedStack(
     const header = `defineStack single-app validation failed (${appErrors.length} issue${appErrors.length === 1 ? '' : 's'}):`;
     const lines = appErrors.map((e) => `  ✗ ${e}`);
     throw new StackSingleAppViolationError(`${header}\n\n${lines.join('\n')}`, appErrors);
-  }
-
-  const hierErrors = validateHierarchyScopeCapability(data);
-  if (hierErrors.length > 0) {
-    const header = `defineStack hierarchy-scope capability validation failed (${hierErrors.length} issue${hierErrors.length === 1 ? '' : 's'}):`;
-    const lines = hierErrors.map((e) => `  ✗ ${e}`);
-    throw new StackHierarchyScopeCapabilityRequiredError(`${header}\n\n${lines.join('\n')}`, hierErrors);
   }
 
   const triggerErrors = validateTriggerCapability(data);

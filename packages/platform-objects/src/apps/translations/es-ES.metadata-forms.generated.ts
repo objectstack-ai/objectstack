@@ -541,22 +541,23 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Ámbito de unicidad (ADR-0120). Sin definir: no es único. El true desnudo obsoleto (significa global) no se ofrece; un índice que lo lleve lo conserva hasta que elijas un ámbito.",
         options: {
           global: "Global — un solo titular en toda la instalación, sobre exactamente estas columnas",
-          organization: "Organización — un titular por organización (el controlador antepone la columna de organización)"
+          organization: "Organización — un titular por organización (el controlador antepone la columna de organización)",
+          company: "Empresa — un titular por empresa, según la empresa que indica cada registro"
         }
       },
       ownership: {
         label: "Propiedad",
         helpText: "Modelo de propiedad del registro. Si se omite, se resuelve como user.",
         options: {
-          user: "Usuario — owner_id reasignable más owning_business_unit_id",
-          business_unit: "Unidad de negocio — solo owning_business_unit_id, sin owner_id",
+          user: "Usuario — owner_id reasignable más owning_company_id",
+          business_unit: "Unidad de negocio — sin owner_id",
           org: "Organización",
           none: "Ninguno — sin propietario por registro, ninguno de los dos anclajes"
         }
       },
       owningCompany: {
         label: "Origen de la empresa",
-        helpText: "Qué registros relacionados dan su empresa a un registro nuevo, p. ej. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estos campos de búsqueda del objeto se consultan en orden y responde el primero que está relleno y cuyo registro tiene empresa; si no, se toma la empresa del propietario. Sin definir, un detalle toma la empresa de su registro maestro y cualquier otro registro la de su propietario. Se lee una sola vez, al crear el registro."
+        helpText: "Qué registros relacionados dan su empresa a un registro nuevo, p. ej. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estos campos de búsqueda del objeto se consultan en orden y responde el primero que está relleno y cuyo registro tiene empresa; si no, se toma la empresa del propietario. Sin definir, un detalle toma la empresa de su registro maestro y cualquier otro registro la de su propietario. Un registro que un flujo o un gancho crea como sistema toma la empresa del registro que lo disparó antes que la de su propietario. Se lee una sola vez, al crear el registro."
       },
       "owningCompany.inheritFrom": {
         label: "Campos de búsqueda",
@@ -3499,6 +3500,14 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       drilldown: {
         label: "Desglose",
         helpText: "Haz clic en una fila o celda resumida para abrir los registros que hay detrás."
+      },
+      userFilters: {
+        label: "Filtros para el lector",
+        helpText: "Por qué se puede filtrar este informe al leerlo. Lo que cada persona elige no se guarda."
+      },
+      "userFilters.dimensions": {
+        label: "Filtrar por",
+        helpText: "Agrupaciones de la fuente de datos que apuntan a registros, como un almacén o un grupo de artículos. Un grupo incluye también los grupos que tiene por debajo."
       },
       blocks: {
         label: "Bloques",

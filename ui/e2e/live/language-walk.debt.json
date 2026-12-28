@@ -6,13 +6,13 @@
   "from": "showcase app"
  },
  {
-  "page": "/apps/setup/component/metadata/resource?type=datasource",
+  "page": "/apps/setup/metadata/datasource",
   "rule": "english",
   "text": "External Analytics (SQLite)",
   "from": "showcase app"
  },
  {
-  "page": "/apps/setup/component/metadata/resource?type=datasource",
+  "page": "/apps/setup/metadata/datasource",
   "rule": "english",
   "text": "sqlite",
   "from": "console"

@@ -360,6 +360,9 @@ export * from './utils/dataset-pivot.js';
 // A relationship path in a dataset drill's filter, written as the nested-relation
 // form the record list serves: one rewrite for the dashboard and report drills.
 export * from './utils/nest-filter-paths.js';
+// The records below a chosen record of a tree, for a filter that covers a group
+// together with the groups below it.
+export * from './utils/treeDescendants.js';
 // The package a served item belongs to (ADR-0150 D5), for the readers that
 // send it as `?package=` on a by-name read.
 export * from './utils/served-package.js';
@@ -396,6 +399,17 @@ export {
   normalizeFieldReferenceKeys,
   normalizeSchemaReferenceKeys,
 } from './utils/reference-keys.js';
+// objectstack#44083 — whether the company of a record is shown, decided once.
+export {
+  applyOwningCompanyOffer,
+  filterValueScopeOf,
+  offersOwningCompany,
+  owningCompanyLabelOf,
+  owningCompanyNameOf,
+  setSeveralCompanies,
+  subscribeSeveralCompanies,
+  withoutOfferedCompany,
+} from './utils/owning-company-offer.js';
 // Binds a fetched record into an expression scope the way the SERVER binds it
 // (a relation is its foreign key, never the expanded record) — see
 // `toPredicateRecord` for why an unnormalized one gives the same predicate

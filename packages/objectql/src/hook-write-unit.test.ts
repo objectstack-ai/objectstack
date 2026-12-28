@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { ObjectQL } from './engine.js';
 import { runHandlerInUnit } from './hook-write-unit.js';
 
-const register = (event: string, requireTransaction: boolean | undefined) =>
+const register = (event: string, requireTransaction: boolean | 'savepoint' | undefined) =>
   () => new ObjectQL({ logger: { debug() {}, info() {}, warn() {}, error() {} } } as never)
     .registerHook(event, () => {}, { object: 'case', requireTransaction });
 
@@ -19,6 +19,23 @@ describe('[#44854] requireTransaction at registration', () => {
     'a write event takes it: %s',
     (event) => { expect(register(event, true)).not.toThrow(); },
   );
+
+  it('takes `savepoint` as it takes `true`, and no other value', () => {
+    expect(register('afterUpdate', 'savepoint')).not.toThrow();
+    expect(register('afterFind', 'savepoint')).toThrow(/requireTransaction.*only a write can give/s);
+    expect(register('afterUpdate', 'Savepoint' as never)).toThrow(/It takes `true`, `false` or `'savepoint'`/);
+  });
+
+  it('takes a list of fields beside it, on the events of an update alone', () => {
+    const fields = (event: string, transactionFields: unknown, requireTransaction: unknown = 'savepoint') => () => new ObjectQL()
+      .registerHook(event, () => {}, { object: 'case', requireTransaction, transactionFields } as never);
+    expect(fields('beforeUpdate', ['unit'])).not.toThrow();
+    expect(fields('afterUpdate', ['unit'])).not.toThrow();
+    for (const refused of [fields('afterInsert', ['unit']), fields('afterDelete', ['unit']), fields('afterUpdate', []),
+      fields('afterUpdate', 'unit'), fields('afterUpdate', ['']), fields('afterUpdate', ['unit'], false), fields('afterUpdate', ['unit'], true)]) {
+      expect(refused).toThrow(/transactionFields.*at least one field name/s);
+    }
+  });
 
   it.each(['beforeFind', 'afterFind', 'some:pluginEvent'])('refused on %s, which opens no transaction', (event) => {
     expect(register(event, true)).toThrow(/requireTransaction.*only a write can give/s);

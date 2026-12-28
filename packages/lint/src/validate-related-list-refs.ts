@@ -106,7 +106,7 @@
  *
  * ## The built-in tabs and an entry's own columns (#35897, #35899)
  *
- * A `relatedLists` entry is a bare name or `{ list, label?, columns? }`; the
+ * A `relatedLists` entry is a bare name or `{ list, label?, columns?, recordLink? }`; the
  * name is read through `relatedListEntryName` (`@objectstack/spec/data`).
  *
  *  - The three built-in tab names (`RECORD_PAGE_BUILTIN_TABS`:
@@ -133,6 +133,10 @@
  *    columns }]`, at the top level or, with `packages[]`, in each package
  *    body) carries its columns as an entry does; they are judged the same
  *    way, against the child the placement names.
+ *  - [#46178] An entry's `recordLink.recordId`, on an object, a placement or a
+ *    paired `.custom` arrangement, is a reference of the child that holds one
+ *    record (`related-list-record-link.ts`): anything else is
+ *    `related-list-column-unknown` at `error`, since no row could lead there.
  *
  * ## The `object_extension` save door (#42394)
  *
@@ -146,6 +150,7 @@ import {
   extensionGroupNotBodyRefusal,
   fieldGroupBodyTableRefusal,
   fieldGroupPointerListRefusal,
+  injectedSystemColumnDefs,
   isPointerRelatedListChild,
   isRecordPageBuiltinTab,
   isRecordPointerRelationship,
@@ -162,6 +167,7 @@ import {
   resolveFieldPath,
   type ObjectGraph,
 } from './object-graph.js';
+import { recordLinkFieldOf, recordLinkHint, recordLinkRefusal } from './related-list-record-link.js';
 import { injectedColumnsFor } from './system-fields.js';
 
 /** A related-list entry that matches no inbound relationship of its object. */
@@ -170,7 +176,7 @@ export const RELATED_LIST_REF_UNKNOWN = 'related-list-ref-unknown';
 /** A field group's `relatedList` naming a relationship that is not a body table. */
 export const RELATED_LIST_GROUP_NOT_BODY = 'related-list-group-not-body';
 
-/** A `relatedLists` object entry's `columns` naming no field of the child it names. */
+/** A `relatedLists` object entry's `columns` naming no field of the child it names, or its `recordLink` no lookup of it. */
 export const RELATED_LIST_COLUMN_UNKNOWN = 'related-list-column-unknown';
 
 /** `relatedLists` names `sys_attachment` on an object that does not enable files. */
@@ -333,6 +339,7 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
   const fieldsByObject = new Map<string, Map<string, AnyRec>>();
   // Child object name → the registry-injected columns it carries (#35899: an entry's `columns`).
   const injectedByObject = new Map<string, ReadonlySet<string>>();
+  const injectedDefsByObject = new Map<string, ReturnType<typeof injectedSystemColumnDefs>>();
   const merge = (child: string, fields: AnyRec[]): void => {
     const byName = fieldsByObject.get(child) ?? new Map<string, AnyRec>();
     for (const f of fields) if (typeof f.name === 'string') byName.set(f.name, f);
@@ -344,6 +351,7 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
     if (typeof obj.name !== 'string') continue;
     merge(obj.name, recordsOf(obj.fields));
     injectedByObject.set(obj.name, injectedColumnsFor(obj));
+    injectedDefsByObject.set(obj.name, injectedSystemColumnDefs(obj));
   }
 
   /**
@@ -387,6 +395,28 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
           `Name a field of '${child}' (a related-list column is a field of the child object), ` +
           'or drop the entry\'s columns and let them derive.',
       });
+    });
+  };
+
+  /**
+   * [#46178] A list entry's `recordLink`: the lookup of the child whose record
+   * a row leads to (`recordLinkRefusal`). `hangsOn` is `hangsOnOf`'s answer.
+   */
+  const judgeRecordLink = (child: string, entry: AnyRec, subject: string, where: string, path: string, hangsOn?: string): void => {
+    const field = recordLinkFieldOf(entry);
+    const fields = fieldsByObject.get(child);
+    if (field === undefined || !fields) return;
+    const message = recordLinkRefusal(
+      `${subject}.recordLink.recordId`, child, field, fields.get(field) ?? injectedDefsByObject.get(child)?.[field], hangsOn,
+    );
+    if (message === undefined) return;
+    findings.push({
+      severity: 'error',
+      rule: RELATED_LIST_COLUMN_UNKNOWN,
+      where,
+      path: `${path}.recordLink.recordId`,
+      message,
+      hint: recordLinkHint(child),
     });
   };
 
@@ -478,6 +508,17 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
     const own = (inbound.get(parentName) ?? []).filter((r) => r.child === entry);
     return own.length > 0 ? own : pointers.filter((r) => r.child === entry);
   };
+  /**
+   * [#46178] The relationship the list of an entry hangs on: the one its
+   * `object.field` names, or the only one its bare child has to `parentName`.
+   * `undefined` where the child has several, one list each.
+   */
+  const hangsOnOf = (parentName: string, entry: string): string | undefined => {
+    if (entry.includes('.')) return entry.slice(entry.indexOf('.') + 1);
+    const named = namedByFor(parentName, entry);
+    return named.length === 1 ? named[0]!.field : undefined;
+  };
+
 
   /**
    * An entry naming no inbound relationship of `parentName`: refused when its
@@ -558,11 +599,13 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
           return;
         }
         judge(name, `relatedLists[${i}]`, 'relatedLists', path);
-        if (!isRec(entry) || !Array.isArray(entry.columns)) return;
+        if (!isRec(entry)) return;
         // [#35899] The entry's own columns: fields of every child it names whose fields are known.
-        const children = [...new Set(namedBy(name).map((r) => r.child))];
-        for (const child of children) {
-          judgeColumns(child, entry.columns, name, `Object '${parentName}' relatedLists[${i}]`, `object "${parentName}" › relatedLists`, path);
+        for (const child of new Set(namedBy(name).map((r) => r.child))) {
+          const subject = `Object '${parentName}' relatedLists[${i}]`;
+          const where = `object "${parentName}" › relatedLists`;
+          if (Array.isArray(entry.columns)) judgeColumns(child, entry.columns, name, subject, where, path);
+          judgeRecordLink(child, entry, subject, where, path, hangsOnOf(parentName, name));
         }
       });
     }
@@ -639,15 +682,28 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
       if (Array.isArray(ext.fieldGroups)) {
         ext.fieldGroups.forEach((group, i) => judgeExtensionGroup(group, `fieldGroups[${i}]`, 'fieldGroups'));
       }
+      // [#46178] The paired `.custom` arrangement's own entries carry `recordLink` too.
+      if (Array.isArray(ext.relatedLists)) {
+        ext.relatedLists.forEach((entry, i) => {
+          const name = relatedListEntryName(entry);
+          if (!isRec(entry) || name === undefined) return;
+          judgeRecordLink(
+            name.split('.', 1)[0]!, entry, `${owner} relatedLists[${i}]`, `object extension of "${target}" › relatedLists`,
+            `${at}objectExtensions[${j}].relatedLists[${i}]`, hangsOnOf(target, name),
+          );
+        });
+      }
       if (!Array.isArray(ext.place)) return;
       ext.place.forEach((entry, k) => {
         if (!isRec(entry)) return;
         if (isRec(entry.group)) judgeExtensionGroup(entry.group, `place[${k}].group`, 'place');
-        if (typeof entry.list !== 'string' || !Array.isArray(entry.columns)) return;
+        if (typeof entry.list !== 'string') return;
         const list = entry.list;
         const child = list.includes('.') ? list.slice(0, list.indexOf('.')) : list;
         const path = `${at}objectExtensions[${j}].place[${k}]`;
-        judgeColumns(child, entry.columns, list, `${owner} place[${k}]`, `object extension of "${target}" › place`, path);
+        const where = `object extension of "${target}" › place`;
+        if (Array.isArray(entry.columns)) judgeColumns(child, entry.columns, list, `${owner} place[${k}]`, where, path);
+        judgeRecordLink(child, entry, `${owner} place[${k}]`, where, path, hangsOnOf(target, list));
       });
     });
   }

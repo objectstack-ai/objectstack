@@ -87,6 +87,19 @@ async function serveConsole(): Promise<ConsoleServer> {
 }
 
 /**
+ * The console files the browser fetches for this page, as it sees them. Not the
+ * page's own resource timing list: the page fills the worker's cache from that
+ * list, so a file missing there would be missing here too (objectstack#46181).
+ */
+function recordConsoleFiles(page: Page): ReadonlySet<string> {
+  const files = new Set<string>();
+  page.on('requestfinished', (request) => {
+    if (new URL(request.url()).pathname.startsWith(`${CONSOLE_BASE}/assets/`)) files.add(request.url());
+  });
+  return files;
+}
+
+/**
  * Waits until the worker controls the page and holds every console file the page loaded.
  *
  * The cache read is asynchronous, so it is polled with `expect.poll` around
@@ -94,28 +107,25 @@ async function serveConsole(): Promise<ConsoleServer> {
  * not await one: a predicate that returns a promise counts as truthy at once,
  * so the wait passed before a single lazy chunk was cached (objectstack#40029).
  */
-async function waitForShellCached(page: Page) {
+async function waitForShellCached(page: Page, files: ReadonlySet<string>) {
   await page.waitForFunction(() => navigator.serviceWorker?.controller != null, undefined, { timeout: 30_000 });
   await expect
     .poll(
       () =>
         page.evaluate(
-          async ({ prefix, base }) => {
-            const loaded = performance
-              .getEntriesByType('resource')
-              .map((entry) => entry.name)
-              .filter((url) => new URL(url).pathname.startsWith(`${base}/assets/`));
+          async ({ prefix, loaded }) => {
             const name = (await caches.keys()).find((key) => key.startsWith(prefix));
-            if (!name || loaded.length === 0) return false;
+            if (!name || loaded.length === 0) return ['no cache yet'];
             const cache = await caches.open(name);
-            for (const url of loaded) if (!(await cache.match(url, { ignoreVary: true }))) return false;
-            return true;
+            const missing: string[] = [];
+            for (const url of loaded) if (!(await cache.match(url, { ignoreVary: true }))) missing.push(url);
+            return missing;
           },
-          { prefix: CACHE_PREFIX, base: CONSOLE_BASE },
+          { prefix: CACHE_PREFIX, loaded: [...files] },
         ),
       { message: 'every console file this load fetched is in the worker cache', timeout: 30_000, intervals: [250] },
     )
-    .toBe(true);
+    .toEqual([]);
 }
 
 test.describe('Console service worker', () => {
@@ -134,6 +144,7 @@ test.describe('Console service worker', () => {
     page,
     context,
   }) => {
+    const files = recordConsoleFiles(page);
     await page.goto(`${server.origin}${CONSOLE_BASE}/`);
     await waitForReactMount(page);
     await expect(page).toHaveURL(new RegExp(`${CONSOLE_BASE}/`));
@@ -143,7 +154,7 @@ test.describe('Console service worker', () => {
     await expect(page.getByTestId('login-card').or(page.getByTestId('auth-server-unreachable'))).toBeVisible({
       timeout: 30_000,
     });
-    await waitForShellCached(page);
+    await waitForShellCached(page, files);
 
     await context.setOffline(true);
     const document = await page.reload();
@@ -178,9 +189,10 @@ test.describe('Console service worker', () => {
   });
 
   test('a new build is picked up within one navigation, and its worker drops the old cache', async ({ page }) => {
+    const files = recordConsoleFiles(page);
     await page.goto(`${server.origin}${CONSOLE_BASE}/`);
     await waitForReactMount(page);
-    await waitForShellCached(page);
+    await waitForShellCached(page, files);
     expect(await page.evaluate(() => caches.keys())).toContain(`${CACHE_PREFIX}${CONSOLE_BASE}/::${server.build}`);
 
     server.deploy();

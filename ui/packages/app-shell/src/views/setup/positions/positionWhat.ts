@@ -46,16 +46,13 @@ export function scopeCopyKey(scope: Scope): PositionsCopyKey {
       return 'scope.unit';
     case 'unit_and_below':
       return 'scope.unit_and_below';
+    case 'company':
+      return 'scope.company';
     case 'org':
       return 'scope.org';
     default:
       return 'what.scope.default';
   }
-}
-
-/** Whether a depth needs the enterprise hierarchy resolver (the open-source edition reads it as own). */
-export function isLevelScope(scope: Scope): boolean {
-  return scope === 'unit' || scope === 'unit_and_below';
 }
 
 /** The status the client stamps on a refused call (`httpStatus`, from `res.status`). */

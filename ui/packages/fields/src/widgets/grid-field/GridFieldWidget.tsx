@@ -4,7 +4,9 @@ import { FieldWidgetComponentProps } from '../types.js';
 import {
   cn,
   Button,
+  HorizontalOverflowBox,
   Input,
+  PINNED_RIGHT_SEAM_SHADOW_CLASSES,
   Popover,
   PopoverTrigger,
   PopoverContent,
@@ -34,6 +36,7 @@ import {
   withheldAutofillNow,
   withheldStillStands,
 } from '../lookupAutofill.js';
+import { cellNotesOf, untouchedDefaults, withCellNotes } from '../linePicks.js';
 import { fillsAfterPick, sameValue } from '../pickOverwriteRule.js';
 import { FileCell } from '../FileField.js';
 import { withUploadedFiles } from '../uploadedFiles.js';
@@ -60,7 +63,7 @@ import { GridObjectValue, objectPaperText, objectTypeOf } from './GridObjectValu
 import { PAPER_FRAME_ATTRIBUTE, paperSheet, staysWhole } from './gridPaper.js';
 import { usePaperFace } from './paperFace.js';
 import { dependentsEmptied, dependsOnLabelsOf, pickerKeysOf } from './lineDependents.js';
-import { LineKeys, lineIdOf } from './lineKeys.js';
+import { LineKeys } from './lineKeys.js';
 import { optionRecordOf, optionsOffered } from './lineOptions.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { isRefusedCell, RefusedColumnsNote } from './refusedColumns.js';
@@ -76,7 +79,13 @@ import {
   isUntouchedNewRow,
   cellsNotCopied,
   lineCurrencies,
+  BOOLEAN_READINGS,
+  booleanColumnsOf,
+  isShownByDefault,
+  lineIdOf,
+  lineLockAtPick,
   planLookupAutofill,
+  ruleRecordOf,
   sumColumn,
   sumColumnByCurrency,
   totalAwaitsSave,
@@ -213,6 +222,35 @@ function widthStyle(c: GridColumn, signRoom = 0): React.CSSProperties {
   const w = (MIN_WIDTH_BY_TYPE[c.type ?? 'text'] ?? 132) + signRoom;
   return { width: w, minWidth: w };
 }
+/**
+ * The buttons of a line stand at the grid's end edge whatever part of a wide
+ * grid is scrolled to (objectstack#46173): the columns pass beneath them, a text
+ * cell grown over its neighbours (`z-20`) too. So the cell is opaque, its box has
+ * the same fill on any surface, and it repeats the tint its row, head or foot
+ * has. While columns remain past the edge a rule and the shared seam shadow mark
+ * it; a grid that fits draws neither.
+ */
+const LINE_ACTIONS_CELL = cn(
+  'sticky end-0 z-30 bg-background bg-linear-to-r',
+  'after:pointer-events-none after:absolute after:inset-y-0 after:start-0 after:w-px after:bg-border after:opacity-0 group-data-[overflow-right=true]/hscroll:after:opacity-100',
+  PINNED_RIGHT_SEAM_SHADOW_CLASSES,
+);
+/**
+ * The room those buttons cover, by how many a line has, as the margin a control
+ * in the columns is scrolled into view with. A browser reads it by itself only
+ * where the focus puts a caret; `onGridKeyUp` asks for every other control.
+ * Wider on a phone, where each button is 44 px. Not a padding of the box: the buttons themselves would then count as
+ * out of view, and each focus put on one would scroll the grid to its end.
+ */
+const LINE_ACTIONS_ROOM = [
+  '',
+  '[&_:not([data-line-actions]_*)]:scroll-me-14 sm:[&_:not([data-line-actions]_*)]:scroll-me-12',
+  '[&_:not([data-line-actions]_*)]:scroll-me-26 sm:[&_:not([data-line-actions]_*)]:scroll-me-20',
+  '[&_:not([data-line-actions]_*)]:scroll-me-38 sm:[&_:not([data-line-actions]_*)]:scroll-me-29',
+];
+/** While the grid is wider than its box its scrollbar is drawn at rest, as a list's is (objectstack#35446). */
+const LINES_SCROLLBAR = '[scrollbar-width:thin]! [scrollbar-color:var(--color-muted-foreground)_transparent]!';
+
 /** True for the three temporal column types, which all need a formatter on the
  *  read-only surfaces rather than the raw stored string (objectui#3569). */
 const isTemporal = (t?: string) => t === 'date' || t === 'datetime' || t === 'time';
@@ -439,22 +477,6 @@ function cellDisplayText(c: GridColumn, value: any, locale: string, fileText: Ce
   return String(value);
 }
 
-/**
- * The cell values a `boolean` / `toggle` field's write is stored as, each with
- * the boolean it stands for: the readings the engine's write normalisation
- * (`BOOLEAN_READINGS` in `@objectstack/objectql`'s record validator) turns into
- * a boolean before it validates a row, compared the same way (SameValueZero).
- * Every other value is no reading, and is left as it is.
- */
-const BOOLEAN_READINGS: ReadonlyMap<unknown, boolean> = new Map<unknown, boolean>([
-  ['true', true],
-  ['1', true],
-  [1, true],
-  ['false', false],
-  ['0', false],
-  [0, false],
-]);
-
 /** What a copied line starts without: the options removed from the field since, which a new line may not hold (objectstack#45521). */
 function removedChoicesNotCopied(line: Row, columns: readonly GridColumn[]): Row {
   const left: Row = {};
@@ -466,38 +488,6 @@ function removedChoicesNotCopied(line: Row, columns: readonly GridColumn[]): Row
     }
   }
   return left;
-}
-
-/**
- * A column over a `boolean` / `toggle` child field: the `select` column
- * `@object-ui/plugin-form` derives for one, whose two options store the
- * strings `'true'` / `'false'` (`optionsFor` in `deriveMasterDetail.ts`). A
- * grid column carries no field definition, so this option pair is what names
- * the field's type here.
- */
-function isBooleanSelectColumn(c: GridColumn): boolean {
-  if (c.type !== 'select' || !Array.isArray(c.options) || c.options.length !== 2) return false;
-  const values = new Set(c.options.map((o) => o.value));
-  return values.has('true') && values.has('false');
-}
-
-/**
- * The row a column's `readonlyWhen` / `requiredWhen` predicate reads as
- * `record`: the row, with each boolean column's cell read as the boolean it
- * stands for. The select cell writes the string `'true'` / `'false'` into the
- * row, so `record.won == true` compared a string and the cell marker showed
- * the wrong state, while the server — which stores and judges the boolean —
- * refused the row. Only the predicate's view changes: the cell still shows,
- * and the row still saves, what the select wrote.
- */
-function ruleRecordOf(booleanColumns: readonly string[], row: Row | undefined): Record<string, unknown> {
-  const base: Row = row || {};
-  let out: Row | undefined;
-  for (const name of booleanColumns) {
-    const judged = BOOLEAN_READINGS.get(base[name]);
-    if (judged !== undefined) (out ??= { ...base })[name] = judged;
-  }
-  return out ?? base;
 }
 
 /**
@@ -712,6 +702,11 @@ export type GridFieldWidgetProps = FieldWidgetComponentProps<Row[]> & {
    *  Also the lookups, persons and selects of the line's full form that hang on
    *  another field (objectstack#46040): an edit empties them as it does a column. */
   offGridColumns?: readonly GridColumn[];
+  /** The lines as the server stores them, matched to `value` by id. A pick on a
+   *  stored line leaves a field alone while its `readonlyWhen` holds on that
+   *  stored line (objectstack#45719), whatever edits have made of it since.
+   *  Absent, or for a line it does not hold: the line is judged as it stands. */
+  storedRows?: readonly Row[];
 };
 
 /**
@@ -830,24 +825,6 @@ function touched(row: Row): Row {
   return rest;
 }
 
-/**
- * What a line remembers about its cells beyond their values, for the pick's
- * overwrite rule (objectstack#43252): `keptDefaults`, the cells a person set to
- * the very value the line started on, and `picks`, by lookup column, the id the
- * last pick on THIS line stored and what this line's picks filled into its cells
- * (`fillsAfterPick`). The line holds it, not the grid: the same record picked on
- * another line says nothing about who wrote this one's price. A symbol key, as
- * {@link UNTOUCHED_NEW_ROW} is: it travels with the line through a reorder and
- * reaches no write payload, and a line read from the server has none.
- */
-const CELL_NOTES: unique symbol = Symbol('@object-ui/fields.cellNotes');
-interface CellNotes {
-  readonly keptDefaults?: readonly string[];
-  readonly picks?: Readonly<Record<string, { readonly id: unknown; readonly filled: Row }>>;
-}
-const cellNotesOf = (row: Row): CellNotes => (row as { [CELL_NOTES]?: CellNotes })[CELL_NOTES] ?? {};
-const withCellNotes = (patch: Row, notes: CellNotes): Row => Object.assign(patch, { [CELL_NOTES]: notes });
-
 /** A line the server already stores carries its id. */
 function rowHasId(row: Row): boolean {
   return lineIdOf(row) !== undefined;
@@ -914,6 +891,7 @@ function GridFieldBody({
   columnHelp,
   offGridColumns,
   fieldAccess,
+  storedRows,
   ...props
 }: GridFieldWidgetProps) {
   // The field-level keys, read as `GridFieldMetadata` declares them and as
@@ -984,7 +962,7 @@ function GridFieldBody({
   );
 
   const booleanColumns = React.useMemo(
-    () => allColumns.filter((c) => c.type === 'boolean' || isBooleanSelectColumn(c)).map((c) => c.name),
+    () => booleanColumnsOf(allColumns),
     [allColumns],
   );
   // List mode: rows are read-only at-a-glance; editing happens in the full form.
@@ -996,7 +974,7 @@ function GridFieldBody({
   const [extraShown, setExtraShown] = React.useState<Set<string>>(() => new Set());
   const optionalColumns = allColumns.filter((c) => c.defaultHidden && !c.required);
   const columns: GridColumn[] = allColumns.filter(
-    (c) => !c.defaultHidden || c.required || extraShown.has(c.name),
+    (c) => isShownByDefault(c) || extraShown.has(c.name),
   );
   // Every column an edit works out, drawn or not (objectstack#45096).
   const workedOutColumns: GridColumn[] = [
@@ -1157,11 +1135,11 @@ function GridFieldBody({
       const notes = cellNotesOf(row);
       const lastPick = notes.picks?.[col.name];
       const filled = lastPick && (heldId == null || heldId === '' || sameValue(heldId, lastPick.id)) ? lastPick.filled : {};
-      const startedOn = !newRowValues || rowHasId(row) ? null
-        : Object.fromEntries(Object.entries(newRowValues).filter(([name]) => !notes.keptDefaults?.includes(name)));
+      const startedOn = untouchedDefaults(row, newRowValues);
       const currency = gridAutofillCurrency(columns, picked?.sourceFields, record, columnCurrencies, tenantCurrency, columnFields, row);
       const mayWrite = (name: string) => fieldAccess?.mayWrite(name, rowHasId(row) ? 'stored' : 'new') ?? true;
-      const { patch: fills, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, filled, startedOn, mayWrite }, currency);
+      const isLocked = lineLockAtPick({ columns: allColumns, columnFields, booleanColumns, storedRows, parent: contextRecord }, line, col.name, option?.value);
+      const { patch: fills, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, filled, startedOn, mayWrite, isLocked }, currency);
       const patch: Row = { ...fills, [col.name]: option?.value };
       const { [col.name]: _reference, ...written } = fills;
       if (Object.keys(hostFilled).length > 0) {
@@ -1178,7 +1156,7 @@ function GridFieldBody({
       });
       applyPatch(rowIdx, patch);
     },
-    [columns, rows, blankRow, newRowValues, lookupAutofill, applyPatch, columnCurrencies, tenantCurrency, columnFields, fieldAccess, lineKeys],
+    [columns, rows, blankRow, newRowValues, lookupAutofill, applyPatch, columnCurrencies, tenantCurrency, columnFields, fieldAccess, lineKeys, allColumns, booleanColumns, contextRecord, storedRows],
   );
 
   /** Set a cell to an already-typed value (lookup ids, etc.) without coercion. */
@@ -1320,6 +1298,15 @@ function GridFieldBody({
     if (to && (gridRef.current?.contains(to) || to.closest('[data-radix-popper-content-wrapper]'))) return;
     cellVisit.current = null;
   };
+  // Tab has landed on `target`. A browser counts a control under the pinned
+  // buttons as in view, so it is brought clear of them here ({@link LINE_ACTIONS_ROOM}).
+  // ⛔ Tab only: any other key would undo a scroll the person made, and so would
+  // the Tab of Ctrl+Tab or Alt+Tab, let go as the person comes back to the page.
+  const onGridKeyUp = (e: React.KeyboardEvent) => {
+    const el = e.target as Element;
+    if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || !gridRef.current?.contains(el) || el.closest('[data-line-actions]')) return;
+    el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  };
   const editable = !readonly && !isList;
   React.useEffect(() => {
     if (!editable) return;
@@ -1435,7 +1422,8 @@ function GridFieldBody({
   }));
 
   const hasRowActions = showExpand || allowDelete || allowDuplicate;
-  const actionColWidth = ((showExpand ? 1 : 0) + (allowDuplicate ? 1 : 0) + (allowDelete ? 1 : 0)) * 34 + 12;
+  const lineButtons = (showExpand ? 1 : 0) + (allowDuplicate ? 1 : 0) + (allowDelete ? 1 : 0);
+  const actionColWidth = lineButtons * 34 + 12;
 
   const showTotal = !!totalField;
   const total = showTotal ? sumColumn(rows, totalField!) : 0;
@@ -1484,9 +1472,8 @@ function GridFieldBody({
           <td className="px-3 py-2 text-right font-medium text-foreground tabular-nums" data-testid="line-items-total">
             {totalFace}
           </td>
-          {columns.length - totalColIndex - 1 + actionCells > 0 && (
-            <td colSpan={columns.length - totalColIndex - 1 + actionCells} />
-          )}
+          {columns.length - totalColIndex - 1 > 0 && <td colSpan={columns.length - totalColIndex - 1} />}
+          {actionCells > 0 && <td className={cn(LINE_ACTIONS_CELL, 'from-muted/40 to-muted/40')} />}
         </tr>
       )}
       {totalAwaitsSave(rows, totalField!) && (
@@ -1734,8 +1721,12 @@ function GridFieldBody({
       data-testid="line-items"
     >
       {columnChooser && <div className="flex justify-end">{columnChooser}</div>}
-      <div className="border border-border rounded-lg overflow-x-auto" data-line-items-scroll="">
-        <table ref={gridRef} className="w-full text-sm" onFocus={onGridFocus} onBlur={onGridBlur}>
+      <HorizontalOverflowBox
+        seam="pinned"
+        className={cn('isolate border border-border rounded-lg', lineButtons > 0 && 'bg-background', LINES_SCROLLBAR, LINE_ACTIONS_ROOM[lineButtons])}
+        data-line-items-scroll=""
+      >
+        <table ref={gridRef} className="w-full text-sm" onFocus={onGridFocus} onBlur={onGridBlur} onKeyUp={onGridKeyUp}>
           <thead className="bg-muted/60 border-b border-border">
             <tr>
               <th className={cn('px-2 py-2 text-right text-xs font-medium text-muted-foreground', allowReorder ? 'w-14' : 'w-10')}>#</th>
@@ -1753,7 +1744,7 @@ function GridFieldBody({
                   <ColumnHeaderHelp help={columnHelp?.[c.name]} />
                 </th>
               ))}
-              {hasRowActions && <th style={{ width: actionColWidth }} />}
+              {hasRowActions && <th className={cn(LINE_ACTIONS_CELL, 'from-muted/60 to-muted/60')} style={{ width: actionColWidth }} />}
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -1799,7 +1790,7 @@ function GridFieldBody({
           </tbody>
           {showTotal && totalFoot(hasRowActions ? 1 : 0)}
         </table>
-      </div>
+      </HorizontalOverflowBox>
 
       {!isList && (
         <RefusedColumnsNote columns={columns} lines={displayRows} context={{ fieldAccess, columnFields, isStored: rowHasId }} />
@@ -2445,7 +2436,10 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
         );
       })}
       {hasRowActions && (
-        <td className="px-1 py-0.5 align-middle whitespace-nowrap">
+        <td
+          className={cn(LINE_ACTIONS_CELL, 'px-1 py-0.5 align-middle whitespace-nowrap', !isGhost && 'group-hover:from-muted/30 group-hover:to-muted/30')}
+          data-line-actions=""
+        >
           <div className="flex items-center justify-center gap-0.5">
             {!isGhost && showExpand && (
               <Button

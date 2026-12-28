@@ -298,6 +298,7 @@ describe('the driver boundary, with a staged browser', () => {
               refuse(options);
               return {
                 goto: async () => undefined,
+                on: () => undefined,
                 waitForFunction: async () => undefined,
                 evaluate: async () => true,
                 pdf: async () => Buffer.from('%PDF-1.4'),

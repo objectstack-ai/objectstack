@@ -396,6 +396,9 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'exportOptions.formats': { label: '格式', helpText: '可下载的格式。不设置时提供 csv 与 xlsx；空列表则关闭下载' },
       'exportOptions.includeHeaders': { label: '包含表头', helpText: '在下载文件的第一行写入列名' },
       'exportOptions.fileNamePrefix': { label: '文件名', helpText: '下载文件名的开头。留空时以报表的显示名称命名，没有显示名称时用名称' },
+      // The report's reader filters (objectstack#46446).
+      userFilters: { label: '使用者筛选', helpText: '使用者看报表时可以按什么筛选。所选内容不会保存' },
+      'userFilters.dimensions': { label: '可筛选的分组', helpText: '数据来源中指向记录的分组，例如仓库或物料组。选中一个组时，也包含它下面的组' },
     },
   },
 

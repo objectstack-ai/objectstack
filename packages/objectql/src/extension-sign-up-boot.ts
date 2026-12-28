@@ -81,7 +81,7 @@ import {
 import {
   BASE_FIELD_DISPLAY_WHITELIST, isCurrentUserDefaultToken, isExpressionEnvelopeDefault,
 } from '@objectstack/spec/data';
-import { StorageNameMapping, SystemFieldName } from '@objectstack/spec/system';
+import { PLATFORM_SYSTEM_FIELD_NAMES, StorageNameMapping } from '@objectstack/spec/system';
 import { hookMatchesObject, hookNamesObject, type HookEntry } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
 import { validateInsertValues } from './validation/record-validator.js';
@@ -175,7 +175,7 @@ const reads = (body: unknown, field: string): boolean =>
   new RegExp(`(?<![A-Za-z0-9_])${field.replace(/[^A-Za-z0-9_]/g, '\\$&')}(?![A-Za-z0-9_])`).test(JSON.stringify(body) ?? '');
 
 /** The columns the engine stamps on an insert, whoever declares them. */
-const STAMPED: ReadonlySet<string> = new Set(Object.values(SystemFieldName));
+const STAMPED: ReadonlySet<string> = PLATFORM_SYSTEM_FIELD_NAMES;
 
 /**
  * The ids the platform binds its own hooks under. Every install door refuses

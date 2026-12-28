@@ -70,6 +70,7 @@ const source = {
         name: { type: 'text', label: 'Name', required: true, unique: true },
         code: { type: 'text', label: 'Code', unique: 'organization' },
         ext_id: { type: 'text', label: 'External id', unique: 'global' },
+        erp_no: { type: 'text', label: 'ERP number', unique: 'company' },
         email: { type: 'email', label: 'Email', unique: true },
         // Nothing authored: the spec's parse states `'organization'` for an autonumber.
         number: { type: 'autonumber', label: 'Number' },
@@ -103,6 +104,7 @@ const PROBED_WITHIN = [
   ['uqs_account', 'name', ['rest', 'system']],
   ['uqs_account', 'code', ['rest', 'system']],
   ['uqs_account', 'ext_id', ['rest', 'system']],
+  ['uqs_account', 'erp_no', ['rest', 'system']],
   ['uqs_account', 'email', ['rest', 'system']],
   ['uqs_account', 'number', ['system']],
   ['uqs_account', 'stamped', ['system']],
@@ -132,12 +134,13 @@ describe('deriveUniqueScopeCases — what the family reads from the metadata', (
 
     // Every field the parse declares unique, and nothing else (`sequence` opted out, `note`/`title` declare none).
     expect([...byKey.keys()].sort()).toEqual([
-      'uqs_account.active', 'uqs_account.code', 'uqs_account.email', 'uqs_account.ext_id', 'uqs_account.name',
+      'uqs_account.active', 'uqs_account.code', 'uqs_account.email', 'uqs_account.erp_no', 'uqs_account.ext_id', 'uqs_account.name',
       'uqs_account.number', 'uqs_account.stamped', 'uqs_bad.name', 'uqs_badge.holder', 'uqs_calc.total', 'uqs_flat.name',
     ]);
     expect(byKey.get('uqs_account.name')).toMatchObject({ declared: true, scope: 'organization', across: 'admitted', doors: ['rest', 'system'] });
     expect(byKey.get('uqs_account.code')).toMatchObject({ declared: 'organization', scope: 'organization', across: 'admitted' });
     expect(byKey.get('uqs_account.ext_id')).toMatchObject({ declared: 'global', scope: 'global', across: 'refused' });
+    expect(byKey.get('uqs_account.erp_no')).toMatchObject({ declared: 'company', scope: 'company', across: 'admitted' });
     // The autonumber's scope is the parse's, and the REST door is named, not probed.
     expect(byKey.get('uqs_account.number')).toMatchObject({
       declared: 'organization',
@@ -211,23 +214,23 @@ describe('runUniqueScopeProofs — a single-posture boot (the untenanted install
   it('counts the shapes it names instead of probing, and reports no hard failure', () => {
     expect(resultFor(report, 'uqs_account', 'active')).toMatchObject({ status: 'not-derivable', probes: [] });
     expect(report.summary).toEqual({
-      fields: 9,
-      probed: { organization: 6, global: 2 },
-      proven: 8,
+      fields: 10,
+      probed: { organization: 6, company: 1, global: 2 },
+      proven: 9,
       contradicted: 0,
       failed: 0,
       inconclusive: 0,
       excluded: 0,
       notDerivable: 1,
-      probes: 28,
-      held: 28,
+      probes: 32,
+      held: 32,
       contradictions: 0,
       unattributed: 0,
       faults: 0,
       notRun: 0,
       hardFailures: 0,
     });
-    expect(formatUniqueScopeReport(report)).toContain('8 proven, 0 CONTRADICTED, 0 FAILED');
+    expect(formatUniqueScopeReport(report)).toContain('9 proven, 0 CONTRADICTED, 0 FAILED');
   });
 
   it('names a field whose only door the run does not ask, instead of counting it', async () => {
@@ -278,7 +281,7 @@ describe('runUniqueScopeProofs — a walled boot (two organizations)', () => {
     for (const [object, field] of PROBED_WITHIN) {
       expect(resultFor(report, object, field).status, `${object}.${field}`).toBe('proven');
     }
-    expect(report.summary).toMatchObject({ proven: 8, contradicted: 0, failed: 0, inconclusive: 0, probes: 39, held: 39, hardFailures: 0 });
+    expect(report.summary).toMatchObject({ proven: 9, contradicted: 0, failed: 0, inconclusive: 0, probes: 45, held: 45, hardFailures: 0 });
   });
 });
 

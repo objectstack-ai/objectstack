@@ -3,7 +3,7 @@
 import { isGrantActive } from '@objectstack/core';
 
 import type { SharingEngine } from './sharing-service.js';
-import { TeamGraphService, holdsRole, readMembershipToCompletion, readRoleHoldings } from './team-graph.js';
+import { TeamGraphService, holdsRole, readMembershipToCompletion, readRoleHoldings, rolesHeldBy, type HeldBy } from './team-graph.js';
 
 /**
  * The `sys_user_position` predicate "assignments of `positionName`", scoped to
@@ -12,7 +12,7 @@ import { TeamGraphService, holdsRole, readMembershipToCompletion, readRoleHoldin
  * ({@link PositionGraphService.holdsPosition}), so the two can never disagree
  * about which assignment rows count.
  */
-function positionAssignmentPredicate(positionName: string, scopeOrg: string | null | undefined): Record<string, unknown> {
+function positionAssignmentPredicate(positionName: string | { $in: string[] }, scopeOrg: string | null | undefined): Record<string, unknown> {
   const filter: Record<string, unknown> = { position: positionName };
   if (scopeOrg) filter.organization_id = scopeOrg;
   return filter;
@@ -204,5 +204,38 @@ export class PositionGraphService {
       if (String(r.user_id ?? '') === userId && isGrantActive(r, nowMs)) return true;
     }
     return holdsRole(this.engine, positionName, userId, scopeOrg);
+  }
+
+  /**
+   * [#46325] {@link holdsPosition} for several positions, in one read of each
+   * source however many there are, both asked at the same time. A failed read
+   * of the assignments refuses for every position, and a failed read of the
+   * roles for every one no assignment gives, which is where
+   * {@link holdsPosition} refuses.
+   */
+  async positionsHeld(userId: string, positionNames: readonly string[], organizationId?: string): Promise<HeldBy> {
+    if (!userId || positionNames.length === 0) return () => false;
+    const scopeOrg = organizationId ?? this.organizationId;
+    const [assignments, roles] = await Promise.allSettled([
+      readMembershipToCompletion(this.engine, {
+        object: 'sys_user_position',
+        where: { ...positionAssignmentPredicate({ $in: [...positionNames] }, scopeOrg), user_id: userId },
+        fields: [...ASSIGNMENT_FIELDS, 'position'],
+        subject: `which of ${positionNames.length} positions user '${userId}' holds${scopeOrg ? ` in organization '${scopeOrg}'` : ''}`,
+        pageRows: HOLDER_CHECK_PAGE_ROWS,
+        kind: 'check',
+      }),
+      rolesHeldBy(this.engine, userId, scopeOrg),
+    ]);
+    if (assignments.status === 'rejected') throw assignments.reason;
+    const nowMs = Date.now();
+    const assigned = new Set(((assignments.value ?? []) as any[])
+      .filter((r) => String(r.user_id ?? '') === userId && isGrantActive(r, nowMs))
+      .map((r) => String(r.position ?? '')));
+    return (positionName) => {
+      if (assigned.has(positionName)) return true;
+      if (roles.status === 'rejected') throw roles.reason;
+      return roles.value(positionName);
+    };
   }
 }

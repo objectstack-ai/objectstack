@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 60 — spawns the real producer: one serving provision-and-exit boot with the full platform, and three spawns of os migrate plan over it (--json on the healthy store, --json and the human face once the declarations are gone), every one a distinct state or face
+// test-budget: 90 — spawns the real producer once per single-cause fixture: one serving provision-and-exit boot with the full platform, and three spawns of os migrate plan over it (--json on the healthy store, --json and the human face once the declarations are gone), every one a distinct state or face; slowest CI reading 64.79 s (scheduled run 51657945118) x 1.25, rounded up; the 60 before named no CI reading
 
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

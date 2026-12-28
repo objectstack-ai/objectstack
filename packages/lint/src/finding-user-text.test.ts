@@ -25,6 +25,7 @@ import {
   SECURITY_BOOK_AUDIENCE_UNKNOWN_SET,
   SECURITY_CBP_MASTER_REFERENCE_HIDDEN,
   SECURITY_CBP_OWNER_POLICY_WITHOUT_OPT_IN,
+  SECURITY_COMPANY_SCOPE_NO_COMPANY,
   SECURITY_CROSS_SET_FIELD_REOPEN,
   SECURITY_MASTER_DETAIL_UNGRANTED,
   SECURITY_PRIVATE_NO_READSCOPE,
@@ -152,6 +153,7 @@ const ADVISORY_RULES = [
   SECURITY_CBP_MASTER_REFERENCE_HIDDEN,
   SECURITY_UPDATE_POLICY_NO_CHECK,
   SECURITY_CBP_OWNER_POLICY_WITHOUT_OPT_IN,
+  SECURITY_COMPANY_SCOPE_NO_COMPANY,
   SECURITY_CROSS_SET_FIELD_REOPEN,
 ];
 
@@ -186,7 +188,7 @@ const omdStack = (detail: Record<string, unknown>, using: string) => ({
 
 /**
  * One stack per advisory push site, with the params each finding must carry
- * (the names its sentence interpolates). Every push site of the seven rule ids
+ * (the names its sentence interpolates). Every push site of the eight rule ids
  * is reached: the two owner-policy functions, and the second one in both of
  * its remedy states.
  */
@@ -199,6 +201,15 @@ const CASES: ReadonlyArray<{ label: string; rule: string; stack: Record<string, 
       permissions: [{ name: 'finance_user', objects: { expense: { allowRead: true } } }],
     },
     params: { permissionSet: 'finance_user', object: 'expense' },
+  },
+  {
+    label: 'the record scope company on an object without an owner',
+    rule: SECURITY_COMPANY_SCOPE_NO_COMPANY,
+    stack: {
+      objects: [{ name: 'rate', label: 'Rate', sharingModel: 'public_read', ownership: 'org' }],
+      permissions: [{ name: 'finance_user', objects: { rate: { allowRead: true, readScope: 'company' } } }],
+    },
+    params: { permissionSet: 'finance_user', object: 'Rate' },
   },
   {
     label: 'detail object no set grants',
@@ -298,7 +309,7 @@ const namesOf = (params: Record<string, string>): string[] =>
     .map(([, value]) => value);
 
 describe('security-posture user text · the catalog', () => {
-  it('holds a sentence for exactly the rule\'s seven advisory ids, in every platform locale and no other', () => {
+  it('holds a sentence for exactly the rule\'s eight advisory ids, in every platform locale and no other', () => {
     expect(Object.keys(SECURITY_POSTURE_USER_TEXT).sort()).toEqual([...ADVISORY_RULES].sort());
     for (const [rule, entry] of Object.entries(SECURITY_POSTURE_USER_TEXT)) {
       expect(Object.keys(entry).sort(), rule).toEqual([...PLATFORM_LOCALE_TAGS].sort());
@@ -319,6 +330,7 @@ describe('security-posture user text · the catalog', () => {
       'security-controlled-by-parent-master-reference-hidden',
       'security-update-policy-no-check',
       'security-controlled-by-parent-owner-policy-without-opt-in',
+      'security-company-scope-no-company',
       'security-cross-set-field-reopen',
     ]);
   });

@@ -34,7 +34,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       grant: {
         label: "Type d’autorisation",
-        help: "Le type d’autorisation OAuth2 à l’origine de cette connexion. Seul le code d’autorisation conserve un enregistrement ; un jeton `client_credentials` peut être redemandé à tout moment avec le secret client.",
+        help: "Le type d’autorisation OAuth2 à l’origine de cette connexion. Seul le code d’autorisation conserve un enregistrement ; un jeton obtenu par identifiants du client peut être redemandé à tout moment avec le secret client.",
         options: {
           authorization_code: "Code d’autorisation"
         }
@@ -244,7 +244,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       trigger_type: {
         label: "Déclencheur",
-        help: "L’événement qui a déclenché l’exécution, par exemple `record-after-update` (après la modification d’un enregistrement), `schedule` (planification), `api`, `time_relative` (date d’un enregistrement) ou `manual` (à la main). Vide pour les anciens enregistrements, où le déclencheur n’était pas encore noté. Cela ne veut pas dire qu’il n’y en avait pas."
+        help: "Ce qui a lancé cette exécution, par exemple une modification d’enregistrement, une planification, un appel d’API, une date d’un enregistrement ou une personne. Vide sur les anciennes entrées, qui ne le conservaient pas ; cela ne veut pas dire que rien ne l’a lancée."
       },
       trigger_object: {
         label: "Objet déclencheur",
@@ -476,11 +476,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "Marquées supprimées",
-        help: "Les lignes que cette synchronisation a marquées comme supprimées à la source (`_sync_deleted_at`) : absentes d’une lecture complète menée à son terme, ou portant la valeur `deletedField` de la source."
+        help: "Les lignes que cette synchronisation a marquées comme supprimées à la source : absentes d’une lecture complète menée à son terme, ou portant la valeur `deletedField` de la source."
       },
       cleared_deleted_count: {
         label: "Marques retirées",
-        help: "Les lignes dont cette synchronisation a retiré la marque de suppression (`_sync_deleted_at`), parce qu’elle les a lues de nouveau et que la source ne les disait pas supprimées."
+        help: "Les lignes dont cette synchronisation a retiré la marque de suppression, parce qu’elle les a lues de nouveau et que la source ne les disait pas supprimées."
       },
       deletes: {
         label: "Traitement des suppressions",
@@ -504,7 +504,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "Contrôle des champs de la source",
-        help: "Indique si la synchronisation a vérifié que la source a encore tous les champs lus par le mappage. `judged` : ils sont tous là. `unjudged, …` : pas de jugement, suivi de la raison : `incremental pull` (un connecteur n’a lu que les changements, et la source ne déclare pas la structure de sa réponse), `no rows read` (aucune ligne lue) ou `columns not readable` (ni la lecture ni l’examen de la structure par le pilote n’ont permis de le dire). Quand les champs de la source peuvent être vérifiés, celui de `deletedField` l’est aussi. Vide si la synchronisation a échoué ; s’il manque un champ, elle échoue avec le motif `source_column_missing`."
+        help: "Indique si la synchronisation a vérifié que la source a encore tous les champs lus par le mappage. `judged` : ils sont tous là. `unjudged, …` : pas de jugement, suivi de la raison : `incremental pull` (un connecteur n’a lu que les changements, et la source ne déclare pas la structure de sa réponse), `no rows read` (aucune ligne lue) ou `columns not readable` (ni la lecture ni l’examen de la structure par le pilote n’ont permis de le dire). Quand les champs de la source peuvent être vérifiés, celui de `deletedField` l’est aussi. Vide si la synchronisation a échoué ; s’il manque un champ, elle échoue et « Motif de l’échec » l’indique."
       },
       watermark_field: {
         label: "Champ de position",
@@ -528,7 +528,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       failure_reason: {
         label: "Motif de l’échec",
-        help: "Pourquoi une exécution en échec s’est arrêtée : le motif du refus de la synchronisation (par exemple `sync_bounds_not_pushed`), `interrupted` si l’arrêt du serveur l’a laissée en cours, ou `failed`."
+        help: "Pourquoi une exécution en échec s’est terminée : le code du refus si la synchronisation a été refusée, `interrupted` si le serveur s’est arrêté pendant l’exécution, sinon `failed`."
       },
       failure: {
         label: "Description de l’échec",

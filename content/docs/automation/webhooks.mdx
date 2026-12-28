@@ -173,6 +173,7 @@ returned in full by `GET /api/v1/data/sys_webhook`.
 | `name`            | text      | snake_case name, unique **per organization** — referenced in logs and audit. |
 | `label`           | text      | Optional display label.                                                            |
 | `object_name`     | text      | Short object name whose record events fire this webhook; empty means any object. `sys_http_delivery` and `sys_webhook` are refused ([see below](#objects-a-webhook-cannot-subscribe-to)). |
+| `record_company_id`      | lookup    | Optional. The one company (a business unit of kind `company`) whose records this webhook sends; empty means every record ([see below](#a-webhook-for-one-company)). |
 | `triggers`        | select    | Multi-select of `create` / `update` / `delete` plus the opt-in bulk pair `bulk_update` / `bulk_delete` ([see below](#bulk-writes-bulk_update-and-bulk_delete)), stored as an array (the enqueuer also accepts a legacy comma-separated string). |
 | `url`             | text      | External endpoint that receives each delivery, sent with the row's `method`.       |
 | `method`          | select    | HTTP method — one of `POST` / `PUT` / `PATCH` / `DELETE`. Default `POST`. No `GET`: every delivery carries the event as its body ([see below](#stored-get-webhooks-are-parked)). |
@@ -185,7 +186,7 @@ returned in full by `GET /api/v1/data/sys_webhook`.
 | `updated_at`      | datetime  |                                                                                    |
 
 Matching at runtime is purely `object_name` + the multi-select `triggers`
-list; the per-attempt timeout is parsed out of `definition_json` when an event
+list + the optional `record_company_id`; the per-attempt timeout is parsed out of `definition_json` when an event
 is enqueued, and **both** credentials are dereferenced server-side when the
 enqueuer refreshes its subscription cache — the signing key from
 `signing_secret`, the custom header map from `headers_secret`. There is no
@@ -309,6 +310,45 @@ change `object_name` too. For a declared webhook, change `object` in its
 declaration, or switch it off through the activation door. To alert on failed deliveries,
 filter the delivery list by `status` (§3.2) instead of subscribing to it.
 
+### A webhook for one company
+
+A `sys_webhook` row can name one company in `record_company_id`. It then sends only the
+changes of records that belong to exactly that company (the record's
+`owning_company_id`), on create, update and delete. A record of another company,
+of a company below it, or of no company is not sent. With `record_company_id` empty the
+webhook sends every record's changes. The field, Company, shows on the webhook
+form in Setup once the organization has a second company. The data API takes
+`record_company_id` at any time.
+
+- **An update is judged on the record as saved**, so a record moved from one
+  company to another is sent to the webhook of the company it moved to. The
+  webhook of the company it left receives nothing, then or later, so a receiver
+  that keeps a copy of that company's records keeps the moved one. A receiver
+  that has to notice a move needs a webhook with Company empty: it compares
+  `owningCompanyId` with the company it stored for the record.
+- **No bulk triggers.** A bulk event says how many records changed and not whose
+  they are, so a webhook limited to a company never receives one. Saving
+  `record_company_id` together with `bulk_update` or `bulk_delete` is refused
+  (`400 VALIDATION_FAILED`).
+- **A company records can belong to.** A department, the top unit of a group and
+  a unit of another organization are refused at save
+  (`400 VALIDATION_FAILED`, on the Company field).
+  A unit you may not read answers as one that does not exist.
+- **An object whose records belong to a company.** The platform writes a company
+  on the records of an object that has an owning person. On any other object,
+  such as one with `ownership: 'org'` or one of an external datasource, a
+  webhook limited to a company would never send, so saving it is refused the
+  same way.
+- **The company cannot be deleted** while a webhook is limited to it. Point the
+  webhook at another company, or delete it, first.
+- **A webhook declared in code has no such key**, because a company's id differs
+  from one database to the next. To choose by company there, use a record-change
+  flow with a condition such as `record.owning_company_id == "…"`, or route on
+  `owningCompanyId` in the body (§5).
+
+The limit chooses which messages are sent. It is not a permission: it does not
+change who may read a record or a delivery.
+
 ### Stored GET webhooks are parked
 
 `GET` was removed from the `method` select and from `WebhookSchema.method`:
@@ -326,6 +366,51 @@ never rewritten to another one — sending a POST to an endpoint configured for
 GET would be a different request. To bring the webhook back, edit it and set
 the method to `POST`, `PUT`, `PATCH` or `DELETE`, whichever the endpoint
 accepts a body on; it re-arms at the next periodic cache refresh.
+
+### The most notices about one record
+
+One webhook sends at most 1,000 notices of one kind of change (created, updated
+or deleted) about one record in 60 minutes. The next one is not sent. It is
+recorded, so nothing is dropped without a trace, and the webhook stays on:
+
+- **What is recorded.** Each change past the limit is written to
+  `sys_http_delivery` with status `dead` (shown as **Given up**) and 0 attempts.
+  Its `error` begins `Not sent:` and names the webhook, the record, the limit and
+  what to do. Such a row cannot be redelivered.
+- **What goes on.** The change to the record is saved as always. Notices about
+  other records, other kinds of change and other webhooks are still sent.
+- **When it starts again.** By itself, as soon as fewer than 1,000 notices of
+  that kind about that record were sent in the last 60 minutes. Refused ones do
+  not count.
+
+The numbers are fixed; there is no setting for them. They are counted on the
+stored deliveries, so servers that share a database share the count and a restart
+keeps it. Changes made at the same moment can pass the number by as many as are
+under way.
+
+Some notices go out without the limit:
+
+- a bulk event, which names no record;
+- one whose `dedup_key` is stored as a digest (§4.3), because the digest does not
+  show the record;
+- one whose count cannot be read, or is not read within 5 seconds. The server log
+  says so once, until a read works again. A host that keeps its deliveries
+  anywhere but the default `sys_http_delivery` table has no count to read.
+
+**Ignore the changes you wrote yourself.** A receiver that writes back to the
+record it was told about gets a notice of its own change. Make it stop there:
+
+- **Compare the actor.** Let the receiver write with an account of its own and
+  skip every notice whose body `userId` (§4.1) is that account's id. The key is
+  absent when the write named no user.
+- **Write only what differs.** Compare the record in the notice with what you are
+  about to write, and send nothing when they are equal. This also covers two
+  systems that write in turn.
+
+**After a large number of ordinary changes**, for example an import that updates
+more than 1,000 lines of one order and with each line the order's total, let the
+receiving system read the record again: the last notice it got may not be the last
+change.
 
 ### 3.2 `sys_http_delivery`
 
@@ -437,6 +522,7 @@ is the spec's `DataEvent` (`@objectstack/spec/api`) — validated against
     recordId: 'acc_1',            // REQUIRED — the record the event is about
     changes: { status: 'active' },// update only: the submitted payload
     after: { id: 'acc_1', … },    // create/update only: the written row
+    owningCompanyId: 'bu_east',   // when the record belongs to a company
     userId: 'usr_1',              // when the write names an actor
     timestamp: '<ISO 8601>',
   },
@@ -531,11 +617,17 @@ For each incoming event the subscriber:
 
 1. Loads `sys_webhook` rows where `active = true`, and the declared
    webhooks switched on (§3.0), whose `object_name` matches the event's
-   object AND whose `triggers` include the event's action. An event on
+   object AND whose `triggers` include the event's action AND whose
+   `record_company_id`, when set, is the company of the record. An event on
    `sys_http_delivery` or `sys_webhook` matches nothing
    ([see above](#objects-a-webhook-cannot-subscribe-to)).
-2. For each match, builds the payload (§5).
-3. Enqueues a `sys_http_delivery` row (`source = 'webhook'`).
+2. For each match, builds the payload (§5). The name of the record's company is
+   read once and then held in memory; it is read again after a business unit
+   changes and at each cache refresh. One more read asks whether the webhook has
+   reached [its limit for this record](#the-most-notices-about-one-record). A row
+   that waits for a read keeps its place, so later events do not overtake it.
+3. Enqueues a `sys_http_delivery` row (`source = 'webhook'`), or records it as
+   not sent when the limit is reached.
 
 ### 4.3 Stage 3 — Persist
 
@@ -650,6 +742,8 @@ on top:
 ```json
 {
   // ...fields from the originating event payload
+  "owningCompanyId": "bu_east",
+  "owningCompanyName": "East Trading Ltd",
   "object": "account",
   "recordId": "acc_123",
   "action": "updated",
@@ -665,6 +759,15 @@ Notes:
 - **`timestamp`** — event timestamp, an ISO 8601 string (passed through
   unchanged from the originating realtime event's `timestamp` field — not
   an epoch-ms number).
+- **`owningCompanyId`** and **`owningCompanyName`** — the company the record
+  belongs to (a business unit of kind `company`, the record's
+  `owning_company_id`), so a receiver can route the message without a second
+  call. A create, an update and a delete carry them. A record that belongs to no
+  company carries neither key, so an organization without companies sends the
+  same body as before. Route on the id. The name is for people: it can change,
+  and it is absent where it could not be read or the record belongs to no
+  organization. A bulk event names no company. The company says whose record it
+  is. It is not a permission, and it does not decide who may read the record.
 - Any additional fields the event carried (e.g. record snapshot data) are
   spread in first. These four are written **last**, so the envelope always
   describes the event even if a publisher's payload happens to carry a field
@@ -821,9 +924,10 @@ envelope — `{ success: false, error: { code, message } }` — with `401`
 `RESOURCE_NOT_FOUND`, `409` `DELIVERY_NOT_ELIGIBLE`, or `409`
 `DELIVERY_NEVER_SENT`. The last one is the refusal behind the table
 row above: a row with `attempts = 0` is a durable record of a delivery that
-could never be prepared — its webhook's signing secret could not be decrypted,
-or the stored webhook carries the retired method `GET` ([see
-above](#stored-get-webhooks-are-parked)); the row's `error`, which the refusal
+was never sent — its webhook's signing secret could not be decrypted,
+the stored webhook carries the retired method `GET` ([see
+above](#stored-get-webhooks-are-parked)), or the webhook had reached its [limit
+for the record](#the-most-notices-about-one-record); the row's `error`, which the refusal
 quotes, says which — so it carries **no HMAC signature**, and re-queuing it
 would not replay anything, it would send the payload for the first time and
 send it unsigned. Fix the cause the recorded reason names instead; subsequent
@@ -888,7 +992,8 @@ partition is in flight at a time (default 8 partitions per node). Both
 > **Not yet implemented.** Per-receiver rate limiting (tracking request rate
 > per `hostname(url)` and delaying further requests to a busy host) is future
 > work — see Phase 4 of the plan below. Today nothing shields a receiver from
-> bulk traffic beyond the sequential-per-partition send loop.
+> bulk traffic beyond the sequential-per-partition send loop and the [limit for
+> one record](#the-most-notices-about-one-record).
 
 ## 10. Observability
 
@@ -935,7 +1040,8 @@ A precise table of what the runtime promises and what it does not.
 | DNS / connect / TLS error                | Treated as 5xx — retry per backoff.                         |
 | Timeout (per-attempt)                    | Treated as 5xx — retry per backoff.                         |
 | Network partition between dispatcher and DB | Worker pauses; row stays `pending`. On reconnect, normal claim resumes. |
-| Two events for the same record arrive out of order | No explicit ordering primitive; holds today only because a single node runs the emit → match → enqueue path synchronously (see §4.1). Not guaranteed across nodes. |
+| One webhook sent 1,000 notices of one kind about one record in 60 minutes | The next ones are recorded as `dead` with 0 attempts and a reason, and not sent, until fewer than 1,000 were sent in the last 60 minutes ([details](#the-most-notices-about-one-record)). |
+| Two events for the same record arrive out of order | No explicit ordering primitive. Within one node the enqueues are handed over in the order the events were published, each after what it reads first (§4.2). Not guaranteed across nodes. |
 | Duplicate delivery (at-least-once)       | Receiver gets the same `X-Objectstack-Delivery` id twice. Must dedupe on that header — we provide the key, can't enforce. |
 
 ## 13. Plugin location & layering

@@ -34,14 +34,13 @@ import {
   useSidebar,
 } from '@object-ui/components';
 import {
-  Clock,
   Star,
   StarOff,
   LayoutGrid,
   Layers,
   Search,
 } from 'lucide-react';
-import { NavTargetLink, NavigationGroupSection, NavigationRenderer, hasVisibleNavigationItems, type NavItemActionContext } from '@object-ui/layout';
+import { NavTargetLink, NavigationGroupSection, NavigationRenderer, type NavItemActionContext } from '@object-ui/layout';
 import type { NavigationArea, NavigationItem } from '@object-ui/types';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useAuth, useWorkspaceAdminStatus } from '@object-ui/auth';
@@ -60,14 +59,13 @@ import { appSegmentOf } from '../console/home/appLastOpened.js';
 import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
 import { useNavMemberGates } from '../hooks/useNavMemberGates.js';
 import { matchAppBySegment } from '../utils/index.js';
-import { appAddressSegment, appIdentityKey } from '../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey, navigationOnAppAddress } from '../utils/appRoute.js';
 import { withoutUnreadableObjectEntries } from '../utils/navObjectReadGate.js';
 import { useHomePath } from '../hooks/useHomePath.js';
 // Aliased for symmetry with objectui's own `resolveKeyedI18nLabel` above (the
 // names stopped colliding in objectui#4167): this is the spec's resolver (new in
 // @objectstack/spec 17.0.0-rc.6) for the INLINE per-locale map form of
 // `I18nLabel`, not for a translation-key ref.
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import { useObjectTranslation } from '@object-ui/i18n';
 // The served app label as given; the `{ns}.apps.{name}.label` bundle lookup
 // only for an app no server translated (objectstack#30311).
@@ -113,7 +111,13 @@ import {
 } from './conversationFavorites.js';
 import { resolveAiApiBase } from '../hooks/aiApiBase.js';
 import { useDesignModeActive } from './designMode.js';
-import { electSidebarArea, type SidebarAreaRoute } from './sidebarAreaElection.js';
+import type { DesignModeAreas } from './designModeAreas.js';
+import { areaAddressesRoute, electSidebarArea, pickedArea, type SidebarAreaRoute } from './sidebarAreaElection.js';
+import { areasAsDrawn, areasOnAppAddress, hasAreas, landingAreaId, visibleAppAreas, type OpenAppAreas } from './appAreas.js';
+import { pageToRemember, readAreaMemory, rememberArea } from './areaPages.js';
+import { useAreaPageScope } from './useAreaNavigation.js';
+import { usePublishOpenAppAreas } from './OpenAppAreasContext.js';
+import { AppAreaName, useAreaLabel } from './MenuAppAreas.js';
 import type { FavoriteItem } from '../hooks/useFavorites.js';
 import { usePhoneAppHomeSlot } from './PhoneAppHome.js';
 import { useSidebarFooterSlot } from './sidebarFooterSlot.js';
@@ -257,6 +261,7 @@ export function UnifiedSidebar({
   const { isMobile, setOpenMobile } = useSidebar();
   const location = useLocation();
   const { t, language } = useObjectTranslation();
+  const areaName = useAreaLabel();
   const { appLabel } = useServedAppLabel();
   const { context, currentAppName } = useNavigationContext();
   const { user, activeOrganization } = useAuth();
@@ -437,14 +442,26 @@ export function UnifiedSidebar({
   // Area management.
   //
   // Area visibility is DERIVED from the items inside (objectui#3311 /
-  // objectui#3319): the switcher offers an area iff at least one of its
-  // navigation items survives the same item-level guards NavigationRenderer
-  // applies (`visible`, `requiredPermissions`, runtime capabilities,
-  // action-dispatcher presence). The active area is elected among the
-  // VISIBLE areas only, so the user is never landed in — or stranded on —
-  // an area that renders nothing. Same derivation as `AppSchemaRenderer`
-  // (@object-ui/layout); the predicate is shared, not re-implemented.
-  const areas: NavigationArea[] = activeApp?.areas || [];
+  // objectui#3319): an area is offered iff at least one of its navigation
+  // items survives the same item-level guards NavigationRenderer applies
+  // (`visible`, `requiredPermissions`, runtime capabilities, action-dispatcher
+  // presence). The active area is elected among the VISIBLE areas only, so the
+  // user is never landed in — or stranded on — an area that renders nothing.
+  // The app menus ask the same function for every other app (`visibleAppAreas`,
+  // objectstack#46242). They offer the areas under the app's name; this
+  // sidebar lists them itself only where a host draws no such menu.
+  //
+  // Both trees are read on the app's own address (objectstack#46233), before
+  // anything below asks which entry the route addresses. Memoised for cost
+  // only: the rows are memoised on their entries (objectstack#37575).
+  const areas: NavigationArea[] = React.useMemo(() => areasOnAppAddress(apps, activeApp), [apps, activeApp]);
+  const appNavigationTree: NavigationItem[] | undefined = React.useMemo(
+    () =>
+      activeApp?.navigation
+        ? navigationOnAppAddress(apps, activeApp, activeApp.navigation as NavigationItem[])
+        : activeApp?.navigation,
+    [apps, activeApp],
+  );
   // An entry bound to an object the caller may not read is not drawn
   // (objectui#12109): the tree is pruned HERE, before it reaches the layout,
   // because no callback the layout asks answers "may this member read this
@@ -454,16 +471,11 @@ export function UnifiedSidebar({
   // back as the very array it was, so a caller who may read everything hands
   // the layout the authored tree, and nothing downstream keys on the identity
   // of a pruned one (AGENTS.md #10).
-  const readableAreas = areas.map((area) => {
-    if (!area.navigation) return area;
-    const navigation = withoutUnreadableObjectEntries(area.navigation, can);
-    return navigation === area.navigation ? area : { ...area, navigation };
-  });
   // The Account app's `grp_account_menu` is the account menu's rows, never
   // this sidebar's (objectstack#39901).
-  const readableAppNavigation: NavigationItem[] | undefined = activeApp?.navigation
-    ? withoutUnreadableObjectEntries(withoutAccountMenuGroup(activeApp.navigation as NavigationItem[]), can)
-    : activeApp?.navigation;
+  const readableAppNavigation: NavigationItem[] | undefined = appNavigationTree
+    ? withoutUnreadableObjectEntries(withoutAccountMenuGroup(appNavigationTree), can)
+    : appNavigationTree;
   // A `doc` entry the member may not read is not drawn (objectui#10188) —
   // defence in depth behind the server's app read, which already drops it
   // (objectstack#19790). Asked only in an app: on Home `activeApp` is merely
@@ -471,18 +483,21 @@ export function UnifiedSidebar({
   const checkDocTarget = useNavDocTargetCheck(
     context === 'app' ? [activeApp?.navigation, ...areas.map((area) => area.navigation)] : [],
   );
-  const visibleAreas = readableAreas.filter((area) =>
-    hasVisibleNavigationItems(area.navigation, {
-      evaluateVisibility: evalVis,
-      checkPermission: checkPerm,
-      checkCapability: checkCap,
-      checkDocTarget,
-      // This sidebar always wires `onAction={dispatchNavAction}` on its
-      // NavigationRenderer (framework#4509), so `action` items render and
-      // count as area content.
-      hasActionHandler: !!dispatchNavAction,
-    }),
-  );
+  const areaGates = {
+    evaluateVisibility: evalVis,
+    checkPermission: checkPerm,
+    checkCapability: checkCap,
+    checkDocTarget,
+    can,
+    // This sidebar always wires `onAction={dispatchNavAction}` on its
+    // NavigationRenderer (framework#4509), so `action` items render and
+    // count as area content.
+    hasActionHandler: !!dispatchNavAction,
+  };
+  const visibleAreas = visibleAppAreas(areas, areaGates);
+  // A page's area is judged by the entries drawn for this member: a hidden
+  // entry with the same address in another area claims no page (objectstack#46242).
+  const drawnAreas = areasAsDrawn(visibleAreas, areaGates);
   // The route the area election reads: in an app, the area whose navigation
   // holds the entry the current page addresses is shown (`electSidebarArea`).
   const areaRoute: SidebarAreaRoute | null =
@@ -494,25 +509,98 @@ export function UnifiedSidebar({
           templateContext: navTemplateContext,
         }
       : null;
-  const [activeAreaId, setActiveAreaId] = React.useState<string | null>(
-    () => electSidebarArea(visibleAreas, null, areaRoute),
+  const { userId: areaUserId, orgId: areaOrgId } = useAreaPageScope();
+  const electArea = (currentId: string | null): string | null => {
+    return electSidebarArea(drawnAreas, currentId, areaRoute, {
+      picked: pickedArea(location.state),
+      // The app's root is a phone's home: the area last used in this browser,
+      // else the one holding the app's declared landing.
+      home: activeAppKey
+        ? [
+            readAreaMemory({ userId: areaUserId, orgId: areaOrgId }, activeAppKey).last,
+            landingAreaId(activeApp?.landing, drawnAreas, evalVis),
+          ]
+        : [],
+    });
+  };
+  // Kept with the app it was chosen in: another app may use the same area ids.
+  const [areaChoice, setAreaChoice] = React.useState<{ appKey: string | undefined; id: string | null }>(() => ({
+    appKey: activeAppKey,
+    id: electArea(null),
+  }));
+  if (areaChoice.appKey !== activeAppKey) setAreaChoice({ appKey: activeAppKey, id: electArea(null) });
+  const activeAreaId = areaChoice.appKey === activeAppKey ? areaChoice.id : null;
+  const setActiveAreaId = React.useCallback(
+    (id: string) => {
+      setAreaChoice({ appKey: activeAppKey, id });
+      if (activeAppKey) rememberArea({ userId: areaUserId, orgId: areaOrgId }, activeAppKey, id, null);
+    },
+    [activeAppKey, areaUserId, areaOrgId],
   );
 
-  const visibleAreaIds = visibleAreas.map((a) => a.id).join(',');
+  // Of the entries, not the areas alone: one that is judged late (it waits for a
+  // read) can be the open page's, in an area other entries had shown already.
+  const drawnEntryIds = JSON.stringify(drawnAreas.map((area) => [area.id, area.navigation.map((entry) => entry.id)]));
+  const statePick = pickedArea(location.state);
 
-  // Re-elect when the app, the visible-area set or the route changes. The
+  // Re-elect when the app, the entries drawn or the route changes. The
   // current area stays while it is still visible and the page is one of its
   // entries' (or no area's), so merely REVEALING a new area never steals the
   // user's selection, and a user's own pick holds on a page it addresses.
+  //
+  // The page is remembered for the area elected here, not for the one shown a
+  // frame earlier, and only when an entry of that area addresses it.
   React.useEffect(() => {
-    setActiveAreaId((prev) => electSidebarArea(visibleAreas, prev, areaRoute));
-  }, [activeAppKey, visibleAreaIds, location.pathname, location.search, context]);
+    const id = electArea(activeAreaId);
+    setAreaChoice((prev) => (prev.appKey === activeAppKey && prev.id === id ? prev : { appKey: activeAppKey, id }));
+    const elected = drawnAreas.find((area) => area.id === id);
+    if (elected && areaRoute && activeAppKey && hasAreas(visibleAreas) && areaAddressesRoute(elected, areaRoute)) {
+      rememberArea(
+        { userId: areaUserId, orgId: areaOrgId },
+        activeAppKey,
+        elected.id,
+        pageToRemember(location, areaRoute.basePath),
+      );
+    }
+  }, [activeAppKey, drawnEntryIds, location.pathname, location.search, statePick, context, areaUserId, areaOrgId]);
 
   // Resolve navigation items. The render-time `?? visibleAreas[0]` fallback
   // covers the frame between a gating change hiding the active area and the
   // effect above re-electing.
   const activeArea = visibleAreas.find((a) => a.id === activeAreaId) ?? visibleAreas[0];
   const appNavigation: NavigationItem[] = activeArea?.navigation || readableAppNavigation || [];
+  const openAreas: OpenAppAreas | null =
+    context === 'app' && activeApp && activeAppKey && areaRoute && !docsPortal
+      ? {
+          app: activeApp,
+          appKey: activeAppKey,
+          basePath: areaRoute.basePath,
+          areas: visibleAreas,
+          gates: areaGates,
+          templateContext: navTemplateContext,
+          activeAreaId: activeArea?.id ?? null,
+          showArea: setActiveAreaId,
+        }
+      : null;
+  usePublishOpenAppAreas(openAreas);
+
+  // objectstack#46246 — in the design mode the menu's editor says which areas
+  // the app has, the ones this admin is not shown included. Picking one changes
+  // the menu being edited and opens no page; the pick holds until the page
+  // moves the sidebar to another area.
+  const [designAreas, setDesignAreas] = React.useState<DesignModeAreas | null>(null);
+  const [designPick, setDesignPick] = React.useState<{ appKey?: string; at: string | null; id: string } | null>(null);
+  const shownAreaId = activeArea?.id ?? null;
+  if (designPick && (!designMode || designPick.appKey !== activeAppKey || designPick.at !== shownAreaId)) setDesignPick(null);
+  // One the editor does not hold, or has deleted since, is no area to edit: it falls back to the first.
+  const designAreaId =
+    [designPick?.id, shownAreaId].find((id) => id && (!designAreas || designAreas.areas.some((area) => area.id === id))) ??
+    designAreas?.areas[0]?.id ??
+    null;
+  const pickDesignArea = React.useCallback(
+    (id: string) => setDesignPick({ appKey: activeAppKey, at: shownAreaId, id }),
+    [activeAppKey, shownAreaId],
+  );
 
   // Home navigation items. For workspace admins we surface the full system
   // ("Administration") nav right here on /home — previously the home context
@@ -817,11 +905,13 @@ export function UnifiedSidebar({
             </SidebarGroup>
           )}
 
-          {/* Area Switcher — offered only when MULTIPLE areas are visible;
+          {/* Area Switcher — for a host that draws this sidebar without the
+              console's head and top bar, whose app menus list the areas
+              (objectstack#46242). Offered only when MULTIPLE areas are visible;
               area visibility is derived from the items inside (#3319) */}
-           {visibleAreas.length > 1 && (
+           {!railOverlay && hasAreas(visibleAreas) && (
              <SidebarGroup>
-               <SidebarGroupLabel className={`flex items-center gap-1.5 ${HIDDEN_ICON_LABEL_NOT_FOCUSABLE}`}>
+               <SidebarGroupLabel className={`flex items-center gap-1.5 text-foreground/[0.68] ${HIDDEN_ICON_LABEL_NOT_FOCUSABLE}`}>
                  <Layers className="h-3.5 w-3.5" />
                  {t('sidebar.area', { defaultValue: 'Area' })}
                </SidebarGroupLabel>
@@ -830,12 +920,7 @@ export function UnifiedSidebar({
                    {visibleAreas.map((area) => {
                      const AreaIcon = getIcon(area.icon);
                      const isActiveArea = area.id === activeArea?.id;
-                     // `NavigationArea.label` is the spec's `I18nLabel`,
-                     // widened in @objectstack/spec 17.0.0-rc.6 to
-                     // `string | Record<string, string>`, so the inline
-                     // per-locale form has to be resolved before it reaches a
-                     // text slot or it renders as `[object Object]`.
-                     const areaLabel = resolveInlineI18nLabel(area.label, language);
+                     const areaLabel = areaName(area);
                      return (
                        <SidebarMenuItem key={area.id}>
                          <SidebarMenuButton
@@ -858,12 +943,15 @@ export function UnifiedSidebar({
                labels above resolve in, so an entry label written as an inline
                locale map reads the viewer's entry too (objectui#11299).
                objectstack#36363 — while the design mode is on, the app's
-               menu is drawn by its editor instead (an app whose menu is split
-               in areas keeps its menu: the card edits `navigation`). */}
-           {designMode && where === 'sidebar' && context === 'app' && activeApp && areas.length === 0 ? (
+               menu is drawn by its editor instead, one area's at a time in an
+               app that has areas (objectstack#46246). */}
+           {designMode && where === 'sidebar' && context === 'app' && activeApp ? (
              <React.Suspense fallback={null}>
                <DesignModeMenu
                  app={activeApp}
+                 areaId={designAreaId}
+                 onAreas={setDesignAreas}
+                onPickArea={pickDesignArea}
                  basePath={basePath}
                  resolveTargetLabel={resolveNavTargetLabel}
                  resolveTargetIcon={resolveNavTargetIcon}
@@ -928,7 +1016,11 @@ export function UnifiedSidebar({
           <div className="flex min-h-[44px] items-center gap-2.5 px-2" data-testid="mobile-sidebar-app">
             <AppMark app={activeApp} size="md" />
             <span className="flex-1 truncate text-[15px] font-semibold">
-              {appLabel(activeApp)}
+              {railOverlay && activeArea && hasAreas(visibleAreas) ? (
+                <AppAreaName app={appLabel(activeApp)} area={areaName(activeArea)} />
+              ) : (
+                appLabel(activeApp)
+              )}
             </span>
             <Link to={homePath} onClick={() => setOpenMobile(false)} data-testid="mobile-sidebar-home" aria-label={t('layout.appSwitcher.allApps', { defaultValue: 'All apps' })} title={t('layout.appSwitcher.allApps', { defaultValue: 'All apps' })} className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring">
               <LayoutGrid className="h-5 w-5" />
@@ -947,11 +1039,18 @@ export function UnifiedSidebar({
             {docsPortal ? (
               // objectstack#37197 — the portal is in no app: a neutral head
               // that opens the app list, with no app checked.
-              <SidebarDocsPortalMenu onAppChange={(segment) => confirmUnsavedLeave(() => onAppChange?.(segment))} />
+              <SidebarDocsPortalMenu onAppChange={(segment) => confirmUnsavedLeave(() => onAppChange?.(segment))} gates={areaGates} />
             ) : (
               <SidebarAppMenu
                 activeAppName={activeAppName ?? activeAppKey ?? activeApp.name}
                 onAppChange={(segment) => confirmUnsavedLeave(() => onAppChange?.(segment))}
+                openAreas={openAreas}
+                gates={areaGates}
+                designAreas={
+                  designMode && designAreas && hasAreas(designAreas.areas)
+                    ? { ...designAreas, activeAreaId: designAreaId, onPick: pickDesignArea }
+                    : null
+                }
               />
             )}
             <LocalizedSidebarTrigger
@@ -1019,12 +1118,7 @@ export function UnifiedSidebar({
              />
            ) : recentItems.length > 0 && (
              <NavigationGroupSection
-               label={
-                 <span className="flex items-center gap-1.5">
-                   <Clock className="h-3.5 w-3.5" />
-                   {t('sidebar.recent', { defaultValue: 'Recent' })}
-                 </span>
-               }
+               label={t('sidebar.recent', { defaultValue: 'Recent' })}
                open={sections.recent}
                onOpenChange={onRecentOpenChange}
                isMobile={isMobile}
@@ -1103,7 +1197,7 @@ export function UnifiedSidebar({
            {/* Starred Apps */}
            {favorites.filter(f => f.type === 'object' || f.type === 'dashboard' || f.type === 'page').length > 0 && (
              <SidebarGroup>
-               <SidebarGroupLabel className={`flex items-center gap-1.5 ${HIDDEN_ICON_LABEL_NOT_FOCUSABLE}`}>
+               <SidebarGroupLabel className={`flex items-center gap-1.5 text-foreground/[0.68] ${HIDDEN_ICON_LABEL_NOT_FOCUSABLE}`}>
                  <Star className="h-3.5 w-3.5" />
                  {t('sidebar.starred', { defaultValue: 'Starred' })}
                </SidebarGroupLabel>

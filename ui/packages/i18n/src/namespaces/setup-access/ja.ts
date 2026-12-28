@@ -98,7 +98,6 @@ const ja = {
         colFrom: "付与元",
         scope: {
           default: "オブジェクトの既定",
-          levelHint: "「{{scopeUnit}}」と「{{scopeUnitAndBelow}}」にはエンタープライズ版の階層機能が必要です。オープンソース版では「{{scopeOwn}}」になります。",
         },
         viaEveryone: "{{set}}（全メンバー）",
         rulesNote: "レコード範囲は、各権限セットの「レコード範囲ルール」によってさらに広がります。ルール同士は OR で組み合わされます。",
@@ -488,6 +487,19 @@ const ja = {
       },
     },
 
+    companies: {
+      title: "担当範囲の会社",
+      hint: "割り当てがどの会社に及ぶかは、その部門で決まります。ここでは表示するだけです。本人が見られるレコードは、本人の権限で決まります。",
+      covers: "担当する会社：{{companies}}",
+      none: "担当する会社はありません",
+      unnamed: "名前を表示できない会社",
+      showAll: "すべての会社を表示",
+      followEach: "どの会社に及ぶかは、それぞれの本人の部門で決まります。",
+      failed: "担当する会社を読み込めませんでした。",
+      withoutPosition: "役職によらずに付与された権限",
+      sep: "、",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "このページを開くには {{capability}} 権限が必要です。App Studio に入るときに必要な権限と同じです。",
@@ -633,6 +645,7 @@ const ja = {
           own_and_reports: "本人と部下が所有するレコードと、既定で見えるレコード",
           unit: "本人の部門が所有するレコードと、既定で見えるレコード",
           unit_and_below: "本人の部門と下位部門が所有するレコードと、既定で見えるレコード",
+          company: "本人の会社のすべてのレコードと、既定で見えるレコード",
           org: "組織内の誰かが所有するレコードと、既定で見えるレコード",
           default: "既定のとおり（「{{owd}}」）",
           rowRule: "権限セット{{sets}}の行レベルのルールで許可されたレコードのみ",
@@ -926,6 +939,7 @@ const ja = {
         system: "システム機能", viewModifyAll: "「{{obj}}」の「すべて参照」または「すべて変更」",
         viewAllFields: "「{{obj}}」のすべての項目", deleteTransfer: "「{{obj}}」の削除、ごみ箱の管理、移管のいずれか",
         export: "「{{obj}}」のエクスポート", guestWildcard: "すべてのオブジェクトへのアクセス", guestEdit: "「{{obj}}」の編集", guestDeleteOwn: "「{{obj}}」の自分が所有するレコードの削除",
+        guestCompanyScope: "「{{obj}}」のレコード範囲「自社」",
       },
       adj: {
         adjust: "調整", done: "調整を終了", intro: "{{app}} の既定から {{n}} 件を調整", header: "{{count}} か所を調整済み",

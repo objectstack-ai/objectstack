@@ -51,6 +51,7 @@ import {
   readLookupAutofillTargets,
   withheldAutofillMessage,
   withheldAutofillNow,
+  writesPastLocks,
   withheldStillStands,
   copiedAutofillMessage,
   copiedAutofillNow,
@@ -59,6 +60,8 @@ import {
   type LookupAutofillPair,
   type WithheldAutofill,
 } from './lookupAutofill.js';
+import { sameNamedPickWrites } from './GridField.js';
+import { linePickOf, type LastPick } from './linePicks.js';
 import { fillsAfterPick } from './pickOverwriteRule.js';
 import { useFollowedParentRead } from './followedParentRow.js';
 import { getCellRendererResolver } from './_cell-renderer-bridge.js';
@@ -1309,7 +1312,11 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   useEffect(() => {
     if (refusedAutofillField !== undefined) warnAutofillRefused(refusedAutofillField);
   }, [refusedAutofillField]);
+  // Set in a line's full form alone: the pick then fills what the line grid's
+  // fills, going on from the picks made there (objectstack#46308).
+  const linePick = autofillPairs && linePickOf(fieldMeta);
   const onAutofill = props.onAutofill;
+  const isPickTargetLocked = props.isPickTargetLocked;
 
   /**
    * The cross-currency rule of a pick in a record form (objectstack#36249):
@@ -1319,15 +1326,16 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * target's is its definition's, which the record form stamps on this field
    * (`withLookupAutofillTargets`), read on the record being edited. A target
    * that follows its parent's currency reads the parent's code, read once
-   * for the parent the record holds, as the amount box itself does.
+   * for the parent the record holds, as the amount box itself does. A line's
+   * form is told the code by its document, which may not be saved yet.
    */
   const { currency: homeCurrency } = useLocalization();
   // A stamp that names no target (the schema had not loaded, or no target is
   // a field of the object) judges no currency: every value copies as before.
   const currencyTargets = autofillTargets && Object.keys(autofillTargets).length > 0 ? autofillTargets : undefined;
   const followingTarget = useMemo(
-    () => (currencyTargets ? Object.values(currencyTargets).find((d) => recordCurrencyPath(d as never)) : undefined),
-    [currencyTargets],
+    () => (currencyTargets ? Object.entries(currencyTargets).find(([target, d]) => recordCurrencyPath(d as never) && !linePick?.followedCurrency(target))?.[1] : undefined),
+    [currencyTargets, linePick],
   );
   const { record: editedRecordForCurrency, state: followedParentState } = useFollowedParentRead(
     followingTarget as never,
@@ -1350,6 +1358,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         home: homeCurrency,
         sourceCurrency: (source, v) => pickedAmountCurrencyOf(sourceFields?.[source] as never, v, row),
         targetCurrency: (target, writes) => {
+          const ofDocument = linePick?.followedCurrency(target);
+          if (ofDocument) return ofDocument;
           const def = currencyTargets[target];
           if (followedParentUnread && recordCurrencyPath(def as never)) {
             return amountCurrencyOf(def as never) ? { kind: 'unread' } : undefined;
@@ -1358,7 +1368,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         },
       };
     },
-    [currencyTargets, refObjectSchema, homeCurrency, editedRecordForCurrency, followedParentUnread],
+    [currencyTargets, linePick, refObjectSchema, homeCurrency, editedRecordForCurrency, followedParentUnread],
   );
   /**
    * What the last fill left unwritten and the amounts it copied (with the
@@ -1382,23 +1392,35 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * emptied since. So a clear, or a pick that writes nothing into a target,
    * leaves the target an earlier pick's fill (objectstack#43687), as in the
    * line grid. A value the field held from the stored record was never picked
-   * here, so its targets stay.
+   * here, so its targets stay. On a line the memory is the line's own.
    */
-  const pickFillsRef = useRef<{ readonly id: string; readonly filled: Record<string, unknown> } | null>(null);
+  const pickFillsRef = useRef<LastPick | null>(null);
+  const rememberPick = useCallback((pick: LastPick, written: Record<string, unknown>) => {
+    pickFillsRef.current = pick;
+    linePick?.picked(pick, written);
+  }, [linePick]);
   const fillDeclaredTargets = useCallback(
     (row: Record<string, unknown> | undefined) => {
       if (!autofillPairs?.length || !onAutofill || !row) return;
       const heldId = normalizeId(value);
-      const last = pickFillsRef.current;
-      const filled = last && (heldId == null || heldId === '' || String(heldId) === last.id) ? last.filled : {};
+      const last = linePick ? linePick.last() : pickFillsRef.current;
+      const filled = last && (heldId == null || heldId === '' || String(heldId) === String(last.id)) ? last.filled : {};
       const current = resolvedDependentValues ?? {};
-      const writes = autofillPairs.flatMap((pair) => declaredPickWrites([pair], row, current, { [pair.source]: filled[pair.target] }));
-      const { patch, withheld, copied } = judgePickWrites(writes, currencyFor(row));
-      pickFillsRef.current = { id: String(recordValue(row, idField)), filled: fillsAfterPick(filled, current, patch) };
+      const writes = autofillPairs.flatMap((pair) => {
+        const earlier = { [pair.source]: filled[pair.target] };
+        return linePick?.copies.has(pair.target)
+          ? sameNamedPickWrites(pair.target, row, current, earlier, linePick.startedOn())
+          : declaredPickWrites([pair], row, current, earlier);
+      });
+      const picked = recordValue(row, idField);
+      const kept = writesPastLocks(writes, linePick ? linePick.lockAt(current, picked) : isPickTargetLocked && ((target, values) =>
+        isPickTargetLocked(target, { picked, values, definition: autofillTargets?.[target] })));
+      const { patch, withheld, copied } = judgePickWrites(kept, currencyFor(row));
+      rememberPick({ id: recordValue(row, idField), filled: fillsAfterPick(filled, current, patch) }, patch);
       noteWithheld(recordValue(row, idField), withheld, copied ?? []);
       if (Object.keys(patch).length > 0) onAutofill(patch);
     },
-    [autofillPairs, onAutofill, normalizeId, value, idField, resolvedDependentValues, currencyFor, noteWithheld],
+    [autofillPairs, autofillTargets, linePick, rememberPick, onAutofill, isPickTargetLocked, normalizeId, value, idField, resolvedDependentValues, currencyFor, noteWithheld],
   );
 
   /**
@@ -1416,6 +1438,9 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * else: from then on a pick fills, by the pick rule. What it filled is
    * kept as an earlier pick's (`pickFillsRef`), so the next pick replaces it
    * exactly as it replaces what a pick filled.
+   *
+   * On a line it fills the declared targets alone: a line grid copies by name
+   * on a pick only, so a cell somebody emptied there stays empty here.
    */
   const openingValue = props.openingValue;
   const openingFilledRef = useRef<string | null>(null);
@@ -1441,16 +1466,18 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     openingFilledRef.current = key;
     setPickedRecords((prev) => mergeRowsByValue(prev, [row], idField));
     const { patch, withheld, copied } = planDeclaredLookupAutofill(
-      autofillPairs.map(({ target, source }) => ({ target, source })),
+      autofillPairs.filter(({ target }) => !linePick?.copies.has(target)).map(({ target, source }) => ({ target, source })),
       row,
       resolvedDependentValues,
       null,
       currencyFor(row),
     );
-    pickFillsRef.current = { id: key, filled: fillsAfterPick({}, resolvedDependentValues ?? {}, patch) };
+    const last = linePick?.last();
+    const earlier = last && String(last.id) === key ? last.filled : {};
+    rememberPick({ id: recordValue(row, idField), filled: fillsAfterPick(earlier, resolvedDependentValues ?? {}, patch) }, patch);
     noteWithheld(key, withheld, copied ?? []);
     if (Object.keys(patch).length > 0) onAutofill(patch, { opening: true });
-  }, [autofillPairs, onAutofill, openingValue, value, normalizeId, hydratedRecords, idField, resolvedDependentValues, autofillCurrency, refSchemaSettled, followedParentPending, currencyFor, noteWithheld]);
+  }, [autofillPairs, linePick, rememberPick, onAutofill, openingValue, value, normalizeId, hydratedRecords, idField, resolvedDependentValues, autofillCurrency, refSchemaSettled, followedParentPending, currencyFor, noteWithheld]);
 
   /**
    * Commit a pick. `row` is the record `option` was built from.

@@ -1,6 +1,6 @@
 # ADR-0105: Group Tenancy Posture — Organization Scope as a First-Class Authorization Dimension
 
-**Status**: Accepted (2026-07-27; proposed 2026-07-25) — Phase 0/1 implemented (#3559). Amended 2026-07-27: **D12 correction** — `group` posture activation is entitled, not open (#3570; see the D12 Amendment). Phase 2 **D8** and **D9** implemented 2026-07-28 — D8: #3645 (host seam) → #3663 (placement engine) → #3674 (`/security/my-delegable-scope`) → #3695 (issuer-grant resolution) → #3722 (`delegated_admin` + invitation role cap, #3697) → #3767 (`sys_member` governed), console objectui#2868/#2891, e2e cloud#886; the membership-role channel D8's placement replaces is closed by [ADR-0108](./0108-membership-grade-is-not-a-capability-channel.md). D9: #3824 + #3873 (see the D9 amendment below). **D12 amended 2026-09-06** by [ADR-0132](./0132-multi-organization-runtime-is-open-core.md) — the multi-org runtime moves to open core; the entitlement stays commercial. D10 **withdrawn** 2026-09-04 by maintainer ruling (「不考虑集团级模板行，作废相关需求」「不考虑 分层主数据」; recorded in [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D12 — see the note under D10); D13 not started. **D7 amended 2026-12-22** — a field that a package shipped as code adds to `sys_user` or `sys_organization` is not an entry of the whitelist module (ruling record [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783; see the D7 Amendment). **D1 amended 2026-12-23** — the `group` posture is closed to deployments: requesting it refuses the boot (see the D1 Amendment). **D7 noted 2026-12-24** — a field that an administrator adds in the interface to `sys_user` or `sys_organization` is not a whitelist entry either, and standard permissions decide who writes it (ruling record [`8020921410`](https://github.com/objectstack-ai/objectstack/issues/42761#issuecomment-8020921410) on #42761; see the note under the D7 Amendment).
+**Status**: Accepted (2026-07-27; proposed 2026-07-25) — Phase 0/1 implemented (#3559). Amended 2026-07-27: **D12 correction** — `group` posture activation is entitled, not open (#3570; see the D12 Amendment). Phase 2 **D8** and **D9** implemented 2026-07-28 — D8: #3645 (host seam) → #3663 (placement engine) → #3674 (`/security/my-delegable-scope`) → #3695 (issuer-grant resolution) → #3722 (`delegated_admin` + invitation role cap, #3697) → #3767 (`sys_member` governed), console objectui#2868/#2891, e2e cloud#886; the membership-role channel D8's placement replaces is closed by [ADR-0108](./0108-membership-grade-is-not-a-capability-channel.md). D9: #3824 + #3873 (see the D9 amendment below). **D12 amended 2026-09-06** by [ADR-0132](./0132-multi-organization-runtime-is-open-core.md) — the multi-org runtime moves to open core; the entitlement stays commercial. D10 **withdrawn** 2026-09-04 by maintainer ruling (「不考虑集团级模板行，作废相关需求」「不考虑 分层主数据」; recorded in [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D12 — see the note under D10); D13 not started. **D7 amended 2026-12-22** — a field that a package shipped as code adds to `sys_user` or `sys_organization` is not an entry of the whitelist module (ruling record [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783; see the D7 Amendment). **D1 amended 2026-12-23** — the `group` posture is closed to deployments: requesting it refuses the boot (see the D1 Amendment; the Note of 2026-12-24 after it says how D2, D4, D12 and D13 read since). **D7 noted 2026-12-24** — a field that an administrator adds in the interface to `sys_user` or `sys_organization` is not a whitelist entry either, and standard permissions decide who writes it (ruling record [`8020921410`](https://github.com/objectstack-ai/objectstack/issues/42761#issuecomment-8020921410) on #42761; see the note under the D7 Amendment).
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove), [ADR-0057](./0057-erp-authorization-core-business-units-and-scope-depth.md) (business units + scope depth), [ADR-0066](./0066-unified-authorization-model.md) (unified authz, superuser bypass), [ADR-0086](./0086-authz-metadata-config-boundary-and-cross-package-composition.md), [ADR-0090](./0090-permission-model-v2-concept-convergence.md) (permission set / position / business unit), [ADR-0091](./0091-grant-lifecycle-and-recertification.md) (validity windows), [ADR-0092](./0092-sys-user-profile-field-delegation.md) (identity write guard + field whitelist), [ADR-0093](./0093-tenancy-mode-and-membership-lifecycle.md) (tenancy service), [ADR-0095](./0095-authz-kernel-tenant-layer-and-posture-ladder.md) (tenant Layer 0, posture ladder), [ADR-0103](./0103-managedby-write-policy-and-engine-write-guard.md); cloud ADR-0016 (open/paid boundary: 强制免费、治理收费), cloud ADR-0081 (`@objectstack/organizations`)
 **Tracking**: #3541 (P0 findings F1/F2 became #3539/#3540, closed by #3559); cloud-side tracking cloud #874
@@ -195,6 +195,26 @@ correctness fixes. Existing `multi` configuration maps to `isolated`.
 > - **What stays in the code.** The `TENANCY_POSTURES` vocabulary and the
 >   `group` branches of the engine stay, unreachable from a deployment's
 >   configuration. Removing them is separate work.
+
+> **Note (2026-12-24, PR [#43799](https://github.com/objectstack-ai/objectstack/pull/43799)) —
+> how D2, D4, D12 and D13 read while `group` is refused.** The ruling the
+> amendment above records, in the maintainer's words of 2026-12-23:
+> 「停用这个模式」. The four decisions are left as written.
+>
+> - **D2.** `accessible_org_ids` is still resolved for each person, and
+>   ADR-0093 D8.1 reads it. The union filter D2 builds on it has no deployment
+>   to act in: under `isolated` the wall is equality with the active
+>   organization.
+> - **D4.** The rule stands under `single` and `isolated`. Its extension to
+>   `group` has no deployment to act in.
+> - **D12.** "Both multi-org postures" is now `isolated` alone. A deployment
+>   configured for `group` no longer reaches the probe, the fall back to
+>   `single` + `degraded` or the ADR-0093 D5 guard: it is refused by name,
+>   with or without `@objectstack/organizations` installed. The open package,
+>   which the 2026-09-06 amendment says entitles both walled postures,
+>   entitles `isolated` alone.
+> - **D13.** The path has no middle step, and the promotion of a business unit
+>   subtree to an organization is not built.
 
 **D2 — `accessible_org_ids`: core-resolved union org scope.**
 `resolveAuthzContext` resolves the caller's full set of *currently valid* org

@@ -29,7 +29,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { extractMentions, useRecordVerdict } from '@object-ui/plugin-detail';
 import { isRefusedFeedRead } from '@object-ui/plugin-detail/core';
-import { answeredLoadFailure, classifyLoadError, notifyDataChanged, useMetadata } from '@object-ui/react';
+import { answeredLoadFailure, classifyLoadError, notifyDataChanged, useMetadata, usePreviewMode } from '@object-ui/react';
 import { resolveAffordance, type AffordanceGrantPrincipal, type ConfirmationHandler, type SchemaLike } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { isCommentAuthor } from '@object-ui/collaboration';
@@ -37,6 +37,7 @@ import type { TranslateFn } from '@object-ui/i18n';
 import type { DataSource, FeedItem, Mention, Reaction } from '@object-ui/types';
 import { useObjectPresence } from '../hooks/useObjectPresence.js';
 import type { RecordPageComments } from './recordPagePayload.js';
+import { useDesignModeActive } from '../layout/designMode.js';
 
 /**
  * The discussion feed of a record that has none. A module-level constant, not
@@ -654,6 +655,13 @@ export interface RecordDiscussionInput {
    * `undefined` until the definition has loaded, and nothing is asked.
    */
   verdictObjectName: string | undefined;
+  /**
+   * The record whose editors moderate these comments, when it is not the
+   * record discussed: an attachment's comments are moderated by whoever may
+   * edit the record the file is on (objectstack#46129). `verdictObjectName`
+   * then names that record's object. Absent: `recordId`.
+   */
+  verdictRecordId?: string;
   /** The signed-in user, as the page resolves it (`resolveActionUser`). */
   currentUser: { id: string; name: string; avatar?: string };
   /** The object's `enable.feeds`: off, no comment is posted, replied to or resolved. */
@@ -676,6 +684,7 @@ export function useRecordDiscussion({
   objectName,
   recordId: pureRecordId,
   verdictObjectName,
+  verdictRecordId = pureRecordId,
   currentUser,
   feedsEnabled,
   objects,
@@ -686,6 +695,9 @@ export function useRecordDiscussion({
   verdictsWanted,
 }: RecordDiscussionInput) {
   const perms = usePermissions();
+  // Nor in the app's Design mode, where nothing on the page is saved (objectstack#46438).
+  const inDesignMode = useDesignModeActive();
+  const previewing = usePreviewMode() || inDesignMode;
   // The discussion rows, stored PER RECORD (objectui#3268): every write,
   // fetched or optimistic, goes into the slice of the record it belongs to,
   // and a mount reads only its current record's slice.
@@ -1416,7 +1428,7 @@ export function useRecordDiscussion({
   // own question answers this one from the same cache.
   const moderatesComments = useRecordVerdict(
     verdictObjectName,
-    pureRecordId,
+    verdictRecordId,
     'update',
     verdictsWanted,
   ) === true;
@@ -1674,7 +1686,10 @@ export function useRecordDiscussion({
   // reaction control is the add row on the records store (its take-back asks
   // the remove row per click), and the column row where the deployment stores
   // reactions in a column. objectstack#27055: `enable.feeds: false` withholds
-  // the comment writes (the server refuses them, 403 FEEDS_DISABLED).
+  // the comment writes (the server refuses them, 403 FEEDS_DISABLED). Studio's
+  // page editor withholds every one: some go through `authFetch`, which its
+  // read-only data source does not reach.
+  const commentsOffered = !previewing && feedsEnabled && feedGates.comment;
   return {
     /** This mount's record key (`object:recordId`), or `null` with no record. */
     key: feedRecordKey,
@@ -1690,23 +1705,25 @@ export function useRecordDiscussion({
     engageComments,
     moderatesComments,
     updatesOthersComments,
-    onAddComment: feedsEnabled && feedGates.comment ? handleAddComment : undefined,
-    onAddReply: feedsEnabled && feedGates.comment ? handleAddReply : undefined,
+    onAddComment: commentsOffered ? handleAddComment : undefined,
+    onAddReply: commentsOffered ? handleAddReply : undefined,
     // objectui#12268: the author's Edit and Delete, each under its own grant;
     // the panel offers them only on the rows the read marked `authoredByViewer`.
-    onEditComment: feedGates.commentEdit ? handleEditComment : undefined,
+    onEditComment: !previewing && feedGates.commentEdit ? handleEditComment : undefined,
     // objectstack#36191: under the delete grant, the data door's delete;
     // without it, the own-comment delete door, which removes the viewer's own
     // comment alone and keeps one others replied under.
-    onDeleteComment: feedGates.commentDelete || feedGates.commentDeleteOwn ? handleDeleteComment : undefined,
+    onDeleteComment:
+      !previewing && (feedGates.commentDelete || feedGates.commentDeleteOwn) ? handleDeleteComment : undefined,
     ownCommentDeletesOnly: !feedGates.commentDelete,
     // objectstack#36071 / #36075 / #36186 — resolve and reopen go through the
     // resolution door, which admits whoever can read the thread and may post a
     // comment on it (ruling 7063285032: the same gate as posting), so ✓ is
     // offered on every thread under the comment grant and wherever the rows
     // say the deployment stores resolution.
-    onResolveComment: feedsEnabled && feedGates.comment ? handleResolveComment : undefined,
+    onResolveComment: commentsOffered ? handleResolveComment : undefined,
     onToggleReaction:
+      !previewing &&
       (reactionStore === 'records'
         ? feedGates.reactionAdd
         : reactionStore === 'column' && feedGates.reactionColumn)

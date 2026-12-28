@@ -62,6 +62,7 @@ import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldSe
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits } from './validation/unit-code-membership.js';
 import { homeAmountOutputs, planHomeAmounts, projectHomeAmounts, readRateSources } from './home-amount-projection.js';
 import { baseQuantityOutputs, planBaseQuantities, projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
+import { planComputedSteps, type Conversions } from './computed-write-steps.js';
 import { stripSearchCompanion } from './search-companion.js';
 import { answerStoredRecord, warnInsertLeftWithoutRecord } from './verb-hook-result-shape.js';
 import { BatchReferenceAnswers } from './reference-check-batch.js';
@@ -96,7 +97,7 @@ import {
   callerInputRefusalLogMeta, writeFailureLogMeta,
 } from './engine-top-level.js';
 import type {
-  AutonumberReaders, DriverTenantScopeCheck, IssuedAutonumber, OperationContext, PermissionResolution, StoredExpressionServing,
+  AutonumberReaders, DriverTenantScopeCheck, FormulaPlanEntry, IssuedAutonumber, OperationContext, PermissionResolution, StoredExpressionServing,
 } from './engine-top-level.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { InsertManyRowOutcome, ObjectQL as ObjectQLClass } from './engine.js';
@@ -1343,36 +1344,97 @@ export class InsertFacet {
         };
         const storedExpressionReplaced: string[] = [];
         const storedExpressionReplacedPerRow: string[][] = rows.map(() => []);
-        if (storedExpressionPlan.length > 0) {
+        const compute = async (plan: FormulaPlanEntry[]): Promise<void> => {
+          if (plan.length === 0) return;
           const liveIndexes = rows
             .map((row, i) => (rowErrors[i] === undefined && row != null && typeof row === 'object' ? i : -1))
             .filter((i) => i >= 0);
-          let computed: Array<Record<string, unknown>>;
-          try {
-            computed = await computeStoredExpressions(
-              storedExpressionPlan, liveIndexes.map((i) => rows[i] as Record<string, unknown>), opCtx.context, storedExpressionServing,
-            );
-          } catch (err) {
-            // A pass that THROWS is pre-empted by the strict verdict on the
-            // strips' drops (#5126's ordering — the check used to sit ahead
-            // of this pass), then rethrown.
-            const stripDrops = droppedFieldEvents(object, computedDropped, readonlyReported());
-            if (stripDrops.length > 0 && options?.strictReadonlyWrites === true) {
-              throw new ReadonlyFieldRejectedError(
-                object, [...new Set(stripDrops.flatMap((d) => d.fields))], stripDrops, 'insert',
-              );
-            }
-            throw err;
-          }
+          const computed = await computeStoredExpressions(
+            plan, liveIndexes.map((i) => rows[i] as Record<string, unknown>), opCtx.context, storedExpressionServing,
+          );
           liveIndexes.forEach((i, k) => {
             const row = rows[i] as Record<string, unknown>;
             const taken = insertDroppedPerRow[i] ?? [];
-            const replaced = replacedStoredExpressionFields(storedExpressionPlan, suppliedPerRow[i], row, [computed[k]!])
+            const replaced = replacedStoredExpressionFields(plan, suppliedPerRow[i], row, [computed[k]!])
               .filter((name) => !taken.includes(name));
             Object.assign(row, computed[k]);
-            storedExpressionReplacedPerRow[i] = replaced;
+            storedExpressionReplacedPerRow[i]!.push(...replaced);
             for (const name of replaced) if (!storedExpressionReplaced.includes(name)) storedExpressionReplaced.push(name);
           });
+        };
+        // [ADR-0144 D5] The write-time home projection — after every hook,
+        // strip and re-default, so the values it writes are the ones stored
+        // (a `readonly` strip never takes them, and a `defaultValue` on the
+        // home or rate field never stands), and before validation, which then
+        // judges them like any other stored value (the rate field's `scale`
+        // included). In every context: a system writer's value for either
+        // field is recomputed over too. A row it refuses (no home currency, no
+        // rate in force on the document date) is culled per row under partial
+        // mode, and nothing is written for it. Free for an object declaring no
+        // `homeAmount` (`planHomeAmounts` is one loop over the field names).
+        // [#46080] A conversion a stored expression reads runs before that
+        // expression, the others after the report below (`computed-write-steps.ts`).
+        const homeServing = this.homeAmountServing(opCtx.context);
+        const unitOrganizationOf = (row: Record<string, unknown>) =>
+          ObjectQL.homeAmountOrganizationOf(row, opCtx.context, derivedOrganizationId);
+        const readUnitRows = organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined);
+        // [ADR-0144 D2, amended] A child amount that follows its parent's code
+        // reads it from the parent: ONE read per master_detail for the whole
+        // batch, laid on a copy of each row for the projection below and the
+        // blank-code guard in the validation loop. Free (nothing is read) for
+        // an object whose amounts name a sibling code or none.
+        let parentCodesRead: ReturnType<typeof followParentCurrencyCodes> | undefined;
+        const parentCodes = () => (parentCodesRead ??= followParentCurrencyCodes(
+          recordCurrencyPairs((schemaForValidation as { fields?: unknown } | undefined)?.fields),
+          rows.filter((_, i) => rowErrors[i] === undefined) as Array<Record<string, unknown>>,
+          homeServing.parentRows,
+        ));
+        const convert = async ({ homeAmounts, baseQuantities }: Conversions): Promise<void> => {
+          if (homeAmounts.length > 0) {
+            const followCodes = await parentCodes();
+            // The records whose exchange rate the rows take over (`homeAmount.rateFrom`) are read once for the batch too.
+            await readRateSources(homeAmounts, rows.filter((_, i) => rowErrors[i] === undefined) as Array<Record<string, unknown>>, homeServing);
+            for (let i = 0; i < rows.length; i++) {
+              if (rowErrors[i] !== undefined) continue;
+              const row = rows[i] as Record<string, unknown> | null | undefined;
+              if (!row || typeof row !== 'object') continue;
+              try {
+                Object.assign(row, await projectHomeAmounts(homeAmounts, followCodes(row), homeServing, {
+                  object,
+                  operation: 'insert',
+                  organizationId: ObjectQL.homeAmountOrganizationOf(row, opCtx.context, derivedOrganizationId),
+                }));
+              } catch (e) {
+                if (!partialMode) throw e;
+                rowErrors[i] = e;
+              }
+            }
+          }
+          // [ADR-0158 U7 R2] The write-time base quantity, at the home amount's
+          // point and for its reasons. A refused row is culled under partial
+          // mode. Free for an object declaring no `baseQuantity`.
+          await projectBaseQuantitiesOntoRows(
+            object, schemaForValidation, rows, { readUnitRows, organizationOf: unitOrganizationOf },
+            (i, e) => { if (!partialMode) throw e; rowErrors[i] = e; },
+            (i) => rowErrors[i] !== undefined,
+            baseQuantities,
+          );
+        };
+        const steps = planComputedSteps(storedExpressionPlan, schemaForValidation);
+        try {
+          await compute(steps.first);
+          for (const round of steps.rounds) { await convert(round); await compute(round.expressions); }
+        } catch (err) {
+          // A pass that THROWS is pre-empted by the strict verdict on the
+          // strips' drops (#5126's ordering — the check used to sit ahead
+          // of this pass), then rethrown.
+          const stripDrops = droppedFieldEvents(object, computedDropped, readonlyReported());
+          if (stripDrops.length > 0 && options?.strictReadonlyWrites === true) {
+            throw new ReadonlyFieldRejectedError(
+              object, [...new Set(stripDrops.flatMap((d) => d.fields))], stripDrops, 'insert',
+            );
+          }
+          throw err;
         }
         const insertDrops = droppedFieldEvents(object, computedDropped, readonlyReported(), storedExpressionReplaced);
         /** What the strips took from row `i` alone. */
@@ -1408,72 +1470,19 @@ export class InsertFacet {
         } else {
           reportDrops(options?.onFieldsDropped, insertDrops);
         }
-        // [ADR-0144 D5] The write-time home projection — after every hook,
-        // strip and re-default, so the values it writes are the ones stored
-        // (a `readonly` strip never takes them, and a `defaultValue` on the
-        // home or rate field never stands), and before validation, which then
-        // judges them like any other stored value (the rate field's `scale`
-        // included). In every context: a system writer's value for either
-        // field is recomputed over too. A row it refuses (no home currency, no
-        // rate in force on the document date) is culled per row under partial
-        // mode, and nothing is written for it. Free for an object declaring no
-        // `homeAmount` (`planHomeAmounts` is one loop over the field names).
-        const homeAmountPlan = planHomeAmounts(schemaForValidation);
-        const homeServing = this.homeAmountServing(opCtx.context);
-        // [ADR-0144 D2, amended] A child amount that follows its parent's code
-        // reads it from the parent: ONE read per master_detail for the whole
-        // batch, laid on a copy of each row for the projection below and the
-        // blank-code guard in the validation loop. Free (nothing is read) for
-        // an object whose amounts name a sibling code or none.
-        const followCodes = await followParentCurrencyCodes(
-          recordCurrencyPairs((schemaForValidation as { fields?: unknown } | undefined)?.fields),
-          rows.filter((_, i) => rowErrors[i] === undefined) as Array<Record<string, unknown>>,
-          homeServing.parentRows,
-        );
-        // So are the records whose exchange rate the rows take over (`homeAmount.rateFrom`).
-        await readRateSources(homeAmountPlan, rows.filter((_, i) => rowErrors[i] === undefined) as Array<Record<string, unknown>>, homeServing);
+        await convert(steps.finish);
+        const followCodes = await parentCodes();
         // [ADR-0158 U5] The organization units the rows' unit codes name: ONE
         // read per organization for the whole batch, before the validation
         // loop judges each row against it (`assertUnitCodes`). Free (nothing
         // is read) for an object with no unit code field, or rows naming only
         // standard codes.
-        const unitOrganizationOf = (row: Record<string, unknown>) =>
-          ObjectQL.homeAmountOrganizationOf(row, opCtx.context, derivedOrganizationId);
         const organizationUnits = await readOrganizationUnits(
           (schemaForValidation as { fields?: unknown } | undefined)?.fields,
           (rows.filter((r, i) => rowErrors[i] === undefined && r !== null && typeof r === 'object') as Array<Record<string, unknown>>)
             .map((image) => ({ image, organizationId: unitOrganizationOf(image) })),
           'insert',
-          organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
-        );
-        if (homeAmountPlan.length > 0) {
-          for (let i = 0; i < rows.length; i++) {
-            if (rowErrors[i] !== undefined) continue;
-            const row = rows[i] as Record<string, unknown> | null | undefined;
-            if (!row || typeof row !== 'object') continue;
-            try {
-              Object.assign(row, await projectHomeAmounts(homeAmountPlan, followCodes(row), homeServing, {
-                object,
-                operation: 'insert',
-                organizationId: ObjectQL.homeAmountOrganizationOf(row, opCtx.context, derivedOrganizationId),
-              }));
-            } catch (e) {
-              if (!partialMode) throw e;
-              rowErrors[i] = e;
-            }
-          }
-        }
-        // [ADR-0158 U7 R2] The write-time base quantity, at the home amount's
-        // point and for its reasons. A refused row is culled under partial
-        // mode. Free for an object declaring no `baseQuantity`.
-        await projectBaseQuantitiesOntoRows(
-          object, schemaForValidation, rows,
-          {
-            readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
-            organizationOf: unitOrganizationOf,
-          },
-          (i, e) => { if (!partialMode) throw e; rowErrors[i] = e; },
-          (i) => rowErrors[i] !== undefined,
+          readUnitRows,
         );
         // [#4977] A `parent`-scoped `requiredWhen` ("once the header is Sent,
         // every line must carry a description") is a SERVER guarantee, and the
@@ -1630,7 +1639,8 @@ export class InsertFacet {
         // own issue-at-write path, unchanged (and its in-driver batch re-seed,
         // #6943, which the engine cannot take over: it never re-issues a batch).
         const autonumberReaders: AutonumberReaders | undefined = (() => {
-          const plan = storedExpressionsReading(storedExpressionPlan, autonumberFieldNames(schemaForValidation));
+          const inOrder = [...steps.first, ...steps.rounds.flatMap((round) => round.expressions)];
+          const plan = storedExpressionsReading(inOrder, autonumberFieldNames(schemaForValidation));
           if (plan.length === 0) return undefined;
           const listeners = [...this.insertRecomputeListeners.values()];
           const recomputed = listeners.length === 0 && !awaitedRequirements ? undefined : async (row: Record<string, unknown>, fields: string[]) => {

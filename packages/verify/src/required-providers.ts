@@ -41,9 +41,9 @@
 //     its whole token, extras included: `serve`'s "an explicit instance wins"
 //     rule, so an app that wires a provider itself, or a suite that passes its
 //     own instance, keeps it.
-//   · A token with no row — a tier token (`auth`, `ui`, `i18n`, `ai`) or a
-//     known token no open package provides (`hierarchy-security`) — mounts
-//     nothing here, as it mounts nothing in `serve`'s resolver.
+//   · A token with no row — a tier token (`auth`, `ui`, `i18n`, `ai`), a
+//     known token no open package provides (`governance`), or one accepted
+//     without a mount (`hierarchy-security`) — mounts nothing here, as it mounts nothing in `serve`'s resolver.
 //
 // ## What is this boot's own
 //

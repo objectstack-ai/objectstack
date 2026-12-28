@@ -11,16 +11,13 @@
 // subset re-verification the write axis was `live` on two cited readers but
 // carried no runtime proof — this file is that proof.
 //
-// Three postures, each asserted on POST-STATE (a SYSTEM read of the row after
+// Two postures, each asserted on POST-STATE (a SYSTEM read of the row after
 // the attempt), not just the HTTP status:
 //   1. writeScope 'unit'  → a BU co-member's note IS editable; a CHILD-BU
 //      member's note is NOT ('unit' does not descend).
 //   2. writeScope absent under readScope 'unit' → the co-member's note is
 //      READABLE yet NOT editable — the write axis defaults to 'own' and gates
 //      on its own, independent of how wide reads are.
-//   3. the hierarchy seam fails CLOSED: same 'unit' grant, no enterprise
-//      resolver registered → co-member edit is denied (owner-only), never
-//      fail-open.
 //
 // @proof: showcase-scope-depth-write
 
@@ -61,9 +58,8 @@ interface World {
 }
 
 // BU world: alice+carol ∈ bu_parent, bob ∈ bu_child (child of parent).
-// Each owns one note. Reference hierarchy resolver as in showcase-scope-depth
-// (test fixture for the enterprise seam) — only the 'unit' branch is needed.
-async function bootWriteWorld(tag: string, opts: { writeScope?: 'unit'; withResolver?: boolean }): Promise<World> {
+// Each owns one note. The platform's own hierarchy resolver applies the depth.
+async function bootWriteWorld(tag: string, opts: { writeScope?: 'unit' }): Promise<World> {
   const stack = await bootShowcase({
     security: new SecurityPlugin({
       defaultPermissionSets: [...securityDefaultPermissionSets, writeProfile(tag, opts.writeScope)],
@@ -76,22 +72,6 @@ async function bootWriteWorld(tag: string, opts: { writeScope?: 'unit'; withReso
   const ql: any = await stack.kernel.getServiceAsync('objectql');
   const SYS = { isSystem: true } as const;
   const sys = (o: string, d: any) => ql.insert(o, d, { context: SYS });
-
-  if (opts.withResolver !== false) {
-    (stack.kernel as any).registerService('hierarchy-scope-resolver', {
-      async resolveOwnerIds(c: any, sc: string): Promise<string[]> {
-        const meId = String(c.userId ?? '');
-        const ids = new Set<string>([meId]);
-        if (sc !== 'unit') return [...ids];
-        const mine = await ql.find('sys_business_unit_member', { where: { user_id: meId }, fields: ['business_unit_id'], context: SYS });
-        const buIds = [...new Set((mine ?? []).map((r: any) => String(r.business_unit_id ?? '')).filter(Boolean))];
-        if (!buIds.length) return [...ids];
-        const members = await ql.find('sys_business_unit_member', { where: { business_unit_id: { $in: buIds } }, fields: ['user_id'], context: SYS });
-        for (const m of members ?? []) { const u = String(m.user_id ?? ''); if (u) ids.add(u); }
-        return [...ids];
-      },
-    });
-  }
 
   const id = {} as Record<Who, string>;
   for (const who of WHO) {
@@ -172,18 +152,5 @@ describe('showcase: scope-depth write — absent writeScope stays owner-only eve
     const r = await tryEdit(w, 'alice', w.noteIds.alice, 'alice edits herself');
     expect(r.status).toBeLessThan(300);
     expect(r.titleAfter).toBe('alice edits herself');
-  });
-});
-
-describe('open edition — a hierarchy writeScope fails CLOSED without the enterprise resolver', () => {
-  let w: World;
-  afterAll(async () => { await w?.stack?.stop(); });
-
-  it('boots', async () => { w = await bootWriteWorld('f', { writeScope: 'unit', withResolver: false }); }, 120_000);
-
-  it("writeScope 'unit' degrades to owner-only — a co-member edit is denied, never fail-open", async () => {
-    const r = await tryEdit(w, 'alice', w.noteIds.carol, 'must not land');
-    expect(r.status, 'unresolvable hierarchy scope = deny').toBeGreaterThanOrEqual(400);
-    expect(r.titleAfter, 'row untouched').toBe('carol f note');
   });
 });

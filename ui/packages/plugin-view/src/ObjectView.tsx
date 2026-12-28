@@ -95,7 +95,7 @@ import {
   type FilterTokenScope,
   type SchemaLike,
 } from '@object-ui/core';
-import { SchemaRenderer as ImportedSchemaRenderer, useSettledSchema, notifyDataChanged, useDataInvalidation, useFilterScope } from '@object-ui/react';
+import { SchemaRenderer as ImportedSchemaRenderer, useSettledSchema, notifyDataChanged, useDataInvalidation, useFilterScope, usePreviewMode } from '@object-ui/react';
 import type { HandleClickModifiers } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { ViewSwitcher } from './ViewSwitcher';
@@ -2716,6 +2716,11 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
 
   // Build grid schema (default content renderer)
   //
+  // objectstack#46388 — in a design / preview surface nothing is saved, so a
+  // grid the author made editable opens no cell there. It keeps the select-first
+  // model it has in the app, and a cell says it is a preview (`editingHeld`).
+  const editingHeld = usePreviewMode() && (currentNamedViewConfig?.inlineEdit ?? schema.table?.editable) === true;
+
   // objectui#5102: `table` is documented as "inherits from ObjectGridSchema",
   // but this whitelist forwarded only the DEPRECATED half of four pairs —
   // `pageSize` / `selectable` / `defaultFilters` / `defaultSort` — and dropped
@@ -2879,7 +2884,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
       // (the relay above). Neither can widen editing past a grant: `ObjectGrid`
       // ANDs it with the object's inline-edit verdict and the principal's
       // `update` grant (`inlineEditable`), as `ListView` does on the delegation.
-      editable: currentNamedViewConfig?.inlineEdit ?? tableRelay.editable,
+      editable: editingHeld ? false : currentNamedViewConfig?.inlineEdit ?? tableRelay.editable,
       // ⭐ objectui#8980 — the AUTHOR-REACHABLE read point for two of the
       // seventeen. `ObjectGrid` already reads both (`schema.grouping` in its
       // group-field memo and its reference collector, `useRowColor(schema.rowColor)`),
@@ -2897,7 +2902,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
       selectable: schema.table?.selectable,
       className: schema.table?.className,
     };
-  }, [schema, operations, currentNamedViewConfig, activeView, authoredFilters]);
+  }, [schema, operations, currentNamedViewConfig, activeView, authoredFilters, editingHeld]);
 
   // Build form schema
   const buildFormSchema = (): ObjectFormSchema => {
@@ -3383,6 +3388,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
         key={identityKey}
         schema={gridSchema}
         dataSource={dataSource}
+        {...(editingHeld ? { editingHeld, cellSelection: true as const } : {})}
         onRowClick={handleRowClick}
         onEdit={operations.update !== false ? handleEdit : undefined}
         onDelete={operations.delete !== false ? handleDelete : undefined}

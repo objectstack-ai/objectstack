@@ -527,6 +527,49 @@ describe('#26548 — the `report` door judges a date range against the dataset i
   });
 });
 
+describe('#46446 — the `report` door resolves `userFilters` dimensions against the bound dataset', () => {
+  const report = (dimensions: string[]) => ({
+    name: 'acme_reader_report',
+    label: 'Invoices',
+    type: 'summary',
+    dataset: 'acme_invoice_reader',
+    rows: ['status'],
+    values: ['total_sum'],
+    userFilters: { dimensions },
+  });
+  const CONTEXT = {
+    objects: OBJECTS,
+    datasets: [
+      ...DATASETS,
+      {
+        name: 'acme_invoice_reader',
+        label: 'Invoice Metrics',
+        object: 'acme_invoice',
+        dimensions: [
+          { name: 'status', label: 'Status', field: 'status', type: 'string' },
+          // `owner_id` is injected by the registry: a lookup the object never authored.
+          { name: 'owner', label: 'Owner', field: 'owner_id', type: 'lookup' },
+        ],
+        measures: [{ name: 'total_sum', label: 'Total', aggregate: 'sum', field: 'total' }],
+      },
+    ],
+  };
+
+  it.each([
+    ['a name the dataset does not declare', ['warehouse'], 'report-user-filter-dimension-unknown'],
+    ['a dimension that points to no records', ['status'], 'report-user-filter-dimension-not-reference'],
+  ] as const)('⭐ LIT — %s is REFUSED', (_label, dimensions, rule) => {
+    const result = runRuntimeAuthoringRules({ type: 'report', item: report([...dimensions]), context: CONTEXT });
+    expect(ruleIds(result.errors), dump(result)).toEqual([rule]);
+  });
+
+  it('⭐ CONTROL — a dimension over a lookup publishes clean', () => {
+    const result = runRuntimeAuthoringRules({ type: 'report', item: report(['owner']), context: CONTEXT });
+    expect(result.errors, dump(result)).toEqual([]);
+    expect(result.advisories, dump(result)).toEqual([]);
+  });
+});
+
 describe('#29900 — the `report` door resolves `runtimeFilter` keys as the dashboard twin does', () => {
   // The card's shape at the door's own snapshot: a summary report over a
   // dataset of `acme_invoice`, its dimension `state` named apart from the field
@@ -1010,7 +1053,7 @@ describe('#19542 — DARK: what the five crossings did NOT widen', () => {
     expect(membersFor('hook')).toEqual([]);
   });
 
-  it('a `report` write reaches exactly THREE suite members, and a `skill` write none', () => {
+  it('a `report` write reaches exactly FOUR suite members, and a `skill` write none', () => {
     // The entry-level `runtimeTypes` says which WRITES dispatch the suite; the
     // per-member `runtimeTypes` says which MEMBERS judge that snapshot. Asked
     // against the real table so a member widened without this file noticing
@@ -1021,6 +1064,7 @@ describe('#19542 — DARK: what the five crossings did NOT widen', () => {
     expect(membersFor('report')).toEqual([
       'validateChartBindings',
       'validateReportDateRange',
+      'validateReportUserFilters',
       'validateReportRuntimeFilters',
     ]);
     // Outside the door by design (ruling `5791822697`) — the entry does not

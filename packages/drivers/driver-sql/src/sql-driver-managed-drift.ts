@@ -31,7 +31,7 @@
  * evaluation cycle. `index.ts` re-exports nothing from this module.
  */
 
-import { GLOBAL_TENANT, buildIndexName, implicitReferenceIndexes, uniqueIndexesFromFields } from './schema-drift.js';
+import { buildIndexName, implicitReferenceIndexes, nullSafeKeyPartSql, uniqueIndexesFromFields } from './schema-drift.js';
 import type { SqlDialectName } from './schema-drift.js';
 import type { Knex } from 'knex';
 import { uniqueProbeNotNullClause } from './sql-driver-top-level.js';
@@ -84,7 +84,7 @@ export class ManagedDriftFacet {
     const ns = new Set(nullSafeColumns);
     const q = (id: string) => this.knex.ref(id).toQuery();
     const parts = columns.map((c) =>
-      ns.has(c) ? `COALESCE(${q(c)}, '${GLOBAL_TENANT}')` : q(c),
+      ns.has(c) ? nullSafeKeyPartSql(c, q(c)) : q(c),
     );
     const selectList = parts.map((p, i) => `${p} AS k${i}`).join(', ');
     const groupList = parts.join(', ');

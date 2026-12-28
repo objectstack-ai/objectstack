@@ -32,6 +32,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/cli/src/utils/sealed-object-run.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/client/src/package-addressing.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -88,6 +93,11 @@
     },
     {
       "file": "packages/core/src/security/change-record-owner.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/core/src/security/move-record-company.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -5317,6 +5327,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-security/src/boot-reads-together-46223.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/boot-reads-together-46223.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-security/src/bootstrap-platform-admin-existing-holder-scan.test.ts",
       "verb": "update",
       "pinned": 2
@@ -5523,6 +5543,11 @@
     },
     {
       "file": "packages/plugins/plugin-security/src/metadata-family-data-door-gate.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/move-owning-company-gate.test.ts",
       "verb": "findOne",
       "pinned": 1
     },
@@ -5977,6 +6002,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-sharing/src/withdrawal-failure.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/withdrawal-failure.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-sharing/src/write-denial-user-copy.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -6252,8 +6287,28 @@
       "pinned": 1
     },
     {
+      "file": "packages/rest/src/meta-shipped-beside-disabled-row.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-shipped-beside-disabled-row.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-shipped-beside-disabled-row.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/rest/src/meta-view-label-not-invented.test.ts",
       "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/move-company-routes.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {

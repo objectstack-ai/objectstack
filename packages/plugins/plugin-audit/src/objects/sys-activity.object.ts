@@ -268,7 +268,7 @@ export const SysActivity = ObjectSchema.create({
       readonly: true,
       searchable: true,
       maxLength: 255,
-      description: 'Target object short name (e.g. account, sys_user)',
+      description: 'The object this activity is about.',
       group: 'Target',
     }),
 
@@ -337,7 +337,9 @@ export const SysActivity = ObjectSchema.create({
       readonly: true,
       searchable: true,
       maxLength: 255,
-      description: 'Object name of the rich source entity this activity was derived from (e.g. "sys_email"). Null when the activity is about the target record itself.',
+      description:
+        'The object of the record this activity was made from, for example an email. Empty when the ' +
+        'activity is about the target record itself.',
       group: 'Target',
     }),
 
@@ -347,7 +349,9 @@ export const SysActivity = ObjectSchema.create({
       readonly: true,
       searchable: true,
       maxLength: 255,
-      description: 'Record id of the rich source entity (paired with source_object) — lets the timeline drill to the full email/call/meeting record.',
+      description:
+        'ID of the record this activity was made from. Its object is the one named in Source Object. The ' +
+        'timeline uses it to open the full email, call or meeting.',
       // [#11339] Second ActivityPointer pair — same seed-time resolution
       // through the sibling `source_object` column.
       referenceVia: 'source_object',
@@ -390,8 +394,8 @@ export const SysActivity = ObjectSchema.create({
       searchable: true,
       maxLength: 500,
       description:
-        'The app code that added this entry through the activity door, as "<package>/<kind>:<name>" '
-        + '(for example "com.acme.crm/action:send_email"). Empty on an entry not written through the activity door.',
+        'The app code that added this entry: its package, what kind of code it is, and its name. Empty when ' +
+        'the platform added the entry, or when app code wrote it directly.',
       group: 'Context',
     }),
 
@@ -408,9 +412,9 @@ export const SysActivity = ObjectSchema.create({
       required: false,
       readonly: true,
       description:
-        'The key set of the recorded change: for an update, every field its recorded old/new values name; '
-        + 'empty for every other row. Stamped by the platform at write time; served narrowed to the fields the '
-        + 'reader is served. NULL means the row is not stamped yet (run `os migrate activity-changed-fields`).',
+        'The fields that changed. Only an update has them; it stays empty for everything else. The platform ' +
+        'fills it in, and you see only the fields you are allowed to read. An entry with no value at all ' +
+        'has not been filled in yet: run `os migrate activity-changed-fields`.',
       group: 'Context',
     },
 

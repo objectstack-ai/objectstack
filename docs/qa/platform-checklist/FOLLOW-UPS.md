@@ -42,10 +42,9 @@ docs bugs, not checklist items.
 - **TV display pages / discussion threads** — promised (analytics.mdx, build-without-code.mdx).
   Discussion = the real chatter surface (now covered by records-forms.record-discussion-mentions);
   display pages have no spec surface found → confirm removal or file.
-- **Five data-depth scopes** (permissions.mdx) — `own_and_reports`/`unit`/`unit_and_below` are
-  ENTERPRISE (hierarchy-security). The open checklist correctly drives own/org only. Optional both-sides
-  probe: authoring an intermediate depth in the open edition must degrade LOUDLY (ADR-0049), not
-  silently to `own` — could become a checklist item if you want it.
+- **Data-depth scopes** (permissions.mdx) — the checklist drives `own`/`org` only, from the time
+  `own_and_reports`/`unit`/`unit_and_below` needed the enterprise edition. Every edition enforces them
+  now, so items for the three are missing.
 
 ## 3. Fixtures worth adding (would un-block currently-blocked items)
 
