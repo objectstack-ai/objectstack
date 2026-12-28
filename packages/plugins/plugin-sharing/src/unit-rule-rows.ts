@@ -49,12 +49,12 @@ import { criteriaReadsADay, SharingRuleObjectNotEnforcedError } from './rule-cri
 import { recordUnitRefusal } from './record-unit-object.js';
 import { ruleWriteWaitMs, takeObjectLock } from './record-unit-lock.js';
 import { RecordUnitOwing } from './record-unit-owing.js';
-import { expandAsOf, namesUnitOnRecord, UNIT_WORDS, unitWordOf, type RuleRecipient, type ServedSharingRule } from './record-unit-rule.js';
+import { expandAsOf, namesUnitOnRecord, unitWordOf, type RuleRecipient, type ServedSharingRule } from './record-unit-rule.js';
 import { RecordUnitWrite } from './record-unit-write.js';
 import { SHARING_RULE_PASS_OBJECT, type RulePass, type RulePassProgress } from './rule-pass-progress.js';
 import type { DeclaredRulePassResult, SharingRuleReconcilePassResult } from './sharing-rule-service.js';
 import {
-  idOf, inTransaction, SHARE_TABLE, SYSTEM_CTX, UnitRulePass, unitRuleDriver,
+  idOf, inTransaction, SHARE_TABLE, SYSTEM_CTX, UNIT_WORDS, UnitRulePass, unitRuleDriver,
   type OwedRow, type UnitRuleEngine, type UnitRulePassAnswer, type UnitRulePassPort, type UnitRuleRead,
 } from './unit-rule-pass.js';
 import { UnitRuleRecordWrite } from './unit-rule-record-write.js';

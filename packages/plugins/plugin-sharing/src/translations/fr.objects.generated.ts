@@ -155,6 +155,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Destinataire",
         help: "L’utilisateur, l’équipe, l’unité commerciale, le poste ou la file d’attente précis qui reçoit l’accès — ou, pour le type de destinataire « Champ », le nom du champ de l’enregistrement qui contient le ou les utilisateurs avec qui partager."
       },
+      recipient_expand_as: {
+        label: "Portée de l’unité commerciale",
+        help: "Pour une règle qui partage chaque enregistrement avec l’unité commerciale indiquée dans l’un de ses champs : si les unités subordonnées sont incluses. Pas encore disponible."
+      },
       access_level: {
         label: "Niveau d’accès",
         help: "Ce que les destinataires peuvent faire des enregistrements correspondants — les lire, ou les lire et les modifier.",

@@ -47,7 +47,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isSystemWriteOrganizationRequiredError, runInSavepoint } from '@objectstack/objectql';
 import { isUniqueViolationError } from '@objectstack/types';
 import { DeclaredRuleReconcileStopped, keysetPages, type DeclaredRuleReconcileHalf, type KeysetReadPort } from './declared-rule-reconcile.js';
-import { UNIT_WORDS, unitWordOf } from './record-unit-rule.js';
+import { unitWordOf } from './record-unit-rule.js';
 import type { RulePassPlace } from './rule-pass-progress.js';
 import { RULE_PASS_REMEDY } from './rule-pass-second-reading.js';
 import { keptRowFirst, rowsByGrant, shareGrantKey } from './share-grant-row.js';
@@ -55,6 +55,9 @@ import type { SharingEngine } from './sharing-service.js';
 
 /** The table a grant is a row of. */
 export const SHARE_TABLE = 'sys_record_share';
+
+/** The `recipient_type`s of a row that names a business unit, which are the rule's own words for them. */
+export const UNIT_WORDS: readonly string[] = ['business_unit', 'unit_and_subordinates'];
 
 export const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
 
@@ -127,7 +130,7 @@ export interface UnitRulePassPort {
   criteriaRefused(error: unknown, fields: string[]): boolean;
   /** A row the engine refused because no organization is known for it. */
   organizationRefused(records: readonly string[]): void;
-  /** What the units a whole pass met came to (ADR-0172 D8): the records the rule matched, and the units they name. */
+  /** What the units a whole pass met came to (ADR-0169 D8, as ADR-0172 D1 reads it): the records the rule matched, and the units they name. */
   unitsMet?(matched: number, owed: ReadonlyMap<string, OwedRow>): Promise<void>;
   /** The organizations this pass is limited to; `null` for the whole rule. */
   readonly within: ReadonlySet<string> | null;

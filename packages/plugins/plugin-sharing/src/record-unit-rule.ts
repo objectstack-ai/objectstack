@@ -15,12 +15,11 @@
  */
 
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
+// ⛔ Read inside functions only: that module imports this one.
+import { UNIT_WORDS } from './unit-rule-pass.js';
 
 /** The column of `sys_sharing_rule` that holds the width. */
 export const EXPAND_AS_COLUMN = 'recipient_expand_as';
-
-/** The `recipient_type`s of a row that names a business unit, which are the rule's own words for them. */
-export const UNIT_WORDS: readonly string[] = ['business_unit', 'unit_and_subordinates'];
 
 /** A rule as this plugin serves it: with the width, which the contract does not carry until an author can write it. */
 export type ServedSharingRule = SharingRuleRow & { readonly recipient_expand_as?: string | null };

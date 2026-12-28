@@ -38,11 +38,10 @@ import type { DriverQuery, SharingRuleRow } from '@objectstack/spec/contracts';
 import { openTransactionKind } from '@objectstack/objectql';
 import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import { canonicalHash } from './declared-rule-backfill.js';
-import { UNIT_WORDS } from './record-unit-rule.js';
 import { RULE_PASSES_REMEDY } from './rule-pass-second-reading.js';
 import type { SharingRuleReconcilePassResult } from './sharing-rule-service.js';
 import {
-  addRows, idOf, inTransaction, isLockConflict, PATIENCE_MS, ROW_FIELDS, SHARE_TABLE, SYSTEM_CTX,
+  addRows, idOf, inTransaction, isLockConflict, PATIENCE_MS, ROW_FIELDS, SHARE_TABLE, SYSTEM_CTX, UNIT_WORDS,
   unitRow, unitRowChange, unitRowVerdict, unitRuleDriver, type OwedRow, type Row, type UnitRuleEngine, type UnitRuleRead,
 } from './unit-rule-pass.js';
 import type { UnitRuleHost } from './unit-rule-rows.js';

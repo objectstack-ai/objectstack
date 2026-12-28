@@ -58,8 +58,8 @@ import type { DeclaredSharingRule } from './declared-sharing-rules.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import type { RulePassProgress, StandingRulePass } from './rule-pass-progress.js';
 import { isDeclaredSharingRule, type SharingRuleService } from './sharing-rule-service.js';
-import { namesUnitOnRecord, UNIT_WORDS } from './record-unit-rule.js';
-import { SHARE_TABLE, SYSTEM_CTX, inTransaction } from './unit-rule-pass.js';
+import { namesUnitOnRecord } from './record-unit-rule.js';
+import { SHARE_TABLE, SYSTEM_CTX, UNIT_WORDS, inTransaction } from './unit-rule-pass.js';
 
 /** The name the run is scheduled under on the `job` service. */
 export const UNIT_ROW_UPKEEP_JOB_NAME = 'sharing_unit_row_upkeep';

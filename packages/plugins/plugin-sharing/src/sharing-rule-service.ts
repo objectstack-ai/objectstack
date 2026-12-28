@@ -94,11 +94,11 @@ import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-rep
 import { RULE_PASS_REMEDY, RulePassUnconfirmedError, runRulePass, type RulePassRun } from './rule-pass-second-reading.js';
 import { recordGrantKey } from './record-pass-after-commit.js';
 import { bindUnitRuleWriteOrder, UnitRuleRows, type RecordUnitWaits } from './unit-rule-rows.js';
-import type { UnitRuleEngine } from './unit-rule-pass.js';
+import { UNIT_WORDS, type UnitRuleEngine } from './unit-rule-pass.js';
 import { byRule } from './record-unit-rows.js';
 import type { RecordUnitWrite } from './record-unit-write.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
-import { expandAsOf, namesUnitOnRecord, UNIT_WORDS, type RuleRecipient, type ServedSharingRule } from './record-unit-rule.js';
+import { expandAsOf, namesUnitOnRecord, type RuleRecipient, type ServedSharingRule } from './record-unit-rule.js';
 
 /**
  * System-elevated context for the rule evaluator's own reconcile writes.

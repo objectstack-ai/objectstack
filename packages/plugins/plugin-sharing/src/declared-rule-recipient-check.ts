@@ -47,7 +47,7 @@
  */
 
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
-import { UNIT_WORDS } from './record-unit-rule.js';
+import { UNIT_WORDS } from './unit-rule-pass.js';
 
 /** Recipients named by one `$in`, for portability across drivers. */
 const DELETE_CHUNK = 200;
