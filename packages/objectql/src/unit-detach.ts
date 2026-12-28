@@ -68,8 +68,9 @@
  */
 
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
-import { runWithoutLockWaitLimit } from '@objectstack/core';
+import { runWithoutLockWaitLimit, type TurnRun } from '@objectstack/core';
 import { isClosedTrioHandle, trioTransactionScopeOf } from './engine-execute-transactions.js';
+import { drainRuns, leaveForLastRow, turnRunOf, type RunDispatch } from './unit-row-runs.js';
 
 /** The unit handles the current run was detached from, accumulated across nested detached runs. */
 const detachedHandles = new AsyncLocalStorage<ReadonlySet<unknown>>();
@@ -175,7 +176,7 @@ export interface UnitCommitQueue {
    * ({@link runAwaitedAfterOpenUnitsCommit}), in dispatch order. Kept beside
    * `pending`, whose runs nobody awaits; dropped with it on a rollback.
    */
-  awaited?: Array<() => Promise<void>>;
+  awaited?: TurnRun[];
   /**
    * [#44245] The work that runs inside the unit just before it commits
    * ({@link OpenUnit.beforeCommit}), in the order it was left. `undefined`
@@ -227,8 +228,9 @@ export function moveToOuterQueue(queue: UnitCommitQueue, outer: UnitCommitQueue 
 
 /**
  * [#42804] Run what `queue`'s unit left for its owner to await
- * ({@link runAwaitedAfterOpenUnitsCommit}), one after another in dispatch
- * order. The owner awaits this after {@link settleUnitCommitQueue} and before
+ * ({@link runAwaitedAfterOpenUnitsCommit}), begun in dispatch order: the runs
+ * of one object and event take turns ({@link drainRuns}), and any other waits
+ * for the ones before it. The owner awaits this after {@link settleUnitCommitQueue} and before
  * it returns, with the unit's connection already released; after a rollback
  * there is nothing left to run. A run handles its own failures: the unit has
  * committed, so one that throws neither fails the owner's write nor costs the
@@ -238,9 +240,7 @@ export async function drainAwaitedRuns(queue: UnitCommitQueue | undefined): Prom
   const awaited = queue?.awaited;
   if (!queue || !awaited) return;
   queue.awaited = undefined;
-  for (const run of awaited) {
-    try { await run(); } catch { /* the run's own outcome */ }
-  }
+  await drainRuns(awaited);
 }
 
 /**
@@ -442,18 +442,29 @@ export function runAfterOpenUnitsCommit(
  * directly): run outside it, `body` would wait for the connection that unit
  * holds, and the unit's owner for `body`. It also covers the handle of a unit
  * this engine did open, passed explicitly from another async context: `body`
- * then runs inside that unit, even one that later rolls back. `body` handles
+ * then runs inside that unit, even one that later rolls back.
+ *
+ * [#46621] `dispatch` is the hook context `body` is about, for a body that may
+ * take turns with the like bodies of other records: while it waits for an
+ * outside service (`waitOutside`, `@objectstack/core`), the next one goes on.
+ * With no unit open, such a body of a bulk write runs after the handlers of the
+ * write's last row, and the write awaits it there. A body without `dispatch`
+ * runs alone, where this says it does.
+ *
+ * `body` handles
  * its own failures: at the commit a throw is swallowed with no log. ⛔ Never
  * route work there that must commit or roll back with the caller's unit.
  */
 export function runAwaitedAfterOpenUnitsCommit(
   txStore: Pick<AsyncLocalStorage<QueuedUnitEntry | undefined>, 'getStore' | 'exit'> | undefined,
   body: () => Promise<void>,
+  dispatch?: RunDispatch,
 ): Promise<void> {
   const queue = unsettledUnitQueue(txStore, undefined, undefined);
-  if (!queue) return body();
+  if (!queue) return leaveForLastRow(dispatch, body) ? Promise.resolve() : body();
   // Bound to the dispatch's async context, as the runs nobody awaits are.
-  (queue.awaited ??= []).push(AsyncResource.bind(() => runOutsideOpenUnits(txStore, undefined, body)));
+  const run = AsyncResource.bind((inTurn: Parameters<TurnRun['run']>[0]) => runOutsideOpenUnits(txStore, undefined, () => inTurn(body)));
+  (queue.awaited ??= []).push(turnRunOf(dispatch, run));
   return Promise.resolve();
 }
 

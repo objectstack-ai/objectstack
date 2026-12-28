@@ -117,7 +117,7 @@ export interface RecordChangeDataEngine {
      * member of that name, `unit-detach.ts`). Typed structurally; an engine
      * without it runs the flow where the hook fires, inside the unit.
      */
-    runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>): Promise<void>;
+    runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>, dispatch?: HookContext): Promise<void>;
 }
 
 /** What {@link RecordChangeTrigger} reads of an engine operation. */
@@ -413,7 +413,9 @@ export class RecordChangeTrigger implements FlowTrigger {
                 // The roots above are read at the dispatch, as they were. A
                 // before-event flow must run before the row is stored.
                 if (ctx.event?.startsWith('after') && typeof this.engine.runAwaitedAfterOpenUnitsCommit === 'function') {
-                    await this.engine.runAwaitedAfterOpenUnitsCommit(run);
+                    // [#46621] `ctx` places the run: of one bulk write's rows, the next
+                    // flow goes on while this one waits for an outside service.
+                    await this.engine.runAwaitedAfterOpenUnitsCommit(run, ctx);
                 } else {
                     await run();
                 }

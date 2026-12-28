@@ -115,7 +115,8 @@ import type { FlowSlotsModule } from './engine-flow-slots.js';
  * called.
  */
 interface RecordFlowFrame {
-    readonly owner: RunModule;
+    /** Stands for the engine. Not the engine itself, which work that outlives it would keep. */
+    readonly owner: symbol;
     key?: string;
     readonly outer?: RecordFlowFrame;
 }
@@ -188,6 +189,8 @@ export class RunModule {
      * in every place an ended run leaves, and grow in place of ending.
      */
     private readonly activeRecordFlows = new Map<string, { going: number; full: boolean }>();
+    /** This engine in a {@link RecordFlowFrame}. */
+    private readonly frameOwner = Symbol('RunModule');
     /**
      * The body checksum each in-memory run entry's record carried — see
      * {@link RunModule.getRunFlowChecksum}. Beside the entry, never on it: the entry is
@@ -360,7 +363,7 @@ export class RunModule {
      * `flowName`, already resolved. Every record of the run is keyed by it.
      */
     executeKey(flowName: string, context: AutomationContext | undefined, startTime: number): Promise<AutomationResult> {
-        const frame: RecordFlowFrame = { owner: this, outer: runningFrame(recordFlowFrames.getStore()) };
+        const frame: RecordFlowFrame = { owner: this.frameOwner, outer: runningFrame(recordFlowFrames.getStore()) };
         return recordFlowFrames.run(frame, () => this.executeInFrame(flowName, context, startTime, frame));
     }
 
