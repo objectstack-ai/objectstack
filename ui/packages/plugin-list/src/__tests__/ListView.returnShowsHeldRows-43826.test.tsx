@@ -160,6 +160,22 @@ describe('coming back to a list', () => {
     expect(names()).toHaveLength(70);
   });
 
+  // objectstack#46560 — no grey bars before rows that stand a moment later.
+  it('flashes no grey bars, which come only when the rows take long', async () => {
+    const s = source();
+    const first = open(s.ds);
+    const bars = () => screen.getByTestId('list-loading');
+    expect(bars()).not.toHaveClass('starting:opacity-0');
+    await asked(s, 1);
+    await s.reads[0].answer(contacts(3));
+    first.unmount();
+
+    // Another request, so nothing is held for it: the bars are drawn, and wait.
+    open(s.ds, { sort: [{ field: 'name', order: 'desc' }] });
+    expect(bars()).toHaveClass('starting:opacity-0', 'delay-200');
+    await asked(s, 2);
+  });
+
   it.each([
     ['another sort', { sort: [{ field: 'name', order: 'desc' }] }],
     ['another filter', { filter: [['name', '=', 'x']] }],
