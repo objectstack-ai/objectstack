@@ -34,6 +34,9 @@ import '@objectstack/runtime';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-security';
 import '@objectstack/rest';
+import '@objectstack/cloud-connection';
+import '@objectstack/metadata-protocol';
+import '@objectstack/spec/migrations';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
