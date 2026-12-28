@@ -2046,19 +2046,22 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
     // objectstack#46501 — asked again, the answer may name an object that
     // began to point here (a publish added it). A drawn record waits for the
     // views of every object it lists, so that object's are read before it is
-    // named: the record keeps the answer it has until then.
+    // named, the way `viewsForObjects` reads them: by the object, else the
+    // `/meta/view` list. The record keeps the answer it has until then. A read
+    // that fails holds nothing back.
     const before = referencing.peek(objectName);
-    const readViewsOf = getEntry('view').status === 'idle' ? itemsOfObjectReader('view') : null;
-    if (before?.state === 'ready' && readViewsOf) {
-      const added = items.map((it: any) => it.name as string).filter((name) => !before.value.includes(name));
-      await Promise.all(added.map((name) => {
-        let views: Promise<unknown> | undefined;
-        viewsByObject.read(name, () => (views = readViewsOf(name)));
-        return views;
-      }));
+    const added = before?.state === 'ready'
+      ? items.map((it: any) => it.name as string).filter((name) => !before.value.includes(name))
+      : [];
+    if (before?.state === 'ready' && added.length > 0) {
+      const listed = getEntry('view');
+      const readViewsOf = listed.status === 'idle' && before.value.length + added.length < VIEWS_BY_OBJECT_LIMIT ? itemsOfObjectReader('view') : null;
+      if (readViewsOf) for (const name of added) viewsByObject.read(name, () => readViewsOf(name));
+      await Promise.all(added.map((name) => viewsByObject.atRest(name)));
+      if (!typeAnswered(listed) && added.some((name) => viewsByObject.peek(name)?.state !== 'ready')) await ensureType('view');
     }
     return Object.freeze(items.map((it: any) => it.name as string));
-  }, [getEntry, itemsOfObjectReader, referencing, viewsByObject]);
+  }, [ensureType, getEntry, itemsOfObjectReader, referencing, viewsByObject]);
 
   /** See `BundledReads.objectsReferencing`: the app bundle's answer, else the server's. */
   const readObjectsReferencing = useCallback(
@@ -2609,6 +2612,11 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
             const state = entry.names.get(name);
             if (state === 'answered') continue;
             if (state === 'pending') {
+              // objectstack#46501 — a name last answered missing, asked again
+              // in place by a refresh, keeps that answer until the new one
+              // lands, as a served one keeps its item above: a drawn page that
+              // names it stays.
+              if (entry.missing.includes(name)) continue;
               namesSettled = false;
               continue;
             }

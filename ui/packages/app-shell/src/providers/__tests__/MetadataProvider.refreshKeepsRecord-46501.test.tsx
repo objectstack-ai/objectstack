@@ -15,7 +15,8 @@
  * door; the real `MetadataProvider` and `AppContent`; the inbox's own
  * `InboxEmbeddedRecord`. The record view is a stand-in that draws a text field
  * and the objects that point at its record, so what is typed is lost exactly
- * when the view is taken down. After the signal the new bundle is held while
+ * when the view is taken down: the stand-in counts that. The page is looked at
+ * outside `act`, which would show the last of several states alone. After the signal the new bundle is held while
  * every other answer lands, and the page is looked at then, and again once the
  * bundle has landed.
  */
@@ -46,8 +47,10 @@ vi.mock('../../layout/ConsoleLayout', () => ({
 vi.mock('../../chrome/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('../../chrome/KeyboardShortcutsDialog', () => ({ KeyboardShortcutsDialog: () => null }));
 vi.mock('../../chrome/OnboardingWalkthrough', () => ({ OnboardingWalkthrough: () => null }));
+const view = vi.hoisted(() => ({ takenDown: 0 }));
 vi.mock('../../views/RecordDetailView', () => ({
-  RecordDetailView: ({ objects, objectNameOverride }: { objects: Doc[]; objectNameOverride?: string }) => {
+  RecordDetailView: function RecordDetailView({ objects, objectNameOverride }: { objects: Doc[]; objectNameOverride?: string }) {
+    React.useEffect(() => () => { view.takenDown += 1; }, []);
     const { objectName = objectNameOverride } = useParams();
     const points = (o: Doc) => Object.values(o.fields ?? {}).some((f: any) => f.reference === objectName);
     return (
@@ -80,7 +83,7 @@ const section = (...objectNames: string[]) => ({
 });
 
 const APPS: Doc[] = [
-  { name: 'crm', label: 'CRM', _packageId: CRM, navigation: ['crm_account', 'crm_ticket', 'crm_order'].map(objectEntry) },
+  { name: 'crm', label: 'CRM', _packageId: CRM, navigation: ['crm_account', 'crm_ticket', 'crm_order', 'crm_deal', 'crm_visit'].map(objectEntry) },
   // The server has no bundle for it (its route answers 404).
   { name: 'plain', label: 'Plain', navigation: [objectEntry('crm_account')] },
 ];
@@ -91,9 +94,16 @@ const OBJECTS: Doc[] = [
   { name: 'crm_reply', _packageId: CRM, fields: pointsAt('crm_ticket') },
   { name: 'crm_order', _packageId: CRM, enable: { trackHistory: true }, fields: {} },
   { name: 'crm_line', _packageId: CRM, fields: pointsAt('crm_order') },
+  // Both name an object this reader is not served.
+  { name: 'crm_deal', _packageId: CRM, relatedLists: ['*', 'sys_task'], fields: {} },
+  { name: 'crm_quote', _packageId: CRM, fields: pointsAt('crm_deal') },
+  { name: 'crm_visit', _packageId: CRM, fields: {} },
+  { name: 'crm_step', _packageId: CRM, fields: pointsAt('crm_visit') },
   // Another app's: outside the bundle.
   { name: 'fin_invoice', _packageId: 'app.fin', fields: {} },
   { name: 'fin_payment', _packageId: 'app.fin', fields: pointsAt('fin_invoice') },
+  { name: 'fin_claim', _packageId: 'app.fin', fields: {} },
+  { name: 'fin_reply', _packageId: 'app.fin', fields: pointsAt('fin_claim') },
   // Keeps its authored page in the inbox.
   { name: 'sys_approval_request', _packageId: 'plugin.approvals', fields: {} },
   { name: 'sys_approval_step', _packageId: 'plugin.approvals', fields: pointsAt('sys_approval_request') },
@@ -102,9 +112,11 @@ const OBJECTS: Doc[] = [
   { name: 'sys_user', _packageId: 'plugin.auth', fields: {} },
   { name: 'sys_audit_log', _packageId: 'plugin.audit', fields: {} },
 ];
-const BUNDLED = ['crm_account', 'crm_contact', 'crm_ticket', 'crm_reply', 'crm_order', 'crm_line', 'crm_visit'];
+const BUNDLED = ['crm_account', 'crm_contact', 'crm_ticket', 'crm_reply', 'crm_order', 'crm_line', 'crm_deal', 'crm_quote', 'crm_visit', 'crm_step', 'crm_call'];
 const PAGES: Doc[] = [
   { name: 'ticket_page', type: 'record', object: 'crm_ticket', kind: 'slotted', isDefault: true, slots: { details: [{ type: 'record:details' }, section('crm_reply', 'sys_note')] } },
+  { name: 'visit_page', type: 'record', object: 'crm_visit', isDefault: true, regions: [{ name: 'main', components: [section('crm_step', 'sys_unserved')] }] },
+  { name: 'claim_page', type: 'record', object: 'fin_claim', isDefault: true, regions: [{ name: 'main', components: [section('fin_reply', 'sys_unserved')] }] },
   { name: 'request_page', type: 'record', object: 'sys_approval_request', isDefault: true, regions: [{ name: 'main', components: [section('sys_approval_step')] }] },
 ];
 
@@ -113,6 +125,12 @@ const server = {
   calls: [] as string[],
   /** While set, the bundle's answer waits for it. */
   bundleHeld: null as Promise<void> | null,
+  /** The answers to these requests (as `calls` has them) wait for their promise. */
+  held: new Map<string, Promise<void>>(),
+  /** Requests that are not held, and have not answered yet. */
+  landing: 0,
+  /** These requests answer a 503. */
+  failing: new Set<string>(),
 };
 
 const json = (status: number, body: unknown) =>
@@ -158,9 +176,16 @@ function makeAdapter(): ObjectStackAdapter {
       const url = new URL(String(input));
       if (url.pathname.endsWith('/discovery')) return ok({});
       if (!url.pathname.startsWith('/api/v1/meta/')) return notFound();
-      server.calls.push(url.pathname.replace('/api/v1/meta/', '') + url.search);
+      const call = decodeURIComponent(url.pathname.replace('/api/v1/meta/', '') + url.search);
+      server.calls.push(call);
       if (url.pathname.endsWith('/bundle')) await server.bundleHeld;
-      return answer(url);
+      await server.held.get(call);
+      server.landing += 1;
+      // No two answers land together, as on a network.
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- the delay of the server that this stands in for
+      await new Promise((resolve) => setTimeout(resolve, (server.calls.length % 5) + 1));
+      server.landing -= 1;
+      return server.failing.has(call) ? json(503, { success: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'busy' } }) : answer(url);
     }) as typeof fetch,
   });
 }
@@ -195,8 +220,17 @@ function Navigator() {
   return null;
 }
 
-// eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- what follows proves that nothing happens in this time
-const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+/** Lets everything that is not held land, outside `act`, so that every state in between is drawn. */
+async function settle() {
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  env.IS_REACT_ACT_ENVIRONMENT = false;
+  // An answer may ask the next thing: at rest is a while in which nothing was on the wire.
+  for (let quiet = 0; quiet < 4; quiet = server.landing > 0 ? 0 : quiet + 1) {
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing more is asked in this time
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  env.IS_REACT_ACT_ENVIRONMENT = true;
+}
 
 async function open(url: string) {
   const adapter = makeAdapter();
@@ -217,9 +251,9 @@ async function open(url: string) {
     </AuthProvider>,
   );
   const page = await screen.findByTestId('record-view');
-  // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the page is at rest before the signal
   await settle();
   expect(screen.getByTestId('record-view')).toBe(page);
+  view.takenDown = 0;
   fireEvent.change(screen.getByLabelText('subject'), { target: { value: 'typed, not saved' } });
   return page;
 }
@@ -230,17 +264,16 @@ async function signal() {
   server.bundleHeld = new Promise<void>((resolve) => { land = resolve; });
   server.calls = [];
   act(() => emitMetadataRefresh());
-  // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the page is not taken away while the bundle is held
   await settle();
   return async () => {
     server.bundleHeld = null;
     land();
-    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the page is not taken away later either
     await settle();
   };
 }
 
 function expectKept(page: HTMLElement) {
+  expect(view.takenDown).toBe(0);
   expect(screen.queryByTestId('record-view')).toBe(page);
   expect(screen.getByLabelText('subject')).toHaveValue('typed, not saved');
 }
@@ -249,6 +282,9 @@ beforeEach(() => {
   server.objects = OBJECTS;
   server.calls = [];
   server.bundleHeld = null;
+  server.held.clear();
+  server.failing.clear();
+  server.landing = 0;
   sessionStorage.clear();
   localStorage.clear();
   ActiveOrganizationStorage.clear();
@@ -260,7 +296,10 @@ describe('the refresh signal keeps an open record on the screen (objectstack#465
     ['a record without a page of its own', '/apps/crm/crm_account/record/r1', 'crm_contact'],
     ['a record with a slotted page', '/apps/crm/crm_ticket/record/r1', 'crm_reply'],
     ['a record whose object keeps a history', '/apps/crm/crm_order/record/r1', 'crm_line'],
+    ['a record whose lists name an object this reader is not served', '/apps/crm/crm_deal/record/r1', 'crm_quote'],
+    ['a record whose own page lists such an object', '/apps/crm/crm_visit/record/r1', 'crm_step'],
     ['a record of another app', '/apps/crm/fin_invoice/record/r1', 'fin_payment'],
+    ['a record of another app whose own page lists such an object', '/apps/crm/fin_claim/record/r1', 'fin_reply'],
     ['a record in an app that has no bundle', '/apps/plain/crm_account/record/r1', 'crm_contact'],
     ['a record of this app, open in the inbox', '/inbox/crm/crm_ticket', 'crm_reply'],
     ['a record of another app, open in the inbox', '/inbox/crm/fin_invoice', 'fin_payment'],
@@ -268,17 +307,20 @@ describe('the refresh signal keeps an open record on the screen (objectstack#465
   ])('%s', async (_what, url, list) => {
     const page = await open(url);
     expect(page).toHaveAttribute('data-lists', list);
-    const land = await signal();
-    expect(server.calls.some((call) => call.endsWith('/bundle'))).toBe(true);
-    expectKept(page);
-    expect(page).toHaveAttribute('data-lists', list);
-    await land();
-    expectKept(page);
-    expect(page).toHaveAttribute('data-lists', list);
+    // Twice: what the first answer to the signal left behind is read by the second.
+    for (let sent = 0; sent < 2; sent += 1) {
+      const land = await signal();
+      expect(server.calls.some((call) => call.endsWith('/bundle'))).toBe(true);
+      expectKept(page);
+      expect(page).toHaveAttribute('data-lists', list);
+      await land();
+      expectKept(page);
+      expect(page).toHaveAttribute('data-lists', list);
+    }
   });
 
   it.each([
-    ['the app’s own', '/apps/crm/crm_account/record/r1', { name: 'crm_visit', _packageId: CRM, fields: pointsAt('crm_account') }, 'crm_contact,crm_visit'],
+    ['the app’s own', '/apps/crm/crm_account/record/r1', { name: 'crm_call', _packageId: CRM, fields: pointsAt('crm_account') }, 'crm_contact,crm_call'],
     ['another app’s, in the inbox', '/inbox/crm/fin_invoice', { name: 'fin_refund', _packageId: 'app.fin', fields: pointsAt('fin_invoice') }, 'fin_payment,fin_refund'],
   ])('the related lists follow the new answer once it lands: %s', async (_what, url, added, lists) => {
     const page = await open(url);
@@ -290,12 +332,53 @@ describe('the refresh signal keeps an open record on the screen (objectstack#465
     expect(page).toHaveAttribute('data-lists', lists);
   });
 
+  describe('an object that a publish made point at another app’s record', () => {
+    const URL = '/apps/crm/fin_invoice/record/r1';
+    const REFUND: Doc = { name: 'fin_refund', _packageId: 'app.fin', fields: pointsAt('fin_invoice') };
+
+    it('is listed when its views cannot be read, and the page stays', async () => {
+      const page = await open(URL);
+      server.objects = [...OBJECTS, REFUND];
+      server.failing.add('view?object=fin_refund');
+      await (await signal())();
+      expectKept(page);
+      expect(page).toHaveAttribute('data-lists', 'fin_payment,fin_refund');
+    });
+
+    it('is waited for while its views are on the wire, over a second signal too', async () => {
+      const page = await open(URL);
+      server.objects = [...OBJECTS, REFUND];
+      let views!: () => void;
+      server.held.set('view?object=fin_refund', new Promise<void>((resolve) => { views = resolve; }));
+      await (await signal())();
+      await (await signal())();
+      expectKept(page);
+      expect(page).toHaveAttribute('data-lists', 'fin_payment');
+      views();
+      await settle();
+      expectKept(page);
+      expect(page).toHaveAttribute('data-lists', 'fin_payment,fin_refund');
+    });
+
+    it('comes with many others: one read of the view list, not one for each', async () => {
+      const page = await open(URL);
+      const added = Array.from({ length: 20 }, (_, i) => ({ ...REFUND, name: `fin_refund_${i}` }));
+      server.objects = [...OBJECTS, ...added];
+      const land = await signal();
+      const asked = [...server.calls];
+      await land();
+      expectKept(page);
+      expect(page).toHaveAttribute('data-lists', ['fin_payment', ...added.map((o) => o.name)].join(','));
+      expect(asked.filter((call) => call.startsWith('view?object=fin_refund'))).toEqual([]);
+      expect(asked.filter((call) => call === 'view')).toEqual(['view']);
+    });
+  });
+
   it('CONTROL: another app’s record, opened while the new bundle is on the wire, waits for it', async () => {
     await open('/apps/crm/crm_account/record/r1');
     const land = await signal();
     server.calls = [];
     act(() => go('/apps/crm/fin_invoice/record/r1'));
-    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing is asked and nothing drawn
     await settle();
     expect(screen.queryByTestId('record-view')).toBeNull();
     expect(server.calls).toEqual([]);

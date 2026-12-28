@@ -38,6 +38,24 @@ describe('KeyedReads', () => {
     expect(reads.peek('k')).toEqual({ state: 'ready', value: 'b' });
   });
 
+  it('is at rest once the last ask has answered or failed, and at once when nothing is asked', async () => {
+    const reads = new KeyedReads<string>(() => {});
+    await reads.atRest('never asked');
+    const asks = [held<string>(), held<string>()];
+    let next = 0;
+    reads.read('k', () => asks[next++]!.promise);
+    void reads.refetch();
+    const rested = vi.fn();
+    void reads.atRest('k').then(rested);
+    asks[0]!.resolve('overtaken');
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the overtaken answer ends no wait
+    await settle();
+    expect(rested).not.toHaveBeenCalled();
+    asks[1]!.reject(new Error('down'));
+    await vi.waitFor(() => expect(rested).toHaveBeenCalledTimes(1));
+    expect(reads.peek('k')).toEqual({ state: 'failed' });
+  });
+
   it('a read that never answered is failed, and not asked again until a refetch', async () => {
     const reads = new KeyedReads<string>(() => {});
     let up = false;

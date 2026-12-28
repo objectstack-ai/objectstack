@@ -29,6 +29,8 @@ interface Entry<T> {
   ask: () => Promise<T>;
   /** Counts the asks, so an answer a later ask overtook is dropped. */
   asked: number;
+  /** The last ask, settled once its answer or its failure is in; it never rejects. */
+  sent?: Promise<void>;
 }
 
 const PENDING: KeyedRead<never> = Object.freeze({ state: 'pending' as const });
@@ -61,6 +63,12 @@ export class KeyedReads<T> {
     return this.entries.get(key)?.read;
   }
 
+  /** Settles once the read for `key` has answered or failed, or is no longer kept. Starts nothing, never rejects. */
+  async atRest(key: string): Promise<void> {
+    // A later ask drops the answer to an earlier one: then it is waited for too.
+    while (this.entries.get(key)?.read.state === 'pending') await this.entries.get(key)?.sent;
+  }
+
   /** Every answer in hand, one array until one of them changes. */
   answers(): readonly T[] {
     if (!this.held) {
@@ -84,7 +92,7 @@ export class KeyedReads<T> {
   private send(key: string, entry: Entry<T>): Promise<void> {
     const turn = (entry.asked += 1);
     const current = () => this.entries.get(key) === entry && entry.asked === turn;
-    return entry.ask().then(
+    const sent = entry.ask().then(
       (value) => {
         if (!current()) return;
         if (entry.read.state === 'ready' && this.same(entry.read.value, value)) return;
@@ -98,5 +106,7 @@ export class KeyedReads<T> {
         this.landed();
       },
     );
+    entry.sent = sent;
+    return sent;
   }
 }
