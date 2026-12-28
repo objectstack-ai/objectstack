@@ -824,6 +824,13 @@ describe('queryDataset passes the server drillRanges sidecar through (#1752)', (
     expect(await answer({})).toBeUndefined();
   });
 
+  it('keeps the ranges behind balance measures (objectstack#46444)', async () => {
+    const balanceDrillRanges = [{ closing: { posted: { field: 'day', lt: '2026-04-01' } } }, {}];
+    const { fetchImpl } = makeFetch({ ok: true, body: { rows: [{ closing: 1 }, { closing: 2 }], fields: [], balanceDrillRanges } });
+    const adapter = new ObjectStackAdapter({ baseUrl: 'http://localhost:3000', autoReconnect: false, fetch: fetchImpl as any });
+    expect((await adapter.queryDataset(inlineDataset as any, selection)).balanceDrillRanges).toEqual(balanceDrillRanges);
+  });
+
   it('is pinned at compile time as the SHARED DatasetDrillRange, not a restatement', () => {
     type DrillRanges = NonNullable<DatasetEnvelope['drillRanges']>;
     type RangeEntry = DrillRanges[number][string];

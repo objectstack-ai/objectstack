@@ -120,6 +120,25 @@ describe('widget_empty_result: a card whose real query reads only zeros', () => 
         }
     });
 
+    it('opening balances only: silent, their zero without a period is right; beside another measure: a warning', async () => {
+        const dataset = {
+            name: 'deal_totals', object: 'deal',
+            measures: [
+                { name: 'before', aggregate: 'count', balance: { at: 'start' } },
+                { name: 'by_end', aggregate: 'count', balance: { at: 'end' } },
+            ],
+        };
+        const board = (values: string[]) => ({ name: 'board', widgets: [{ id: 'w1', dataset: 'deal_totals', values }] });
+        const probe = (values: string[]) => run({
+            engine: deals,
+            getItem: async (t) => (t === 'dataset' ? dataset : board(values)),
+            analytics: analytics([Object.fromEntries(values.map((v) => [v, 0]))]),
+            published: [{ type: 'dashboard', name: 'board' }],
+        });
+        expect((await probe(['before'])).issues).toEqual([]);
+        expect(codes(await probe(['before', 'by_end']))).toEqual([['widget_empty_result', 'warning', 'w1']]);
+    });
+
     it('no rows over an object with rows stays `empty_query`, not a second finding', async () => {
         const report = await run({ engine: deals, analytics: analytics([]), published: [{ type: 'dashboard', name: 'board' }] });
         expect(codes(report)).toEqual([['empty_query', 'error', 'w1']]);

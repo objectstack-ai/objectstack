@@ -174,6 +174,24 @@
             }
           }
         },
+        "balance": {
+          "status": "live",
+          "verifiedAt": "2026-12-28",
+          "evidence": "packages/services/service-analytics/src/dataset-compiler.ts#compileDataset (the authored `balance`, its date dimension resolved by balance-measure.ts#compileBalance, into the compiled dataset's `balances`); packages/services/service-analytics/src/balance-measure.ts#balanceQueryOf (the query that reads the balance: the period's bounds on that date replaced by the end `at` names), run by packages/services/service-analytics/src/dataset-executor.ts#runMeasurePass",
+          "note": "[#46444] everything up to one end of the reader's period, for a `sum` or a `count`; {at, dimension} both consumed. Refused `400 INVALID_FIELD` on a query of the cube, which does not compute it. Live on SQLite, PostgreSQL and MySQL in balance-measure.test.ts.",
+          "children": {
+            "at": {
+              "status": "live",
+              "verifiedAt": "2026-12-28",
+              "evidence": "packages/services/service-analytics/src/balance-measure.ts#balanceQueryOf (`start` keeps the records before every lower bound of the period, `end` those within its upper bounds)"
+            },
+            "dimension": {
+              "status": "live",
+              "verifiedAt": "2026-12-28",
+              "evidence": "packages/services/service-analytics/src/balance-measure.ts#compileBalance (the named `type: 'date'` dimension, else the dataset's one date dimension; its column is the one whose bounds are the period)"
+            }
+          }
+        },
         "synonyms": {
           "status": "live",
           "verifiedAt": "2026-11-09",

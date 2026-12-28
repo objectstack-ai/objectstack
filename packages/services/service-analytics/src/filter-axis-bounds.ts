@@ -79,12 +79,12 @@ export function axisBoundsStatedByFilter(
   axis: string,
   timezone: string,
 ): AxisBounds | undefined {
-  const column = columnOf(cube, axis);
+  const column = cubeMemberColumn(cube, axis);
   if (filter == null || column.includes('.')) return undefined;
   const bounds: AxisBounds = {};
   for (const leaf of conjunctLeaves(normalizeAnalyticsFilterTree({ where: filter }, NO_DATETIME_COLUMNS))) {
     const bound = BOUND_OPERATORS[leaf.operator];
-    if (!bound || columnOf(cube, leaf.member) !== column) continue;
+    if (!bound || cubeMemberColumn(cube, leaf.member) !== column) continue;
     const day = dayOfBound(leaf.values[0], bound.step, timezone);
     if (day === undefined) continue;
     const stated = bounds[bound.side];
@@ -103,7 +103,7 @@ export function narrowDayWindow(window: [string, string], bounds: AxisBounds | u
 }
 
 /** The column a member reads: a declared member's `sql`, else the key itself. */
-function columnOf(cube: Cube, member: string): string {
+export function cubeMemberColumn(cube: Cube, member: string): string {
   const declared = declaredCubeFilterMember(cube, member);
   if (!declared) return member;
   const sql = (declared.kind === 'dimension' ? cube.dimensions : cube.measures)[declared.key]?.sql;
