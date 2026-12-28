@@ -36,7 +36,7 @@ export interface RecordUnitBindingDeps {
 }
 
 /** The part of a mutation's announcement that is read here. */
-interface MetadataMutation { readonly type?: string; readonly state?: string }
+interface MetadataMutation { readonly type?: string }
 
 /** Has `now` a field that counts and that `before` had not? */
 const gained = (before: RecordUnitObject | undefined, now: RecordUnitObject): boolean =>
@@ -71,13 +71,12 @@ export class RecordUnitBinding {
     }
   }
 
-  /** Hear of every saved or published item that can change the answer; returns how to stop, where there is one. */
+  /** Hear of every saved or published item that can change the answer (a draft changes no registry, so nothing is bound for one); returns how to stop, where there is one. */
   followMutations(protocol: unknown): (() => void) | undefined {
     const source = protocol as { onMetadataMutation?(listener: (event: MetadataMutation) => void): unknown } | null | undefined;
     if (typeof source?.onMetadataMutation !== 'function') return undefined;
     const stop = source.onMetadataMutation((event) => {
-      if (event?.state === 'draft' || !CHANGES_AN_OBJECT.has(String(event?.type))) return;
-      void this.refresh();
+      if (CHANGES_AN_OBJECT.has(String(event?.type))) void this.refresh();
     });
     return typeof stop === 'function' ? stop as () => void : undefined;
   }

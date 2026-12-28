@@ -312,6 +312,17 @@ for (const database of DATABASES) {
       });
     });
 
+    it('an object that the seeds of the start register is served like any other', async () => {
+      await found();
+      await t.unitFieldRule({ object_name: LATE });
+      await start({ seeds: async () => {
+        t.one.ql.registerObject(late(true) as never);
+        await t.one.ql.syncObjectSchema(LATE);
+      } });
+      await by().insert('d1', EAST, LATE);
+      expect(await shared()).toEqual([row('d1', EAST)]);
+    });
+
     describe('an object that changes while the server runs', () => {
       /** Starts the server with an object whose field names no unit yet, and a rule stored for it all the same. */
       const running = async () => {
