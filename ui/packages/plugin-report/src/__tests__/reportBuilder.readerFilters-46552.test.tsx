@@ -67,6 +67,8 @@ function Harness({ initial = REPORT, ...props }: { initial?: ReportDraft } & Par
 
 const current = () => JSON.parse(screen.getByTestId('report-json').textContent ?? '{}');
 const open = (testId: string) => fireEvent.keyDown(screen.getByTestId(testId), { key: 'Enter' });
+/** The live region under the data source picker: always there, empty until something was removed. */
+const cleared = () => screen.getByTestId('report-builder-reader-filters-cleared');
 const addFilter = (name: string) => {
   open('report-builder-reader-filter-add');
   fireEvent.click(screen.getByTestId(`report-builder-reader-filter-option-${name}`));
@@ -109,7 +111,7 @@ describe('the report builder\'s reader filters (objectstack#46552)', () => {
 
   it('another data source removes them and says so under its picker, until one is picked again', () => {
     render(<Harness initial={{ ...REPORT, userFilters: { dimensions: ['category'] } }} />);
-    expect(screen.queryByTestId('report-builder-reader-filters-cleared')).toBeNull();
+    expect(cleared()).toBeEmptyDOMElement();
     pickSource('orders');
     expect(current().dataset).toBe('orders');
     expect(current()).not.toHaveProperty('userFilters');
@@ -117,25 +119,29 @@ describe('the report builder\'s reader filters (objectstack#46552)', () => {
     expect(said).toHaveTextContent('The reader filters were removed, because they belonged to the previous data source.');
     // Going back does not bring them back, so the line stays.
     pickSource('invoice_lines');
-    expect(screen.getByTestId('report-builder-reader-filters-cleared')).toBeInTheDocument();
+    expect(cleared()).toHaveTextContent('were removed');
     addFilter('product');
-    expect(screen.queryByTestId('report-builder-reader-filters-cleared')).toBeNull();
+    expect(cleared()).toBeEmptyDOMElement();
+    // Taken off by hand: that was the author, not the data source.
+    fireEvent.click(screen.getByTestId('report-builder-reader-filter-product-remove'));
+    expect(current()).not.toHaveProperty('userFilters');
+    expect(cleared()).toBeEmptyDOMElement();
   });
 
   it('says nothing where nothing was lost, and Discard takes the line back with the change', () => {
     render(<Harness />);
     pickSource('orders');
-    expect(screen.queryByTestId('report-builder-reader-filters-cleared')).toBeNull();
+    expect(cleared()).toBeEmptyDOMElement();
     cleanup();
 
     render(<Harness initial={{ ...REPORT, userFilters: { dimensions: ['category'] } }} />);
     pickSource('orders');
     fireEvent.click(screen.getByTestId('report-builder-discard'));
     expect(current().userFilters).toEqual({ dimensions: ['category'] });
-    expect(screen.queryByTestId('report-builder-reader-filters-cleared')).toBeNull();
+    expect(cleared()).toBeEmptyDOMElement();
     // Taken off by hand after the Discard: nothing was removed for the author.
     fireEvent.click(screen.getByTestId('report-builder-reader-filter-category-remove'));
-    expect(screen.queryByTestId('report-builder-reader-filters-cleared')).toBeNull();
+    expect(cleared()).toBeEmptyDOMElement();
   });
 
   it('is drawn only where a data source is bound and the host offers dimensions for it', () => {
@@ -146,8 +152,33 @@ describe('the report builder\'s reader filters (objectstack#46552)', () => {
     expect(screen.queryByTestId('report-builder-reader-filters')).toBeNull();
   });
 
+  it('keeps the focus in the section when the focused control goes away', () => {
+    render(<Harness initial={{ ...REPORT, userFilters: { dimensions: ['category', 'gone', 'product'] } }} />);
+    const remove = (name: string) => screen.getByTestId(`report-builder-reader-filter-${name}-remove`);
+    fireEvent.click(remove('gone'));
+    expect(remove('product')).toHaveFocus();
+    fireEvent.click(remove('product'));
+    expect(screen.getByTestId('report-builder-reader-filter-add')).toHaveFocus();
+    // The last dimension on offer: the picker goes. The new row has the focus and not its
+    // button, which the Enter that picked would press as well.
+    addFilter('product');
+    expect(screen.queryByTestId('report-builder-reader-filter-add')).toBeNull();
+    expect(screen.getByTestId('report-builder-reader-filter-product')).toHaveFocus();
+  });
+
+  it('waits with the picker while the host is judging the dimensions', () => {
+    render(<Harness readerFilterDimensions={MEMBERS.dimensions} readerFilterDimensionsLoading />);
+    expect(screen.getByTestId('report-builder-reader-filter-add')).toBeDisabled();
+  });
+
   it('says why there is nothing to add, but not while the dataset is being read or could not be', () => {
     const none = 'This data source has no grouping that points to records, so there is nothing to filter by.';
+    render(<Harness />);
+    expect(screen.getByTestId('report-builder-reader-filters-hint')).not.toHaveTextContent(none);
+    cleanup();
+    render(<Harness readerFilterDimensions={[]} initial={{ ...REPORT, userFilters: { dimensions: ['gone'] } }} />);
+    expect(screen.getByTestId('report-builder-reader-filters-hint')).not.toHaveTextContent(none);
+    cleanup();
     render(<Harness readerFilterDimensions={[]} />);
     expect(screen.getByTestId('report-builder-reader-filters-hint')).toHaveTextContent(none);
     expect(screen.queryByTestId('report-builder-reader-filter-add')).toBeNull();

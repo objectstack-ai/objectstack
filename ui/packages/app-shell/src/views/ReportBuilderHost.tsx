@@ -260,6 +260,7 @@ export function ReportBuilderHost({
         ) : undefined
       }
       readerFilterDimensions={readerFilters}
+      readerFilterDimensionsLoading={semantics.fieldTypesLoading}
       // Under the design mode the bar saves, cancels and ends the edit.
       onSave={staged ? undefined : handleSave}
       onDiscard={staged ? undefined : () => setDraft(initial)}

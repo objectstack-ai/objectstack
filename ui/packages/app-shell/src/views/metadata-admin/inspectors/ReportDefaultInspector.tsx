@@ -744,7 +744,7 @@ export function ReportDefaultInspector({
               emptyText={tr('engine.inspector.report.userFiltersEmpty')}
               names={filterNames}
               options={filterOptions}
-              loading={semantics.loading}
+              loading={semantics.loading || !!semantics.fieldTypesLoading}
               error={semantics.error}
               readOnly={readOnly}
               // No filter left is no key, as a report that never had one stores.

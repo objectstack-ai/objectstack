@@ -15,4 +15,4 @@ A report that has reader filters no longer leaves the builder for the panel: **E
 
 Picking another data source removes the reader filters, as before, and a line under the picker now says so.
 
-`ReportBuilder` takes a new optional prop, `readerFilterDimensions`. A host that does not pass it sees no new section.
+`ReportBuilder` takes two new optional props, `readerFilterDimensions` and `readerFilterDimensionsLoading`. A host that does not pass the first sees no new section.

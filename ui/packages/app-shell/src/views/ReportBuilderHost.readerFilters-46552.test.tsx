@@ -109,6 +109,24 @@ describe('reader filters in the report builder (objectstack#46552)', () => {
     expect(onSave.mock.calls[0][0]).toEqual({ ...REPORT, userFilters: { dimensions: ['product'] } });
   });
 
+  it('offers nothing until the field types are read', async () => {
+    let answer = () => {};
+    const read = client.get.getMockImplementation()!;
+    client.get.mockImplementation(async (type: string, name: string) => {
+      if (type === 'object') await new Promise<void>((r) => { answer = r; });
+      return read(type, name);
+    });
+    mount(REPORT);
+    const trigger = await screen.findByTestId('report-builder-reader-filter-add');
+    await waitFor(() => expect(client.get).toHaveBeenCalledWith('object', 'invoice_line'));
+    expect(trigger).toBeDisabled();
+    await act(async () => { answer(); });
+    await waitFor(() => expect(trigger).toBeEnabled());
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Product', 'Keeper']);
+    client.get.mockImplementation(read);
+  });
+
   it('opens a report that has some with them listed, and saves no key once the last one is gone', async () => {
     const onSave = mount({ ...REPORT, userFilters: { dimensions: ['product'] } });
     fireEvent.click(await screen.findByRole('button', { name: 'Remove this filter Product' }));

@@ -499,6 +499,7 @@ declare const save: () => Promise<unknown>;
 | `catalogError` | A line the host could not read the catalog or the members with. |
 | `filter` | The host's report-filter control under the data source, drawn only while a source is bound. |
 | `readerFilterDimensions` | The bound dataset's dimensions a reader may be given a filter on (`userFilters.dimensions`). Which ones qualify is the host's rule; the builder lists what it is handed, plus what the report already names. Drawn only while a source is bound; absent, no reader filters section is drawn. Picking another source clears the key, and a line under the picker says so. |
+| `readerFilterDimensionsLoading` | The host has not judged every dimension yet. The picker is disabled while it is `true`, so nothing is offered that then goes away. |
 | `emptySource` | `(pickSource) => ReactNode`: a block drawn under the data source picker whenever the prop is passed. The host passes it while the catalog offers no source it can recommend (the console explains datasets there and offers to create one), and leaves it out otherwise. Calling `pickSource(datasetName)` binds a source as a pick in the picker does, onto the report as it stands then. While the block is drawn, a missing source does not open the picker by itself over it. |
 | `onSave` / `onDiscard` / `onClose` | Header buttons; each one absent draws no button (a host that saves elsewhere passes none of the three). `dirty` and `saving` drive their state. |
 | `banner` / `headerEnd` | A host notice above the preview, and host controls at the header's end. |
