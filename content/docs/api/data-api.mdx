@@ -588,6 +588,13 @@ fields, autonumbers, and computed `formula`/`summary` values) so they are
 re-derived, applies any caller `overrides`, and inserts the copy. Shallow by
 design — it duplicates the record's own fields, not its child records.
 
+A field the source left empty is not part of the copy, so it takes its
+`defaultValue` if it declares one, as on a create that leaves the field out. A
+field that holds a value is, so a caller who may read that field but not edit it
+is refused `403 PERMISSION_DENIED`, naming the field, and nothing is written. So
+is a caller who names such a field in `overrides`, with any value or `null`. A
+field the caller may not read is never copied, and the answer does not mention it.
+
 Gated by the object's `enable.clone` capability (default `true`); an object with
 `enable.clone: false` returns `403 CLONE_DISABLED`.
 
