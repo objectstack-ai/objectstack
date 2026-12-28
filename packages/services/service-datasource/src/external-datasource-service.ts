@@ -778,6 +778,94 @@ function storedColumnNames(object: ObjectLike, table: IntrospectedTable): Map<st
   return names;
 }
 
+/** The field a record is opened, edited and linked by. */
+const RECORD_KEY_FIELD = 'id';
+
+/** Which column of a drafted table is saved as {@link RECORD_KEY_FIELD}, and what the review says of it. */
+interface RecordKeyChoice {
+  /** The column that takes the field `id`; absent when none is given it here. */
+  column?: string;
+  review?: ObjectDraft['review'][number];
+}
+
+/**
+ * [#46593] The key column of a table, saved as the field `id`: under its own
+ * name every row of the object lists `id: null`, and none can be opened,
+ * edited or created. Only a key of ONE column is given the field, and only
+ * where nothing else decides: the caller's `rename`, a name the stored object
+ * already gives the column, or another column that is `id` itself. In every
+ * such case, and for a key of several columns or none, the review says which
+ * table it is, why, and what to do. ⛔ Never a guess at a column that looks
+ * like a key.
+ *
+ * Not for OData: its driver answers the entity key as `id` by itself,
+ * composite keys included.
+ */
+function chooseRecordKey(args: {
+  tableName: string;
+  keys: readonly IntrospectedColumn[];
+  columns: readonly IntrospectedColumn[];
+  /** The field each column would take by every other rule. */
+  fieldOf: (column: string) => string;
+  imported: (column: string) => boolean;
+  rename: GenerateDraftOpts['rename'];
+  storedNames: ReadonlyMap<string, string>;
+  organizationColumn: string | undefined;
+}): RecordKeyChoice {
+  const { tableName, keys, columns, fieldOf, imported, rename, storedNames, organizationColumn } = args;
+  const idColumn = columns.find((c) => fieldOf(c.name) === RECORD_KEY_FIELD)?.name;
+  const key = keys.length === 1 ? keys[0]! : undefined;
+  // The key an earlier import saved as `id`: said and labelled as it was then.
+  const again = key !== undefined && storedNames.get(key.name) === RECORD_KEY_FIELD && toFieldName(key.name) !== RECORD_KEY_FIELD;
+  if (idColumn !== undefined && !again && (idColumn === key?.name || rename?.[idColumn] !== undefined)) return {};
+
+  const ofTable = (note: string): RecordKeyChoice => ({ review: { column: tableName, remoteType: 'table', note } });
+  const listsOnly = `so no column is saved as 'id' and no record can be opened, edited or created`;
+  const pickOne = `if one column alone tells the rows apart, import it with rename: { "<column>": "id" }; if not, use the object for lists only`;
+
+  if (keys.length > 1) {
+    const names = keys.map((k) => `'${k.name}'`).join(', ');
+    return ofTable(
+      idColumn === undefined
+        ? `the key of table '${tableName}' is ${keys.length} columns (${names}), ${listsOnly} — ${pickOne}`
+        : `the key of table '${tableName}' is ${keys.length} columns (${names}), but a record is opened by its column '${idColumn}' alone — ` +
+            `check that no two rows share a value there, or use the object for lists only`,
+    );
+  }
+  if (!key) {
+    if (idColumn !== undefined) return {};
+    return ofTable(`table '${tableName}' has no primary key, ${listsOnly} — ${pickOne}`);
+  }
+
+  const ofKey = (note: string): RecordKeyChoice => ({ review: { column: key.name, remoteType: key.type, note } });
+  if (idColumn !== undefined && idColumn !== key.name) {
+    return ofKey(
+      `this is the key of table '${tableName}', but another column is '${RECORD_KEY_FIELD}' already, and a record is opened by that one — ` +
+        `to open records by the key, import with rename: { "${idColumn}": "<another name>", "${key.name}": "id" }`,
+    );
+  }
+  const unopened = `so no record can be opened, edited or created`;
+  if (!imported(key.name)) return ofKey(`this is the key of table '${tableName}' and it is not imported, ${unopened} — import it too`);
+  if (key.name === organizationColumn) {
+    return ofKey(`this is the key of table '${tableName}' and it is saved as '${ORGANIZATION_FIELD}', ${unopened} — use the object for lists only`);
+  }
+  const chosen = rename?.[key.name];
+  if (chosen !== undefined) {
+    return ofKey(`this is the key of table '${tableName}' and the import names it '${chosen}', ${unopened} — name it "id" instead`);
+  }
+  const stored = storedNames.get(key.name);
+  if (stored !== undefined && stored !== RECORD_KEY_FIELD) {
+    return ofKey(
+      `this is the key of table '${tableName}' and an earlier import saved it as '${stored}', ${unopened} — ` +
+        `delete the object and import the table again to save the key as 'id'`,
+    );
+  }
+  return {
+    column: key.name,
+    ...ofKey(`this is the key of table '${tableName}', so it is saved as 'id', the field a record is opened by`),
+  };
+}
+
 /** The refusal of an `organizationScope` the import cannot apply, under the import route's own code. */
 function importScopeRefusedError(message: string): Error {
   return Object.assign(new Error(message), { code: 'EXTERNAL_IMPORT_ERROR', status: 400 });
@@ -1364,15 +1452,36 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     );
     const derivedNames = new Set([...derived.values()].map((d) => d.name));
 
+    const imported = (column: string) => (!include || include.has(column)) && !exclude.has(column);
+    const isKey = (col: IntrospectedColumn) => (pkOverride ? pkOverride.has(col.name) : col.primaryKey === true);
+    const recordKey =
+      dialect === 'odata'
+        ? {}
+        : chooseRecordKey({
+            tableName: resolvedRemoteName,
+            keys: table.columns.filter(isKey),
+            columns: table.columns,
+            fieldOf: (column) =>
+              column === organizationColumn
+                ? ORGANIZATION_FIELD
+                : (opts.rename?.[column] ?? storedNames.get(column) ?? derived.get(column)?.name ?? toFieldName(column)),
+            imported,
+            rename: opts.rename,
+            storedNames,
+            organizationColumn,
+          });
+    if (recordKey.review) review.push(recordKey.review);
+
     for (const col of table.columns) {
-      if (include && !include.has(col.name)) continue;
-      if (exclude.has(col.name)) continue;
+      if (!imported(col.name)) continue;
 
       const given = col.name === organizationColumn ? ORGANIZATION_FIELD : opts.rename?.[col.name];
       const stored = given === undefined ? storedNames.get(col.name) : undefined;
       const own = given === undefined && stored === undefined ? derived.get(col.name) : undefined;
-      if (own?.note) review.push({ column: col.name, remoteType: col.type, note: own.note });
-      let fieldName = given ?? stored ?? own?.name ?? toFieldName(col.name);
+      const ownName = own?.name ?? toFieldName(col.name);
+      const asRecordKey = col.name === recordKey.column;
+      if (own?.note && !asRecordKey) review.push({ column: col.name, remoteType: col.type, note: own.note });
+      let fieldName = asRecordKey ? RECORD_KEY_FIELD : (given ?? stored ?? ownName);
       const owner = ownerOf.get(fieldName);
       const taken = (name: string) =>
         Object.prototype.hasOwnProperty.call(fields, name) || derivedNames.has(name) || ownerOf.has(name);
@@ -1413,11 +1522,12 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
         });
       }
 
-      const isPk = pkOverride ? pkOverride.has(col.name) : col.primaryKey;
       // Labelled from the FIELD name (after rename and numbering), as the
-      // object is below, unless that name lost what the column's own one says.
-      fields[fieldName] = { type: fieldType, label: given === undefined ? labelOfRemote(col.name, fieldName) : toLabel(fieldName) };
-      if (isPk) primaryKeyFields.push(fieldName);
+      // object is below, unless that name lost what the column's own one says:
+      // a key saved as `id` is still an order number to its reader.
+      const labelled = asRecordKey ? ownName : fieldName;
+      fields[fieldName] = { type: fieldType, label: given === undefined ? labelOfRemote(col.name, labelled) : toLabel(fieldName) };
+      if (isKey(col)) primaryKeyFields.push(fieldName);
       if (fieldType === 'number') {
         const declared = numberDigits(col, dialect);
         if (declared && fieldDeclares(declared)) digits[fieldName] = declared;

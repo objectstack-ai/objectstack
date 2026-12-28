@@ -30,7 +30,7 @@ const draftOf = (columns: IntrospectedColumn[], opts = {}, dialect: string | und
 describe('the draft names the primary key as data', () => {
   it('by field name, also where the column is renamed', async () => {
     const columns = [column('OrderId', 'bigint', { primaryKey: true }), column('note', 'text')];
-    expect((await draftOf(columns)).primaryKey).toEqual(['order_id']);
+    expect((await draftOf(columns)).primaryKey).toEqual(['id']);
     expect((await draftOf(columns, { rename: { OrderId: 'remote_id' } })).primaryKey).toEqual(['remote_id']);
   });
 
