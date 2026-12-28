@@ -1402,8 +1402,8 @@ export class SharingRuleService implements ISharingRuleService {
         criteria_json: criteriaJson,
         recipient_type: input.recipientType,
         recipient_id: input.recipientId,
-        // [ADR-0172 D1] The whole recipient is replaced: without a width the field names users.
-        recipient_expand_as: input.expandAs ?? null,
+        // [ADR-0172 D1] The whole recipient is replaced, so a definition without a width takes a stored one away.
+        ...(input.expandAs || expandAsOf(row) !== null ? { recipient_expand_as: input.expandAs ?? null } : {}),
         access_level: accessLevel,
         active,
         updated_at: now,
@@ -1430,7 +1430,7 @@ export class SharingRuleService implements ISharingRuleService {
       criteria_json: criteriaJson,
       recipient_type: input.recipientType,
       recipient_id: input.recipientId,
-      recipient_expand_as: input.expandAs ?? null,
+      ...(input.expandAs ? { recipient_expand_as: input.expandAs } : {}),
       access_level: accessLevel,
       active,
       managed_by: input.managedBy ?? 'admin',

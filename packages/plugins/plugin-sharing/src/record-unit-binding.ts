@@ -53,19 +53,21 @@ export class RecordUnitBinding {
   /** The registry may have changed: bind again, and see to the records saved in between. Never throws. */
   async refresh(): Promise<void> {
     const { engine, rules, look, logger } = this.deps;
+    const late = (error: unknown): void => logger?.warn?.(
+      '[sharing-rule] the sharing rules that take a business unit from a field of the record could not follow a change of the '
+        + 'metadata at once; the next run of the upkeep, or the next start, puts their rows right',
+      { error: (error as Error)?.message },
+    );
     try {
       const before = boundRecordUnits(engine);
       this.bind();
       const now = boundRecordUnits(engine);
       if (now === before) return;
       for (const [object, fields] of now) if (gained(before.get(object), fields)) await rules.oweRecordUnitRules(object);
-      await look();
+      // ⛔ Not waited for: a whole pass may take minutes, and whoever changed the metadata waits here.
+      void look().catch(late);
     } catch (error) {
-      logger?.warn?.(
-        '[sharing-rule] the sharing rules that take a business unit from a field of the record could not follow a change of the '
-          + 'metadata at once; the next run of the upkeep, or the next start, puts their rows right',
-        { error: (error as Error)?.message },
-      );
+      late(error);
     }
   }
 

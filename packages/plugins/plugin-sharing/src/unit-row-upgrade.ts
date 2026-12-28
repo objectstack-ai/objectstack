@@ -319,8 +319,10 @@ export class UnitRowUpkeep {
    *
    * While servers of two releases of an app run, a rule only the other one declares
    * is no rule here. So between starts a rule that has a recorded version, or a pass
-   * that is owed or has just ended, is left to the server that declares it. At a
-   * start nothing is spared, as the sweep of grants without a rule spares nothing.
+   * that has just ended or is owed and has moved since the last run, is left to the
+   * server that declares it. One that is owed and has not moved is run by nobody: a
+   * rule deleted through an earlier release leaves such a pass behind. At a start
+   * nothing is spared, as the sweep of grants without a rule spares nothing.
    */
   private async withdrawUnserved(standing: Standing, { atStart = false } = {}): Promise<number> {
     const { rules } = this.deps;
@@ -344,7 +346,7 @@ export class UnitRowUpkeep {
     if (this.isAnotherReleases(source, standing)) return true;
     const pass = standing.passes.get(source);
     return pass !== undefined
-      && (pass.owed || (pass.finishedAt !== null && Date.now() - pass.finishedAt < UNIT_ROW_UPKEEP_INTERVAL_MS));
+      && ((pass.owed && this.seen.get(source) !== pass.place) || (pass.finishedAt !== null && Date.now() - pass.finishedAt < UNIT_ROW_UPKEEP_INTERVAL_MS));
   }
 
   /**

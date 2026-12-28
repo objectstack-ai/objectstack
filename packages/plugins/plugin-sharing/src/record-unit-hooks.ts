@@ -41,8 +41,8 @@ type HookedEngine = UnitRuleEngine & RecomputeEngine & {
 
 type Followed = Pick<SharingRuleService, 'recordUnitWrites' | 'accessReadsOf'>;
 
-/** What is bound now, per engine: the objects by name, and the service their hooks ask. */
-const bound = new WeakMap<object, { readonly objects: ReadonlyMap<string, RecordUnitObject>; readonly service: Followed }>();
+/** What is bound now, per engine: the objects by name, and what their hooks ask. */
+const bound = new WeakMap<object, { readonly objects: ReadonlyMap<string, RecordUnitObject>; readonly writes: Followed['recordUnitWrites'] }>();
 
 const NONE: ReadonlyMap<string, RecordUnitObject> = new Map();
 
@@ -83,9 +83,9 @@ export function bindRecordUnitHooks(
   const objects = writes ? recordUnitObjects(engine) : [];
   const now = new Map(objects.map((object) => [object.object, object]));
   const before = bound.get(engine);
-  if (before?.service === service && same(before.objects, now)) return [...now.keys()];
+  if (before && before.writes === writes && same(before.objects, now)) return [...now.keys()];
   engine.unregisterHooksByPackage(RECORD_UNIT_HOOK_PACKAGE);
-  bound.set(engine, { objects: now, service });
+  bound.set(engine, { objects: now, writes });
   if (!writes) return [];
 
   for (const { object, fields, computed } of objects) {
