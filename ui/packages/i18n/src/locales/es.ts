@@ -4917,6 +4917,7 @@ const es = {
     userFilters: {
       label: "Filtros del informe",
       covers: "Incluye todo lo que está por debajo. Solo se cuentan los registros que puedes abrir.",
+      coversChosen: "Solo se cuentan los registros que eliges, nada de lo que está por debajo.",
       tooLarge: "Tu selección en «{{label}}» abarca más de {{limit}} registros con todo lo que está por debajo. Elige algo más abajo para ver las cifras.",
       belowUnreadable: "No se pudo leer lo que está por debajo de tu selección en «{{label}}», así que no se muestran las cifras ({{reason}}).",
     },

@@ -6,10 +6,10 @@
  * named dimension, a choice becomes one filter on the object field that
  * dimension reads, and it joins the report's own filter once, so the table, its
  * totals, the chart and every drill carry it. A choice in a tree is the chosen
- * record and every record below it.
+ * record and every record below it; every control says which records it counts.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { I18nProvider } from '@object-ui/i18n';
@@ -83,26 +83,36 @@ const DATASET = {
 
 let selections: Array<Record<string, any>>;
 let rows: Record<string, Array<Record<string, unknown>>>;
-let findFails: string | undefined;
+let findFails: string | Error | undefined;
+/** Holds the read of what is below a record until the test lets go of it, by parent id. */
+let held: Record<string, Promise<void>>;
+/** The definitions the server serves this reader. */
+let served: Record<string, unknown>;
 let finds: Array<{ object: string; query: Record<string, any> }>;
 beforeEach(() => {
   selections = [];
   finds = [];
   findFails = undefined;
+  held = {};
+  served = { ...OBJECTS };
   deny = {};
   rows = { item_group: GROUPS, warehouse: WAREHOUSES };
 });
 
 const dataSource: any = {
-  getObjectSchema: vi.fn(async (name: string) => OBJECTS[name] ?? null),
+  getObjectSchema: vi.fn(async (name: string) => {
+    if (served[name] instanceof Error) throw served[name];
+    return served[name] ?? null;
+  }),
   find: vi.fn(async (object: string, query: Record<string, any> = {}) => {
     finds.push({ object, query });
-    const parents = query.$filter?.parent?.$in as string[] | undefined;
-    if (parents && findFails) throw new Error(findFails);
+    const parents = (query.$filter?.parent ?? query.$filter?.inside)?.$in as string[] | undefined;
+    if (parents && findFails) throw typeof findFails === 'string' ? new Error(findFails) : findFails;
+    for (const parent of parents ?? []) await held[parent];
     const all = rows[object] ?? [];
     const ids = query.$filter?.id?.$in as string[] | undefined;
     const data = all.filter((row) =>
-      (!parents || parents.includes(String(row.parent))) && (!ids || ids.includes(String(row.id))));
+      (!parents || parents.includes(String(row.parent ?? row.inside))) && (!ids || ids.includes(String(row.id))));
     const page = data.slice(query.$skip ?? 0, (query.$skip ?? 0) + (query.$top ?? data.length));
     return { data: page, hasMore: (query.$skip ?? 0) + page.length < data.length };
   }),
@@ -128,15 +138,16 @@ const apiFetch: any = vi.fn(async (input: unknown) => {
 
 const BASE = { name: 'stock', type: 'summary', dataset: 'stock_ledger', rows: ['item'], values: ['quantity'] };
 
-function renderReport(report: Record<string, unknown>, onDrill?: (args: any) => void) {
-  return render(
+function reportElement(report: Record<string, unknown>, onDrill?: (args: any) => void) {
+  return (
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <SchemaRendererProvider dataSource={dataSource} apiFetch={apiFetch}>
         <DatasetReportRenderer report={{ ...BASE, ...report }} dataSource={dataSource} onDrill={onDrill} />
       </SchemaRendererProvider>
-    </I18nProvider>,
+    </I18nProvider>
   );
 }
+const renderReport = (...args: Parameters<typeof reportElement>) => render(reportElement(...args));
 
 const control = (dimension: string) => screen.findByTestId(`report-user-filter-${dimension}`);
 /** Open one control's picker and tick the records named. */
@@ -146,6 +157,9 @@ async function pick(dimension: string, ...names: string[]) {
   fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 }
 const lastFilter = () => selections[selections.length - 1].runtimeFilter;
+
+const COVERS_BELOW = 'A choice includes everything below it and counts only records you can open.';
+const COVERS_CHOSEN = 'Only the records you choose are counted, nothing below them.';
 
 describe('DatasetReportRenderer reads userFilters (objectstack#46446)', () => {
   it('draws one labelled picker per dimension, in order, one outside `rows` included', async () => {
@@ -185,12 +199,13 @@ describe('DatasetReportRenderer reads userFilters (objectstack#46446)', () => {
     await waitFor(() => expect(lastFilter()).toEqual({ 'item.item_group': { $in: ['goods'] } }));
   });
 
-  it('a choice in a tree covers every record below it, and only that control says so', async () => {
+  it('a choice in a tree covers every record below it, and every control says what it counts', async () => {
     renderReport({ userFilters: { dimensions: ['item_group', 'store'] } });
-    const sentence = 'A choice includes everything below it and counts only records you can open.';
-    // Said before anything is chosen.
-    expect(await control('item_group')).toHaveTextContent(sentence);
-    expect(await control('store')).not.toHaveTextContent(sentence);
+    // Said before anything is chosen, and to a screen reader on the group.
+    expect(await control('item_group')).toHaveTextContent(COVERS_BELOW);
+    expect(await control('store')).toHaveTextContent(COVERS_CHOSEN);
+    expect(screen.getByRole('group', { name: 'Item group' })).toHaveAccessibleDescription(COVERS_BELOW);
+    expect(screen.getByRole('group', { name: 'Store' })).toHaveAccessibleDescription(COVERS_CHOSEN);
     await pick('item_group', 'Raw material');
     await waitFor(() => expect(lastFilter()).toEqual({ 'item.item_group': { $in: ['raw', 'steel', 'sheet'] } }));
     // No query went out for the chosen record alone.
@@ -218,6 +233,98 @@ describe('DatasetReportRenderer reads userFilters (objectstack#46446)', () => {
     await pick('item_group', 'Raw material');
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('network down'));
     expect(selections.every((s) => s.runtimeFilter === undefined)).toBe(true);
+  });
+
+  it('a refused read of the tree says what the table says of a refusal, not the server\'s words', async () => {
+    findFails = Object.assign(new Error('FLS: item_group.parent denied for set stock_user'), { httpStatus: 403, status: 403 });
+    renderReport({ userFilters: { dimensions: ['item_group'] } });
+    await pick('item_group', 'Raw material');
+    expect(await screen.findByTestId('dataset-report-forbidden')).toBeInTheDocument();
+    expect(screen.queryByText(/stock_user/)).not.toBeInTheDocument();
+    expect(selections.every((s) => s.runtimeFilter === undefined)).toBe(true);
+  });
+
+  it('a reader who may not read the parent field gets the chosen record only, and is told so', async () => {
+    // As the server serves it: the field is left out of the definition, and
+    // nothing in it says so. The second leg is an answer that still carries it.
+    const { parent: _parent, ...fields } = OBJECTS.item_group.fields;
+    for (const definition of [{ ...OBJECTS.item_group, fields }, OBJECTS.item_group]) {
+      served.item_group = definition;
+      deny = { field: 'item_group.parent' };
+      const view = renderReport({ userFilters: { dimensions: ['item_group'] } });
+      expect(await control('item_group')).toHaveTextContent(COVERS_CHOSEN);
+      await pick('item_group', 'Raw material');
+      await waitFor(() => expect(lastFilter()).toEqual({ 'item.item_group': { $in: ['raw'] } }));
+      expect(finds.some(({ query }) => query.$filter?.parent)).toBe(false);
+      view.unmount();
+    }
+  });
+
+  it('a definition that cannot be read draws no control: whether it is a tree is not known', async () => {
+    for (const answer of [new Error('network down'), null, { name: 'item_group' }]) {
+      served.item_group = answer;
+      const view = renderReport({ userFilters: { dimensions: ['item_group', 'store'] } });
+      await control('store');
+      expect(screen.getAllByTestId(/^report-user-filter-/)).toHaveLength(1);
+      expect(await screen.findByText('Bolt')).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('no numbers are drawn while what is below a choice is read', async () => {
+    let letGo = () => {};
+    held.raw = new Promise((resolve) => { letGo = resolve; });
+    renderReport({ userFilters: { dimensions: ['item_group'] } });
+    await screen.findByText('Bolt');
+    await pick('item_group', 'Raw material');
+    await waitFor(() => expect(finds.some(({ query }) => query.$filter?.parent)).toBe(true));
+    expect(screen.queryByText('Bolt')).not.toBeInTheDocument();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    letGo();
+    expect(await screen.findByText('Bolt')).toBeInTheDocument();
+    expect(lastFilter()).toEqual({ 'item.item_group': { $in: ['raw', 'steel', 'sheet'] } });
+  });
+
+  it('the read of an earlier choice never stands for the present one, late or not', async () => {
+    renderReport({ userFilters: { dimensions: ['item_group'] } });
+    await pick('item_group', 'Finished goods');
+    await waitFor(() => expect(lastFilter()).toEqual({ 'item.item_group': { $in: ['goods'] } }));
+    // The answer for "goods" is in hand while the one for both is awaited.
+    let letGo = () => {};
+    held.steel = new Promise((resolve) => { letGo = resolve; });
+    await pick('item_group', 'Steel');
+    await waitFor(() => expect(finds.some(({ query }) => query.$filter?.parent?.$in?.includes('steel'))).toBe(true));
+    expect(screen.queryByText('Bolt')).not.toBeInTheDocument();
+    // Back to one record before that read ends: its late answer is dropped.
+    await pick('item_group', 'Steel');
+    expect(await screen.findByText('Bolt')).toBeInTheDocument();
+    letGo();
+    await waitFor(() => expect(finds.some(({ query }) => query.$filter?.parent?.$in?.includes('sheet'))).toBe(true));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- one macrotask, so that a late answer would have landed
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 0); }));
+    expect(screen.getByText('Bolt')).toBeInTheDocument();
+    expect(lastFilter()).toEqual({ 'item.item_group': { $in: ['goods'] } });
+  });
+
+  it('another report on the same page starts with no choice, though it names the same filters', async () => {
+    const userFilters = { dimensions: ['store'] };
+    const view = renderReport({ userFilters });
+    await pick('store', 'North store');
+    await waitFor(() => expect(lastFilter()).toEqual({ warehouse: { $in: ['north'] } }));
+    view.rerender(reportElement({ name: 'stock_by_item', label: 'By item', userFilters }));
+    await waitFor(() => expect(lastFilter()).toBeUndefined());
+    expect(await control('store')).not.toHaveTextContent('North store');
+  });
+
+  it('a long choice over a field holding several records is grouped by the hundred', async () => {
+    served.warehouse = { ...OBJECTS.warehouse, fields: { ...OBJECTS.warehouse.fields, inside: { type: 'tree' } } };
+    rows.warehouse = [...WAREHOUSES, ...Array.from({ length: 149 }, (_, i) => ({ id: `w${i}`, name: `W${i}`, inside: 'north' }))];
+    renderReport({ userFilters: { dimensions: ['handled_in'] } });
+    await pick('handled_in', 'North store');
+    await waitFor(() => expect(lastFilter()?.$or).toHaveLength(2));
+    const groups = lastFilter().$or as Array<{ $or: Array<{ handlers: { $contains: string } }> }>;
+    expect(groups.map((g) => g.$or.length)).toEqual([100, 50]);
+    expect(new Set(groups.flatMap((g) => g.$or.map((c) => c.handlers.$contains))).size).toBe(150);
   });
 
   it('a field holding several records takes `$contains`, one record per condition', async () => {
@@ -250,8 +357,6 @@ describe('DatasetReportRenderer reads userFilters (objectstack#46446)', () => {
       [{ field: 'stock_ledger_entry.warehouse' }, ['item_group']],
       [{ field: 'stock_ledger_entry.item' }, ['store']],
       [{ field: 'item.item_group' }, ['store']],
-      // Without the parent field the records below a choice cannot be asked for.
-      [{ field: 'item_group.parent' }, ['store']],
     ] as const) {
       deny = denied;
       const view = renderReport({ userFilters: { dimensions } });

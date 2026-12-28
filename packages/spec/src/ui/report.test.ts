@@ -769,6 +769,13 @@ describe('ReportSchema.userFilters', () => {
     expect(issue!.message).toContain('names the dimension `item` twice');
   });
 
+  it('refuses an empty name at its place', () => {
+    const [issue, ...rest] = issuesOf(stock({ userFilters: { dimensions: ['item', ''] } }));
+    expect(rest).toEqual([]);
+    expect(issue!.path).toBe('userFilters.dimensions.1');
+    expect(issue!.message).toContain('holds an empty name');
+  });
+
   it('needs `dimensions`', () => {
     expect(issuesOf(stock({ userFilters: {} })).map((i) => i.path)).toEqual(['userFilters.dimensions']);
   });

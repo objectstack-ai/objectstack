@@ -2417,6 +2417,7 @@ const en = {
     userFilters: {
       label: 'Report filters',
       covers: 'A choice includes everything below it and counts only records you can open.',
+      coversChosen: 'Only the records you choose are counted, nothing below them.',
       tooLarge: 'Your choice in “{{label}}” covers more than {{limit}} records with everything below it. Choose something further down to see the numbers.',
       belowUnreadable: 'What is below your choice in “{{label}}” could not be read, so the numbers are not shown ({{reason}}).',
     },

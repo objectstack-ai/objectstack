@@ -16,8 +16,8 @@
  *  - `report-user-filter-dimension-unknown` — the name is no dimension of the
  *    bound dataset, so there is no field to filter.
  *  - `report-user-filter-dimension-not-reference` — the dimension's field
- *    points to no records (it is a text, a choice, a date, a number), so there
- *    is no record to pick.
+ *    points to no records (it is a text, a choice, a date, a number, or the
+ *    record's own `id`), so there is no record to pick.
  *
  * Both are errors because the renderer has no control to draw for either: the
  * report would open without the filter its author declared, and nothing on the
@@ -33,7 +33,8 @@
  *    is left alone too: which definition is served is not decided here.
  *  - A `joined` report: `ReportSchema` refuses `userFilters` on it and on a
  *    block, so there is no binding to resolve.
- *  - The shape, and a name written twice: the schema's.
+ *  - The shape, and a name written twice: the schema's. An empty name is refused
+ *    by both, because it is also no dimension of the dataset.
  */
 
 import {
@@ -75,12 +76,15 @@ function isRec(v: unknown): v is AnyRec {
 
 /**
  * The type of the field a dimension reads, or `undefined` when this stack
- * cannot say. A dimension with no `field` reads the field of its own name.
+ * cannot say. A dimension with no `field` reads the field of its own name. The
+ * primary key is on every object and no definition describes it, so `id` is
+ * answered here: it is the record's own key and points to no other record.
  */
 function dimensionFieldType(graph: ObjectGraph, dataset: AnyRec, dimension: AnyRec): string | undefined {
   const path = strName(dimension.field) ?? strName(dimension.name);
   const verdict = path ? resolveFieldPath(graph, strName(dataset.object), path) : undefined;
-  return verdict?.kind === 'ok' ? verdict.meta?.type : undefined;
+  const type = verdict?.kind === 'ok' ? verdict.meta?.type : undefined;
+  return type ?? (path?.split('.').pop() === 'id' ? 'id' : undefined);
 }
 
 export function validateReportUserFilters(stack: AnyRec): ReportUserFilterFinding[] {
@@ -112,8 +116,8 @@ export function validateReportUserFilters(stack: AnyRec): ReportUserFilterFindin
     const where = `report "${strName(report.name) ?? `#${ri}`}" · userFilters`;
 
     named.forEach((entry, di) => {
-      const name = strName(entry);
-      if (!name) return;
+      if (typeof entry !== 'string') return;
+      const name = entry;
       const path = `reports[${ri}].userFilters.dimensions[${di}]`;
       const dimension = dimensions.get(name);
       if (!dimension) {
@@ -137,7 +141,7 @@ export function validateReportUserFilters(stack: AnyRec): ReportUserFilterFindin
         rule: REPORT_USER_FILTER_DIMENSION_NOT_REFERENCE,
         where,
         path,
-        message: `dimension "${name}" of dataset "${dsName}" reads a \`${type}\` field, which points to no records to pick from.`,
+        message: `dimension "${name}" of dataset "${dsName}" reads ${type === 'id' ? "the record's own \`id\`" : `a \`${type}\` field`}, which points to no records to pick from.`,
         hint:
           `Name a dimension over a lookup, master_detail, tree or user field (${listNames(pointing)}). ` +
           `A period is the report's \`dateRange\`; a fixed condition is its \`runtimeFilter\`.`,

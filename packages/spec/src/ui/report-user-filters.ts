@@ -76,9 +76,10 @@ export const ReportUserFiltersSchema = closedObject(z.object(REPORT_USER_FILTERS
 }).strict());
 
 /**
- * Refuse a dimension named twice: the second control would filter the same
- * column as the first, and the two choices would have to agree. Asked by
- * `ReportSchema`'s refinement, so the shape above stays a plain object.
+ * Refuse an empty name, which draws nothing, and a dimension named twice: the
+ * second control would filter the same column as the first, and the two choices
+ * would have to agree. Asked by `ReportSchema`'s refinement, so the shape above
+ * stays a plain object.
  */
 export function checkReportUserFilters(
   r: { userFilters?: { dimensions?: string[] } },
@@ -86,6 +87,14 @@ export function checkReportUserFilters(
 ): void {
   const seen = new Set<string>();
   r.userFilters?.dimensions?.forEach((name, i) => {
+    if (name === '') {
+      ctx.addIssue({
+        code: 'custom',
+        message: `\`userFilters\` holds an empty name, which draws no control. Name a dimension there, or delete the entry.`,
+        path: ['userFilters', 'dimensions', i],
+      });
+      return;
+    }
     if (seen.has(name)) {
       ctx.addIssue({
         code: 'custom',

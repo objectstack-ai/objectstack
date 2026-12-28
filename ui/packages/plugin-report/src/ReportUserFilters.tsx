@@ -18,16 +18,22 @@
  * - When the records form a tree, a choice covers each chosen record and every
  *   record below it. The filter language has no operator for that, so the
  *   records are read here as the reader (`readTreeDescendants`) and all named.
- *   A tree control always says what it covers. Past the limit the report says
- *   the choice is too large in place of its numbers; the list is never cut.
+ *   Past the limit the report says the choice is too large in place of its
+ *   numbers; the list is never cut.
+ * - Every control says what a choice counts: everything below it, or only
+ *   itself. The second is said on every control that is not a tree here, because
+ *   a tree can look flat: the server leaves a field the reader may not read out
+ *   of the definition it serves (ADR-0106), so a hidden parent field shows
+ *   nowhere, and a number without the records below would be too small unsaid.
  * - The choice is the reader's: kept while the report is open, never saved.
  *
  * What the reader may not read is not offered: a dimension draws no control when
- * the reader may not read a field on its path, the object it points at or, in a
- * tree, the parent field, because the server refuses a filter on any of those.
- * The report then works as it does without the key, as it does when the dataset
- * definition cannot be read. A picker lists what its own read answers, which is
- * what the reader may open.
+ * the reader may not read a field on its path or the object it points at,
+ * because the server refuses a filter on either. The report then works as it
+ * does without the key, as it does when the dataset's definition, or that of an
+ * object the dimension reaches, cannot be read: whether its records form a tree
+ * is not known then. A picker lists what its own read answers, which is what the
+ * reader may open.
  *
  * A report WITHOUT `userFilters` is untouched: no control, no read, and the
  * selection it posts is byte-identical to before.
@@ -39,7 +45,7 @@ import { LookupValuePicker } from '@object-ui/components';
 import { readTreeDescendants, treeParentFieldOf, TREE_DESCENDANT_LIMIT } from '@object-ui/core';
 import { pickLocalized, useObjectTranslation, useSafeFieldLabel, useSafeTranslate } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
-import { SchemaRendererContext } from '@object-ui/react';
+import { classifyLoadError, declaredUserMessage, SchemaRendererContext } from '@object-ui/react';
 import { isMultiValueField, referenceTargetOf } from '@objectstack/spec/browser-safe';
 import { mergeFilters } from './mergeFilters';
 import { fieldDef, readDatasetDocument } from './sourceFieldHeaders';
@@ -82,9 +88,9 @@ interface UserFilterTarget {
   multiple: boolean;
   /** The object the field points at. */
   object: string;
-  /** Its parent field, when its records form a tree. */
+  /** Its parent field, when its records form a tree whose parent field the reader may read. */
   treeParent?: string;
-  /** Every field the filter makes the server read. */
+  /** Every field on the path. */
   reads: ReadonlyArray<{ object: string; field: string }>;
 }
 
@@ -122,8 +128,9 @@ async function resolveTarget(
       owner = target;
       continue;
     }
-    const treeParent = treeParentFieldOf(await loadObject(target), target);
-    if (treeParent) reads.push({ object: target, field: treeParent });
+    // Not read is not the same as flat: nothing can be said about what a choice covers.
+    const targetDoc = (await loadObject(target)) as { fields?: unknown } | null | undefined;
+    if (!targetDoc?.fields) return undefined;
     return {
       dimension: name,
       baseObject,
@@ -136,7 +143,7 @@ async function resolveTarget(
       displayField: typeof def.displayField === 'string' && def.displayField ? def.displayField : undefined,
       multiple: isMultiValueField({ type: String(def.type), multiple: def.multiple === true }),
       object: target,
-      treeParent,
+      treeParent: treeParentFieldOf(targetDoc, target),
       reads,
     };
   }
@@ -171,24 +178,29 @@ export interface ReportUserFilters {
   scope:
     | { status: 'ready'; filter?: Record<string, unknown> }
     | { status: 'loading' }
-    | { status: 'error'; message: string };
+    | { status: 'error'; message?: string; forbidden?: boolean; refusal?: string };
 }
 
 /** What the reads of the chosen trees answered, for the choices `key` spells. */
 interface TreeRead {
   key: string;
   ids: Record<string, RecordId[]>;
-  failed?: { dimension: string; reason?: string };
+  failed?: { dimension: string; reason?: string; forbidden?: boolean; refusal?: string };
 }
 
 /**
  * The report's reader filters: which controls to draw, and the filter the
  * choices add to every query the report makes.
  *
- * @param declared - `report.userFilters` as stored; `undefined` where the report has none.
- * @param callerPackage - The report's own served package, for the dataset read.
+ * @param report - The report: its name, its dataset, its `userFilters` as stored
+ *   (`undefined` where it has none) and its own served package, for the dataset read.
  */
-export function useReportUserFilters(dataset: string, declared: unknown, callerPackage?: string): ReportUserFilters {
+export function useReportUserFilters({ name, dataset, declared, callerPackage }: {
+  name: string;
+  dataset: string;
+  declared: unknown;
+  callerPackage?: string;
+}): ReportUserFilters {
   const context = React.useContext(SchemaRendererContext);
   const apiFetch = context?.apiFetch as ((input: string, init?: RequestInit) => Promise<Response>) | undefined;
   const dataSource = context?.dataSource as DataSource | null | undefined;
@@ -197,11 +209,12 @@ export function useReportUserFilters(dataset: string, declared: unknown, callerP
   const { t, language } = useObjectTranslation();
 
   // The identity of what is declared: another report, dataset or list of names
-  // starts with no choice made.
-  const key = JSON.stringify([callerPackage ?? '', dataset, readUserFilterDimensions(declared)]);
+  // starts with no choice made. A page keeps this renderer mounted from one
+  // report to the next, so the report's own name is part of it.
+  const key = JSON.stringify([callerPackage ?? '', name, dataset, readUserFilterDimensions(declared)]);
   const [resolved, setResolved] = React.useState<{ key: string; targets: UserFilterTarget[] } | null>(null);
   React.useEffect(() => {
-    const [, , names] = JSON.parse(key) as [string, string, string[]];
+    const names = (JSON.parse(key) as [string, string, string, string[]])[3];
     if (names.length === 0 || !dataset || typeof dataSource?.getObjectSchema !== 'function') return undefined;
     let cancelled = false;
     (async () => {
@@ -235,7 +248,13 @@ export function useReportUserFilters(dataset: string, declared: unknown, callerP
     !permissions.isLoaded
     || (permissions.can(target.object, 'read')
       && target.reads.every(({ object, field }) => permissions.checkField(object, field, 'read')));
-  const controls = (resolved?.key === key ? resolved.targets : []).filter(readable).map((target) => {
+  const controls = (resolved?.key === key ? resolved.targets : []).filter(readable).map((resolvedTarget) => {
+    // A parent field that is served and still not the reader's to read cannot be
+    // asked for what is below a choice, so the choice counts only itself.
+    const { object, treeParent } = resolvedTarget;
+    const target = treeParent && permissions.isLoaded && !permissions.checkField(object, treeParent, 'read')
+      ? { ...resolvedTarget, treeParent: undefined }
+      : resolvedTarget;
     const own = pickLocalized(target.dimensionLabel, language);
     const fromField = pickLocalized(target.fieldLabel, language);
     return {
@@ -267,7 +286,11 @@ export function useReportUserFilters(dataset: string, declared: unknown, callerP
           if (below.status === 'ok') read.ids[dimension] = below.ids;
           else read.failed ??= { dimension };
         } catch (error) {
-          read.failed ??= { dimension, reason: String((error as Error)?.message ?? error) };
+          // A refusal reads as the table's own does: in the server's words only
+          // where it marked them for the person.
+          read.failed ??= classifyLoadError(error) === 'forbidden'
+            ? { dimension, forbidden: true, refusal: declaredUserMessage(error) ?? undefined }
+            : { dimension, reason: String((error as Error)?.message ?? error) };
         }
       }));
       if (!cancelled) setTreeRead(read);
@@ -282,7 +305,8 @@ export function useReportUserFilters(dataset: string, declared: unknown, callerP
     const read = treeRead?.key === treeKey ? treeRead : undefined;
     if (needsTrees && !read) return { status: 'loading' };
     if (needsTrees && read?.failed) {
-      const { dimension, reason } = read.failed;
+      const { dimension, reason, forbidden, refusal } = read.failed;
+      if (forbidden) return { status: 'error', forbidden, refusal };
       const label = active.find(({ target }) => target.dimension === dimension)?.label ?? dimension;
       return {
         status: 'error',
@@ -333,7 +357,7 @@ export function ReportUserFilterControls({ controls, choose }: Pick<ReportUserFi
             className="flex w-full flex-col gap-1 sm:w-60"
             role="group"
             aria-labelledby={labelId}
-            aria-describedby={target.treeParent ? scopeId : undefined}
+            aria-describedby={scopeId}
             data-testid={`report-user-filter-${target.dimension}`}
           >
             <span id={labelId} className="text-xs font-medium text-muted-foreground">{label}</span>
@@ -349,11 +373,11 @@ export function ReportUserFilterControls({ controls, choose }: Pick<ReportUserFi
               multiple
               onChange={(next) => choose(target.dimension, Array.isArray(next) ? (next as RecordId[]) : [])}
             />
-            {target.treeParent ? (
-              <p id={scopeId} className="text-xs text-muted-foreground">
-                {tt('report.userFilters.covers', 'A choice includes everything below it and counts only records you can open.')}
-              </p>
-            ) : null}
+            <p id={scopeId} className="text-xs text-muted-foreground">
+              {target.treeParent
+                ? tt('report.userFilters.covers', 'A choice includes everything below it and counts only records you can open.')
+                : tt('report.userFilters.coversChosen', 'Only the records you choose are counted, nothing below them.')}
+            </p>
           </div>
         );
       })}

@@ -87,10 +87,13 @@ describe('report builder model (objectstack#36374)', () => {
   });
 
   it('switching data source clears what the old one named', () => {
-    const next = pickDataset({ ...EXISTING, order: [{ by: 'stage' }], dateRange: { dimension: 'close_month' } }, 'other', MEMBERS);
+    const next = pickDataset({
+      ...EXISTING, order: [{ by: 'stage' }], dateRange: { dimension: 'close_month' }, userFilters: { dimensions: ['owner'] },
+    }, 'other', MEMBERS);
     expect(next.rows).toBeUndefined();
     expect(next.order).toBeUndefined();
     expect(next.dateRange).toBeUndefined();
+    expect(next).not.toHaveProperty('userFilters');
   });
 
   it('grouping a single number turns it into bars; clearing the grouping of bars turns them back', () => {

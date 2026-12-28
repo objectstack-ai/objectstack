@@ -92,6 +92,18 @@ describe('validateReportUserFilters', () => {
     expect(f!.message).toContain(`\`${type}\` field`);
   });
 
+  it('errors on the record\'s own key, on the object and over a path, which no definition describes', () => {
+    const dimensions = [...LEDGER.dimensions, { name: 'entry', field: 'id' }, { name: 'item_id', field: 'item.id' }, { name: 'id' }];
+    const found = validateReportUserFilters(stack(filters('entry', 'item_id', 'id'), { datasets: [{ ...LEDGER, dimensions }] }));
+    expect(found.map((f) => [f.rule, f.path])).toEqual([0, 1, 2].map((i) =>
+      [REPORT_USER_FILTER_DIMENSION_NOT_REFERENCE, `reports[0].userFilters.dimensions[${i}]`]));
+    expect(found[0]!.message).toContain("the record's own `id`");
+  });
+
+  it('errors on an empty name, which is no dimension either', () => {
+    expect(validateReportUserFilters(stack(filters(''))).map((f) => f.rule)).toEqual([REPORT_USER_FILTER_DIMENSION_UNKNOWN]);
+  });
+
   it('leaves alone what this stack cannot type: another package\'s object, and a path that does not resolve', () => {
     const dimensions = [...LEDGER.dimensions, { name: 'lost', field: 'item.no_such_field' }];
     expect(validateReportUserFilters(stack(filters('vendor_country', 'lost'), {
@@ -109,7 +121,7 @@ describe('validateReportUserFilters', () => {
 
   it('leaves a report without the key, a joined report and an unresolvable dataset to their owners', () => {
     expect(validateReportUserFilters(stack({}))).toEqual([]);
-    expect(validateReportUserFilters(stack({ type: 'joined', dataset: undefined, ...filters('nope') }))).toEqual([]);
+    expect(validateReportUserFilters(stack({ type: 'joined', ...filters('nope') }))).toEqual([]);
     expect(validateReportUserFilters(stack({ dataset: 'no_such_dataset', ...filters('nope') }))).toEqual([]);
   });
 
