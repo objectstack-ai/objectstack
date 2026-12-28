@@ -71,6 +71,7 @@ import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
 import { runWithoutLockWaitLimit, type TurnRun } from '@objectstack/core';
 import { isClosedTrioHandle, trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { drainRuns, leaveForLastRow, turnRunOf, type RunDispatch } from './unit-row-runs.js';
+export type { RunDispatch } from './unit-row-runs.js';
 
 /** The unit handles the current run was detached from, accumulated across nested detached runs. */
 const detachedHandles = new AsyncLocalStorage<ReadonlySet<unknown>>();
