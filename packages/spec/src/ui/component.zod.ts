@@ -140,6 +140,7 @@ import { SectionGroupKeySchema, sectionGroupReferenceRefinement } from '../share
 // `description` and `visibleWhen` the object field's option's — see
 // `objectFormRuntimeField()` and `buildObjectFormRuntimeOption()`.
 import { InlineGridColumnSchema, FieldSchema, SelectOptionSchema } from '../data/field.zod';
+import { RELATED_LIST_RECORD_LINK_DESCRIPTION, RelatedListRecordLinkSchema } from '../data/related-list-record-link.zod';
 // [#21589] The child field names the renderer derives a detail's line-position
 // field from — the one list the retired detail-entry `sortField`'s
 // prescriptions print (reached by relative import only, never the barrel).
@@ -1876,6 +1877,8 @@ export const RecordRelatedListProps = strictObject({
     z.array(z.string()),       // field names
     z.array(ListColumnSchema), // the saved view's own per-column decoration
   ], { error: listViewColumnsUnionError }).optional().describe('Fields to display in the related list — either plain field-name strings, or the same per-column entries a saved list view declares (`ListColumn`: `field`, plus `label`, `width`, `align`, `hidden`, `sortable`, `summary`, …). A view-supplied list may arrive in the `ListColumn` spelling: objectui composes a saved view\'s `columns` onto this block verbatim, and this key declares the SAME union as `listViews[].columns`. One spelling per list — the two arms are exclusive, so an array mixing strings and column objects is refused. Optional: when omitted, columns derive from the related object\'s highlightFields / default list columns (a related list is just another surface that lists that object). Override chain: child highlightFields → the parent\'s relatedLists entry columns (field-name strings only) → this inline list.'),
+  // [#46178] The one key a parent's `relatedLists` entry takes, on the block too.
+  recordLink: RelatedListRecordLinkSchema.optional().describe(RELATED_LIST_RECORD_LINK_DESCRIPTION),
   sort: z.union([
     z.string(),
     z.array(strictObject({
@@ -1917,7 +1920,7 @@ export const RecordRelatedListProps = strictObject({
    * sharing a card, may still want its own outline.
    */
   variant: z.enum(['card', 'bare']).optional()
-    .describe('The list\'s own surface: `card` (the renderer default) draws its outline, fill and side inset; `bare` drops them, for a list already sitting inside a card (`page:card`), so its title and table line up with that card\'s content. A panel in the record page\'s related column and the enlarged tab keep their own look.'),
+    .describe('The list\'s own surface: `card` (the renderer default) draws its outline, fill and side inset; `bare` drops them, for a list already sitting inside a card (`page:card`), so its title and table line up with that card\'s content. When the rows are a document\'s lines (a list one of the parent\'s field groups places), `card` draws no card round them, only one frame round the table; `bare` draws no card either, and its table takes the same lines look. A panel in the record page\'s related column and the enlarged tab keep their own look.'),
   showViewAll: z.boolean().default(true).describe('Show "View All" link to see all related records'),
   actions: z.array(z.string()).optional().describe('Action IDs available for related records'),
   /**
@@ -4375,7 +4378,7 @@ export const ActionButtonPropsSchema = lazySchema(() => strictObject({
   toast: z.unknown().optional().describe('Toast behaviour, forwarded to the runner'),
   resultDialog: z.unknown().optional().describe('One-shot result dialog for a value the response shows exactly once, forwarded to the runner'),
   onSuccess: actionOnSuccessBlock().optional()
-    .describe('Post-success navigation, forwarded to the runner: `ActionSchema`\'s own `{ navigate, openIn }` block. Taken beside an `api`, `script` or `flow` executor (for `flow`, only a run that completes: a run that pauses at a screen or ends refused performs no navigation), or a handler a host registers under another name; refused beside the built-ins `url`, `navigation`, `modal` and `form`, on a row that names no executor, and beside `operation: \'update\'`, whose write the runner performs before any executor. `navigate` is an http:// or https:// URL, a mailto: address, an in-app path starting with / or ./, or a template that opens with ${, judged after interpolation — every other scheme and a protocol-relative //host are refused; `openIn` is `self` (default) or `newTab`'),
+    .describe('Post-success navigation, forwarded to the runner: `ActionSchema`\'s own `{ navigate, openIn }` block. Taken beside an `api`, `script` or `flow` executor (for `flow`, only a run that completes: a run that pauses at a screen or ends refused performs no navigation), or a handler a host registers under another name; not performed once the user opened a record in this window from a `recordLink` of the action\'s result; refused beside the built-ins `url`, `navigation`, `modal` and `form`, on a row that names no executor, and beside `operation: \'update\'`, whose write the runner performs before any executor. `navigate` is an http:// or https:// URL, a mailto: address, an in-app path starting with / or ./, or a template that opens with ${, judged after interpolation — every other scheme and a protocol-relative //host are refused; `openIn` is `self` (default) or `newTab`'),
   objectName: z.string().optional()
     .describe('Object the action acts on, forwarded to the runner — the console dispatches to it instead of the page\'s object. Omit to act on the page\'s object'),
 }).superRefine(rowDeclarativeUpdate('actionType', "An `action:button`'s"))
@@ -4484,7 +4487,7 @@ export const ActionIconPropsSchema = lazySchema(() => strictObject({
   toast: z.unknown().optional().describe('Toast behaviour, forwarded to the runner'),
   resultDialog: z.unknown().optional().describe('One-shot result dialog for a value the response shows exactly once, forwarded to the runner'),
   onSuccess: actionOnSuccessBlock().optional()
-    .describe('Post-success navigation, forwarded to the runner: `ActionSchema`\'s own `{ navigate, openIn }` block. Taken beside an `api`, `script` or `flow` executor (for `flow`, only a run that completes: a run that pauses at a screen or ends refused performs no navigation), or a handler a host registers under another name; refused beside the built-ins `url`, `navigation`, `modal` and `form`, on a row that names no executor, and beside `operation: \'update\'`, whose write the runner performs before any executor. `navigate` is an http:// or https:// URL, a mailto: address, an in-app path starting with / or ./, or a template that opens with ${, judged after interpolation — every other scheme and a protocol-relative //host are refused; `openIn` is `self` (default) or `newTab`'),
+    .describe('Post-success navigation, forwarded to the runner: `ActionSchema`\'s own `{ navigate, openIn }` block. Taken beside an `api`, `script` or `flow` executor (for `flow`, only a run that completes: a run that pauses at a screen or ends refused performs no navigation), or a handler a host registers under another name; not performed once the user opened a record in this window from a `recordLink` of the action\'s result; refused beside the built-ins `url`, `navigation`, `modal` and `form`, on a row that names no executor, and beside `operation: \'update\'`, whose write the runner performs before any executor. `navigate` is an http:// or https:// URL, a mailto: address, an in-app path starting with / or ./, or a template that opens with ${, judged after interpolation — every other scheme and a protocol-relative //host are refused; `openIn` is `self` (default) or `newTab`'),
   objectName: z.string().optional()
     .describe('Object the action acts on, forwarded to the runner — the console dispatches to it instead of the page\'s object. Omit to act on the page\'s object'),
 }).superRefine(rowDeclarativeUpdate('actionType', "An `action:icon`'s"))
@@ -4650,7 +4653,7 @@ function actionContainerMemberShape() {
     toast: z.unknown().optional().describe('Toast behaviour, forwarded to the runner'),
     resultDialog: z.unknown().optional().describe('One-shot result dialog for a value the response shows exactly once, forwarded to the runner'),
     onSuccess: actionOnSuccessBlock().optional()
-      .describe('Post-success navigation, forwarded to the runner: `ActionSchema`\'s own `{ navigate, openIn }` block. Taken beside an `api`, `script` or `flow` executor (for `flow`, only a run that completes: a run that pauses at a screen or ends refused performs no navigation), or a handler a host registers under another name; refused beside the built-ins `url`, `navigation`, `modal` and `form`, on a row that names no executor, and beside `operation: \'update\'`, whose write the runner performs before any executor. `navigate` is an http:// or https:// URL, a mailto: address, an in-app path starting with / or ./, or a template that opens with ${, judged after interpolation — every other scheme and a protocol-relative //host are refused; `openIn` is `self` (default) or `newTab`'),
+      .describe('Post-success navigation, forwarded to the runner: `ActionSchema`\'s own `{ navigate, openIn }` block. Taken beside an `api`, `script` or `flow` executor (for `flow`, only a run that completes: a run that pauses at a screen or ends refused performs no navigation), or a handler a host registers under another name; not performed once the user opened a record in this window from a `recordLink` of the action\'s result; refused beside the built-ins `url`, `navigation`, `modal` and `form`, on a row that names no executor, and beside `operation: \'update\'`, whose write the runner performs before any executor. `navigate` is an http:// or https:// URL, a mailto: address, an in-app path starting with / or ./, or a template that opens with ${, judged after interpolation — every other scheme and a protocol-relative //host are refused; `openIn` is `self` (default) or `newTab`'),
     objectName: z.string().optional()
       .describe('Object the action acts on, forwarded to the runner — the console dispatches to it instead of the page\'s object. Omit to act on the page\'s object'),
   };

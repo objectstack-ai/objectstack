@@ -20,6 +20,8 @@ const zh = {
     sourcesUsed_one: '使用了 {{count}} 个来源',
     sourcesUsed_other: '使用了 {{count}} 个来源',
     parameters: '参数',
+    notSentInPreview: '这里是预览，消息只会在真实页面上发送。',
+    notSentInDesignMode: '设计模式下不会发送消息。',
     decision: {
       submitting: '正在提交决定…',
       approving: '正在提交“通过”…',

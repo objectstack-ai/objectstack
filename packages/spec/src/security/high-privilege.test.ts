@@ -170,6 +170,15 @@ describe('describeAnchorForbiddenBits — the excusal is the `everyone` tier’s
     expect(describeAnchorForbiddenBits({ objects: { a: { allowRead: true } } }, 'guest')).toBeNull();
   });
 
+  it('refuses the record scope `company` for `guest`, who belongs to no company, and not for `everyone`', () => {
+    for (const scope of ['readScope', 'writeScope']) {
+      const def = { objects: { a: { allowRead: true, [scope]: 'company' } } };
+      expect(describeAnchorForbiddenBits(def, 'guest')).toMatch(/record scope 'company' on 'a'/);
+      expect(describeAnchorForbiddenBits(def, 'everyone')).toBeNull();
+    }
+    expect(describeAnchorForbiddenBits({ objects: { a: { allowRead: true, readScope: 'org' } } }, 'guest')).toBeNull();
+  });
+
   it('leaves the guest tier’s own rules exactly as they were', () => {
     expect(describeAnchorForbiddenBits({ objects: { '*': { allowRead: true } } }, 'guest', ctx)).toMatch(/wildcard/);
     expect(describeAnchorForbiddenBits({ objects: { a: { allowEdit: true } } }, 'guest', ctx)).toMatch(/read-only/);

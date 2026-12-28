@@ -34,6 +34,10 @@
  * mouse rests on the first row, too, except in the design mode. An app without
  * areas, and a menu of such apps alone, are as they were.
  *
+ * objectstack#46246 — while the design mode is on, the menu of an app that has
+ * areas lists those alone, the empty ones too: a press shows that area's menu
+ * for editing and opens no page.
+ *
  * The list is `useLauncherApps`', the list Home's tiles and the phone's app
  * sheet draw, so every place offers the same apps. The phone keeps
  * `AppSwitcher`'s bottom sheet in its own top bar.
@@ -67,6 +71,7 @@ import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import { addAppEntryClick, useAddAppEntries, useMayAddApp, type AddAppEntry } from '../hooks/useAddAppEntries.js';
 import { AppMark } from './AppMark.js';
 import { useDesignMode, useDesignModeActive } from './designMode.js';
+import type { DesignModeAreas } from './designModeAreas.js';
 import { AppAreaGrid, AppAreaName, MenuAppAreas, useAreaLabel, type AreasOf } from './MenuAppAreas.js';
 import { declaresAreas, hasAreas, offersAreas, type AppAreaGates, type OpenAppAreas } from './appAreas.js';
 import { onAppMenuKeyDown } from './appMenuKeys.js';
@@ -382,9 +387,19 @@ export interface SidebarAppMenuProps {
   openAreas?: OpenAppAreas | null;
   /** The sidebar's gates; without them the menu does not open by the mouse. */
   gates?: AppAreaGates;
+  /** In the design mode, the open app's areas as its editor holds them; `null` for an app without any. */
+  designAreas?: DesignModeAreas & {
+    readonly activeAreaId: string | null;
+    readonly onPick: (areaId: string) => void;
+  } | null;
 }
 
-export function SidebarAppMenu({ activeAppName, onAppChange, openAreas = null, gates }: SidebarAppMenuProps) {
+/** The design mode's panel of areas brings the drag library, which no other menu needs. */
+const loadAreaMenu = () => import('./DesignModeAreaMenu.js');
+const DesignModeAreaMenu = React.lazy(() => loadAreaMenu().then((m) => ({ default: m.DesignModeAreaMenu })));
+
+export function SidebarAppMenu({ activeAppName, onAppChange, openAreas = null, gates, designAreas = null }: SidebarAppMenuProps) {
+  const { t } = useObjectTranslation();
   const { appLabel } = useServedAppLabel();
   const { apps: metadataApps } = useMetadata();
   const apps = metadataApps || [];
@@ -401,6 +416,13 @@ export function SidebarAppMenu({ activeAppName, onAppChange, openAreas = null, g
   // The design mode's own menu is opened by a press: a menu that opened under
   // a dragged entry would take the drop.
   const designing = useDesignModeActive();
+  // Loaded as the mode starts, so the first press on the first row opens it.
+  // Best effort, so it answers its own failure (a chunk that did not arrive, a
+  // test file that ended mid-load): the menu's `React.lazy` makes its own
+  // import() when it is drawn and reports a real failure there.
+  React.useEffect(() => {
+    if (designing) loadAreaMenu().catch(() => undefined);
+  }, [designing]);
   const menu = useHoverMenu({ enabled: !designing && !!gates && offersAreas(launcherApps, openAreas, gates), onClose: reset });
 
   // The route may name an app the launcher does not offer (a direct URL to an
@@ -414,25 +436,47 @@ export function SidebarAppMenu({ activeAppName, onAppChange, openAreas = null, g
     openAreas && hasAreas(openAreas.areas)
       ? openAreas.areas.find((area) => area.id === openAreas.activeAreaId)
       : undefined;
-  const activeAreaLabel = activeArea && areaLabel(activeArea);
+  const activeAreaLabel = designAreas
+    ? designAreas.areas.find((area) => area.id === designAreas.activeAreaId)?.label
+    : activeArea && areaLabel(activeArea);
+  const areasLabel = t('layout.appSwitcher.areasOf', { defaultValue: 'Areas of {{app}}', app: activeLabel });
+
+  const head = (
+    <button
+      type="button"
+      data-testid="sidebar-app-menu-trigger"
+      title={activeAreaLabel ? `${activeLabel} / ${activeAreaLabel}` : activeLabel}
+      className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-start text-sm font-medium text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent"
+    >
+      <AppMark app={activeApp} size="sm" />
+      {activeAreaLabel ? (
+        <AppAreaName app={activeLabel} area={activeAreaLabel} />
+      ) : (
+        <span className="min-w-0 truncate">{activeLabel}</span>
+      )}
+      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+    </button>
+  );
+  if (designAreas) {
+    return (
+      <React.Suspense fallback={head}>
+        <DesignModeAreaMenu
+          label={areasLabel}
+          areas={designAreas.areas}
+          actions={designAreas.actions}
+          activeAreaId={designAreas.activeAreaId}
+          onPick={designAreas.onPick}
+        >
+          {head}
+        </DesignModeAreaMenu>
+      </React.Suspense>
+    );
+  }
 
   return (
     <DropdownMenu open={menu.open} onOpenChange={menu.onOpenChange} modal={menu.modal}>
       <DropdownMenuTrigger asChild {...menu.triggerProps}>
-        <button
-          type="button"
-          data-testid="sidebar-app-menu-trigger"
-          title={activeAreaLabel ? `${activeLabel} / ${activeAreaLabel}` : activeLabel}
-          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-start text-sm font-medium text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent"
-        >
-          <AppMark app={activeApp} size="sm" />
-          {activeAreaLabel ? (
-            <AppAreaName app={activeLabel} area={activeAreaLabel} />
-          ) : (
-            <span className="min-w-0 truncate">{activeLabel}</span>
-          )}
-          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        </button>
+        {head}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" sideOffset={4} className={contentWidth(launcherApps)} {...menu.contentProps} data-testid="sidebar-app-menu">
         <MenuAppAreas apps={apps} listed={launcherApps} open={openAreas}>

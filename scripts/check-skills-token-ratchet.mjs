@@ -1195,7 +1195,11 @@ export const CEILINGS = new Map([
   // `rules/field-types.md` says it, and three words of emphasis leave the first checks.
   // 8987 -> 8984 bytes, pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(8964 / 4)
-  ['skills/objectstack-data/SKILL.md', 2241],
+  // 2241 -> 2226 (#46190): LOWERED. § Access depth no longer sends the reader to a paid package or a
+  // `requires` token: record sharing applies the three hierarchy depths.
+  // Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(8901 / 4)
+  ['skills/objectstack-data/SKILL.md', 2226],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -1520,7 +1524,12 @@ export const CEILINGS = new Map([
   // security plugin) needs `sharing`, whatever the objects, rewritten in place: 9008 -> 8985
   // bytes (8981 -> 8958 priced), -> 2240 tokens, pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(8958 / 4)
-  ['skills/objectstack-platform/SKILL.md', 2240],
+  // 2240 -> 2236 (#46190): LOWERED. The "Declaring is a demand" rule loses its `hierarchy-security`
+  // exception, which is untrue now; the token gets its row in the provider table (the
+  // enumeration `check:skill-identifier-liveness` holds exhaustive).
+  // Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 20) / 4) == ceil(8941 / 4)
+  ['skills/objectstack-platform/SKILL.md', 2236],
   // `skills/objectstack-pm-dispatch/SKILL.md` (9708) and its
   // `rules/dev-template.md` (1838) left this table on 2026-09-10 with the files:
   // the maintainer deleted the published PM skill whole (verbatim:
@@ -2033,7 +2042,19 @@ export const CEILINGS = new Map([
   // and `currency-mode-family-closure.pin.test.ts` rule A reads the `fixed` condition there.
   // 19745 -> 19741 bytes; pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(19741 / 4)
-  ['skills/objectstack-data/rules/field-types.md', 4936],
+  // 4936 -> 5049 (#45627): § Currency teaches `homeAmount.rateFrom` in one paragraph after the
+  // `homeAmount` one: what it is for (a reversal takes the rate its original stored), its
+  // shape (a single-value `lookup` with `deleteBehavior: 'restrict'`, then the amount there),
+  // what a write refuses and that it never falls back to `rateDate`, what the named record
+  // can no longer change, and the destructive finding on removing or re-pointing it. The
+  // skill did not name the key, so a model wrote a reversal that converts at the rate of its
+  // own date. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). PAID DOWN FIRST: the `password` row's "a generic `password`
+  // field", which its own sentence says ("On a generic object"). CHECKED: the file was read
+  // whole; no other sentence restates another of this file. 19741 -> 20196 bytes (+455), the
+  // measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(20196 / 4)
+  ['skills/objectstack-data/rules/field-types.md', 5049],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
@@ -2471,7 +2492,11 @@ export const CEILINGS = new Map([
   // FIRST: "rows reach it only through", which "owner-only for it" in the same sentence states. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
   // record 6513306068, letter B). 24483 bytes -> 6121 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(24483 / 4)
-  ['skills/objectstack-data/rules/security.md', 6121],
+  // 6121 -> 6108 (#46190): LOWERED. § Access depth says who resolves the hierarchy depths now, in place
+  // of the open-core boundary, the `defineStack` error and the two CLI reports that are gone.
+  // Pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(24431 / 4)
+  ['skills/objectstack-data/rules/security.md', 6108],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
@@ -2888,7 +2913,18 @@ export const CEILINGS = new Map([
   // opens)", which the `submitText` bullet above it says of the same condition. 17878 -> 18117
   // bytes (+239), the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18117 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4530],
+  // 4530 -> 4563 (#46075; the ruling recorded in 8124265067 on that card orders the changed
+  // sentence into this file): § Action Parameter Patterns says that handler code is not one of
+  // the places where naming a field withholds an action from a caller who may not read it ("any
+  // field the declaration names outside its labels, messages and handler code"), and why: it
+  // runs as the system, so who may press the action is decided with `requiredPermissions`, and
+  // the handler returns nothing of a field some callers may not read. PAID DOWN FIRST, same
+  // file: the quoted error text `("has no declaration")`, which restated "the `404` of an
+  // unknown name" beside it. Raise path the standing ruling 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068, letter B). 18119 -> 18250 bytes (+131), the measured remainder,
+  // pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18250 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4563],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling
@@ -3616,7 +3652,11 @@ export const CEILINGS = new Map([
   // 17586 -> 17783 bytes (17753 priced, the five body pin values excluded) -> 4439 tokens,
   // pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-platform/references/bootstrap.md) - 30) / 4) == ceil(17753 / 4)
-  ['skills/objectstack-platform/references/bootstrap.md', 4439],
+  // 4439 -> 4407 (#46190): LOWERED. § `requires:` in detail no longer lists `hierarchy-security` among
+  // the tokens with no provider here: record sharing applies the depths.
+  // Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-platform/references/bootstrap.md) - 30) / 4) == ceil(17627 / 4)
+  ['skills/objectstack-platform/references/bootstrap.md', 4407],
   // 3108 -> 3287: `os deploy`, the managed-package dev loop — when to deploy
   // rather than publish a release, its entry points, how it picks the
   // environment, its flags, and how to read its exit 1 (refusal before any

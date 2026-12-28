@@ -134,10 +134,9 @@ Two things the bits do **not** override, regardless of the OWD:
 - **The Layer 0 tenant wall** — always ANDs on top.
 
 None of this is an enterprise/open-core split: both bits are enforced by the
-open-source `plugin-security`. The only enterprise-resolved axis is the
-**hierarchy depth scopes** (`own_and_reports` / `unit` / `unit_and_below`),
-which fail closed to owner-only without the `@objectstack/security-enterprise`
-resolver.
+open-source `plugin-security`, and the **hierarchy depth scopes**
+(`own_and_reports` / `unit` / `unit_and_below`) by the open-source
+`plugin-sharing`.
 
 **Recipe — "owners edit their own records, supervisors edit all":** bind an
 OR-widening RLS policy to a supervisor position in a permission set, e.g.
@@ -257,6 +256,9 @@ export const PortalCatalogue = definePermissionSet({
   while the step waits on them. For that time every pending approver, external or
   not, also reads the `controlled_by_parent` detail rows directly under that
   record, read only, even where no permission set grants them the detail object.
+  The step does not open a write of the record, of those details or of the
+  record's shares, nor a share link to it: each is answered as if no step waited
+  on them. Whoever reads the record by another right keeps those.
 - The server names, in one warning at start, each object without an owner that
   an external member holds read on with no row rule.
 
@@ -476,18 +478,27 @@ rule withdraws it.
 
 ### A business unit gets one grant
 
-On PostgreSQL and SQLite, a rule for a `business_unit` or for
-`unit_and_subordinates` stores **one** row for each record it matches. Its
+On PostgreSQL, MySQL 8.0.1 or later, and SQLite, a rule for a `business_unit` or
+for `unit_and_subordinates` stores **one** row for each record it matches. Its
 `recipient_type` is that word and its `recipient_id` is the unit, however many
 people are in the unit. Who is in it is read with each request, so somebody who
 joins or leaves, a membership date that passes, and a change of the unit tree
 count at once, and no grant is rewritten. While the grants of an earlier version
 are still being moved there is [an exception](#upgrading-to-one-grant-for-a-unit).
 
-MySQL, MariaDB, `node-sqlite3`, and Turso with an embedded replica or on a remote
-database store one row for each person in the unit instead. There the table above
-says when those rows follow a change. The server's log says at each start, in one
-line, which of the two it does and why.
+On PostgreSQL and MySQL, the supported setup is one where a single member takes the
+writes: one primary, alone or with asynchronous replicas behind it.
+
+MariaDB, TiDB and other servers that speak MySQL's protocol, an older MySQL,
+`node-sqlite3`, and Turso with an embedded replica or on a remote database store
+one row for each person in the unit instead. There
+the table above says when those rows follow a change. The server's log says at each
+start, in one line, which of the two it does and why.
+
+Switching off or deleting such a rule, or changing whom or what it covers, removes
+its rows in the same save, so the save takes longer the more records the rule
+matches. For 900,000 records it took about a second on PostgreSQL and about a
+minute on MySQL.
 
 To find out who may see a record, read both columns or use the
 [access explain](/docs/permissions/explain) page: a row for a unit names no

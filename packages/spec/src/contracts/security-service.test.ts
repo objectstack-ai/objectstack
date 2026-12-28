@@ -11,9 +11,11 @@ import type {
   ControlledByParentWriteOutcome,
   ControlledByParentWriteDenialLeg,
   ControlledByParentWriteUnresolvedReason,
+  CompanyCoverageAnswer,
   EffectiveAccess,
   EffectivePermissionSet,
   EffectivePermissionSetOrigin,
+  PostCompanyCoverage,
   ExplainAccessRequest,
   SecurityContext,
 } from './security-service';
@@ -921,6 +923,27 @@ describe('Security Service Contract', () => {
     };
     const withIt = makeService({ describeEffectiveAccess: async () => answer });
     await expect(withIt.describeEffectiveAccess?.('u2', { userId: 'u1' })).resolves.toEqual(answer);
+  });
+
+  it('describeCompanyCoverage is OPTIONAL, and "not told" is `null`, apart from "covers none" (compile-time)', async () => {
+    const withoutIt: ISecurityService = makeService();
+    // @ts-expect-error possibly undefined — a caller must feature-detect first
+    const mustNotCompileWithoutAGuard = () => withoutIt.describeCompanyCoverage({ unitIds: ['bu_1'] }, { userId: 'u1' });
+    expect(typeof mustNotCompileWithoutAGuard).toBe('function');
+
+    const answer: CompanyCoverageAnswer = {
+      organizationId: 'org_1',
+      units: [
+        { unitId: 'bu_east', coverage: { companyIds: ['bu_east'] } },
+        { unitId: 'bu_finance', coverage: { companyIds: [] } },
+        { unitId: 'bu_hidden', coverage: null },
+      ],
+      users: [{ userId: 'u2', coverage: null }],
+      companies: [{ id: 'bu_east', name: 'East' }],
+    };
+    const withIt = makeService({ describeCompanyCoverage: async () => answer });
+    await expect(withIt.describeCompanyCoverage?.({ unitIds: ['bu_east'] }, { userId: 'u1' })).resolves.toEqual(answer);
+    expectTypeOf<CompanyCoverageAnswer['users'][number]['coverage']>().toEqualTypeOf<PostCompanyCoverage | null>();
   });
 
   it('EffectiveAccess: four closed origins, a position names its position, a derived origin its closed source (compile-time)', () => {

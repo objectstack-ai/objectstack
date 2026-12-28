@@ -32,6 +32,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/cli/src/utils/sealed-object-run.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/client/src/package-addressing.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -5187,6 +5192,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-auth/src/service-account-doors.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-auth/src/session-heartbeat-default-config.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -5862,6 +5872,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-sharing/src/declared-rule-backfill.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/declared-rule-backfill.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-sharing/src/declared-rule-recipient-check.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -6172,6 +6192,21 @@
       "pinned": 2
     },
     {
+      "file": "packages/rest/src/meta-delete-beside-disabled-row.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-delete-beside-disabled-row.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-delete-beside-disabled-row.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/rest/src/meta-destructive-still-shown-by-flat-issues.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -6278,6 +6313,21 @@
     },
     {
       "file": "packages/rest/src/meta-save-translation-fault-35707.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-shipped-beside-disabled-row.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-shipped-beside-disabled-row.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-shipped-beside-disabled-row.test.ts",
       "verb": "update",
       "pinned": 1
     },

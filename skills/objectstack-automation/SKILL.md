@@ -49,7 +49,7 @@ Open the file before you write.
 
 **In a project a flow is `defineFlow({ … })` in a `*.flow.ts`**; a JSON block
 is that literal. Its `type`: `autolaunched`, `screen`, `record_change`, `api`
-(inbound webhook), or `type: 'schedule'`: a cron / interval cadence on the
+(inbound webhook), or `schedule`: a cron / interval cadence on the
 **start node's `config.schedule`**, or a per-record date sweep
 (`config.timeRelative`).
 
@@ -78,7 +78,7 @@ A human sign-off is a `type: 'approval'` node.
 | Node | Purpose |
 |:--|:--|
 | `http` | Set `timeoutMs`. `url` and `headers` are served to every member who can read flows: never a credential there, use a declared connector. Retried after a record change: `durable: true` |
-| `connector_action` | Dispatch a declared connector's action |
+| `connector_action` | A declared connector's action |
 | `script` | *Valid-but-silently-wrong* #3 |
 | `screen` | Screen flows only: `config.fields[]`. An upload is `type: 'file'`, a link to a created record `type: 'record_link'`; Next / Submit is never authored |
 
@@ -118,10 +118,11 @@ fan-out.
   starts a system flow only as `screen` / `api`, or through a `subflow` node.
 - **Elevation stops at identity assignment**: a `runAs: 'system'` flow or a
   job writing `sys_user_position`, `sys_user_permission_set`, `sys_invitation`
-  or `sys_member` gets `PERMISSION_DENIED`. Grant from a `runAs: 'user'` flow:
-  the delegated-administration gate judges the user it acts for (after
-  approval, the decider), named in `granted_by`. A permission set needs
-  `reason` and a future `valid_until`.
+  or `sys_member` gets `PERMISSION_DENIED`, as does an update or delete on a
+  `managedBy: 'append-only'` object (`sys_audit_log`). Grant from a
+  `runAs: 'user'` flow: the delegated-administration gate judges the user it
+  acts for (after approval, the decider), named in `granted_by`. A permission
+  set needs `reason` and a future `valid_until`.
 - **A guest's write (public form, anonymous door) keeps the `runAs: 'system'`
   record-change run it fires in that guest's organization**: no decider
   widens it, and it starts no `runAs: 'system'` child (`subflow`, `map`).
@@ -141,9 +142,8 @@ operand that evaluates to `null` refuses the node.**
 
 1. **A value slot takes a literal or a CEL envelope — never a `{…}` token.**
    In `assignments.*`, `fields.*`, `inputs.*`, notify `recipients`, `http`
-   `body` and every `filter` operand a string is the literal text it spells,
-   and a `{…}` token is **refused** (`os validate`: `expression-invalid`).
-   Compute with `{ dialect: 'cel', source: '…' }`. Text slots (notify
+   `body` and every `filter` operand a string is the literal text it spells;
+   `os validate` refuses the token (`expression-invalid`). Text slots (notify
    `title` / `message`, `http` `url`) render `{{ }}` holes.
 2. **`create_record`'s `outputVariable` holds the RECORD, not its id**
    (✅ CEL `newRec.id`); with `collection`,

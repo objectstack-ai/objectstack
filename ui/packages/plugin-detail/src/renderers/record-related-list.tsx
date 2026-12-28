@@ -817,6 +817,7 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
               : SPEC_DEFAULT_LIMIT
           }
           defaultSort={schema.sort}
+          recordLink={schema.recordLink}
           // The list's own scope, ANDed with the parent relationship by
           // `RelatedList` (spec `RecordRelatedListProps.filter`,
           // objectstack#7118). When a `dataSource` binding is present this key

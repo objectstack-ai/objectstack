@@ -344,3 +344,41 @@ describe('[#39700] PATCH /packages/:id refuses a read key whose value is not a s
         expect(p.stored().name).toBe('Renamed');
     });
 });
+
+describe('[ADR-0171 D6.6] PATCH /packages/:id — `syncable` is stored and served back', () => {
+    for (const [form, wrap] of [
+        ['flat', (patch: object) => patch],
+        ['under the `manifest` wrapper', (patch: object) => ({ manifest: patch })],
+    ] as const) {
+        it(`${form}: alone in the body, it reaches the stored manifest and changes nothing else`, async () => {
+            const p = boot();
+            const before = p.stored();
+
+            const patched = await p.call('PATCH', `/${ID}`, wrap({ syncable: true }));
+
+            expect(patched.status, JSON.stringify(patched.body)).toBe(200);
+            expect(p.stored()).toEqual({ ...before, syncable: true });
+            expect((await p.call('GET', `/${ID}`)).body?.data?.manifest?.syncable).toBe(true);
+        });
+    }
+
+    it('a patch that does not name it leaves the stored value as it is', async () => {
+        const p = boot();
+        await p.call('PATCH', `/${ID}`, { syncable: true });
+
+        await p.call('PATCH', `/${ID}`, { description: 'after' });
+
+        expect(p.stored()).toMatchObject({ description: 'after', syncable: true });
+    });
+
+    it('a value that is not true or false is refused, and nothing beside it is written', async () => {
+        const p = boot();
+        const before = p.stored();
+
+        const answer = await p.call('PATCH', `/${ID}`, { manifest: { name: 'Renamed', syncable: 'yes' } });
+
+        expect({ status: answer.status, code: answer.code }).toEqual({ status: 400, code: 'VALIDATION_ERROR' });
+        expect(answer.body?.error?.message).toContain('"manifest.syncable" (got string)');
+        expect(p.stored()).toEqual(before);
+    });
+});

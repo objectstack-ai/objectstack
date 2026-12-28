@@ -392,7 +392,7 @@ export {
 // itself calls. Exported so the reader-context seam calls the same two
 // functions rather than re-stating either — a second control flow over the
 // same columns is where the two doors would drift.
-export { collectStoredMetadataFilterFields, narrowStoredMetadataSearch } from './protocol.js';
+export { collectStoredMetadataFilterFields, narrowStoredMetadataSearch, storedMetadataRelationEvaluateRefusal } from './protocol.js';
 export type { StoredMetadataSearchSchema } from './protocol.js';
 
 export type { MetadataHostEngine } from './host-engine.js';

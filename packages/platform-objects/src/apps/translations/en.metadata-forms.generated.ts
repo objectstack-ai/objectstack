@@ -541,7 +541,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Uniqueness scope (ADR-0120). Unset: not unique. The deprecated bare true (it means global) is not offered; an index that carries it keeps it until you pick a scope.",
         options: {
           global: "Global — one holder across the installation, over exactly these columns",
-          organization: "Organization — one holder per organization (the driver prepends the organization column)"
+          organization: "Organization — one holder per organization (the driver prepends the organization column)",
+          company: "Company — one holder per company, by the company each record names"
         }
       },
       ownership: {
@@ -3500,6 +3501,14 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Drilldown",
         helpText: "Click a summarized row or cell to open the records behind it."
       },
+      userFilters: {
+        label: "Reader Filters",
+        helpText: "What people can filter this report by when they read it. Nothing they choose is saved."
+      },
+      "userFilters.dimensions": {
+        label: "Filter By",
+        helpText: "Groupings of the data source that point to records, such as a warehouse or an item group. A group also covers the groups below it."
+      },
       blocks: {
         label: "Blocks",
         helpText: "Sub-reports, each with its own data source (joined reports only)."
@@ -3854,6 +3863,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "measures.duration": {
         label: "Duration",
         helpText: "Measure the time between two date-time fields of each record."
+      },
+      "measures.balance": {
+        label: "Balance",
+        helpText: "Read everything before the chosen period, or through its last day, instead of what falls within it. For sums and counts, such as a stock at the start and end of a month."
       },
       "measures.synonyms": {
         label: "Synonyms",

@@ -1,6 +1,8 @@
 export * from './SchemaRendererContext.js';
 export * from './PreviewModeContext.js';
 export * from './ActionContext.js';
+export { DesignModeActions } from './DesignModeActions.js';
+export { useAppDesignMode } from './designModeHold.js';
 export { ThemeProvider, useTheme } from './ThemeContext.js';
 export type { ThemeContextValue, ThemeProviderProps } from './ThemeContext.js';
 // resolveNotificationPresentation and the three SUPPORTED_NOTIFICATION_* sets stay

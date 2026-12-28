@@ -1,5 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import type { SavepointHandles, UnitCommitQueue } from './unit-detach.js';
+
 /**
  * Where a write stands with respect to a transaction, for code that acts
  * BESIDE that write through the engine (the runtime's script-body doors) and
@@ -55,7 +57,41 @@ export function openTransactionKind(engine: unknown, threaded?: unknown): OpenTr
 }
 
 /** A unit entry as the engine's ambient store and its unit ledger hold it. */
-interface UnitEntry { transaction?: unknown; scope?: unknown; savepoint?: boolean }
+interface UnitEntry extends SavepointHandles {
+  transaction?: unknown;
+  scope?: unknown;
+  commitQueue?: UnitCommitQueue;
+  savepoint?: boolean;
+  separate?: boolean;
+}
+
+/**
+ * [ADR-0172 D2] Is the ambient unit the savepoint of a write that named a handle the
+ * ambient store does not hold, or inside one? {@link openTransactionKind} answers
+ * `'joined'` there, because the savepoint stands in for that handle. But nothing may
+ * tell the engine when the transaction around it ends. So on an object where a hook
+ * asks with `'savepoint'` every update there asks (`opensAfterAbortUnit`), whatever it
+ * carries, and the hook settles its work in the write.
+ */
+export function inSeparateTransaction(engine: unknown): boolean {
+  const unit = (engine as TransactionJoinableEngine | undefined)?.txStore?.getStore();
+  return unit?.transaction !== undefined && unit.separate === true;
+}
+
+/**
+ * [ADR-0172 D2] What work left now for the commit of the ambient unit shares its fate
+ * with (`runAwaitedAfterOpenUnitsCommit`): the same object for every write whose work is
+ * released or dropped together, so a caller may leave one piece of work for all of them
+ * and key it here (weakly). The savepoints of `runInSavepoint` and of hook bodies answer
+ * their transaction's, although each has a handle of its own; the savepoint of a write
+ * that asks with `'savepoint'` keeps its work apart and answers its own.
+ *
+ * `undefined` when no unit is open, it has settled, or nobody tells the engine how it ends.
+ */
+export function openCommitGroup(engine: unknown): object | undefined {
+  const queue = (engine as TransactionJoinableEngine | undefined)?.txStore?.getStore()?.commitQueue;
+  return queue?.pending ? queue : undefined;
+}
 
 interface TransactionJoinableEngine {
   txStore?: { getStore(): UnitEntry | undefined; run?<R>(entry: UnitEntry, body: () => R): R };
@@ -137,11 +173,11 @@ export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>
   if (!unit) return write();
   const handle = unit.transaction as { transaction: (body: (nested: object) => Promise<T>) => Promise<T> };
   return handle.transaction((nested) => {
-    const entry: UnitEntry = { ...unit, transaction: nested, savepoint: true };
+    const entry: UnitEntry = { ...unit, transaction: nested, savepoint: true, within: [handle, ...unit.within ?? []] };
     e?.openedUnits?.set(nested, entry);
     // Emptied when the write settles, as the engine empties a unit's own entry,
     // so work it started and did not await keeps no hold on the savepoint.
-    return e!.txStore!.run!(entry, write).finally(() => { entry.transaction = undefined; entry.scope = undefined; });
+    return e!.txStore!.run!(entry, write).finally(() => { entry.transaction = undefined; entry.scope = undefined; entry.within = undefined; });
   });
 }
 
@@ -153,6 +189,7 @@ export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>
 class SavepointOnceWriting implements UnitEntry {
   readonly savepoint: boolean;
   scope: unknown;
+  within: readonly unknown[];
   readonly #engine: TransactionJoinableEngine;
   readonly #late: LateSavepoint;
   #handle: object | undefined;
@@ -164,6 +201,7 @@ class SavepointOnceWriting implements UnitEntry {
     // What else the engine keeps on the unit (its commit queue, its marks) holds in here too.
     for (const key in unit) if (key !== 'transaction') (this as Record<string, unknown>)[key] = (unit as Record<string, unknown>)[key];
     this.savepoint = true;
+    this.within = [unit.transaction, ...unit.within ?? []];
   }
 
   /** Made for whoever reads it first: a body that sends nothing needs none. */
@@ -189,6 +227,7 @@ class SavepointOnceWriting implements UnitEntry {
     // Emptied as `runInSavepoint` empties its own entry.
     this.#over = true;
     this.scope = undefined;
+    this.within = [];
     return this.#late.end(failed);
   }
 }

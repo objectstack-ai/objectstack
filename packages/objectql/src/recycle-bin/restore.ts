@@ -35,8 +35,8 @@
  * Every row of the entry comes back, the master first and its details after it
  * in the order the snapshot lists them, or none does. A restore that would
  * write something it should not refuses BEFORE it writes, and the entry stays.
- * One reason is answered as the write doors answer it (below); each other one
- * is one of the 409 codes (`RECYCLE_BIN_RESTORE_REFUSAL_CODES`):
+ * A reason that an edit is refused for is answered as the write doors answer it
+ * (below); these are the 409 codes (`RECYCLE_BIN_RESTORE_REFUSAL_CODES`):
  *
  *   - `RESTORE_PACKAGE_UNINSTALLED`: an object of the entry is no longer
  *     registered;
@@ -61,7 +61,11 @@
  *     organizations) is refused by the store's own constraint at the write, and
  *     that violation is answered with the same code.
  *
- * [#44008] The one that is not a 409 is a loop: a row that would come back
+ * A re-link to a restored row the caller cannot read is refused 400 by the
+ * `engine.update` that writes it, `reference_not_found` on the field, and what
+ * the restore wrote before it is undone.
+ *
+ * [#44008] A loop is a 400 too: a row that would come back
  * below itself through a `tree` field is refused `400 VALIDATION_FAILED`, one
  * `invalid_value` on the field, as an edit that closes a loop is
  * (`tree-parent-cycle.ts`), in a restore's own words. The entry's rows and its
@@ -98,11 +102,14 @@ import {
   RECYCLE_BIN_GRANT_KEYS,
   RECYCLE_BIN_OBJECT,
   RecycleBinSnapshotSchema,
+  isCompanyUnique,
+  isUniqueDeclared,
   type EngineQueryOptions,
   type RecycleBinClearedReference,
   type RecycleBinSnapshotRow,
 } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { SystemFieldName } from '@objectstack/spec/system';
 import type { Logger } from '@objectstack/core';
 import { isUniqueViolationError, keysetWalk, redactBoundStatement, uniqueViolationField } from '@objectstack/types';
 import { objectPermissionGrants, type EffectiveObjectPermission, type TenantLayer0Verdict } from '@objectstack/spec/security';
@@ -117,6 +124,8 @@ import { resolveTenantFieldName } from '../tenancy/system-write-organization.js'
 import { treeParentGuard, type TreeRelink } from '../tree-parent-cycle.js';
 import { recycleBinCallRefusal, recycleBinWallDenies } from './purge.js';
 import { restoreHooksFor, type RestoreHookHost, type RestoreHooks } from './restore-hooks.js';
+
+const OWNING_COMPANY = SystemFieldName.OWNING_COMPANY_ID;
 
 /**
  * [ADR-0148 D2 risk list; rulings 7837998442 Q1 = A, Q2 = A] The engine slot
@@ -695,12 +704,14 @@ async function judgeRestore(
     if (await isLive(row.object, { id: row.id })) throw uniqueValueTakenRefusal(entryId, row, 'id', fieldLabelOf.call(this, row.object, 'id', context));
     const tenantField = resolveTenantFieldName(schema);
     for (const [field, def] of Object.entries(fields)) {
-      if (field === 'id' || !(def?.unique === true || def?.unique === 'organization' || def?.unique === 'global')) continue;
+      if (field === 'id' || !isUniqueDeclared(def?.unique)) continue;
       const value = row.values[field];
       if (!holdsValue(value) || (typeof value === 'object')) continue;
       const where: Record<string, unknown> = { [field]: value };
       // A per-organization unique value is unique within the row's own organization.
       if (def.unique !== 'global' && tenantField && holdsValue(row.values[tenantField])) where[tenantField] = row.values[tenantField];
+      // …and a per-company one within the row's own company; the rows without one are one group (ADR-0120, note of 2026-12-27).
+      if (isCompanyUnique(def.unique)) where[OWNING_COMPANY] = row.values[OWNING_COMPANY] ?? null;
       if (await isLive(row.object, where)) throw uniqueValueTakenRefusal(entryId, row, field, fieldLabelOf.call(this, row.object, field, context));
     }
   }

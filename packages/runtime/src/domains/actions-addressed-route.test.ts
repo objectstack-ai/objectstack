@@ -839,3 +839,77 @@ describe('[#32521] the bare door over the metadata service\'s own plural read, w
         });
     }
 });
+
+/**
+ * [#46075, ADR-0106 amendment "an action's handler"] A handler runs as the
+ * system, so its code is not a position the caller is served: a script action
+ * whose handler names a field the caller cannot read is run for that caller on
+ * every door. The positions the caller would be served still withhold it.
+ */
+describe('[#46075] a script action whose handler names a field the caller cannot read runs for that caller', () => {
+    const DEAL = {
+        name: 'crm_deal',
+        label: 'Deal',
+        fields: { title: { name: 'title', type: 'text' }, margin: { name: 'margin', type: 'currency' } },
+    };
+    /** The caller reads the deal's `title` and not its `margin`. */
+    const security = { getMetadataReadableFields: async (object: string) => (object === DEAL.name ? ['title'] : undefined) };
+    const reads = { language: 'js', source: 'return { thin: ctx.record.margin < 10 };' };
+    const deal = () => {
+        const door = dispatcherWith(
+            [DEAL],
+            [
+                act('check_margin', undefined, { objectName: DEAL.name, body: reads }),
+                // The handler names it AND a served position does: still withheld.
+                act('shown_by_margin', undefined, { objectName: DEAL.name, body: reads, visible: 'record.margin > 0' }),
+                act('reset_margin', undefined, { objectName: DEAL.name, operation: 'update', patch: { margin: 0 } }),
+            ],
+            undefined,
+            { security },
+        );
+        // What a read in the caller's own scope delivers: the row without `margin`.
+        door.ql.findOne = vi.fn(async () => ({ id: 'r1', title: 'Acme renewal' }));
+        door.ql.find = vi.fn(async (object: string) => (object === 'sys_metadata' ? [] : [{ id: 'r1', title: 'Acme renewal' }]));
+        return door;
+    };
+
+    it('REST /actions/:object/:action/:id runs it', async () => {
+        const { post, ran } = deal();
+        const answer = await post(`/${DEAL.name}/check_margin/r1`);
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+        expect(ran).toEqual([{ obj: DEAL.name, key: 'check_margin' }]);
+    });
+
+    it('a catch-all host runs it through `dispatch()`', async () => {
+        const { dispatch, ran } = deal();
+        const answer = await dispatch(`/actions/${DEAL.name}/check_margin/r1`);
+        expect([answer.handled, answer.status], JSON.stringify(answer.body)).toEqual([true, 200]);
+        expect(ran).toEqual([{ obj: DEAL.name, key: 'check_margin' }]);
+    });
+
+    it('MCP run_action runs it', async () => {
+        const { bridge, ran } = deal();
+        expect((await bridge.runAction('check_margin', { objectName: DEAL.name, recordId: 'r1' })).ok).toBe(true);
+        expect(ran).toEqual([{ obj: DEAL.name, key: 'check_margin' }]);
+    });
+
+    it('the record the handler is handed is the one the caller\'s own read delivered: it still lacks the field', async () => {
+        const { post, bridge, subjects } = deal();
+        await post(`/${DEAL.name}/check_margin/r1`);
+        await bridge.runAction('check_margin', { objectName: DEAL.name, recordId: 'r1' });
+        expect(subjects).toHaveLength(2);
+        for (const subject of subjects) {
+            expect(subject.record).toMatchObject({ id: 'r1', title: 'Acme renewal' });
+            expect(subject.record).not.toHaveProperty('margin');
+        }
+    });
+
+    it('a served position that names the field still withholds the action, handler or not: nothing runs', async () => {
+        const { post, bridge, ran } = deal();
+        for (const name of ['shown_by_margin', 'reset_margin']) {
+            expect((await post(`/${DEAL.name}/${name}/r1`)).status, name).toBe(404);
+            expect((await refusalOf(bridge.runAction(name, { objectName: DEAL.name, recordId: 'r1' }))).status, name).toBe(404);
+        }
+        expect(ran).toEqual([]);
+    });
+});

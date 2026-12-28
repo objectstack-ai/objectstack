@@ -153,7 +153,7 @@ other adapter.
 | Method | Endpoint | SDK | Description |
 |:-------|:---------|:----|:------------|
 | POST | `/storage/upload/presigned` | `storage.getPresignedUrl` | Step 1 — mint an upload target for a new `sys_file` row |
-| POST | `/storage/upload/complete` | `storage.upload` | Step 3 — commit the uploaded bytes; with `attachTo`, also attach the file to a record as the caller |
+| POST | `/storage/upload/complete` | `storage.upload` | Step 3 — commit the uploaded bytes; with `attachTo`, also attach the file to a record as the caller; with `newVersionOf`, make it the next version of an attachment |
 | POST | `/storage/upload/chunked` | `storage.initChunkedUpload` | Open a chunked / resumable session |
 | PUT | `/storage/upload/chunked/:uploadId/chunk/:chunkIndex` | `storage.uploadPart` | Send one chunk |
 | POST | `/storage/upload/chunked/:uploadId/complete` | `storage.completeChunkedUpload` | Assemble the parts |
@@ -173,7 +173,10 @@ parentId }` with step 3 (and start the upload with `scope: 'attachments'`): the
 commit and the `sys_attachment` row are one unit, written as the signed-in
 caller, and the answer carries the `attachmentId`
 ([attachment access](/docs/permissions/attachments-access)). A refused attach
-leaves the upload pending.
+leaves the upload pending. To replace the file of an attachment and keep the old
+one as an earlier version, send `newVersionOf: { attachmentId }` in its place; the
+answer also carries the `versionNumber`
+([uploading a new version](/docs/permissions/attachments-access#uploading-a-new-version)).
 
 A file field takes the `fileId` only after step 3. A signed-in record write
 that names a file whose upload was never completed is refused with `400

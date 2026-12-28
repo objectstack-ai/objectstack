@@ -37,6 +37,7 @@ import type { DriverOptions, DroppedFieldsEvent, EngineUpdateOptions, HookContex
 import type { UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 import { collectComposableReadableIds } from './filter-comparand-shape.js';
 import { refuseHookSyncProvenanceWrite, refuseSyncProvenanceWrite, snapshotSyncKeys } from './sync-provenance-write.js';
+import { asksForUnit, refuseFieldAddedOutsideUnit, unitAsTheUpdateStarts } from './hook-write-unit.js';
 // [ADR-0155 D4] The fixed-read leaf seam reads the engine through the security
 // resolvers' host, built once per engine, which carries every member it reads.
 import { hooksAndFunctionsHost, securityResolversHost, summariesAndExpansionHost } from './engine-facet-hosts.js';
@@ -65,8 +66,9 @@ import { rejectCredentialEvaluation } from './credential-evaluation-guard.js';
 import { rejectUndeclaredFieldEvaluation } from './undeclared-field-evaluation-guard.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs, touchesRecordCurrency } from './validation/record-currency-code.js';
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes } from './validation/unit-code-membership.js';
-import { homeAmountsTouched, planHomeAmounts, projectHomeAmounts, settleBulkHomeAmounts } from './home-amount-projection.js';
+import { homeAmountsTouched, projectHomeAmounts, settleBulkHomeAmounts, type HomeAmountServing } from './home-amount-projection.js';
 import { projectBaseQuantitiesOntoPatch } from './base-quantity-projection.js';
+import { planComputedSteps, type Conversions } from './computed-write-steps.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
 import { stripSearchCompanion } from './search-companion.js';
 import { declaredOptionLabels } from './formula-option-labels.js';
@@ -104,7 +106,7 @@ import {
   stripComputedWriteFields, undeclaredWriteFieldErrors, updateStaticReadonlySubject, writeFailureLogMeta,
   callerInputRefusalLogMeta,
 } from './engine-top-level.js';
-import type { OperationContext, ReferentialClearOption, StoredExpressionServing } from './engine-top-level.js';
+import type { FormulaPlanEntry, OperationContext, ReferentialClearOption, StoredExpressionServing } from './engine-top-level.js';
 import { REFERENTIAL_CLEAR_OPTION } from './engine-top-level.js';
 import { judgeCallerUpdatePrecondition } from './update-precondition.js';
 import { CONCURRENT_UPDATE_CODE, ConcurrentUpdateError } from './concurrent-update-error.js';
@@ -224,9 +226,13 @@ export class UpdateFacet {
      // the conditional write whose 0-row answer is `ConcurrentUpdateError`.
      // Everything the unit exists for — the `before*` hooks' `ctx.api` writes,
      // the row, the `after*` chain — runs inside the executor.
-     let ownUnit = this.opensAfterAbortUnit('afterUpdate', object, options?.context);
+     let ownUnit = this.opensAfterAbortUnit('afterUpdate', object, options?.context, [data, options?.increment]);
      const inOwnUnit = <T>(body: () => Promise<T>): (() => Promise<T>) =>
-       ownUnit ? () => this.inAfterAbortUnit(body, ownUnit) : body;
+       ownUnit ? () => {
+         ownUnit = unitAsTheUpdateStarts(hooksAndFunctionsHost.of(this.facade), object, opCtx.context, ownUnit,
+           () => this.opensAfterAbortUnit('afterUpdate', object, opCtx.context, [opCtx.data, options?.increment]));
+         return ownUnit ? this.inAfterAbortUnit(body, ownUnit) : body();
+       } : body;
      this.logger.debug('Update operation starting', { object });
      this.assertWriteAllowed(object, 'update');
      // A check judges the row that is written, so reduce the patch to its own
@@ -709,6 +715,8 @@ export class UpdateFacet {
          // [#46052] Every row this write computes over is the driver's own read, by id or by predicate.
          blanks: storedExpressionPlan.length === 0 ? undefined : storedRowBlanks(updateSchema),
        };
+       // [#46080] …and what is computed before what, the home amounts and base quantities included.
+       const steps = planComputedSteps(storedExpressionPlan, updateSchema);
        const undeclared = undeclaredWriteFieldErrors(
          object,
          updateSchema as { fields?: unknown } | undefined,
@@ -1463,12 +1471,16 @@ export class UpdateFacet {
            // 'only')`, below), not by this one.
            // [#22183] `keptOptionValues`: the option values an import kept for
            // this write.
-           const judgeStrippedPayload = (payload: Record<string, unknown>): void => {
+           const judgeStrippedPayload = (payload: Record<string, unknown>, judged?: (name: string) => boolean): void => {
                normalizeMultiValueFields(updateSchema, payload, 'skip');
+               judgeValues(payload, judged);
+           };
+           const judgeValues = (payload: Record<string, unknown>, judged?: (name: string) => boolean): void => {
+               const values = judged ? Object.fromEntries(Object.entries(payload).filter(([name]) => judged(name))) : payload;
                // [ADR-0113 D1, as amended] `'deferred'`: a clear of a field
                // required only when shown is judged by `evaluateValidationRules`
                // (both branches below), against its visibility and the prior row.
-               validateRecordInScope(updateSchema, payload, 'update', 'skip', { mediaValueShapeStrict, valueShapeStrict, messages: updateMsgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues }, 'deferred');
+               validateRecordInScope(updateSchema, values, 'update', 'skip', { mediaValueShapeStrict, valueShapeStrict, messages: updateMsgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues }, 'deferred');
            };
            // [#19887] A `readonlyWhen` predicate's `record` is the payload the
            // write STORES, so it reads each multi-valued field in its stored
@@ -1841,8 +1853,11 @@ export class UpdateFacet {
                noOpUpdate = everyCallerKeyDropped(hookContext.input.data as Record<string, unknown>)
                  || (Object.keys(opCtx.writePrecondition ?? {}).length === 0
                    && holdsOnlyFederatedAddress(updateSchema, hookContext.input.data as Record<string, unknown>, hookContext.input.id));
-               // Both strips are done: wrap and judge what is left.
-               judgeStrippedPayload(hookContext.input.data as Record<string, unknown>);
+               // Both strips are done: wrap and judge what is left. [#46080] A field
+               // that reads a home amount or a base quantity holds its value over
+               // the last save here, so it is judged once it is computed (below).
+               const computedLater = new Set(steps.rounds.flatMap((round) => round.expressions.map((entry) => entry.name)));
+               judgeStrippedPayload(hookContext.input.data as Record<string, unknown>, computedLater.size > 0 ? (name) => !computedLater.has(name) : undefined);
                // [#44638] From here to the statement, one step over `priorRecord`
                // and the options the statement rides: a write that stores a
                // computed value runs it on a row read again under a lock, in a
@@ -1872,48 +1887,67 @@ export class UpdateFacet {
                // A pass that THROWS (a permission or related-row read) is
                // pre-empted by the strict verdict on the strips' drops already
                // collected — #5126's ordering, as on the predicate branch.
-               if (storedExpressionPlan.length > 0) {
-                   const patch = hookContext.input.data as Record<string, unknown>;
-                   let computed: Record<string, unknown> | undefined;
-                   try {
-                       [computed] = await computeStoredExpressions(storedExpressionPlan, [{ ...priorRecord, ...patch }], opCtx.context, storedExpressionServing);
-                   } catch (err) {
-                       assertNoStrictDrops();
-                       throw err;
-                   }
-                   emitDrop(replacedStoredExpressionFields(storedExpressionPlan, suppliedValues, patch, [computed!]), 'stored_expression');
-                   applyStoredExpressionsToPatch(patch, computed!, priorRecord);
-               }
-               assertNoStrictDrops();
+               //
                // [ADR-0144 D5] The write-time home projection on the by-id
-               // path, over the stored row with the FINAL payload laid over it
-               // — after the hooks, both strips and the strict refusal, so its
-               // values are never stripped and a strict caller is told about
-               // its own payload first — and before the second validation pass,
-               // which judges what it wrote. Only when the payload touches an
-               // amount declaring `homeAmount`, its code, its document date or
-               // one of the two projected fields: an unrelated edit never
-               // re-reads a rate. A value a system or `preserveAudit` writer
-               // sent for the home or rate field is recomputed over.
-               {
-                   const homeAmountPlan = planHomeAmounts(updateSchema);
-                   const patch = hookContext.input.data as Record<string, unknown>;
-                   const converted = homeAmountPlan.length === 0 ? {}
-                     : await this.projectHomeAmountsOntoPatch(object, homeAmountPlan, priorRecord, patch, opCtx.context, hookContext.input.id);
-                   // [ADR-0158 U7 R2] The write-time base quantity, at the home
-                   // amount's point and for its reasons, over the same stored row.
-                   // The patch comes back as it is unless it touches a declaration.
-                   // Before the report below: a row it refuses is not reported as converted.
+               // path, over the stored row with the FINAL payload laid over it,
+               // and before the second validation pass, which judges what it
+               // wrote. Only when the payload touches an amount declaring
+               // `homeAmount`, its code, its document date or one of the two
+               // projected fields: an unrelated edit never re-reads a rate. A
+               // value a system or `preserveAudit` writer sent for the home or
+               // rate field is recomputed over.
+               // [ADR-0158 U7 R2] The write-time base quantity, at the home
+               // amount's point and for its reasons, over the same stored row.
+               // The patch comes back as it is unless it touches a declaration.
+               //
+               // [#46080] Both run after the strict refusal, so a strict caller
+               // is told about its own payload first, except a conversion a
+               // stored expression reads: that one runs before the expression,
+               // and a refusal of it is pre-empted by the strips' drops as a
+               // throw of the computation is (`computed-write-steps.ts`).
+               const converted: Record<string, unknown> = {};
+               let homeServing: HomeAmountServing | undefined;
+               const convert = async ({ homeAmounts, baseQuantities }: Conversions): Promise<void> => {
+                   if (homeAmounts.length > 0) {
+                       homeServing ??= this.homeAmountServing(opCtx.context);
+                       Object.assign(converted, await this.projectHomeAmountsOntoPatch(
+                         object, homeAmounts, priorRecord, hookContext.input.data as Record<string, unknown>, opCtx.context, hookContext.input.id, homeServing,
+                       ));
+                   }
                    hookContext.input.data = await projectBaseQuantitiesOntoPatch(
                      object, updateSchema, hookContext.input.data as Record<string, unknown>, async () => [priorRecord],
                      {
                        readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
                        organizationOf: (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context),
                      },
+                     baseQuantities,
                    ) as any;
-                   // [#44307] An open roll-up batch may defer the next recompute of a row it has converted.
-                   this.facade['summaryBatchStore'].getStore()?.rowConverted(object, hookContext.input.id, { ...priorRecord, ...patch }, converted, opCtx.context);
+               };
+               const replaced: string[] = [];
+               const compute = async (plan: FormulaPlanEntry[]): Promise<void> => {
+                   if (plan.length === 0) return;
+                   const patch = hookContext.input.data as Record<string, unknown>;
+                   const [computed] = await computeStoredExpressions(plan, [{ ...priorRecord, ...patch }], opCtx.context, storedExpressionServing);
+                   replaced.push(...replacedStoredExpressionFields(plan, suppliedValues, patch, [computed!]));
+                   applyStoredExpressionsToPatch(patch, computed!, priorRecord);
+               };
+               try {
+                   await compute(steps.first);
+                   for (const round of steps.rounds) { await convert(round); await compute(round.expressions); }
+               } catch (err) {
+                   assertNoStrictDrops();
+                   throw err;
                }
+               // [#46080] The judgement put off above, on the value stored and still ahead of the strict verdict.
+               if (computedLater.size > 0) judgeValues(hookContext.input.data as Record<string, unknown>, (name) => computedLater.has(name));
+               emitDrop(replaced, 'stored_expression');
+               assertNoStrictDrops();
+               await convert(steps.finish);
+               // [#44307] An open roll-up batch may defer the next recompute of a row it has converted.
+               // After every conversion: a row one of them refuses is not reported as converted.
+               this.facade['summaryBatchStore'].getStore()?.rowConverted(
+                 object, hookContext.input.id, { ...priorRecord, ...(hookContext.input.data as Record<string, unknown>) }, converted, opCtx.context,
+               );
                // [#21663] The payload is FINAL here (see the seam below), so
                // every readonly value on it is one the driver will store: a
                // system writer's (the strip above never ran for it), a hook's,
@@ -2031,6 +2065,7 @@ export class UpdateFacet {
                if (referencesFirst) await checkReferences();
                emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(updateSchema as any, hookContext.input.data as Record<string, unknown>, 'update', { previous: priorRecord, logger: this.logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: updateMsgCtx, parent: roWhenParent, previousParent: roWhenPreviousParent, related: relatedForUpdate, permissions: permissionsForUpdate, formulaValues: formulaValuesFor(updateSchema, opCtx.context, permissionsForUpdate), timezone: opCtx.context?.timezone }), this.logger, object);
                if (!referencesFirst) await checkReferences();
+               refuseFieldAddedOutsideUnit(hooksAndFunctionsHost.of(this.facade), object, hookContext.input.data, ownUnit);
                // [commit 9d7f7259f] The by-id driver exit — where a driver's refusal
                // leaves this door, and where a recognised unique violation
                // stops being the driver's error. `envelopeUniqueViolation`
@@ -2089,7 +2124,7 @@ export class UpdateFacet {
                // [#44638] An `increment` has read this row again already
                // (`lockedRow`): it is locked, or the statement above compares
                // the number and the inputs with it. A no-op stores nothing.
-               if (!lockedRow && !noOpUpdate && storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>)) {
+               if (!lockedRow && !noOpUpdate && storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>, updateSchema)) {
                    await onFreshRow({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions,
                      read: async (locked) => {
@@ -2408,26 +2443,10 @@ export class UpdateFacet {
                // `ERR_READONLY_FIELD_REJECTED` first, exactly as when the assert
                // sat ahead of the whole pass. With no throw, one refusal names
                // every strip drop plus the replacement.
-               if (storedExpressionPlan.length > 0) {
-                   try {
-                       const matched = ((await readPriorRows()) ?? []).filter((row) => row != null && typeof row === 'object');
-                       const patch = hookContext.input.data as Record<string, unknown>;
-                       const before = await computeStoredExpressions(storedExpressionPlan, matched, opCtx.context, storedExpressionServing);
-                       const after = await computeStoredExpressions(storedExpressionPlan, matched.map((row) => ({ ...row, ...patch })), opCtx.context, storedExpressionServing);
-                       const settled = settleBulkStoredExpressions(storedExpressionPlan, patch, before, after, object);
-                       emitDrop(
-                         replacedStoredExpressionFields(storedExpressionPlan, suppliedValues, patch, matched.map((row) => ({ ...row, ...settled }))),
-                         'stored_expression',
-                       );
-                       hookContext.input.data = settled as any;
-                   } catch (err) {
-                       assertNoStrictDrops();
-                       throw err;
-                   }
-               }
-               assertNoStrictDrops();
+               //
                // [ADR-0144 D5] The write-time home projection on the predicate
-               // path, at the by-id branch's point and for its reasons. One
+               // path, at the by-id branch's point and for its reasons, before a
+               // stored expression that reads it included [#46080]. One
                // patch reaches every matched row, so each matched row (the D7
                // read — `readPriorRows` is a memo) is projected with the patch
                // laid over it, and {@link settleBulkHomeAmounts} keeps a
@@ -2435,19 +2454,22 @@ export class UpdateFacet {
                // that would convert to different values is refused before the
                // statement. A refusal of any matched row (no home currency, no
                // rate on its document date) refuses the whole update.
-               {
-                   const homeAmountPlan = planHomeAmounts(updateSchema);
+               // [ADR-0158 U7 R2] The base quantity's twin likewise: refused when
+               // the matched rows would come out different.
+               const matchedRows = async () => ((await readPriorRows()) ?? []).filter((row) => row != null && typeof row === 'object');
+               let homeServing: HomeAmountServing | undefined;
+               const convert = async ({ homeAmounts, baseQuantities }: Conversions): Promise<void> => {
                    const homePatch = hookContext.input.data as Record<string, unknown>;
-                   const touched = homeAmountsTouched(homeAmountPlan, homePatch);
+                   const touched = homeAmountsTouched(homeAmounts, homePatch);
                    if (touched.length > 0) {
-                       const matched = ((await readPriorRows()) ?? []).filter((row) => row != null && typeof row === 'object');
-                       const homeServing = this.homeAmountServing(opCtx.context);
+                       const matched = await matchedRows();
+                       const serving = homeServing ??= this.homeAmountServing(opCtx.context);
                        // [ADR-0144 D2, amended] One parent read for every matched row.
-                       const followCodes = await followParentCurrencyCodes(touched, matched.map((row) => ({ ...row, ...homePatch })), homeServing.parentRows);
+                       const followCodes = await followParentCurrencyCodes(touched, matched.map((row) => ({ ...row, ...homePatch })), serving.parentRows);
                        const projected: Array<Record<string, unknown>> = [];
                        for (const row of matched) {
                            const image = followCodes({ ...row, ...homePatch });
-                           projected.push(await projectHomeAmounts(touched, image, homeServing, {
+                           projected.push(await projectHomeAmounts(touched, image, serving, {
                              object,
                              operation: 'update',
                              organizationId: ObjectQL.homeAmountOrganizationOf(image, opCtx.context),
@@ -2456,16 +2478,36 @@ export class UpdateFacet {
                        }
                        hookContext.input.data = settleBulkHomeAmounts(touched, homePatch, projected, object) as any;
                    }
+                   hookContext.input.data = await projectBaseQuantitiesOntoPatch(
+                     object, updateSchema, hookContext.input.data as Record<string, unknown>, readPriorRows,
+                     {
+                       readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
+                       organizationOf: (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context),
+                     },
+                     baseQuantities,
+                   ) as any;
+               };
+               const replaced: string[] = [];
+               const compute = async (plan: FormulaPlanEntry[]): Promise<void> => {
+                   if (plan.length === 0) return;
+                   const matched = await matchedRows();
+                   const patch = hookContext.input.data as Record<string, unknown>;
+                   const before = await computeStoredExpressions(plan, matched, opCtx.context, storedExpressionServing);
+                   const after = await computeStoredExpressions(plan, matched.map((row) => ({ ...row, ...patch })), opCtx.context, storedExpressionServing);
+                   const settled = settleBulkStoredExpressions(plan, patch, before, after, object);
+                   replaced.push(...replacedStoredExpressionFields(plan, suppliedValues, patch, matched.map((row) => ({ ...row, ...settled }))));
+                   hookContext.input.data = settled as any;
+               };
+               try {
+                   await compute(steps.first);
+                   for (const round of steps.rounds) { await convert(round); await compute(round.expressions); }
+               } catch (err) {
+                   assertNoStrictDrops();
+                   throw err;
                }
-               // [ADR-0158 U7 R2] The predicate-path twin of the base quantity:
-               // refused when the matched rows would come out different.
-               hookContext.input.data = await projectBaseQuantitiesOntoPatch(
-                 object, updateSchema, hookContext.input.data as Record<string, unknown>, readPriorRows,
-                 {
-                   readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
-                   organizationOf: (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context),
-                 },
-               ) as any;
+               emitDrop(replaced, 'stored_expression');
+               assertNoStrictDrops();
+               await convert(steps.finish);
                // [#21663] The predicate-path twin of the by-id second pass, at the
                // same point and for the same reason: the readonly values left on
                // the final payload are stored, so their SHAPE is judged — before
@@ -2733,6 +2775,7 @@ export class UpdateFacet {
                  : priorRowsRead
                    ? ((await readPriorRows()) ?? [])
                    : (((await driver.find(object, { ...ast, fields: ['id', ...movedSecretColumns] }, driverOptions)) ?? []) as Record<string, unknown>[]);
+               refuseFieldAddedOutsideUnit(hooksAndFunctionsHost.of(this.facade), object, hookContext.input.data, ownUnit);
                // Only the rows the payload still names, as on the by-id branch.
                // [#44793] None where the second read left no row to write.
                if (fresh?.rows.length !== 0) {
@@ -2745,13 +2788,16 @@ export class UpdateFacet {
                    if (noOpUpdate) {
                      result = 0;
                    } else {
+                     // [ADR-0172 D2] Whatever it carries: a hook that names fields opens no unit for the others, and follows them all the same.
+                     const matchedOnly = driver.supports?.lockRows === true
+                       && asksForUnit(hooksAndFunctionsHost.of(this.facade), ['beforeUpdate', 'afterUpdate'], object, [], true) === 'savepoint';
                      // [#44795] As on the by-id branch: the records its links name stay.
                      const outcome = await writeHoldingReferences({
                        engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, messages: updateMsgCtx,
                        rows: [{ data: hookContext.input.data, supplied: opCtx.data }], target: ast,
                      }, (driverOptions) => writeMatchedRows({
                        driver, object, schema: updateSchema, ast, driverOptions,
-                       matched: bulkPerRowRows, settled: fresh?.rows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,
+                       matched: bulkPerRowRows, settled: fresh?.rows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, matchedOnly,
                        write: (reach, reachOptions) => driver.updateMany!(object, reach, hookContext.input.data as Record<string, unknown>, reachOptions),
                      }));
                      result = outcome.result;
@@ -2762,7 +2808,7 @@ export class UpdateFacet {
                }
                retiredSecrets = retiredSecretSlots(updateSchema, priorSecretRows, hookContext.input.data);
                };
-               if (!noOpUpdate && storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>)) {
+               if (!noOpUpdate && storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>, updateSchema)) {
                    await onFreshMatchedRows({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, ast,
                      first: priorRowsRead ? priorRows ?? [] : null, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,

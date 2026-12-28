@@ -23,6 +23,7 @@ import { SysSharingRulePass } from '../objects/sys-sharing-rule-pass.object.js';
 import { RulePassProgress } from '../rule-pass-progress.js';
 import { SHARING_RULE_HOOK_PACKAGE } from '../rule-hooks.js';
 import type { DeclaredSharingRule } from '../declared-sharing-rules.js';
+import type { RecordUnitWaits } from '../unit-rule-rows.js';
 import { bootServer, DEAL, freshModules, ORG, SYSTEM, type Server } from './rule-pass.testkit.js';
 
 export const UNIT = 'bu_sales';
@@ -99,6 +100,11 @@ export interface UnitDatabaseOptions {
   readonly patienceMs?: number;
   /** `false`: the servers store person rows, as every deployment does today. */
   readonly unitRows?: boolean;
+  /**
+   * [ADR-0172] Serve the rules that take their unit from the record, with these waits, and
+   * bind the hooks that follow a save on every object they may name.
+   */
+  readonly recordUnits?: RecordUnitWaits;
   /** `true`: the write of a record is followed by its rules, as in the product. */
   readonly recordHooks?: boolean;
 }
@@ -119,7 +125,10 @@ export async function bootUnitDatabase(database: Database, options: UnitDatabase
         (opts?.packageId === SHARING_RULE_HOOK_PACKAGE ? undefined : register(event, handler, opts)))(server.ql.registerHook.bind(server.ql) as any);
     }
     server.rules.keepRulePasses(new RulePassProgress(server.ql as never));
-    if (wanted.unitRows !== false) server.rules.storeUnitRows({ patienceMs: wanted.patienceMs ?? 10_000 });
+    if (wanted.unitRows !== false) {
+      server.rules.storeUnitRows({ patienceMs: wanted.patienceMs ?? 10_000, recordUnits: wanted.recordUnits });
+      if (wanted.recordUnits) server.modules.bindRecordUnitHooks(server.ql as never, server.rules);
+    }
 
     const steps: { rule?: () => Promise<unknown>; before?: () => Promise<unknown>; after?: () => Promise<unknown> } = {};
     const driver = server.driver as unknown as { find: DriverFind };
@@ -156,9 +165,9 @@ export async function bootUnitDatabase(database: Database, options: UnitDatabase
       }
     },
     /** `count` records at `stage`, ids in order. */
-    async deals(count: number, stage = 'open', { prefix = 'd', organization = ORG } = {}) {
+    async deals(count: number, stage = 'open', { prefix = 'd', organization = ORG, unit = null as string | null } = {}) {
       const rows = Array.from({ length: count }, (_, i) => ({
-        id: `${prefix}${String(i).padStart(5, '0')}`, stage, owner_id: 'u_owner', organization_id: organization,
+        id: `${prefix}${String(i).padStart(5, '0')}`, stage, owner_id: 'u_owner', organization_id: organization, unit_id: unit,
       }));
       for (let i = 0; i < rows.length; i += 200) await one.driver.bulkCreate(DEAL, rows.slice(i, i + 200) as never);
       return rows.map((row) => row.id);
@@ -167,6 +176,12 @@ export async function bootUnitDatabase(database: Database, options: UnitDatabase
     rule: (extra: Record<string, unknown> = {}) => create('sys_sharing_rule', {
       id: RULE, organization_id: ORG, name: 'open_deals', label: 'Open deals', object_name: DEAL,
       criteria_json: JSON.stringify({ stage: 'open' }), recipient_type: 'business_unit', recipient_id: UNIT,
+      access_level: 'read', active: true, managed_by: 'admin', customized: false, ...extra,
+    }),
+    /** {@link rule}, taking its unit from the record. */
+    unitFieldRule: (extra: Record<string, unknown> = {}) => create('sys_sharing_rule', {
+      id: RULE, organization_id: ORG, name: 'open_deals', label: 'Open deals', object_name: DEAL,
+      criteria_json: JSON.stringify({ stage: 'open' }), recipient_type: 'field', recipient_id: 'unit_id', recipient_expand_as: 'business_unit',
       access_level: 'read', active: true, managed_by: 'admin', customized: false, ...extra,
     }),
     /** The rows of one rule, by record. */
@@ -186,15 +201,16 @@ export async function bootUnitDatabase(database: Database, options: UnitDatabase
     evaluate: (server: Server = one, rule = RULE) => server.rules.evaluateRule(rule, SYSTEM),
     /**
      * A write another transaction may refuse to share the file with: on SQLite it is
-     * told so at once and sent again, as its caller would. Elsewhere it waits.
+     * told so at once and sent again, as its caller would, for as long as it takes.
+     * Elsewhere it waits.
      */
     async sent(write: () => Promise<unknown>): Promise<void> {
-      for (let attempt = 0; ; attempt += 1) {
+      for (;;) {
         try {
           await write();
           return;
         } catch (err: any) {
-          if (database.id !== 'sqlite' || !/^(LOCK_CONFLICT|SQLITE_BUSY.*)$/.test(String(err?.code)) || attempt > 100) throw err;
+          if (database.id !== 'sqlite' || !/^(LOCK_CONFLICT|SQLITE_BUSY.*)$/.test(String(err?.code))) throw err;
           await new Promise((resolve) => { setTimeout(resolve, 20); });
         }
       }

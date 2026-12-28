@@ -181,7 +181,7 @@ describe('an action body that does not compile answers naming the action and the
 
 /**
  * An action body that runs out of time answers a sentence naming the action and
- * the limit it hit, at the same `500 INTERNAL_ERROR` as before; a crash keeps
+ * the limit it hit, at `500 ACTION_TIMED_OUT`; a crash keeps
  * the sanitised sentence; a hook's or a job's timeout is unchanged.
  *
  * Both doors are measured on a REAL timeout, produced by running the body: the
@@ -192,9 +192,9 @@ describe('an action body that does not compile answers naming the action and the
  * (`mapDataError`).
  */
 describe('an action body that times out answers naming the action and its limit', () => {
-    const CPU_SENTENCE = "Action 'submit_signoff' timed out: it exceeded its 50 ms time limit and was stopped.";
+    const CPU_SENTENCE = "Action 'submit_signoff' timed out: it exceeded its 50 ms time limit and was stopped. Nothing it wrote was saved.";
     const WALL_SENTENCE =
-        "Action 'submit_signoff' timed out: it exceeded its 300 ms time limit while waiting on platform calls, and was stopped.";
+        "Action 'submit_signoff' timed out: it exceeded its 300 ms time limit while waiting on platform calls, and was stopped. Nothing it wrote was saved.";
 
     /** A body that burns its 50 ms CPU budget. */
     async function cpuTimeout(opts: ScriptRunOptions = actionOpts): Promise<SandboxError> {
@@ -214,25 +214,25 @@ describe('an action body that times out answers naming the action and its limit'
         return e!;
     }
 
-    it('the runner keeps its operator line, and declares 500 with the sentence and no code', async () => {
+    it('the runner keeps its operator line, and declares 500 with the sentence and the code of a run that saved nothing', async () => {
         const cpu = await cpuTimeout();
         expect(cpu.message).toMatch(/^action 'submit_signoff' exceeded CPU budget of 50ms \(after \d+ pump iterations\)$/);
         expect(cpu.innerMessage).toBe(CPU_SENTENCE);
         expect(cpu.status).toBe(500);
-        expect(cpu.code).toBeUndefined();
+        expect(cpu.code).toBe('ACTION_TIMED_OUT');
 
         const wall = await wallTimeout();
         expect(wall.message).toMatch(/^action 'submit_signoff' exceeded wall-clock ceiling of 300ms while awaiting host calls/);
         expect(wall.innerMessage).toBe(WALL_SENTENCE);
         expect(wall.status).toBe(500);
-        expect(wall.code).toBeUndefined();
+        expect(wall.code).toBe('ACTION_TIMED_OUT');
     });
 
-    it('the /actions door and the MCP run_action reader answer 500 INTERNAL_ERROR with the same sentence', async () => {
+    it('the /actions door and the MCP run_action reader answer 500 ACTION_TIMED_OUT with the same sentence', async () => {
         for (const [produce, sentence] of [[cpuTimeout, CPU_SENTENCE], [wallTimeout, WALL_SENTENCE]] as const) {
             const response = await throughActionsDoor(await produce());
             expect(response.status).toBe(500);
-            expect(response.body.error.code).toBe('INTERNAL_ERROR');
+            expect(response.body.error.code).toBe('ACTION_TIMED_OUT');
             expect(response.body.error.message).toBe(sentence);
 
             const mcp = actionsDoorAnswerOf(await produce(), 'crm_invoice');

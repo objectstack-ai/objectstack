@@ -121,7 +121,7 @@ async function phoneCard() {
 describe('the phone card names a highlighted reference (objectstack#41073)', () => {
   it('expands the highlighted user field and draws the user\'s name, not the id', async () => {
     const { card, dataSource } = await phoneCard();
-    const params = dataSource.find.mock.calls.at(-1)?.[1] as { $expand?: string[] };
+    const params = dataSource.find.mock.calls.filter(([object]) => object === OBJECT).at(-1)?.[1] as { $expand?: string[] };
     expect(params.$expand ?? [], 'the card draws the highlighted reference, so the fetch expands it').toContain('assignee_id');
     await waitFor(() => expect(within(card).getByText('Ada Lovelace')).toBeInTheDocument());
     expect(card.textContent).not.toContain(USER_ID);

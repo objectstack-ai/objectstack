@@ -507,6 +507,7 @@ export {
   SECURITY_ROLE_WORD,
   SECURITY_BOOK_AUDIENCE_UNKNOWN_SET,
   SECURITY_PRIVATE_NO_READSCOPE,
+  SECURITY_COMPANY_SCOPE_NO_COMPANY,
   SECURITY_MASTER_DETAIL_UNGRANTED,
   SECURITY_FLS_UNQUALIFIED_KEY,
   SECURITY_FLS_UNKNOWN_FIELD,
@@ -521,6 +522,12 @@ export {
   holdsSuperuserBypass,
 } from './validate-security-posture.js';
 export type { SecurityFinding, SecuritySeverity } from './validate-security-posture.js';
+// [#46075] A permission set hides a field that an action its holders can run
+// names: in its handler (warning), or where it withholds the action (note).
+export {
+  SECURITY_ACTION_HANDLER_READS_HIDDEN_FIELD,
+  SECURITY_ACTION_WITHHELD_BY_HIDDEN_FIELD,
+} from './validate-security-action-hidden-field.js';
 
 // A roll-up summary a permission set reads over child data the same set cannot
 // read: the roll-up aggregates the whole child collection and answers only to
@@ -1005,6 +1012,16 @@ export {
   REPORT_DATE_RANGE_DIMENSION_NONE,
 } from './validate-report-date-range.js';
 export type { ReportDateRangeFinding } from './validate-report-date-range.js';
+
+// [#46446] The dimensions a report's `userFilters` gives its reader, resolved
+// against the same dataset: each one declared, and over a field that points to
+// records.
+export {
+  validateReportUserFilters,
+  REPORT_USER_FILTER_DIMENSION_UNKNOWN,
+  REPORT_USER_FILTER_DIMENSION_NOT_REFERENCE,
+} from './validate-report-user-filters.js';
+export type { ReportUserFilterFinding } from './validate-report-user-filters.js';
 
 // [#29900] A report's `runtimeFilter` keys resolved on its dataset's object
 // graph, by the dashboard twin's own judgement (`widget-filter-field-unknown`).
@@ -1584,12 +1601,14 @@ export {
 export {
   lintUniqueDeclarations,
   lintUnscopedDeclaredIndexes,
+  lintCompanyUniqueScope,
   lintLegacyOrganizationComposites,
   lintSummaryRollups,
   lintInlineEditBulk,
   lintDataModel,
   UNIQUE_DOUBLE_DECLARATION,
   UNIQUE_UNSCOPED_DECLARED_INDEX,
+  UNIQUE_COMPANY_WITHOUT_COMPANY,
   UNIQUE_LEGACY_ORGANIZATION_COMPOSITE,
   // [#22161] Three `lintDataModel` ids that had no constant, published so a
   // `RULE_EXPLANATIONS` key can be held to one (`rule-explanations.test.ts`)

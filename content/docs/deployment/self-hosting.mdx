@@ -760,9 +760,12 @@ configuration must allow them:
 | `ExposeHeaders` | `Content-Length`, `Content-Type`, `Content-Disposition`, `ETag` |
 | `MaxAgeSeconds` | `3000` |
 
-A PDF preview needs no CORS: the Console shows it in a frame, and its
-content-security-policy already allows frames from the bucket's origin, the same
-origin it allows uploads to. Without the rule, uploads to the bucket fail, and a
+For a person who may download the file, a PDF preview needs no CORS: without the
+rule the Console shows it in a frame, and its content-security-policy already
+allows frames from the bucket's origin, the same origin it allows uploads to. A
+person who may only [view it on screen](/docs/permissions/attachments-access#view-on-screen-only)
+gets no frame, whose toolbar has a download: for them a PDF, an Office file, a
+text or a CSV file needs the rule. Without the rule, uploads to the bucket fail, and a
 text or CSV preview cannot read the file: the preview then offers to open the
 file in a new tab, which needs neither CORS nor a frame source.
 

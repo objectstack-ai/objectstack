@@ -155,6 +155,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Destinatario",
         help: "El usuario, equipo, unidad de negocio, puesto o cola concreto que recibe el acceso o, para el tipo de destinatario «Campo», el nombre del campo del registro que guarda el usuario o los usuarios con quienes compartir."
       },
+      recipient_expand_as: {
+        label: "Alcance de la unidad de negocio",
+        help: "Para una regla que comparte cada registro con la unidad de negocio indicada en uno de sus campos: si se incluyen las unidades subordinadas. Todavía no está disponible."
+      },
       access_level: {
         label: "Nivel de acceso",
         help: "Lo que los destinatarios pueden hacer con los registros coincidentes: leerlos, o leerlos y editarlos.",

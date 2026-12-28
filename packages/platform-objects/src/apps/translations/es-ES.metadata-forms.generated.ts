@@ -541,7 +541,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Ámbito de unicidad (ADR-0120). Sin definir: no es único. El true desnudo obsoleto (significa global) no se ofrece; un índice que lo lleve lo conserva hasta que elijas un ámbito.",
         options: {
           global: "Global — un solo titular en toda la instalación, sobre exactamente estas columnas",
-          organization: "Organización — un titular por organización (el controlador antepone la columna de organización)"
+          organization: "Organización — un titular por organización (el controlador antepone la columna de organización)",
+          company: "Empresa — un titular por empresa, según la empresa que indica cada registro"
         }
       },
       ownership: {
@@ -3500,6 +3501,14 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Desglose",
         helpText: "Haz clic en una fila o celda resumida para abrir los registros que hay detrás."
       },
+      userFilters: {
+        label: "Filtros para el lector",
+        helpText: "Por qué se puede filtrar este informe al leerlo. Lo que cada persona elige no se guarda."
+      },
+      "userFilters.dimensions": {
+        label: "Filtrar por",
+        helpText: "Agrupaciones de la fuente de datos que apuntan a registros, como un almacén o un grupo de artículos. Un grupo incluye también los grupos que tiene por debajo."
+      },
       blocks: {
         label: "Bloques",
         helpText: "Subinformes, cada uno con su propia fuente de datos (solo informes joined)."
@@ -3854,6 +3863,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "measures.duration": {
         label: "Duración",
         helpText: "Mide el tiempo entre dos campos de fecha y hora de cada registro."
+      },
+      "measures.balance": {
+        label: "Saldo",
+        helpText: "Lee todo lo anterior al período elegido, o hasta su último día, en lugar de solo lo que cae dentro. Para sumas y recuentos, como las existencias al inicio y al final de un mes."
       },
       "measures.synonyms": {
         label: "Sinónimos",

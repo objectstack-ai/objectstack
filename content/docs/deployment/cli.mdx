@@ -1549,7 +1549,7 @@ created, applied or dropped, the run's other changes included. A run without
 | Op | What it means |
 |----|---------------|
 | `create_index` | Metadata declares an index the database does not have. A `UNIQUE` one runs the same duplicate pre-flight probe `recreate_index` does: rows that already violate it **block** the op with a report naming the conflicting key groups and their row counts, instead of failing a boot on the database's own error, and the declared constraint stays unenforced until they are resolved |
-| `replace_unique_index` | A field's `unique` used to be enforced installation-wide, but metadata now scopes it per organization — the legacy single-column index is swapped for the NULL-safe `(COALESCE(organization_id, '__global__'), field)` composite. A pure relaxation: it creates before it drops, and cannot fail |
+| `replace_unique_index` | A field's `unique` used to be enforced installation-wide, but metadata now scopes it per organization — the legacy single-column index is swapped for the NULL-safe `(COALESCE(organization_id, '__global__'), field)` composite. The same step carries a wider scope to `unique: 'company'`. A pure relaxation: it creates before it drops, and cannot fail |
 | `recreate_index` | An index exists under the declared name but with different columns/uniqueness. The additive sync skips it by name, so it must be dropped and rebuilt. This is also how a per-organization unique becomes NULL-safe: a **tightening**, so it runs a duplicate pre-flight probe first — rows the old NULL-distinct index wrongly admitted **block** the op with a report instead of failing a boot, and the old index stays in place until they are resolved |
 | `drop_index` | An index carrying ObjectStack's generated naming (`uniq_…` / `idx_…`) that metadata no longer declares |
 | `unbuildable_index` | Metadata declares an index whose key column can never exist: the name is not a field of the object (a misspelling), or it is a virtual `formula` field. Report-only, category `needs_confirm`: severity `error` for a `UNIQUE` index (the declared uniqueness is not enforced), `warning` for a plain one. `os migrate apply` never performs it — it reports the entry `skipped`. Fix the metadata: make every column in the index's `fields` a stored field, or remove the index. A column that is merely not added yet is pending `add_columns` work and is not reported |
@@ -1935,7 +1935,7 @@ where the data lives.
 | `os migrate meta --stored` | Replay the metadata conversion chain over this deployment's `sys_metadata` rows and rewrite the ones still carrying a pre-protocol shape. Hygiene, not a gate — nothing depends on it having run |
 | `os migrate security-catalog-overlays` | List the environment-wide permission-set and position rows (the legacy plurals `permissions` / `positions` included) stored over a name a configured package holds — the rows a v18 cold boot refuses — each with the package that holds its name; a permission set stored for a package that declares a namespace of its own (not the holder's, not a shared one such as `base`, not the holder's customization package) is that package's own, unless the platform requests the name itself, and is neither listed nor deleted; `--apply` deletes each listed row, one history tombstone per row. Run it before the first v18 boot, with the flags and environment the deployment boots with: the platform security plugin's sets are held only where `os serve` composes it (an auth secret set, and the `auth` tier on), and the step takes `serve`'s `--preset` and `--dev` with `serve`'s meaning. Adopts nothing; exits 1 while it lists a row, or while [an installed app could not be read](#when-this-release-cannot-load-an-installed-app) |
 | `os migrate packageless-overlays` | List the package-less view, dashboard, report, translation and email-template rows stored over a name exactly one installed package ships — the customizations Setup saved before that write was closed — and with `--apply` move each into that package's paired `<base>.custom` (created when absent) as a declared override, `basedOn` the base's installed version; the package-less row is deleted only after the moved one reads back as served. A name no package ships is environment metadata and is not touched, including a row left behind when its app was uninstalled, which a reinstall makes that app's customization again; a name several packages ship, or one the pair already holds a row of, is listed and left with the reason. So is a view container (`list` and `listViews`, and the `form` / `formViews` members a row stored before protocol 19 holds): only a single view declares an override, so it is listed `cannot_declare` and never attempted, with the way out — save each of its lists into the pair as a single view, then, once `os migrate protocol --to 19 --apply` has moved its form members, delete the container row. Takes `serve`'s `--preset` and `--dev`. Idempotent: a second run moves nothing. Run it once after upgrading |
-| `os migrate record-depth` | Read-only: list the people whose record reach changes when a record depth (`readScope` / `writeScope`) is read post by post: a unit depth applies in the business unit its assignment names and, for a post without a unit, in every unit the person belongs to; `own_and_reports` stands beside another post's unit depth; and a write depth counts when the post's permission sets, together with the person's direct grants and the `everyone` baseline, grant a write on the object. A business unit membership counts within its dates, and a unit that is switched off gives its own people nothing. Run it against the deployment's database before upgrading. Per person, object and read/write it prints the "reach before" (what the version without these rules reads for the person) and the "reach after" (what these rules read), counting and showing what is gained before what is lost, and what to do: give the assignment its unit, anchor it at a common parent unit, assign the same position in the other unit too (a version before these rules refuses that: there, assign a second position), replace a direct grant with a position, or add the write grant a write depth needs, to the post's position or directly, correct the dates of a membership, or switch a unit on. A section of its own names the people who own records and have a membership that has ended or not begun: the unit, the dates, the number of records on each object, who no longer reaches them, and the repair (hand the records over, correct the date, or move the person). An object whose records could not be counted is named. Another section names every assignment without a unit that brings a unit depth to a person who belongs to several units, whether or not their reach changes; a last one, for information, the people whose posts bring different depths in different units. The permission sets are those of the served composition, the packages installed on the deployment (`os package install`, Setup) included: it reads their install records from `OS_HOME`, so run it with the deployment's `OS_HOME` and from its directory, and it writes none of them. For a deployment started with `os start`, that is the `Home` it prints at startup, also when `OS_HOME` was not set there. Every run prints the directory it read and the packages it found in it. An installed package the release would not load (one built for another protocol major, a record that cannot be read) is named with the reason, and the list then says that it is incomplete; `--json` carries all of it under `installedPackages` (`ledger`, `read`, `notRead`), which is `null` where the composition cannot install packages. It says what it does not cover: among it, the sharing rules, queues, approval steps and delegated administration a membership outside its dates no longer counts for, where it gives the number of such memberships and no names. Exits `0` when the list was made, whoever it names, and `1` when it could not be made. No `--apply`. Takes `serve`'s `--preset` and `--dev`, and `--json`. See [Record depth with several positions](/docs/permissions/positions#record-depth-with-several-positions) |
+| `os migrate record-depth` | Read-only: list the people whose record reach changes when the record depths `unit`, `unit_and_below` and `own_and_reports` (`readScope` / `writeScope`) begin to apply, and are read post by post. The hierarchy resolver that applies them comes with the platform; a deployment that ran without one kept each person to their own records, and that is what the list takes as before the upgrade. If a distribution's own resolver was running, pass `--resolver-before`: the depths then applied already, and the list holds only what the rules below change. Post by post means: a unit depth applies in the business unit its assignment names and, for a post without a unit, in every unit the person belongs to; `own_and_reports` stands beside another post's unit depth; and a write depth counts when the post's permission sets, together with the person's direct grants and the `everyone` baseline, grant a write on the object. A business unit membership counts within its dates, and a unit that is switched off gives its own people nothing. Run it against the deployment's database before upgrading. Per person, object and read/write it prints the "reach before" (their own records, or with `--resolver-before` what a version with a resolver and without these rules reads for the person) and the "reach after" (what these rules read), counting and showing what is gained before what is lost, and what to do: give the assignment its unit, anchor it at a common parent unit, assign the same position in the other unit too (a version before these rules refuses that: there, assign a second position), replace a direct grant with a position, set the depth to `own` to keep the people who hold the permission set to their own records, add the write grant a write depth needs, to the post's position or directly, correct the dates of a membership, or switch a unit on. A section of its own names the people who own records and have a membership that has ended or not begun: the unit, the dates, the number of records on each object, who no longer reaches them, and the repair (hand the records over, correct the date, or move the person). An object whose records could not be counted is named. Another section names every assignment without a unit that brings a unit depth to a person who belongs to several units, whether or not their reach changes; a last one, for information, the people whose posts bring different depths in different units. The permission sets are those of the served composition, the packages installed on the deployment (`os package install`, Setup) included: it reads their install records from `OS_HOME`, so run it with the deployment's `OS_HOME` and from its directory, and it writes none of them. For a deployment started with `os start`, that is the `Home` it prints at startup, also when `OS_HOME` was not set there. Every run prints the directory it read and the packages it found in it. An installed package the release would not load (one built for another protocol major, a record that cannot be read) is named with the reason, and the list then says that it is incomplete; `--json` carries all of it under `installedPackages` (`ledger`, `read`, `notRead`), which is `null` where the composition cannot install packages. It says what it does not cover: among it, the sharing rules, queues, approval steps and delegated administration a membership outside its dates no longer counts for, where it gives the number of such memberships and no names. Exits `0` when the list was made, whoever it names, and `1` when it could not be made. No `--apply`. Takes `--resolver-before`, `serve`'s `--preset` and `--dev`, and `--json`, which names the side taken as before in `before` (`own_records` or `depths`). See [Record depth with several positions](/docs/permissions/positions#record-depth-with-several-positions) |
 | `os migrate stored-forms` | Read-only: list what the upgrade to protocol 19 does with every stored row that still holds a form in an old shape (a view container's `form`, a `formViews` entry, a `viewKind: 'form'` item) — kept, moved, folded, removed as an internal record form, or left in place — and whether that upgrade can switch, naming each row that holds it (its `.custom` pair cannot be created, or its form content cannot be read) with the action for its cause, and listing the old-shape drafts that cannot be published after the upgrade. No `--apply`: the move runs only inside the upgrade command. Takes `serve`'s `--preset` and `--dev`. See [Check stored forms before the next major](/docs/deployment/stored-forms-upgrade) |
 | `os migrate protocol --to 19` | The protocol-19 switch of one deployment. Previews by default: what the switch does with every stored form in an old shape, and whether it can switch, exiting `1` with each holding row and its action when it cannot, or with each form that may be that of [an installed app that could not be read](#when-this-release-cannot-load-an-installed-app). `--apply` moves the stored forms all or nothing, runs the check again, and only when nothing is left to move or remove records the switch as a verified `sys_migration` row (`adr-0159-form-type-switch`); a held run writes nothing. Refused on a database whose driver cannot roll back a transaction. Takes `serve`'s `--preset` and `--dev`, and `--json`. See [What the upgrade command writes](/docs/deployment/stored-forms-upgrade#what-the-upgrade-command-writes) |
 | `os migrate stored-references` | List the stored references the upgrade left naming no package because the one resolution rule refuses them: a user's permission-set assignment, an audience-binding suggestion, a managed sharing rule, a queue membership, an open approval request, a paused flow run, a flow credential, a flow dispatch key, a connector connection, an assignment cursor or a legacy email template whose name more than one package holds, each with its row id and every candidate by its qualified address (`namespace/name`). A suggestion a package wrote naming an environment-authored permission set, or one held only outside the package's declared dependencies, is listed with the fix and is never bindable. Also lists the packaged fields whose picklist the rule refuses (served with no options) the names two packages held before the one-holder rule, and each installed package whose namespace spells a literal segment of the address grammar (`actions`, `connectors`, `global`, `hooks`, `oauth`, `runs`, `trigger`): the boot keeps it with one warning, its items are read with `?package=ID`, and only a rename of its namespace gives them qualified addresses at the door that reads the literal (for `runs` that door is the inbound hook alone, reached at its bare address until then). Read-only, and `--json` prints the same bytes on every run. Run before the release's first boot, it reads a table that has no package column yet as nothing bound yet, lists the rows that boot's backfill will leave unbound, and says so once; it adds no column. A table this composition does not carry (automation, approvals) is named, not skipped: compose as `os serve` does, with `--preset`/`--dev`. Then `os migrate stored-references bind --table T --id ID --package P` writes the package you chose into that one row: it asks the rule again first and refuses, writing nothing, when the row is already bound, now resolves on its own, or the package is no longer a candidate (a stale report), and refuses (`duplicate`) a bind the table's unique key refuses because a row bound to that package already holds the key, such as a connector connection the instance already has in that organization. Each bind leaves a `sys_audit_log` row; a second run writes nothing. Confirm with `--yes`. For a flow credential, prefer saving it again on the flow, because the row does not say which package saved it; bind it only after checking with the system that signs or receives the calls |
@@ -2194,6 +2194,15 @@ that link, and the others follow it.
 it ended: run the command again. Organizations are done one after the other, each with
 its own business units. There is no `--object`: a record made from one that the run left
 out would get its owner's company instead, for good.
+
+**A number its company already has.** A field can be
+[unique inside a company](/docs/data-modeling/indexing#one-holder-per-company).
+Where a record of the company already holds an old record's value, the old record is
+left without a company and listed, in the dry run and after `--apply`, with the
+company it belongs to. Of two old records with one value, the one with the lower id is
+filled. (Among objects that name each other, it is the one decided first.) This is
+not a failed write, so the run exits 0. Change the value on one of the two records and
+run the command again. `--json` lists every one in `report.duplicates`.
 
 **Only this column changes.** Hooks and flows do not run, the time and the author of the
 last change stay, and the audit log gets no entry. (A record whose `updated_at` is empty
@@ -3898,8 +3907,7 @@ os verify --flow notify_on_new_case --flow-record '{"subject":"Printer jam"}'   
    declared `requires` token and reports each finding as an **advisory**, in
    the sentence `os validate` prints: a cloud-only token, an `enterprise` token
    whose package is not installed, and an `enterprise` token whose package
-   resolves but which no plugin in `plugins[]` provides (for
-   `hierarchy-security`, the hierarchy scopes then behave as owner-only). These
+   resolves but which no plugin in `plugins[]` provides. These
    never change `os verify`'s exit status, including the cloud-only tokens
    `os validate` refuses.
 2. **Runtime.** Boot the app in-process and exercise it through the real HTTP
@@ -5388,6 +5396,66 @@ export default defineStack({
   actions: Object.values(actions),
 });
 ```
+
+### Syncable packages
+
+A [syncable package](/docs/deployment/syncable-packages) is a small package of
+plain data whose files, in `packages/<package id>/`, are kept in step with a
+running server where people edit it in Studio.
+
+#### `os push`
+
+Sends the files of a syncable package to a running server and publishes them
+there, all together or not at all. It stops when the server holds a change that
+was not pulled.
+
+```bash
+os push                          # the project's one syncable package
+os push com.acme.leave
+os push com.acme.leave --url https://acme.example.com --token osk_…
+os push com.acme.leave --allow-data-loss object/leave_request
+```
+
+It takes `id`, `--url`, `--token` and `--yes` as [`os pull`](#os-pull) does, and:
+
+| Flag | Purpose |
+|---|---|
+| `--allow-data-loss <type/name>` | Let this item change although data would be lost or hidden, or delete this object. The refusal prints the value to pass. Repeat it for more items. The push then asks on a terminal; `--yes` does not answer that question |
+| `--replace` | Make the server equal to the files, discarding what only the server holds. It lists the changes and asks on a terminal; `--yes` does not answer that question |
+
+Exits `0` when the server holds everything in the files, and `1` when it does
+not: a stop, a refusal, or an item that could not be deleted. Each is named.
+Answering no to a question changes nothing and exits `0`.
+
+#### `os pull`
+
+Brings the changes made in the interface of a running server into the files of a
+syncable package. A change made on both sides is left in the file with git
+conflict marks.
+
+```bash
+os pull                          # the project's one syncable package
+os pull com.acme.leave
+os pull com.acme.leave --url https://acme.example.com --token osk_…
+```
+
+It writes files only, with one exception: a package that is not marked
+`syncable: true` on the server yet, such as one made in Studio, is marked there.
+When the folder is gone and the package was synced from here before, it stops:
+bring the folder back from git, or pass `--replace` to write it again.
+
+| Flag | Env equivalent | Purpose |
+|---|---|---|
+| `id` (positional) | — | The package's id, which is the name of its folder in `packages/`. Not needed when the project has one syncable package |
+| `-u, --url <url>` | `OS_RUNTIME_URL` | Base URL of the server. Default: the runtime [`os environments use-runtime`](#deploy-to-a-self-hosted-runtime) remembered, else `http://localhost:3000` |
+| `-t, --token <key>` | `OS_RUNTIME_TOKEN` | An API key that server issued. Default: the remembered runtime's key, when the URL is that runtime |
+| `-y, --yes` | — | Do not ask before writing to a server that is not on this machine |
+| `--replace` | — | Make the files equal to the server, discarding what only the files hold. It lists the changes and asks on a terminal; `--yes` does not answer that question |
+
+Exits `0` when the files hold everything the server has published, and `1` when
+something is not in the files yet: a conflict to resolve, an item that could not
+be written, or a stop. Each is named. Answering no to a question changes nothing
+and exits `0`.
 
 ### What the config file may export
 

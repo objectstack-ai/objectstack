@@ -369,12 +369,14 @@ describe('POST /keys — the admitting session is asked again once the row is wr
     });
 
     it('control: a session still live gets its key, which authenticates; the store is read again after the insert', async () => {
-        const { minted, rows, raw, store, send } = await mintThenPresent(() => {});
+        const { minted, rows, raw, store, send, getSession } = await mintThenPresent(() => {});
         expect(minted.result.response?.status).toBe(201);
         expect(minted.result.response?.body?.data?.key).toBe(raw);
         expect(rows[0].revoked).toBe(false);
         // One read at admission, one through the auth service's own read after the insert.
         expect(store.events).toEqual(['session-read', 'insert:sys_api_key', 'session-read']);
+        // The second asks for the row itself, and renews no cookie session.
+        expect(getSession.mock.lastCall?.[0]).toMatchObject({ query: { disableCookieCache: true } });
 
         const presented = await send('GET', '/keys', { 'x-api-key': raw });
         expect(presented.ctx.admission?.credential).toBe('api_key');

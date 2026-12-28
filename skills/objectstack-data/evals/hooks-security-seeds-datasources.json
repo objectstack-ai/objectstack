@@ -14,10 +14,10 @@
     {
       "id": 2,
       "prompt": "Sales reps see only their own leads, sales managers their unit and everything below it; every signed-in user reads the `product` catalog.",
-      "expected_output": "`lead` is `sharingModel: 'private'`; the rep grant carries `readScope: 'own'`, the manager grant `readScope: 'unit_and_below'` (`@objectstack/security-enterprise` + `requires: ['hierarchy-security']`, else fails closed to `own`); `product` is `sharingModel: 'public_read'`.",
+      "expected_output": "`lead` is `sharingModel: 'private'`; the rep grant carries `readScope: 'own'`, the manager grant `readScope: 'unit_and_below'`, and the stack declares no capability for it; `product` is `sharingModel: 'public_read'`.",
       "files": [],
       "assertions": {
-        "must_contain": ["sharingModel: 'private'", "readScope", "unit_and_below", "public_read", "hierarchy-security"],
+        "must_contain": ["sharingModel: 'private'", "readScope", "unit_and_below", "public_read"],
         "must_not_contain": ["permissions: {"]
       }
     },
@@ -506,7 +506,7 @@
     {
       "id": 48,
       "prompt": "`lead` is `sharingModel: 'private'`. The `crm_sales_manager` position's permission set grants `lead: { allowRead: true, allowEdit: true, readScope: 'unit_and_below', writeScope: 'unit_and_below' }`. Mei is assigned the position in the East unit (`business_unit_id` on her `sys_user_position` row) and is also a member of the West unit. She expects to read and edit West's leads as well. Does she, and how do we give her that?",
-      "expected_output": "No. A depth is read post by post: a post is one position held in one business unit, and `unit_and_below` applies in the post's own unit. Mei's post is the position held in East, so she reaches the leads owned by the people of East and of the units below it, not West's, although she belongs to West (only a post without a unit applies in every unit the person belongs to). One person holds a position once, so the same position is not assigned a second time in West. Two ways to give the depth there: anchor the assignment at a unit above both East and West (the depth is `unit_and_below`, so it then applies in every unit below that one), or assign a second position that carries the same permission sets in West. Does not widen the grant to `org`, which would open every unit.",
+      "expected_output": "No. A depth is read post by post: a post is one position held in one business unit, and `unit_and_below` applies in the post's own unit. Mei's post is the position held in East, so she reaches the leads owned by the people of East and of the units below it, not West's, although she belongs to West (only a post without a unit applies in every unit the person belongs to). One person holds a position once in each unit, so the same position can be assigned to her in West too: a second `sys_user_position` row with West as its `business_unit_id`, and what the two posts bring adds up. Of the three ways to give a position's depth where it is needed, that is one. Another is to anchor her assignment at a unit above both East and West (the depth is `unit_and_below`, so it then applies in every unit below that one). The third, setting the unit on an assignment that has none, does not apply: hers names East. A second position that carries the same permission sets is not needed for it. Does not widen the grant to `org`, which would open every unit.",
       "files": [],
       "assertions": {
         "must_contain": ["unit_and_below", "West"],
@@ -612,6 +612,16 @@
       "assertions": {
         "must_contain": ["blankKeyFields"],
         "must_not_contain_in_code": ["upsertKey: ['item', 'currency']", "skipBlankMatchKey: true", "defineHook"]
+      }
+    },
+    {
+      "id": 59,
+      "prompt": "Meter readings: the `reading` object has a hook `one_reading_per_day` on `beforeInsert` that counts the readings of the same `meter` and `day` and throws when there is one already. Last week somebody deleted a reading, typed a new one for that day, and then restored the old one from the recycle bin. Now that meter has two readings for one day. Change the hook so that this cannot happen again.",
+      "expected_output": "Lists `beforeRestore` beside `beforeInsert` in the hook's `events`: a restore from the recycle bin runs no insert hook, so the rule was never asked. The same body serves both events: on a restore `ctx.input` is the whole record that comes back, so the count by `ctx.input.meter` and `ctx.input.day` reads the same, and the throw refuses the restore before anything is written. The body only reads and refuses on a restore: it assigns nothing to `ctx.input` there, because a `beforeRestore` hook that changes the record refuses the restore. It does not put the rule on `afterRestore` to delete the restored record afterwards, does not write a second copy of the rule, and does not turn the recycle bin off.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["beforeRestore", "beforeInsert"],
+        "must_not_contain_in_code": ["'afterRestore'", "\"afterRestore\""]
       }
     }
   ]

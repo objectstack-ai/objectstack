@@ -880,19 +880,25 @@ export function storedMetadataBodyGroupingRefusal(object: string, groupBy: unkno
  * cross-field comparand's), and `sortFields` the fields its `orderBy` names.
  * Filter is judged before sort — a query that does both reads "the filter was
  * not run" first. `undefined` when neither names the body column.
+ *
+ * `filterAt` / `sortAt` name the place when `object` is not the object the
+ * query reads but one it reaches (a condition beneath a reference field, an
+ * `expand` entry): the refusal then carries that place as its `param`, as the
+ * internal-field refusal names a place it reaches the same way.
  */
 export function storedMetadataBodyPredicateRefusal(
     object: string,
-    opts: { filterFields?: readonly unknown[]; sortFields?: readonly unknown[] },
+    opts: { filterFields?: readonly unknown[]; sortFields?: readonly unknown[]; filterAt?: string; sortAt?: string },
 ): Error | undefined {
     if (!isStoredMetadataBodyObject(object)) return undefined;
     const namesBody = (fields: readonly unknown[] | undefined): boolean =>
         Array.isArray(fields) && fields.some((f) => f === STORED_BODY_COLUMN);
-    const make = (param: 'filter' | 'sort', verb: string): Error => {
+    const make = (kind: 'filter' | 'sort', verb: string): Error => {
+        const param = (kind === 'filter' ? opts.filterAt : opts.sortAt) ?? kind;
         const err: any = new Error(
             `Cannot ${verb} '${object}' by '${STORED_BODY_COLUMN}' (${param}): the query was not run. The `
             + `${STORED_BODY_COLUMN} column holds a stored metadata body, served only as its type's read `
-            + `projection with stored credential material withheld. ${param === 'filter'
+            + `projection with stored credential material withheld. ${kind === 'filter'
                 ? 'A filter on it evaluates the stored body row by row, which rebuilds a withheld credential by probing'
                 : 'A sort on it orders by the same stored bytes'}, so it is refused rather than evaluated. `
             + `Filter or sort by '${STORED_TYPE_COLUMN}', 'name' or another scalar column instead.`,
@@ -1095,7 +1101,7 @@ const USABLE_COLUMNS = `'${STORED_TYPE_COLUMN}', 'name', 'state' or another scal
  */
 export function storedMetadataHashEvaluateRefusal(
     object: string,
-    opts: { groupBy?: unknown; filterFields?: readonly unknown[]; sortFields?: readonly unknown[] },
+    opts: { groupBy?: unknown; filterFields?: readonly unknown[]; sortFields?: readonly unknown[]; filterAt?: string; sortAt?: string },
 ): Error | undefined {
     if (!isStoredMetadataBodyObject(object)) return undefined;
     const make = (param: 'groupBy' | 'filter' | 'sort', column: string, position?: string): Error => {
@@ -1118,7 +1124,10 @@ export function storedMetadataHashEvaluateRefusal(
         err.field = column;
         err.fields = [column];
         err.object = object;
-        err.param = param;
+        // A place the query REACHES (`filterAt` / `sortAt`) is the refusal's
+        // `param`, as on the body refusal; a group key's position stays in the
+        // message only, as it always was.
+        err.param = param === 'groupBy' ? param : position ?? param;
         return err;
     };
     if (Array.isArray(opts.groupBy)) {
@@ -1131,11 +1140,11 @@ export function storedMetadataHashEvaluateRefusal(
     }
     for (const field of opts.filterFields ?? []) {
         const column = hashColumnOf(field);
-        if (column) return make('filter', column);
+        if (column) return make('filter', column, opts.filterAt);
     }
     for (const field of opts.sortFields ?? []) {
         const column = hashColumnOf(field);
-        if (column) return make('sort', column);
+        if (column) return make('sort', column, opts.sortAt);
     }
     return undefined;
 }

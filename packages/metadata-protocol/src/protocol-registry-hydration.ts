@@ -72,6 +72,7 @@ import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import { declinesLeftoverDocRow, type LeftoverDocRegistry, recordPackagelessDocRow, SEALED_SIBLING_TYPES } from './protocol-leftover-doc-heal.js';
 import { isNameHolderType, takesOwnPackageSlot } from './protocol-own-package-item.js';
+import { recordBareSlotRow } from './protocol-slot-beside-disabled-rows.js';
 import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordDeclinedViewRow, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
@@ -576,7 +577,8 @@ function declinedStrangerRow(
  * ⛔ Never `position` or `capability`: the cold boot refuses such a row
  * (ADR-0048 N.3, `findEnvironmentHeldSecurityCatalogNames` in
  * `@objectstack/objectql`) by finding it in the registry, so a row kept out
- * here would let that boot start.
+ * here would let that boot start. While its package is disabled the reads
+ * answer without it ({@link recordBareSlotRow}).
  */
 const STRANGER_ROW_DECLINED_TYPES: ReadonlySet<string> = new Set(['form']);
 
@@ -1304,6 +1306,11 @@ export class ProtocolRegistryHydrationFacet {
             }
         }
         registry.registerItem(type, registered, 'name' as any, undefined, overlaySlot ? { storedRowPackage: rowPackage } : undefined);
+        // [ADR-0150 D3] …and which package the row in the bare slot is bound to
+        // is recorded, so the reads can answer as without it while that package
+        // is disabled ({@link recordBareSlotRow}). ⛔ Never declined here: the
+        // cold boot looks for the row in the slot, and an enable serves it.
+        if (!overlaySlot) recordBareSlotRow(registry, type, rowName, bundleMemberOf(type, data), options.packageId, registered);
         // [ADR-0146 D9] …and a declared `action` override whose base has not
         // registered yet is recorded, so the base's install lays it under the
         // base's envelope ({@link recordAwaitingOverride}).

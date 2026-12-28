@@ -7,7 +7,7 @@
  */
 
 import { captureUpdateUndoData } from '@object-ui/core';
-import { fileIdOf } from '@object-ui/fields';
+import { MASKED_FIELD_TYPES, fileIdOf } from '@object-ui/fields';
 import { FILE_REFERENCE_TYPES } from '@objectstack/spec/browser-safe';
 import type { MultiValueFieldDef } from './multiValueFields';
 
@@ -22,9 +22,6 @@ export type BulkUndoFind = (
 /** How many records one read names. */
 const READ_CHUNK = 200;
 
-/** Types whose read answers a placeholder, never the stored value. */
-const PLACEHOLDER_TYPES: ReadonlySet<string> = new Set(['password', 'secret']);
-
 /** The character the server writes over the hidden part of a masked value. */
 const MASK_CHARACTER = '*';
 
@@ -35,7 +32,7 @@ const MASK_CHARACTER = '*';
  */
 function isPlaceholder(def: MultiValueFieldDef | undefined, value: unknown): boolean {
   if (value === null) return false;
-  if (PLACEHOLDER_TYPES.has(def?.type ?? '')) return true;
+  if (MASKED_FIELD_TYPES.has(def?.type ?? '')) return true;
   if ((def as { maskingRule?: unknown } | undefined)?.maskingRule == null) return false;
   return [value].flat().some((item) => typeof item === 'string' && item.includes(MASK_CHARACTER));
 }

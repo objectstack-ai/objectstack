@@ -137,6 +137,23 @@ On the in-memory driver `canRequireTransaction` answers `true` too, but nothing 
 
 The transaction covers the default datasource alone. Where none can cover the write, the write is refused with `ERR_TRANSACTION_UNSUPPORTED`, so ask `canRequireTransaction` first. In a transaction opened for this option every hook of the write runs in a savepoint. On a SQL database it is opened before the hook's first statement and costs two statements per hook and record; a hook that sends no statement costs none. A write that joins a transaction already open takes none.
 
+#### Undoing one write inside an open transaction
+
+A write that joins an open transaction is undone only when that transaction is. If a hook throws, the code around it can catch the error and commit all the same, and then the record is stored without the work of the hook. Where that must not happen, ask with `'savepoint'`:
+
+```typescript
+engine.registerHook('afterUpdate', moveSharingRows, { object: 'order', requireTransaction: 'savepoint' });
+```
+
+- **With no transaction open** it does what `true` does.
+- **Inside an open transaction** the write and all its hooks run in one savepoint. If any part of them fails, all of it is undone, and the transaction goes on as if the write had not been made. Work the write left for the commit is dropped with it: `async` hooks, flows and signals to a dispatcher.
+- **`updateEach`** is one write here: one refused entry undoes every entry of the call.
+- **A middleware is outside it.** One that throws after `next()` fails the call, but the write stays in the open transaction.
+- **In a batch**, a parent's roll-up total is still recomputed once at the end. A write that is undone takes no total of another write with it.
+- **One hook decides for all.** Every hook on that verb of the object is undone with the write, also one that did not ask.
+- **`transactionFields`** beside it narrows an update hook to the updates that carry one of the fields: `{ object: 'order', requireTransaction: 'savepoint', transactionFields: ['business_unit'] }`. The hook runs on every update, but only these pay for the transaction. If another `beforeUpdate` hook registered in code adds such a field during the save, register that hook with `requireTransaction: 'savepoint'` too, or the update is refused with `ERR_TRANSACTION_UNSUPPORTED`. Beside a middleware that adds one, register such a hook. A hook declared in metadata needs nothing. Do not name a field with a stored `expression`: it is computed after the hooks.
+- A transaction that takes no savepoint, on the in-memory driver or on MongoDB, refuses the write with `ERR_TRANSACTION_UNSUPPORTED` before anything is written. `canRequireTransaction` does not tell you this: it answers for a write that opens its own transaction.
+
 ### Ordering
 
 Data hooks accept a `priority` option (**default `100`**). They are sorted so that **lower priority values run first**:

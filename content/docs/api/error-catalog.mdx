@@ -335,7 +335,7 @@ object is rejected with `400 VALIDATION_FAILED`, and the specifics ride in
 ```
 
 The check covers create, update and bulk update. A write that is not a system
-write may name, in a `lookup`, `master_detail` or `user` field, only a record
+write may name, in a `lookup`, `master_detail`, `user` or `tree` field, only a record
 the caller can read: a record the caller cannot read is answered exactly as one
 that exists nowhere, before the record's validation rules run, and so is one
 whose read by the caller fails. Four cases are deliberately *not* rejections: an
@@ -747,7 +747,7 @@ value directly (single wrap).
 | Type has no server dispatch (`url`/`modal`/`form`/`api`), or a param-contract violation | **400** | `{ success: false, error: { message, code } }` |
 | Data engine or automation service unavailable | **503** | `{ success: false, error: { message, code } }` |
 | Handler **crashed** (`TypeError`, driver error) | **500** | `{ success: false, error: { message, code } }` |
-| Sandboxed body **timed out** (its CPU-time limit, or the wall-clock ceiling while waiting on platform calls) | **500** | `{ success: false, error: { message, code: 'INTERNAL_ERROR' } }` — `message` names the action and its limit: `Action 'NAME' timed out: it exceeded its N ms time limit and was stopped.` (the ceiling's adds `while waiting on platform calls`). MCP `run_action` answers the same sentence. A crash's own text is never served; a hook's or a job's timeout keeps `Internal server error` |
+| Sandboxed body **timed out** (its CPU-time limit, or the wall-clock ceiling while waiting on platform calls) | **500** | `{ success: false, error: { message, code, userMessage } }` — `code` says whether the action may be run again. `ACTION_TIMED_OUT`: nothing it wrote was saved, because every write it asked for was in a `ctx.api.transaction()` it had not committed, and it had sent no mail and no timeline entry. `ACTION_OUTCOME_UNKNOWN`: what it wrote may be stored, because it wrote outside a transaction of its own, its commit had gone out, or it had called `ctx.email.send` or `ctx.activity.append`, so look at the record first. `userMessage` says the same in the caller's language with the action's label; `message` is for the developer and names the action and its limit in milliseconds. MCP `run_action` answers the same. A crash's own text is never served; a hook's or a job's timeout keeps `Internal server error` |
 | Sandboxed body **does not compile** in its `(async (input, ctx) => { … })` wrapper | **500** | `{ success: false, error: { message, code: 'INTERNAL_ERROR' } }` — `message` names the action and the compile error |
 
 A rejection and a crash are told apart by the thrown error: a plain

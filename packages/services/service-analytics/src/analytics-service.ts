@@ -116,7 +116,7 @@ import { findCrossFieldComparand, isFieldReference } from './comparand-shape.js'
 import { compileDataset, unbackedRelationshipPath, type CompiledDataset, type RelationshipResolver } from './dataset-compiler.js';
 import { amountCurrencyOf, measureCurrencyResolver, type DeclaredCurrency } from './measure-currency-coherence.js';
 import { authoredFilterKey, bindDatasetFiltersToObjectFields } from './dataset-filter-field-binding.js';
-import { drillWindowBounds } from './drill-window.js';
+import { balanceDrillBounds, drillWindowBounds } from './drill-window.js';
 import {
   DatasetExecutor,
   declaredDefaultGranularity,
@@ -128,6 +128,7 @@ import {
 } from './dataset-executor.js';
 import { zeroDecimalsFor, type ZeroDecimals } from './zero-rows.js';
 import { measureDrillScopes, type MeasureSource } from './drill-scope.js';
+import { nestRelationshipPaths } from './strategies/cross-object-where.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
 import { noteRowRestriction, type RowRestrictionRequest } from './dataset-row-restriction.js';
 import {
@@ -146,6 +147,7 @@ import { assertDatasetGroupColumnsDistinct } from './dataset-group-column-door.j
 import { assertDatasetDateBucketsTemporal, assertDatasetGroupTargetsStored } from './dataset-date-bucket-door.js';
 // [#25778] The one lookup of a dataset duration measure by name.
 import { durationMeasureIn } from './duration-measure-sql.js';
+import { assertBalanceApplied, type BalanceReadRequest } from './balance-measure.js';
 import { scopedMeasureFilter, scopedMeasureKey } from './scoped-measure-key.js';
 // [#5918] The measure mint refuses a dotted member through the SAME constructor
 // the strategies' member-level refusals use — `INVALID_FIELD` / 400, naming the
@@ -3153,9 +3155,15 @@ export class AnalyticsService implements IAnalyticsService {
     datasetScope: DatasetScope | undefined,
   ): void {
     if (!cube) return;
-    const refusal = storedMetadataBodyAnalyticsRefusal(
-      namedQueryFields(query, cube, datasetScope, this.hopReference),
-    );
+    // The members, and the columns a nested-relation condition names on the
+    // object it reaches ({@link writtenFilterFields}): the engine evaluates
+    // those on the related object, so the family's columns are refused there
+    // as in a member of the table's own.
+    const provider = this.objectDeclarationProvider;
+    const refusal = storedMetadataBodyAnalyticsRefusal([
+      ...namedQueryFields(query, cube, datasetScope, this.hopReference),
+      ...(provider ? writtenFilterFields(query, cube, datasetScope, this.hopReference, declaredReferenceTarget(provider)) : []),
+    ]);
     if (refusal) throw refusal;
   }
 
@@ -3434,6 +3442,7 @@ export class AnalyticsService implements IAnalyticsService {
     // names no declared member — in every tier, before a strategy compiles it.
     // After `ensureCube` so a non-existent cube/object still answers 404 first.
     this.assertCallerMembersResolvable(query, authorCube, context, scope);
+    assertBalanceApplied(query, scope.getCompiledDataset(query.cube!)?.balances);
     const ctx = await this.callCtx(query, context, tokenCtx, scope, admitted);
     let skip: Set<AnalyticsStrategy> | undefined;
     for (;;) {
@@ -4300,15 +4309,15 @@ export class AnalyticsService implements IAnalyticsService {
     let result: AnalyticsResult;
     // [#45463] Told by the executor which records each row's comparison counted.
     const comparison: ComparisonReadRequest = {};
+    // [#46444] …and the bounds each balance number was read under.
+    const balances: BalanceReadRequest = {};
     try {
       // [#20356] Through the call's own scope, never `this`: every query the
       // executor issues resolves `compiled`'s name to `compiled`, with no
       // registry write before, during or after admission.
       const scoped = this.scopedService(this.requestScope(bound.compiled, options?.rowRestriction));
       const executor = new DatasetExecutor(scoped, orderLabels, this.zeroDecimals(dataset, selection, context));
-      result = options?.groupCount || selection.compareTo
-        ? await executor.execute(bound.compiled, bound.selection, context, { groupCount: options?.groupCount, comparison })
-        : await executor.execute(bound.compiled, bound.selection, context);
+      result = await executor.execute(bound.compiled, bound.selection, context, { groupCount: options?.groupCount, comparison, balances });
     } catch (err) {
       // The producer answered the classification question — the route's
       // envelope reader serves it (4xx as itself; a declared 5xx relayed with
@@ -4493,6 +4502,24 @@ export class AnalyticsService implements IAnalyticsService {
       }
     }
 
+    // [#46444] A balance read everything up to one end of the period, so the
+    // row's ranges above do not state its records; these do, per column.
+    // A balance with no such range gets no `drillScopes` entry below either,
+    // so a host offers no click on it.
+    const undrillable = new Set<string>();
+    if (balances.reads && result.rows.length) {
+      const ranges: Record<string, Record<string, { field: string; lt?: string }>> = {};
+      for (const [column, read] of Object.entries(balances.reads)) {
+        const field = dataset.dimensions.find((d) => d.name === read.dimension)?.field;
+        const instant = field ? instantOf(field) : undefined;
+        const bounds = balanceDrillBounds(read, rangeTz, instant === undefined ? undefined : instant ? 'datetime' : 'date');
+        if (!field || !bounds) { undrillable.add(column); continue; }
+        const { dated, lt } = bounds;
+        ranges[column] = lt !== undefined ? { [read.dimension]: { field, lt } } : dated ? { [read.dimension]: { field } } : {};
+      }
+      result.balanceDrillRanges = result.rows.map(() => ranges);
+    }
+
     // [#30526] The MEASURE drill scope: what each number counted beyond the
     // bucket and the widget filter (the dataset's and the measure's own
     // filters, and the aggregated column holding a value), which the host
@@ -4502,10 +4529,14 @@ export class AnalyticsService implements IAnalyticsService {
     if (result.rows.length) {
       const scoped = resolved.compiled;
       result.drillScopes = measureDrillScopes({
-        measures: selection.measures ?? [],
+        measures: (selection.measures ?? []).filter((m) => !undrillable.has(m)),
         filter: scoped.filter,
         measureFilterOf: (m) => scopedMeasureFilter(scoped, m, scoped.cube.name),
         sourceOf: (m) => datasetMeasureSource(scoped, m),
+        nestPaths: (leg) => nestRelationshipPaths(
+          leg, scoped.cube, dataset.object, this.hopReference,
+          (object, field) => this.sourceFieldMeta?.(object, field)?.multiple === true,
+        ),
       });
     }
 
@@ -4983,6 +5014,7 @@ export class AnalyticsService implements IAnalyticsService {
     const admitted = await this.assertNamedObjectsAdmitted(query, scope, context);
     this.ensureCube(query, scope);
     this.assertCallerMembersResolvable(query, authorCube, context, scope);
+    assertBalanceApplied(query, scope.getCompiledDataset(query.cube!)?.balances);
     const ctx = await this.callCtx(query, context, tokenCtx, scope, admitted);
     const strategy = this.resolveStrategy(query, ctx);
     this.assertDurationMeasuresServed(query, scope, strategy);

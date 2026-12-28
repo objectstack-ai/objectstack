@@ -6,43 +6,57 @@
  * from.
  *
  *   POST {basePath}/data/:object/move-company          body: { ids, companyId, details?, from? }
- *   POST {basePath}/data/:object/move-company/preview  body: { ids }
+ *   POST {basePath}/data/:object/move-company/preview  body: { ids, companyId? }
  *   POST {basePath}/data/:object/move-company/default  body: { record }
+ *   POST {basePath}/data/sys_business_unit/company-change/preview  body: { changes: [{ unitId, kind?, parentId? }] }
  *
  * The rules (whose writes, which companies, what goes along) live in
- * `@objectstack/core`'s `move-record-company.ts`, and the two answers about a
+ * `@objectstack/core`'s `move-record-company.ts` and `unit-company-change.ts`, and
+ * the two answers about a
  * record that does not exist yet in `@objectstack/objectql`'s
  * `owning-company-default.ts`; this module only serves them. Every route runs as
  * the CALLER behind the `/data` door's own two gates, an authenticated caller and
- * the object's API exposure: for an `update` on the first two, for a `create` on
- * the third.
+ * the object's API exposure: for a `create` on the default, for an `update` on
+ * the others.
  *
  * - The move answers `200` with a per-row report (`MoveCompanyReport`): every
  *   record that did not move is listed with its id, code and sentence, worded as
  *   the `/data` write door words the same throw. A caller without the transfer
  *   grant reads that door's `PERMISSION_DENIED` there.
  * - The preview answers what a move would find (`MoveCompanyPreview`) and the
- *   companies on offer. It writes nothing.
+ *   companies on offer. With `companyId` it also names the records that company
+ *   cannot take, because it holds their value of a field that is unique inside a
+ *   company (#44085). The list follows the question the move asks, the transfer
+ *   grant, so a reader does not learn from it which numbers another company uses.
+ *   A call on behalf of another person is named none: the move asks that person's
+ *   grant too, and this door does not read it. It writes nothing.
  * - The default answers `{ companyId, companies }`: the company the create would
  *   be given if the form named none (`null` for none), and the ones to choose
  *   from. It writes nothing. It asks for the create grant and for nothing else:
  *   whoever may create a record may choose its company. A caller who may not read
  *   the column on the object is told no company.
+ * - The unit preview answers what saving another kind or another parent of
+ *   business units would do to the company of people and of records
+ *   (`UnitCompanyPreview`). It writes nothing, and every read is the caller's
+ *   own, so it asks for no grant.
  *
- * All three are POSTs because they take a list or a record; none reads a query
+ * All four are POSTs because they take a list or a record; none reads a query
  * parameter, and every body is closed: an unknown key is a `400`, never a
  * silently ignored option.
  */
 
 import type { SecurityContext } from '@objectstack/spec/contracts';
+import { objectPermissionGrants } from '@objectstack/spec/security';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { sendError, sendOk } from '@objectstack/types';
 import {
     companyObjectDefinition,
     moveRecordsToCompany,
     previewMoveToCompany,
+    previewUnitCompanyChange,
     UserWorkTransferRefusal,
     type MoveCompanyEngine,
+    type UnitCompanyChange,
 } from '@objectstack/core';
 import { handleRouteError, nestedRefusalEnvelope } from './error-response.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
@@ -60,6 +74,8 @@ export interface MoveCompanyRouteHost {
     enforceApiAccess: RestServer['enforceApiAccess'];
     resolveSecurityService: RestServer['resolveSecurityService'];
 }
+
+const UNIT_OBJECT = 'sys_business_unit';
 
 /** No route here reads a query parameter. */
 export const MOVE_COMPANY_QUERY_PARAMS: readonly string[] = [];
@@ -113,6 +129,30 @@ function readMove(raw: unknown) {
     };
 }
 
+/** The units a save changes, each `{ unitId, kind?, parentId? }`. */
+function readUnitChanges(raw: unknown): UnitCompanyChange[] {
+    const shape = '{ changes: [{ unitId, kind?, parentId? }] }';
+    const { changes } = closedBody(raw, ['changes'], shape);
+    if (!Array.isArray(changes)) throw new BodyRefusal(`changes is required: ${shape}`, 'changes');
+    return changes.map((entry) => {
+        const { unitId, kind, parentId } = closedBody(entry, ['unitId', 'kind', 'parentId'], shape);
+        if (!isText(unitId)) throw new BodyRefusal('unitId is required: the id of the business unit', 'changes');
+        if (kind !== undefined && !isText(kind)) throw new BodyRefusal('kind, when given, must be the kind the unit would have', 'changes');
+        if (parentId !== undefined && parentId !== null && !isText(parentId)) {
+            throw new BodyRefusal('parentId, when given, must be the id of the unit above, or null for none', 'changes');
+        }
+        return { unitId, ...(kind !== undefined ? { kind } : {}), ...(parentId !== undefined ? { parentId } : {}) };
+    });
+}
+
+function readPreview(raw: unknown): { ids: string[]; companyId?: string } {
+    const { ids, companyId } = closedBody(raw, ['ids', 'companyId'], '{ ids, companyId? }');
+    if (companyId !== undefined && !isText(companyId)) {
+        throw new BodyRefusal('companyId, when given, must be the id of the company the records would go to', 'companyId');
+    }
+    return { ids: readIds(ids), ...(companyId !== undefined ? { companyId } : {}) };
+}
+
 function readRecord(raw: unknown): Record<string, unknown> {
     const { record } = closedBody(raw, ['record'], '{ record }');
     if (!record || typeof record !== 'object' || Array.isArray(record)) {
@@ -136,10 +176,10 @@ function classifiedAnswer(err: unknown, object: string): { status: number; body:
     return { status: sink.httpStatus, body: sink.body ?? {} };
 }
 
-/** A record that did not move, worded the way the `/data` write door answers the same throw. */
+/** A record that did not move: the code the `/data` write door answers for the same throw, and its sentence for the person where it has one. */
 function rowFailureAnswer(err: unknown, object: string): { code: string; message: string } {
-    const { code, message } = nestedRefusalEnvelope(classifiedAnswer(err, object));
-    return { code, message };
+    const { code, message, extra } = nestedRefusalEnvelope(classifiedAnswer(err, object));
+    return { code, message: extra?.userMessage ?? message };
 }
 
 function sendRefusal(res: any, err: unknown, object: string): void {
@@ -173,6 +213,24 @@ async function callerOfNewRecord(
         Promise.resolve(security.getReadableFields?.(object, context as SecurityContext)).catch(() => undefined),
     ]);
     return { mayCreate: mayCreate === true, readsCompany: readable?.includes(SystemFieldName.OWNING_COMPANY_ID) === true };
+}
+
+/**
+ * Does this caller hold the transfer grant, per object? The one the move asks
+ * for on each record. Closed where the answer cannot be had, and for a delegated
+ * call, whose second principal the move asks as well (ADR-0090 D10) and the map
+ * read here does not cover. A guest never gets here: `enforceAuth` answers 401.
+ * A deployment without the security service judges it on no write either.
+ */
+async function transferGrantOf(
+    security: Awaited<ReturnType<RestServer['resolveSecurityService']>>, context: unknown,
+): Promise<(object: string) => boolean> {
+    if (!security) return () => true;
+    if ((context as { onBehalfOf?: { userId?: unknown } } | undefined)?.onBehalfOf?.userId != null) return () => false;
+    const granted = await Promise.resolve(security.getEffectiveObjectPermissions?.(context as SecurityContext)).catch(() => undefined);
+    // The map names every registered object the caller's grants cover, a wildcard's included.
+    return (object) => granted !== undefined && Object.prototype.hasOwnProperty.call(granted, object)
+        && objectPermissionGrants(granted[object], 'allowTransfer');
 }
 
 /**
@@ -232,10 +290,12 @@ export function registerMoveCompanyEndpoints(this: MoveCompanyRouteHost, basePat
                 const context = await this.resolveExecCtx(environmentId, req);
                 if (this.enforceAuth(req, res, context)) return;
                 if (await gate(req, res, environmentId, 'update', context)) return;
-                const ids = readIds(closedBody(req.body, ['ids'], '{ ids }').ids);
+                const { ids, companyId } = readPreview(req.body);
                 const engine = await resolveEngine(environmentId, req);
                 if (!engine) return sendError(res, 501, 'NOT_IMPLEMENTED', 'No data engine is configured on this deployment');
-                return sendOk(res, await previewMoveToCompany(engine, object, ids, context));
+                return sendOk(res, await previewMoveToCompany(engine, object, ids, context, companyId === undefined ? {} : {
+                    companyId, mayMove: await transferGrantOf(await this.resolveSecurityService(environmentId, req), context),
+                }));
             } catch (err) {
                 return sendRefusal(res, err, object);
             }
@@ -270,5 +330,28 @@ export function registerMoveCompanyEndpoints(this: MoveCompanyRouteHost, basePat
             }
         },
         metadata: { summary: 'The company a new record would be given, and the companies to choose from', tags: ['data', 'company'] },
+    });
+
+    // One object's own door, so a literal: what another kind or parent of a unit
+    // does to the company of people and records. Every read is the caller's.
+    this.routeManager.register({
+        method: 'POST',
+        path: `${basePath}${this.config.crud.dataPrefix}/${UNIT_OBJECT}/company-change/preview`,
+        handler: async (req: any, res: any) => {
+            try {
+                const environmentId = isScoped ? req.params?.environmentId : undefined;
+                const context = await this.resolveExecCtx(environmentId, req);
+                if (this.enforceAuth(req, res, context)) return;
+                req.params = { ...req.params, object: UNIT_OBJECT };
+                if (await gate(req, res, environmentId, 'update', context)) return;
+                const changes = readUnitChanges(req.body);
+                const engine = await resolveEngine(environmentId, req);
+                if (!engine) return sendError(res, 501, 'NOT_IMPLEMENTED', 'No data engine is configured on this deployment');
+                return sendOk(res, await previewUnitCompanyChange(engine, changes, context));
+            } catch (err) {
+                return sendRefusal(res, err, UNIT_OBJECT);
+            }
+        },
+        metadata: { summary: 'What another kind or parent of business units would do to the company of people and records', tags: ['data', 'company'] },
     });
 }

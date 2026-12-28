@@ -5727,10 +5727,8 @@ export default class Serve extends Command {
       // handles, is mounted by nothing here: an `enterprise` provider comes
       // only from the app's own `plugins[]`, a cloud-only tier from a cloud
       // runtime. The loop below stays quiet for those (they are known
-      // vocabulary, not typos), and the sharing layer then fails closed to
-      // owner-only; the runtime logs that once, at the first fallback, which
-      // may be long after boot. So say it here too, once at start-up and
-      // before any request, in the sentence
+      // vocabulary, not typos). So say it here, once at start-up and before
+      // any request, in the sentence
       // `os validate` and `os verify` print for the same token, and only when
       // nothing in `plugins[]` provides it. A warning, never a refusal: the
       // boot is unchanged. A packageless cloud token whose provider the host
@@ -5760,10 +5758,10 @@ export default class Serve extends Command {
         if (!spec) {
           // No provider in this runtime. Tier-gated tokens (ai/ai-studio/i18n/
           // ui/auth) are handled by their dedicated blocks above; other KNOWN
-          // vocabulary tokens are provided elsewhere (`hierarchy-security` via
-          // an explicit enterprise plugin in `plugins[]`, `ai-seat`/`governance`
-          // by cloud's objectos-runtime) — this loop stays quiet for those; the
-          // start-up line above names any that nothing provides. An UNKNOWN
+          // vocabulary tokens are provided elsewhere (`ai-seat`/`governance`
+          // by cloud's objectos-runtime), and `hierarchy-security` mounts nothing
+          // (record sharing applies the depths) — this loop stays quiet for
+          // those; the start-up line above names any that nothing provides. An UNKNOWN
           // declared token is a typo that was previously ignored SILENTLY
           // (#3265) — warn loudly. Warn-first: intended to become a hard error
           // once the vocabulary proves complete (Prime Directive #12).

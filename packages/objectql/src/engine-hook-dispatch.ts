@@ -84,15 +84,19 @@ export interface HookDispatchHost {
  * [#44854] In a unit a hook asked for (`kind` is `'required'`) every hook body
  * runs in a savepoint. Only a unit this call opened is marked so: one a
  * middleware opened in between is joined and stays its own.
+ *
+ * [ADR-0172 D2] For a hook that asked with `'savepoint'` the write runs in one
+ * savepoint of the transaction that is open now, and in such a unit where none is.
+ * An entry of `updateEach` that is `'covered'` runs in its call's.
  */
 export async function inAfterAbortUnit<T>(
   this: Pick<HookDispatchHost, 'transaction' | 'txStore'>,
   write: () => Promise<T>,
   kind?: OwnWriteUnit,
 ): Promise<T> {
+  if (kind === 'covered') return write();
   let written: SummaryRecomputeError | undefined;
-  const result = await this.transaction(async (_ctx, unit) => {
-    if (kind === 'required' && unit.owned) markHookSavepoints(this.txStore);
+  const body = async (): Promise<T> => {
     try {
       return await write();
     } catch (e) {
@@ -100,7 +104,13 @@ export async function inAfterAbortUnit<T>(
       written = e;
       return undefined as T;
     }
-  }, undefined, kind === 'required' ? { require: true } : undefined);
+  };
+  const inSavepoint = typeof kind === 'object' ? kind.around() : undefined;
+  const required = kind === 'required' || typeof kind === 'object';
+  const result = await (inSavepoint ? inSavepoint(body) : this.transaction((_ctx, unit) => {
+    if (required && unit.owned) markHookSavepoints(this.txStore);
+    return body();
+  }, undefined, required ? { require: true } : undefined));
   if (written) throw written;
   return result;
 }

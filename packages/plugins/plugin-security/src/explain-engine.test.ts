@@ -913,7 +913,7 @@ describe('explainAccess — record-grained (C2 / ADR-0095)', () => {
       expect(d.record).toMatchObject({ visible: false, decidedBy: 'sharing' });
       const depth = layerRecord(d, 'depth');
       expect(depth.outcome).toBe('excluded');
-      expect(depth.detail).toMatch(/^Hierarchy resolver absent — requires enterprise; depth evaluated as 'own'\./);
+      expect(depth.detail).toMatch(/^Hierarchy resolver absent; depth evaluated as 'own'\./);
       expect(depth.detail).not.toContain("outside the caller's");
     });
 

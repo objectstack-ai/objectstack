@@ -37,7 +37,7 @@ import { TransactionUnsupportedError } from './transaction-errors.js';
 import { beginUnit } from './begin-unit.js';
 import { warmContextTimezone } from './context-timezone.js';
 import { beginShortUnit, endedEarly, opensShortUnit } from './short-unit.js';
-import { drainAwaitedRuns, drainBeforeCommit, isDetachedUnitHandle, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
+import { drainAwaitedRuns, drainBeforeCommit, isDetachedUnitHandle, isStoodInFor, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
 import { isClosedTrioHandle } from './engine-execute-transactions.js';
 import type { TransactionScope } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
@@ -209,9 +209,12 @@ export class TransactionsSectionFacet {
    * dispatch (`unit-detach.ts`), primitive handles included. [#35149] Or one
    * `ScopedContext`'s discrete trio opened and has since committed or rolled
    * back (`isClosedTrioHandle`), so the two kinds of handle close alike.
+   * [ADR-0172 D2] Or the one a write named, inside the savepoint that write
+   * runs in (`isStoodInFor`): its transaction is open, and the ambient
+   * savepoint is to be used in its place.
    */
-  static isClosedUnitHandle(this: Pick<TransactionsSectionHost, 'openedUnits'>, handle: unknown): boolean {
-    if (isDetachedUnitHandle(handle)) return true;
+  static isClosedUnitHandle(this: Pick<TransactionsSectionHost, 'openedUnits' | 'txStore'>, handle: unknown): boolean {
+    if (isDetachedUnitHandle(handle) || isStoodInFor(this.txStore, handle)) return true;
     if (handle === null || (typeof handle !== 'object' && typeof handle !== 'function')) return false;
     const entry = this.openedUnits.get(handle);
     return entry !== undefined ? entry.transaction === undefined : isClosedTrioHandle(handle);

@@ -253,6 +253,8 @@ export * from './utils/readable-ids-driver-refusal.js';
 // same reason: the engine's seam answers it now, each evaluator on its own card.
 export * from './utils/fixed-read-leaf-refusal.js';
 export * from './utils/fixed-read-leaf-mysql-plan.js';
+// [ADR-0172 D3] …and the one value a long list is bound as, for the same two compilers.
+export * from './utils/long-list-one-value.js';
 
 // [#12350 / ADR-0126 §4] THE activation-ledger row contract, parameterized by
 // `metadata_type`. Same reason as the two entries above: its consumers —
@@ -332,6 +334,10 @@ export * from './record-change-chain.js';
 // Here because the runner that opens the scope and the driver that reads it
 // share no other package.
 export * from './lock-wait-limit.js';
+
+// The calls of one batch of a caller. Here because the doors that run the batch
+// and the plugin that counts for all its calls share no other package.
+export * from './batch-calls.js';
 
 // The stored row and the pre-image of a write's `after*` dispatch, whatever an
 // app's hook did to the answer: read by the platform's own handlers. Here because

@@ -166,6 +166,13 @@ export interface DeclaredSharingRule {
   criteria: Record<string, unknown>;
   recipientType: SharingRuleRecipientType;
   recipientId: string;
+  /**
+   * [ADR-0172 D1] The width of a rule that takes its business unit from a field of the
+   * record (`record-unit-rule.ts`). The key is not authorable yet. A declaration that
+   * reaches the registry with it all the same carries it here, so that the rule is not
+   * served as a plain `field` rule.
+   */
+  expandAs?: string;
   accessLevel: ShareAccessLevel;
   active: boolean;
   /**
@@ -239,6 +246,7 @@ export function translateDeclaredSharingRule(
       criteria: outcome.filter,
       recipientType,
       recipientId: String(r.sharedWith.value),
+      ...(r.sharedWith.expandAs ? { expandAs: String(r.sharedWith.expandAs) } : {}),
       accessLevel: (r.accessLevel ?? 'read') as ShareAccessLevel,
       active: r.active !== false,
       ...(typeof r._packageId === 'string' && r._packageId ? { packageId: r._packageId } : {}),

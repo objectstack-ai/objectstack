@@ -145,8 +145,7 @@ The rest, and a handler named apart from the owner:
 
 ### Validation Patterns
 
-**⚠️ Script validation is inverted:** it **fails** when the expression is
-`true`.
+**⚠️ Script validation is inverted:** it **fails** on `true`.
 
 A `state_machine` rule that runs on insert declares `initialStates`, or
 publish refuses it. **There is NO `unique` validation type**:
@@ -155,8 +154,8 @@ uniqueness is a unique index with its scope
 
 ### Access depth (scope-depth) — the ERP "see my unit / my unit and below" axis
 
-Set grants take `readScope` (`private` reads), `writeScope` (`private`,
+Grants take `readScope` (`private` reads), `writeScope` (`private`,
 `public_read` writes; `public_read_write` deletes): `own` (default),
-`own_and_reports`, `unit`, `unit_and_below`, `org`. The middle three need
-paid `@objectstack/security-enterprise` (or **fail closed to `own`**)
-and stack `requires: ['hierarchy-security']`: [Security](./rules/security.md).
+`own_and_reports`, `unit`, `unit_and_below`, `company` (the post's),
+`org`. The three after `own` follow managers and business units;
+declare nothing: [Security](./rules/security.md).

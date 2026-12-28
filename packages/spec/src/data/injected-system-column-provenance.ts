@@ -38,6 +38,7 @@
  * it, including on input that has not been through Zod.
  */
 
+import { readDeclaredFieldDef } from './declared-field-def';
 import { AUDIT_PROVENANCE_FIELDS, type AuditProvenanceField } from './field-group-layout';
 import { resolveInjectedSystemColumns, SYNC_PROVENANCE_COLUMNS, type SyncProvenanceColumn } from './injected-system-columns';
 import { SystemFieldName } from '../system/constants/system-names';
@@ -426,6 +427,71 @@ export function owningCompanyColumnReserved(subject: string): string {
   );
 }
 
+const WRITES_COMPANY_WHERE =
+  "It does so where a record has a user owner (`ownership: 'user'`, the default) and the platform stores the table.";
+
+/** One `unique: 'company'` that no key can enforce: where it stands, and what its refusal says. */
+export interface CompanyUniqueWithoutCompany {
+  /** `['fields', <name>, 'unique']` or `['indexes', <i>, 'unique']`, in the body that declares it. */
+  readonly path: readonly [('fields' | 'indexes'), string | number, 'unique'];
+  /** The whole refusal: {@link verdict}, why, then {@link remedy}. */
+  readonly message: string;
+  readonly verdict: string;
+  readonly remedy: string;
+}
+
+/**
+ * [ADR-0120, note of 2026-12-27 under D1] The `unique: 'company'` declarations
+ * of `declaring` on an object whose records the platform writes no company on.
+ * Empty where the object has the column `owning_company_id` with storage behind
+ * it: an `ownership: 'user'` object, which is the default, that is not managed,
+ * not `systemFields: false` and not `external`.
+ *
+ * `declaring` is the object's own body, or an extension's judged against the
+ * object it extends: an extension's text does not say what that object is.
+ *
+ * ⛔ Never a fallback to another scope. The organization part of a key falls
+ * away on an object without an organization; the company part does not, because
+ * the author asked for a comparison this object cannot make.
+ *
+ * Tolerant of an unparsed definition.
+ */
+export function companyUniqueWithoutCompany(
+  object: unknown,
+  declaring: unknown = object,
+  subject?: string,
+): CompanyUniqueWithoutCompany[] {
+  if (!object || typeof object !== 'object' || Array.isArray(object)) return [];
+  if (!declaring || typeof declaring !== 'object' || Array.isArray(declaring)) return [];
+  const { fields, indexes } = declaring as { fields?: unknown; indexes?: unknown };
+  const found: Array<{ path: CompanyUniqueWithoutCompany['path']; where: string }> = [];
+  const asksCompany = (entry: unknown): boolean =>
+    !!entry && typeof entry === 'object' && (entry as { unique?: unknown }).unique === 'company';
+  if (fields && typeof fields === 'object' && !Array.isArray(fields)) {
+    for (const [name, def] of Object.entries(fields)) {
+      if (asksCompany(def)) found.push({ path: ['fields', name, 'unique'], where: `field \`${name}\`` });
+    }
+  }
+  if (Array.isArray(indexes)) {
+    indexes.forEach((index: unknown, i) => {
+      if (!asksCompany(index)) return;
+      const listed = (index as { fields?: unknown }).fields;
+      const columns = Array.isArray(listed) ? listed.map(String).join(', ') : '';
+      found.push({ path: ['indexes', i, 'unique'], where: `the index on (${columns})` });
+    });
+  }
+  if (found.length === 0) return [];
+  if (resolveInjectedSystemColumns(object).owningCompany && platformProvisionsStorage(object)) return [];
+  const name = (object as { name?: unknown }).name;
+  const who = subject ?? `Object \`${typeof name === 'string' ? name : '<unnamed>'}\``;
+  const remedy = "Declare `unique: 'organization'` (one holder per organization), or make the records user-owned.";
+  return found.map(({ path, where }) => {
+    const verdict =
+      `${who} declares \`unique: 'company'\` on ${where}, but the platform writes no company on that object's records.`;
+    return { path, verdict, remedy, message: `${verdict} ${WRITES_COMPANY_WHERE} ${remedy}` };
+  });
+}
+
 /**
  * [#7865] Provenance verdict for one column on one object document — the
  * machine-readable marker the 2026-08-12 maintainer ruling ordered (direction
@@ -601,40 +667,4 @@ export function externalColumnMapTargets(def: unknown, field: string): boolean {
 export function isOwnerAnchorUnprovable(def: unknown): boolean {
   if (externalColumnMapTargets(def, SystemFieldName.OWNER_ID)) return false;
   return resolveInjectedColumnProvenance(def, SystemFieldName.OWNER_ID) === 'injected-unprovisioned';
-}
-
-/**
- * Read one declared field definition off either `fields` shape — the record
- * shape (`fields: { organization_id: {...} }`) or the array shape
- * (`fields: [{ name: 'organization_id', ... }]`). The array element's `name`
- * key duplicates what the record shape expresses as the map key, so it is
- * removed before the identity comparison — the same exclusion the #7859
- * guard's `equalsShippedDef` applies, for the same reason: both shapes must
- * reach the same verdict about the same column.
- *
- * `present` distinguishes "the document does not mention this column" (the
- * injection provides it) from "the document mentions it in a shape this module
- * cannot read" (the author's — {@link resolveInjectedColumnProvenance}'s fail
- * direction requires the two to answer differently).
- */
-function readDeclaredFieldDef(
-  doc: unknown,
-  name: string,
-): { present: boolean; def?: Record<string, unknown> } {
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return { present: false };
-  const fields = (doc as { fields?: unknown }).fields;
-  if (Array.isArray(fields)) {
-    const found = fields.find(
-      (f) => !!f && typeof f === 'object' && (f as { name?: unknown }).name === name,
-    );
-    if (found === undefined) return { present: false };
-    const copy = { ...(found as Record<string, unknown>) };
-    delete copy.name;
-    return { present: true, def: copy };
-  }
-  if (!fields || typeof fields !== 'object') return { present: false };
-  const value = (fields as Record<string, unknown>)[name];
-  if (value === undefined) return { present: false };
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return { present: true };
-  return { present: true, def: value as Record<string, unknown> };
 }

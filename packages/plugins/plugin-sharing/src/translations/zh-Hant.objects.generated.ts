@@ -155,6 +155,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "接收方",
         help: "取得存取權的特定使用者、團隊、業務單位、職位或佇列；接收方類型為「欄位」時，則為保存要共用之使用者的記錄欄位名稱。"
       },
+      recipient_expand_as: {
+        label: "業務單位範圍",
+        help: "用於依記錄某個欄位所填的業務單位來共用的規則：是否包含該單位的下級單位。目前尚無法使用。"
+      },
       access_level: {
         label: "存取層級",
         help: "接收方可以對符合的記錄做什麼——讀取，或讀取並編輯。",

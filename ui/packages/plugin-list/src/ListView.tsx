@@ -113,6 +113,7 @@ import {
   type SearchFieldMeta,
 } from '@objectstack/spec/browser-safe';
 import { usePermissions } from '@object-ui/permissions';
+import { ReferenceReads } from '@object-ui/fields';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
 import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns, useRelatedFieldChoices, type ObjectGridComponentProps, type RelatedColumnFace } from '@object-ui/plugin-grid';
 import { useGroupedGridLoad, type GroupedGridHostedFetch } from './groupedGridLoad';
@@ -687,6 +688,16 @@ export interface ListViewProps {
    * Absent ⇒ every row and card is exactly what it was.
    */
   rowOpensRecord?: boolean;
+  /**
+   * The host draws this list as a preview and turned editing off itself, on a
+   * view that allows it. A cell then says it is a preview; without this it
+   * would say the view turned editing off, which its author never did.
+   * `'designMode'` when it is the running app in Design mode, no preview
+   * (objectstack#46419): the cell names that mode instead.
+   *
+   * A HOST prop, never a schema key. Only the grid is handed it.
+   */
+  editingHeld?: boolean | 'designMode';
   /**
    * The VIEW'S OWN hidden fields, row height and sort, for a host that lays
    * the user's own preference over them in `schema` (objectui#12949). The
@@ -1805,6 +1816,9 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'common.printDialogHint': 'Opens your browser’s print dialog (not a PDF export)',
   'list.hideFieldsTitle': 'Hide Fields',
   'table.rowsPerPage': 'Rows per page',
+  // The card menu of a gallery whose cards lead to another record (objectstack#46178).
+  'table.open': 'Open',
+  'grid.openMenu': 'Open menu',
   'grid.toolbar.densityMode': 'Density',
   'grid.toolbar.densityCompact': 'Compact',
   'grid.toolbar.densityComfortable': 'Comfortable',
@@ -2734,6 +2748,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   recordLinkAdornment,
   openReferencedRecord,
   rowOpensRecord,
+  editingHeld,
   compact = false,
   capped = false,
   onTotalChange,
@@ -9807,7 +9822,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           />
         ) : null}
         {/* objectstack#44673 — the view, unless a panel stands in its place. A
-            grid whose bulk action dialog is open stays beside the panel. */}
+            grid whose bulk action dialog is open stays beside the panel.
+            objectstack#46431 — `ReferenceReads`: one read of the records the
+            cells name, not one per row, whichever posture draws them. */}
+        <ReferenceReads>
         {drawsPanel && !bulkDialogOpen ? null : compactPosture ? (
           // objectui#12703 — the compact posture's rows, in place of the grid:
           // no row-number column, no header row, no pager.
@@ -9980,6 +9998,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               // prop, never a node key).
               ? { rowOpensRecord }
               : {})}
+            {...(viewComponentSchema.type === 'object-grid' && editingHeld ? { editingHeld } : {})}
             // [objectui#12081] A windowed calendar keeps drawing while the
             // next window loads (the refresh bar above says so), and shows its
             // own loading state only when it has nothing to draw.
@@ -10033,6 +10052,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           />
           </GridFieldAuthoringProvider>
         )}
+        </ReferenceReads>
       </div>
 
       {/* objectui#12081 — the hosted calendar's window stopped at the platform

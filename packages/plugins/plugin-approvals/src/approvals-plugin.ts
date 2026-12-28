@@ -507,6 +507,9 @@ export class ApprovalsServicePlugin implements Plugin {
     // (`ApprovalDisplay.admittedTargetObjects`). Resolved on every read, as
     // above; an absent service, or one without the member, leaves every
     // target to the caller-scoped read.
+    // [#46496] Its `explain` also answers whether a caller may edit a request's
+    // record, where the step lets those people take the request back; an absent
+    // service opens that to nobody.
     this.service.attachObjectReadAdmission(() => {
       try {
         return ctx.getService<ObjectReadAdmission>('security');

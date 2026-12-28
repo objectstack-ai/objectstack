@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * #36447 — the report form spells out the children of its two composites,
- * `dateRange` and `exportOptions`, so each row carries its own business label
+ * #36447 — the report form spells out the children of its composites,
+ * `dateRange`, `exportOptions` and (#46446) `userFilters`, so each row carries its own business label
  * and hint instead of the schema description the panel fell back to
  * ("Dataset dimension (declared `type: 'date'`) the window applies to; …").
  *
@@ -18,7 +18,7 @@
  *    drop out of the panel. Each declared list is held EQUAL to the schema's
  *    keys.
  *  - **Every row is named.** Each child declares its own `label` and
- *    `helpText`, so no row of either composite falls back to schema text.
+ *    `helpText`, so no row of a composite falls back to schema text.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -47,7 +47,7 @@ function objectProps(name: string): Record<string, Node> {
   return (branch?.properties ?? {}) as Record<string, Node>;
 }
 
-const COMPOSITES = ['dateRange', 'exportOptions'] as const;
+const COMPOSITES = ['dateRange', 'exportOptions', 'userFilters'] as const;
 
 describe('#36447 — report form composites declare their children', () => {
   it('reads a real schema (control: the derivation is not empty)', () => {

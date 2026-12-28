@@ -22,6 +22,8 @@
     "AuthzPostureSchema": "security/AuthzPosture",
     "CapabilityDeclaration": "security/CapabilityDeclaration",
     "CapabilityDeclarationSchema": "security/CapabilityDeclaration",
+    "CompanyCoverageRequest": "security/CompanyCoverageRequest",
+    "CompanyCoverageRequestSchema": "security/CompanyCoverageRequest",
     "CriteriaSharingRule": "security/CriteriaSharingRule",
     "CriteriaSharingRuleSchema": "security/CriteriaSharingRule",
     "DeclaredQueueMember": "security/DeclaredQueueMember",

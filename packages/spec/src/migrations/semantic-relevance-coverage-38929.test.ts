@@ -282,6 +282,7 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'which installed packages ship a name and which rows a deployment stores bound to which package',
   },
+  '19:stack-hierarchy-scope-capability-code-retired': { class: 'code', why: 'host code that branches on an error code' },
   '19:stack-package-duplicate-entry-refused-at-every-door': {
     class: 'every-stack',
     why: 'a duplicate in any named collection of a composed package: no key set narrower than the whole stack',
@@ -386,6 +387,7 @@ const BARE_MANIFEST = { id: 'com.example.site', name: 'Site', version: '1.0.0', 
 const ACTION_BODY = [
   'action-body-regexp-literal-token-refused',
   'body-delete-options-invalid-refused',
+  'body-memory-limit-covers-what-it-keeps',
   'body-regexp-pattern-refused',
   'body-unrunnable-writes-refused',
   'body-update-each-write-refused',
@@ -536,6 +538,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'system-work-names-the-organization-day',
       'before-insert-hook-stamped-column-ordering-by-priority',
       'body-delete-options-invalid-refused',
+      'body-memory-limit-covers-what-it-keeps',
       'body-regexp-pattern-refused',
       'body-unrunnable-writes-refused',
       'body-update-each-write-refused',
@@ -570,7 +573,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'jobs[]',
     stack: { jobs: [{ name: 'j' }] },
-    entries: ['system-work-names-the-organization-day', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
+    entries: ['system-work-names-the-organization-day', 'body-memory-limit-covers-what-it-keeps', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
   },
   {
     site: 'flows[]',

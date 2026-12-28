@@ -16,6 +16,8 @@ const zhHant = {
     sourcesUsed_one: '使用了 {{count}} 個來源',
     sourcesUsed_other: '使用了 {{count}} 個來源',
     parameters: '引數',
+    notSentInPreview: '這裡是預覽，訊息只會在真實頁面上傳送。',
+    notSentInDesignMode: '設計模式下不會發送訊息。',
     decision: {
       submitting: '正在提交決定…',
       approving: '正在提交“通過”…',

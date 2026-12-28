@@ -24,6 +24,8 @@ const ar = {
     sourcesUsed_many: 'استُخدم {{count}} مصدرًا',
     sourcesUsed_other: 'استُخدم {{count}} مصدر',
     parameters: 'المعلمات',
+    notSentInPreview: 'لا تُرسَل الرسائل إلا في الصفحة الفعلية، وليس في هذه المعاينة.',
+    notSentInDesignMode: 'لا تُرسَل الرسائل في وضع التصميم.',
     decision: {
       submitting: 'جارٍ إرسال القرار…',
       approving: 'جارٍ إرسال الموافقة…',

@@ -170,17 +170,18 @@ export function describeHighPrivilegeBits(def: any, context?: AnchorBindingConte
  *   (the purge grant) on `object`.
  * - `export` — `allowExport` on `object`.
  *
- * The guest tier adds three ({@link anchorForbiddenBitOf}):
+ * The guest tier adds four ({@link anchorForbiddenBitOf}):
  *
  * - `guest_wildcard` — a `'*'` object entry.
  * - `guest_edit` — `allowEdit` on `object`.
  * - `guest_delete_own` — `allowDeleteOwn` on `object`.
+ * - `guest_company_scope` — `readScope` or `writeScope` `company` on `object`.
  */
 export type AnchorForbiddenBit =
   | { kind: 'system_permissions'; tokens: string[] }
   | { kind: 'view_modify_all' | 'view_all_fields' | 'delete_transfer' | 'export'; object: string }
   | { kind: 'guest_wildcard' }
-  | { kind: 'guest_edit' | 'guest_delete_own'; object: string };
+  | { kind: 'guest_edit' | 'guest_delete_own' | 'guest_company_scope'; object: string };
 
 /**
  * {@link describeHighPrivilegeBits}'s verdict as a code: the same bit, judged
@@ -236,6 +237,7 @@ export function describeAnchorBit(bit: AnchorForbiddenBit): string {
     case 'guest_wildcard': return "a '*' wildcard grant (guest bindings admit explicit objects only)";
     case 'guest_edit': return `edit on '${bit.object}' (guest bindings are read-only; create is the only case-by-case write)`;
     case 'guest_delete_own': return `delete of one's own records on '${bit.object}' (guest bindings are read-only; create is the only case-by-case write)`;
+    case 'guest_company_scope': return `the record scope 'company' on '${bit.object}' (a guest belongs to no company)`;
   }
 }
 
@@ -244,7 +246,9 @@ export function describeAnchorBit(bit: AnchorForbiddenBit): string {
  * predicate as-is; `guest` faces the STRICTEST tier — additionally no `'*'`
  * wildcard (explicit objects only), no edit bit and no own-record delete bit
  * on any object (guest bindings are read-only by default; create is the single
- * case-by-case exception, e.g. public form intake).
+ * case-by-case exception, e.g. public form intake). Nor may it declare the
+ * record scope `company` (ADR-0117 D6): a guest belongs to no company, so the
+ * scope would promise records it can never reach.
  *
  * Returns a description of the first offending bit, or `null` when the set
  * may be bound to the given anchor.
@@ -280,6 +284,7 @@ export function anchorForbiddenBitOf(
       if (objName === '*') return { kind: 'guest_wildcard' };
       if (p.allowEdit) return { kind: 'guest_edit', object: objName };
       if (p.allowDeleteOwn) return { kind: 'guest_delete_own', object: objName };
+      if (p.readScope === 'company' || p.writeScope === 'company') return { kind: 'guest_company_scope', object: objName };
     }
   }
   return null;

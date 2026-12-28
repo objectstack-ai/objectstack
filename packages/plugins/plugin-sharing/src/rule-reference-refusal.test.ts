@@ -46,7 +46,7 @@ const TABLES: Record<string, Fields> = {
   sys_sharing_rule: {
     ...fieldsOf(
       'organization_id', 'name', 'label', 'description', 'object_name', 'criteria_json',
-      'recipient_type', 'recipient_id', 'access_level', 'managed_by', 'created_at', 'updated_at',
+      'recipient_type', 'recipient_id', 'recipient_expand_as', 'access_level', 'managed_by', 'created_at', 'updated_at',
     ),
     active: { type: 'boolean', name: 'active', label: 'Active' },
     customized: { type: 'boolean', name: 'customized', label: 'Customized' },
@@ -124,6 +124,8 @@ async function boot(posture: 'single' | 'isolated' | 'group' = 'isolated') {
     /** `POST /data/sys_sharing_rule`, as the Setup form writes it. */
     insert: (rule: Partial<Rule>, context = ADMIN_A) =>
       refusalOf(ql.insert('sys_sharing_rule', row({ ...GOOD, ...rule }), { context } as never)),
+    /** {@link insert} with columns of its own. */
+    insertRow: (columns: Record<string, unknown>) => refusalOf(ql.insert('sys_sharing_rule', { ...row(GOOD), ...columns }, { context: ADMIN_A } as never)),
     update: (id: string, patch: Record<string, unknown>, context = ADMIN_A) =>
       refusalOf(ql.update('sys_sharing_rule', { id, ...patch }, { context } as never)),
     /** A predicate write: one patch over every rule `where` matches. */
@@ -306,5 +308,40 @@ describe('[#42847] an update is judged on what it changes', () => {
     await h.seed('srule_b', { recipientType: 'team', recipientId: 'team_b' });
     expect((await h.update('srule_a', { organization_id: ORG_B }))?.message).toContain('does not name a team');
     expect(await h.update('srule_b', { organization_id: ORG_B })).toBeNull();
+  });
+});
+
+describe('[ADR-0172 D1] the width of a rule that takes its unit from the record is refused until it can be written', () => {
+  const refusal = { code: 'VALIDATION_FAILED', message: expect.stringContaining('recipient_expand_as cannot be set'), fields: [expect.objectContaining({ field: 'recipient_expand_as' })] };
+  const FIELD: Partial<Rule> = { recipientType: 'field', recipientId: 'reviewer' };
+
+  it.each(['business_unit', 'unit_and_subordinates', 'a word of a later release'])('the /data door takes no rule with %s, on an insert or a change', async (width) => {
+    const h = await boot();
+    expect(await h.insertRow({ recipient_type: 'field', recipient_id: 'reviewer', recipient_expand_as: width })).toMatchObject(refusal);
+    expect(await h.insertRow({ recipient_expand_as: width })).toMatchObject(refusal);
+    expect(await h.stored()).toEqual([]);
+    await h.seed('srule_plain', FIELD);
+    expect(await h.update('srule_plain', { recipient_expand_as: width })).toMatchObject(refusal);
+    expect(await h.updateAll({ id: 'srule_plain' }, { recipient_expand_as: width })).toMatchObject(refusal);
+    // An empty one says no more than none.
+    expect(await h.update('srule_plain', { recipient_expand_as: '' })).toBeNull();
+  });
+
+  it('a stored one can be switched off and renamed, and not given another field, object or reach', async () => {
+    const h = await boot();
+    await h.seed('srule_unit', FIELD, { recipient_expand_as: 'business_unit' });
+    expect(await h.update('srule_unit', { active: false })).toBeNull();
+    expect(await h.update('srule_unit', { label: 'Renamed' })).toBeNull();
+    for (const patch of [{ recipient_id: 'approver' }, { object_name: TASK }, { recipient_expand_as: 'unit_and_subordinates' }]) {
+      expect(await h.update('srule_unit', patch), JSON.stringify(patch)).toMatchObject(refusal);
+    }
+    expect((await h.stored())[0]).toMatchObject({ recipient_id: 'reviewer', object_name: DEAL, recipient_expand_as: 'business_unit' });
+  });
+
+  it('the rule service takes no width, and does not move a rule that has one', async () => {
+    const h = await boot();
+    await h.seed('srule_unit', FIELD, { recipient_expand_as: 'business_unit' });
+    expect(await h.define({ ...FIELD, recipientId: 'approver' }, ADMIN_A, 'srule_unit')).toMatchObject({ message: expect.stringContaining('recipient_expand_as cannot be set') });
+    expect((await h.stored())[0]).toMatchObject({ recipient_id: 'reviewer', recipient_expand_as: 'business_unit' });
   });
 });

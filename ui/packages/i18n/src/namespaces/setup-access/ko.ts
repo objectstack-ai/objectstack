@@ -98,7 +98,6 @@ const ko = {
         colFrom: "권한 출처",
         scope: {
           default: "개체 기본값",
-          levelHint: "‘{{scopeUnit}}’ 및 ‘{{scopeUnitAndBelow}}’ 범위에는 엔터프라이즈 에디션의 계층 구조가 필요합니다. 오픈 소스 에디션에서는 ‘{{scopeOwn}}’(으)로 적용됩니다.",
         },
         viaEveryone: "{{set}}(모든 구성원)",
         rulesNote: "레코드 범위는 각 권한 세트의 레코드 범위 규칙에 따라 더 넓어지며, 규칙은 OR로 결합됩니다.",
@@ -488,6 +487,19 @@ const ko = {
       },
     },
 
+    companies: {
+      title: "담당 회사",
+      hint: "배정이 어느 회사까지 미치는지는 해당 부서에 따라 정해집니다. 여기서는 보여 주기만 하며, 이 사람이 볼 수 있는 레코드는 해당 권한에 따라 정해집니다.",
+      covers: "담당 회사: {{companies}}",
+      none: "담당하는 회사 없음",
+      unnamed: "이름을 볼 수 없는 회사",
+      showAll: "모든 회사 표시",
+      followEach: "어느 회사까지 미치는지는 각 사람의 소속 부서에 따라 정해집니다.",
+      failed: "담당 회사를 불러오지 못했습니다.",
+      withoutPosition: "직위 없이 부여된 권한",
+      sep: ", ",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "이 페이지를 열려면 {{capability}} 권한이 필요합니다. App Studio에 들어갈 때 필요한 권한과 같습니다.",
@@ -633,6 +645,7 @@ const ko = {
           own_and_reports: "본인과 부하 직원이 소유한 레코드와 기본적으로 볼 수 있는 레코드",
           unit: "본인의 부서가 소유한 레코드와 기본적으로 볼 수 있는 레코드",
           unit_and_below: "본인의 부서와 하위 부서가 소유한 레코드와 기본적으로 볼 수 있는 레코드",
+          company: "본인 회사의 모든 레코드와 기본적으로 볼 수 있는 레코드",
           org: "조직의 누구든 소유한 레코드와 기본적으로 볼 수 있는 레코드",
           default: "기본값에 따름(‘{{owd}}’)",
           rowRule: "행 수준 규칙이 허용하는 레코드만(권한 세트: {{sets}})",
@@ -925,6 +938,7 @@ const ko = {
         system: "시스템 기능", viewModifyAll: "‘{{obj}}’의 모두 보기 또는 모두 수정", viewAllFields: "‘{{obj}}’의 모든 필드",
         deleteTransfer: "‘{{obj}}’의 삭제, 휴지통 관리 또는 이전", export: "‘{{obj}}’의 내보내기",
         guestWildcard: "모든 개체에 대한 액세스", guestEdit: "‘{{obj}}’의 편집", guestDeleteOwn: "‘{{obj}}’의 본인 소유 레코드 삭제",
+        guestCompanyScope: "‘{{obj}}’의 레코드 범위 ‘소속 회사’",
       },
       adj: {
         adjust: "조정", done: "조정 마치기", intro: "{{app}} 기본값에서 {{n}}건 조정됨", header: "{{count}}칸 조정됨",

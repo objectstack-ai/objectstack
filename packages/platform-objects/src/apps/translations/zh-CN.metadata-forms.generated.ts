@@ -541,7 +541,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "唯一性范围（ADR-0120）。未设置：不唯一。已弃用的裸 true（等同于 global）不在选项中；带有它的索引会保留该值，直到你选择一个范围。",
         options: {
           global: "全局 — 整个安装内仅一条，恰好按这些列",
-          organization: "组织 — 每个组织仅一条（驱动会在前面加上组织列）"
+          organization: "组织 — 每个组织仅一条（驱动会在前面加上组织列）",
+          company: "公司 — 每家公司仅一条（按每条记录所属的公司比较）"
         }
       },
       ownership: {
@@ -3500,6 +3501,14 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "下钻",
         helpText: "点击汇总后的行或单元格，打开其中的记录"
       },
+      userFilters: {
+        label: "使用者筛选",
+        helpText: "使用者看报表时可以按什么筛选。所选内容不会保存"
+      },
+      "userFilters.dimensions": {
+        label: "可筛选的分组",
+        helpText: "数据来源中指向记录的分组，例如仓库或物料组。选中一个组时，也包含它下面的组"
+      },
       blocks: {
         label: "分块",
         helpText: "子报表，各有自己的数据来源（仅 joined 报表）"
@@ -3854,6 +3863,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "measures.duration": {
         label: "时长",
         helpText: "度量每条记录两个日期时间字段之间的时长。"
+      },
+      "measures.balance": {
+        label: "余额",
+        helpText: "统计所选期间开始之前，或截至期间最后一天的全部记录，而不只是期间内的记录。用于求和和计数，例如月初和月末的库存。"
       },
       "measures.synonyms": {
         label: "同义词",

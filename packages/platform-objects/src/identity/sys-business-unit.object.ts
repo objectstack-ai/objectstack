@@ -38,17 +38,14 @@ export const SysBusinessUnit = ObjectSchema.create({
   managedBy: 'platform',
   // Admin-facing copy: what the records are and what an admin does here. The
   // design reference (canonical org/data-partition tree, ADR-0057 D2) lives in
-  // the docblock above, never in this string. It says what a unit does in
-  // the open edition (sharing rules naming a unit, whose access follows
-  // membership in and out) and that scoping a permission set's read access by
-  // unit (`readScope: 'unit'` and the other ADR-0057 hierarchy scopes) needs
-  // the enterprise edition: `defineStack` refuses those scopes without
-  // `requires: ['hierarchy-security']`, which only
-  // @objectstack/security-enterprise provides.
+  // the docblock above, never in this string. It says what a unit does:
+  // sharing rules naming a unit, whose access follows membership in and out,
+  // and a permission set whose read access is scoped by unit
+  // (`readScope: 'unit'` and the other ADR-0057 hierarchy scopes).
   description:
     'Your company structure — divisions, departments, regions and offices. Sharing rules can share records with a unit, ' +
     'or a unit and the units under it: members get that access, and lose it when they leave. ' +
-    "Letting a permission set read every record of a unit (read scope 'unit') needs the enterprise edition.",
+    "A permission set can also let people read every record of their own unit (read scope 'unit').",
   displayNameField: 'name',
   nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['name', 'kind', 'parent_business_unit_id', 'manager_user_id'],

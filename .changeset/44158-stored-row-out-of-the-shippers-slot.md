@@ -36,4 +36,4 @@ An `action` the enabled package ships in code and stores no row of is not covere
 
 FROM a request that names no package TO one that names the package it means (`?package=`).
 
-Unchanged: a `position` or `capability` row beside a package that ships the name, which still refuses the boot; a stored row in the shipping package's `.custom` package, and the shipping package's own stored row; a `translation`, which is not sealed; an `object`; and every request that names its package, except that naming the shipping package answers that package's own item.
+Unchanged: a `position` or `capability` row beside a package that ships the name, which still refuses the boot; a stored row in the shipping package's `.custom` package, and the shipping package's own stored row; a `translation`, which is not sealed (a disabled package's row of one is no longer read beside the package that ships it: the changeset `46317-shipped-item-beside-disabled-row`); an `object`; and every request that names its package, except that naming the shipping package answers that package's own item.

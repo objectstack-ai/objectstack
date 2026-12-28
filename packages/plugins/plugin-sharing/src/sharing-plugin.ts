@@ -28,13 +28,15 @@ import {
   credentialUseClientFor,
   runAfterBoot,
   storedHookRow,
+  isServiceNotRegisteredError,
+  admittingSessionAsk,
+  type ResolvedAuthzContext,
 } from '@objectstack/core';
 import type { EngineMiddleware, OperationContext } from '@objectstack/objectql';
 import { resolveEngineDeleteDispatch, resolveEngineUpdateDispatch } from '@objectstack/objectql';
 import type {
   AuthSessionApi,
   IAuthService,
-  IHierarchyScopeResolver,
   IHttpRequest,
   IHttpServer,
   IJobService,
@@ -42,7 +44,7 @@ import type {
   IMetadataService,
   IObjectQLEngine,
 } from '@objectstack/spec/contracts';
-import { OWNERSHIP_QUEUE_SERVICE } from '@objectstack/spec/contracts';
+import { MULTI_COMPANY_GATE_SERVICE, OWNERSHIP_QUEUE_SERVICE, type IMultiCompanyGate } from '@objectstack/spec/contracts';
 // [commit 8e13ca876] The share-link routes' context is the FULL authorization envelope —
 // it feeds enforcement (`engine.find`), so it is an `ExecutionContext`, never
 // the route-local `ShareLinkExecutionContext`.
@@ -114,7 +116,9 @@ import { bindRuleProvenanceStamp, unbindRuleProvenanceStamp } from './sharing-ru
 import { mergeRepeatedManualGrants } from './repeated-manual-grants.js';
 import { bindPrimaryBuHooks, backfillPrimaryBu } from './primary-bu-projection.js';
 import { bindBusinessUnitTreeRecompute } from './bu-tree-recompute.js';
+import { bindCompanyLimitGuard, type CompanyLimitEngine } from './company-limit-guard.js';
 import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
+import { bindBusinessUnitReservedIdGuard } from './business-unit-reserved-id-guard.js';
 import { bindRecipientMembershipRecompute } from './recipient-membership-recompute.js';
 import { bindPositionSwitchRecompute } from './position-switch-recompute.js';
 import { ZoneChangeRecompute, type ZoneChangeEngine, type ZoneChangeSettings } from './zone-change-recompute.js';
@@ -137,6 +141,8 @@ import { reportPrivateObjectsWithoutReadableOwner } from './private-object-owner
 import { reconcileAdjustedDefaultVisibilityAtBoot, type AdjustedVisibilityRegistry } from './adjusted-default-visibility-reconcile.js';
 import { OwnedObjectBypassError } from './bypass-objects.js';
 import { reportUnitRowStorageAtBoot, storesUnitRows } from './unit-row-storage.js';
+import { installHierarchy, type InstalledHierarchy } from './hierarchy/hierarchy-wiring.js';
+import type { GuardableEngine } from './hierarchy/manager-chain-org-gate.js';
 import { reportUnservedUnitRules, scheduleUnitRowUpkeep, UNIT_ROW_UPKEEP_JOB_NAME, UnitRowUpkeep } from './unit-row-upgrade.js';
 import { CallerUnits } from './caller-units.js';
 import { OWN_SHARE_READ_OBJECT, ownShareRead } from './own-share-read.js';
@@ -209,6 +215,16 @@ export async function resolveDeclaredRuleScopes(
     if (read.length < DECLARED_RULE_ORGANIZATION_PAGE) return ids;
     after = page[page.length - 1];
   }
+}
+
+/** The request's headers as the Web `Headers` the session read takes. */
+function webHeadersOf(req: IHttpRequest): Headers {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers ?? {})) {
+    if (value == null) continue;
+    headers.set(name, Array.isArray(value) ? value.join(',') : String(value));
+  }
+  return headers;
 }
 
 /**
@@ -550,6 +566,8 @@ export class SharingServicePlugin implements Plugin {
   private rulePasses?: RulePassProgress;
   /** Set by {@link destroy}: the backfill stops at its next organization or rule, the passes over passed dates and a changed zone at their next person or rule. */
   private stopping = false;
+  /** The hierarchy resolver and its guards, installed once ({@link installHierarchyOnce}). */
+  private hierarchy?: InstalledHierarchy;
 
   constructor(options: SharingPluginOptions = {}) {
     this.options = options;
@@ -991,7 +1009,24 @@ export class SharingServicePlugin implements Plugin {
     // the `kernel:ready` mount finds none and the doors would be served nowhere.
     const doors: SharingHttpDoors = { mount: (http) => this.mountHttpDoorsOn(http, ctx) };
     ctx.registerService(SHARING_HTTP_DOORS_SERVICE, doors);
+    // [ADR-0117 D9] Bound in `init`, before any plugin starts: seed data is
+    // written while they do. Bound again in a transaction at `kernel:ready`.
+    let engine: unknown;
+    try { engine = ctx.getService('objectql'); } catch { /* none yet: `kernel:ready` looks again */ }
+    this.bindCompanyLimit(ctx, engine, { starting: true });
     ctx.logger.info('SharingServicePlugin: schema registered');
+  }
+
+  /** Bind the guard on how many companies an organization may have (`company-limit-guard.ts`). */
+  private bindCompanyLimit(ctx: PluginContext, engine: unknown, when: { starting?: boolean; requireTransaction?: boolean }): void {
+    const host = engine as Partial<CompanyLimitEngine> | undefined;
+    if (typeof host?.registerHook !== 'function' || typeof host.unregisterHooksByPackage !== 'function') return;
+    bindCompanyLimitGuard(host as CompanyLimitEngine, {
+      gate: () => multiCompanyGateOf(ctx),
+      ...when,
+      translator: pluginMessageTranslator(ctx),
+      logger: ctx.logger as any,
+    });
   }
 
   /**
@@ -1093,7 +1128,20 @@ export class SharingServicePlugin implements Plugin {
     return true;
   }
 
+  /**
+   * [ADR-0057] Install the hierarchy resolver and its guards, once: in `start()`
+   * when the engine is up there, so the writes other plugins make while the
+   * kernel starts are judged, and at `kernel:ready` otherwise.
+   */
+  private installHierarchyOnce(ctx: PluginContext, engine: IObjectQLEngine): InstalledHierarchy {
+    return (this.hierarchy ??= installHierarchy(ctx, engine as unknown as GuardableEngine));
+  }
+
   async start(ctx: PluginContext): Promise<void> {
+    let startedEngine: IObjectQLEngine | null = null;
+    try { startedEngine = ctx.getService<IObjectQLEngine>('objectql'); }
+    catch { /* not up yet: `kernel:ready` below installs the hierarchy, or says there is no engine */ }
+    if (startedEngine) this.installHierarchyOnce(ctx, startedEngine);
     ctx.hook('kernel:ready', async () => {
       // The engine SEEN WHOLE (`registerHook` / `unregisterHooksByPackage` /
       // `registerMiddleware` are all bound below), which is the `objectql`
@@ -1107,17 +1155,15 @@ export class SharingServicePlugin implements Plugin {
         return;
       }
       this.engine = engine as SharingEngine;
+      const hierarchy = this.installHierarchyOnce(ctx, engine);
 
       this.service = new SharingService({
         engine: engine as SharingEngine,
         bypassObjects: this.options.bypassObjects,
         logger: ctx.logger as any,
-        // [ADR-0057] Late-bound lookup of the enterprise hierarchy resolver.
-        // Open edition: not registered → hierarchy scopes fail closed to own.
-        hierarchyResolver: () => {
-          try { return ctx.getService<IHierarchyScopeResolver>('hierarchy-scope-resolver'); }
-          catch { return null; }
-        },
+        // [ADR-0057] A distribution's own hierarchy resolver when it registers
+        // one, else the platform's (`hierarchy/hierarchy-wiring.ts`).
+        hierarchyResolver: () => hierarchy.resolverInUse(),
         // [ADR-0111 D1/D2] Late-bound security probe for canManageShares'
         // Modify-All path. Absent (no plugin-security) → owner-only, fail
         // closed — a degraded security stack never widens sharing authority.
@@ -1205,6 +1251,19 @@ export class SharingServicePlugin implements Plugin {
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: business-unit parent-loop guard not bound', { error: err?.message });
       }
+
+      // No unit may take the id a `unique: 'company'` key folds an empty
+      // company to (`business-unit-reserved-id-guard.ts`). Bound here for the
+      // reason above.
+      try {
+        bindBusinessUnitReservedIdGuard(engine as any);
+      } catch (err: any) {
+        ctx.logger.warn('SharingServicePlugin: business-unit reserved-id guard not bound', { error: err?.message });
+      }
+
+      // [ADR-0117 D9] The second binding: the databases are connected now, so
+      // it is known whether a write of a unit can have a transaction.
+      this.bindCompanyLimit(ctx, engine, { requireTransaction: engine.canRequireTransaction?.('sys_business_unit') === true });
 
       // [#5103] Record delete ⇒ every share on that record is revoked, whatever
       // its source, so no table of dangling grants accumulates. Same reasoning
@@ -1525,11 +1584,7 @@ export class SharingServicePlugin implements Plugin {
             const ql = engine;
             const verifiedContextFromRequest = async (req: IHttpRequest): Promise<ExecutionContext> => {
               try {
-                const headers = new Headers();
-                for (const [k, v] of Object.entries(req.headers ?? {})) {
-                  if (v == null) continue;
-                  headers.set(String(k), Array.isArray(v) ? v.join(',') : String(v));
-                }
+                const headers = webHeadersOf(req);
                 const getSession = async (h: any) => {
                   try {
                     // Both members are OPTIONAL on the contract, and that is
@@ -1603,6 +1658,17 @@ export class SharingServicePlugin implements Plugin {
             registerShareLinkRoutes(http, this.linkService, engine as SharingEngine, {
               basePath: this.options.shareLinkBasePath,
               contextFromRequest: verifiedContextFromRequest,
+              sessionHolds: (req, context) => {
+                // The envelope above carries which credential admitted the caller.
+                if ((context as ResolvedAuthzContext).credential !== 'session' || !context.userId) return undefined;
+                let authService: IAuthService | undefined;
+                try {
+                  authService = ctx.getService<IAuthService>('auth');
+                } catch {
+                  authService = undefined;
+                }
+                return admittingSessionAsk({ authService, headers: webHeadersOf(req), userId: context.userId });
+              },
               // The resolve answer's object label, in the request's locale. Read
               // per request: the i18n plugin may register after this one.
               i18n: () => {
@@ -1986,6 +2052,25 @@ function userFacingWriteDenial(
     translate = undefined;
   }
   return renderOperationMessage({ messageKey: 'record_write_denied' }, { locale, translate });
+}
+
+/**
+ * The registered `multi-company-gate`, or `undefined` where nobody registered
+ * one. A gate that is registered and cannot be built throws, so that it never
+ * reads as "none".
+ */
+async function multiCompanyGateOf(ctx: PluginContext): Promise<IMultiCompanyGate | undefined> {
+  const kernel = ctx.getKernel?.();
+  if (typeof kernel?.getServiceAsync === 'function') {
+    try {
+      return await kernel.getServiceAsync<IMultiCompanyGate>(MULTI_COMPANY_GATE_SERVICE);
+    } catch (error) {
+      if (isServiceNotRegisteredError(error)) return undefined;
+      throw error;
+    }
+  }
+  // A kernel without service factories (`LiteKernel`): "not registered" is the one thing its lookup can throw.
+  try { return ctx.getService<IMultiCompanyGate>(MULTI_COMPANY_GATE_SERVICE); } catch { return undefined; }
 }
 
 /**

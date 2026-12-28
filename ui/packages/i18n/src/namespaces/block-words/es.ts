@@ -21,6 +21,8 @@ const es = {
     sourcesUsed_many: '{{count}} de fuentes usadas',
     sourcesUsed_other: '{{count}} fuentes usadas',
     parameters: 'Parámetros',
+    notSentInPreview: 'Los mensajes solo se envían en la página real, no en esta vista previa.',
+    notSentInDesignMode: 'Los mensajes no se envían en el modo de diseño.',
     decision: {
       submitting: 'Enviando la decisión…',
       approving: 'Enviando la aprobación…',

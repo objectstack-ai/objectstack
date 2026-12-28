@@ -100,7 +100,8 @@ import {
 } from './hook-refusal-catalogue.js';
 import { hookAnswerBy } from './hook-refusal-unit-names.js';
 import { bodyErrorPositionFields } from './body-error-position.js';
-import { isRelayedSandboxRefusal } from './quickjs-runner.js';
+import { actionTimeoutCodeOf, isRelayedSandboxRefusal } from './quickjs-runner.js';
+import { actionTimeoutMessage } from './action-timeout-message.js';
 import { isHookResultNotCarried } from './hook-result-carry.js';
 import { sayWriteIsStored } from './hook-result-stored.js';
 import { buildActionTextSurface, buildHookTextSurface, mayOpenTransaction } from './hook-text.js';
@@ -878,6 +879,7 @@ export function actionBodyRunnerFactory(
   opts: FactoryOptions,
 ): (action: {
   name: string;
+  label?: unknown;
   body?: unknown;
   object?: string;
   objectName?: string;
@@ -993,6 +995,9 @@ export function actionBodyRunnerFactory(
         // exactly as a hook does: the body's throw is answered with the
         // declared entry in the caller's locale, or refused loudly when the
         // catalogue cannot answer it. Everything else leaves as thrown.
+        const timeout = actionTimeoutCodeOf(err);
+        // [#46424] Set on the error itself, which the runner knows by identity.
+        if (timeout) err.userMessage = actionTimeoutMessage(timeout, action, actionCtx?.executionContext, opts.i18n);
         const answered = await resolveActionRefusal(action, err, actionCtx, {
           i18n: opts.i18n, logger: opts.logger, ql: opts.ql, caller: doorCaller,
         });
@@ -1714,6 +1719,7 @@ function buildSandboxApi(engineCtx: any, ql: any, errLabel: string) {
     refuseStoredMetadataBodyWrites(
       refuseStoredMetadataBodyReads(
         answerLandedWritesDespiteStaleSummary(buildSandboxApiSource(engineCtx, ql, errLabel), errLabel),
+        ql,
       ),
     ),
     errLabel,

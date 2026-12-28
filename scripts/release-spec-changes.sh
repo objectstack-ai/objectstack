@@ -106,8 +106,11 @@ if [ "${MODE}" = "--prepare" ]; then
   # Previous published version = newest on npm that isn't the one we are about
   # to publish. Before the publish that number is simply absent from the list,
   # and the filter keeps this correct on the repair path, where it is not.
+  # The daily snapshots (`X.Y.Z-next.YYYYMMDD.N`, ADR-0125) are left out: npm
+  # sorts by semver, so they come after the last stable version, and a consumer
+  # upgrades from a release. A cycle's `X.Y.Z-next.N` is one and stays in.
   prev_version=$(npm view @objectstack/spec versions --json \
-    | jq -r --arg v "${new_version}" '[.[] | select(. != $v)] | last // empty')
+    | jq -r --arg v "${new_version}" '[.[] | select(. != $v) | select(test("-next\\.[0-9]{8}\\.[0-9]+$") | not)] | last // empty')
 
   if [ -z "${prev_version}" ]; then
     # The first publish ever. Nothing to diff against, and the generator is run

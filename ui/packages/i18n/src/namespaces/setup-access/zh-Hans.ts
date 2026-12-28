@@ -98,7 +98,6 @@ const zh = {
         colFrom: "来自",
         scope: {
           default: "按对象默认",
-          levelHint: "「{{scopeUnit}} / {{scopeUnitAndBelow}}」需要企业版的层级解析，开源版退回「{{scopeOwn}}」。",
         },
         viaEveryone: "{{set}}（全体成员）",
         rulesNote: "记录范围再叠加各权限集的「记录范围规则」，规则之间取并集。",
@@ -488,6 +487,19 @@ const zh = {
       },
     },
 
+    companies: {
+      title: "管到的公司",
+      hint: "每条岗位分配管到哪些公司，由它的部门决定。这里只是显示出来；此人能看到哪些记录，由其权限决定。",
+      covers: "管到{{companies}}",
+      none: "没有管到任何公司",
+      unnamed: "你无权查看名称的公司",
+      showAll: "显示全部公司",
+      followEach: "管到哪些公司，由每个人自己所在的部门决定。",
+      failed: "没有读到这些分配管到哪些公司。",
+      withoutPosition: "不经岗位得到的权限",
+      sep: "、",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "打开此页需要 {{capability}} 权限，即进入应用搭建所需的权限。",
@@ -633,6 +645,7 @@ const zh = {
           own_and_reports: "本人及下属负责的，加上默认可见的",
           unit: "本部门负责的，加上默认可见的",
           unit_and_below: "本部门及下级负责的，加上默认可见的",
+          company: "本公司的全部记录，加上默认可见的",
           org: "全组织负责的，加上默认可见的",
           default: "按默认：{{owd}}",
           rowRule: "只有权限集{{sets}}的行级规则放行的记录",
@@ -921,6 +934,7 @@ const zh = {
         system: "系统功能", viewModifyAll: "「{{obj}}」的查看全部或修改全部", viewAllFields: "「{{obj}}」的全部字段",
         deleteTransfer: "「{{obj}}」的删除、管理回收站或转移", export: "「{{obj}}」的导出", guestWildcard: "全部对象的权限",
         guestEdit: "「{{obj}}」的编辑", guestDeleteOwn: "「{{obj}}」里删除自己负责的记录",
+        guestCompanyScope: "「{{obj}}」的记录范围「本公司」",
       },
       adj: {
         adjust: "调整", done: "结束调整", intro: "在 {{app}} 默认之上调整了 {{n}} 项", header: "已调整 {{count}} 处",

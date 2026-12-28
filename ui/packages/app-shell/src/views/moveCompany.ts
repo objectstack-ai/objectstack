@@ -124,29 +124,43 @@ function chunksOf(ids: readonly string[]): string[][] {
   return out;
 }
 
-/** The previews of a selection of any size, as one. */
+/**
+ * The previews of a selection of any size, as one. With a company, they also
+ * name the records it cannot take, because it holds their value of a field that
+ * is unique inside a company (objectstack#44085). Two records of the selection
+ * that hold one value and are asked in two calls are not found; the move finds
+ * the later one.
+ */
 export async function previewInFull(
-  preview: ClientData['previewMoveToCompany'], object: string, ids: readonly string[],
+  preview: ClientData['previewMoveToCompany'], object: string, ids: readonly string[], companyId?: string,
 ): Promise<MoveCompanyPreview> {
   let whole: MoveCompanyPreview | undefined;
   for (const chunk of chunksOf(ids)) {
-    const part = await preview(object, chunk);
+    const part = await preview(object, chunk, companyId === undefined ? {} : { companyId });
     if (!whole) { whole = part; continue; }
     whole = {
       ...whole,
       records: addCounts(whole.records, part.records),
       unavailable: whole.unavailable + part.unavailable,
+      ...joined(whole, part),
       details: part.details.reduce((details, more) => {
         const known = details.find((detail) => detail.object === more.object);
         if (!known) return [...details, more];
         const sum = {
           ...known, byCompany: addCounts(known.byCompany, more.byCompany), none: known.none + more.none, other: known.other + more.other,
+          ...joined(known, more),
+          ...(more.notCompared === undefined ? {} : { notCompared: (known.notCompared ?? 0) + more.notCompared }),
         };
         return details.map((detail) => (detail === known ? sum : detail));
       }, whole.details),
     };
   }
   return whole!;
+}
+
+/** The duplicates two answers name; the key stays absent where neither has it. */
+function joined<T>(a: { duplicates?: T[] }, b: { duplicates?: T[] }): { duplicates?: T[] } {
+  return a.duplicates || b.duplicates ? { duplicates: [...a.duplicates ?? [], ...b.duplicates ?? []] } : {};
 }
 
 function addCounts(a: MoveCompanyPreview['records'], b: MoveCompanyPreview['records']): MoveCompanyPreview['records'] {

@@ -125,6 +125,7 @@ import {
   type ReaderLabels,
 } from './reader-locale-labels.js';
 import type { SlotLabelSource } from './display-label-backfill.js';
+import { asApprovalWrite } from './app-automation-hold.js';
 import { declaresClosedStates, passageRequestsFor, recordsHeldByLockingApproval } from './lifecycle-hooks.js';
 import { WITHHELD, type FieldVisibilitySource, type SnapshotFieldAnswer } from './payload-redaction.js';
 import { APPROVAL_REQUEST_CHILD_OBJECTS, type RequestVisibilitySource } from './request-read-gate.js';
@@ -211,6 +212,7 @@ import {
   ABANDONED_APPROVAL_TOPIC,
   ABANDONED_KEY,
   OUTCOME_HELD_KEY,
+  OUTCOME_REFUSED_KEY,
   OUTCOME_WRITTEN_KEY,
   FLOW_NOT_CONTINUED_TOPIC,
   LATER_STEP_NOT_OPENED_KEY,
@@ -279,6 +281,9 @@ import {
   CLAIM_ATTEMPTS, LostTransitionClaim, REQUEST_ID_PREFIX, claimTransition, recordClaimedAction, retriedDoor,
   type TransitionClaim, type TransitionHost,
 } from './approval-service/request-transition.js';
+import {
+  attachCanRecallAsEditor, recordEditorQuestion, requestRowAlone, requestsSeenAsRecordEditor, type RecordEditorQuestion,
+} from './approval-service/record-editor-recall.js';
 import { askedToSendBack, attachCanSendBack, sendBackNodeOf } from './approval-service/send-back-offer.js';
 import { BranchMissingError, WAITING_REQUEST_FLOW } from './approval-service/decision-branch.js';
 import {
@@ -879,6 +884,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * target is read as the reader (`ApprovalDisplay.admittedTargetObjects`).
    * Resolved on every read, as {@link attachFieldVisibility}'s source is: the
    * security plugin may register after this one.
+   *
+   * [#46496] The same service's `explain` answers whether a caller may edit a
+   * request's record ({@link recordEditorQuestion}).
    */
   attachObjectReadAdmission(source: ObjectReadAdmissionSource | undefined): void {
     this.objectReadAdmission = source;
@@ -1219,7 +1227,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       );
       // An `expect` compares scalars: a multi-value field is written as before.
       const held = about?.held && !Array.isArray(about.held.value) ? { expect: { [field]: about.held.value as string | null } } : {};
-      await this.engine.update(object, { id: recordId, [field]: structuredClone(value) }, { ...held, context });
+      await this.engine.update(object, { id: recordId, [field]: structuredClone(value) }, {
+        ...held, context: asApprovalWrite(
+          context, about?.request, status === 'pending' ? 'opening' : about?.outcome && 'outcome',
+        ),
+      });
       return undefined;
     } catch (err: any) {
       if (about?.held && err?.code === 'CONCURRENT_UPDATE') {
@@ -1552,7 +1564,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           if (!refused) {
             if (lastStepStopped !== undefined) await this.reportFlowNotContinued(latest, lastStepStopped, false);
             await this.clearMarks(marked);
-          }
+          } else await this.noteOutcomeRefused(latest);
           return 'finished';
         }
         const actor = decided && decided.requestId === String(latest.id)
@@ -1561,7 +1573,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         const refusal = await this.mirrorStatusField(
           latest.object_name, latest.record_id, field!, String(latest.status), actor,
           latest.organization_id ?? null, requestAgentChain(latest), undefined,
-          { request: latest, step: latest.flow_node_id ?? latest.current_step ?? null },
+          { request: latest, step: latest.flow_node_id ?? latest.current_step ?? null, outcome: true },
         );
         // [ruling 3 on #37767] The outcome and the administrators' notice in
         // one stroke. A refused write keeps the marks and sends no notice
@@ -1572,7 +1584,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // One that has ended meanwhile did not open its request since this write.
           if (left.over) await this.noteOn(latest, OUTCOME_WRITTEN_KEY, () => ({ at: this.clock.now().toISOString() }));
           await this.clearMarks(marked);
-        }
+        } else await this.noteOutcomeRefused(latest);
         return 'finished';
       }
       if (!(await this.abandonApproval(latest, marked, field!, why, left))) return 'in_progress';
@@ -2702,6 +2714,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }
     }
     return false;
+  }
+
+  /** Note once that the approval of `latest` is over but for a write of its status field that was refused ({@link OUTCOME_REFUSED_KEY}). */
+  private async noteOutcomeRefused(latest: any): Promise<void> {
+    await this.noteOn(latest, OUTCOME_REFUSED_KEY, (note) => (note ? undefined : { at: this.clock.now().toISOString() }));
   }
 
   /**
@@ -4378,7 +4395,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // first-party path.
       await this.mirrorStatusField(
         input.object, input.recordId, input.config.approvalStatusField, 'pending',
-        row.submitter_id ?? null, requestOrg, requestAgentChain(row),
+        row.submitter_id ?? null, requestOrg, requestAgentChain(row), undefined, { request: row, step: input.nodeId },
       );
     }
 
@@ -5175,10 +5192,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       now: () => this.clock.now().toISOString(),
       actionRow: (request, row) => this.display.actionRow(request, row),
       // The status mirror's attribution: the person as the system, else the system.
-      writeContext: async (object, recordId, actorId, org, live) => withAgentChain(
+      writeContext: async (object, recordId, actorId, org, live) => asApprovalWrite(withAgentChain(
         actorId ? await this.attributedMirrorContext(object, recordId, actorId, org, live) : SYSTEM_CTX,
         agentChain,
-      ),
+      ), at.request),
       closedValuesOf: (object, field) => this.closedValuesOf(object, field),
       // [R4 ▲5] The approval's own flow is its root run's, read as the restore is written.
       flowNameOfRun: async (runId) => {
@@ -5476,7 +5493,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     });
     const raw: any = Array.isArray(rawRows) ? rawRows[0] : null;
     if (!raw) throw new Error(`REQUEST_NOT_FOUND: ${requestId}`);
-    await this.refuseUnreadableRequest(raw, requestId, context);
+    // [#46496] The one door that also reads a request as someone who may edit
+    // its record, where the step says `recallBy: 'record_editors'`.
+    const mayRecallAsEditor = this.recordEditorQuestion(context);
+    await this.refuseUnreadableRequest(raw, requestId, context, mayRecallAsEditor);
     const inReviseWindow = raw.status === 'returned';
     if (raw.status !== 'pending' && !inReviseWindow) {
       throw new Error(`INVALID_STATE: request is ${raw.status}`);
@@ -5502,9 +5522,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const overrideAdmits = raw.status === 'pending'
       && this.actors.isOverrideActor(context, raw.organization_id ?? null, pendingSlateOf(raw));
     // A request with no submitter is recalled only through the arm above (a
-    // system context or the override actor, on `pending`): `actsAsSubmitter`
-    // answers no for every actor there.
-    if (!overrideAdmits && !actsAsSubmitter(raw, actorId)) {
+    // system context or the override actor, on `pending`) or the arm below:
+    // `actsAsSubmitter` answers no for every actor there.
+    const asSubmitter = actsAsSubmitter(raw, actorId);
+    // [#46496] A colleague who may edit the record, on a `pending` request of a
+    // step that says so. Asked last, so the submitter's own recall and the
+    // override ask nothing. Judged on the caller, ⛔ never on `actorId`.
+    const asEditor = !overrideAdmits && !asSubmitter && await mayRecallAsEditor(raw);
+    if (!overrideAdmits && !asSubmitter && !asEditor) {
       // The developer's half: the ids the catalog sentence deliberately does
       // not name (the throw site knows the submitter only as an opaque user
       // id), kept where a developer reads them and a user never does.
@@ -5544,15 +5569,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // a rejection does, so the service that owns its flow judges it as it
     // judges a decision: after the refusals above, before the first write,
     // for every caller the gate above admits: on `pending` the submitter, a
-    // system context and the override alike; on `returned` the submitter
-    // alone, since neither the override nor the system arm reaches it
+    // system context, the override and [#46496] a record editor alike; on
+    // `returned` the submitter alone, since neither the override nor the system arm reaches it
     // (#12775; a system call only by naming the submitter as its actor,
     // and then as the submitter). `viaOverride` is the arm taken: the
     // override admitted someone who is not the submitter, so it is never
-    // `true` on `returned`.
+    // `true` on `returned`, nor for a record editor.
     await this.decisionAdmissions.admit(raw, {
       decision: 'recall', actorId: recordedActor(context),
-      viaOverride: overrideAdmits && !actsAsSubmitter(raw, actorId), comment: input.comment,
+      viaOverride: overrideAdmits && !asSubmitter, comment: input.comment,
     }, context);
 
     const config = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [], behavior: 'first_response' } as any);
@@ -5711,7 +5736,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     // [#40763] The approvers it was waiting on are told, and the notices that
     // asked them to act on it leave their bell (`ApprovalNotifier.notifyRecall`).
-    await this.notifier.notifyRecall(raw, pendingSlateOf(raw), context);
+    // [#46496] The submitter as well, where a colleague took it back.
+    await this.notifier.notifyRecall(raw, pendingSlateOf(raw), context, asEditor ? raw.submitter_id ?? undefined : undefined);
 
     const fresh = await this.readBackRequest(requestId, context);
     return {
@@ -9869,9 +9895,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#8652] The filter's own `object`/`recordId` is what names the target
     // record the read-only tier anchors on; without them nothing is widened.
     // [#34409] The platform slot's reach joins what this caller may see.
-    if (!this.applyVisibility(where, withReach(await this.visibleRequestIds(context, scope, {
+    const visible = withReach(await this.visibleRequestIds(context, scope, {
       object: filter?.object, recordId: filter?.recordId,
-    }, caller), reach.all))) return [];
+    }, caller), reach.all);
+    // [#46496] And, on the list of ONE record, what they may take back as
+    // someone who may edit it: served as the row alone.
+    const mayRecallAsEditor = filter?.object && filter.recordId ? this.recordEditorQuestion(context) : undefined;
+    const asEditor = await this.seenAsRecordEditor(filter, visible, scope, mayRecallAsEditor);
+    if (!this.applyVisibility(where, visible && new Set([...visible, ...asEditor]))) return [];
 
     const findOpts: EngineQueryOptions = {
       where,
@@ -9897,10 +9928,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.display.enrichRows(list, served, context);
     const labels = this.display.readerLabels(context);
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
+    list.forEach((row, i) => { if (asEditor.has(row.id)) list[i] = requestRowAlone(row); });
     const raws = Array.isArray(rows) ? rows : [];
     this.attachViewers(
       list, context, caller, raws, await supersededReturnedIds(this.engine, raws), await this.slatesOpenTo(raws, caller),
     );
+    await attachCanRecallAsEditor(list, raws, mayRecallAsEditor);
     // [#43126] The runs behind the rows, read once for the page.
     const page = await this.runs.readPage(askedToSendBack(list, raws));
     await attachCanSendBack(list, raws, (r, node) => this.runs.assertReviseEdge(r, node, undefined, page));
@@ -9922,11 +9955,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
 
     // #3590 — the count must agree with the list it paginates, so it reads the
-    // same target (#8652) and the same platform-slot reach (#34409) as
-    // `listRequests` above.
-    if (!this.applyVisibility(where, withReach(await this.visibleRequestIds(context, scope, {
+    // same target (#8652), the same platform-slot reach (#34409) and the same
+    // record-editor rule (#46496) as `listRequests` above.
+    const visible = withReach(await this.visibleRequestIds(context, scope, {
       object: filter?.object, recordId: filter?.recordId,
-    }, caller), reach.all))) return 0;
+    }, caller), reach.all);
+    const asEditor = await this.seenAsRecordEditor(filter, visible, scope, this.recordEditorQuestion(context));
+    if (!this.applyVisibility(where, visible && new Set([...visible, ...asEditor]))) return 0;
 
     const countFn = (this.engine as any).count;
     if (typeof countFn === 'function') {
@@ -10038,7 +10073,31 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   async getRequest(requestId: string, context: ExecutionContext): Promise<ApprovalRequestRow | null> {
-    return this.loadRequest(requestId, context, true);
+    return this.loadRequest(requestId, context, true, this.recordEditorQuestion(context));
+  }
+
+  /**
+   * [#46496] The `recallBy: 'record_editors'` rule for one caller and one call
+   * (`approval-service/record-editor-recall.ts`). ⛔ Handed to the three doors
+   * that follow it and to no other: {@link getRequest}, the list and the count
+   * of one record, and {@link recall}. The history, the files, the generic
+   * data door and every other acting door read without it.
+   */
+  private recordEditorQuestion(context: ExecutionContext): RecordEditorQuestion {
+    return recordEditorQuestion({ security: this.objectReadAdmission, logger: this.logger }, context);
+  }
+
+  /** The requests of the one record `filter` names that this caller sees by {@link recordEditorQuestion} alone. */
+  private async seenAsRecordEditor(
+    filter: Parameters<IApprovalService['listRequests']>[0],
+    visible: ReadonlySet<string> | null,
+    scope: ApprovalOrgScope,
+    mayRecallAsEditor: RecordEditorQuestion | undefined,
+  ): Promise<Set<string>> {
+    if (!mayRecallAsEditor) return new Set();
+    return requestsSeenAsRecordEditor(this.engine, filter, visible, mayRecallAsEditor, {
+      organization: scope.where, limit: ApprovalService.APPROVER_INDEX_CAP, context: SYSTEM_CTX,
+    });
   }
 
   /**
@@ -10059,12 +10118,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * Without `enforceVisibility` only the tenancy wall applies: the echo a write
    * path builds ({@link readBackRequest}) has already been authorized by the
    * operation's own rule.
+   *
+   * [#46496] With `mayRecallAsEditor` a request the caller may not read is
+   * still found where they may take it back as someone who may edit its
+   * record; `rowAlone` then says that is all they are served of it
+   * (`requestRowAlone`).
    */
   private async requestRowForCaller(
     requestId: string,
     context: ExecutionContext,
     enforceVisibility: boolean,
-  ): Promise<{ raw: any; caller: ActingCaller | null } | null> {
+    mayRecallAsEditor?: RecordEditorQuestion,
+  ): Promise<{ raw: any; caller: ActingCaller | null; rowAlone?: boolean } | null> {
     // `organizationId` is not on the envelope — see isOverrideActor().
     const tenantOrg = (context as any)?.organizationId ?? context?.tenantId;
     let raw = await findRequestRow(this.engine, requestId, tenantOrg ?? null);
@@ -10095,7 +10160,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const visible = await this.visibleRequestIds(context, scope, {
         object: raw.object_name, recordId: raw.record_id,
       }, caller);
-      if (visible && !visible.has(String(raw.id))) return null;
+      if (visible && !visible.has(String(raw.id))) {
+        const rowAlone = !scope.empty && !!mayRecallAsEditor && await mayRecallAsEditor(raw);
+        return rowAlone ? { raw, caller, rowAlone } : null;
+      }
     }
     return { raw, caller };
   }
@@ -10121,14 +10189,19 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * context (the SLA sweep, the action link) acts on behalf of no reader. Both
    * act exactly as before. Everyone else a door admits — a pending approver,
    * the submitter — is a participant of the request, and so can read it.
+   *
+   * [#46496] `recall` alone also hands `mayRecallAsEditor`: a colleague who may
+   * edit the record is judged by that door's own rule. ⛔ No other door does,
+   * so to every other one they are a caller who may not read the request.
    */
   private async refuseUnreadableRequest(
     raw: any,
     requestId: string,
     context: ExecutionContext,
+    mayRecallAsEditor?: RecordEditorQuestion,
   ): Promise<void> {
     if (this.actors.isOverrideActor(context, raw?.organization_id ?? null)) return;
-    if (await this.requestRowForCaller(requestId, context, true)) return;
+    if (await this.requestRowForCaller(requestId, context, true, mayRecallAsEditor)) return;
     throw new Error(`REQUEST_NOT_FOUND: ${requestId}`);
   }
 
@@ -10194,12 +10267,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     requestId: string,
     context: ExecutionContext,
     enforceVisibility: boolean,
+    mayRecallAsEditor?: RecordEditorQuestion,
   ): Promise<ApprovalRequestRow | null> {
     if (!requestId) return null;
-    const read = await this.requestRowForCaller(requestId, context, enforceVisibility);
+    const read = await this.requestRowForCaller(requestId, context, enforceVisibility, mayRecallAsEditor);
     if (!read) return null;
-    const { raw, caller } = read;
-    const row = rowFromRequest(raw);
+    const { raw, caller, rowAlone } = read;
+    let row = rowFromRequest(raw);
     await this.actors.projectWorkingTimeDue([raw], [row]);
     // [#10749] Redact before enrichment — see `redactPayloads`. [#23594] The
     // snapshot and the subject title are narrowed by ONE answer for the reader;
@@ -10209,11 +10283,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.display.enrichRows([row], served, context);
     const labels = this.display.readerLabels(context);
     if (labels) localizeRequestLabels(row, labels);
-    await this.attachFlowSteps(row, labels, raw);
-    await this.attachDecisionProgress(row, labels, raw);
+    if (rowAlone) {
+      row = requestRowAlone(row);
+    } else {
+      await this.attachFlowSteps(row, labels, raw);
+      await this.attachDecisionProgress(row, labels, raw);
+    }
     this.attachViewers(
       [row], context, caller, [raw], await supersededReturnedIds(this.engine, [raw]), await this.slatesOpenTo([raw], caller),
     );
+    await attachCanRecallAsEditor([row], [raw], mayRecallAsEditor);
     await attachCanSendBack([row], [raw], (r, node) => this.runs.assertReviseEdge(r, node));
     return row;
   }
@@ -10333,6 +10412,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * callers, right after it (`attachCanSendBack`, `approval-service/send-back-offer.ts`):
    * `can_act` on a step whose flow the send-back door accepts
    * (`assertReviseEdge`). It reads the flow, so it is not computed here.
+   *
+   * [#46496] `can_recall_as_editor` is served beside it by the same two callers
+   * (`attachCanRecallAsEditor`, `approval-service/record-editor-recall.ts`): it
+   * asks the security service about the record, so it is not computed here.
    */
   private attachViewers(
     rows: ApprovalRequestRow[],
@@ -10544,7 +10627,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Tenant gate: ensure the caller can see the parent request before
     // returning its action history. Skipping this would leak history rows
     // across tenants the same way the unscoped list-requests path did.
-    const req = await this.getRequest(requestId, context);
+    // [#46496] ⛔ Not `getRequest`: whoever is served the row alone is served
+    // no history.
+    const req = await this.loadRequest(requestId, context, true);
     if (!req) return [];
     const rows = await this.engine.find('sys_approval_action', {
       where: { request_id: requestId },
@@ -10637,8 +10722,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // this table reads it for a by-id read — `findChildRequestId`, shared.
       const requestId = await findChildRequestId(this.engine, 'sys_approval_action', actionId);
       if (!requestId) return false;
-      // Same gate as listActions: visibility of the decision's parent request.
-      return !!(await this.getRequest(requestId, context));
+      // Same gate as listActions: visibility of the decision's parent request,
+      // and as there not `getRequest`, which also serves the row alone (#46496).
+      return !!(await this.loadRequest(requestId, context, true));
     } catch {
       return false;
     }
@@ -10652,18 +10738,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * {@link authorizeFileRead} admitted the caller. An error propagates, and the
    * storage service refuses the download on it.
    */
-  async recordOfFileOwner(actionId: string): Promise<{ object: string; recordId: string } | null> {
+  async downloadBasis(actionId: string): Promise<{ records: Array<{ object: string; recordId: string }> }> {
     const requestId = actionId ? await findChildRequestId(this.engine, 'sys_approval_action', actionId) : null;
-    if (!requestId) return null;
+    if (!requestId) return { records: [] };
     const [request] = await this.engine.find('sys_approval_request', {
       where: { id: requestId },
       fields: ['object_name', 'record_id'],
       limit: 1,
       context: SYSTEM_CTX,
     });
-    return request?.object_name && request.record_id
-      ? { object: String(request.object_name), recordId: String(request.record_id) }
-      : null;
+    return {
+      records: request?.object_name && request.record_id
+        ? [{ object: String(request.object_name), recordId: String(request.record_id) }]
+        : [],
+    };
   }
 
   /**

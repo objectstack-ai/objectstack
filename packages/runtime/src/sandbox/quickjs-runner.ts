@@ -32,19 +32,20 @@
  * - The VM is synchronous, so a body that computes holds its thread. A job's body
  *   may compute for minutes, so it runs on a worker thread of its own
  *   (`quickjs-job-worker-host.ts`); hooks and actions run on the caller's.
- * - Memory caps are advisory under quickjs (engine has no hard MB cap); the
- *   runner uses `setMemoryLimit(memoryMb * 1MB)` which is best-effort.
+ * - A body's memory limit covers all the memory the body keeps, what the host
+ *   hands in included (`body-memory.ts`). One block above it is refused, which a
+ *   body may catch; a run that goes over in total ends with that same error.
  */
 
 import {
   newQuickJSWASMModule,
-  RELEASE_SYNC,
   type QuickJSContext,
   type QuickJSDeferredPromise,
   type QuickJSHandle,
 } from 'quickjs-emscripten';
 import { resolveSandboxTimeoutMs, sandboxBusinessMessage, isEngineDuplicateRecordEnvelope, isNativeErrorName, INTERNAL_ERROR_MESSAGE } from '@objectstack/types';
 import { runWithLockWaitLimit } from '@objectstack/core';
+import type { ErrorCode } from '@objectstack/spec/api';
 import type { HookBody, ScriptBody, ExpressionBody, HookBodyCapability } from '@objectstack/spec/data';
 import { TransactionUnsupportedError, isUnlandedWriteRefusal, markHookTimeLimit } from '@objectstack/objectql';
 import { INSTALL_BATCH_RECORDS, batchGlobals, readBatchWrites } from './batch-records.js';
@@ -68,6 +69,7 @@ import {
 import { installSandboxIntl } from './sandbox-intl.js';
 import { openHookResultCarry, type HookResultCarry } from './hook-result-carry.js';
 import { isStoredWriteRefusal } from './stored-write-mark.js';
+import { limitBodyMemory } from './body-memory.js';
 import { runJobInWorker } from './quickjs-job-worker-host.js';
 import { SandboxMemoryPool, type CompiledWasm, type EngineLease } from './sandbox-memory.js';
 import { createRequire } from 'node:module';
@@ -103,6 +105,8 @@ const RESULT_CARRY_BUDGET_MS = 2_000;
 // "threw" path instead of at the wall ceiling. A fixed sentence: it names no
 // host detail and no stack, because there is nothing readable to name.
 const UNREADABLE_REJECTION_SENTENCE = 'the script threw a value that could not be read';
+// How the engine's own refusal of a block reads once flattened.
+const OUT_OF_MEMORY = 'InternalError: out of memory';
 
 // ADR-0102 D3: compile the engine's WebAssembly once per process and build every
 // run's instance from that compiled `WebAssembly.Module`. Without this, every run
@@ -414,8 +418,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // deferred QuickJS promises drained by the pump loop, never
     // `newAsyncifiedFunction`.
     const wasm = await compiledSandboxWasm();
-    const lease = wasm && this.memories.lease(wasm);
-    const mod = await newQuickJSWASMModule(lease?.variant ?? RELEASE_SYNC);
+    const lease = this.memories.lease(wasm);
+    const mod = await newQuickJSWASMModule(lease.variant);
     const start = Date.now();
     const wallCeiling = Math.max(this.opts.wallCeilingMs, args.timeoutMs);
     // [#44798] What the body asks of the database gives up a lock in time for this
@@ -426,7 +430,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
   /** One run in its own module, begun at `start` and cut off `wallCeiling` later. */
   private async executeIn(
     mod: Awaited<ReturnType<typeof newQuickJSWASMModule>>,
-    lease: EngineLease | undefined,
+    lease: EngineLease,
     args: BodyRun,
     start: number,
     wallCeiling: number,
@@ -437,6 +441,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     const vm = runtime.newContext();
     runtime.setMemoryLimit(args.memoryMb * 1024 * 1024);
     runtime.setMaxStackSize(512 * 1024);
+    const memory = limitBodyMemory(mod, vm, args.memoryMb);
 
     // Budget accounting (ADR-0102 D1). `args.timeoutMs` is a CPU-time budget: the
     // sum of VM-active slices (the initial eval + each `executePendingJobs`), NOT
@@ -467,10 +472,18 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // call) is a survivor. We track them and dispose any survivors in the
     // finally, before `vm.dispose()`.
     const deferreds = new HostCalls(wallDeadline);
+    // Shared, per-invocation transaction state. `ctx.api.transaction(fn)` opens
+    // it (routing subsequent ctx.api ops through the tx-scoped context) and
+    // closes it on commit/rollback. The execute() finally consults it to roll
+    // back a transaction the body left open (threw mid-tx, or timed out before
+    // its commit/rollback settled).
+    const txState: TxState = { api: null, handle: null, open: false, owned: true, wrote: false, stored: false, askedInside: false, mayBeStored: false };
+
     // Fires only while VM code runs, so `now - sliceStart` is the in-flight slice;
     // added to finished `cpuMs` it is total CPU. Cuts a runaway synchronous loop
     // the instant the CPU budget (or the wall ceiling) is exceeded.
     runtime.setInterruptHandler(() => {
+      if (memory.over) return true;
       if (ownDeadline !== undefined) return Date.now() > ownDeadline;
       const inFlight = Date.now() - sliceStart;
       if (cpuMs + inFlight <= cpuBudget && !deferreds.isOver()) return false;
@@ -487,8 +500,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // so `cpuMs` here is inclusive.
     //
     // An ACTION's timeout carries a caller sentence naming the action and its
-    // limit ({@link actionTimeoutSentence}); a hook's or a job's does not, and
-    // keeps the bare fault every door answers with the sanitised 500. Each
+    // limit ({@link actionTimeoutSentence}) and a code that says whether what it
+    // wrote may be stored ({@link actionTimeoutAnswer}); a hook's or a job's does
+    // not, and keeps the bare fault every door answers with the sanitised 500. Each
     // construction keeps its message a literal template, which is what the core
     // sandbox-fault census renders. The action's is marked as the runner's own
     // fault ({@link isRunnerOwnFault}), so an action's refusal catalogue passes
@@ -498,8 +512,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
         if (args.origin.kind === 'action') {
           return markRunnerOwnFault(new SandboxError(
             `action '${args.origin.name}' exceeded CPU budget of ${cpuBudget}ms (after ${pumps} pump iterations)`,
-            actionTimeoutSentence(args.origin.name, cpuBudget, false),
-            { status: 500 },
+            actionTimeoutSentence(args.origin.name, cpuBudget, false, txState.mayBeStored),
+            actionTimeoutAnswer(txState.mayBeStored),
           ));
         }
         return markHookTimeLimit(new SandboxError(
@@ -512,7 +526,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
             return markRunnerOwnFault(new SandboxError(
               `action '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms and its commit did not answer in the time it was given after that, so it is not known whether its work is stored`,
               unknownCommitSentence(args.origin.name, wallCeiling),
-              { status: 500 },
+              actionTimeoutAnswer(true),
             ));
           }
           return markHookTimeLimit(new SandboxError(
@@ -522,8 +536,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
         if (args.origin.kind === 'action') {
           return markRunnerOwnFault(new SandboxError(
             `action '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms while awaiting host calls (after ${pumps} pump iterations)`,
-            actionTimeoutSentence(args.origin.name, wallCeiling, true),
-            { status: 500 },
+            actionTimeoutSentence(args.origin.name, wallCeiling, true, txState.mayBeStored),
+            actionTimeoutAnswer(txState.mayBeStored),
           ));
         }
         return markHookTimeLimit(new SandboxError(
@@ -532,13 +546,6 @@ export class QuickJSScriptRunner implements ScriptRunner {
       }
       return null;
     };
-
-    // Shared, per-invocation transaction state. `ctx.api.transaction(fn)` opens
-    // it (routing subsequent ctx.api ops through the tx-scoped context) and
-    // closes it on commit/rollback. The execute() finally consults it to roll
-    // back a transaction the body left open (threw mid-tx, or timed out before
-    // its commit/rollback settled).
-    const txState: TxState = { api: null, handle: null, open: false, owned: true, wrote: false, stored: false };
 
     // [#23702] The L2 body's OWN promise — the wrapper's completion value. The
     // pump loop reads its rejection reason to ask whether the body let an
@@ -575,7 +582,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
                   sliceStart = Date.now();
                 }
               },
-              allowExtraMemory: (bytes) => runtime.setMemoryLimit(args.memoryMb * 1024 * 1024 + bytes),
+              allowExtraMemory: (bytes) => {
+                runtime.setMemoryLimit(args.memoryMb * 1024 * 1024 + bytes);
+                memory.allowExtra(bytes);
+              },
               faultMark: SANDBOX_FAULT_PROP,
               refusal: (reason) => new SandboxError(
                 `${args.origin.kind} '${args.origin.name}' changed ctx.result, but the change cannot be carried back: ${reason}. `
@@ -600,7 +610,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       if (args.isExpression) {
         const wrapped = `globalThis.__result = JSON.stringify((function(){ return (${args.source}); })());`;
         sliceStart = Date.now();
-        const result = vm.evalCode(wrapped);
+        const result = memory.runBody(() => vm.evalCode(wrapped));
         cpuMs += Date.now() - sliceStart;
         if (result.error) {
           const budget = budgetError(0);
@@ -619,6 +629,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         const resH = vm.getProp(vm.global, '__result');
         const resStr = vm.dump(resH);
         resH.dispose();
+        memory.settle();
         const value = resStr === undefined || resStr === null || resStr === 'null'
           ? undefined
           : safeJsonParse(resStr);
@@ -746,7 +757,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       };
 
       sliceStart = Date.now();
-      const evalRes = vm.evalCode(wrapped, BODY_FILENAME);
+      const evalRes = memory.runBody(() => vm.evalCode(wrapped, BODY_FILENAME));
       cpuMs += Date.now() - sliceStart;
       if (evalRes.error) {
         const budget = budgetError(0);
@@ -805,7 +816,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         }
 
         sliceStart = Date.now();
-        const pending = runtime.executePendingJobs();
+        const pending = memory.runBody(() => runtime.executePendingJobs());
         cpuMs += Date.now() - sliceStart;
         if (pending.error) {
           // An interrupt (CPU budget / wall ceiling hit mid-slice) surfaces here
@@ -921,6 +932,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // can say so instead of dropping them silently (#4345).
           const droppedRecordWrites =
             args.ctx.record !== undefined ? readRecordWritesJson(vm) : undefined;
+          // What the body kept is judged here: the comparison below is the runner's.
+          memory.settle();
           // …and, last, what the body did to `ctx.result`: worked out here in
           // full, applied by the caller. Throws when it cannot be carried.
           const resultChange = args.resultChange === 'carry' ? resultCarry?.close() : undefined;
@@ -945,6 +958,17 @@ export class QuickJSScriptRunner implements ScriptRunner {
         idle = pending.value > 0 ? 0 : idle + 1;
         pumps++;
       }
+    } catch (err) {
+      // A run that went over its memory ends as one block above the limit does,
+      // whatever else came of it. Both name the limit in the message, which the
+      // log and a job's run history keep; the caller's sentence stays short.
+      if (memory.over) {
+        throw new SandboxError(`${args.origin.kind} '${args.origin.name}' threw: ${OUT_OF_MEMORY} (its memory limit is ${args.memoryMb} MB)`, OUT_OF_MEMORY);
+      }
+      if (err instanceof SandboxError && err.message === `${args.origin.kind} '${args.origin.name}' threw: ${OUT_OF_MEMORY}`) {
+        err.message += ` (its memory limit is ${args.memoryMb} MB)`;
+      }
+      throw err;
     } finally {
       // First, before anything here waits or frees: no answer is taken any more.
       deferreds.ended = true;
@@ -992,8 +1016,6 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // to `vm.dispose()`, so no late host rejection can register a new one in
       // between.
       releaseEngineRefusalHandles(vm, bodyPromise);
-      crossing?.dispose();
-      resultCarry?.dispose();
       // Dispose the context, and never the runtime. Freeing the runtime runs an
       // assertion of the engine (`list_empty(&rt->gc_obj_list)`) that aborts when
       // the engine's own collector has left something behind, as it does once a
@@ -1004,8 +1026,15 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // `QuickJSWASMModule` has no dispose(); GC reclaims its instance. The memory
       // goes back to the runner last: a teardown that throws never gets here, and
       // its memory is not used again.
-      vm.dispose();
-      lease?.release();
+      // After a run that went over its memory not even the context: an engine that
+      // had no room may have lost track of what it holds. It is cut off all the
+      // same, and its memory is dropped.
+      if (!memory.over) {
+        crossing?.dispose();
+        resultCarry?.dispose();
+        vm.dispose();
+      }
+      lease.release();
     }
   }
 
@@ -1222,12 +1251,15 @@ export class QuickJSScriptRunner implements ScriptRunner {
     });
 
     installTxLeaf('__txCommit', async (_flag, onAnswer) => {
-      const { handle, open, owned, wrote } = txState;
+      const { handle, open, owned, wrote, askedInside } = txState;
       txState.api = null;
       txState.handle = null;
       txState.open = false;
       txState.owned = true;
       txState.wrote = false;
+      txState.askedInside = false;
+      // Whatever it answers: a commit that failed may have been carried out.
+      txState.mayBeStored ||= askedInside;
       const commit = apiTx?.commitTransaction;
       // A JOINED transaction is committed by whoever opened it, not here
       // (#6406): committing early would land the body's writes outside the
@@ -1245,6 +1277,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       txState.handle = null;
       txState.open = false;
       txState.owned = true;
+      txState.askedInside = false;
       const rollback = apiTx?.rollbackTransaction;
       // Joined: abstain here too, exactly as the callback faces do (#6406).
       // This leaf is reached from the `ctx.api.transaction` sugar's catch
@@ -1367,6 +1400,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
                 { code: 'NOT_IMPLEMENTED', status: 501, statusCode: 501 },
               );
             }
+            txState.mayBeStored = true;
             const value = await seam(input);
             txState.stored = true;
             if (deferreds.ended) return;
@@ -1889,6 +1923,17 @@ interface TxState {
   wrote: boolean;
   /** Something the body wrote is stored, or will be by whoever owns the transaction it joined. */
   stored: boolean;
+  /** The body asked for a write inside the transaction now open, whatever became of it. */
+  askedInside: boolean;
+  /**
+   * The body asked for a write that no rollback of this runner takes back: one
+   * outside a transaction it opened, one whose commit went out, or a mail or a
+   * timeline entry (`ctx.email.send`, `ctx.activity.append`), which act outside
+   * any transaction. Set as the call is sent, before its answer, for a run
+   * stopped at its time limit does not wait for the answer. `false` is what lets a timeout say that nothing was
+   * saved ({@link actionTimeoutAnswer}); `stored` is about answered calls only.
+   */
+  mayBeStored: boolean;
 }
 
 /**
@@ -1969,6 +2014,10 @@ function installApiMethod(
         // inside the async body) — the tx may have opened after this method
         // was installed.
         const inOwnTransaction = txState.handle != null && txState.owned;
+        if (required === 'api.write') {
+          if (inOwnTransaction) txState.askedInside = true;
+          else txState.mayBeStored = true;
+        }
         const ret = await callApiMethod(txState.api ?? apiAny, objectName, method, args);
         if (required === 'api.write') {
           if (inOwnTransaction) txState.wrote = true;
@@ -3083,37 +3132,54 @@ function bodyCompileFailure(origin: ScriptOrigin, compilerError: string): Sandbo
 }
 
 /**
- * The caller sentence an action that ran out of time answers with: the action's
- * name and the limit it hit, in milliseconds, and nothing the body was doing.
+ * The developer sentence an action that ran out of time answers with: the
+ * action's name, the limit it hit in milliseconds, whether what it wrote may be
+ * stored, and nothing the body was doing. The person who pressed the button
+ * reads another one, in their language and with the action's label
+ * (`action-timeout-message.ts`, set by the body runner).
  *
  * A timeout is neither a refusal nor a crash. It stays a server fault, so the
- * declared status is `500` and no code is declared: the doors answer the
- * status's own `INTERNAL_ERROR` and relay this sentence, as they do for an
- * action body that does not compile ({@link bodyCompileFailure}). What
- * the sentence adds is the one fact a caller cannot get any other way: this
- * action was slow, the platform did not break. A crash keeps the sanitised
- * `Internal server error`, because its native text may carry the data the body
- * was reading; a limit and a name carry none.
+ * declared status is `500`; its code says which of two things is known
+ * ({@link actionTimeoutAnswer}). A crash keeps the sanitised `Internal server
+ * error`, because its native text may carry the data the body was reading; a
+ * limit and a name carry none.
  *
- * Actions only. A hook's or a job's timeout keeps no `innerMessage`, so the
- * `/data` door and the import rows answer it as the sandbox's own fault, as
- * before. The declared `500` is also what keeps this sentence off the `/data`
- * door should an action's timeout ever reach it: that door relays an
- * `innerMessage` only below the server band.
+ * Actions only. A hook's or a job's timeout keeps no `innerMessage` and no code,
+ * so the `/data` door and the import rows answer it as the sandbox's own fault.
+ * The declared `500` is also what keeps this sentence off the `/data` door
+ * should an action's timeout ever reach it: that door relays an `innerMessage`
+ * only below the server band.
  */
-function actionTimeoutSentence(actionName: string, limitMs: number, waitingOnHostCalls: boolean): string {
-  return waitingOnHostCalls
-    ? `Action '${actionName}' timed out: it exceeded its ${limitMs} ms time limit while waiting on platform calls, and was stopped.`
-    : `Action '${actionName}' timed out: it exceeded its ${limitMs} ms time limit and was stopped.`;
+function actionTimeoutSentence(actionName: string, limitMs: number, waitingOnHostCalls: boolean, mayBeStored: boolean): string {
+  const waiting = waitingOnHostCalls ? ' while waiting on platform calls,' : '';
+  return `Action '${actionName}' timed out: it exceeded its ${limitMs} ms time limit${waiting} and was stopped. `
+    + (mayBeStored ? 'What it wrote may be stored. Look at the record before you run it again.' : 'Nothing it wrote was saved.');
 }
 
 /**
- * [#45508] The caller sentence of an action whose commit did not answer in time.
+ * [#45508] The developer sentence of an action whose commit did not answer in time.
  * It does not say "stopped": the work may be stored, or be stored a moment later.
  */
 function unknownCommitSentence(actionName: string, limitMs: number): string {
   return `Action '${actionName}' reached its ${limitMs} ms time limit while its work was being saved, so the result is not known. `
     + 'Look at the record before you run it again.';
+}
+
+/** [#46424] The code of an action stopped at its time limit when nothing it wrote is stored. */
+export const ACTION_TIMED_OUT = 'ACTION_TIMED_OUT' satisfies ErrorCode;
+/** [#46424] The code of an action that reached its time limit when what it wrote may be stored. */
+export const ACTION_OUTCOME_UNKNOWN = 'ACTION_OUTCOME_UNKNOWN' satisfies ErrorCode;
+export type ActionTimeoutCode = typeof ACTION_TIMED_OUT | typeof ACTION_OUTCOME_UNKNOWN;
+
+/**
+ * [#46424] What an action's timeout declares. `ACTION_TIMED_OUT` promises that
+ * nothing the body wrote is stored, so it may be pressed again. It is answered
+ * only where the runner knows that: every write the body asked for was in a
+ * transaction this run opened and never committed, which the teardown rolls back
+ * ({@link TxState.mayBeStored}). Every other timeout is `ACTION_OUTCOME_UNKNOWN`.
+ */
+function actionTimeoutAnswer(mayBeStored: boolean): SandboxErrorInfo {
+  return { code: mayBeStored ? ACTION_OUTCOME_UNKNOWN : ACTION_TIMED_OUT, status: 500 };
 }
 
 /**
@@ -3288,17 +3354,23 @@ export function isHostRelayedSandboxError(err: unknown): boolean {
 /**
  * The faults this runner made itself that still carry a caller sentence: an
  * action's timeout ({@link actionTimeoutSentence}) and an action body that does
- * not compile ({@link bodyCompileFailure}). Both are `innerMessage` + a
- * declared `500` + no `code`, which is also what a body's own code-less throw
- * of `{ status: 500 }` looks like, so no field tells them apart: identity does,
- * for the reason {@link relayedRefusals} gives. The runner's other faults carry
- * no `innerMessage` and need no mark.
+ * not compile ({@link bodyCompileFailure}). A body's own throw can carry the
+ * same fields, so no field tells them apart: identity does, for the reason
+ * {@link relayedRefusals} gives. The runner's other faults carry no
+ * `innerMessage` and need no mark.
  */
 const runnerOwnFaults = new WeakSet<object>();
 
 function markRunnerOwnFault(err: SandboxError): SandboxError {
   runnerOwnFaults.add(err);
   return err;
+}
+
+/** [#46424] The code of an action's own timeout; `undefined` for every other error, one a body threw with the same code included. */
+export function actionTimeoutCodeOf(err: unknown): ActionTimeoutCode | undefined {
+  if (!isRunnerOwnFault(err)) return undefined;
+  const { code } = err as SandboxError;
+  return code === ACTION_TIMED_OUT || code === ACTION_OUTCOME_UNKNOWN ? code : undefined;
 }
 
 /**

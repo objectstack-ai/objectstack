@@ -155,7 +155,7 @@ All routes are mounted at `/api/v1/storage` (configurable via `basePath`).
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/upload/presigned` | Get presigned upload URL |
-| POST | `/upload/complete` | Mark upload as committed; with `attachTo: { parentObject, parentId }`, attach the caller's own pending upload to that record as the caller, in the same unit |
+| POST | `/upload/complete` | Mark upload as committed; with `attachTo: { parentObject, parentId }`, attach the caller's own pending upload to that record as the caller, in the same unit; with `newVersionOf: { attachmentId, note?, expectedFileId? }`, make it the next version of that attachment |
 | POST | `/upload/chunked` | Initiate chunked upload |
 | PUT | `/upload/chunked/:uploadId/chunk/:chunkIndex` | Upload a chunk |
 | POST | `/upload/chunked/:uploadId/complete` | Complete chunked upload |
@@ -231,7 +231,10 @@ died, and the next request starts again.
 A failure that is the document's own is recorded in the same column and
 answered from it: a password (`PREVIEW_PASSWORD_PROTECTED`), the converter's 400
 or 500 or an answer that is not a PDF (`PREVIEW_CONVERSION_FAILED`). A busy or
-unreachable converter is never recorded; the process answers it from memory for
+unreachable converter is never recorded, and neither is one that answers `402`,
+which says this deployment has used up its conversions for the month
+(`403 PREVIEW_LIMIT_REACHED`; a Gotenberg never answers it, a host that counts
+conversions in front of one may); the process answers it from memory for
 10 s, so a client that keeps asking does not send the file again each time.
 
 A stored copy and a recorded failure hold until the converter's version, the

@@ -462,8 +462,8 @@ export const SHARING_RULE_RUNTIME_VARIABLE_CONDITION_EXPLANATION: RuleExplanatio
       'nothing.',
     'The two doors that widen a `private` object for a non-admin principal both key on WHO OWNS the row or on ' +
       'an explicit share row, never on a property of the record: the ADR-0057 D1 depth scopes (`readScope` / ' +
-      '`writeScope` on the object permission — `own` | `own_and_reports` | `unit` | `unit_and_below` | `org`), ' +
-      'which widen the owner-match to `owner_id IN (…)`; and a `sys_record_share` row, which on this path only a ' +
+      '`writeScope` on the object permission — `own` | `own_and_reports` | `unit` | `unit_and_below` | `company` | `org`), ' +
+      'which widen the owner-match to `owner_id IN (…)`, or with `company` reach the records of a company; and a `sys_record_share` row, which on this path only a ' +
       'criteria sharing rule writes — this rule. So keep the rule for the part of the predicate that is a ' +
       'property of the RECORD (e.g. `record.stage == \'closed_won\'`) and name the audience through ' +
       '`sharedWith`, which is what the `fix:` line says.',

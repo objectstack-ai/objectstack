@@ -262,6 +262,12 @@ describe('ADR-0146 D10 — `.custom` relatedLists replaces the tab list whole', 
     expect(served(one).relatedLists).toEqual(['crm_note', 'crm_task.converted_lead', 'crm_task.lead_id', 'crm_event']);
   });
 
+  it('[#46178] an entry\'s recordLink arrives with it', () => {
+    const entry = { list: 'crm_task', recordLink: { recordId: 'owner_id' } };
+    expect(served(customize(withBase(vendorLead({ relatedLists: ['crm_task', 'crm_event', 'crm_note'] })), { relatedLists: [entry] })).relatedLists)
+      .toEqual([entry, 'crm_event', 'crm_note']);
+  });
+
   it('[#41414 PR 2b] an entry that shows a list and authors no label keeps the owner\'s label for that exact list', () => {
     const base = vendorLead({ relatedLists: [{ list: 'crm_task', label: 'To do', columns: ['name'] }, 'crm_event', 'crm_note'] });
     // Bare, and object form with no label: the owner's title stays (the FK

@@ -33,6 +33,8 @@ import { assertHideZeroRowsBySelected, withoutZeroRows, type ZeroDecimals } from
 import { axisBoundsStatedByFilter, narrowDayWindow, type AxisBounds } from './filter-axis-bounds.js';
 import { blankUncomparedBuckets, type ComparedAxis } from './compare-counterpart.js';
 import { withMeasureFilterInWhere } from './measure-filter-in-where.js';
+import { balanceQueryOf, withBalanceApplied, type BalanceReadRequest } from './balance-measure.js';
+import { projectedDimensions } from './order-key-door.js';
 import { noteWholeRead, withGroupCountRequest, type GroupCountRequest, type WholeGridProof } from './dataset-group-count.js';
 
 // Re-export the shared protocol shapes so existing importers keep working.
@@ -986,7 +988,7 @@ export const NO_CURRENT_COUNTERPART: unique symbol = Symbol('no current-window c
  * When the dimension `compareTo` anchors on is ALSO a grid dimension — a trend
  * chart's own time axis, the standard "this period vs the same period last
  * year" shape — the comparison pass groups the SHIFTED window, so its rows key
- * to shifted buckets. {@link mergeByDimensions} keys on `selection.dimensions`,
+ * to shifted buckets. {@link mergeByDimensions} keys on that bucket,
  * and `2025-01` is not `2026-01`, so not one comparison row ever merged: every
  * one of them was APPENDED as a new row. The grid then read half real value and
  * half confident `0` on every row (`fillEmptyGroups` filling the halves each
@@ -1265,6 +1267,17 @@ function timeBucketFillWindow(dateRange: unknown, timezone: string): [string, st
 }
 
 /**
+ * A `dateRange` as its two inclusive bounds, the form `compareTo` shifts and a
+ * balance (#46444) is taken at: the caller's own two bounds untouched, or the
+ * first and last calendar day a preset covers in `timezone`.
+ */
+function inclusiveDayBounds(dateRange: string | readonly unknown[], timezone: string): [string, string] {
+  // `explicitDateRangeWindow` refuses an array that is not a two-bound window (commit 86c505286).
+  const lowered = lowerDatasetCompareDateRange(dateRange, timezone);
+  return Array.isArray(dateRange) ? [lowered.start, lowered.end] : inclusiveCalendarDayWindow(lowered, timezone);
+}
+
+/**
  * [#45463] What `compareTo` counted, for the drill behind a `<measure>__compare`
  * number: a caller hands the slot down and reads `outcome` after the call. It
  * stays empty when no exact range says what a row's comparison counted: an
@@ -1316,12 +1329,14 @@ export class DatasetExecutor {
    *   and no read is ever added to fill it.
    * @param options.comparison - [#45463] Told which records the selection's
    *   `compareTo` counted per row. The totals passes do not write to it.
+   * @param options.balances - [#46444] Told the bounds each balance column was
+   *   read under. The totals passes do not write to it.
    */
   async execute(
     compiledInput: CompiledDataset,
     selectionInput: DatasetSelection,
     context?: ExecutionContext,
-    options?: { groupCount?: GroupCountRequest; comparison?: ComparisonReadRequest },
+    options?: { groupCount?: GroupCountRequest; comparison?: ComparisonReadRequest; balances?: BalanceReadRequest },
   ): Promise<AnalyticsResult> {
     // framework#3582 — expand `{current_quarter_start}` / `{current_user_id}`
     // placeholders BEFORE any query is shaped, once for the whole call so every
@@ -1335,7 +1350,7 @@ export class DatasetExecutor {
     // count already written would pair `rowCount: 0` with the groups of a grid
     // that was never served.
     const counted: GroupCountRequest | undefined = options?.groupCount ? {} : undefined;
-    const result = await this.executeSelection(compiled, selection, context, counted, options?.comparison);
+    const result = await this.executeSelection(compiled, selection, context, counted, options?.comparison, options?.balances);
 
     // Server-side totals (#1753) — re-run the selection grouped by each
     // requested dimension subset, so a subtotal/grand total is the measure's
@@ -1361,6 +1376,7 @@ export class DatasetExecutor {
         const sub = await this.executeSelection(compiled, {
           ...selection,
           dimensions: grouping,
+          timeDimensions: this.totalsDates(selection, grouping),
           totals: undefined,
           order: undefined,
           limit: undefined,
@@ -1376,12 +1392,29 @@ export class DatasetExecutor {
     return result;
   }
 
+  /**
+   * [#46357] The dates of one totals pass: a date the grouping leaves out is a
+   * window alone, and every other entry stays as it is.
+   *
+   * A `granularity` its own entry states would go on splitting the subtotal:
+   * several rows for one group, and {@link mergeByDimensions} writes a filtered
+   * measure on one of them. `selection.dateGranularity` needs nothing here,
+   * because {@link buildQuery} fills it in only for a date the pass groups by.
+   *
+   * `compareTo` shifts the window of these same entries, so its rows are grouped
+   * as the total beside them is.
+   */
+  private totalsDates(selection: DatasetSelection, grouping: string[]): DatasetSelection['timeDimensions'] {
+    return selection.timeDimensions?.map((t) => (grouping.includes(t.dimension) ? t : { ...t, granularity: undefined }));
+  }
+
   private async executeSelection(
     compiled: CompiledDataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
     groupCount?: GroupCountRequest,
     comparison?: ComparisonReadRequest,
+    balances?: BalanceReadRequest,
   ): Promise<AnalyticsResult> {
     // Base measures = selected non-derived + the aggregated measures the
     // selected derived ones reach through `of`, at any depth (#28127).
@@ -1389,6 +1422,8 @@ export class DatasetExecutor {
 
     // Split measures into those with a scoped filter and those without.
     const { unfiltered, filtered } = splitMeasuresByFilter(baseMeasures, compiled.measureFilters);
+    // [#46444] A balance is a query of its own too, so it is not in the one query either.
+    const hasBalance = [...baseMeasures].some((m) => compiled.balances?.[m]);
 
     const baseFilter = combineFilters(compiled.filter, selection.runtimeFilter);
     const dimensions = selection.dimensions ?? [];
@@ -1420,7 +1455,7 @@ export class DatasetExecutor {
     // see every number of a drawn row (a filtered or derived measure, a compare
     // column, a row that spans groups), and zero has one judge (`zero-rows.ts`).
     const hideZeroRowsBy = selection.hideZeroRowsBy;
-    const singleQuery = filtered.length === 0 && !selection.compareTo && selectedDerived.length === 0;
+    const singleQuery = filtered.length === 0 && !hasBalance && !selection.compareTo && selectedDerived.length === 0;
     const pushDownKeys = new Set<string>([...dimensions, ...unfiltered]);
     const canPushDownWindow =
       singleQuery && !hideZeroRowsBy && labelOrderKeys.length === 0 &&
@@ -1445,16 +1480,17 @@ export class DatasetExecutor {
       groupCount: counted,
       wholeness,
       context,
+      balances,
     });
 
     // compareTo — run the SAME pass over the shifted window and attach.
     let comparedAxis: ComparedAxis | undefined;
     if (selection.compareTo) {
-      const compared = await this.runCompare(compiled, selection, [...baseMeasures], dimensions, baseFilter, context, wholeness, comparison);
+      const compared = await this.runCompare(compiled, selection, [...baseMeasures], dimensions, baseFilter, context, wholeness, comparison, balances);
       result.rows = mergeByDimensions(
         result.rows,
         compared.rows,
-        dimensions,
+        rowKeyColumns(selection, dimensions),
         [...baseMeasures].map((m) => `${m}__compare`),
       );
       for (const m of baseMeasures) result.fields.push({ name: `${m}__compare`, type: 'number' });
@@ -1607,14 +1643,54 @@ export class DatasetExecutor {
        */
       wholeness?: WholeGridProof;
       context?: ExecutionContext;
+      /** [#46444] Told the bounds each balance measure was read under, by measure name plus `suffix`. */
+      balances?: BalanceReadRequest;
+      suffix?: string;
     },
   ): Promise<AnalyticsResult> {
-    const { measures, dimensions, baseFilter, window, groupCount, wholeness, context } = opts;
-    const { unfiltered, filtered } = splitMeasuresByFilter(measures, compiled.measureFilters);
+    const { measures, dimensions, baseFilter, window, groupCount, wholeness, context, balances, suffix = '' } = opts;
+    const inPeriod = measures.filter((m) => !compiled.balances?.[m]);
+    const { unfiltered, filtered } = splitMeasuresByFilter(inPeriod, compiled.measureFilters);
 
-    // Primary query: all unfiltered base measures in one pass. When every base
-    // measure is filter-scoped, the supplementary queries below build the grid.
-    const primary = unfiltered.length > 0 || filtered.length === 0;
+    // Supplementary queries: one per measure-scoped filter…
+    const extras = filtered.map((m) => {
+      const mFilter = combineFilters(baseFilter, compiled.measureFilters[m]);
+      // [#33878] The measure's own filter is in this query's `where`, and the
+      // query says so: a strategy that compiled it onto the aggregation as well
+      // would refuse a related field there, which it serves in `where`.
+      const query = withMeasureFilterInWhere(this.buildQuery(compiled, {
+        measures: [m], dimensions, where: mFilter, selection,
+        contextTimezone: context?.timezone,
+      }), m);
+      return { measures: [m], query };
+    });
+    // …and [#46444] one per end of a period a balance is taken at. Balances
+    // without a filter of their own read the same rows there, so they share it.
+    const ends = new Map<string, string[]>();
+    for (const m of measures) {
+      const balance = compiled.balances?.[m];
+      if (!balance) continue;
+      const key = compiled.measureFilters[m] ? `measure:${m}` : `${balance.at}:${balance.dimension}`;
+      ends.set(key, [...(ends.get(key) ?? []), m]);
+    }
+    for (const of of ends.values()) {
+      const timezone = selection.timezone ?? context?.timezone ?? 'UTC';
+      const balance = balanceQueryOf(
+        compiled.cube, selection, compiled.balances[of[0]], of, compiled.filter,
+        (dateRange) => inclusiveDayBounds(dateRange, timezone),
+      );
+      const own = compiled.measureFilters[of[0]];
+      const query = withBalanceApplied(this.buildQuery(compiled, {
+        measures: of, dimensions, where: combineFilters(balance.where, own), selection: balance.selection,
+        contextTimezone: context?.timezone,
+      }));
+      extras.push({ measures: of, query: own ? withMeasureFilterInWhere(query, of[0]) : query });
+      if (balances) for (const m of of) (balances.reads ??= {})[`${m}${suffix}`] = balance.read;
+    }
+
+    // Primary query: all other base measures in one pass. When there are none,
+    // the supplementary queries build the grid.
+    const primary = unfiltered.length > 0 || extras.length === 0;
     let result: AnalyticsResult;
     if (primary) {
       const query = this.buildQuery(compiled, {
@@ -1632,21 +1708,13 @@ export class DatasetExecutor {
       result = { rows: [], fields: [] };
     }
 
-    // Supplementary queries: one per measure-scoped filter, merged by dimension key.
+    // The supplementary queries, merged by dimension key.
     const measureNames = new Set(measures);
-    for (const [i, m] of filtered.entries()) {
-      const mFilter = combineFilters(baseFilter, compiled.measureFilters[m]);
-      // [#33878] The measure's own filter is in this query's `where`, and the
-      // query says so: a strategy that compiled it onto the aggregation as well
-      // would refuse a related field there, which it serves in `where`.
-      const subQuery = withMeasureFilterInWhere(this.buildQuery(compiled, {
-        measures: [m], dimensions, where: mFilter, selection,
-        contextTimezone: context?.timezone,
-      }), m);
+    for (const [i, { measures: of, query: subQuery }] of extras.entries()) {
       const subRequest: GroupCountRequest | undefined = wholeness ? {} : undefined;
       const sub = await this.service.query(subRequest ? withGroupCountRequest(subQuery, subRequest) : subQuery, context);
       if (wholeness && subRequest) noteWholeRead(wholeness, subRequest, sub.rows);
-      result.rows = mergeByDimensions(result.rows, sub.rows, dimensions, [m]);
+      result.rows = mergeByDimensions(result.rows, sub.rows, rowKeyColumns(selection, dimensions), of);
       // #5537 — with NO primary query there is nothing carrying the grid's
       // DIMENSION descriptors, and this loop only ever appends MEASURE ones. The
       // dimension columns are still in every row (they are the merge key), so
@@ -1671,7 +1739,7 @@ export class DatasetExecutor {
           if (!measureNames.has(f.name)) result.fields.push(f);
         }
       }
-      result.fields.push({ name: m, type: 'number' });
+      for (const m of of) result.fields.push({ name: m, type: 'number' });
     }
 
     return result;
@@ -1844,13 +1912,10 @@ export class DatasetExecutor {
     //   - an anchor that IS grouped (listed in `dimensions`, or carrying its own
     //     `granularity`) keeps its bucket on both passes — #3588/#4870 intact;
     //   - an anchor used only as a window is grouped on NEITHER pass, so it is
-    //     not a column on either side and the two grids align on the dimensions
-    //     `mergeByDimensions` actually keys by. That merge has always keyed on
-    //     `dimensions` alone, so the bucket column the backfill added was never
-    //     part of the key: with several month-split rows per group the
-    //     comparison value landed on whichever one the index happened to hold
-    //     last and the rest read a confident `0`. Not bucketing the window
-    //     restores the alignment rather than weakening it.
+    //     not a column on either side and the two grids align on the dimensions.
+    //
+    // The merges key on what these entries make the query group by
+    // ({@link rowKeyColumns}), so a bucket added here is part of the key.
     const selTimeDims = opts.selection.timeDimensions ?? [];
     const selDims = new Set(selTimeDims.map((t) => t.dimension));
     const groupedDims = new Set(opts.dimensions);
@@ -1859,22 +1924,20 @@ export class DatasetExecutor {
     /**
      * Does a caller-supplied entry that stated NO granularity get one filled in?
      *
-     * Only when something in the request says this date is being bucketed:
-     *   - the dimension is one of the grid dimensions this query groups by (so
-     *     it is a column regardless, and leaving it unbucketed would group raw
-     *     timestamps — one bucket per row, the #3588 defect); or
-     *   - `selection.dateGranularity` is set, which is the presentation stating
-     *     a bucket size for its date axes.
-     * An entry carrying its own `granularity` never reaches here (nothing to
-     * fill in), and stays grouped.
+     * Only when the dimension is one of the grid dimensions this query groups
+     * by: it is a column regardless, and leaving it unbucketed would group raw
+     * timestamps — one bucket per row, the #3588 defect. An entry carrying its
+     * own `granularity` never reaches here (nothing to fill in), and stays
+     * grouped.
      *
-     * The dataset dimension's own `dateGranularity` is deliberately NOT such a
-     * signal on its own: it is how this date renders WHEN grouped, not a request
-     * to group by it. Reading it as one is what made a date-range filter behave
-     * like a second GROUP BY.
+     * Neither `selection.dateGranularity` nor the dataset dimension's own
+     * `dateGranularity` is such a signal: each says how big a bucket is WHEN the
+     * date is grouped, not that it is. Reading one as a request to group made a
+     * date-range filter behave like a second GROUP BY (#5688, #46376): a widget
+     * with `compareTo` sends its window beside its `dateGranularity`, whether or
+     * not the date is among its dimensions.
      */
-    const bucketsUnstatedEntry = (dimension: string): boolean =>
-      groupedDims.has(dimension) || opts.selection.dateGranularity != null;
+    const bucketsUnstatedEntry = (dimension: string): boolean => groupedDims.has(dimension);
     // Fill in a bucket size for caller-supplied entries that named none — for
     // the entries that are asking to be bucketed at all.
     const resolvedTimeDims = selTimeDims.map((t) => {
@@ -1909,6 +1972,7 @@ export class DatasetExecutor {
     context?: ExecutionContext,
     wholeness?: WholeGridProof,
     comparison?: ComparisonReadRequest,
+    balances?: BalanceReadRequest,
   ): Promise<{ rows: Record<string, unknown>[]; axis?: ComparedAxis }> {
     const cmp = selection.compareTo!;
     // `dimension` is optional since #5011; resolve it (or fail loudly) before
@@ -1942,15 +2006,7 @@ export class DatasetExecutor {
     // one day, in opposite directions either side of the meridian, under an
     // ordinary `200`. One zone, resolved once, carried to both steps.
     const timezone = selection.timezone ?? context?.timezone ?? 'UTC';
-    const lowered = lowerDatasetCompareDateRange(
-      td.dateRange as string | readonly unknown[],
-      timezone,
-    );
-    const range: [string, string] = Array.isArray(td.dateRange)
-      ? // The caller's own bounds, untouched — `explicitDateRangeWindow` already
-        // refused anything that is not a two-bound window (commit 86c505286).
-        [lowered.start, lowered.end]
-      : inclusiveCalendarDayWindow(lowered, timezone);
+    const range = inclusiveDayBounds(td.dateRange as string | readonly unknown[], timezone);
     const shifted = shiftRange(range, cmp.kind);
     const shiftedTd = (selection.timeDimensions ?? []).map((t) =>
       t.dimension === dimension ? { ...t, dateRange: shifted } : t,
@@ -1972,12 +2028,12 @@ export class DatasetExecutor {
     const sub = await this.runMeasurePass(
       compiled,
       { ...selection, timeDimensions: shiftedTd },
-      { measures, dimensions, baseFilter, wholeness, context },
+      { measures, dimensions, baseFilter, wholeness, context, balances, suffix: '__compare' },
     );
 
     // #6007 — when the anchor is ALSO a grid dimension, the comparison rows key
     // to the SHIFTED buckets they were grouped into, and `mergeByDimensions`
-    // keys on `dimensions`: `2025-01` never equals `2026-01`, so every
+    // keys on them: `2025-01` never equals `2026-01`, so every
     // comparison row was appended instead of merged and the grid came back with
     // twice the rows, a confident `0` in each, and the shifted buckets showing
     // as rows from outside the caller's own window. Restate each comparison
@@ -1986,15 +2042,17 @@ export class DatasetExecutor {
     // case it deliberately declines to align.
     //
     // Scoped to exactly the shape that is broken, and no wider:
-    //   - the anchor must be a GRID dimension. A window-only anchor is not a
-    //     column on either pass, so the two grids already align on the
-    //     dimensions the merge keys by (#5688) and there is nothing to move;
+    //   - the anchor must be a column the merge keys by: a GRID dimension, or a
+    //     date bucketed by its own entry (#46402). A window-only anchor is not a
+    //     column on either pass, so the two grids already align (#5688) and
+    //     there is nothing to move;
     //   - it must be BUCKETED. An ungrouped date dimension groups raw
     //     timestamps, which are instants and not bucket keys — there is no
     //     "same bucket, one year on" for them, so they are left alone.
     // Both passes read the bucket size through the same `granularityOf`, so the
     // size realigned here is by construction the size grouped by.
-    const granularity = dimensions.includes(dimension)
+    const keys = rowKeyColumns(selection, dimensions);
+    const granularity = keys.includes(dimension)
       ? this.granularityOf(compiled, selection, dimension)
       : undefined;
 
@@ -2007,22 +2065,22 @@ export class DatasetExecutor {
     const groups = new Map<string, { bucket?: string }>();
     for (const row of sub.rows) {
       const renamed: Record<string, unknown> = {};
-      for (const dim of dimensions) renamed[dim] = row[dim];
+      for (const dim of keys) renamed[dim] = row[dim];
       if (granularity) {
         const aligned = alignedCompareBucketKey(row[dimension], granularity, cmp.kind, range, shifted);
         if (aligned === NO_CURRENT_COUNTERPART) continue;
         if (aligned != null) {
           renamed[dimension] = aligned;
-          groups.set(dimensionKeyOf(renamed, dimensions), { bucket: row[dimension] as string });
+          groups.set(dimensionKeyOf(renamed, keys), { bucket: row[dimension] as string });
         }
       } else {
-        groups.set(dimensionKeyOf(renamed, dimensions), {});
+        groups.set(dimensionKeyOf(renamed, keys), {});
       }
       for (const m of measures) renamed[`${m}__compare`] = row[m];
       out.push(renamed);
     }
-    if (comparison && (granularity || !dimensions.includes(dimension))) {
-      comparison.outcome = { dimension, dateRange: shifted, groupOf: (row) => groups.get(dimensionKeyOf(row, dimensions)) };
+    if (comparison && (granularity || !keys.includes(dimension))) {
+      comparison.outcome = { dimension, dateRange: shifted, groupOf: (row) => groups.get(dimensionKeyOf(row, keys)) };
     }
     return {
       rows: out,
@@ -2108,6 +2166,19 @@ function dimensionKeyOf(row: Record<string, unknown>, dimensions: string[]): str
     key += `${s.length}:${s}`;
   }
   return key;
+}
+
+/**
+ * The columns that tell one row of a pass from another: the pass's dimensions,
+ * and the bucket of each `timeDimensions` entry that states its own
+ * `granularity` on a date not among them (#46402). That date is grouped by, so
+ * a merge keyed on the dimensions alone finds several rows for one key and puts
+ * the number on whichever of them the database returned last.
+ *
+ * {@link projectedDimensions} is the query's own rule for what it groups by.
+ */
+function rowKeyColumns(selection: DatasetSelection, dimensions: string[]): string[] {
+  return projectedDimensions({ measures: [], dimensions, timeDimensions: selection.timeDimensions });
 }
 
 /**
