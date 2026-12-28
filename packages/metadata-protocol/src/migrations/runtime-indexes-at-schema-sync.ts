@@ -35,6 +35,15 @@
  * two NULL-safe keys, whose check builds a probe index, so one build per kernel
  * is enough there: only a SQLite table rebuild loses an index.
  *
+ * ## The two NULL-safe keys wait while the boot may still be refused
+ *
+ * [#46588] They replace an index, and a schema-sync pass runs before the
+ * ownership guard decides whether the boot goes on. Over an organization column
+ * that still takes NULL, in a database without the ownership marker, they are
+ * `'held-back'` until `kernel:ready`; built over such a column, they fold the
+ * empty organization (`tenant-key-form.ts`). The other two ADD an index and
+ * replace none, so a refused boot takes nothing from the database with them.
+ *
  * ## What it never does
  *
  * It never writes a row. Rows that collide under a key refuse that one index
@@ -54,6 +63,7 @@ import {
     NOTIFICATION_PREFERENCE_TABLE,
     buildNotificationPreferenceIdentityIndexSql,
     ensureNotificationPreferenceIdentityIndex,
+    notificationPreferenceIdentityKeyParts,
 } from './notification-preference-identity-index.js';
 import {
     isSchemaDdlHeldBackForTable,
@@ -85,7 +95,9 @@ import {
     SYS_SETTING_TABLE,
     buildSysSettingIdentityIndexSql,
     ensureSysSettingIdentityIndex,
+    sysSettingIdentityKeyParts,
 } from './sys-setting-identity-index.js';
+import { buildTenantTakesNullExpression, judgeTenantKey, readTenantKeyForm, type TenantKeyForm } from './tenant-key-form.js';
 import {
     USER_POSITION_TABLE,
     buildUserPositionUnitlessIndexPresenceSql,
@@ -97,14 +109,16 @@ interface RuntimeIndexMigration {
     ensure: (
         exec: IndexExec | undefined,
         logger: IndexMigrationLogger,
-        opts: { client?: string },
-    ) => Promise<{ status: PartialIndexStatus | 'absent' }>;
+        opts: { client?: string; tenantKey?: () => Promise<TenantKeyForm | 'held-back'> },
+    ) => Promise<{ status: PartialIndexStatus | 'absent' | 'held-back' }>;
     /** Whether the index already stands, on a table the caller has found present. */
     standing: (exec: IndexExec, client?: string) => Promise<IndexStanding>;
     /** [#43078] Why this server can never build it, when it cannot (`readFunctionalKeyObstacle`). */
     obstacle?: (exec: IndexExec, client?: string) => Promise<string | undefined>;
     /** [#43181] What MariaDB builds beside the declared index, where it cannot tighten that one. */
     mariaDbGuard?: MariaDbEmptyKeyGuard;
+    /** [#46588] The key it replaces the declared index with, by how it spells the organization column. */
+    replaces?: { indexName: string; keyParts: (tenantKey: TenantKeyForm) => string[] };
     /** What is not enforced when the build throws, for the one line that says so. */
     unenforced: string;
 }
@@ -117,13 +131,30 @@ interface RuntimeIndexMigration {
 function tighterForm(
     table: string,
     indexName: string,
-    buildSql: (indexName: string, client?: string) => string,
+    buildSql: (indexName: string, client?: string, tenantKey?: TenantKeyForm) => string,
     guard: MariaDbEmptyKeyGuard,
 ): RuntimeIndexMigration['standing'] {
-    return async (exec, client) =>
-        (await takesMariaDbEmptyKeyGuard(exec, client))
-            ? ownNameStanding(exec, buildIndexPresenceSql(table, guard.indexName, client))
-            : readIndexStanding(exec, { table, indexName, wantedSql: buildSql(indexName, client), client });
+    return async (exec, client) => {
+        if (await takesMariaDbEmptyKeyGuard(exec, client)) {
+            return ownNameStanding(exec, buildIndexPresenceSql(table, guard.indexName, client));
+        }
+        if (catalogFamilyOf(client) === 'mysql') {
+            let tenantKey: TenantKeyForm;
+            try {
+                tenantKey = await readTenantKeyForm(exec, table, client);
+            } catch (err: unknown) {
+                return { verdict: 'unreadable', detail: operatorFacingErrorText(err) };
+            }
+            return readIndexStanding(exec, { table, indexName, wantedSql: buildSql(indexName, client, tenantKey), client });
+        }
+        return readIndexStanding(exec, {
+            table,
+            indexName,
+            wantedSql: (tenantKey) => buildSql(indexName, client, tenantKey),
+            client,
+            tenantTakesNull: buildTenantTakesNullExpression(table, client),
+        });
+    };
 }
 
 /**
@@ -154,6 +185,7 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
         standing: tighterForm(SYS_SETTING_TABLE, SYS_SETTING_IDENTITY_INDEX_NAME, buildSysSettingIdentityIndexSql, SYS_SETTING_MARIADB_GUARD),
         obstacle: mysqlFormObstacle,
         mariaDbGuard: SYS_SETTING_MARIADB_GUARD,
+        replaces: { indexName: SYS_SETTING_IDENTITY_INDEX_NAME, keyParts: sysSettingIdentityKeyParts },
         unenforced:
             'the NULL-safe index that enforces the declared row identity on tenant and global settings rows ' +
             '(user_id NULL there)',
@@ -169,6 +201,7 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
         ),
         obstacle: mysqlFormObstacle,
         mariaDbGuard: NOTIFICATION_PREFERENCE_MARIADB_GUARD,
+        replaces: { indexName: NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME, keyParts: notificationPreferenceIdentityKeyParts },
         unenforced:
             'the NULL-safe index that allows one admin-global default (an empty User) per topic and channel in an ' +
             'organization',
@@ -234,23 +267,48 @@ export async function readRuntimeIndexObstacle(
 /**
  * [#43181] The index this server gets on the table when it is NOT the one the
  * preflight describes: MariaDB's guard, which stands beside the declared index
- * under its own name. `undefined` everywhere else.
+ * under its own name. [#46588] Or the declared name with the empty organization
+ * folded, where the column still takes NULL. `undefined` everywhere else.
  */
 export async function readRuntimeIndexForm(
     exec: IndexExec,
     table: string,
     client?: string,
 ): Promise<RuntimeIndexForm | undefined> {
-    const guard = MIGRATIONS.find((m) => m.table === table)?.mariaDbGuard;
-    if (!guard || !(await takesMariaDbEmptyKeyGuard(exec, client))) return undefined;
-    return { index: guard.indexName, keyParts: [...guard.keyColumns], rowScope: mariaDbEmptyKeyGuardRowScope(guard) };
+    const { mariaDbGuard: guard, replaces } = MIGRATIONS.find((m) => m.table === table) ?? {};
+    if (guard && (await takesMariaDbEmptyKeyGuard(exec, client))) {
+        return { index: guard.indexName, keyParts: [...guard.keyColumns], rowScope: mariaDbEmptyKeyGuardRowScope(guard) };
+    }
+    if (!replaces || (await readTenantKeyForm(exec, table, client)) === 'plain') return undefined;
+    return { index: replaces.indexName, keyParts: replaces.keyParts('folded'), rowScope: null, tenantKey: 'folded' };
+}
+
+/**
+ * [#46588] Does a schema-sync pass hold this table's index back on this
+ * database? `os migrate apply` ends in such a pass, so what is held back is no
+ * work for it. A read that fails answers `false`: the listing then says itself
+ * what it could not read.
+ */
+export async function isRuntimeIndexHeldBack(
+    engine: unknown,
+    exec: IndexExec,
+    table: string,
+    client?: string,
+): Promise<boolean> {
+    if (!MIGRATIONS.find((m) => m.table === table)?.replaces) return false;
+    try {
+        return (await judgeTenantKey(engine, exec, { table, client, bootWentOn: false })) === 'held-back';
+    } catch {
+        return false;
+    }
 }
 
 /**
  * What one pass did about one table's index: the migration's own status, or
  *
  * - `'held-back'`: the driver behind the table holds this pass's DDL back (a dry
- *   run, or `os migrate apply` before its confirmation); the next pass tries;
+ *   run, or `os migrate apply` before its confirmation), or the boot may still
+ *   be refused (module doc); the next pass tries;
  * - `'refused-earlier'`: this kernel already reported a refusal, so it is
  *   neither tried nor reported again until the next boot;
  * - `'built-earlier'`: this kernel already found or built it on a dialect that
@@ -268,17 +326,21 @@ const REFUSALS: ReadonlySet<string> = new Set(['conflict', 'unsupported', 'faile
 
 /**
  * One ensurer per kernel for these indexes, run after each schema-sync pass
- * and once more at `kernel:ready` (module doc). Answers each table's outcome.
+ * and once more at `kernel:ready`, which says so with `bootWentOn` (module doc).
+ * Answers each table's outcome.
  */
 export function createRuntimeIndexesAtSchemaSync(
     engine: unknown,
     logger: IndexMigrationLogger,
-): () => Promise<Record<string, RuntimeIndexPassOutcome>> {
+): (pass?: { bootWentOn?: boolean }) => Promise<Record<string, RuntimeIndexPassOutcome>> {
     const settled = new Map<string, 'refused-earlier' | 'built-earlier'>();
     /** Tables the last pass did not find: `ensure` asks for the table first, which is the one read they cost. */
     const absent = new Set<string>();
 
-    const ensureOne = async ({ table, ensure, standing, unenforced }: RuntimeIndexMigration): Promise<RuntimeIndexPassOutcome> => {
+    const ensureOne = async (
+        { table, ensure, standing, replaces, unenforced }: RuntimeIndexMigration,
+        bootWentOn: boolean,
+    ): Promise<RuntimeIndexPassOutcome> => {
         const earlier = settled.get(table);
         if (earlier) return earlier;
         try {
@@ -288,7 +350,12 @@ export function createRuntimeIndexesAtSchemaSync(
             if (seam?.exec && (family === 'sqlite' || family === 'postgres') && !absent.has(table)) {
                 if ((await standing(seam.exec, seam.client)).verdict === 'stands') return 'created';
             }
-            const { status } = await ensure(seam?.exec, logger, { client: seam?.client });
+            const { status } = await ensure(seam?.exec, logger, {
+                client: seam?.client,
+                ...(replaces && seam?.exec
+                    ? { tenantKey: () => judgeTenantKey(engine, seam.exec, { table, client: seam.client, bootWentOn }) }
+                    : {}),
+            });
             if (status === 'absent') absent.add(table);
             else absent.delete(table);
             if (REFUSALS.has(status)) settled.set(table, 'refused-earlier');
@@ -306,9 +373,9 @@ export function createRuntimeIndexesAtSchemaSync(
         }
     };
 
-    return async () => {
+    return async ({ bootWentOn = false } = {}) => {
         // Each asks about its own table and never throws, so none waits for another's answer.
-        const outcomes = await Promise.all(MIGRATIONS.map(async (migration) => [migration.table, await ensureOne(migration)] as const));
+        const outcomes = await Promise.all(MIGRATIONS.map(async (migration) => [migration.table, await ensureOne(migration, bootWentOn)] as const));
         return Object.fromEntries(outcomes);
     };
 }
