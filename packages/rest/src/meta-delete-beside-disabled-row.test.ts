@@ -118,8 +118,6 @@ const orders = (rows: readonly Row[]): Row[][] => (rows.length < 2
     ? [[...rows]]
     : rows.flatMap((row, i) => orders(rows.filter((_, j) => j !== i)).map((rest) => [row, ...rest])));
 
-const isOff = ([packageId]: Row) => packageId === OFF;
-
 describe.each(CODE_ONLY_TYPES)('[#46404] DELETE /meta/%s/:name, no environmentId: a disabled package\'s rows stay', (type) => {
     // Beside each: the disabled package's published row alone, and with its draft.
     const BESIDE: Array<[string, Row[]]> = [
@@ -152,7 +150,7 @@ describe.each(CODE_ONLY_TYPES)('[#46404] DELETE /meta/%s/:name, no environmentId
 
     it('?state=draft removes no published row, with nothing disabled too', async () => {
         for (const rows of [[[null, 'active']], [[ON, 'active']], ...orders([[null, 'active'], [ON, 'active']])] as Row[][]) {
-            for (const query of [{ state: 'draft' }, { state: 'draft', package: ON }]) {
+            for (const query of [{ state: 'draft' }, { state: 'draft', package: ON }] as Array<Record<string, string>>) {
                 const host = await boot(type, rows);
                 expect(await host.remove(query)).toEqual({
                     status: 200, body: { success: true, reset: false, message: `No pending draft for ${type}/${NAME}.` },

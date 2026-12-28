@@ -91,6 +91,8 @@
  * from "refused correctly". Every refusal case asserts `code` AND `status`.
  */
 import { describe, expect, it } from 'vitest';
+// The source under test loads this on first use; loaded here, no case's time limit pays for it.
+import '@objectstack/lint';
 // [#5619] The producer's OWN write-verb dispatch decisions (#4550 delete /
 // #5480 update). From `@objectstack/metadata-core`, never `@objectstack/objectql`
 // — objectql depends on THIS package, so that import would close a cycle.
