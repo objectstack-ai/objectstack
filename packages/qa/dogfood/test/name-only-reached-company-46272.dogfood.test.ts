@@ -146,6 +146,7 @@ describe('[#46272] a person names only a company they reach', () => {
 
   beforeAll(async () => {
     stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], {
+      companies: 'any-number',
       extraPlugins: [new MCPServerPlugin()],
       security: new SecurityPlugin({
         defaultPermissionSets: [...securityDefaultPermissionSets, baseline, whole, all],
