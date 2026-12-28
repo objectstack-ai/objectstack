@@ -226,10 +226,10 @@ beforeEach(() => {
 describe('the first row and the menu', () => {
   it('names the app and the area of the page, and the sidebar lists no areas', () => {
     open('/apps/crm/order');
-    expect(head()).toHaveTextContent('Northwind/Sales');
+    expect(head()).toHaveAttribute('title', 'Northwind / Sales');
     expect(screen.queryByText('Purchasing')).not.toBeInTheDocument();
     go('/apps/crm/movement');
-    expect(head()).toHaveTextContent('Northwind/Stock');
+    expect(head()).toHaveAttribute('title', 'Northwind / Stock');
   });
 
   it("shows the open app's visible areas with the current one marked, and other apps closed", () => {
@@ -302,7 +302,7 @@ describe('what the top-level navigation of an app with areas holds (objectstack#
     expect(tiles('Areas of Northwind')).toEqual(['Home', 'Sales', 'Purchasing', 'Stock', 'Making', 'Quality', 'Other']);
     await act(async () => void fireEvent.click(areaTile('Other')));
     expect(page.path).toBe('/apps/crm/visit');
-    expect(head()).toHaveTextContent('Northwind/Other');
+    expect(head()).toHaveAttribute('title', 'Northwind / Other');
     expect(screen.getByRole('link', { name: 'visits entry' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Reports/ })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'orders entry' })).not.toBeInTheDocument();
@@ -311,10 +311,10 @@ describe('what the top-level navigation of an app with areas holds (objectstack#
   it('shows Other on a page of one of them, and the declared area on a page both hold', () => {
     const both = [{ ...extended, navigation: [...added, entry('orders_too', 'order')] }];
     const first = open('/apps/crm/survey', both);
-    expect(head()).toHaveTextContent('Northwind/Other');
+    expect(head()).toHaveAttribute('title', 'Northwind / Other');
     first.unmount();
     open('/apps/crm/order', both);
-    expect(head()).toHaveTextContent('Northwind/Sales');
+    expect(head()).toHaveAttribute('title', 'Northwind / Sales');
   });
 
   it('is no area for a person who may open none of them', () => {
@@ -333,7 +333,7 @@ describe('what the top-level navigation of an app with areas holds (objectstack#
 
   it('is on the app root only after the declared areas, and an app without areas gets none', () => {
     open('/apps/crm', [extended, expenses]);
-    expect(head()).toHaveTextContent('Northwind/Home');
+    expect(head()).toHaveAttribute('title', 'Northwind / Home');
     openMenu();
     expect(within(menu()).queryByRole('menuitem', { name: 'Areas of Expenses' })).not.toBeInTheDocument();
   });
@@ -368,16 +368,16 @@ describe("the app's root, a phone's home", () => {
   const landing = [{ item: 'purchases', visible: 'false' }, { item: 'work', visible: 'true' }];
   it('shows the area of the landing that holds for the person, by any address of the app', () => {
     open('/apps/crm', [{ ...erp, landing }]);
-    expect(head()).toHaveTextContent('Northwind/Making');
+    expect(head()).toHaveAttribute('title', 'Northwind / Making');
   });
   it('shows the area last used in this browser first', () => {
     rememberArea({ userId: 'ada', orgId: null }, 'crm', 'stock', null);
     open('/apps/crm', [{ ...erp, landing }]);
-    expect(head()).toHaveTextContent('Northwind/Stock');
+    expect(head()).toHaveAttribute('title', 'Northwind / Stock');
   });
   it('shows the first visible area when neither says', () => {
     open('/apps/crm', [erp]);
-    expect(head()).toHaveTextContent('Northwind/Home');
+    expect(head()).toHaveAttribute('title', 'Northwind / Home');
   });
 });
 
@@ -389,24 +389,24 @@ describe('going to an area', () => {
     expect(page.path).toBe('/apps/crm/movement');
     await press('Sales');
     expect(page.path).toBe('/apps/crm/customer');
-    expect(head()).toHaveTextContent('Northwind/Sales');
+    expect(head()).toHaveAttribute('title', 'Northwind / Sales');
   });
 
   it('shows the pressed area on a page that another area holds too', async () => {
     open('/apps/crm/movement');
     await press('Stock');
     go('/apps/crm/customer');
-    expect(head()).toHaveTextContent('Northwind/Stock');
+    expect(head()).toHaveAttribute('title', 'Northwind / Stock');
     await press('Sales');
     expect(page.path).toBe('/apps/crm/order');
     await press('Stock');
     expect(page.path).toBe('/apps/crm/customer');
-    expect(head()).toHaveTextContent('Northwind/Stock');
+    expect(head()).toHaveAttribute('title', 'Northwind / Stock');
   });
 
   it('gives a page to the area whose entry the person sees', () => {
     open('/apps/crm/inspection');
-    expect(head()).toHaveTextContent('Northwind/Quality');
+    expect(head()).toHaveAttribute('title', 'Northwind / Quality');
   });
 
   it('opens the record left open when it can still be read, and the first entry when it cannot', async () => {
@@ -509,10 +509,10 @@ describe('going to an area', () => {
   it('follows the page to its area when its entry is only judged after the page has opened', () => {
     permissionsState = { can: (name) => name !== 'customer', hasCapabilities: () => true };
     const view = open('/apps/crm/customer');
-    expect(head()).toHaveTextContent('Northwind/Home');
+    expect(head()).toHaveAttribute('title', 'Northwind / Home');
     permissionsState = { can: () => true, hasCapabilities: () => true };
     view.rerender(tree('/apps/crm/customer'));
-    expect(head()).toHaveTextContent('Northwind/Sales');
+    expect(head()).toHaveAttribute('title', 'Northwind / Sales');
   });
 
   it('opens the first entry when the stored page is no entry the person sees', async () => {

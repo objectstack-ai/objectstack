@@ -293,7 +293,8 @@ describe('switching to another app', () => {
     expect(page.path).toBe('/apps/expenses/trip');
   });
 
-  it('opens the workbench on the address of the home, across no redirect', () => {
+  it('opens the workbench, where the menu lists it, on its own address', () => {
+    (window as any).happyDOM.setViewport({ width: 1000, height: 900 });
     open('/apps/com.objectstack.workbench/sys_task');
     expect(localStorage).toHaveLength(0);
     rememberArea(ada, 'com.objectstack.workbench', 'platform:menu', '/sys_task');
@@ -301,7 +302,8 @@ describe('switching to another app', () => {
     openMenu();
     expect(lastPageOf('Workbench')).toBeNull();
     act(() => void fireEvent.click(row('Workbench')));
-    expect(page.path).toBe('/apps/com.objectstack.workbench/component/workbench/home');
+    expect(page.path).toBe('/apps/com.objectstack.workbench');
+    (window as any).happyDOM.setViewport({ width: 1024, height: 768 });
   });
 
   it('asks about unsaved edits, and stays when the person does', () => {

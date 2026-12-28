@@ -56,7 +56,8 @@ import { useConsoleChatDock } from '../../layout/useConsoleChatDock.js';
 import { ChatDockControlProvider } from '../../layout/chatDockControl.js';
 import { UnifiedSidebar } from '../../layout/UnifiedSidebar.js';
 import { SidebarDocsNavSlotProvider } from '../../layout/sidebarDocsNavSlot.js';
-import { ShellPageActionsScope, ShellSidebarExpandFallback } from '../../layout/ShellPageActions.js';
+import { CollapsedDocsHead, useHomeKey } from '../../layout/HomeKey.js';
+import { ShellCollapsedBar, ShellPageActionsScope, ShellSidebarExpandFallback } from '../../layout/ShellPageActions.js';
 import { primeConsoleSidebarOpen } from '../../layout/consoleSidebarRail.js';
 import { ChromeBannerHost } from '../../layout/chromeBannerHost.js';
 import { ConnectionBanner } from '../../layout/ConnectionBanner.js';
@@ -109,6 +110,7 @@ function DesktopDocsPortalShell({ children, userId }: DocsPortalShellProps) {
     activeApps.length > 0
       ? matchAppBySegment(activeApps, resolveHostAppSegment(activeApps, currentAppName))
       : undefined;
+  const homeKey = useHomeKey();
   const openApp = (segment: string) => navigate(`/apps/${segment}`);
 
   return (
@@ -124,7 +126,7 @@ function DesktopDocsPortalShell({ children, userId }: DocsPortalShellProps) {
               rightRail={chatDock.rail}
             >
               <DocsPortalShellInner>
-                <ShellPageActionsScope sidebarExpand appless>
+                <ShellPageActionsScope sidebarExpand appless appHead={homeKey === null ? null : <CollapsedDocsHead onAppChange={openApp} />}>
                   {/* The standing banners and the connection notice, at the top
                       of the content area and the content's width, as
                       `ConsoleLayout` draws them; the box keeps its height in
@@ -133,6 +135,7 @@ function DesktopDocsPortalShell({ children, userId }: DocsPortalShellProps) {
                     <ChromeBannerHost />
                     <ConnectionBanner state={connectionState} />
                   </div>
+                  <ShellCollapsedBar />
                   <div data-testid="docs-portal-shell" className="h-full lg:min-h-0">
                     <ShellSidebarExpandFallback />
                     {children}

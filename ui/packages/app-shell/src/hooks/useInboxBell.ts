@@ -32,6 +32,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { bearerAuthHeaders } from '../utils/authToken.js';
 import {
+  refreshSharedInbox,
   refreshSharedPendingApprovals,
   useSharedInboxFeed,
   useSharedPendingApprovalRequests,
@@ -164,7 +165,11 @@ export function useInboxBell(): InboxBell {
     const target = notifications.find(n => n.id === id);
     markLocallyRead([id]);
     if (!target?.notification_id) return;
-    try { await postMarkRead('read', [target.notification_id]); } catch { /* best-effort */ }
+    try {
+      await postMarkRead('read', [target.notification_id]);
+      // The counts of the home's menu and its key are cut from the same feed.
+      refreshSharedInbox();
+    } catch { /* best-effort */ }
   }, [notifications, markLocallyRead, postMarkRead]);
 
   const markAllRead = useCallback(async () => {

@@ -821,7 +821,7 @@ people who hold it.
 
 They are ordinary approvers:
 
-- the request is in each administrator's queue and counted in their bell, under
+- the request is in each administrator's queue and counted with their approvals, under
   their own `approverId`, as for any approver;
 - each is told once, by `approval.requested`;
 - the slate is addressed to the administrators, so one administrator's own
@@ -1757,7 +1757,7 @@ gets it; it names only the later step and its status, never that request's
 approvers, comments or field values.
 
 Approval **notifications deep-link into the request**: `notify()` rewrites the
-inbox action URL to `/system/approvals?request=<id>`, so clicking the bell opens
+inbox action URL to `/system/approvals?request=<id>`, so opening the notification opens
 that request's drawer directly instead of a generic list.
 
 ### Timeouts and escalation

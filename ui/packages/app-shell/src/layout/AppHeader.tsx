@@ -66,6 +66,7 @@ import { CurrentOrganizationIndicator } from './CurrentOrganizationIndicator.js'
 import { ConnectionStatus } from './ConnectionStatus.js';
 import type { ActivityItem } from './ActivityFeed.js';
 import { InboxBell } from './InboxBell.js';
+import { HomeKeyDot, InboxArrivals, useHomeKey, useHomeKeyNotice } from './HomeKey.js';
 import { AccountMenu } from './AccountMenu.js';
 import { AppSwitcher } from './AppSwitcher.js';
 import type { ConnectionState } from '@object-ui/data-objectstack';
@@ -308,7 +309,18 @@ export function AppBarCrumbTrail({
  * DECLARES a landing this is the declared one, so the mark and the post-login
  * landing name the same screen.
  */
-function ProductHomeMark({ homePath, label, className }: { homePath: string; label: string; className?: string }) {
+function ProductHomeMark({
+  homePath,
+  label,
+  waiting = false,
+  className,
+}: {
+  homePath: string;
+  label: string;
+  /** A notification or an approval waits at the home it leads to. */
+  waiting?: boolean;
+  className?: string;
+}) {
   const productName = getProductName();
   const logoUrl = getLogoUrl();
   return (
@@ -317,7 +329,7 @@ function ProductHomeMark({ homePath, label, className }: { homePath: string; lab
       data-testid="app-bar-product-home"
       aria-label={label}
       title={productName}
-      className={cn('flex size-8 max-md:size-11 shrink-0 items-center justify-center rounded-md hover:bg-accent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
+      className={cn('relative flex size-8 max-md:size-11 shrink-0 items-center justify-center rounded-md hover:bg-accent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
     >
       <span className="flex size-6 items-center justify-center overflow-hidden rounded-md bg-primary text-primary-foreground">
         {logoUrl ? (
@@ -326,6 +338,7 @@ function ProductHomeMark({ homePath, label, className }: { homePath: string; lab
           <Layers className="size-3.5" aria-hidden />
         )}
       </span>
+      {waiting && <HomeKeyDot />}
     </Link>
   );
 }
@@ -370,6 +383,10 @@ export function AppHeader({
   // objectui#7256 — the brand logo's target follows the product's DECLARED
   // landing, so the chrome cannot offer a second, contradicting "home".
   const homePath = useHomePath();
+  // objectstack#46560 — on a desktop the product mark is this bar's home key:
+  // it opens the home page and carries the dot that stands in for the bell.
+  const homeKey = useHomeKey();
+  const homeNotice = useHomeKeyNotice(homeKey !== null);
   // objectstack#35881 — on a phone inside an app the menu is the app's home
   // page. On that page and the two inbox pages the bottom bar opens
   // (`isPhoneTabRoute`), the bar's left is the app pill with the app's name,
@@ -731,9 +748,10 @@ export function AppHeader({
             pill's words for the same place (objectstack#37163). The product's
             name stays its tooltip. */}
         <ProductHomeMark
-          homePath={homePath}
+          homePath={homeKey ?? homePath}
+          waiting={homeNotice.waiting}
           label={
-            phone
+            homeKey !== null ? homeNotice.label : phone
               ? t('layout.appSwitcher.productHome', {
                   defaultValue: '{{product}} home',
                   product: getProductName(),
@@ -986,7 +1004,7 @@ export function AppHeader({
            * separate top-bar buttons (ActivityFeed, Approvals, Notifications).
            * Reduces visual noise and removes the duplicated "9+" badges.
            */}
-          {!phoneTab && <InboxBell activities={activities} />}
+          {homeKey !== null ? <InboxArrivals /> : !phoneTab && <InboxBell activities={activities} />}
 
           {/* Help & Documentation — the shared 「?」 menu (objectstack#36111:
               the page's button group draws the same component). The

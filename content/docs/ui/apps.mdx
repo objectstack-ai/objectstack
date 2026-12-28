@@ -479,7 +479,8 @@ An **area** partitions one app's navigation by business domain — Sales, Servic
 Settings — and each area carries its own independent navigation tree. The active
 area's tree is what the sidebar renders. Once more than one area is visible, the
 Console's app menu lists them under the app's name, and the first row of the
-sidebar reads *App / Area*.
+sidebar reads the open area's name alone from 1024 px wide, and *App / Area*
+below that.
 
 Pressing an area opens the page the person last had open in it, in this
 browser, and otherwise the first entry of the area they can open. A page opened
@@ -1024,6 +1025,15 @@ areas does. An app this person has not opened yet in this browser opens on its
   page was deleted or is closed to the person by now, the app's landing opens
   instead of an error.
 - The workbench is the home, so opening it always opens its first page.
+
+On a desktop (a window from 1024 px wide) every app has the **home key** at its
+top left, before the app's logo. One press opens the workbench's home. It carries
+a red dot while a notification is unread or an approval waits for the person, and
+its tooltip says how many of each: the Console draws no bell at this width, and
+both are read from the home's menu. While the sidebar is collapsed the home key
+and the app's logo stand in the page's header, and the logo still opens the app
+menu. The app menu does not list the workbench there, because the home key leads
+to it. In a narrower window the bell and the workbench's row are where they were.
 
 On a phone an app opens on its home screen, as before.
 

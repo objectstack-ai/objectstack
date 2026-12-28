@@ -36,12 +36,15 @@ import { useLastApp } from '../context/LastAppProvider.js';
 import { rememberAppReturnPage } from '../utils/appReturnPage.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { appAddressSegment, studioPackageId } from '../utils/appRoute.js';
-import { ShellAssistantFallback, ShellPageActionsScope, ShellSidebarExpandFallback } from './ShellPageActions.js';
+import { ShellAssistantFallback, ShellCollapsedBar, ShellPageActionsScope, ShellSidebarExpandFallback } from './ShellPageActions.js';
 import { ChromeBannerHost } from './chromeBannerHost.js';
 import { ConnectionBanner } from './ConnectionBanner.js';
 import { useGoHomeShortcut } from '../chrome/goHomeShortcut.js';
 import { useHomePath } from '../hooks/useHomePath.js';
 import { AppHeader } from './AppHeader.js';
+import { CollapsedAppHead, useHomeKey } from './HomeKey.js';
+import { isWorkbenchApp } from '../console/workbenchApp.js';
+import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
 import { DesignModeProvider, useDesignModeController } from './designMode.js';
 import { DesignModeBar } from './DesignModeBar.js';
 import { DesignModePageNote, DesignModeUploads } from './DesignModePageHold.js';
@@ -277,6 +280,9 @@ export function ConsoleLayout({
   }, [activeAppName, appLabel, location.pathname, location.search, location.hash]);
   const { apps: metadataApps } = useMetadata();
   const appBasePath = `/apps/${appAddressSegment(metadataApps, activeApp) ?? activeAppName}`;
+  // objectstack#46560 — the home itself has no way home and no app's logo.
+  const homeKey = useHomeKey();
+  const collapsedHead = homeKey !== null && !(isWorkbenchApp(activeApp) && !docsPage);
   // objectstack#36362 — the app's design mode, held here so it stays on from
   // page to page of the app; never on a phone, which has no 「Design mode」.
   const designMode = useDesignModeController({ appName: activeAppName, appBasePath, enabled: !phone });
@@ -438,7 +444,17 @@ export function ConsoleLayout({
         {/* objectstack#36111 — the pages under the shell draw its top-right
             button group; objectstack#36112 — and the sidebar's expand button
             at their headers' left edge while it is collapsed. */}
-        <ShellPageActionsScope sidebarExpand={!phoneDocsPage}>
+        <ShellPageActionsScope
+          sidebarExpand={!phoneDocsPage}
+          appHead={
+            collapsedHead ? (
+              <CollapsedAppHead
+                activeAppName={activeAppName}
+                onAppChange={(segment) => confirmUnsavedLeave(() => onAppChange?.(segment))}
+              />
+            ) : null
+          }
+        >
         {/* ADR-0037: unmistakable watermark while rendering the draft overlay
             (?preview=draft) — with one-click exit and one-click Publish. */}
         {/* objectui#12463 — the banners sit in one non-shrinking box, so in
@@ -463,6 +479,7 @@ export function ConsoleLayout({
         {/* objectstack#46474 — why a page that is code can't be used in the mode. */}
         <DesignModePageNote />
         </div>
+        <ShellCollapsedBar />
         {/* objectui#12463 — the route slot: the ONE flex item allowed below its
             content height (`min-h-0`). An `h-full` box whose overflow is
             visible has an automatic minimum height of its own 100%, so without
