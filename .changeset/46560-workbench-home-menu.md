@@ -13,11 +13,11 @@ Metadata-protocol: none
 
 From a window 1024 px wide:
 
-- The home's left menu starts with Home, Notifications and Approvals, then the workbench's own entries, then one row per app, **All apps** and Favorites. An app with several areas has an arrow that lists them. The home page no longer draws the apps as tiles.
+- The home's left menu starts with Home, Notifications and Approvals, then the workbench's own entries, then one row per app, **All apps** and Favorites. An app with several areas has an arrow that lists them. The Apps heading folds the list and the person's choice is kept. The home page no longer draws the apps as tiles.
 - Notifications shows how many are unread, Approvals how many wait for the person.
 - Home, Notifications and Approvals come from the Console: an override of the workbench can no longer leave them out, reorder them or relabel them. **An environment that had hidden Approvals in its override gets the entry back**, where the approvals service runs.
 - `tabPermissions: { workbench: 'hidden' }` takes the workbench's own entries (Tasks, Notes, People) out of that person's menu. The home, its three fixed entries and the apps stay.
-- An administrator who may customize the workbench finds **Customize home** at the top right of the home page.
+- An administrator who may customize the workbench finds **Customize home** at the top right of the home page. It opens the home page in Studio's page editor, where each of the home's blocks now shows as a named card instead of "Unknown component type", and **Add block** offers the home's blocks the page does not have.
 - The home page lists what the person opened last on the right of the activity feed, and the home's left menu no longer has a Recent section. An override of the home page that leaves out `workbench:recent` shows none. Inside an app the menu keeps its own.
 
 At every width:

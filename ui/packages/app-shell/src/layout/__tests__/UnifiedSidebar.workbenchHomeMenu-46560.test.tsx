@@ -222,6 +222,16 @@ describe('the workbench home’s left menu (objectstack#46560)', () => {
     }
   });
 
+  it('the Apps heading folds the apps and opens them again', async () => {
+    renderHome();
+    const heading = screen.getByRole('button', { name: 'Apps' });
+    expect(heading).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(heading);
+    expect(menu()).toEqual(['Home', 'Notifications', 'Approvals', 'Tasks', 'Pipeline board']);
+    await userEvent.click(heading);
+    expect(menu()).toContain('ERP');
+  });
+
   it('no Recent section: the home page lists the recent items', () => {
     renderHome();
     expect(screen.queryByText('Recent')).not.toBeInTheDocument();

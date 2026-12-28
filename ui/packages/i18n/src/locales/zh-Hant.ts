@@ -4452,7 +4452,7 @@ const zhHant = {
       empty: '管理員還沒有為你開通應用',
     },
     // objectstack#46560 — the home menu's way to its page and menu in Studio.
-    customizeHome: '自訂首頁',
+    customizeHome: '定製首頁',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: '你想先用來做什麼？',
@@ -4674,7 +4674,7 @@ const zhHant = {
       productHome: '{{product}} 首頁',
       addApp: '新增應用',
       areasOf: '{{app}} 的模組',
-      lastPage: '上次在「{{page}}」',
+      lastPage: '上次在“{{page}}”',
     },
     systemNav: {
       systemSettings: '系統設定',

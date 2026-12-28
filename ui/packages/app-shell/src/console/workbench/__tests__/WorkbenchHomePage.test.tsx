@@ -116,10 +116,14 @@ const HOME_WITH_TASKS = {
     ),
   })),
 };
+let studioEntryAsked: string | null = null;
 let studioEntry: { path: string; posture: 'edit' | 'view' } | null = null;
 vi.mock('../../../hooks/useStudioDesignGate', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useStudioEntryGate: () => studioEntry,
+  useStudioEntryGate: (path: string | null) => {
+    studioEntryAsked = path;
+    return studioEntry;
+  },
 }));
 // The `page` list the provider serves (a hand-rolled context: always ready).
 let pagesFixture: any[] = [WORKBENCH_HOME_PAGE];
@@ -331,6 +335,8 @@ describe('WorkbenchHomePage', () => {
     const second = render(<WorkbenchHomePage />);
     const button = screen.getByTestId('workbench-customize-home');
     expect(button.parentElement).toContainElement(screen.getByTestId('home-work-summary'));
+    // The home's own page in the page editor, not the package's overview.
+    expect(studioEntryAsked).toBe('/studio/com.objectstack.workbench/metadata/page/workbench_home');
     second.unmount();
 
     setViewportWidth(DOCK_WIDTH);

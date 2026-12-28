@@ -776,6 +776,7 @@ export function UnifiedSidebar({
     [setSectionOpen],
   );
   const onRecentOpenChange = React.useCallback((open: boolean) => setSectionOpen('recent', open), [setSectionOpen]);
+  const onAppsOpenChange = React.useCallback((open: boolean) => setSectionOpen('apps', open), [setSectionOpen]);
   const recentLabelId = React.useId();
 
   // objectstack#35881 — on a phone the app's root is the app's home, its whole
@@ -1042,7 +1043,9 @@ export function UnifiedSidebar({
              favoritesCollapsed={!sections.favorites}
              // objectstack#39946 — the workbench's Favorites follow its menu.
              favoritesPlacement={workbench ? 'end' : 'start'}
-             afterEntries={homeMenu ? <HomeAppsSection apps={apps} /> : undefined}
+             afterEntries={
+               homeMenu ? <HomeAppsSection apps={apps} open={sections.apps} onOpenChange={onAppsOpenChange} /> : undefined
+             }
              onFavoritesCollapsedChange={where === 'home' ? undefined : onFavoritesCollapsedChange}
              pinnedOrder={pinnedIds}
              onPinnedReorder={reorderPins}

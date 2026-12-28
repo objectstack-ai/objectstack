@@ -10,7 +10,8 @@
  *   list belongs to the menu, so no layout of the home page can take away the
  *   way into an app. An app this person sees two or more areas of carries an
  *   arrow that opens them under its row, closed until pressed; the areas are
- *   the ones the app menu lists (`MenuAppAreas`).
+ *   the ones the app menu lists (`MenuAppAreas`). The section folds, and the
+ *   person's choice is kept (`SidebarSectionsProvider`).
  *
  * @module
  */
@@ -19,10 +20,6 @@ import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Layers, LayoutGrid } from 'lucide-react';
 import {
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarMenu,
   SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -32,6 +29,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { NavigationGroupSection } from '@object-ui/layout';
 import { getIcon } from '../utils/getIcon.js';
 import { getLogoUrl, getProductName } from '../runtime-config.js';
 import { appIdentityKey } from '../utils/appRoute.js';
@@ -127,8 +125,19 @@ function HomeAppRow({ app, appKey, areasOf }: { app: any; appKey: string; areasO
   );
 }
 
-/** The person's apps, in the switchers' order, and the panel of every app they may open. */
-export function HomeAppsSection({ apps }: { apps: readonly any[] }) {
+/**
+ * The person's apps, in the switchers' order, and the panel of every app they
+ * may open. The heading folds the section, as Favorites' does.
+ */
+export function HomeAppsSection({
+  apps,
+  open,
+  onOpenChange,
+}: {
+  apps: readonly any[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const { t } = useObjectTranslation();
   const launcher = useLauncherApps(apps);
   const addAppsKind = useWorkbenchAddAppsKind();
@@ -139,39 +148,34 @@ export function HomeAppsSection({ apps }: { apps: readonly any[] }) {
   const listed = appSwitcherOrder(launcher.apps).filter(isProductApp);
   const allApps = t('workbench.dock.allApps', { defaultValue: 'All apps' });
   return (
-    <SidebarGroup className="pt-1" role="group" aria-labelledby={headingId} data-testid="sidebar-home-apps">
-      <SidebarGroupLabel id={headingId} className="text-muted-foreground">
-        {t('workbench.dock.label', { defaultValue: 'Apps' })}
-      </SidebarGroupLabel>
-      <SidebarGroupContent>
-        <SidebarMenu>
-          <MenuAppAreas apps={apps} listed={listed} open={null}>
-            {(areasOf) =>
-              listed.map((app) => {
-                const key = appIdentityKey(apps, app) ?? app.name;
-                return <HomeAppRow key={key} app={app} appKey={key} areasOf={areasOf} />;
-              })
-            }
-          </MenuAppAreas>
-          {listed.length === 0 && addAppsKind === null && (
-            <li className="px-2 py-1.5 text-sm text-muted-foreground" data-testid="sidebar-home-apps-empty">
-              {t('workbench.dock.empty', { defaultValue: 'No apps have been set up for you yet' })}
-            </li>
-          )}
-          <SidebarMenuItem>
-            <WorkbenchAllAppsPanel launcherApps={launcher.apps} routeApps={apps}>
-              <SidebarMenuButton
-                aria-haspopup="dialog"
-                className="text-muted-foreground"
-                data-testid="sidebar-home-all-apps"
-              >
-                <LayoutGrid aria-hidden />
-                <span>{allApps}</span>
-              </SidebarMenuButton>
-            </WorkbenchAllAppsPanel>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarGroupContent>
-    </SidebarGroup>
+    <NavigationGroupSection
+      label={t('workbench.dock.label', { defaultValue: 'Apps' })}
+      open={open}
+      onOpenChange={onOpenChange}
+      labelId={headingId}
+      data-testid="sidebar-home-apps"
+    >
+      <MenuAppAreas apps={apps} listed={listed} open={null}>
+        {(areasOf) =>
+          listed.map((app) => {
+            const key = appIdentityKey(apps, app) ?? app.name;
+            return <HomeAppRow key={key} app={app} appKey={key} areasOf={areasOf} />;
+          })
+        }
+      </MenuAppAreas>
+      {listed.length === 0 && addAppsKind === null && (
+        <li className="px-2 py-1.5 text-sm text-muted-foreground" data-testid="sidebar-home-apps-empty">
+          {t('workbench.dock.empty', { defaultValue: 'No apps have been set up for you yet' })}
+        </li>
+      )}
+      <SidebarMenuItem>
+        <WorkbenchAllAppsPanel launcherApps={launcher.apps} routeApps={apps}>
+          <SidebarMenuButton aria-haspopup="dialog" className="text-muted-foreground" data-testid="sidebar-home-all-apps">
+            <LayoutGrid aria-hidden />
+            <span>{allApps}</span>
+          </SidebarMenuButton>
+        </WorkbenchAllAppsPanel>
+      </SidebarMenuItem>
+    </NavigationGroupSection>
   );
 }

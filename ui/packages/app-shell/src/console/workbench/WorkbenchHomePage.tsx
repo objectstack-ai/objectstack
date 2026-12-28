@@ -172,7 +172,10 @@ export function WorkbenchHomePage() {
   const approvalsShown = inbox.pendingApprovalsReadable && approvalsServed;
 
   const customize = desktop ? (
-    <CustomizeHomeButton workbench={(apps ?? []).find((app: any) => app?._packageId === WORKBENCH_APP_PACKAGE_ID)} />
+    <CustomizeHomeButton
+      workbench={(apps ?? []).find((app: any) => app?._packageId === WORKBENCH_APP_PACKAGE_ID)}
+      pageName={WORKBENCH_HOME_PAGE_NAME}
+    />
   ) : undefined;
   const customizeInGreeting = workbenchHomeOpensWithGreeting(page);
 
