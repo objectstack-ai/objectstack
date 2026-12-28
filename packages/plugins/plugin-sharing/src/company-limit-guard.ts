@@ -56,9 +56,12 @@
  * the first one added. SQLite has one writer.
  *
  * Each write counts by itself, and the log says so once, where nothing can be
- * held: a driver with no transactions or no row locks, a unit stored with no
- * organization, seed data written while the server starts, an organization that
- * is not found, and one on another datasource than its units.
+ * held: a write of a unit that has no transaction, a driver with no row locks, a
+ * unit stored with no organization, seed data written while the server starts, a
+ * deployment with no organization records, an organization that is not found, and
+ * one on another datasource than its units. A write has no transaction where the
+ * driver has none, and where the units are not on the default datasource, the
+ * only one the engine opens a transaction on.
  *
  * ## When it is bound
  *
@@ -288,7 +291,7 @@ export function bindCompanyLimitGuard(engine: CompanyLimitEngine, options: Compa
     if (options.requireTransaction !== true) {
       return options.starting === true
         ? countedWithoutHold('debug', 'the server is starting', organizationId)
-        : countedWithoutHold('info', 'the database has no transactions', organizationId);
+        : countedWithoutHold('info', 'a write of a business unit has no transaction here', organizationId);
     }
     if (!engine.getSchema?.(ORGANIZATION_OBJECT)) {
       return countedWithoutHold('debug', 'this deployment has no organization records', organizationId);

@@ -358,11 +358,11 @@ describe('a count that nothing holds is in the log, once', () => {
     expect(warn.mock.calls[0]![0]).toContain('the organization the unit names was not found');
   });
 
-  it('as information where the database has no transactions', async () => {
+  it('as information where a write of a unit has no transaction', async () => {
     const { engine, warn, info, debug } = await boot({ requireTransaction: false });
     await add(engine, 'acme', 'company');
     expect([...warn.mock.calls, ...debug.mock.calls]).toEqual([]);
-    expect(info.mock.calls.map(([message]) => message)).toEqual([expect.stringContaining('the database has no transactions')]);
+    expect(info.mock.calls.map(([message]) => message)).toEqual([expect.stringContaining('a write of a business unit has no transaction here')]);
   });
 
   it('at debug level while the server starts, and not at all where it is held', async () => {
