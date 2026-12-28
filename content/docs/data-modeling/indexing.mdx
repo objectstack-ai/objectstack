@@ -151,6 +151,13 @@ platform never looks a record up by it alone:
   index, is refused with a `400`. In an import, add `owning_company_id` to the key
   and to each row, or match on a field that is unique in the organization.
 
+**A record that changes company takes its number along.** Where the new company
+already has that number, that one record is refused and the others move. The
+[preview of a move](/docs/api/data-api#post-dataobjectmove-companypreview) names
+those records before anything is written, and
+[`os migrate owning-companies`](/docs/deployment/cli#os-migrate-owning-companies)
+leaves such an old record without a company and lists it.
+
 **Changing the scope of a stored object.** `os migrate plan` shows the change and
 `os migrate apply` makes it. A start alone does not, except in development with
 `autoMigrate: 'safe'`. Until then the old index stands, and a second company's

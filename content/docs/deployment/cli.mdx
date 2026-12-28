@@ -2195,6 +2195,15 @@ it ended: run the command again. Organizations are done one after the other, eac
 its own business units. There is no `--object`: a record made from one that the run left
 out would get its owner's company instead, for good.
 
+**A number its company already has.** A field can be
+[unique inside a company](/docs/data-modeling/indexing#one-holder-per-company).
+Where a record of the company already holds an old record's value, the old record is
+left without a company and listed, in the dry run and after `--apply`, with the
+company it belongs to. Of two old records with one value, the one with the lower id is
+filled. (Among objects that name each other, it is the one decided first.) This is
+not a failed write, so the run exits 0. Change the value on one of the two records and
+run the command again. `--json` lists every one in `report.duplicates`.
+
 **Only this column changes.** Hooks and flows do not run, the time and the author of the
 last change stay, and the audit log gets no entry. (A record whose `updated_at` is empty
 gets the time of the run.) An edit that a person saves meanwhile keeps its own time. It is still an update: a record that
