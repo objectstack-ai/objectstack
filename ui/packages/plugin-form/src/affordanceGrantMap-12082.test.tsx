@@ -1044,6 +1044,9 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // ── runner ──
   'packages/runner/src/lib/mockDataSource.ts :: MockDataSource > batchTransaction :: batch': door(ADAPTER),
   // ── console ──
+  // The named form page's edit save. The page refuses to draw the form where the row reads closed.
+  'apps/console/src/components/FormPage.tsx :: FormPage > handleSubmit :: update':
+    mapped(['editFormFields'], 'apps/console/src/components/FormPage.tsx'),
   // objectstack#39902 — the language write moved from the profile page's
   // card to the Account app's Preferences page.
   'apps/console/src/pages/system/PreferencesPage.tsx :: AccountLanguageCard > useDeploymentDefault :: update':
