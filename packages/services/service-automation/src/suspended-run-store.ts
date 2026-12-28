@@ -338,6 +338,8 @@ export class InMemorySuspendedRunStore implements SuspendedRunStore, ParksSuspen
  *
  * ⛔ Not members of {@link SuspendedRunStore}: they change no answer, and a store
  * without them reads as before. The engine asks through an optional call.
+ *
+ * @internal The engine's own door to the store it ships with; not for a host.
  */
 export interface StoredRunHints {
   /**
@@ -350,7 +352,8 @@ export interface StoredRunHints {
    * run: whose organization it is in, who started it, which screen it shows.
    * Until {@link endDoorReads}, and never past the inbound request, they are
    * answered from ONE read of the run's pause and history rows. Outside a
-   * request nothing is held.
+   * request nothing is held. A write of the store, by any request of the
+   * process, ends it as well, and so does a write still under way.
    */
   beginDoorReads(runId: string): void;
   /**
@@ -371,6 +374,8 @@ const ABSENT_IDS_MAX = 10_000;
 interface DoorReads {
   readonly runId?: string;
   readonly openedAt?: number;
+  /** {@link ObjectStoreSuspendedRunStore.changes} when it opened. */
+  readonly changes?: number;
   rows?: Promise<{ pause: any; ended: any }>;
 }
 
@@ -401,6 +406,12 @@ export interface SuspendedRunStoreEngine {
    * when no unit is open.
    */
   runOutsideOpenUnits?<T>(body: () => T): T;
+  /**
+   * [#46524] Call `settled` once the unit of work a write just ran in has ended,
+   * at once where none is open. Optional: without it a write counts as over when
+   * its statement returns.
+   */
+  runWhenOpenUnitSettles?(settled: () => void): void;
   /**
    * Run `body` in one transaction of the default datasource, or in the one
    * already open, with the context its calls are made under: `ObjectQL`'s
@@ -479,6 +490,9 @@ export class ObjectStoreSuspendedRunStore
   private readonly absent = new Set<string>();
   /** [#46524] {@link beginDoorReads}, by inbound request. Gone with the request. */
   private readonly doorReads = new WeakMap<InboundRequest, DoorReads>();
+  /** [#46524] Counts every start and every end of a write of this store; {@link writing} is how many have not ended. */
+  private changes = 0;
+  private writing = 0;
 
   constructor(
     private readonly engine: SuspendedRunStoreEngine,
@@ -563,7 +577,15 @@ export class ObjectStoreSuspendedRunStore
     row: Record<string, unknown>,
     patch: () => Record<string, unknown>,
   ): Promise<'inserted' | 'updated'> {
-    this.endDoorReads();
+    return this.changing(() => this.upsert(id, row, patch));
+  }
+
+  /** The body of {@link write}. */
+  private async upsert(
+    id: string,
+    row: Record<string, unknown>,
+    patch: () => Record<string, unknown>,
+  ): Promise<'inserted' | 'updated'> {
     const now = new Date().toISOString();
     const insert = () => this.engine.insert(TABLE, { ...row, created_at: now, updated_at: now }, { context: SYSTEM_CTX });
     const present = async (): Promise<boolean> => {
@@ -586,11 +608,32 @@ export class ObjectStoreSuspendedRunStore
     return 'updated';
   }
 
-  /** Rows of `runId` are about to be written past {@link write}: nothing known or held of them stands. */
+  /**
+   * Run `write`, a write of run rows, and end what every door of the process
+   * holds, whoever's request it is: another one may be taking the run on right
+   * now. ⛔ Not the writing request's alone: a door answered the old pause after
+   * that would read as "the store holds it", and the engine would then drop a
+   * run whose next pause it could only keep in memory (`loadSuspendedRunStrict`).
+   *
+   * A write counts from its start until the unit of work it ran in has ended:
+   * a read beside it may still be answered the row from before.
+   */
+  private async changing<T>(write: () => Promise<T>): Promise<T> {
+    this.changes += 1;
+    this.writing += 1;
+    const settled = () => { this.changes += 1; this.writing -= 1; };
+    try {
+      return await write();
+    } finally {
+      if (typeof this.engine.runWhenOpenUnitSettles === 'function') this.engine.runWhenOpenUnitSettles(settled);
+      else settled();
+    }
+  }
+
+  /** Rows of `runId` are about to be written past {@link write}: nothing known of them stands. */
   private writtenElsewhere(runId: string): void {
     this.absent.delete(runId);
     this.absent.delete(HISTORY_PREFIX + runId);
-    this.endDoorReads();
   }
 
   private noteAbsent(id: string): void {
@@ -598,19 +641,21 @@ export class ObjectStoreSuspendedRunStore
     this.absent.add(id);
   }
 
-  /** {@link StoredRunHints.noteMinted}. */
+  /** {@link StoredRunHints.noteMinted}. @internal */
   noteMinted(runId: string): void {
     this.noteAbsent(runId);
     this.noteAbsent(HISTORY_PREFIX + runId);
   }
 
-  /** {@link StoredRunHints.beginDoorReads}. */
+  /** {@link StoredRunHints.beginDoorReads}. @internal */
   beginDoorReads(runId: string): void {
     const request = currentInboundRequest();
-    if (request && !this.doorReads.has(request)) this.doorReads.set(request, { runId, openedAt: performance.now() });
+    if (request && !this.doorReads.has(request)) {
+      this.doorReads.set(request, { runId, openedAt: performance.now(), changes: this.changes });
+    }
   }
 
-  /** {@link StoredRunHints.endDoorReads}. Asked by every write of this store too. */
+  /** {@link StoredRunHints.endDoorReads}. A write of this store ends every door's by itself ({@link changing}). @internal */
   endDoorReads(): void {
     const request = currentInboundRequest();
     if (request) this.doorReads.set(request, {});
@@ -618,13 +663,14 @@ export class ObjectStoreSuspendedRunStore
 
   /**
    * The pause and history rows of `runId` as the door of this request read
-   * them, or `undefined` where no door asks about that run. Read once; a read
-   * that fails is not kept.
+   * them, or `undefined` where no door asks about that run or a write has been
+   * under way since it did. Read once; a read that fails is not kept.
    */
   private doorRows(runId: string): DoorReads['rows'] {
     const request = currentInboundRequest();
     const door = request && this.doorReads.get(request);
-    if (door?.runId !== runId || performance.now() - (door.openedAt ?? 0) >= DOOR_READS_MAX_MS) return undefined;
+    if (door?.runId !== runId || this.writing > 0 || door.changes !== this.changes) return undefined;
+    if (performance.now() - (door.openedAt ?? 0) >= DOOR_READS_MAX_MS) return undefined;
     if (!door.rows) {
       const ended = HISTORY_PREFIX + runId;
       const rows = this.engine
@@ -672,14 +718,13 @@ export class ObjectStoreSuspendedRunStore
   }
 
   async delete(runId: string): Promise<void> {
-    this.endDoorReads();
     if (typeof this.engine.delete !== 'function') {
       this.logger?.warn?.(
         `[automation] ObjectStoreSuspendedRunStore: engine has no delete(); suspended run '${runId}' row not removed`,
       );
       return;
     }
-    await this.engine.delete(TABLE, { where: { id: runId }, context: SYSTEM_CTX });
+    await this.changing(() => this.engine.delete!(TABLE, { where: { id: runId }, context: SYSTEM_CTX }));
   }
 
   /**
@@ -814,8 +859,7 @@ export class ObjectStoreSuspendedRunStore
     }
     const where: Record<string, unknown> = { id: runId, node_id: parkedAt.nodeId };
     if (parkedAt.correlation !== undefined) where.correlation = parkedAt.correlation;
-    this.endDoorReads();
-    const affected = await this.engine.delete(TABLE, { where, multi: true, context: SYSTEM_CTX });
+    const affected = await this.changing(() => this.engine.delete!(TABLE, { where, multi: true, context: SYSTEM_CTX }));
     if (typeof affected !== 'number') {
       // ⛔ NOT `'unsupported'`, and this is the whole of #15832. The
       // compare-and-set is COMMITTED; its verdict is unreadable and
@@ -839,13 +883,13 @@ export class ObjectStoreSuspendedRunStore
   /** {@link ParksSuspensionIfAbsent}: ./suspension-park-if-absent.ts is its contract and its body. */
   parkIfAbsent(run: SuspendedRun): Promise<SuspensionParkOutcome> {
     this.writtenElsewhere(run.runId);
-    return parkRowIfAbsent(this.engine, run.runId, this.serialize(run));
+    return this.changing(() => parkRowIfAbsent(this.engine, run.runId, this.serialize(run)));
   }
 
   /** {@link TakesConsumedSuspension}: ./suspension-park-if-absent.ts is its contract and its body. */
   takeConsumed(run: SuspendedRun, from: RunRecord): Promise<ConsumedSuspensionTakeOutcome> {
     this.writtenElsewhere(run.runId);
-    return takeConsumedRow(this.engine, {
+    return this.changing(() => takeConsumedRow(this.engine, {
       runId: run.runId,
       pause: this.serialize(run),
       historyId: HISTORY_PREFIX + run.runId,
@@ -857,7 +901,7 @@ export class ObjectStoreSuspendedRunStore
           `life of this process a restored run keeps it until its next terminal write, and a restore issued before ` +
           `that write lands can put the same pause back again.`,
       ),
-    });
+    }));
   }
 
   /**
@@ -1237,7 +1281,7 @@ export class ObjectStoreSuspendedRunStore
       .slice(max, max + OVERFLOW_PRUNE_BATCH);
     for (const row of overflow) {
       try {
-        await this.engine.delete(TABLE, { where: { id: row.id }, context: SYSTEM_CTX });
+        await this.changing(() => this.engine.delete!(TABLE, { where: { id: row.id }, context: SYSTEM_CTX }));
       } catch (err) {
         // [#38303] A prune elsewhere (another process over the same table;
         // within this store the prunes of a flow are serialised above) can

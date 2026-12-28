@@ -14,6 +14,8 @@
  * - A row that cannot be there yet is inserted without a look.
  */
 
+import { AsyncResource } from 'node:async_hooks';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withRequestGrantRows } from '@objectstack/core';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -115,6 +117,10 @@ async function boot() {
         },
     };
 }
+
+/** Outside every request: what runs in it opens a request of its own. */
+const elsewhere = new AsyncResource('another-request');
+const anotherRequest = <T>(fn: () => Promise<T>) => elsewhere.runInAsyncScope(() => withRequestGrantRows(fn));
 
 type Rig = Awaited<ReturnType<typeof boot>>;
 
@@ -284,6 +290,77 @@ describe('what acts on the run reads it as it is stored then', () => {
             await rig.elsewhere.remove(runId);
             expect((await rig.door(runId)).organization, 'and nothing is held any more').toBeNull();
         });
+    });
+});
+
+describe('another request that takes the run on ends what this one holds', () => {
+    it('and a run it could keep in memory only stays resumable', async () => {
+        const rig = await boot();
+        const runId = await rig.start('two');
+        await withRequestGrantRows(async () => {
+            expect((await rig.door(runId)).title).toBe('first');
+            // A second click: it takes the pause, and the next one cannot be stored.
+            await anotherRequest(async () => {
+                rig.before.insert = async () => { throw new Error('disk full'); };
+                expect(await rig.engine.resume(runId, {})).toMatchObject({ success: true, status: 'paused' });
+            });
+            expect(await rig.rows(), 'nothing is stored of it').toEqual([]);
+            // The old pause here would read as "the store holds the run", and the next read would lose it.
+            expect((await rig.door(runId)).title).toBe('second');
+            expect(await rig.engine.resume(runId, {})).toMatchObject({ success: true });
+        });
+        await vi.waitFor(async () => expect((await rig.rows()).map((row) => row.status)).toEqual(['completed']));
+    });
+
+    it('a door that reads beside its write holds nothing', async () => {
+        const rig = await boot();
+        const runId = await rig.start('one');
+        let started!: () => void;
+        const underWay = new Promise<void>((resolve) => { started = resolve; });
+        let land!: () => void;
+        const mayLand = new Promise<void>((resolve) => { land = resolve; });
+        rig.before.delete = async () => { started(); await mayLand; };
+        const claim = anotherRequest(() => rig.store.claimSuspension(runId, { nodeId: 'first' }));
+        await underWay;
+        await withRequestGrantRows(async () => {
+            rig.store.beginDoorReads(runId);
+            expect(await rig.store.load(runId), 'the write has not landed').not.toBeNull();
+            land();
+            expect(await claim).toBe('claimed');
+            expect(await rig.store.load(runId)).toBeNull();
+        });
+    });
+
+    it('nor does one that reads before the unit of work the write ran in has ended', async () => {
+        // An engine whose unit of work this test ends: until then a reader beside it gets the row from before.
+        const settles: Array<() => void> = [];
+        const row = { id: 'run_a', status: 'paused', node_id: 'first', flow_name: 'one', started_at: new Date().toISOString() };
+        let stored: Row[] = [row];
+        let finds = 0;
+        const store = new ObjectStoreSuspendedRunStore({
+            async find() { finds += 1; return stored; },
+            async insert() {}, async update() {}, async delete() { return 1; },
+            runWhenOpenUnitSettles(settled: () => void) { settles.push(settled); },
+        } as never, logger);
+        await store.delete('run_a');
+        await withRequestGrantRows(async () => {
+            store.beginDoorReads('run_a');
+            expect(await store.load('run_a')).not.toBeNull();
+            expect(await store.load('run_a')).not.toBeNull();
+            expect(finds, 'each read its own while the unit is open').toBe(2);
+            stored = [];
+            for (const settled of settles.splice(0)) settled();
+            expect(await store.load('run_a')).toBeNull();
+        });
+        // Over and done with: the next request holds again.
+        stored = [row];
+        finds = 0;
+        await withRequestGrantRows(async () => {
+            store.beginDoorReads('run_a');
+            await store.load('run_a');
+            await store.load('run_a');
+        });
+        expect(finds).toBe(1);
     });
 });
 
