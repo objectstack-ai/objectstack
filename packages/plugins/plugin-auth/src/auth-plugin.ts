@@ -19,6 +19,7 @@ import {
   AUTHZ_STORE_UNAVAILABLE_STATUS,
   publicOriginService,
   runAfterBoot,
+  runBesideBoot,
   storedHookRow,
   type RequestAuthService,
 } from '@objectstack/core';
@@ -1531,14 +1532,21 @@ export class AuthPlugin implements Plugin {
     // earlier version opened them, during an upgrade too) are ended, so a
     // provider delete ends every session it vouched for
     // (`sso-sign-in-renewal.ts`); every boot, and never throws either.
+    // [#46671] It runs beside the handlers behind it, up to the first one that
+    // reads the grants it may remove: the default-organization bootstrap, and
+    // whatever a later plugin does at this phase.
+    let ssoAccessSwept: Promise<void> | undefined;
     ctx.hook('kernel:ready', async () => {
       let ql: IDataEngine | undefined;
       try { ql = ctx.getService<IDataEngine>('objectql'); } catch { ql = undefined; }
       if (!ql) {
         try { ql = ctx.getService<IDataEngine>('data'); } catch { ql = undefined; }
       }
-      await reportSsoProviderAccessSweep(ql, ctx.logger);
-      await runSsoSignInRenewal(ql, ctx.logger);
+      const engine = ql;
+      ssoAccessSwept = runBesideBoot(ctx, 'kernel:ready', 'auth: access left by deleted SSO providers', async () => {
+        await reportSsoProviderAccessSweep(engine, ctx.logger);
+        await runSsoSignInRenewal(engine, ctx.logger);
+      });
     });
 
     // The two auth SMS topics and the administrator-unlink notice topic,
@@ -1563,8 +1571,9 @@ export class AuthPlugin implements Plugin {
     // write before that is refused
     // (`SETTINGS_ENGINE_NOT_BOUND`). Registered independently of
     // `registerRoutes`: the policy is judged wherever keys are admitted.
+    // [#46671] Nothing else at this phase reads the anchor, so the boot goes on beside it.
     ctx.hook('kernel:bootstrapped', async () => {
-      await this.recordApiKeyPolicyStart(ctx);
+      void runBesideBoot(ctx, 'kernel:bootstrapped', 'auth: API-key policy start', () => this.recordApiKeyPolicyStart(ctx));
     });
 
     // Setup App translations are now loaded by `PlatformObjectsPlugin`
@@ -1944,90 +1953,96 @@ export class AuthPlugin implements Plugin {
     // ⚠️ #11663's re-anchor legs (L2 #11970 / L4 #11974) will rewrite this
     // elevation surface: move THIS call, not the predicate — the message and
     // its controls travel with the module.
+    //
+    // [#46671] It only reads and reports, so the boot goes on beside it. The two
+    // development seeds below create accounts, and wait for it.
+    let signInReported: Promise<void> | undefined;
     ctx.hook('kernel:ready', async () => {
-      let emailSvc: IEmailService | undefined;
-      try { emailSvc = ctx.getService<IEmailService>('email'); } catch { emailSvc = undefined; }
-      // The auth manager's own view: a host can hand a transport straight to
-      // `AuthManager` without ever registering the kernel `email` service, and
-      // the sibling hook below injects the service into it. Reading BOTH makes
-      // this hook's answer independent of hook registration order.
-      let pub: SignInPathConfigView | undefined;
-      try { pub = this.authManager?.getPublicConfig(); } catch { pub = undefined; }
-      const hasEmailTransport = !!emailSvc || !!this.authManager?.hasEmailTransport();
-      const hasFederatedSignIn =
-        (pub?.socialProviders?.length ?? 0) > 0 || pub?.features?.sso === true;
-      // [#12751] The third wiring fact: what the store says about the declared
-      // owner's account. Probed only when the answer can matter (walled +
-      // owner declared + neither transport nor federated sign-in wired), so
-      // every other boot pays nothing. This hook runs BEFORE the dev-seed
-      // hook below (registration order), so the probe reads the pre-seed
-      // store — the predicate's dev-seed clauses are written for exactly
-      // that reading.
-      let ql: IDataEngine | undefined;
-      try { ql = ctx.getService<IDataEngine>('objectql'); } catch { ql = undefined; }
+      signInReported = runBesideBoot(ctx, 'kernel:ready', 'auth: sign-in report', async () => {
+        let emailSvc: IEmailService | undefined;
+        try { emailSvc = ctx.getService<IEmailService>('email'); } catch { emailSvc = undefined; }
+        // The auth manager's own view: a host can hand a transport straight to
+        // `AuthManager` without ever registering the kernel `email` service, and
+        // the sibling hook below injects the service into it. Reading BOTH makes
+        // this hook's answer independent of hook registration order.
+        let pub: SignInPathConfigView | undefined;
+        try { pub = this.authManager?.getPublicConfig(); } catch { pub = undefined; }
+        const hasEmailTransport = !!emailSvc || !!this.authManager?.hasEmailTransport();
+        const hasFederatedSignIn =
+          (pub?.socialProviders?.length ?? 0) > 0 || pub?.features?.sso === true;
+        // [#12751] The third wiring fact: what the store says about the declared
+        // owner's account. Probed only when the answer can matter (walled +
+        // owner declared + neither transport nor federated sign-in wired), so
+        // every other boot pays nothing. This hook runs BEFORE the dev-seed
+        // hook below (registration order), so the probe reads the pre-seed
+        // store — the predicate's dev-seed clauses are written for exactly
+        // that reading.
+        let ql: IDataEngine | undefined;
+        try { ql = ctx.getService<IDataEngine>('objectql'); } catch { ql = undefined; }
 
-      // [#14353] "Can ANYONE sign in?" — asked UNCONDITIONALLY, because it is
-      // independent of all four preconditions below: a deployment that is
-      // unwalled, or declares no owner, or wires an email transport is just as
-      // unrecoverable when it has human rows and no `sys_account` row. This is
-      // the family's ONE store read: the human-population page is paged here
-      // and the answer handed to the walled-owner probe, so no boot pages
-      // `sys_user` twice. Cost on a fresh store is a single bounded page.
-      const reachability = await probeSignInReachability(ql);
-      // [#15074] …and the fact that decides whether "humans, zero accounts" is
-      // a dead end AT ALL on this deployment: does it sign people in through an
-      // identity provider, which needs no `sys_account` row of its own? On a
-      // platform-SSO tenant kernel that population is the HEALTHY one, and the
-      // report's "NOBODY CAN SIGN IN" was false on every boot. The resolver
-      // pays for its bounded provider read only when the answer can change what
-      // is reported; a deployment with no delegated path is untouched and still
-      // reports at `error`.
-      // [#20861] The plugin's own options ride along as the fourth fact: a
-      // handoff route the HOST owns never appears in `pub`, so the host's
-      // `hostSignInHandoff` declaration is the only place the gate can read it.
-      const signInPath = await probeSignInPathWiring(reachability, pub, ql, this.options);
-      const deadEnd = reportIfNoSignInAccountExists(reachability, ctx.logger, signInPath);
+        // [#14353] "Can ANYONE sign in?" — asked UNCONDITIONALLY, because it is
+        // independent of all four preconditions below: a deployment that is
+        // unwalled, or declares no owner, or wires an email transport is just as
+        // unrecoverable when it has human rows and no `sys_account` row. This is
+        // the family's ONE store read: the human-population page is paged here
+        // and the answer handed to the walled-owner probe, so no boot pages
+        // `sys_user` twice. Cost on a fresh store is a single bounded page.
+        const reachability = await probeSignInReachability(ql);
+        // [#15074] …and the fact that decides whether "humans, zero accounts" is
+        // a dead end AT ALL on this deployment: does it sign people in through an
+        // identity provider, which needs no `sys_account` row of its own? On a
+        // platform-SSO tenant kernel that population is the HEALTHY one, and the
+        // report's "NOBODY CAN SIGN IN" was false on every boot. The resolver
+        // pays for its bounded provider read only when the answer can change what
+        // is reported; a deployment with no delegated path is untouched and still
+        // reports at `error`.
+        // [#20861] The plugin's own options ride along as the fourth fact: a
+        // handoff route the HOST owns never appears in `pub`, so the host's
+        // `hostSignInHandoff` declaration is the only place the gate can read it.
+        const signInPath = await probeSignInPathWiring(reachability, pub, ql, this.options);
+        const deadEnd = reportIfNoSignInAccountExists(reachability, ctx.logger, signInPath);
 
-      let ownerAccountState: WalledOwnerAccountState = 'unknown';
-      if (
-        !hasEmailTransport &&
-        !hasFederatedSignIn &&
-        postureEnforcesWall(resolveTenancyPosture()) &&
-        resolvePlatformOwnerEmail()
-      ) {
-        ownerAccountState = await probeWalledOwnerAccountState(ql, {
-          humanUsers: reachability.humanUsers,
-        });
-      }
-      // [#14353] ONE report per boot. A deployment can match both shapes at
-      // once (no accounts AND a declared owner that cannot verify); the
-      // no-sign-in error strictly subsumes the walled-owner warning there —
-      // an owner who cannot reach platform-admin standing is moot when nobody
-      // can sign in at all — so the warning is suppressed rather than stacked
-      // on top of it. When the error did not fire, the warning is untouched.
-      if (!deadEnd) {
-        warnIfWalledOwnerCannotVerify(
-          { hasEmailTransport, hasFederatedSignIn, ownerAccountState, devAdminSeed: this.options.devAdminSeed },
-          ctx.logger,
-        );
-      }
-
-      // [#30300, ruling A] "Is there ANY way to sign in?" — the question the
-      // account report above does not ask: a redeploy that drops the last
-      // identity provider while email and password is off boots a deployment
-      // that serves no sign-in method at all, and said nothing. Said at
-      // `error` in every posture, NEVER refused: a platform-SSO tenant that
-      // signs in through a door this plugin cannot see must keep booting.
-      // Judged after the auth settings are applied, by the same floor as the
-      // settings save (`sign-in-method-floor.ts`).
-      if (this.authManager) {
-        try {
-          await this.ensureAuthSettingsBound(ctx);
-        } catch {
-          // The binding reports its own failure; judge what is in force.
+        let ownerAccountState: WalledOwnerAccountState = 'unknown';
+        if (
+          !hasEmailTransport &&
+          !hasFederatedSignIn &&
+          postureEnforcesWall(resolveTenancyPosture()) &&
+          resolvePlatformOwnerEmail()
+        ) {
+          ownerAccountState = await probeWalledOwnerAccountState(ql, {
+            humanUsers: reachability.humanUsers,
+          });
         }
-        await reportIfNoSignInMethodAtBoot(this.signInMethodFloorDeps(ctx, this.authManager), ctx.logger);
-      }
+        // [#14353] ONE report per boot. A deployment can match both shapes at
+        // once (no accounts AND a declared owner that cannot verify); the
+        // no-sign-in error strictly subsumes the walled-owner warning there —
+        // an owner who cannot reach platform-admin standing is moot when nobody
+        // can sign in at all — so the warning is suppressed rather than stacked
+        // on top of it. When the error did not fire, the warning is untouched.
+        if (!deadEnd) {
+          warnIfWalledOwnerCannotVerify(
+            { hasEmailTransport, hasFederatedSignIn, ownerAccountState, devAdminSeed: this.options.devAdminSeed },
+            ctx.logger,
+          );
+        }
+
+        // [#30300, ruling A] "Is there ANY way to sign in?" — the question the
+        // account report above does not ask: a redeploy that drops the last
+        // identity provider while email and password is off boots a deployment
+        // that serves no sign-in method at all, and said nothing. Said at
+        // `error` in every posture, NEVER refused: a platform-SSO tenant that
+        // signs in through a door this plugin cannot see must keep booting.
+        // Judged after the auth settings are applied, by the same floor as the
+        // settings save (`sign-in-method-floor.ts`).
+        if (this.authManager) {
+          try {
+            await this.ensureAuthSettingsBound(ctx);
+          } catch {
+            // The binding reports its own failure; judge what is in force.
+          }
+          await reportIfNoSignInMethodAtBoot(this.signInMethodFloorDeps(ctx, this.authManager), ctx.logger);
+        }
+      });
     });
 
     // Outside development mode: retire what the development seed issued to
@@ -2058,6 +2073,7 @@ export class AuthPlugin implements Plugin {
     // Registered as its own kernel:ready hook (independent of registerRoutes)
     // so it runs whenever the runtime boots in development.
     ctx.hook('kernel:ready', async () => {
+      if (isDevAdminSeedArmed(this.options.devAdminSeed)) await signInReported;
       await this.maybeSeedDevAdmin(ctx);
     });
 
@@ -2065,6 +2081,7 @@ export class AuthPlugin implements Plugin {
     // whose account is what lets the prior-login gate admit them on a fresh
     // database. Registered after it in the same `start()`, so it runs after it.
     ctx.hook('kernel:ready', async () => {
+      if ((this.options.demoStaff ?? []).length > 0) await signInReported;
       await this.maybeProvisionDemoStaff(ctx);
     });
 
@@ -2160,7 +2177,11 @@ export class AuthPlugin implements Plugin {
           });
         }
       };
-      ctx.hook('kernel:ready', runEnsure);
+      ctx.hook('kernel:ready', async () => {
+        // Who holds platform administration is read from the grants that sweep may remove.
+        await ssoAccessSwept;
+        await runEnsure();
+      });
       // [#11973 / #11663 L3] Re-run after every write that can move the
       // population answer, judged by the ONE exported trigger predicate: a
       // `sys_user` insert or email/email_verified update (commit c0714eb5d's trigger
@@ -2392,31 +2413,33 @@ export class AuthPlugin implements Plugin {
     // Idempotent — it writes only a row whose value is wrong, so every boot
     // after the first marks zero. `scim-identity-source.ts` holds the rule.
     ctx.hook('kernel:ready', async () => {
-      try {
-        // A composition with no engine has no identity tables to mark — the
-        // same posture as the `sys_account` stamp registration above.
-        const engine = ctx.getService<IObjectQLEngine>('objectql');
-        if (!engine || typeof engine.find !== 'function') return;
-        const { directoryProvisioned, marked } = await backfillScimProvisionedIdentitySource(engine as never);
-        ctx.logger.info(
-          `[auth] SCIM identity-source backfill: marked ${marked} of ${directoryProvisioned} `
-            + 'directory-provisioned user(s) as idp_provisioned (ADR-0135 D4); a user holding a '
-            + 'local password stays env_native.',
-          { object: 'sys_user', field: 'source', directoryProvisioned, marked },
-        );
-      } catch (e) {
-        ctx.logger.error(
-          '[auth] the SCIM identity-source backfill did NOT complete — boot continues and new SCIM '
-            + 'writes are marked as they happen, so nothing looks wrong. A user a directory '
-            + 'provisioned earlier may still read `env_native` and be offered the password / '
-            + 'identity-edit actions that are supposed to hide for a managed identity (ADR-0135 '
-            + 'D4) until the directory next writes that user. Remedy: make sys_scim_subject, '
-            + 'sys_account and sys_user readable and sys_user.source writable for the system '
-            + 'context (driver connectivity, schema sync), then restart; the pass is idempotent.',
-          e instanceof Error ? e : undefined,
-          { object: 'sys_user', field: 'source' },
-        );
-      }
+      void runBesideBoot(ctx, 'kernel:ready', 'auth: SCIM identity-source backfill', async () => {
+        try {
+          // A composition with no engine has no identity tables to mark — the
+          // same posture as the `sys_account` stamp registration above.
+          const engine = ctx.getService<IObjectQLEngine>('objectql');
+          if (!engine || typeof engine.find !== 'function') return;
+          const { directoryProvisioned, marked } = await backfillScimProvisionedIdentitySource(engine as never);
+          ctx.logger.info(
+            `[auth] SCIM identity-source backfill: marked ${marked} of ${directoryProvisioned} `
+              + 'directory-provisioned user(s) as idp_provisioned (ADR-0135 D4); a user holding a '
+              + 'local password stays env_native.',
+            { object: 'sys_user', field: 'source', directoryProvisioned, marked },
+          );
+        } catch (e) {
+          ctx.logger.error(
+            '[auth] the SCIM identity-source backfill did NOT complete — boot continues and new SCIM '
+              + 'writes are marked as they happen, so nothing looks wrong. A user a directory '
+              + 'provisioned earlier may still read `env_native` and be offered the password / '
+              + 'identity-edit actions that are supposed to hide for a managed identity (ADR-0135 '
+              + 'D4) until the directory next writes that user. Remedy: make sys_scim_subject, '
+              + 'sys_account and sys_user readable and sys_user.source writable for the system '
+              + 'context (driver connectivity, schema sync), then restart; the pass is idempotent.',
+            e instanceof Error ? e : undefined,
+            { object: 'sys_user', field: 'source' },
+          );
+        }
+      });
     });
 
     // ADR-0092 D2/D6 — generic identity write guard. Every object whose
@@ -2558,13 +2581,16 @@ export class AuthPlugin implements Plugin {
         // before its stop lost the expiry is re-judged at boot until the
         // deployment ledger records the pass (service-account-timed-ban-heal.ts).
         // Never throws into boot.
-        await runOneTimeServiceAccountTimedBanHeal(engine, ctx.logger);
-        // [ADR-0151 D6] An AI service account still running whose owner was
-        // disabled, or had left its organization, before the doors suspended
-        // such accounts is suspended once, after the re-judgement above, until
-        // the deployment ledger records the pass
-        // (service-account-disabled-owner-sweep.ts). Never throws into boot.
-        await runOneTimeDisabledOwnerSweep(engine, ctx.logger);
+        // [#46671] The two run in this order, and beside the rest of the boot.
+        void runBesideBoot(ctx, 'kernel:ready', 'auth: AI service accounts judged again', async () => {
+          await runOneTimeServiceAccountTimedBanHeal(engine, ctx.logger);
+          // [ADR-0151 D6] An AI service account still running whose owner was
+          // disabled, or had left its organization, before the doors suspended
+          // such accounts is suspended once, after the re-judgement above, until
+          // the deployment ledger records the pass
+          // (service-account-disabled-owner-sweep.ts). Never throws into boot.
+          await runOneTimeDisabledOwnerSweep(engine, ctx.logger);
+        });
         // An IdP group mapping says whether it matches a group its SCIM
         // connection pushes now, kept current on every write to either side
         // and re-judged once per boot. It describes the row; the projection
@@ -2604,6 +2630,8 @@ export class AuthPlugin implements Plugin {
         // Engine not available (mock mode) — permission-set defaults remain
         // the only gate, exactly the pre-guard status quo.
       }
+      // The plugins behind this one read the grants that sweep may remove.
+      await ssoAccessSwept;
     });
 
     // Register auth middleware on ObjectQL engine (if available)
