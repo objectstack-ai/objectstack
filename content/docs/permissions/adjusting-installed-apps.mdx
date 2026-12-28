@@ -155,11 +155,17 @@ confirmed. On the command line this is the `--confirm-access-upgrade` token of
 runtime, and of [`os package publish --install`](/docs/deployment/cli#os-package-publish)
 or [`os deploy`](/docs/deployment/cli#os-deploy) on ObjectOS Cloud.
 
+An adjustment the new version cannot apply does not stop the upgrade. A
+permission set it belongs to then grants nothing, and the install's answer, on
+the command line and in the Console, names the set, how many people hold it and
+how to give it back.
+
 **After the upgrade: Setup → Access & Sharing → Upgrade Notices.** The page
 lists each adjustment the installed version touches, one notice each, with the
 cases that need you first under **Needs your attention**: a tightening that no
-longer takes effect, and a value of yours that is wider than the app's
-default. The set's page, the position's page and the object's row in Access
+longer takes effect, a value of yours that is wider than the app's default, and
+an adjustment that cannot be applied, so what it adjusts is closed until you
+act. The set's page, the position's page and the object's row in Access
 Overview carry a banner with the number of notices and a link to the page.
 
 The same page lists the permission sets your apps
@@ -176,7 +182,7 @@ What each notice offers:
 | The same, for every notice of one object, set or position | **Keep my settings** | After a confirmation, every adjustment of that object, set or position stays as it is, recorded as checked against the installed version, and its notices leave the page. |
 | Your value is now the same as the app's, or no longer does anything | **Clean up** | The leftover value is removed. |
 | The app renamed a position you adjusted | **Move to the new name** or **Clean up** | After a confirmation, your adjustment is written under the new name and the row under the old name is deleted. Until you move it, it does not apply to the renamed position. |
-| Your adjustment cannot be read any more, so it does not apply | **Delete this adjustment** | The adjustment is deleted; set it again on the set's page. |
+| Your adjustment cannot be applied any more, so what it adjusts is closed: a permission set grants nothing, a position distributes no set, an object shows records to their owner only | **Delete this adjustment** | The app's values apply again; set yours again on the set's page if you still need it. |
 | The app added a permission set to a position you adjusted | nothing to decide | The app's set is in force alongside your changes. |
 
 Adopting a value that gives less, cleaning up and deleting act at once, unless

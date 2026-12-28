@@ -536,7 +536,9 @@ const de = {
         harmless: "{{subject}}: Diese Anpassung hat keine Wirkung mehr.",
         lost: "{{subject}}: Diese Einschränkung gilt in der neuen Version nicht mehr. Legen Sie sie erneut fest.",
         renamed: "Die App hat die Position in „{{name}}“ umbenannt.",
-        unreadable: "{{subject}}: Diese Anpassung kann nicht gelesen werden ({{reason}}) und gilt deshalb nicht. Löschen Sie sie und legen Sie sie dann erneut fest.",
+        unreadableSet: "{{subject}}: Diese Anpassung kann nicht angewendet werden. Bis sie gelöscht oder repariert ist, gewährt der Satz nichts ({{reason}}).",
+        unreadablePosition: "{{subject}}: Diese Anpassung kann nicht angewendet werden. Bis sie gelöscht oder repariert ist, vergibt die Position keine Berechtigungssätze ({{reason}}).",
+        unreadableObject: "{{subject}}: Diese Einstellung kann nicht angewendet werden. Bis sie gelöscht oder repariert ist, sieht nur der Eigentümer eines Datensatzes diesen Datensatz ({{reason}}).",
         vendorAdded: "Die App hat den Berechtigungssatz „{{set}}“ zu „{{position}}“ hinzugefügt; er gilt bereits.",
       },
       action: {

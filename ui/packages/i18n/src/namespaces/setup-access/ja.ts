@@ -536,7 +536,9 @@ const ja = {
         harmless: "{{subject}}：この調整にはもう効果がありません。",
         lost: "{{subject}}：この制限は新しいバージョンでは有効になりません。設定し直してください。",
         renamed: "アプリがこの役職の名前を「{{name}}」に変更しました。",
-        unreadable: "{{subject}}：この調整は読み取れないため（{{reason}}）、適用されていません。削除してから設定し直してください。",
+        unreadableSet: "{{subject}}：この調整は適用できません。調整を削除または修復するまで、この権限セットは何も付与しません（{{reason}}）。",
+        unreadablePosition: "{{subject}}：この調整は適用できません。調整を削除または修復するまで、この役職はどの権限セットも付与しません（{{reason}}）。",
+        unreadableObject: "{{subject}}：この設定は適用できません。設定を削除または修復するまで、レコードは所有者にしか表示されません（{{reason}}）。",
         vendorAdded: "アプリが「{{position}}」に権限セット「{{set}}」を追加しました。すでに有効です。",
       },
       action: {
