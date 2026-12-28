@@ -33,6 +33,7 @@ import { assertHideZeroRowsBySelected, withoutZeroRows, type ZeroDecimals } from
 import { axisBoundsStatedByFilter, narrowDayWindow, type AxisBounds } from './filter-axis-bounds.js';
 import { blankUncomparedBuckets, type ComparedAxis } from './compare-counterpart.js';
 import { withMeasureFilterInWhere } from './measure-filter-in-where.js';
+import { projectedDimensions } from './order-key-door.js';
 import { noteWholeRead, withGroupCountRequest, type GroupCountRequest, type WholeGridProof } from './dataset-group-count.js';
 
 // Re-export the shared protocol shapes so existing importers keep working.
@@ -986,7 +987,7 @@ export const NO_CURRENT_COUNTERPART: unique symbol = Symbol('no current-window c
  * When the dimension `compareTo` anchors on is ALSO a grid dimension — a trend
  * chart's own time axis, the standard "this period vs the same period last
  * year" shape — the comparison pass groups the SHIFTED window, so its rows key
- * to shifted buckets. {@link mergeByDimensions} keys on `selection.dimensions`,
+ * to shifted buckets. {@link mergeByDimensions} keys on that bucket,
  * and `2025-01` is not `2026-01`, so not one comparison row ever merged: every
  * one of them was APPENDED as a new row. The grid then read half real value and
  * half confident `0` on every row (`fillEmptyGroups` filling the halves each
@@ -1471,7 +1472,7 @@ export class DatasetExecutor {
       result.rows = mergeByDimensions(
         result.rows,
         compared.rows,
-        dimensions,
+        rowKeyColumns(selection, dimensions),
         [...baseMeasures].map((m) => `${m}__compare`),
       );
       for (const m of baseMeasures) result.fields.push({ name: `${m}__compare`, type: 'number' });
@@ -1663,7 +1664,7 @@ export class DatasetExecutor {
       const subRequest: GroupCountRequest | undefined = wholeness ? {} : undefined;
       const sub = await this.service.query(subRequest ? withGroupCountRequest(subQuery, subRequest) : subQuery, context);
       if (wholeness && subRequest) noteWholeRead(wholeness, subRequest, sub.rows);
-      result.rows = mergeByDimensions(result.rows, sub.rows, dimensions, [m]);
+      result.rows = mergeByDimensions(result.rows, sub.rows, rowKeyColumns(selection, dimensions), [m]);
       // #5537 — with NO primary query there is nothing carrying the grid's
       // DIMENSION descriptors, and this loop only ever appends MEASURE ones. The
       // dimension columns are still in every row (they are the merge key), so
@@ -1861,13 +1862,10 @@ export class DatasetExecutor {
     //   - an anchor that IS grouped (listed in `dimensions`, or carrying its own
     //     `granularity`) keeps its bucket on both passes — #3588/#4870 intact;
     //   - an anchor used only as a window is grouped on NEITHER pass, so it is
-    //     not a column on either side and the two grids align on the dimensions
-    //     `mergeByDimensions` actually keys by. That merge has always keyed on
-    //     `dimensions` alone, so the bucket column the backfill added was never
-    //     part of the key: with several month-split rows per group the
-    //     comparison value landed on whichever one the index happened to hold
-    //     last and the rest read a confident `0`. Not bucketing the window
-    //     restores the alignment rather than weakening it.
+    //     not a column on either side and the two grids align on the dimensions.
+    //
+    // The merges key on what these entries make the query group by
+    // ({@link rowKeyColumns}), so a bucket added here is part of the key.
     const selTimeDims = opts.selection.timeDimensions ?? [];
     const selDims = new Set(selTimeDims.map((t) => t.dimension));
     const groupedDims = new Set(opts.dimensions);
@@ -1992,7 +1990,7 @@ export class DatasetExecutor {
 
     // #6007 — when the anchor is ALSO a grid dimension, the comparison rows key
     // to the SHIFTED buckets they were grouped into, and `mergeByDimensions`
-    // keys on `dimensions`: `2025-01` never equals `2026-01`, so every
+    // keys on them: `2025-01` never equals `2026-01`, so every
     // comparison row was appended instead of merged and the grid came back with
     // twice the rows, a confident `0` in each, and the shifted buckets showing
     // as rows from outside the caller's own window. Restate each comparison
@@ -2001,15 +1999,17 @@ export class DatasetExecutor {
     // case it deliberately declines to align.
     //
     // Scoped to exactly the shape that is broken, and no wider:
-    //   - the anchor must be a GRID dimension. A window-only anchor is not a
-    //     column on either pass, so the two grids already align on the
-    //     dimensions the merge keys by (#5688) and there is nothing to move;
+    //   - the anchor must be a column the merge keys by: a GRID dimension, or a
+    //     date bucketed by its own entry (#46402). A window-only anchor is not a
+    //     column on either pass, so the two grids already align (#5688) and
+    //     there is nothing to move;
     //   - it must be BUCKETED. An ungrouped date dimension groups raw
     //     timestamps, which are instants and not bucket keys — there is no
     //     "same bucket, one year on" for them, so they are left alone.
     // Both passes read the bucket size through the same `granularityOf`, so the
     // size realigned here is by construction the size grouped by.
-    const granularity = dimensions.includes(dimension)
+    const keys = rowKeyColumns(selection, dimensions);
+    const granularity = keys.includes(dimension)
       ? this.granularityOf(compiled, selection, dimension)
       : undefined;
 
@@ -2022,22 +2022,22 @@ export class DatasetExecutor {
     const groups = new Map<string, { bucket?: string }>();
     for (const row of sub.rows) {
       const renamed: Record<string, unknown> = {};
-      for (const dim of dimensions) renamed[dim] = row[dim];
+      for (const dim of keys) renamed[dim] = row[dim];
       if (granularity) {
         const aligned = alignedCompareBucketKey(row[dimension], granularity, cmp.kind, range, shifted);
         if (aligned === NO_CURRENT_COUNTERPART) continue;
         if (aligned != null) {
           renamed[dimension] = aligned;
-          groups.set(dimensionKeyOf(renamed, dimensions), { bucket: row[dimension] as string });
+          groups.set(dimensionKeyOf(renamed, keys), { bucket: row[dimension] as string });
         }
       } else {
-        groups.set(dimensionKeyOf(renamed, dimensions), {});
+        groups.set(dimensionKeyOf(renamed, keys), {});
       }
       for (const m of measures) renamed[`${m}__compare`] = row[m];
       out.push(renamed);
     }
-    if (comparison && (granularity || !dimensions.includes(dimension))) {
-      comparison.outcome = { dimension, dateRange: shifted, groupOf: (row) => groups.get(dimensionKeyOf(row, dimensions)) };
+    if (comparison && (granularity || !keys.includes(dimension))) {
+      comparison.outcome = { dimension, dateRange: shifted, groupOf: (row) => groups.get(dimensionKeyOf(row, keys)) };
     }
     return {
       rows: out,
@@ -2123,6 +2123,19 @@ function dimensionKeyOf(row: Record<string, unknown>, dimensions: string[]): str
     key += `${s.length}:${s}`;
   }
   return key;
+}
+
+/**
+ * The columns that tell one row of a pass from another: the pass's dimensions,
+ * and the bucket of each `timeDimensions` entry that states its own
+ * `granularity` on a date not among them (#46402). That date is grouped by, so
+ * a merge keyed on the dimensions alone finds several rows for one key and puts
+ * the number on whichever of them the database returned last.
+ *
+ * {@link projectedDimensions} is the query's own rule for what it groups by.
+ */
+function rowKeyColumns(selection: DatasetSelection, dimensions: string[]): string[] {
+  return projectedDimensions({ measures: [], dimensions, timeDimensions: selection.timeDimensions });
 }
 
 /**
