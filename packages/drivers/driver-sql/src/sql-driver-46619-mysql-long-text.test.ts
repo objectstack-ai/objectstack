@@ -90,7 +90,7 @@ function measure(cell: DialectCell): void {
       const driver = await boot(object(LONG));
       expect((await columns(driver)).map((c: any) => [c.n, c.t])).toEqual([['body', 'longtext'], ['note', 'longtext'], ['plain', 'text']]);
       await driver.create(T, { id: 'r1', title: 'r1', body: value, note: value });
-      const row: any = await driver.findOne(T, { where: { id: 'r1' } } as any);
+      const row: any = await driver.findOne(T, { where: { id: 'r1' } });
       expect([row.body === value, row.note === value]).toEqual([true, true]);
       expect(await driver.detectManagedDrift([object(LONG) as any])).toEqual([]);
     }, 60_000);
@@ -114,7 +114,7 @@ function measure(cell: DialectCell): void {
         expect([applied.length, skipped]).toEqual([2, []]);
       }
       expect(await columns(driver)).toEqual(before.map((c: any) => (c.n === 'plain' ? c : { ...c, t: 'longtext' })));
-      const row: any = await driver.findOne(T, { where: { id: 'kept' } } as any);
+      const row: any = await driver.findOne(T, { where: { id: 'kept' } });
       expect([row.body === kept, row.note]).toEqual([true, null]);
       await driver.create(T, { id: 'long', title: 'long', body: value });
       expect(await driver.detectManagedDrift([object(LONG) as any])).toEqual([]);
