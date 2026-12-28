@@ -34,7 +34,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       grant: {
         label: "Tipo de autorización",
-        help: "El tipo de autorización OAuth2 que creó esta conexión. Solo el código de autorización conserva un registro; un token de `client_credentials` se puede volver a obtener en cualquier momento con el secreto de cliente.",
+        help: "El tipo de autorización OAuth2 que creó esta conexión. Solo el código de autorización conserva un registro; un token de credenciales de cliente se puede volver a obtener en cualquier momento con el secreto de cliente.",
         options: {
           authorization_code: "Código de autorización"
         }
@@ -244,7 +244,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       trigger_type: {
         label: "Desencadenante",
-        help: "El evento que desencadenó la ejecución, por ejemplo `record-after-update` (tras actualizar un registro), `schedule` (programación), `api`, `time_relative` (fecha de un registro) o `manual` (a mano). Vacío en los registros antiguos, cuando aún no se guardaba. Eso no significa que no hubiera ninguno."
+        help: "Qué inició esta ejecución, por ejemplo un cambio en un registro, una programación, una llamada a la API, una fecha de un registro o una persona. Vacío en entradas antiguas, que no lo guardaban; eso no significa que nada la iniciara."
       },
       trigger_object: {
         label: "Objeto desencadenante",
@@ -476,11 +476,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "Marcadas como eliminadas",
-        help: "Filas que esta sincronización marcó como eliminadas en la fuente (`_sync_deleted_at`): no aparecieron en una lectura de toda la fuente que llegó hasta el final, o llevaban el valor de `deletedField` de la fuente."
+        help: "Filas que esta sincronización marcó como eliminadas en la fuente: no aparecieron en una lectura de toda la fuente que llegó hasta el final, o llevaban el valor de `deletedField` de la fuente."
       },
       cleared_deleted_count: {
         label: "Marcas retiradas",
-        help: "Filas a las que esta sincronización quitó la marca de eliminada (`_sync_deleted_at`), porque las volvió a leer y la fuente no indicaba que estuvieran eliminadas."
+        help: "Filas a las que esta sincronización quitó la marca de eliminada, porque las volvió a leer y la fuente no indicaba que estuvieran eliminadas."
       },
       deletes: {
         label: "Tratamiento de eliminaciones",
@@ -504,7 +504,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "Comprobación de campos de la fuente",
-        help: "Indica si se comprobó que la fuente aún tiene todos los campos que lee el mapeo. `judged`: están todos. `unjudged, …`: sin valorar, seguido del motivo: `incremental pull` (un conector leyó solo lo que cambió y la fuente no declara la estructura de su respuesta), `no rows read` (no se leyeron filas) o `columns not readable` (no lo aclararon ni la lectura ni la consulta de la estructura por el controlador). Cuando se pueden comprobar los campos de la fuente, también se comprueba el de `deletedField`. Vacío si la sincronización falló; si falta un campo, falla con el motivo `source_column_missing`."
+        help: "Indica si se comprobó que la fuente aún tiene todos los campos que lee el mapeo. `judged`: están todos. `unjudged, …`: sin valorar, seguido del motivo: `incremental pull` (un conector leyó solo lo que cambió y la fuente no declara la estructura de su respuesta), `no rows read` (no se leyeron filas) o `columns not readable` (no lo aclararon ni la lectura ni la consulta de la estructura por el controlador). Cuando se pueden comprobar los campos de la fuente, también se comprueba el de `deletedField`. Vacío si la sincronización falló; si falta un campo, falla y lo indica «Motivo del fallo»."
       },
       watermark_field: {
         label: "Campo de posición",
@@ -528,7 +528,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       failure_reason: {
         label: "Motivo del fallo",
-        help: "Por qué terminó una ejecución fallida: el motivo por el que se rechazó la sincronización (por ejemplo, `sync_bounds_not_pushed`), `interrupted` si el servidor se detuvo y quedó sin terminar, o `failed`."
+        help: "Por qué terminó una ejecución fallida: el código del rechazo si la sincronización se rechazó, `interrupted` si el servidor se detuvo mientras se ejecutaba y, en los demás casos, `failed`."
       },
       failure: {
         label: "Descripción del fallo",

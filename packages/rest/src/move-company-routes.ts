@@ -8,14 +8,16 @@
  *   POST {basePath}/data/:object/move-company          body: { ids, companyId, details?, from? }
  *   POST {basePath}/data/:object/move-company/preview  body: { ids }
  *   POST {basePath}/data/:object/move-company/default  body: { record }
+ *   POST {basePath}/data/sys_business_unit/company-change/preview  body: { changes: [{ unitId, kind?, parentId? }] }
  *
  * The rules (whose writes, which companies, what goes along) live in
- * `@objectstack/core`'s `move-record-company.ts`, and the two answers about a
+ * `@objectstack/core`'s `move-record-company.ts` and `unit-company-change.ts`, and
+ * the two answers about a
  * record that does not exist yet in `@objectstack/objectql`'s
  * `owning-company-default.ts`; this module only serves them. Every route runs as
  * the CALLER behind the `/data` door's own two gates, an authenticated caller and
- * the object's API exposure: for an `update` on the first two, for a `create` on
- * the third.
+ * the object's API exposure: for a `create` on the default, for an `update` on
+ * the others.
  *
  * - The move answers `200` with a per-row report (`MoveCompanyReport`): every
  *   record that did not move is listed with its id, code and sentence, worded as
@@ -28,8 +30,12 @@
  *   from. It writes nothing. It asks for the create grant and for nothing else:
  *   whoever may create a record may choose its company. A caller who may not read
  *   the column on the object is told no company.
+ * - The unit preview answers what saving another kind or another parent of
+ *   business units would do to the company of people and of records
+ *   (`UnitCompanyPreview`). It writes nothing, and every read is the caller's
+ *   own, so it asks for no grant.
  *
- * All three are POSTs because they take a list or a record; none reads a query
+ * All four are POSTs because they take a list or a record; none reads a query
  * parameter, and every body is closed: an unknown key is a `400`, never a
  * silently ignored option.
  */
@@ -41,8 +47,10 @@ import {
     companyObjectDefinition,
     moveRecordsToCompany,
     previewMoveToCompany,
+    previewUnitCompanyChange,
     UserWorkTransferRefusal,
     type MoveCompanyEngine,
+    type UnitCompanyChange,
 } from '@objectstack/core';
 import { handleRouteError, nestedRefusalEnvelope } from './error-response.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
@@ -60,6 +68,8 @@ export interface MoveCompanyRouteHost {
     enforceApiAccess: RestServer['enforceApiAccess'];
     resolveSecurityService: RestServer['resolveSecurityService'];
 }
+
+const UNIT_OBJECT = 'sys_business_unit';
 
 /** No route here reads a query parameter. */
 export const MOVE_COMPANY_QUERY_PARAMS: readonly string[] = [];
@@ -113,6 +123,22 @@ function readMove(raw: unknown) {
     };
 }
 
+/** The units a save changes, each `{ unitId, kind?, parentId? }`. */
+function readUnitChanges(raw: unknown): UnitCompanyChange[] {
+    const shape = '{ changes: [{ unitId, kind?, parentId? }] }';
+    const { changes } = closedBody(raw, ['changes'], shape);
+    if (!Array.isArray(changes)) throw new BodyRefusal(`changes is required: ${shape}`, 'changes');
+    return changes.map((entry) => {
+        const { unitId, kind, parentId } = closedBody(entry, ['unitId', 'kind', 'parentId'], shape);
+        if (!isText(unitId)) throw new BodyRefusal('unitId is required: the id of the business unit', 'changes');
+        if (kind !== undefined && !isText(kind)) throw new BodyRefusal('kind, when given, must be the kind the unit would have', 'changes');
+        if (parentId !== undefined && parentId !== null && !isText(parentId)) {
+            throw new BodyRefusal('parentId, when given, must be the id of the unit above, or null for none', 'changes');
+        }
+        return { unitId, ...(kind !== undefined ? { kind } : {}), ...(parentId !== undefined ? { parentId } : {}) };
+    });
+}
+
 function readRecord(raw: unknown): Record<string, unknown> {
     const { record } = closedBody(raw, ['record'], '{ record }');
     if (!record || typeof record !== 'object' || Array.isArray(record)) {
@@ -136,10 +162,10 @@ function classifiedAnswer(err: unknown, object: string): { status: number; body:
     return { status: sink.httpStatus, body: sink.body ?? {} };
 }
 
-/** A record that did not move, worded the way the `/data` write door answers the same throw. */
+/** A record that did not move: the code the `/data` write door answers for the same throw, and its sentence for the person where it has one. */
 function rowFailureAnswer(err: unknown, object: string): { code: string; message: string } {
-    const { code, message } = nestedRefusalEnvelope(classifiedAnswer(err, object));
-    return { code, message };
+    const { code, message, extra } = nestedRefusalEnvelope(classifiedAnswer(err, object));
+    return { code, message: extra?.userMessage ?? message };
 }
 
 function sendRefusal(res: any, err: unknown, object: string): void {
@@ -270,5 +296,28 @@ export function registerMoveCompanyEndpoints(this: MoveCompanyRouteHost, basePat
             }
         },
         metadata: { summary: 'The company a new record would be given, and the companies to choose from', tags: ['data', 'company'] },
+    });
+
+    // One object's own door, so a literal: what another kind or parent of a unit
+    // does to the company of people and records. Every read is the caller's.
+    this.routeManager.register({
+        method: 'POST',
+        path: `${basePath}${this.config.crud.dataPrefix}/${UNIT_OBJECT}/company-change/preview`,
+        handler: async (req: any, res: any) => {
+            try {
+                const environmentId = isScoped ? req.params?.environmentId : undefined;
+                const context = await this.resolveExecCtx(environmentId, req);
+                if (this.enforceAuth(req, res, context)) return;
+                req.params = { ...req.params, object: UNIT_OBJECT };
+                if (await gate(req, res, environmentId, 'update', context)) return;
+                const changes = readUnitChanges(req.body);
+                const engine = await resolveEngine(environmentId, req);
+                if (!engine) return sendError(res, 501, 'NOT_IMPLEMENTED', 'No data engine is configured on this deployment');
+                return sendOk(res, await previewUnitCompanyChange(engine, changes, context));
+            } catch (err) {
+                return sendRefusal(res, err, UNIT_OBJECT);
+            }
+        },
+        metadata: { summary: 'What another kind or parent of business units would do to the company of people and records', tags: ['data', 'company'] },
     });
 }

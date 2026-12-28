@@ -38,6 +38,7 @@ import type { I18nLabel } from '@objectstack/spec/ui';
 import {
   fetchDeploymentLocales,
   labelLanguageOf,
+  menuTranslationName,
   type AppMenuSaveDoors,
   type DeploymentLocales,
 } from '../layout/designModeMenuSave.js';
@@ -273,7 +274,8 @@ export interface ItemTextRestoreClient {
  * names too. Studio's are drafts until they are published, and the list of a
  * type serves published rows only, so the pending drafts are asked for as well.
  * Matched by the item name each language is written under, so a translation
- * somebody made there under another name stays.
+ * somebody made there under another name stays. An app's are the names of its
+ * menu, which the design mode writes (`menuTranslationName`, objectstack#46246).
  */
 export async function removeItemTexts(
   client: ItemTextRestoreClient,
@@ -281,19 +283,20 @@ export async function removeItemTexts(
   pair: string,
 ): Promise<void> {
   const { name: owner, type } = item;
-  if (!isTextItemType(type)) return;
+  if (type !== 'app' && !isTextItemType(type)) return;
+  const nameIn = (locale: string) => (type === 'app' ? menuTranslationName(owner, locale) : translationItemName(owner, type, locale));
   const isItsOwn = (row: unknown): row is { name: string } =>
     isRecord(row) &&
     typeof row.name === 'string' &&
     typeof row.locale === 'string' &&
-    row.name === translationItemName(owner, type, row.locale);
+    row.name === nameIn(row.locale);
   const [rows, drafts] = await Promise.all([
     client.list('translation', { packageId: pair }),
     client.listDrafts({ packageId: pair, type: 'translation' }),
   ]);
   const live = new Set(rows.filter(isItsOwn).map((row) => row.name));
   // The list of drafts names no language, so a likely one is read for its own.
-  const written = translationItemName(owner, type, 'x').slice(0, -1);
+  const written = nameIn('x').slice(0, -1);
   for (const { name } of drafts) {
     if (live.has(name) || !name.startsWith(written)) continue;
     const draft = extractDraftBody(await client.getDraft('translation', name, { packageId: pair }));

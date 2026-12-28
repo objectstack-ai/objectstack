@@ -40,7 +40,10 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 // The page reaches a dynamic `@objectstack/lint` import; its first load is paid
 // here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import React from 'react';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation, useParams } from 'react-router-dom';
@@ -366,6 +369,40 @@ describe('objectstack-ai/objectstack#29771 — an areas-only app lands; a url/ac
     expect(await screen.findByTestId('object-view')).toBeInTheDocument();
     expect(pathname()).toBe('/apps/crm/crm_deal');
     expect(screen.queryByTestId('app-no-access-empty-state')).not.toBeInTheDocument();
+  });
+
+  // objectstack#46266 — entries other packages contribute fold into `navigation`.
+  it('opens on an area, not on what the top-level navigation holds, and on that only when no area lands', async () => {
+    const app = (areaEntries: unknown[]) => ({
+      name: 'crm',
+      label: 'CRM',
+      navigation: [plainEntry('nav_visits', 'crm_visit')],
+      areas: [{ id: 'area_sales', label: 'Sales', navigation: areaEntries }],
+    });
+    metadataApps = [app([plainEntry('nav_deals', 'crm_deal')])];
+    const first = renderConsoleAt('/apps/crm', heldApiFetch().apiFetch);
+    expect(await screen.findByTestId('object-view')).toBeInTheDocument();
+    expect(pathname()).toBe('/apps/crm/crm_deal');
+    first.unmount();
+
+    metadataApps = [app([urlEntry('nav_site')])];
+    renderConsoleAt('/apps/crm', heldApiFetch().apiFetch);
+    expect(await screen.findByTestId('object-view')).toBeInTheDocument();
+    expect(pathname()).toBe('/apps/crm/crm_visit');
+  });
+
+  it('opens on the doc of an area before a working entry of the top-level navigation', async () => {
+    metadataApps = [
+      {
+        name: 'crm',
+        label: 'CRM',
+        navigation: [plainEntry('nav_visits', 'crm_visit')],
+        areas: [{ id: 'area_help', label: 'Help', navigation: [docEntry('nav_manual', { book: 'crm_manual' })] }],
+      },
+    ];
+    renderConsoleAt('/apps/crm', heldApiFetch().apiFetch);
+
+    await waitFor(() => expect(pathname()).toBe('/apps/crm/docs/crm_manual'));
   });
 
   it('prefers a working entry in an area over a doc entry in the top-level navigation', async () => {

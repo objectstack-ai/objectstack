@@ -43,7 +43,8 @@ import { LocalizationFetchProvider } from '../LocalizationFetchProvider';
  * still be someone else, and a filter value can be sensitive. The
  * path and every other param are kept, byte for byte when there was no list
  * state, and the list then opens on the signing-in user's own stored state or
- * the view's default.
+ * the view's default. The fragment is kept too: `/files/:fileId` reads the
+ * file's name and type from it (objectstack#46121).
  */
 export function LoginRedirect() {
   const location = useLocation();
@@ -52,7 +53,7 @@ export function LoginRedirect() {
   const params = new URLSearchParams(location.search);
   const kept = withoutListStateParams(params).toString();
   const returnSearch = kept === params.toString() ? location.search : kept ? `?${kept}` : '';
-  const redirect = location.pathname + returnSearch;
+  const redirect = location.pathname + returnSearch + location.hash;
   const search = redirect && redirect !== '/' ? `?redirect=${encodeURIComponent(redirect)}` : '';
   // `RedirectWithSplash`, not a bare `<Navigate>` (objectui#6378): this element
   // replaces the `LoadingFallback` the SAME `AuthGuard` was rendering one state

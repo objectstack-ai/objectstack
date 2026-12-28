@@ -34,7 +34,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       grant: {
         label: "許可の方式",
-        help: "この接続を作った OAuth2 の許可の方式。記録が残るのは認可コード方式だけです。クライアント資格情報方式（`client_credentials`）のトークンは、クライアントシークレットからいつでも取得し直せます。",
+        help: "この接続を作った OAuth2 の許可の方式。記録が残るのは認可コード方式だけです。クライアント資格情報方式のトークンは、クライアントシークレットからいつでも取得し直せます。",
         options: {
           authorization_code: "認可コード"
         }
@@ -244,7 +244,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       trigger_type: {
         label: "トリガー",
-        help: "この実行を起動したイベント。`record-after-update`（レコードの更新後）、`schedule`（スケジュール）、`api`、`time_relative`（レコードの日付）、`manual`（手動）など。トリガーを保存する前の記録では空ですが、トリガーがなかったという意味ではありません。"
+        help: "この実行を始めたもの。例: レコードの変更、スケジュール、API 呼び出し、レコードの日付、人の操作。古い記録は保存していなかったため空ですが、きっかけがなかったという意味ではありません。"
       },
       trigger_object: {
         label: "トリガーのオブジェクト",
@@ -476,11 +476,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "削除の印を付けた行",
-        help: "この同期が「ソースで削除済み」の印（`_sync_deleted_at`）を付けた行の数。最後まで終わった全件読み取りに出てこなかった行か、ソースの `deletedField` の値を持つ行です。"
+        help: "この同期が「ソースで削除済み」の印を付けた行の数。最後まで終わった全件読み取りに出てこなかった行か、ソースの `deletedField` の値を持つ行です。"
       },
       cleared_deleted_count: {
         label: "削除の印を外した行",
-        help: "この同期が削除の印（`_sync_deleted_at`）を外した行の数。行をもう一度読み取り、ソースも削除済みとしていなかったためです。"
+        help: "この同期が削除の印を外した行の数。行をもう一度読み取り、ソースも削除済みとしていなかったためです。"
       },
       deletes: {
         label: "削除の扱い",
@@ -504,7 +504,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "ソースの項目の確認",
-        help: "マッピングが読み取る項目が、すべてソースにまだあるかを確認した結果。`judged` は、すべてあったことを示します。`unjudged, …` は判定しなかったことを示し、理由が続きます。`incremental pull`（コネクタの同期が変更分だけを読み取り、ソースが応答の構造を宣言していない）、`no rows read`（読み取った行がない）、`columns not readable`（読み取り結果からも、ドライバーによる構造の確認からもわからない）です。ソースの項目を判定できる同期は、`deletedField` の項目もあわせて判定します。同期が失敗した場合は空です。項目がなくなっていた場合、同期は `source_column_missing` という理由で失敗します。"
+        help: "マッピングが読み取る項目が、すべてソースにまだあるかを確認した結果。`judged` は、すべてあったことを示します。`unjudged, …` は判定しなかったことを示し、理由が続きます。`incremental pull`（コネクタの同期が変更分だけを読み取り、ソースが応答の構造を宣言していない）、`no rows read`（読み取った行がない）、`columns not readable`（読み取り結果からも、ドライバーによる構造の確認からもわからない）です。ソースの項目を判定できる同期は、`deletedField` の項目もあわせて判定します。同期が失敗した場合は空です。項目がなくなっていた場合、同期は失敗し、「失敗理由」に示されます。"
       },
       watermark_field: {
         label: "位置の項目",
@@ -528,7 +528,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       failure_reason: {
         label: "失敗理由",
-        help: "失敗した実行が終わった理由。同期が拒否された理由（例: `sync_bounds_not_pushed`）、サーバーの停止で実行中のまま残ったことを示す `interrupted`、または `failed` です。"
+        help: "失敗した実行が終わった理由。同期が拒否された場合はその拒否のコード、実行中にサーバーが止まった場合は `interrupted`、それ以外は `failed` です。"
       },
       failure: {
         label: "失敗の説明",

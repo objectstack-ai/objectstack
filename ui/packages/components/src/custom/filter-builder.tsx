@@ -57,7 +57,7 @@ import { createSafeTranslation, useDisplayLocale, useLocalization } from "@objec
 
 import { cn } from "../lib/utils"
 import { CurrencyCodePicker } from "./currency-code-picker"
-import { isFilterCredentialType } from "./filterCredentialTypes"
+import { isFilterCredentialType } from "./credentialFieldTypes"
 import {
   currencyCompanionId,
   currencyCompanionOf,

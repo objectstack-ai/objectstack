@@ -220,7 +220,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Object",
-        help: "Short object name of the shared record (e.g. ai_conversation, contracts_contract)"
+        help: "The object the shared record belongs to."
       },
       record_id: {
         label: "Record",

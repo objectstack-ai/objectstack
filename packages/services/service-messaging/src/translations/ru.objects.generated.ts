@@ -351,7 +351,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Источник",
-        help: "Домен происхождения, например 'webhook' | 'flow'. UNIQUE(source, dedup_key)."
+        help: "Что отправило запрос, например вебхук или поток."
       },
       ref_id: {
         label: "ID ссылки",
@@ -359,7 +359,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "Ключ дедупликации",
-        help: "UNIQUE(source, dedup_key) для постановки в очередь не более одного раза"
+        help: "Гарантирует, что один и тот же запрос попадает в очередь только один раз. Уникален в пределах поля «Источник»."
       },
       label: {
         label: "Метка",
@@ -401,7 +401,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "Раздел",
-        help: "hash(ref_id) mod partitionCount — вычисляется заранее для дешёвого WHERE"
+        help: "Часть очереди, к которой относится эта доставка. Вычисляется заранее, чтобы каждый обработчик быстро находил свои доставки."
       },
       status: {
         label: "Статус",

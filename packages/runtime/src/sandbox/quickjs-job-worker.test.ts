@@ -193,6 +193,7 @@ describe('a job body runs on a worker thread of its own', { timeout: 60_000 }, (
       insert('invalid'),
       insert('nested'),
       "throw { code: 'NO_STOCK', message: 'Nothing left', status: 409, reason: 'empty', params: { item: 'a' } };",
+      'const kept = []; try { for (;;) kept.push(new Uint8Array(102400)); } catch (e) {} return kept.length;',
       'for (;;) {}',
     ];
     const outcomeOf = (source: string) =>
@@ -224,6 +225,9 @@ describe('a job body runs on a worker thread of its own', { timeout: 60_000 }, (
     // Not equal by both being wrong: the refusals above did reach the body, with their fields.
     expect((onWorker[0] as { value: unknown[] }).value).toHaveLength(refusedCalls.length + 2);
     expect(onWorker.at(-1)).toMatchObject({ message: "job 'nightly' exceeded CPU budget of 600ms (after 0 pump iterations)" });
+    expect(onWorker.at(-2)).toMatchObject({
+      isSandboxError: true, message: "job 'nightly' threw: InternalError: out of memory (its memory limit is 32 MB)", own: { innerMessage: 'InternalError: out of memory' },
+    });
     expect(onWorker[1]).toMatchObject({ isSandboxError: true, own: { code: 'VALIDATION_FAILED', status: 400, fields: invalid.fields }, fromHost: true });
   });
 

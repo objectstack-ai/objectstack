@@ -364,20 +364,21 @@ describe('channel availability at fan-out (#17732)', () => {
             .toMatchObject({ ok: false, error: "channel 'nowhere' not registered" });
     });
 
-    it('the object inlines exactly the closed reason vocabulary the seam declares', async () => {
+    it('the object says in words every reason the seam declares', async () => {
         // `packages/platform-objects` is a lower layer and cannot import
-        // `CHANNEL_UNAVAILABLE_REASONS`, so the enum is inlined there. This is
-        // what keeps the two copies equal — a comment would not.
+        // `CHANNEL_UNAVAILABLE_REASONS`, so the help text states the reasons
+        // itself, in words. This is what keeps the two in step: a reason added
+        // here needs its words in the help of `suppressed_channels`.
+        const words: Readonly<Record<string, string>> = {
+            transport_not_configured: 'The one reason today is that sending through the channel is not set up.',
+        };
+        expect([...CHANNEL_UNAVAILABLE_REASONS]).toEqual(Object.keys(words));
+
         const field = (SysNotification as { fields: Record<string, { description?: string }> })
             .fields.suppressed_channels;
         expect(field, 'sys_notification must declare the suppression key').toBeTruthy();
-        const described = String(field.description);
-        const marker = 'closed set: ';
-        expect(described).toContain(marker);
-        const inlined = described.slice(described.indexOf(marker) + marker.length)
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean);
-        expect(inlined).toEqual([...CHANNEL_UNAVAILABLE_REASONS]);
+        for (const reason of CHANNEL_UNAVAILABLE_REASONS) {
+            expect(String(field.description)).toContain(words[reason]);
+        }
     });
 });

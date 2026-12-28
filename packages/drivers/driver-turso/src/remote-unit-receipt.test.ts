@@ -14,7 +14,8 @@ import type { SaveReceipt, StoredSaveRecord } from '@objectstack/spec/contracts'
 import { driverSupportsShortTransactions, type DriverOptions } from '@objectstack/spec/data';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SaveAlreadyStoredError, WRITE_RECEIPT_TABLE, WriteReceipt } from './remote-unit-receipt.js';
-import type { ShortTransaction, ShortTransactionReading } from './remote-unit.js';
+import { MAX_HOLD_MS, type ShortTransaction, type ShortTransactionReading } from './remote-unit.js';
+import { RemoteUnitPlaces } from './remote-unit-places.js';
 import { TursoDriver } from './turso-driver.js';
 
 const text = { type: 'text' };
@@ -37,17 +38,27 @@ let drivers: TursoDriver[];
 let readings: ShortTransactionReading[];
 let told: (reading: ShortTransactionReading) => void;
 
+/**
+ * [#46361] From here on the driver's clock, and with `timers` its timers too,
+ * move only when the test moves them. A slow machine takes no time on them.
+ */
+const holdClock = (timers = false) => vi.useFakeTimers({ toFake: timers ? ['Date', 'setTimeout', 'clearTimeout'] : ['Date'] });
+const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
 /** A driver of its own, as one server process has it. */
 async function start(objects: unknown[] = [DOC, RECEIPT], firstLookFails = false) {
   const client = createClient({ url });
-  const net = { commit: undefined as Fate | undefined, writes: undefined as Fate | undefined, confirm: () => {} };
+  const net = { commit: undefined as Fate | undefined, writes: undefined as Fate | undefined, confirm: () => {}, stuck: () => {} };
   const inside: string[][] = [];
   const sqlOf = (statement: unknown) => (typeof statement === 'string' ? statement : (statement as { sql: string }).sql);
   const through = async <T>(fate: Fate | undefined, send: () => Promise<T>): Promise<T> => {
     if (fate === 'never sent') throw new TypeError('fetch failed');
     const answer = await send();
     if (fate === 'answer lost') throw new TypeError('terminated');
-    if (fate === 'never answered') return new Promise<never>(() => {});
+    if (fate === 'never answered') {
+      net.stuck();
+      return new Promise<never>(() => {});
+    }
     return answer;
   };
   const batch = client.batch.bind(client) as (...args: unknown[]) => Promise<never>;
@@ -62,6 +73,7 @@ async function start(objects: unknown[] = [DOC, RECEIPT], firstLookFails = false
       if (net.commit === 'confirmed much later' && sqls[sqls.length - 1] === 'COMMIT') {
         // The database has dropped the transaction, so the receipt can be asked.
         tx.close();
+        net.stuck();
         return new Promise((resolve) => { net.confirm = () => resolve([]); });
       }
       return through(sqls[sqls.length - 1] === 'COMMIT' ? net.commit : undefined, () => send(statements));
@@ -88,8 +100,8 @@ async function start(objects: unknown[] = [DOC, RECEIPT], firstLookFails = false
 
 const inUnit = (transaction: unknown): DriverOptions => ({ transaction: transaction as ShortTransaction, bypassTenantAudit: true }) as DriverOptions;
 /** One save of one document, as the engine drives it. */
-async function save(driver: TursoDriver, id: string, receipt?: SaveReceipt, options: { maxHoldMs?: number } = {}) {
-  const unit = await driver.beginShortTransaction({ ...options, ...(receipt ? { receipt } : {}) });
+async function save(driver: TursoDriver, id: string, receipt?: SaveReceipt) {
+  const unit = await driver.beginShortTransaction(receipt ? { receipt } : {});
   try {
     await driver.create('doc', { id, title: id }, inUnit(unit));
     await driver.commit(unit);
@@ -97,6 +109,17 @@ async function save(driver: TursoDriver, id: string, receipt?: SaveReceipt, opti
     await driver.rollback(unit);
     throw error;
   }
+}
+/** A save whose COMMIT gets no answer, up to the moment the driver stops waiting for one. */
+async function saveUntilCap({ driver, net }: Awaited<ReturnType<typeof start>>, id: string) {
+  holdClock(true);
+  const stuck = new Promise<void>((resolve) => { net.stuck = resolve; });
+  const saved = save(driver, id);
+  // The test looks at it only after the clock has moved.
+  saved.catch(() => {});
+  await stuck;
+  await vi.advanceTimersByTimeAsync(MAX_HOLD_MS);
+  return saved;
 }
 const receiptOf = (id: string, fingerprint: string, ...records: StoredSaveRecord[]): SaveReceipt => ({ id, fingerprint, records: () => records });
 const docs = async () => (await bench.execute('SELECT id FROM doc ORDER BY id')).rows.map((row) => row.id);
@@ -148,9 +171,9 @@ describe('[#44543] a save without a key', () => {
 
 describe('[#44543] the answer to COMMIT is lost', () => {
   it.each(['answer lost', 'never answered'] as const)('the database ran it (%s): the save is stored, and the caller is told so', async (fate) => {
-    const { driver, net } = await start();
-    net.commit = fate;
-    await save(driver, 'a', undefined, { maxHoldMs: 200 });
+    const server = await start();
+    server.net.commit = fate;
+    await (fate === 'never answered' ? saveUntilCap(server, 'a') : save(server.driver, 'a'));
     expect(await docs()).toEqual(['a']);
     expect(await receipts()).toMatchObject([{ state: 'done' }]);
     expect(logged.join('\n')).toContain('the save was stored');
@@ -229,11 +252,11 @@ describe('[#44543] what the receipt says', () => {
   });
 
   it('a COMMIT that is confirmed after the receipt said "not stored" is logged', async () => {
-    const { driver, net } = await start();
-    net.commit = 'confirmed much later';
-    expect(await refusal(save(driver, 'a', undefined, { maxHoldMs: 200 }))).toMatchObject({ code: 'ERR_TRANSACTION_ENDED' });
+    const server = await start();
+    server.net.commit = 'confirmed much later';
+    expect(await refusal(saveUntilCap(server, 'a'))).toMatchObject({ code: 'ERR_TRANSACTION_ENDED' });
     expect(logged.join('\n')).not.toContain('committed after all');
-    net.confirm();
+    server.net.confirm();
     await vi.waitFor(() => expect(logged.join('\n')).toContain('committed after all'));
   });
 });
@@ -323,23 +346,39 @@ describe('[#45232] what the host is told about each short transaction', () => {
 
   it('one that is stored: how long it waited for another one, and how long it held the lock', async () => {
     const { driver } = await start();
+    const take = RemoteUnitPlaces.prototype.take;
+    let inLine = () => {};
+    const line = vi.spyOn(RemoteUnitPlaces.prototype, 'take').mockImplementation(function (this: RemoteUnitPlaces) {
+      inLine();
+      return take.call(this);
+    });
+    holdClock();
     const first = await driver.beginShortTransaction();
     await driver.create('doc', { id: 'a', title: 'a' }, inUnit(first));
-    const second = save(driver, 'b');
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    pass(10);
+    const second = await driver.beginShortTransaction();
+    const waits = new Promise<void>((resolve) => { inLine = resolve; });
+    const created = driver.create('doc', { id: 'b', title: 'b' }, inUnit(second));
+    await waits;
+    line.mockRestore();
+    pass(150);
     await driver.commit(first);
-    await second;
-    expect(readings).toMatchObject([{ outcome: 'committed', requests: 2 }, { outcome: 'committed', requests: 2 }]);
-    expect(readings[0]!.heldMs).toBeGreaterThanOrEqual(140);
-    expect(readings[1]!.waitedMs).toBeGreaterThanOrEqual(140);
-    expect(readings[1]!.heldMs).toBeLessThan(140);
+    await created;
+    pass(40);
+    await driver.commit(second);
+    expect(readings).toEqual([
+      { outcome: 'committed', requests: 2, waitedMs: 0, heldMs: 160 },
+      { outcome: 'committed', requests: 2, waitedMs: 150, heldMs: 40 },
+    ]);
   });
 
   it('one that ended before its caller was done, by its reason; one that was given up, as rolled back', async () => {
     const { driver } = await start();
+    holdClock(true);
     const slow = await driver.beginShortTransaction({ maxHoldMs: 50 });
     await driver.create('doc', { id: 'a', title: 'a' }, inUnit(slow));
-    await vi.waitFor(() => expect(outcomes()).toEqual(['cap']));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(outcomes()).toEqual(['cap']);
     await save(driver, 'b');
     await expect(save(driver, 'b')).rejects.toThrow(/UNIQUE/);
     expect(outcomes()).toEqual(['cap', 'committed', 'rolled-back']);
@@ -366,14 +405,17 @@ describe('[#45232] what the host is told about each short transaction', () => {
     net.commit = 'answer lost';
     const read = WriteReceipt.prototype.read;
     const slow = vi.spyOn(WriteReceipt.prototype, 'read').mockImplementation(function (this: WriteReceipt, ...answer) {
-      const until = Date.now() + 200;
-      while (Date.now() < until);
+      pass(200);
       return read.apply(this, answer);
     });
-    await save(driver, 'a');
+    holdClock();
+    const unit = await driver.beginShortTransaction();
+    await driver.create('doc', { id: 'a', title: 'a' }, inUnit(unit));
+    pass(30);
+    await driver.commit(unit);
+    expect(slow).toHaveBeenCalled();
     slow.mockRestore();
-    expect(readings).toMatchObject([{ outcome: 'committed' }]);
-    expect(readings[0]!.heldMs).toBeLessThan(200);
+    expect(readings).toMatchObject([{ outcome: 'committed', heldMs: 30 }]);
   });
 
   it.each<[string, () => void]>([

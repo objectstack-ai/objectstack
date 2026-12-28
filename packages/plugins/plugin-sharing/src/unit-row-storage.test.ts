@@ -2,8 +2,8 @@
 
 /**
  * [ADR-0170 P3] How a deployment stores a grant to a business unit: `unit rows` on
- * PostgreSQL and SQLite and `person rows` elsewhere, with every reason; it comes from
- * the driver and its database alone, and nothing shipped can turn it over.
+ * PostgreSQL, MySQL and SQLite and `person rows` elsewhere, with every reason; it comes
+ * from the driver and its database alone, and nothing shipped can turn it over.
  */
 
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -30,8 +30,8 @@ const engineOn = (driver: Record<string, unknown>, other?: Record<string, unknow
   getDriverByName: () => other ?? driver,
 });
 /** A driver that declares all a driver can declare today, on `dialectName`. */
-const declaring = (dialectName: string, over: Record<string, unknown> = {}) => ({
-  name: 'd', dialectName, beginTransaction: async () => ({}),
+const declaring = (dialectName: string, over: Record<string, unknown> = {}, serverProduct?: string) => ({
+  name: 'd', dialectName, serverProduct, beginTransaction: async () => ({}),
   supports: { lockRows: true, skipLockedRows: true, fixedReadLeaves: ['SharedRecordIds', 'UnitSharedRecordIds'], ...over },
 });
 
@@ -64,7 +64,11 @@ describe('[ADR-0170 P3] the facts, from what the driver declares', () => {
   it.each([
     ['sqlite', declaring('sqlite'), []],
     ['postgres', declaring('postgres'), []],
-    ['mysql', declaring('mysql'), ['provedDialect']],
+    ['mysql', declaring('mysql', {}, 'mysql'), []],
+    ['mysql before 8.0.1', declaring('mysql', { skipLockedRows: false }, 'mysql'), ['lockWithoutWaiting']],
+    ['mariadb', declaring('mysql', {}, 'mariadb'), ['provedDialect']],
+    ['tidb', declaring('mysql', { skipLockedRows: false }, 'other'), ['lockWithoutWaiting', 'provedDialect']],
+    ['a mysql client that has not said which server it is on', declaring('mysql'), ['provedDialect']],
     ['mssql', declaring('mssql'), ['lockedReadsCurrent', 'provedDialect']],
     ['no transactions', declaring('sqlite', { transactionsUnsupported: true }), ['transactions']],
     ['short transactions only', declaring('sqlite', { transactionsUnsupported: true, shortTransactions: true }), ['transactions']],
@@ -140,7 +144,7 @@ describe('[ADR-0170 P3] it says so at boot', () => {
   });
 
   it('answers what it said', () => {
-    expect(reportUnitRowStorageAtBoot(engineOn(declaring('mysql')) as never).storage).toBe('person rows');
+    expect(reportUnitRowStorageAtBoot(engineOn(declaring('mysql', {}, 'mariadb')) as never).storage).toBe('person rows');
   });
 });
 

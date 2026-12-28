@@ -34,7 +34,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       grant: {
         label: "授權方式",
-        help: "產生此連線的 OAuth2 授權方式。只有授權碼方式會保留記錄；用戶端憑證方式（`client_credentials`）的權杖可隨時用用戶端金鑰重新取得。",
+        help: "產生此連線的 OAuth2 授權方式。只有授權碼方式會保留記錄；用戶端憑證方式的權杖可隨時用用戶端金鑰重新取得。",
         options: {
           authorization_code: "授權碼"
         }
@@ -244,7 +244,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       trigger_type: {
         label: "觸發方式",
-        help: "觸發此次執行的事件，例如 `record-after-update`（記錄更新後）、`schedule`（排程）、`api`、`time_relative`（按記錄日期）或 `manual`（手動）。較早的記錄沒有保存觸發方式，此處為空；這不表示執行沒有觸發方式。"
+        help: "觸發此次執行的事件，例如記錄變更、排程、API 呼叫、記錄上的日期，或由人手動啟動。較早的記錄沒有保存觸發方式，此處為空；這不表示執行沒有觸發方式。"
       },
       trigger_object: {
         label: "觸發物件",
@@ -476,11 +476,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "已標記刪除",
-        help: "此次同步標記為「來源中已刪除」（`_sync_deleted_at`）的列數：完整的全量讀取中沒有出現的列，或者帶有來源 `deletedField` 值的列。"
+        help: "此次同步標記為「來源中已刪除」的列數：完整的全量讀取中沒有出現的列，或者帶有來源 `deletedField` 值的列。"
       },
       cleared_deleted_count: {
         label: "已取消刪除標記",
-        help: "此次同步取消了刪除標記（`_sync_deleted_at`）的列數：又讀到了這些列，來源也沒有說它們已刪除。"
+        help: "此次同步取消了刪除標記的列數：又讀到了這些列，來源也沒有說它們已刪除。"
       },
       deletes: {
         label: "刪除處理",
@@ -504,7 +504,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "來源欄位檢查",
-        help: "此次同步是否確認來源仍有對應讀取的所有欄位。`judged`：欄位都在。`unjudged, …`：沒有判斷，後面是原因：`incremental pull`（連接器同步只讀取了變更的內容，而來源沒有宣告回應結構）、`no rows read`（沒有讀到列）或 `columns not readable`（讀取結果和驅動的結構查詢都無法說明）。能判斷來源欄位的同步也會一併判斷 `deletedField` 欄位。同步失敗時為空；發現缺少欄位的同步會失敗，原因為 `source_column_missing`。"
+        help: "此次同步是否確認來源仍有對應讀取的所有欄位。`judged`：欄位都在。`unjudged, …`：沒有判斷，後面是原因：`incremental pull`（連接器同步只讀取了變更的內容，而來源沒有宣告回應結構）、`no rows read`（沒有讀到列）或 `columns not readable`（讀取結果和驅動的結構查詢都無法說明）。能判斷來源欄位的同步也會一併判斷 `deletedField` 欄位。同步失敗時為空；發現缺少欄位的同步會失敗，見「失敗原因」。"
       },
       watermark_field: {
         label: "位置欄位",
@@ -528,7 +528,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       failure_reason: {
         label: "失敗原因",
-        help: "失敗的執行為什麼結束：同步被拒絕的原因（例如 `sync_bounds_not_pushed`）；`interrupted` 表示伺服器停止時執行還沒有結束；或者 `failed`。"
+        help: "失敗的執行為什麼結束：同步被拒絕時是拒絕的代碼；`interrupted` 表示伺服器停止時執行還沒有結束；其他情況為 `failed`。"
       },
       failure: {
         label: "失敗說明",

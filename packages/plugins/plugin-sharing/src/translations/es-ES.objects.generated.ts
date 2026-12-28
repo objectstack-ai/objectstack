@@ -220,7 +220,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objeto",
-        help: "Nombre corto del objeto del registro compartido (p. ej. ai_conversation, contracts_contract)"
+        help: "El objeto al que pertenece el registro compartido."
       },
       record_id: {
         label: "Registro",

@@ -138,7 +138,7 @@ export const SysShareLink = ObjectSchema.create({
       label: 'Object',
       required: true,
       maxLength: 100,
-      description: 'Short object name of the shared record (e.g. ai_conversation, contracts_contract)',
+      description: 'The object the shared record belongs to.',
       group: 'Target',
     }),
 

@@ -233,7 +233,7 @@ const objectOf = (mirror: z.ZodType, key: string): z.ZodObject<z.ZodRawShape> =>
 };
 
 /**
- * 61 keys whose function value REACHES a renderer at runtime — the TypeScript
+ * 62 keys whose function value REACHES a renderer at runtime — the TypeScript
  * interface keeps the function type (36 at the objectui#6124 census; 38 since
  * `ObjectDataTableSchema.onRowClick`, objectui#6576, and `AlertDialogSchema.onAction`,
  * objectui#7104, joined; 44 since objectui#7655 gave `chatbot-enhanced` and
@@ -242,7 +242,8 @@ const objectOf = (mirror: z.ZodType, key: string): z.ZodObject<z.ZodRawShape> =>
  * declared the seven keys that arm's renderer had been reading undeclared;
  * 60 since the same card's `objectql.ts` slice declared nine more across four
  * arms in that one mirror file; 61 since objectstack#35955 declared
- * `DataTableSchema.onColumnHide`, the column menu's "Hide column" handler).
+ * `DataTableSchema.onColumnHide`, the column menu's "Hide column" handler; 62 since objectstack#46178 declared
+ * `DataTableSchema.onRowOpen`).
  * ⛔ Do not add a delta to this figure — the pin that cannot rot is
  * `expect(RUNTIME_SLOT).toHaveLength(…)` below; count the constant.
  * Channel measured per key on this tree:
@@ -329,6 +330,9 @@ const RUNTIME_SLOT: readonly Site[] = [
   ['data-display.zod.ts', 'DataTableSchema', 'onColumnResize', DataTableZod],
   ['data-display.zod.ts', 'DataTableSchema', 'onRowActionDef', DataTableZod],
   ['data-display.zod.ts', 'DataTableSchema', 'onRowClick', DataTableZod],
+  // objectstack#46178 — the "⋮" menu's Open, the row itself where its click opens
+  // another record; `RelatedList` and `ObjectGrid` supply it.
+  ['data-display.zod.ts', 'DataTableSchema', 'onRowOpen', DataTableZod],
   ['data-display.zod.ts', 'DataTableSchema', 'onRowSave', DataTableZod],
   // objectui#7804 — the `TreeViewSchema` slice, one site. `tree-view.tsx` gates on
   // `if (schema.onNodeClick)` and CALLS `schema.onNodeClick(node)`; the TS face
@@ -587,7 +591,7 @@ describe('census: no on* key in the eight mirrors is declared z.function() (obje
     expect([...spelled.matchAll(NON_ON_FUNCTION)].map((m) => m[1])).toEqual(['cell']);
   });
 
-  it('84 sites are ledgered, 61 runtime slots + 23 retired, with no key filed twice', () => {
+  it('85 sites are ledgered, 62 runtime slots + 23 retired, with no key filed twice', () => {
     // 58 from objectui#6124; the 59th is `ObjectDataTableSchema.onRowClick`,
     // minted with its arm by objectui#6576 / #6914; the 60th is
     // `AlertDialogSchema.onAction`, declared by objectui#7104 for a key the
@@ -647,10 +651,12 @@ describe('census: no on* key in the eight mirrors is declared z.function() (obje
     // model it served.
     //
     // 60 + 23 → 61 + 23: objectstack#43834 declared `DataTableSchema.onColumnFilter`.
-    expect(RUNTIME_SLOT).toHaveLength(61);
+    //
+    // 61 + 23 → 62 + 23: objectstack#46178 declared `DataTableSchema.onRowOpen`.
+    expect(RUNTIME_SLOT).toHaveLength(62);
     expect(RETIRED).toHaveLength(23);
     const ids = ALL_SITES.map(([file, schema, key]) => `${file}#${schema}.${key}`);
-    expect(new Set(ids).size).toBe(84);
+    expect(new Set(ids).size).toBe(85);
   });
 
   it.each(ALL_SITES)('%s %s.%s is DECLARED on the mirror shape, with the objectui#6124 guidance as its description', (_file, _schema, key, mirror) => {
@@ -863,6 +869,7 @@ export type assertionRuntimeSlotsKeepTheirFunctionType = [
   // callable because the function value REACHES the renderer and is INVOKED there.
   Expect<KeepsFunction<TreeViewSchema['onNodeClick']>>,
   Expect<KeepsFunction<DataTableSchema['onRowClick']>>,
+  Expect<KeepsFunction<DataTableSchema['onRowOpen']>>,
   Expect<KeepsFunction<DataTableSchema['onRowSave']>>,
   // objectui#7804 — the `objectql.ts` slice. Each TS twin stays callable
   // because the function value REACHES the renderer; the mirror refuses by

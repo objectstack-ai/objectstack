@@ -163,6 +163,7 @@
     "data/ReferenceResolutionError",
     "data/RelatedListEntry",
     "data/RelatedListEntryObject",
+    "data/RelatedListRecordLink",
     "data/ReplicationConfig",
     "data/RowCrudActionOverride",
     "data/SQLDialect",

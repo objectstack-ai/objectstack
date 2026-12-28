@@ -20,7 +20,7 @@ import { isActingApprover } from '../utils/approvalDecisionFold.js';
 import { useAuth, createAuthenticatedFetch } from '@object-ui/auth';
 import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
-import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
+import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, usePreviewMode, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
 import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, ownRowDeleteOf, refusalToast, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
@@ -40,6 +40,7 @@ import { localizeDialogNotices } from './ActionDialogNotices.js';
 import { ActionParamDialog, type ParamDialogState } from './ActionParamDialog.js';
 import { resolveParamDialogCompanion } from './actionDialogCompanion.js';
 import { ActionResultDialog, type ResultDialogState } from './ActionResultDialog.js';
+import { useActionResultDialogHost } from './ActionResultDialogHost.js';
 import { ChangeOwnerDialog } from './ChangeOwnerDialog.js';
 import { MoveCompanyDialog } from './MoveCompanyDialog.js';
 import { useRecordChangeOwnerOffer } from './changeOwner.js';
@@ -977,10 +978,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // affordance is invisible until the transport lights up.
   const recordPresence = useRecordPresence(objectName, pureRecordId);
 
+  // The drawer of a list drawn in Studio's page editor: the favorites and the
+  // recent items are saved on the reader's account, not through the data
+  // source, so there they are left alone.
+  const previewing = usePreviewMode();
   const favoriteRecord = useMemo(() => {
-    if (!objectName || !pureRecordId) return null;
+    if (!objectName || !pureRecordId || previewing) return null;
     return recordFavoriteItem(appName, objectName, pureRecordId, recordTitle);
-  }, [appName, objectName, pureRecordId, recordTitle]);
+  }, [appName, objectName, pureRecordId, recordTitle, previewing]);
   const isRecordFavorite = favoriteRecord ? isFavorite(favoriteRecord.id) : false;
   const handleToggleRecordFavorite = useCallback(() => {
     if (favoriteRecord) toggleFavorite(favoriteRecord);
@@ -1687,13 +1692,13 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // previously-favorited entry whose label was saved as the raw record id
   // (because the title hadn't loaded yet at the time of the toggle).
   useEffect(() => {
-    if (!objectName || !pureRecordId || !appName) return;
+    if (!objectName || !pureRecordId || !appName || previewing) return;
     if (!recordTitle) return;
     const favId = `record:${objectName}:${pureRecordId}`;
     const href = `/apps/${appName}/${objectName}/record/${pureRecordId}`;
     addRecentItem({ id: favId, label: recordTitle, href, type: 'record' });
     refreshFavoriteLabel(favId, recordTitle);
-  }, [appName, objectName, pureRecordId, recordTitle, addRecentItem, refreshFavoriteLabel]);
+  }, [appName, objectName, pureRecordId, recordTitle, previewing, addRecentItem, refreshFavoriteLabel]);
 
   // ─── Action Provider Handlers ───────────────────────────────────────
 
@@ -1708,6 +1713,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // Result-dialog state — one-shot reveal of action response data
   // (2FA secrets, OAuth client_secret, recovery codes).
   const [resultDialogState, setResultDialogState] = useState<ResultDialogState>({ open: false });
+  // The console shell's holder outlives this page (objectstack#46181).
+  const showHostedResult = useActionResultDialogHost();
   const resultDialogHandler = useCallback(
     (spec: any, data: unknown, action?: any) => new Promise<void>((resolve) => {
       // Localize title/description/acknowledge + field labels via the
@@ -1717,9 +1724,13 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         ? action.objectName
         : objectName || objectDef?.name;
       const localized = actionResultDialog(objForI18n, action?.name, spec) ?? spec;
+      if (showHostedResult) {
+        void showHostedResult(localized, data).then(resolve);
+        return;
+      }
       setResultDialogState({ open: true, spec: localized, data, resolve });
     }),
-    [objectName, objectDef, actionResultDialog],
+    [objectName, objectDef, actionResultDialog, showHostedResult],
   );
 
   // Typed as the PUBLISHED `ConfirmationHandler`, not a re-spelled copy of its
@@ -4034,7 +4045,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         sections?: Array<Record<string, any>>;
         highlightFields?: string[];
         headerActions?: ActionDef[];
-        related?: Array<{ title?: string; objectName: string; relationshipField: string; columns?: any[]; tableColumns?: string[]; icon?: string; isPrimary?: boolean; isBody?: boolean; keepsTab?: boolean }>;
+        related?: Array<{ title?: string; objectName: string; relationshipField: string; columns?: any[]; recordLink?: { recordId: string }; tableColumns?: string[]; icon?: string; isPrimary?: boolean; isBody?: boolean; keepsTab?: boolean }>;
         approvals?: { count?: number; node?: Record<string, any> };
       };
     }
@@ -4133,7 +4144,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       ...childRelations.filter((relation) => relation.isPrimary),
       ...childRelations.filter((relation) => !relation.isPrimary),
     ];
-    const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, tableColumns, isPrimary, keepsTab, byFieldOnly, sort: inheritedSort, filter: declaredFilter }) => {
+    const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, recordLink, tableColumns, isPrimary, keepsTab, byFieldOnly, sort: inheritedSort, filter: declaredFilter }) => {
       const childObjectDef = objects.find((o: any) => o.name === childObject);
       // objectstack#27055, Target 8 — the record's own BODY: a `lookup` or
       // `master_detail` list (its FK not declaring `relatedList: false`) that
@@ -4161,6 +4172,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         ...(Array.isArray(columnsOverride) && columnsOverride.length > 0
           ? { columns: columnsOverride }
           : {}),
+        // objectstack#46178 — the lookup whose record a row leads to.
+        ...(recordLink ? { recordLink } : {}),
         // objectstack#41414 — the placing group's `tableColumns`: the body
         // table draws them, its tab keeps `columns`.
         ...(tableColumns ? { tableColumns } : {}),

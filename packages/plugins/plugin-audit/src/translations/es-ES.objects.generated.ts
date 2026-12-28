@@ -25,7 +25,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       action: {
         label: "Acción",
-        help: "Tipo de acción (snake_case).",
+        help: "Qué se hizo, por ejemplo «Crear», «Actualizar» o «Inicio de sesión».",
         options: {
           create: "Crear",
           read: "Lectura",
@@ -63,7 +63,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objeto",
-        help: "Objeto de destino (p. ej. sys_user, project_task)."
+        help: "El objeto al que se refiere el evento."
       },
       record_id: {
         label: "Registro",
@@ -168,7 +168,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objeto",
-        help: "Nombre corto del objeto de destino (p. ej. account, sys_user)."
+        help: "El objeto al que se refiere esta actividad."
       },
       record_id: {
         label: "Registro"
@@ -179,11 +179,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       source_object: {
         label: "Objeto de origen",
-        help: "Nombre de objeto de la entidad de origen enriquecida de la que deriva esta actividad (p. ej. \"sys_email\"). Null cuando la actividad trata sobre el propio registro de destino."
+        help: "El objeto del registro a partir del cual se creó esta actividad, por ejemplo un correo. Vacío cuando la actividad trata del propio registro de destino."
       },
       source_id: {
         label: "ID de origen",
-        help: "Id de registro de la entidad de origen enriquecida (emparejado con source_object): permite que la línea de tiempo profundice hasta el registro completo de correo/llamada/reunión."
+        help: "ID del registro a partir del cual se creó esta actividad. Su objeto es el indicado en «Objeto de origen». La cronología lo usa para abrir el correo, la llamada o la reunión completos."
       },
       url: {
         label: "URL",
@@ -199,11 +199,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "Código de origen",
-        help: "El código de la aplicación que añadió esta entrada por la vía de registro de actividad, con el formato \"<package>/<kind>:<name>\" (por ejemplo, \"com.acme.crm/action:send_email\"). Vacío en una entrada que no se escribió por esa vía."
+        help: "El código de la aplicación que añadió esta entrada: su paquete, qué clase de código es y su nombre. Vacío si la añadió la plataforma o si el código de la aplicación la escribió directamente."
       },
       changed_fields: {
         label: "Campos modificados",
-        help: "El conjunto de claves del cambio registrado: para una actualización, cada campo que nombran sus valores antiguos/nuevos registrados; vacío para cualquier otra fila. La plataforma lo marca al escribir; se sirve reducido a los campos que se sirven al lector. NULL significa que la fila aún no está marcada (ejecute `os migrate activity-changed-fields`)."
+        help: "Los campos que cambiaron. Solo los tiene una actualización; en lo demás queda vacío. Los rellena la plataforma y solo ve los campos que puede leer. Una entrada sin ningún valor aún no se ha rellenado: ejecute `os migrate activity-changed-fields`."
       },
       milestone_key: {
         label: "Clave de hito",
@@ -233,15 +233,15 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "Hilo",
-        help: "Identificador del hilo; por convención `{object}:{record_id}` (p. ej. `account:9001`)."
+        help: "La conversación a la que pertenece este comentario; normalmente, un objeto y un ID de registro unidos por dos puntos, como `account:9001`."
       },
       object_name: {
         label: "Objeto principal",
-        help: "El objeto del registro que nombra `thread_id`; lo registra la plataforma y los autores no lo escriben."
+        help: "El objeto del registro al que apunta «Hilo». Lo rellena la plataforma; los autores no pueden."
       },
       record_id: {
         label: "Registro principal",
-        help: "El id del registro que nombra `thread_id`; lo registra la plataforma y los autores no lo escriben."
+        help: "ID del registro al que apunta «Hilo». Lo rellena la plataforma; los autores no pueden."
       },
       parent_id: {
         label: "Comentario principal",
@@ -400,7 +400,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_handle: {
         label: "Identificador de la semilla",
-        help: "La fila de sys_secret que guarda la semilla sellada con la que se añade sal a las columnas de valores de este punto de control"
+        help: "Apunta al secreto que guarda la semilla con la que se añade sal a las columnas de valores de este punto de control."
       },
       fencing_token: {
         label: "Token de aislamiento"
@@ -447,7 +447,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       private_handle: {
         label: "Identificador de la clave privada",
-        help: "La fila de sys_secret que guarda la parte privada envuelta"
+        help: "Apunta al secreto que guarda la clave privada cifrada."
       }
     }
   },

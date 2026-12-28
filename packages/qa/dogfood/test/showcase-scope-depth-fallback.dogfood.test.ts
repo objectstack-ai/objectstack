@@ -51,7 +51,7 @@ interface World { stack: VerifyStack; tokens: Record<Who, string>; }
 // The scope profile is NOT passed as a bootstrap permission set — it is saved
 // through the metadata door into the security catalog (ADR-0131 D3, the one
 // home of a permission set) and reached only by NAME via `fallbackPermissionSet`.
-async function bootFallbackWorld(withResolver = true): Promise<World> {
+async function bootFallbackWorld(): Promise<World> {
   const stack = await bootShowcase({
     // Mirror the CLI exactly: the app's isDefault profile name, computed off the
     // declared `permissions[]`, handed to SecurityPlugin as the fallback. No
@@ -69,61 +69,18 @@ async function bootFallbackWorld(withResolver = true): Promise<World> {
   const ql: any = await stack.kernel.getServiceAsync('objectql');
   const sys = (o: string, d: any) => ql.insert(o, d, { context: { isSystem: true } });
 
-  // Reference hierarchy-scope resolver (test fixture; prod = @objectstack/security-enterprise).
-  const refResolver = {
-    async resolveOwnerIds(c: any, sc: string): Promise<string[]> {
-      const meId = c.userId as string;
-      const ids = new Set<string>([meId]);
-      const myBus = await ql.find('sys_business_unit_member', { where: { user_id: meId }, fields: ['business_unit_id'], context: { isSystem: true } });
-      let buIds: string[] = [...new Set((myBus ?? []).map((r: any) => String(r.business_unit_id ?? '')).filter(Boolean))] as string[];
-      if (!buIds.length) return [meId];
-      if (sc === 'unit_and_below') {
-        const allBu = new Set<string>(buIds); let frontier: string[] = [...buIds];
-        for (let d = 0; d < 20 && frontier.length; d++) {
-          const kids = await ql.find('sys_business_unit', { where: { parent_business_unit_id: { $in: frontier } }, fields: ['id'], context: { isSystem: true } });
-          const next: string[] = [];
-          for (const k of kids ?? []) { const id = String(k.id ?? ''); if (id && !allBu.has(id)) { allBu.add(id); next.push(id); } }
-          frontier = next;
-        }
-        buIds = [...allBu];
-      }
-      const m = await ql.find('sys_business_unit_member', { where: { business_unit_id: { $in: buIds } }, fields: ['user_id'], context: { isSystem: true } });
-      for (const x of m ?? []) { const u = String(x.user_id ?? ''); if (u) ids.add(u); }
-      return [...ids];
-    },
-  };
   // Save the app-declared profile through the metadata door — the security
   // catalog the named fallback resolves through (the SecurityPlugin's catalog
   // loader, ADR-0131 D3/D4; a `sys_permission_set` row is not read).
-  // `readScope` rides inside `objects`.
-  const saveProfile = () => stack.apiAs(adminToken, 'PUT', `/meta/permission/${PROFILE_NAME}?package=${pair}`, {
+  // `readScope` rides inside `objects`. The door takes the hierarchy depth with
+  // nothing registered: the platform brings the resolver that applies it.
+  const saved = await stack.apiAs(adminToken, 'PUT', `/meta/permission/${PROFILE_NAME}?package=${pair}`, {
     name: PROFILE_NAME,
     label: DEFAULT_PROFILE_METADATA.label,
     objects: DEFAULT_PROFILE_METADATA.objects,
   });
 
-  if (!withResolver) {
-    // #26188 — the open edition's first wall: with no resolver mounted the
-    // metadata door refuses to publish a hierarchy-scope grant at all.
-    const refused = await saveProfile();
-    const body: any = await refused.clone().json().catch(() => ({}));
-    expect(refused.status, JSON.stringify(body)).toBe(422);
-    expect(body.code).toBe('INVALID_METADATA');
-    expect((body.issues ?? []).map((i: any) => i.rule)).toContain('hierarchy-scope-capability-required');
-  }
-
-  // The resolver is mounted for the save in both worlds. In the open-edition
-  // world it is taken away again right after: the profile then stands for one
-  // stored while an enterprise resolver served this database (or before the
-  // door refused it), which the open edition must still serve fail-closed.
-  (stack.kernel as any).registerService('hierarchy-scope-resolver', refResolver);
-  const saved = await saveProfile();
   expect(saved.status, await saved.clone().text().catch(() => '')).toBe(200);
-  if (!withResolver) {
-    (stack.kernel as any).services.delete('hierarchy-scope-resolver');
-    (stack.kernel as any).pluginLoader.serviceInstances.delete('hierarchy-scope-resolver');
-    expect(() => (stack.kernel as any).context.getService('hierarchy-scope-resolver')).toThrow(/not found/);
-  }
 
   const uid = async (who: Who) =>
     (await ql.findOne('sys_user', { where: { email: `fb-${who}@verify.test` }, context: { isSystem: true } }))?.id;
@@ -170,7 +127,7 @@ describe('app-default-permission-set via fallbackPermissionSet (ADR-0056 D7 / AD
 
 describe('fallback profile honored: readScope `unit_and_below` widens the matrix', () => {
   let world: World;
-  beforeAll(async () => { world = await bootFallbackWorld(true); }, 120_000);
+  beforeAll(async () => { world = await bootFallbackWorld(); }, 120_000);
   afterAll(async () => { await world?.stack?.stop(); });
 
   it('a grant-less member gets the app default profile, not owner-only member_default', async () => {
@@ -184,19 +141,5 @@ describe('fallback profile honored: readScope `unit_and_below` widens the matrix
   it('the child member does NOT roll up into the parent', async () => {
     const t = await titles(world.stack, world.tokens.bob);
     expect(t.sort()).toEqual(['bob note']);
-  });
-});
-
-describe('open edition — same fallback profile fails CLOSED without the enterprise resolver', () => {
-  let world: World;
-  beforeAll(async () => { world = await bootFallbackWorld(false); }, 120_000);
-  afterAll(async () => { await world?.stack?.stop(); });
-
-  it('a `unit_and_below` fallback degrades to owner-only — no widening, never fail-open', async () => {
-    const t = await titles(world.stack, world.tokens.alice);
-    expect(t).toContain('alice note');      // own still works
-    expect(t).not.toContain('carol note');  // NO widening without @objectstack/security-enterprise
-    expect(t).not.toContain('bob note');
-    expect(t).not.toContain('dave note');
   });
 });

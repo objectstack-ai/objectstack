@@ -19,7 +19,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       oidc_client_secret: {
         label: "OIDC 用戶端密鑰",
-        help: "由 IdP 簽發的 OAuth 用戶端密鑰，保存在引擎的加密憑證通道中。靜態儲存時加密寫入 sys_secret；讀取時只傳回遮罩，絕不傳回密鑰本身。僅由 better-auth 配接層寫入和讀回（註冊／更新提供方／回呼）。"
+        help: "身分識別提供者簽發的 OAuth 用戶端密鑰。加密儲存，讀取時只傳回遮罩，絕不傳回密鑰本身。僅在註冊提供者、更新提供者和登入時使用。"
       }
     }
   }

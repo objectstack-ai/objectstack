@@ -89,7 +89,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       instance_created_at: {
         label: "基础包记录创建时间",
-        help: "副本写入时，该基础包在包存储中记录的 created_at 时间；之后以同一 ID 建立的基础包时间不同。"
+        help: "该基础包的创建时间，在复制时从包存储读取。之后以同一 ID 创建的基础包，时间会不同。"
       }
     }
   }

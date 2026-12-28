@@ -133,10 +133,10 @@
     },
     "memoryMb": {
       "status": "live",
-      "verifiedAt": "2026-12-25",
+      "verifiedAt": "2026-12-27",
       "evidenceScope": "in-repo",
-      "evidence": "packages/cli/src/utils/bundle-handlers.ts#bundleHandlers (moved into `body.memoryMb`); packages/runtime/src/sandbox/quickjs-runner.ts#QuickJSScriptRunner (`runScript`: `memoryMb: body.memoryMb ?? this.opts.memoryMb`, applied through `setMemoryLimit`, advisory under quickjs as for a hand-written body); packages/spec/src/data/handler-function.ts#handlerScriptMemoryMb (`ScriptBodySchema.memoryMb`, so 1 to 256) and #refuseHandlerFunctionContradictions (refused without a `handler` function that has `capabilities`)",
-      "note": "Authoring only, beside a `handler` function: no artifact carries it on the definition (#45611)."
+      "evidence": "packages/cli/src/utils/bundle-handlers.ts#bundleHandlers (moved into `body.memoryMb`); packages/runtime/src/sandbox/quickjs-runner.ts#QuickJSScriptRunner (`runScript`: `memoryMb: body.memoryMb ?? this.opts.memoryMb`, applied through `setMemoryLimit` for one block and `limitBodyMemory` for the total, as for a hand-written body); packages/runtime/src/sandbox/body-memory.ts#limitBodyMemory (the run's own memory is refused growth past the limit for the body's work, and a run that goes over ends); packages/spec/src/data/handler-function.ts#handlerScriptMemoryMb (`ScriptBodySchema.memoryMb`, so 1 to 256) and #refuseHandlerFunctionContradictions (refused without a `handler` function that has `capabilities`)",
+      "note": "Authoring only, beside a `handler` function: no artifact carries it on the definition (#45611). It covers all the memory the body keeps, and a run that goes over ends with an out-of-memory error. 2026-12-27: re-read against `body-memory.ts`."
     },
     "timeoutMs": {
       "status": "live",

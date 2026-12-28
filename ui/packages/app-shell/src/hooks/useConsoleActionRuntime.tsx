@@ -48,6 +48,7 @@ import type { ParamDialogState } from '../views/ActionParamDialog.js';
 import { resolveParamDialogCompanion } from '../views/actionDialogCompanion.js';
 import { localizeDialogNotices } from '../views/ActionDialogNotices.js';
 import { ActionResultDialog, type ResultDialogState } from '../views/ActionResultDialog.js';
+import { useActionResultDialogHost } from '../views/ActionResultDialogHost.js';
 import { FlowRunner, type ScreenSpec } from '../views/FlowRunner.js';
 import { FlowRefusalNotice, type FlowRefusalState } from '../views/FlowRefusalNotice.js';
 import { resolveActionParams, withKnownObjects } from '@object-ui/fields';
@@ -274,6 +275,9 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
   // once the org owns its environment it draws no create affordance at all.
   const [entitlementDialog, setEntitlementDialog] = useState<EntitlementDialogState>({ open: false });
 
+  // The console shell's holder of result dialogs, which outlives this runtime's
+  // page (objectstack#46181); without one the dialog is drawn below.
+  const showHostedResult = useActionResultDialogHost();
   const resultDialogHandler = useCallback<ResultDialogHandler>(
     (spec: any, data: unknown, action?: any) => new Promise<void>((resolve) => {
       // Localize title/description/acknowledge + field labels via the
@@ -284,9 +288,13 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         ? action.objectName
         : objectName || (objectDef as any)?.name;
       const localized = actionResultDialog(objForI18n, action?.name, spec) ?? spec;
+      if (showHostedResult) {
+        void showHostedResult(localized, data).then(resolve);
+        return;
+      }
       setResultDialogState({ open: true, spec: localized, data, resolve });
     }),
-    [objectName, objectDef, actionResultDialog],
+    [objectName, objectDef, actionResultDialog, showHostedResult],
   );
 
   const confirmHandler = useCallback<ConfirmationHandler>((message, options) => {
