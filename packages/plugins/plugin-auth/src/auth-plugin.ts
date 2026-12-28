@@ -4904,7 +4904,14 @@ export class AuthPlugin implements Plugin {
       c: any,
     ): Promise<import('./service-account-doors.js').ServiceAccountCaller | Response> => {
       const authApi = await this.authManager!.getApi();
-      const session: SessionRead | null = await authApi.getSession(inProcessSessionReadInput(c.req.raw.headers));
+      // The stored session row, as `gateAdmin` reads it: these doors hand out a
+      // key, or put a stopped key or account back in force.
+      let session: SessionRead | null;
+      try {
+        session = await authApi.getSession(storedSessionReadInput(c.req.raw.headers));
+      } catch (cause) {
+        return refusedHandOut(c, new AuthzStoreUnavailableError('sys_session', cause))!;
+      }
       const user = session?.user;
       if (!user?.id) {
         return c.json({ success: false, error: { code: 'UNAUTHENTICATED', message: 'Sign in first' } }, 401);

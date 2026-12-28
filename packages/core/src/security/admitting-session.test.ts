@@ -31,6 +31,11 @@ describe('admittingSessionAsk', () => {
     await expect(ask(answer).holds()).rejects.toSatisfy(isAdmittingSessionEndedError);
   });
 
+  it('no session, asked for a caller without an id: ended', async () => {
+    const holds = admittingSessionAsk({ authService: { api: { getSession: async () => null } } as any, headers, userId: undefined as any });
+    await expect(holds()).rejects.toSatisfy(isAdmittingSessionEndedError);
+  });
+
   it('an auth service that offers no session read: ended', async () => {
     const holds = admittingSessionAsk({ authService: { api: {} }, headers, userId: 'u1' });
     await expect(holds()).rejects.toSatisfy(isAdmittingSessionEndedError);

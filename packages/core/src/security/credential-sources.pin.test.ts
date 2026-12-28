@@ -4,8 +4,8 @@
  * Every source file that makes a secret names the door that hands it out, or
  * the reason no door has to ask.
  *
- * A door that hands out a lasting credential asks the store whether the
- * session still holds (`admittingSessionAsk`). Each such door is driven on a
+ * A door that hands out a lasting credential, or puts one back in force, asks
+ * the store whether the session still holds (`admittingSessionAsk`). Each such door is driven on a
  * real server in `packages/qa/dogfood/test/lasting-credential-doors.dogfood.test.ts`;
  * this pin holds the list of doors there complete: a file that makes a secret
  * and is not named here is red, and so is a door on one list and not on the
@@ -14,7 +14,9 @@
  * It reads source text: `git grep` over the authored `.ts` sources under
  * `packages/`, comments blanked, which is this package's glob in
  * scripts/cross-package-test-inputs.mjs. A secret made some other way than by
- * the functions of `MAKES_A_SECRET` is not seen.
+ * the functions of `MAKES_A_SECRET` is not seen. Neither is one better-auth
+ * makes: its own endpoints (`POST /auth/sys-oauth-application/register` answers
+ * a client secret) read the session row themselves.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -73,6 +75,12 @@ const STORED_FROM_OUTSIDE = [
   'PUT /messaging/slack/account', 'POST /messaging/me/slack-link/confirm', 'POST /cloud-connection/bind/poll',
 ];
 
+/**
+ * Doors that make a stopped credential work again. Nothing is made, so no
+ * source file above leads to them: a new one is added here by hand.
+ */
+const PUT_BACK_IN_FORCE = ['POST /auth/service-account/restore-key', 'POST /auth/service-account/resume'];
+
 const MAKES_A_SECRET = /\b(?:randomBytes|getRandomValues|customAlphabet|nanoid|generate(?:ApiKey|TemporaryPassword|CalendarFeedToken|Token|Secret|RandomString))\(/;
 
 /** Build tools, test kits, client code and storage drivers hand out nothing to a caller. */
@@ -98,7 +106,7 @@ describe('every source of secrets', () => {
 
   it('names only doors that are driven, and every one of them', () => {
     const driven = [...read(DRIVEN).matchAll(/^  '((?:POST|PUT|PATCH) \/[^']+)': \{$/gm)].map((m) => m[1]!);
-    const named = [...Object.values(CREDENTIAL_SOURCES).filter(Array.isArray).flat(), ...STORED_FROM_OUTSIDE];
+    const named = [...Object.values(CREDENTIAL_SOURCES).filter(Array.isArray).flat(), ...STORED_FROM_OUTSIDE, ...PUT_BACK_IN_FORCE];
     expect(driven).not.toHaveLength(0);
     expect([...new Set(named)].sort()).toEqual(driven.sort());
   });

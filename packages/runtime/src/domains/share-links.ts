@@ -517,6 +517,17 @@ async function handleShareLinksRequestBody(
         if (parts.length === 0 && m === 'POST') {
             const b: any = body ?? {};
             if (!b.object || !b.recordId) return sendErr(400, 'VALIDATION_FAILED', 'object and recordId are required');
+            // The link outlives the request: it is answered only while the
+            // session that admitted the caller holds in the store, and revoked
+            // otherwise. An API key has no session to ask about. The auth
+            // service is resolved first, so a fault there leaves no link.
+            const sessionHolds = context.admission?.credential === 'session'
+                ? admittingSessionAsk({
+                    authService: await deps.resolveIdentityAuth?.(context, { faultIsOutage: true }),
+                    headers: sessionHeadersOf(context.request?.headers),
+                    userId: ec.userId,
+                })
+                : undefined;
             const link = await svc.createLink(
                 {
                     object: b.object,
@@ -531,16 +542,7 @@ async function handleShareLinksRequestBody(
                 },
                 ec,
             );
-            // The link outlives the request: it is answered only while the
-            // session that admitted the caller holds in the store, and revoked
-            // otherwise. An API key has no session to ask about.
-            if (context.admission?.credential === 'session') {
-                const authService = await deps.resolveIdentityAuth?.(context, { faultIsOutage: true });
-                await keepWhileSessionHolds(
-                    admittingSessionAsk({ authService, headers: sessionHeadersOf(context.request?.headers), userId: ec.userId }),
-                    () => svc.revokeLink(link.id, { isSystem: true }),
-                );
-            }
+            await keepWhileSessionHolds(sessionHolds, () => svc.revokeLink(link.id, { isSystem: true }));
             // Hand-built rather than `deps.success(...)` for the 201 alone — that
             // helper hardcodes 200. Same shape the `/keys` domain builds for its
             // own 201, and nothing more: the duplicate top-level `link` this used

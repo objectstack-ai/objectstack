@@ -80,7 +80,7 @@ export function admittingSessionAsk(input: {
     }
     const sessionUserId = read?.session?.userId;
     if (
-      (read?.user?.id ?? sessionUserId) !== userId
+      typeof userId !== 'string' || (read?.user?.id ?? sessionUserId) !== userId
       || (sessionUserId !== undefined && sessionUserId !== userId)
       || hasExpired(read?.session)
     ) {
