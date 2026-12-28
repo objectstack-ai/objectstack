@@ -2880,6 +2880,8 @@ interface DeclaredRuleMirror {
   id: string;
   name: string;
   table: string;
+  /** The row's switch, or `null` when it holds none. */
+  active: boolean | null;
 }
 
 /**
@@ -2899,8 +2901,9 @@ async function readDeclaredRuleMirrors(run: Run): Promise<DeclaredRuleMirror[]> 
     const cols = await columnsOf(run, physical);
     if (!cols?.has('name')) continue;
     const selector = predicateSql(databaseFor(run, physical).sql, physical, cols, where);
-    for (const row of await readAll(run, physical, ['name'], selector)) {
-      out.push({ id: String(row.id), name: typeof row.name === 'string' ? row.name : '', table: physical });
+    for (const row of await readAll(run, physical, cols.has('active') ? ['name', 'active'] : ['name'], selector)) {
+      const active = row.active === null || row.active === undefined ? null : truthy(row.active);
+      out.push({ id: String(row.id), name: typeof row.name === 'string' ? row.name : '', table: physical, active });
     }
   }
   return out;
@@ -3020,6 +3023,25 @@ async function runDeclaredRuleMirrorDeletion(run: Run): Promise<StepReport> {
     return blocked(blockers);
   }
 
+  // A rule switched off through its stored row left `customized` unset: that switch is the declaration's now.
+  // Only off is carried: a copy that is on may be the state of an older version of the package.
+  const notes: string[] = [];
+  for (const name of [...new Set(mirrors.map((m) => m.name))].sort()) {
+    const rule = declaredRules.find((r) => r.name === name && r.refused === null);
+    const states = new Set(mirrors.filter((m) => m.name === name && m.active !== null).map((m) => m.active!));
+    if (states.size === 1 && states.has(false) && rule && rule.active !== false) {
+      if (await setActivation(run, 'sharing_rule', name, rule.packageId ?? null, false, { onlyNew: true })) {
+        notes.push(`${SHARING_RULES}: the stored copy of the declared ${name} was off, so the declared one is switched off now.`);
+      }
+    } else if (states.size > 1 || (rule?.active === false && states.has(true)) || (!rule && run.opts.declarationsIncomplete && states.has(false))) {
+      const was = states.size > 1 ? 'on in one organization and off in another' : states.has(true) ? 'on' : 'off';
+      notes.push(
+        `${SHARING_RULES}: the stored copy of ${name} was ${was}, and the declared one ${rule ? `is declared ${rule.active === false ? 'inactive' : 'active'}` : 'could not be read'}. ` +
+          `No switch was written: set it at ${activationDoor('sharing_rule', name, null)} with { "enabled": true } or { "enabled": false }.`,
+      );
+    }
+  }
+
   // (c) — the grants first.
   let renamed = 0;
   for (const mirror of mirrors) {
@@ -3048,6 +3070,10 @@ async function runDeclaredRuleMirrorDeletion(run: Run): Promise<StepReport> {
   }
   if (renamed > 0) run.opts.onProgress?.(`declared-rule mirrors: ${renamed} grant(s) now name their rule`);
 
+  // A mirror's grants took its rule's name above: none stays under a rule that is switched off. Before
+  // the mirrors go, since a re-run finds this work by them.
+  for (const name of await switchedOffRules(run, [...new Set(mirrors.map((m) => m.name))])) await removeDeclaredRuleGrants(run, name);
+
   // The mirrors, by id, the selector re-asserted.
   const where = mirrorEntry(run, SHARING_RULES)!.departures!.find((d) => d.id === DECLARED_RULE_MIRRORS)!.where;
   let deleted = 0;
@@ -3065,8 +3091,6 @@ async function runDeclaredRuleMirrorDeletion(run: Run): Promise<StepReport> {
       deleted += chunk.length;
     }
   }
-  // A mirror's grants took its rule's name above: none stays under a rule that is switched off.
-  for (const name of await switchedOffRules(run, [...new Set(mirrors.map((m) => m.name))])) await removeDeclaredRuleGrants(run, name);
   run.deleted.set(SHARING_RULES, (run.deleted.get(SHARING_RULES) ?? 0) + deleted);
   run.opts.onProgress?.(`declared-rule mirrors: ${deleted} row(s) of ${SHARING_RULES} deleted`);
   return {
@@ -3074,7 +3098,7 @@ async function runDeclaredRuleMirrorDeletion(run: Run): Promise<StepReport> {
     status: 'done',
     summary: { deleted, grantsRenamed: renamed },
     blockers: [],
-    notes: [`${SHARING_RULES}: ${deleted} declared-rule mirror(s) deleted; the registry serves those rules (ADR-0131 D2).`],
+    notes: [`${SHARING_RULES}: ${deleted} declared-rule mirror(s) deleted; the registry serves those rules (ADR-0131 D2).`, ...notes],
   };
 }
 
@@ -3240,7 +3264,7 @@ const blockedStep = (step: CeremonyStep, summary: Record<string, number>, blocke
  * row (ADR-0131 D14) keyed `(metadata_type, name)` — to `active`, read back.
  * `false` when the row already said so (nothing written).
  */
-async function setActivation(run: Run, type: string, name: string, packageId: string | null, active: boolean, { onlyNew = false, soleHolder = true } = {}): Promise<boolean> {
+async function setActivation(run: Run, type: string, name: string, packageId: string | null, active: boolean, { onlyNew = false } = {}): Promise<boolean> {
   const [table] = presentTables(run, ACTIVATIONS);
   if (!table) {
     throw new Error(
@@ -3251,7 +3275,7 @@ async function setActivation(run: Run, type: string, name: string, packageId: st
   const cols = (await columnsOf(run, table))!;
   const { sql } = databaseFor(run, table);
   const q = (c: string): string => sql.q(c, table);
-  // [ADR-0150 D4, D8] A webhook's switch is its package's own; the row that names no package is it only while the name has one holder.
+  // [ADR-0150 D4, D8] A webhook's switch is its package's own, else the row that names no package: only a name's one holder is asked for here.
   const keyed = type === 'webhook' && cols.has('package_id');
   const read = async (): Promise<Record<string, unknown>[]> => {
     const rows = await sql.read(
@@ -3261,7 +3285,7 @@ async function setActivation(run: Run, type: string, name: string, packageId: st
     );
     if (!keyed) return rows;
     const of = (holder: string | null) => rows.filter((r) => text(r.package_id) === holder);
-    return [...of(packageId), ...(packageId === null || !soleHolder ? [] : of(null))];
+    return [...of(packageId), ...(packageId === null ? [] : of(null))];
   };
   const [row] = await read();
   if (row && (onlyNew || truthy(row.active) === active)) return false;
@@ -3372,6 +3396,8 @@ const triggerList = (value: unknown): string => {
  */
 function isSwitchOnlyEdit(row: Record<string, unknown>, stored: Record<string, unknown> | null, def: Readonly<Record<string, unknown>> | undefined): boolean {
   if (!def || !stored || text(row.record_company_id) !== null) return false;
+  // A declared credential: whether the copy's was cleared or never stored, its columns do not say.
+  if (text(def.secret) !== null || Object.keys((def.headers as object | undefined) ?? {}).length > 0) return false;
   if (comparable(stored) !== comparable(def)) return false;
   if (text(row.headers_secret) !== null || text(row.signing_secret) !== null) return false;
   const same = (a: unknown, b: unknown): boolean => text(a) === text(b);
@@ -3389,9 +3415,9 @@ function isSwitchOnlyEdit(row: Record<string, unknown>, stored: Record<string, u
 const authored = (def: Readonly<Record<string, unknown>>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(def).filter(([key]) => !key.startsWith('_')));
 
-/** What two parsed definitions are compared by: every authored key but the switch and the credentials, which have columns of their own. */
+/** What two parsed definitions are compared by: every authored key but the switch. */
 function comparable(def: Readonly<Record<string, unknown>>): string {
-  const { isActive: _switch, secret: _secret, headers: _headers, triggers, ...rest } = authored(def);
+  const { isActive: _switch, triggers, ...rest } = authored(def);
   const sorted = (value: unknown): unknown =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, sorted(v)]))
@@ -3465,6 +3491,11 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     const holders = declared.get(d.name) ?? [];
     if (!holders.includes(d.packageId)) holders.push(d.packageId);
     declared.set(d.name, holders);
+  }
+  // A disabled package holds its name too: switched on, it stands beside the others.
+  for (const d of (await run.opts.declaredWebhooks.disabled?.()) ?? []) {
+    const holders = declared.get(d.name);
+    if (holders && !holders.includes(d.packageId)) holders.push(d.packageId);
   }
   const held = rows.filter((r) => declared.has(String(r.name)));
   summary.undeclaredKept = rows.length - held.length;
@@ -3547,9 +3578,9 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     const id = String(row.id);
     const def = webhookDefinition(row);
     // [ADR-0150 D8] The activation row a customized copy writes names the
-    // copy's own package, else the name's one holder. Of a name two or more
-    // package holders declare, a copy that names no package names none of
-    // them: its row names no package, as the name-keyed switch it was — off,
+    // name's one holder. Of a name two or more package holders declare, a copy
+    // whose definition names one of them decides nothing: no switch is written
+    // and the run says so. One that names none of them stays a name's: its row names no package, as the name-keyed switch it was — off,
     // it keeps every holder with no row of its own off; on, it turns none on —
     // and the run says so, naming each holder. When the environment is one of
     // those holders, a row naming no package IS the environment slot's own
@@ -3557,18 +3588,18 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     // the run reports the copy's switch, naming each holder. Never the first or
     // last one listed.
     const holders = declared.get(name) ?? [];
-    // The definition's package counts only while it holds the name: a departed one's row switches nothing.
+    // The package a definition names is an administrator's to write: of two holders it picks none.
     const named = ownPackageOf(row);
-    const ownPackage = named !== null && holders.includes(named) ? named : null;
-    const packageId = ownPackage ?? (holders.length === 1 ? holders[0] : null);
-    const unnamed = truthy(row.customized) && ownPackage === null && holders.length > 1;
-    const ambiguous = unnamed && holders.includes(null);
+    const packageId = holders.length === 1 ? holders[0]! : null;
+    const unnamed = truthy(row.customized) && holders.length > 1;
+    const namesHolder = named !== null && holders.includes(named);
+    const ambiguous = unnamed && (namesHolder || holders.includes(null));
     const holderList = holders.map((p) => (p === null ? 'the environment' : `'${p}'`)).join(', ');
     if (ambiguous) {
       notes.push(
         `${table} ${id}: a customized copy of the declared webhook ${name}, which ${holders.length} holders declare ` +
-          `(${holderList}), and its definition names no package. A switch row naming no package would be the ` +
-          `environment's own, so which holder the copy's switch (${truthy(row.active) ? 'on' : 'off'}) belonged to is ` +
+          `(${holderList}), and its definition names ${namesHolder ? `'${named}', which does not decide between them` : "no package. A switch row naming no package would be the environment's own"}, ` +
+          `so which holder the copy's switch (${truthy(row.active) ? 'on' : 'off'}) belonged to is ` +
           'not decided here and no switch row was written. Switch each holder at its own address ' +
           `(POST /api/v1/security/_activation/webhook/${name}?package=PACKAGE, no package for the environment).`,
       );
@@ -3581,11 +3612,10 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
           `(POST /api/v1/security/_activation/webhook/${name}?package=PACKAGE).`,
       );
     }
-    const soleHolder = holders.length === 1;
     const candidates = served.filter((d) => d.name === name && (packageId === null || d.packageId === packageId));
     const stored = def === null ? null : WebhookSchema.safeParse(authored(def));
     if (!truthy(row.customized) || candidates.every((d) => isSwitchOnlyEdit(row, stored?.success ? stored.data : null, d.definition))) {
-      if (truthy(row.customized) && !ambiguous && (await setActivation(run, 'webhook', name, packageId, truthy(row.active), { soleHolder }))) summary.activationRows++;
+      if (truthy(row.customized) && !ambiguous && (await setActivation(run, 'webhook', name, packageId, truthy(row.active)))) summary.activationRows++;
       summary.deliveriesResourced += await resource(id, `${DECLARED_WEBHOOK_REF_PREFIX}${name}`);
       await deleteSecretsOf(row);
       await deleteCopy(row);
@@ -3594,7 +3624,7 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     }
     // The switch first, the rename last: the row under the declared name is
     // what a re-run finds this copy by, so it leaves only once nothing is owed.
-    if (!ambiguous && (await setActivation(run, 'webhook', name, packageId, false, { soleHolder }))) summary.activationRows++;
+    if (!ambiguous && (await setActivation(run, 'webhook', name, packageId, false))) summary.activationRows++;
     const clone = await freeName(run, table, name, taken);
     const { _provenance: _p, _packageId: _k, _packageVersion: _v, ...own } = def ?? {};
     const sets: Array<[string, unknown]> = [
@@ -3615,7 +3645,7 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     notes.push(
       `${table} ${id}: customized beyond its switch, so it is now the administrator's own webhook ${clone} (its ` +
         `credentials and deliveries with it), and the declared ${name} is ` +
-        `${ambiguous ? 'not switched (see the note naming its holders)' : 'switched off'}.`,
+        `${ambiguous ? 'not switched (see the note naming its holders)' : unnamed ? 'switched off for each holder with no switch row of its own' : 'switched off'}.`,
     );
   }
 

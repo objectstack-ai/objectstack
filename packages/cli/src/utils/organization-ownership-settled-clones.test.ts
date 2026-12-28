@@ -160,7 +160,7 @@ function createDatabase(): void {
     CREATE TABLE sys_http_delivery (id TEXT PRIMARY KEY, organization_id TEXT, source TEXT, ref_id TEXT);
     CREATE TABLE sys_secret (id TEXT PRIMARY KEY, organization_id TEXT, namespace TEXT, ciphertext TEXT);
     CREATE TABLE sys_sharing_rule (id TEXT PRIMARY KEY, organization_id TEXT, name TEXT, object_name TEXT, managed_by TEXT,
-      customized INTEGER, package_id TEXT, created_by TEXT);
+      customized INTEGER, package_id TEXT, created_by TEXT, active INTEGER);
     CREATE TABLE sys_record_share (id TEXT PRIMARY KEY, organization_id TEXT, object_name TEXT, record_id TEXT, source TEXT, source_id TEXT, recipient_id TEXT);
     CREATE TABLE sys_audit_log (id TEXT PRIMARY KEY, object_name TEXT, record_id TEXT, old_value TEXT, new_value TEXT);
   `);
@@ -406,6 +406,73 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     }
   });
 
+  it.each<[string, Record<string, unknown>]>([
+    ['created under the name it has now', { old_value: null, new_value: '{"name":"share_a_custom","managed_by":"admin"}' }],
+    ['renamed by a write', { old_value: '{"name":"share_a"}', new_value: '{"name":"share_a_custom"}' }],
+    ['given its provenance by a write', { old_value: '{"managed_by":null}', new_value: '{"managed_by":"admin"}' }],
+  ])('the audit log disproves a clone the upgrade did not name: %s', async (_why, entry) => {
+    for (const at of ['finished', 'stopped'] as const) {
+      createDatabase();
+      const l = at === 'finished' ? await finished() : await stoppedAt('declared-rule-copies');
+      seededRule('srule_b', 'share_retired');
+      clonedRule('srule_a', 'share_a_custom');
+      if (at === 'finished') auditedAs('srule_a', 'share_a');
+      insert('sys_audit_log', { id: 'aud_own', object_name: 'sys_sharing_rule', record_id: 'srule_a', ...entry });
+      const report = await apply(l);
+      expect([at, switches()]).toEqual([at, []]);
+      expect(undecided(report, 'declared-rule-copies')).toHaveLength(1);
+    }
+  });
+
+  it('a disabled package holds its name too, so no clone is finished for the other holder', async () => {
+    const l = await finished();
+    clonedRule('srule_a', 'share_a_custom');
+    auditedAs('srule_a', 'share_a');
+    const ports = { rules: async () => declaredRules, disabled: async () => [{ name: 'share_a', packageId: 'com.example.off' }] };
+    expect(undecided(await apply(l, 'single', { declaredSharingRules: ports }), 'declared-rule-copies')).toHaveLength(1);
+    expect(switches()).toEqual([]);
+  });
+
+  it('a package an edited webhook names picks none of two holders, a disabled one among them: no switch is written, and the run says so', async () => {
+    webhook('whk_1', 'deal_won', { customized: 1, active: 0 });
+    const ports = { list: async () => declaredWebhooks, disabled: async () => [{ name: 'deal_won', packageId: 'com.example.off' }] };
+    const report = await apply(ledger(), 'single', { declaredWebhooks: ports });
+    expect(switches()).toEqual([]);
+    expect(step(report, 'declared-webhooks').notes).toContainEqual(expect.stringMatching(/'com\.example\.app', 'com\.example\.off'\), and its definition names 'com\.example\.app', which does not decide/));
+  });
+
+  it.each([{ secret: 'declared' }, { headers: { 'X-Key': 'declared' } }])('a declaration that carries a credential is never only switched: %j', async (credential) => {
+    declaredWebhooks = [declaredWebhook('deal_won', { definition: { ...envelopeOf('deal_won'), timeoutMs: 30_000, ...credential } })];
+    webhook('whk_1', 'deal_won', { customized: 1, active: 0, definition_json: JSON.stringify({ ...envelopeOf('deal_won'), ...credential, _packageId: PKG }) });
+    await apply(ledger());
+    expect(rows('SELECT name FROM sys_webhook')).toEqual([{ name: 'deal_won_custom' }]);
+    expect(switches()).toEqual([off('webhook', 'deal_won')]);
+  });
+
+  it('⭐ a stored copy that was switched off hands its switch to the declaration; one that says no more than the declaration writes none', async () => {
+    declaredRules = [declaredRule('share_a'), declaredRule('share_b'), declaredRule('share_c', { active: false }), declaredRule('share_d', { active: false })];
+    for (const [name, active] of [['share_a', 0], ['share_b', 1], ['share_c', 0], ['share_d', 1]] as const) {
+      rule(`srule_${name}`, name, { customized: 0, active });
+      grant(`g_${name}`, `srule_${name}`, 'someone');
+    }
+    const report = await apply(ledger());
+    expect(report).toMatchObject({ complete: true, blocking: 0 });
+    expect(switches()).toEqual([off('sharing_rule', 'share_a')]);
+    expect(rows('SELECT id FROM sys_sharing_rule')).toEqual([]);
+    expect(grants().map((g) => g.source_id)).toEqual(['share_b', 'share_c', 'share_d']);
+    expect(step(report, 'mirror-deletion').notes.filter((n) => n.includes('stored copy of'))).toEqual([
+      expect.stringMatching(/declared share_a was off/), expect.stringMatching(/copy of share_d was on, and the declared one is declared inactive/),
+    ]);
+  });
+
+  it('stored copies that differ between organizations decide no switch, and the run says so', async () => {
+    rule('srule_1', 'share_a', { customized: 0, active: 1 });
+    rule('srule_2', 'share_a', { customized: 0, active: 0 });
+    const report = await apply(ledger(), 'isolated');
+    expect(switches()).toEqual([]);
+    expect(step(report, 'mirror-deletion').notes.join()).toContain('on in one organization and off in another');
+  });
+
   it('⭐ the grants of an unedited row back under the name go with it once the declaration is switched off', async () => {
     const l = await finished();
     clonedRule('srule_a', 'share_a_custom');
@@ -450,12 +517,12 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     expect(switches()).toEqual([{ ...off('webhook', 'deal_won'), package_id: 'com.example.next' }]);
   });
 
-  it('the environment\'s switch is not written for a package that holds the name beside it', async () => {
+  it('the environment\'s switch is not changed for a package that holds the name beside it', async () => {
     declaredWebhooks = [declaredWebhook('deal_won'), declaredWebhook('deal_won', { packageId: null })];
     insert('sys_metadata_activation', { id: 'a1', metadata_type: 'webhook', name: 'deal_won', package_id: null, active: 1 });
     webhook('whk_1', 'deal_won', { customized: 1, active: 0 });
     await apply(ledger());
-    expect(rows('SELECT package_id, active FROM sys_metadata_activation ORDER BY package_id')).toEqual([{ package_id: null, active: 1 }, { package_id: PKG, active: 0 }]);
+    expect(rows('SELECT package_id, active FROM sys_metadata_activation ORDER BY package_id')).toEqual([{ package_id: null, active: 1 }]);
   });
 
   it('a copy edited after it was read is not deleted, and the next run keeps the edit', async () => {
@@ -538,16 +605,6 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     await apply(l, 'isolated');
     webhook('whk_1', 'deal_won', { customized: 1 });
     expect(await apply(l, 'isolated')).toMatchObject({ complete: true, blocking: 0 });
-  });
-
-  it('a webhook\'s switch is its own package\'s: another package\'s row for the name is not taken for it', async () => {
-    declaredWebhooks = [{ name: 'deal_won', packageId: PKG }, { name: 'deal_won', packageId: 'com.example.other' }];
-    insert('sys_metadata_activation', { id: 'a1', metadata_type: 'webhook', name: 'deal_won', package_id: 'com.example.other', active: 1 });
-    webhook('whk_1', 'deal_won', { customized: 1, url: 'https://hooks.example/moved' });
-    await apply(ledger());
-    expect(rows('SELECT package_id, active FROM sys_metadata_activation ORDER BY package_id')).toEqual([
-      { package_id: PKG, active: 0 }, { package_id: 'com.example.other', active: 1 },
-    ]);
   });
 
   it('a switch set while the run is at work stays as it was set', async () => {

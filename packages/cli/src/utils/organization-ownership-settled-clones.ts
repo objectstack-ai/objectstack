@@ -190,7 +190,7 @@ interface Candidate {
   table: string;
   name: string;
   object: string | null;
-  /** No user made the row: every write a user makes stamps `created_by`, and the retired seeders wrote as the system. */
+  /** The row names no creating user: a user's write is stamped with one, and the retired seeders wrote as the system. */
   createdBySystem: boolean;
   /** The name in a webhook's own definition: the settlement writes the clone's into it. */
   definitionName: string | null;
@@ -260,16 +260,24 @@ async function editedNames(tables: Tables, kind: SettledKind, names: readonly st
  * The declared names each row of `ids` was once a package's own copy under, by
  * the audit history: one value that holds both the seeder's provenance and the
  * name. The platform writes that log and nobody edits it.
+ *
+ * The upgrade's own rename leaves no entry, so an entry that creates the row
+ * under the name it has now (`named`), or one that changes its name or its
+ * provenance, says that somebody else gave it that name: such a row maps to
+ * `null`, whatever its other entries hold.
  */
-async function auditedNames(tables: Tables, kind: SettledKind, ids: readonly string[]): Promise<Map<string, Set<string>>> {
-  const out = new Map<string, Set<string>>();
-  for (const row of await tables.where('sys_audit_log', 'record_id', ids, ['old_value', 'new_value'], [['object_name', KINDS[kind].table]])) {
-    for (const raw of [row.old_value, row.new_value]) {
-      const value = parsed(raw);
+async function auditedNames(tables: Tables, kind: SettledKind, named: ReadonlyMap<string, string>): Promise<Map<string, Set<string> | null>> {
+  const out = new Map<string, Set<string> | null>();
+  for (const row of await tables.where('sys_audit_log', 'record_id', [...named.keys()], ['old_value', 'new_value'], [['object_name', KINDS[kind].table]])) {
+    const id = String(row.record_id);
+    const [before, after] = [parsed(row.old_value), parsed(row.new_value)];
+    const changed = (key: string): boolean => before !== null && after !== null && key in after && after[key] !== before[key];
+    if (changed('name') || changed('managed_by') || (before === null && after?.name === named.get(id))) out.set(id, null);
+    for (const value of [before, after]) {
       const name = text(value?.name);
       if (name === null || !SEEDED.includes(String(value?.managed_by))) continue;
-      const id = String(row.record_id);
-      out.set(id, (out.get(id) ?? new Set()).add(name));
+      const names = out.get(id);
+      if (names !== null) out.set(id, (names ?? new Set<string>()).add(name));
     }
   }
   return out;
@@ -334,7 +342,7 @@ export async function findSettledClones(kind: SettledKind, input: SettledClonesI
     const answers = !SEEDED.includes(String(r.managed_by)) || edited.has(String(r.name));
     standing.set(String(r.name), answers || standing.get(String(r.name)) === true);
   }
-  const audited = await auditedNames(tables, kind, clones.map((c) => c.row.id));
+  const audited = await auditedNames(tables, kind, new Map(clones.map((c) => [c.row.id, c.row.name])));
   const stoppedHere = input.stoppedAt.has(KINDS[kind].step);
   const seeded = kind === 'sharing_rule' && stoppedHere && (await ruleSeederRan(tables, input.plan));
 
@@ -346,8 +354,9 @@ export async function findSettledClones(kind: SettledKind, input: SettledClonesI
     if (open.length === 0) continue;
     const packages = [...new Set(open.map((d) => d.packageId))];
     const holder = open[0]!;
-    // Nothing an administrator can write decides: not the name, the id, the package or the definition alone.
+    // What an administrator can write decides nothing. A disabled package holds its name too.
     const possible = input.plan.posture === 'single' && !names.has(row.name) && from.length === 1 && packages.length === 1 && !switches.has(holder.name) &&
+      !disabled.some((d) => d.name === holder.name && d.packageId !== holder.packageId) && audited.get(row.id) !== null &&
       row.createdBySystem && row.object !== null && open.some((d) => d.object === row.object);
     const proven = possible && audited.get(row.id)?.has(holder.name) === true;
     const concluded = possible && !proven && stoppedHere && !standing.has(holder.name) && open.some((d) => d.served) &&

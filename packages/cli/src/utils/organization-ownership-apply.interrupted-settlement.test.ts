@@ -150,7 +150,7 @@ function createDatabase(): void {
     CREATE TABLE sys_http_delivery (id TEXT PRIMARY KEY, organization_id TEXT, source TEXT, ref_id TEXT);
     CREATE TABLE sys_secret (id TEXT PRIMARY KEY, organization_id TEXT, namespace TEXT, ciphertext TEXT);
     CREATE TABLE sys_sharing_rule (id TEXT PRIMARY KEY, organization_id TEXT, name TEXT, object_name TEXT, managed_by TEXT,
-      customized INTEGER, package_id TEXT);
+      customized INTEGER, package_id TEXT, active INTEGER);
     CREATE TABLE sys_record_share (id TEXT PRIMARY KEY, organization_id TEXT, object_name TEXT, record_id TEXT, source TEXT, source_id TEXT);
   `);
 }
@@ -226,6 +226,15 @@ describe('organization-ownership --apply: a re-run finishes what an interrupted 
     expect(clean.rules).toMatchObject([{ id: 'srule_a', name: 'share_a_custom' }, { id: 'srule_b', name: 'share_b_custom' }]);
     expect(clean.grants).toEqual([{ id: 'grant_a', source_id: 'srule_a' }, { id: 'grant_b', source_id: 'srule_b' }]);
     expect(issued.length).toBeGreaterThanOrEqual(6);
+    expect(unfinished).toEqual([]);
+  });
+
+  it('⭐ a stored rule that was switched off: stopped at any write, its switch is the declaration\'s and no grant is left', async () => {
+    const { clean, unfinished } = await stoppedAtEachWrite(() => {
+      rule('srule_a', 'share_a', { customized: 0, active: 0 });
+      grant('grant_a', 'srule_a');
+    });
+    expect(clean).toMatchObject({ switches: [{ metadata_type: 'sharing_rule', name: 'share_a', package_id: PKG, active: 0 }], rules: [], grants: [] });
     expect(unfinished).toEqual([]);
   });
 });
