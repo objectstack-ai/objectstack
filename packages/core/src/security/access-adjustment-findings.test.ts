@@ -102,6 +102,18 @@ describe('classifyAccessAdjustments — one pin per class', () => {
     });
   });
 
+  it('a default visibility that lets more people change is wider, also where fewer people read', () => {
+    const classOf = (app: string, sharingModel: string) => classifyAccessAdjustments(
+      [row('object_extension', 'crm_quote', { extend: 'crm_quote', sharingModel })],
+      sides({ ...V410, objects: [{ name: 'crm_quote', sharingModel: app, fields: { name: { type: 'text' } } }] }),
+    )[0]!.class;
+    expect(classOf('public_read', 'company_read_write')).toBe('in_force_wider_than_app');
+    expect(classOf('public_read', 'public_read_company_write')).toBe('in_force_wider_than_app');
+    expect(classOf('company_read_write', 'public_read')).toBe('in_force_wider_than_app');
+    expect(classOf('public_read_company_write', 'company_read_write')).toBe('in_force_narrower_than_app');
+    expect(classOf('company_read', 'company_read')).toBe('equal_to_app');
+  });
+
   it('in_force_narrower_than_app — S9: the customer keeps owner-only, the app widens to everyone-reads; no acknowledgement', () => {
     const [f] = classifyAccessAdjustments([row('object_extension', 'crm_opportunity', { extend: 'crm_opportunity', sharingModel: 'private' })], sides(V410, V400));
     expect(f).toMatchObject({ class: 'in_force_narrower_than_app', value: 'private', appValue: 'public_read', appValueBefore: 'private', requiresAcknowledgement: false });
@@ -351,7 +363,7 @@ describe('every cell kind', () => {
     ], sides(app));
     expect(findings.map((f) => [f.name, f.class, f.missing ?? f.reason])).toEqual([
       ['crm_note', 'orphan_tightening_lost', 'controlled_by_parent'],
-      ['crm_account', 'unreadable', "sharingModel \"everyone\" is not one of private, public_read, public_read_write"],
+      ['crm_account', 'unreadable', "sharingModel \"everyone\" is not one of private, company_read, company_read_write, public_read, public_read_company_write, public_read_write"],
       ['crm_gone', 'orphan_harmless', 'crm_gone'],
     ]);
   });

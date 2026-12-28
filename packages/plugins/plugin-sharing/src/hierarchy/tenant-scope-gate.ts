@@ -24,6 +24,7 @@
  */
 
 import { platformProvisionsStorage, unprovisionedInjectedColumns } from '@objectstack/metadata-core';
+import { splitSharingModel } from '@objectstack/spec/data';
 import { isPlatformObjectSchema } from '../sharing-service.js';
 
 export const SECURITY_PRIVATE_HIERARCHY_NOT_TENANT_SCOPED =
@@ -63,13 +64,13 @@ function sharingModelOf(obj: AnyRec): unknown {
  * Is the object PRIVATE? Mirrors the runtime's fail-closed OWD default
  * (ADR-0090 D1): an unset `sharingModel` resolves to `private`, and any
  * non-canonical value also fails closed to `private`. So "private" = unset OR
- * literally `private` OR anything that is not one of the public models.
+ * any value whose bucket is `private`, one that "own company" reads included
+ * (`splitSharingModel`, `@objectstack/spec/data`).
  */
 function isPrivate(obj: AnyRec): boolean {
   const m = sharingModelOf(obj);
   if (m == null) return true; // D1: unset → private
-  if (typeof m !== 'string') return true;
-  return m !== 'public_read' && m !== 'public_read_write' && m !== 'controlled_by_parent';
+  return splitSharingModel(m).bucket === 'private';
 }
 
 /** Does the object declare an `organization_id` field (any field form)? */
