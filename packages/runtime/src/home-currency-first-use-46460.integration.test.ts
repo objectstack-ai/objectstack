@@ -29,6 +29,8 @@ import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SysOrganization } from '@objectstack/platform-objects/identity';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects/plugin';
 import { InMemoryCryptoProvider, SettingsServicePlugin, SettingsValidationError, type SettingsService } from '@objectstack/service-settings';
+// Paid at collection, not inside a test's clock: the source under test loads it dynamically.
+import '@objectstack/metadata';
 import { AppPlugin } from './app-plugin.js';
 import { DriverPlugin } from './driver-plugin.js';
 

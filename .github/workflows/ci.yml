@@ -3228,6 +3228,7 @@ jobs:
             commit-outcome-save-real-driver \
             data-bulk-expected-version-atomic \
             data-expected-version-atomic \
+            home-currency-first-use \
             hook-write-savepoint-real-driver \
             hook-write-unit-real-driver \
             sandbox/action-body-increment \
