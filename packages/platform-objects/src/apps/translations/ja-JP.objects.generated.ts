@@ -1281,7 +1281,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_business_unit: {
     label: "ビジネスユニット",
     pluralLabel: "ビジネスユニット",
-    description: "会社の組織構造（事業部、部門、地域、オフィス）。データとレポートの範囲指定に使われます。",
+    description: "会社の組織構造（事業部、部門、地域、オフィス）。共有ルールでは、レコードを 1 つのビジネスユニット、またはユニットとその下位のユニットに共有できます。メンバーはそのアクセス権を得て、ユニットを離れると失います。権限セットでは、自分のユニットのすべてのレコードを読み取れるようにすることもできます（読み取り範囲「unit」）。",
     fields: {
       name: {
         label: "名前"

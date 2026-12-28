@@ -68,7 +68,6 @@ const STUDIO_EN: Record<string, string> = {
   'perm.scope.value.unit_and_below': 'My unit and below',
   'perm.scope.value.company': 'Own company',
   'perm.scope.value.org': 'Whole org',
-  'perm.scope.hierarchyHint': 'requires enterprise; otherwise owner-only',
   'perm.scope.readTip': 'Read scope: which records this set’s read reaches, by where the user sits in the org.',
   'perm.scope.writeTip': 'Write scope: which records this set’s edit and delete reach, by where the user sits in the org.',
   'perm.scope.lockedByViewAll': 'View All Records already grants org-wide read, so no read scope applies. Untick View All to set one.',

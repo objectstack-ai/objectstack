@@ -23,12 +23,10 @@ export const SETUP_GO_LIVE_DOC: Doc = {
   order: 1,
   content: `# Going live: first-week setup
 
-> **Editions.** The steps are the same on every edition, with two differences.
+> **Editions.** The steps are the same on every edition, with one difference.
 > On an environment managed by ObjectOS Cloud, people come from the hosting
 > organization's identity provider, so **Invite User** and **Create User** are
-> not offered. Letting a permission set read every record of a business unit
-> needs the enterprise edition; on the open edition a business unit still
-> drives sharing rules.
+> not offered.
 
 ## Set up in this order
 
@@ -119,9 +117,8 @@ That is the baseline working, not a fault.
         '新组织的设置顺序，新用户为什么几乎什么都看不到，待处理邀请是什么，以及封禁能做什么、不能做什么。',
       content: `# 上线：第一周的设置
 
-> **版本说明。** 各步骤在所有版本中都一样，只有两处差异。
+> **版本说明。** 各步骤在所有版本中都一样，只有一处差异。
 > 在由 ObjectOS Cloud 托管的环境中，人员来自托管组织的身份提供方，因此不提供**邀请用户**和**创建用户**。
-> 让权限集读取某个业务单元的全部记录需要企业版；在开源版中，业务单元仍然驱动共享规则。
 
 ## 按此顺序设置
 

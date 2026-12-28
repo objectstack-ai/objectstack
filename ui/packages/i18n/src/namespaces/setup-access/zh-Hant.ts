@@ -95,7 +95,6 @@ const zhHant = {
         colFrom: "來自",
         scope: {
           default: "按物件預設",
-          levelHint: "「{{scopeUnit}} / {{scopeUnitAndBelow}}」需要企業版的層級解析，開源版退回「{{scopeOwn}}」。",
         },
         viaEveryone: "{{set}}（全體成員）",
         rulesNote: "記錄範圍再疊加各權限集的「記錄範圍規則」，規則之間取並集。",

@@ -98,7 +98,6 @@ const de = {
         colFrom: "Aus",
         scope: {
           default: "Objektstandard",
-          levelHint: "Die Bereiche „{{scopeUnit}}“ und „{{scopeUnitAndBelow}}“ benötigen die Hierarchie der Enterprise-Edition; die Open-Source-Edition verwendet stattdessen „{{scopeOwn}}“.",
         },
         viaEveryone: "{{set}} (alle)",
         rulesNote: "Der Datensatzbereich wird durch die Datensatzbereichsregeln jedes Berechtigungssatzes weiter vergrößert; Regeln werden mit ODER verknüpft.",
