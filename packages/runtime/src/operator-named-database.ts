@@ -145,7 +145,7 @@ export function operatorNamedDatabaseNotice(yielded: readonly string[]): string 
     return (
         `The database named on this run (by ${NAMING_SOURCES}) is used in place of `
         + `the project's declared default datasource ${names}: every object the default datasourceMapping rule covers is `
-        + `read and written there. Records already in ${names} are not moved. To use ${names}, name no database in any of these ways.`
+        + `read and written there. Records already in ${names} are not moved. To use ${names}, name its own address, or name no database in any of these ways.`
     );
 }
 
@@ -181,8 +181,8 @@ export function namedDatabaseRefusal(
     return (
         `The database named on this run (${redactUrlCredentials(named.url)}) would hold none of this project's objects: `
         + `its datasourceMapping rules place every one of them, by name, in ${names}. The run would report the first and `
-        + `change the second, so it stopped before it wrote anything. Name no database (by ${NAMING_SOURCES}) `
-        + `to work on ${names}, or change the rules. If both are one database, spell its `
+        + `change the second, so it stopped before it wrote anything. To work on ${names}, name its own address, or name `
+        + `no database (by ${NAMING_SOURCES}); or change the rules. If both are one database, spell its `
         + 'address the same way in both places.'
     );
 }

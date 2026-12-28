@@ -22,8 +22,8 @@ TO: the same command works on `other`.
 
 Before you upgrade, decide which database is the right one:
 
-- To stay on the declared datasource, name no database: unset `OS_DATABASE_URL`, `DATABASE_URL` and `TURSO_DATABASE_URL` (look in `.env` files too, and some hosts set `DATABASE_URL` themselves), and drop `--database`, `--database-url`, `--fresh` and a host's `databaseUrl`.
+- To stay on the declared datasource, name that datasource's own database in the URL; the default rule then stays as it is. For `os serve` in production with a config that brings its own plugins this is the way, because that boot is refused without `OS_DATABASE_URL`. Everywhere else you can also name no database: unset `OS_DATABASE_URL`, `DATABASE_URL` and `TURSO_DATABASE_URL` (look in `.env` files too, and some hosts set `DATABASE_URL` themselves), and drop `--database`, `--database-url`, `--fresh` and a host's `databaseUrl`.
 - To move to the database the URL names, remove the `default: true` rule, and copy the records first if you need them there.
-- With a rule `objectPattern: '*'` and a URL that names another database, the command now stops. Remove the URL or the rule.
+- With a rule `objectPattern: '*'` and a URL that names another database, the command now stops. Name the declared database in the URL, or remove the URL or the rule.
 
 <!-- adr-0087: not-required (no-migration-prescription) no schema key, accepted value or stored row changes: `datasourceMapping` is authored and read as before, and what moves is which database an operator's own URL selects; which of the two databases is the right one is the operator's decision, and no metadata migration can make it -->

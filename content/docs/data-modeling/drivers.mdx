@@ -1195,8 +1195,14 @@ The URL replaces the **default** only, for every command: `os dev`, `os start`,
   (`objectPattern: '*'`), the URL would hold nothing. The command stops before it
   writes, and says so.
 
-To work on the declared datasource, name no database in any of these ways. Some
-hosts set `DATABASE_URL` themselves: unset it there.
+To work on the declared datasource, do one of these:
+
+- Name that datasource's own database in the URL. The default rule then stays as
+  it is. Use this for `os serve` in production with a config that brings its own
+  plugins: without `OS_DATABASE_URL` that boot is refused, because it has no
+  storage.
+- Otherwise, name no database in any of these ways. Some hosts set `DATABASE_URL`
+  themselves: unset it there.
 
 Then in your object definition:
 
