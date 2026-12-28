@@ -847,7 +847,18 @@ function storedMetadataRelationTooDeep(object: string, param: string): Error {
  * it does not know: there is then no reference to follow from it.
  *
  * Called by every caller of the collector: the generic data door, the
- * in-process reader seam (`@objectstack/runtime`) and the automation read nodes.
+ * in-process reader seam (`@objectstack/runtime`) and the automation record
+ * nodes.
+ *
+ * What it does not refuse: a condition by a SCALAR column of a family table
+ * beneath a reference (`{ item: { type: 'view' } }`) is answered, at every one
+ * of those doors and for a body's reads too. The refusals are of the body and
+ * the content-hash columns; which rows of a family table exist, by their
+ * scalar columns, is not theirs to withhold.
+ *
+ * @internal Exported for the platform's own doors (`@objectstack/runtime`,
+ * `@objectstack/service-automation`), which must ask what the data door asks.
+ * Not part of the published reference.
  */
 export function storedMetadataRelationEvaluateRefusal(
     object: string,
