@@ -249,6 +249,13 @@ describe('RecordAttachmentsPanel — somebody else was first', () => {
   });
 });
 
+const dialogOf = () => screen.getByTestId('attachment-version-history');
+/** Restoring is in the version's own menu, off its row. */
+async function pickRestore(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(within(line(1)).getByRole('button', { name: 'More for Version 1' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Restore version 1' }));
+}
+
 describe('RecordAttachmentsPanel — version history', () => {
   it('lists every version with its note, and downloads an old one by its own file', async () => {
     const user = await mount(3);
@@ -257,7 +264,8 @@ describe('RecordAttachmentsPanel — version history', () => {
     expect(line(2)).toHaveTextContent('note 2');
     expect(line(2)).toHaveTextContent('Wang Fang');
     expect(line(1)).toHaveTextContent('No note');
-    expect(within(line(3)).queryByRole('button', { name: /^Restore/ })).toBeNull();
+    expect(within(line(3)).queryByRole('button', { name: /^More/ })).toBeNull();
+    expect(within(dialogOf()).queryByRole('button', { name: /^Restore/ })).toBeNull();
     await user.click(within(line(1)).getByRole('button', { name: 'Download version 1' }));
     await waitFor(() => expect(opened).toHaveBeenCalledWith('https://bucket.test/f1', '_blank', 'noopener,noreferrer'));
   });
@@ -265,7 +273,7 @@ describe('RecordAttachmentsPanel — version history', () => {
   it('restores after a question, over the version it showed, with a note in the user\'s language', async () => {
     const user = await mount(2);
     await openHistory(user);
-    await user.click(within(line(1)).getByRole('button', { name: 'Restore version 1' }));
+    await pickRestore(user);
     const question = await screen.findByRole('alertdialog');
     expect(question).toHaveTextContent('The content of version 1 becomes the new version 3');
     expect(server.sent('POST /attachments/a1/versions/1/restore')).toEqual([]);
@@ -286,7 +294,7 @@ describe('RecordAttachmentsPanel — version history', () => {
     });
     const dialog = await openHistory(user);
     expect(dialog).toHaveAccessibleDescription('contract.pdf');
-    await user.click(within(line(1)).getByRole('button', { name: 'Restore version 1' }));
+    await pickRestore(user);
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(dialog).toHaveAccessibleDescription('draft.pdf'));
   });
@@ -295,7 +303,7 @@ describe('RecordAttachmentsPanel — version history', () => {
     const user = await mount(2);
     const dialog = await openHistory(user);
     server.add({ fileId: 'theirs', fileName: 'contract.pdf', uploadedBy: 'u3', note: null });
-    await user.click(within(line(1)).getByRole('button', { name: 'Restore version 1' }));
+    await pickRestore(user);
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('nothing was restored'));
     await waitFor(() => expect(line(3)).toHaveTextContent('Current'));
@@ -335,7 +343,7 @@ describe('RecordAttachmentsPanel — who is offered what', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Version history' }));
     const dialog = await screen.findByTestId('attachment-version-history');
     await waitFor(() => expect(line(1)).toBeInTheDocument());
-    expect(within(dialog).queryByRole('button', { name: /Restore|Upload/ })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /Restore|Upload|More for Version/ })).toBeNull();
     expect(within(dialog).getByRole('button', { name: 'Download version 1' })).toBeInTheDocument();
   });
 
@@ -345,7 +353,7 @@ describe('RecordAttachmentsPanel — who is offered what', () => {
     expect(screen.queryByRole('menuitem', { name: 'Upload new version' })).toBeNull();
     await user.click(screen.getByRole('menuitem', { name: 'Version history' }));
     await waitFor(() => expect(line(1)).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: /Restore|Upload/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Restore|Upload|More for Version/ })).toBeNull();
   });
 
   it('who may only view downloads no version but their own, on one question', async () => {

@@ -15,12 +15,17 @@ import * as React from 'react';
 import {
   Badge,
   Button,
+  DIALOG_VIEWPORT_GUTTER,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   FileTypeIcon,
   Label,
   MobileDialogContent,
@@ -36,7 +41,7 @@ import {
   cn,
   useIsMobile,
 } from '@object-ui/components';
-import { ArrowUpToLine, ChevronLeft, Download, Loader2, RefreshCw, Undo2 } from 'lucide-react';
+import { ArrowUpToLine, ChevronLeft, Download, Loader2, MoreVertical, RefreshCw, Undo2 } from 'lucide-react';
 import { formatDateTime, type ConfirmationHandler } from '@object-ui/core';
 import { useDisplayLocale, type TranslateFn } from '@object-ui/i18n';
 import { useBlockWordsNamespace } from '@object-ui/i18n/namespaces/block-words';
@@ -173,6 +178,26 @@ function useVersionFacts(formatBytes: FormatBytes) {
     when: version.uploadedAt ? formatDateTime(version.uploadedAt, { locale }) : '',
     size: formatBytes(version.size),
   });
+}
+
+/** Restoring is rare, so it is offered in a menu and never as a button of its own. */
+function RestoreItem({
+  version,
+  disabled,
+  onSelect,
+  t,
+}: {
+  version: AttachmentVersion;
+  disabled: boolean;
+  onSelect: () => void;
+  t: TranslateFn;
+}) {
+  return (
+    <DropdownMenuItem className="max-sm:min-h-11" disabled={disabled} onSelect={onSelect}>
+      <Undo2 className="me-2 size-4" aria-hidden="true" />
+      {t('attachmentVersions.restoreLabel', { defaultValue: 'Restore version {{version}}', version: version.versionNumber })}
+    </DropdownMenuItem>
+  );
 }
 
 /**
@@ -314,9 +339,28 @@ function VersionHistoryContent({
     );
   const downloadLabel = (version: AttachmentVersion) =>
     t('attachmentVersions.download', { defaultValue: 'Download version {{version}}', version: version.versionNumber });
-  const restoreLabel = (version: AttachmentVersion) =>
-    t('attachmentVersions.restoreLabel', { defaultValue: 'Restore version {{version}}', version: version.versionNumber });
   const canRestore = (version: AttachmentVersion) => canChange && !version.current;
+  const more = (version: AttachmentVersion) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-11 shrink-0 text-muted-foreground sm:size-8"
+          aria-label={t('detail.attachmentActions', {
+            defaultValue: 'More for {{name}}',
+            name: t('detail.attachmentVersion', { defaultValue: 'Version {{version}}', version: version.versionNumber }),
+          })}
+        >
+          <MoreVertical className="size-4" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <RestoreItem version={version} disabled={restoring} onSelect={() => void askRestore(version)} t={t} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
   const uploadNew = () =>
     onUploadNew(
       current
@@ -342,19 +386,14 @@ function VersionHistoryContent({
               ))}
             </p>
             {(shown?.downloadable(version) || canRestore(version)) && (
-              <div className="mt-2 flex gap-2">
+              <div className="mt-2 flex justify-end gap-2">
                 {shown?.downloadable(version) && (
                   <Button type="button" variant="outline" className="h-11 flex-1" aria-label={downloadLabel(version)} onClick={() => void runDownload(version)}>
                     <Download className="me-2 size-4" aria-hidden="true" />
                     {t('detail.downloadAttachment', { defaultValue: 'Download' })}
                   </Button>
                 )}
-                {canRestore(version) && (
-                  <Button type="button" variant="outline" className="h-11 flex-1" aria-label={restoreLabel(version)} disabled={restoring} onClick={() => void askRestore(version)}>
-                    <Undo2 className="me-2 size-4" aria-hidden="true" />
-                    {t('attachmentVersions.restore', { defaultValue: 'Restore' })}
-                  </Button>
-                )}
+                {canRestore(version) && more(version)}
               </div>
             )}
           </li>
@@ -387,16 +426,13 @@ function VersionHistoryContent({
               {/* A window too narrow for every column scrolls the table under the buttons. */}
               <TableCell className="sticky end-0 bg-background">
                 <span className="flex items-center justify-end gap-1">
-                  {canRestore(version) && (
-                    <Button type="button" variant="outline" size="sm" aria-label={restoreLabel(version)} disabled={restoring} onClick={() => void askRestore(version)}>
-                      {t('attachmentVersions.restore', { defaultValue: 'Restore' })}
-                    </Button>
-                  )}
                   {shown?.downloadable(version) && (
                     <Button type="button" variant="ghost" size="icon" className="size-8" aria-label={downloadLabel(version)} title={downloadLabel(version)} onClick={() => void runDownload(version)}>
                       <Download className="size-4" aria-hidden="true" />
                     </Button>
                   )}
+                  {/* The download buttons stay in one line above each other. */}
+                  {canRestore(version) ? more(version) : canChange && <span className="size-8" />}
                 </span>
               </TableCell>
             </TableRow>
@@ -409,7 +445,7 @@ function VersionHistoryContent({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <MobileDialogContent
-        className="flex flex-col gap-0 p-0 sm:max-w-[920px] sm:p-0"
+        className={cn('flex flex-col gap-0 p-0 sm:max-w-[920px] sm:p-0', DIALOG_VIEWPORT_GUTTER)}
         showCloseButton={!isMobile}
         data-testid="attachment-version-history"
       >
