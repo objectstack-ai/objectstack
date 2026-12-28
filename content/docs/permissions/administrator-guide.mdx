@@ -105,8 +105,10 @@ With one company, or none, nothing changes on any screen, and nothing changes fo
 a person who may not read business units, such as an external member. The fields
 of a record page stay as they are, and an object of an external datasource does
 not offer it. An open page shows it after a reload. The company is a record's origin. It
-decides access only through a permission set with the record scope
-**Own company** ([Step 3](#step-3--assign-positions)).
+decides access through the record scope **Own company** of a permission set
+([Step 3](#step-3--assign-positions)), a
+[default visibility that says own company](/docs/permissions/sharing-rules#own-company),
+and a sharing rule or row rule with a condition on the company.
 
 A new record gets the company of its master or of the record it comes from, else
 that of its owner's department. The last field of the form shows it before the
@@ -133,8 +135,10 @@ master. A record that stays because the person does not reach its company is nam
 the move. The
 record's history then says who moved it, when, and from which company to which. A
 move changes only the company, and the owner stays. The record scope
-**Own company**, and a sharing rule or row rule with a condition on the company, then go
-by the new company; for everybody else nothing changes. Once you choose the company, the dialog names the records that cannot
+**Own company**, a default visibility that says own company, and a sharing rule or row
+rule with a condition on the company then go by the new company; for everybody else
+nothing changes. Somebody who may edit a record only because its default visibility lets
+own company edit does not move it, not even with the transfer right. Once you choose the company, the dialog names the records that cannot
 go because that company already has their number. A record that cannot move is listed
 with the reason, and the others go on. The top unit of a group is no target.
 

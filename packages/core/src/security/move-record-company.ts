@@ -11,8 +11,10 @@
  * allows nothing. The write path's ownership step (plugin-security, step 3.5 of
  * the authz middleware) requires the transfer grant for it, by the same function
  * it asks for a change of `owner_id`, and record access, validation rules, hooks
- * and locks apply as they do to any edit. An update without the option loses the
- * column in the read-only strip, as it always has.
+ * and locks apply as they do to any edit. A default visibility that lets own
+ * company change a record opens no move to a colleague (`own-company-default.ts`).
+ * An update without the option loses the column in the read-only strip, as it
+ * always has.
  *
  * `userActions.transfer`, the object's switch of the Change Owner action, is
  * not asked: it is off by default on a `controlled_by_parent` detail, whose

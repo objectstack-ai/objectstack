@@ -28,8 +28,9 @@
  * A record in a company the person does not reach stays (objectstack#46272): the
  * preview says so in the server's sentence, and it is not counted among those that move.
  *
- * Moving a record changes who reaches it by the record scope `company`; the dialog
- * says so ({@link CompanyAccessNote}).
+ * Moving a record changes who reaches it by its company: the record scope
+ * `company`, a default visibility that says own company, and a condition that
+ * names the column. The dialog says so of the scope ({@link CompanyAccessNote}).
  */
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';

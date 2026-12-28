@@ -9321,9 +9321,10 @@ export class ObjectStackClient {
      * its code and sentence. `details` names the
      * detail objects whose records of the same company go along; the others keep
      * their company. Where `details[].remaining` is not zero, ask again for the
-     * moved records of one former company with `from` set to it. Who has
-     * the record scope `company` then reaches the record by its new company;
-     * nobody else's access changes.
+     * moved records of one former company with `from` set to it. The
+     * record scope `company`, a default visibility that says own company, and a
+     * row rule or a sharing rule whose condition names the column then go by the
+     * new company; nobody else's access changes.
      */
     moveToCompany: async (object: string, ids: string[], request: MoveToCompanyRequest): Promise<MoveToCompanyReport> => {
         const route = this.getRoute('data');

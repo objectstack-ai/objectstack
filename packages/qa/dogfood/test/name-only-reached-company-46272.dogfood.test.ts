@@ -19,6 +19,9 @@
 // its deal (`controlled_by_parent`), and a part follows its step: no set states a
 // record scope on either, so the scope on the deal is the only one there is.
 //
+// An order is changed by the people of its company (`company_read_write`), which
+// no record scope says: the default visibility opens the update and no move.
+//
 // The same organization first has no unit, then one company, and answers as an
 // organization without companies always has.
 
@@ -36,6 +39,7 @@ const DEAL = 'nrc_deal';
 const LINE = 'nrc_line';
 const STEP = 'nrc_step';
 const PART = 'nrc_part';
+const ORDER = 'nrc_order';
 const EAST = 'nrc_east';
 const SOUTH = 'nrc_south';
 const GROUP = 'nrc_group';
@@ -56,6 +60,10 @@ const objects = [
   ObjectSchema.create({
     name: PART, label: 'Part', pluralLabel: 'Parts', sharingModel: 'controlled_by_parent',
     fields: { name: Field.text({ label: 'Name', required: true }), step: Field.masterDetail(STEP, { label: 'Step', required: true }) } as never,
+  }),
+  ObjectSchema.create({
+    name: ORDER, label: 'Order', pluralLabel: 'Orders', sharingModel: 'company_read_write',
+    fields: { name: Field.text({ label: 'Name', required: true }) } as never,
   }),
 ];
 const set = (name: string, more: Record<string, unknown>) => PermissionSetSchema.parse({
@@ -425,6 +433,68 @@ describe('[#46272] a person names only a company they reach', () => {
     // who belongs to none and holds posts that cover some.
     expect(await offered('boss')).not.toHaveProperty('noOwnCompany');
     expect(await offered('lead')).toEqual({ companyId: null, companies: [{ id: EAST, name: 'East' }, { id: SOUTH, name: 'South' }] });
+  });
+
+  it('offers what a create stores, on every object, and refuses what it does not offer', async () => {
+    const differ: string[] = [];
+    for (const who of Object.keys(PEOPLE) as Person[]) {
+      const own = await create(who);
+      const under: Record<string, Record<string, unknown>> = { [DEAL]: {}, [ORDER]: {}, [LINE]: { deal: own }, [STEP]: { deal: own }, [PART]: { step: await create(who, { deal: own }, STEP) } };
+      for (const [of, record] of Object.entries(under)) {
+        const offers = (await offered(who, record, of)).companies.map(({ id }: { id: string }) => id);
+        for (const id of [EAST, SOUTH]) {
+          const { status, answer } = await post(who, `/data/${of}`, { name: 'asked', ...record, [COLUMN]: id });
+          if (status !== 201) expect(said(answer)).toMatch(NOT_CREATED);
+          if ((status === 201) !== offers.includes(id)) differ.push(`${who} ${of} ${id}: ${status}, offered ${offers}`);
+        }
+      }
+    }
+    expect(differ).toEqual([]);
+  });
+
+  describe('an object whose default visibility lets own company edit', () => {
+    /** An order of Chen's the system stores in this company. */
+    const order = async (mark: string) => {
+      const { id } = await ql.insert(ORDER, { name: 'stored', owner_id: userId.chen, organization_id: organization, [COLUMN]: mark }, SYS);
+      expect(await marked(id, ORDER)).toBe(mark);
+      return String(id);
+    };
+    const edits = async (who: Person, id: string) => (await send(who, 'PATCH', `/data/${ORDER}/${id}`, { name: `by ${who}` })).status;
+    const moveOrder = (who: Person, id: string, companyId: string) => post(who, `/data/${ORDER}/move-company`, { ids: [id], companyId });
+
+    it('who may edit by that alone does not move the record, with the transfer grant and both companies their own', async () => {
+      const id = await order(SOUTH);
+      expect(await edits('boss', id)).toBe(200);
+      const { data } = await moveOrder('boss', id, EAST);
+      expect(data).toMatchObject({ updated: 0, failed: 1, failures: [{ id, code: 'PERMISSION_DENIED', message: expect.stringMatching(/^You do not have permission to move this record/) }] });
+      expect(await marked(id, ORDER)).toBe(SOUTH);
+      // Nor does somebody of the one company: the other is not theirs to choose.
+      const colleague = await order(EAST);
+      expect(await edits('zhang', colleague)).toBe(200);
+      expect((await moveOrder('zhang', colleague, SOUTH)).status).toBe(400);
+      expect(await marked(colleague, ORDER)).toBe(EAST);
+    });
+
+    it('the owner moves it, and so does who may edit it by a share or by a record scope', async () => {
+      const shared = await order(SOUTH);
+      await ql.insert('sys_record_share', {
+        object_name: ORDER, record_id: shared, recipient_type: 'user', recipient_id: userId.boss, access_level: 'edit', source: 'manual', organization_id: organization,
+      }, SYS);
+      for (const [who, id] of [['boss', await create('boss', { [COLUMN]: SOUTH }, ORDER)], ['boss', shared], ['lead', await order(SOUTH)], ['head', await order(SOUTH)]] as const) {
+        expect((await moveOrder(who, id, EAST)).data, who).toMatchObject({ updated: 1, failed: 0 });
+        expect(await marked(id, ORDER)).toBe(EAST);
+      }
+    });
+
+    it('a create names the companies the person belongs to, and the people of the one it names edit the record', async () => {
+      expect(await marked(await create('zhang', { [COLUMN]: EAST }, ORDER), ORDER)).toBe(EAST);
+      const { status, answer } = await post('zhang', `/data/${ORDER}`, { name: 'no', [COLUMN]: SOUTH });
+      expect(status).toBe(403);
+      expect(said(answer)).toMatch(NOT_CREATED);
+      const id = await create('boss', { [COLUMN]: SOUTH }, ORDER);
+      expect(await edits('chen', id)).toBe(200);
+      expect(await edits('zhang', id)).toBe(404);
+    });
   });
 
   describe('details that follow their master', () => {

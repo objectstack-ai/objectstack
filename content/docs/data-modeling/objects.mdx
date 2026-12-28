@@ -433,7 +433,9 @@ uniqueness is judged and without saying which companies there are. That holds at
 every door a person creates through: the API and its batches, an upsert, a clone, a
 form, an MCP tool, each row of an import, and what an action's own code creates for
 the person who started it. A [move](/docs/api/data-api#post-dataobjectmove-company)
-asks the same of the company the record is in and of the one it goes to.
+asks the same of the company the record is in and of the one it goes to. A
+[default visibility](/docs/permissions/sharing-rules#own-company) that lets own company
+edit adds no move: who may edit a record by it alone does not move it.
 
 This limits what is chosen, not what the list above works out: a line under a master
 of another company still gets that company. A write the system makes, such as a

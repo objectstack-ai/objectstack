@@ -18,6 +18,6 @@ Metadata-protocol: none
 - **`POST /data/:object/move-company/preview`** (`client.data.previewMoveToCompany`) answers the companies to choose from, how many records are in which company, and how many details could go along or would stay. It writes nothing.
 - **`POST /data/:object/move-company/default`** (`client.data.defaultCompany`) answers the company a new record would be given and the ones to choose from. It writes nothing. It asks for the permission to create such a record, not for the transfer permission.
 
-A move changes nobody's access and keeps the owner. The record's activity history now has an entry for it with the person, the time and both companies by id (`metadata.old` and `metadata.new`). The entry's text says that the company changed and names neither, so a search of the history answers everybody as it did. The entry of a new record is as before.
+A move keeps the owner. The record's activity history now has an entry for it with the person, the time and both companies by id (`metadata.old` and `metadata.new`). The entry's text says that the company changed and names neither, so a search of the history answers everybody as it did. The entry of a new record is as before.
 
 In an organization without a business unit of kind `company` nothing changes: the list of companies is empty and records keep an empty company.

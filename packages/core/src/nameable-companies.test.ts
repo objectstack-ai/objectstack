@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CompanyReach } from '@objectstack/spec/contracts';
 import { resolveMemberCompanies } from './member-companies.js';
-import { resolveNameableCompanies, writeScopeObjectOf, type NamingDepth } from './nameable-companies.js';
+import { namingDepthOf, resolveNameableCompanies, writeScopeObjectOf, type NamingDepth } from './nameable-companies.js';
 import { resolvePostCompanies } from './post-companies.js';
 
 type Row = Record<string, any>;
@@ -156,5 +156,17 @@ describe('[#46272] the object whose write scope counts', () => {
   it('is the master at the top for a detail that follows it, and the object itself for every other', () => {
     expect(['order', 'line', 'batch', 'note', 'stray', 'unknown'].map(of)).toEqual(['order', 'order', 'order', 'note', 'stray', 'unknown']);
     expect(writeScopeObjectOf({}, 'line')).toBe('line');
+  });
+
+  it('gives the depth, `own` where none is stated there, and Modify All on the detail itself', async () => {
+    const depth = (name: string, stated: Record<string, NamingDepth>, modifies: string[] = []) => namingDepthOf(
+      { getSchema: (object: string) => objects[object] } as any, name,
+      { modifiesAll: async (object) => modifies.includes(object), depthOn: async (object) => stated[object] },
+    );
+    expect(await depth('batch', { order: { scope: 'unit' }, line: { scope: 'org' }, batch: { scope: 'org' } })).toEqual({ scope: 'unit' });
+    expect(await depth('batch', { line: { scope: 'org' } })).toEqual(OWN);
+    expect(await depth('batch', { order: OWN }, ['batch'])).toEqual({ scope: 'org' });
+    expect(await depth('batch', { order: OWN }, ['line'])).toEqual(OWN);
+    expect(await depth('order', { order: { scope: 'org' } })).toEqual({ scope: 'org' });
   });
 });

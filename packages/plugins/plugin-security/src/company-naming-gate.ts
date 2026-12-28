@@ -24,7 +24,7 @@
  * the value out.
  *
  * The depth is the one on the object, or on the master of a detail that follows
- * one (`writeScopeObjectOf`), for a create and for a move alike.
+ * one (`namingDepthOf`), for a create and for a move alike.
  *
  * Under a delegation (ADR-0090 D10) both have to reach the company: the person,
  * and the agent's ceiling, whose own companies are the person's.
@@ -39,8 +39,8 @@ import {
   recordNotFoundError,
   recordsNameACompany,
   recordsNameAnOrganization,
+  namingDepthOf,
   resolveNameableCompanies,
-  writeScopeObjectOf,
   type NameableCompanies,
   type NamingDepth,
   type PluginContext,
@@ -120,20 +120,23 @@ class NameableByOrganization {
   private async readDepths(): Promise<Array<{ userId: string | null; depth: NamingDepth }>> {
     const { object, context, permissionSets, delegatorSets, delegatorContext, isPrivate } = this.write;
     const evaluator = this.host.permissionEvaluator;
-    const master = writeScopeObjectOf(this.host.ql as PostCompaniesEngine, object);
-    const opts = { isPrivate: master === object ? isPrivate : (await this.host.getObjectSecurityMeta(master)).isPrivate };
-    const depthOf = async (of: PermissionSet[], onMaster: () => Promise<NamingDepth>): Promise<NamingDepth> =>
-      (master !== object && evaluator.hasSuperuserWriteBypass(object, of, { isPrivate }) ? { scope: 'org' } : onMaster());
+    const postureOf = async (on: string): Promise<{ isPrivate?: boolean }> =>
+      ({ isPrivate: on === object ? isPrivate : (await this.host.getObjectSecurityMeta(on)).isPrivate });
+    const depthOf = (of: PermissionSet[], depthOn: (on: string, opts: { isPrivate?: boolean }) => Promise<NamingDepth | undefined>): Promise<NamingDepth> =>
+      namingDepthOf(this.host.ql as PostCompaniesEngine, object, {
+        modifiesAll: async (on) => evaluator.hasSuperuserWriteBypass(on, of, await postureOf(on)),
+        depthOn: async (on) => depthOn(on, await postureOf(on)),
+      });
     const [person, sets] = delegatorSets ? [delegatorContext, delegatorSets] : [context, permissionSets];
     const userId = text(person?.userId);
     // A set that states no depth brings none here, whatever object it names: an
     // action's code may write an object the person who started it holds no grant on.
-    const own = await depthOf(sets, async () => (evaluator.getDeclaredScope('write', master, sets, opts) === undefined
-      ? { scope: 'own' }
-      : resolveRecordDepth(this.host, 'write', master, person, sets, opts)));
+    const own = await depthOf(sets, async (on, opts) => (evaluator.getDeclaredScope('write', on, sets, opts) === undefined
+      ? undefined
+      : resolveRecordDepth(this.host, 'write', on, person, sets, opts)));
     if (!delegatorSets) return [{ userId, depth: own }];
     return [{ userId, depth: own }, {
-      userId, depth: await depthOf(permissionSets, () => resolveCeilingDepth(this.host, 'write', master, context, permissionSets, opts)),
+      userId, depth: await depthOf(permissionSets, (on, opts) => resolveCeilingDepth(this.host, 'write', on, context, permissionSets, opts)),
     }];
   }
 }

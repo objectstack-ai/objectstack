@@ -39,8 +39,8 @@
 
 import {
   EVERY_COMPANY_NAMEABLE,
+  namingDepthOf,
   resolveNameableCompanies,
-  writeScopeObjectOf,
   type NameableCompanies,
   type NamingDepth,
   type PostCompaniesEngine,
@@ -130,25 +130,34 @@ export async function defaultOwningCompany(
 type WriteDepthSource = Partial<Pick<ISecurityService, 'resolveWriteDepth' | 'resolveWriteScope' | 'hasWriteBypass' | 'canWriteObject'>>;
 
 /**
- * The caller's write depth that counts on `object`, or `undefined` in a kernel
- * without a `security` service. A service that fails answers for nobody: it throws.
+ * The caller's write depth that counts on `object` (`namingDepthOf`), as the
+ * `security` service tells it, or `undefined` where the kernel gives none that
+ * answers a depth. The platform's service answers `own` where it cannot read a
+ * depth, so the list gets shorter, never longer. One that throws is not caught
+ * here. Either way the write judges by its own reading.
  */
 async function writeDepthOf(engine: ObjectQL, object: string, context: ExecutionContext): Promise<NamingDepth | undefined> {
   const source = (engine as unknown as Record<symbol, unknown>)[SECURITY_SERVICE_SOURCE_SLOT];
-  let service: WriteDepthSource | undefined;
+  let registered: WriteDepthSource | undefined;
   try {
-    service = typeof source === 'function' ? await source() : undefined;
+    registered = typeof source === 'function' ? await source() : undefined;
   } catch {
     // Not registered: nothing limits a write in this kernel either.
     return undefined;
   }
-  const master = writeScopeObjectOf(engine as unknown as PostCompaniesEngine, object);
-  if (master !== object && await service?.hasWriteBypass?.(object, context as never)) return { scope: 'org' };
-  const depth: NamingDepth | undefined = typeof service?.resolveWriteDepth === 'function' ? await service.resolveWriteDepth(master, context as never)
-    : typeof service?.resolveWriteScope === 'function' ? { scope: await service.resolveWriteScope(master, context as never) } : undefined;
-  // The service answers `org` for an object none of the caller's sets names: that is no scope on the master.
-  const unstated = master !== object && depth?.scope === 'org' && await service?.canWriteObject?.(master, 'update', context as never) === false;
-  return unstated ? { scope: 'own' } : depth;
+  const service = registered;
+  if (typeof service?.resolveWriteDepth !== 'function' && typeof service?.resolveWriteScope !== 'function') return undefined;
+  return namingDepthOf(engine as unknown as PostCompaniesEngine, object, {
+    modifiesAll: async (on) => await service.hasWriteBypass?.(on, context as never) === true,
+    depthOn: async (on) => {
+      const depth: NamingDepth = service.resolveWriteDepth
+        ? await service.resolveWriteDepth(on, context as never)
+        : { scope: await service.resolveWriteScope!(on, context as never) };
+      // The service answers `org` for an object none of the caller's sets names: that is no scope on the master.
+      const unstated = on !== object && depth.scope === 'org' && await service.canWriteObject?.(on, 'update', context as never) === false;
+      return unstated ? undefined : depth;
+    },
+  });
 }
 
 /**

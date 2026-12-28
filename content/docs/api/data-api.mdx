@@ -789,9 +789,12 @@ A record without a company leaves none. One marked with the top unit of a group 
 moved by a caller with the write scope `org` or `modifyAllRecords`, or one who
 belongs, or holds a `company` post, at that unit.
 For a detail that follows its master the write scope on the master counts.
-`userActions.transfer` is not asked. A move keeps the owner. The record scope
-`company`, and a row rule or a sharing rule whose condition names the column, then go
-by the new company; nobody else's access changes. It leaves an entry in the record's history with the person, the time and
+`userActions.transfer` is not asked. Somebody who may edit a record only
+because its [default visibility](/docs/permissions/sharing-rules#own-company) lets own
+company edit does not move it, not even with the transfer grant.
+A move keeps the owner. The record scope
+`company`, a default visibility that says own company, and a row rule or a sharing rule
+whose condition names the column then go by the new company; nobody else's access changes. It leaves an entry in the record's history with the person, the time and
 the two companies by id, in `metadata.old` and `metadata.new`; the entry's text
 says that the company changed and names neither.
 

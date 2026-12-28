@@ -83,6 +83,26 @@ export function writeScopeObjectOf(ql: Pick<PostCompaniesEngine, 'getSchema'>, o
   return chain[chain.length - 1]!;
 }
 
+/** What {@link namingDepthOf} asks about one principal's rights on an object. */
+export interface NamingDepthSource {
+  /** Do they hold Modify All on it? */
+  modifiesAll(object: string): Promise<boolean>;
+  /** Their write depth on it, `undefined` where none of their sets states one. */
+  depthOn(object: string): Promise<NamingDepth | undefined>;
+}
+
+/**
+ * The write depth that counts for a company on a record of `object`: Modify All
+ * on the object itself, else the depth on {@link writeScopeObjectOf}, and `own`
+ * where none is stated there. The write path answers `source` from the sets it
+ * resolved, the offered list from the `security` service.
+ */
+export async function namingDepthOf(ql: Pick<PostCompaniesEngine, 'getSchema'>, object: string, source: NamingDepthSource): Promise<NamingDepth> {
+  const master = writeScopeObjectOf(ql, object);
+  if (master !== object && await source.modifiesAll(object)) return { scope: 'org' };
+  return await source.depthOn(master) ?? { scope: 'own' };
+}
+
 /**
  * The companies a person may name. The module header is the rule.
  *
