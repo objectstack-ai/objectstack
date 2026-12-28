@@ -243,6 +243,7 @@ export function pickDataset(
   delete out.order;
   delete out.runtimeFilter;
   delete out.dateRange;
+  delete out.userFilters;
   delete out.chart;
   const measure = defaultMeasure(members);
   if (measure) out.values = [measure];

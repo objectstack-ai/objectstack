@@ -1889,7 +1889,7 @@ export const SysUser = ObjectSchema.create({
       required: false,
       readonly: true, // ADR-0092 — drives own_and_reports RLS scope; org-structure maintenance is its own surface
       group: 'Organization',
-      // ADR-0057 / @objectstack/security-enterprise walk this chain.
+      // ADR-0057: the hierarchy resolver of @objectstack/plugin-sharing walks this chain.
       description: "This user's direct manager. Forms the reporting chain that approval routing and managers' record access follow.",
     }),
 

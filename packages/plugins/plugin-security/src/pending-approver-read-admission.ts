@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { isAskedByAWrite } from '@objectstack/core';
 import { isReadableIds } from '@objectstack/spec/data';
 import type { PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
@@ -38,6 +38,7 @@ import { RLS_DENY_FILTER } from './rls-compiler.js';
  *   asks: every caller has already answered it by its own total bypass (the
  *   middleware's first step, `canReadObject` arm 1, `getReadFilter`'s first
  *   line), so this reads no elevation flag of its own;
+ * - a read for its own sake: not one that decides a write (below);
  * - the approvals service is composed and vouches for at least one record of
  *   this object for this caller.
  *
@@ -60,13 +61,23 @@ import { RLS_DENY_FILTER } from './rls-compiler.js';
  * set grants the object the scope above still confines the read to the vouched
  * ids. The master itself is never opened: nothing here scopes a read of it.
  *
- * ⛔ READ only. The master-detail write gate asks the read door about other
- * rows than the one a write addresses by id: masters
- * (`sharing.controlledByParent.writeRequiresMasterRead` and `ownerMayEdit`
- * admit a write on READ of the master), and the rows a predicate write
- * selects, which are then the rows it is narrowed to. The gate runs under
- * {@link askedByAWrite}, where the disjunct stands down, so no write is
- * admitted, widened or refused because a step waits on the caller.
+ * ⛔ READ only. A write asks the read door too, and each of these questions is
+ * asked under `askedByAWrite` (`@objectstack/core`), where every read of this
+ * module and the ids plugin-sharing ORs in stand down, whatever the sharing
+ * model of the record under review and whatever the caller's grants:
+ *
+ *  - the row a write by id addresses (`getCallerPreImage`), and the rows a
+ *    predicate write is narrowed to (`readableRowsScopeForPredicateWrite`);
+ *  - a detail's master, in the master-detail write gate
+ *    (`sharing.controlledByParent.writeRequiresMasterRead` and `ownerMayEdit`
+ *    admit a write on READ of it) and in the engine's reference check of the
+ *    master a detail is put under;
+ *  - the record whose shares are changed or that a share link is made for
+ *    (plugin-sharing).
+ *
+ * The plain read then only chooses "refused" over "not found" for a write by
+ * id, because the row is one the caller reads. A record they read by another
+ * right (owner, share, rule, View All) answers as ever.
  *
  * ## [#44501 · ruling 8067048813] The details directly under that record
  *
@@ -80,13 +91,10 @@ import { RLS_DENY_FILTER } from './rls-compiler.js';
  * tenant wall and the detail's own row-level security bound the details too.
  *
  * Every condition above is this one's: it is the same question, asked of the
- * master. And two of its own:
- *
- * - ONE level. A detail read this way opens nothing under itself, to a caller
- *   whose sets do grant the object below it either ({@link controlledByParentReadFilter}
- *   leaves such a detail out of the masters it derives from);
- * - not under {@link askedByAWrite}: "may the caller read this master" is a
- *   write gate's question, and it is answered as if no step waited.
+ * master. And one of its own, ONE level: a detail read this way opens nothing
+ * under itself, to a caller whose sets do grant the object below it either
+ * ({@link controlledByParentReadFilter} leaves such a detail out of the masters
+ * it derives from).
  *
  * A yes to either read is a yes for particular records. `canReadObject` asked
  * `byGrant`, by a caller that applies no row scope, is answered without them.
@@ -131,7 +139,7 @@ export async function pendingApproverReadAdmission(
   context: any,
   delegatorSets: PermissionSet[] | null | undefined,
 ): Promise<PendingApproverReadAdmission | null> {
-  if (!resolveService || delegatorSets) return null;
+  if (!resolveService || delegatorSets || isAskedByAWrite()) return null;
   if (!object || !PENDING_APPROVER_READ_OPERATIONS.has(String(operation))) return null;
   if (!context || context.onBehalfOf?.userId) return null;
   if (context.userId == null || String(context.userId) === '') return null;
@@ -148,14 +156,6 @@ export async function pendingApproverReadAdmission(
   if (ids.length === 0) return null;
   const requestIds = [...new Set([...grants.values()].flat().map(String))];
   return { scope: { id: { $in: ids } }, requestIds };
-}
-
-/** Set while the master-detail write gate asks the read door which rows a write may act on or under. */
-const ASKED_BY_A_WRITE = new AsyncLocalStorage<true>();
-
-/** Ask the read door on a write's behalf: the pending approver's disjunct stands down for `question`. */
-export function askedByAWrite<T>(question: () => Promise<T>): Promise<T> {
-  return ASKED_BY_A_WRITE.run(true, question);
 }
 
 /** The `SecurityPlugin` members {@link controlledByParentReadFilter} reads; the shape `ReadFilterHost` has. */
@@ -200,7 +200,6 @@ async function detailsUnderReview(
   context: any,
   delegatorSets: PermissionSet[] | null,
 ): Promise<PendingApproverReadAdmission | null> {
-  if (ASKED_BY_A_WRITE.getStore() === true) return null;
   if (!host.declaresControlledByParent(object)) return null;
   const relation = host.resolveCbpRelation(object);
   if (!relation) return null;
@@ -249,7 +248,7 @@ export async function controlledByParentReadFilter(
   // master, a cycle, a chain past the bound): the declared shape is the defect
   // and it stays denied, the vouched record too.
   if (derived === null || derived === RLS_DENY_FILTER || isRefusedChain(derived)) return derived;
-  if (ASKED_BY_A_WRITE.getStore() === true) return derived;
+  if (isAskedByAWrite()) return derived;
   const parentRule = await withoutMastersReadAsDetails(this, object, operation, context, permissionSets, delegatorSets, derived);
   const admission = await this.pendingApproverReadAdmission(object, operation, context, delegatorSets);
   if (admission === null) return parentRule;

@@ -86,8 +86,8 @@ export const PermissionExtensionObjectCellsSchema = lazySchema(() => strictObjec
   viewAllRecords: z.boolean().optional().describe('View All Data (bypass sharing) on this object'),
   modifyAllRecords: z.boolean().optional().describe('Modify All Data (bypass sharing) on this object'),
   viewAllFields: z.boolean().optional().describe('A read vote on every field of this object'),
-  readScope: ObjectAccessScopeSchema.optional().describe('Read depth: own|own_and_reports|unit|unit_and_below|org'),
-  writeScope: ObjectAccessScopeSchema.optional().describe('Write depth: own|own_and_reports|unit|unit_and_below|org'),
+  readScope: ObjectAccessScopeSchema.optional().describe('Read depth: own|own_and_reports|unit|unit_and_below|company|org'),
+  writeScope: ObjectAccessScopeSchema.optional().describe('Write depth: own|own_and_reports|unit|unit_and_below|company|org'),
 }).describe('The object cells a permission extension changes, each the customer\'s value'));
 
 /** [ADR-0168 D3.3] The cells of one field a permission extension may name. */

@@ -414,6 +414,11 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: 'reads the tenant column off the snapshotted row to scope the unique probe; a federated row has none, so the probe matches the value alone',
   },
+  // [ADR-0120, note of 2026-12-27] …and a per-company value to the row's own company.
+  'recycle-bin/restore.ts#<module> :: owning_company_id': {
+    disposition: 'row-value',
+    why: "reads the mark off the snapshotted row for a `unique: 'company'` field, which the spec refuses on a federated object; the probe then asks a column the object has",
+  },
   'relation-filter-lowering.ts#admitRelationCondition :: referenceTargetOf()': {
     disposition: 'caller-predicate',
     why: "lowers a relation condition the caller wrote; it names an injected column only when the caller did",
@@ -739,6 +744,10 @@ const READERS: Record<string, Row> = {
   'stored-expression-fresh-row.ts#onFreshRow :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'keeps the lock off a remote table when a row is read again; it reads and names no injected column',
+  },
+  'summary-unmoved-parent.ts#proofFor :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'has the parent of a roll-up on a remote table written without a locked read first; it reads and names no injected column',
   },
   'number-comparand-declared-type-door.ts#declaredFactsOf :: referenceTargetOf()': {
     disposition: 'not-a-read',

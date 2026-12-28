@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { askedByAWrite } from '@objectstack/core';
 import { ReadableIds } from '@objectstack/spec/data';
 import {
   carriesReadableIdsLeaf,
@@ -90,5 +91,7 @@ describe('[ADR-0139 D7] the explainer resolves the primary-record arm at the rec
     expect(resolve).toHaveBeenCalledTimes(1);
     await once('crm_account', ['acc_1'], { userId: 'u3' });
     expect(resolve).toHaveBeenCalledTimes(2);
+    for (const _again of [1, 2]) await askedByAWrite(() => once('crm_account', ['acc_1'], CTX));
+    expect(resolve, 'on behalf of a write it is another question, read once').toHaveBeenCalledTimes(3);
   });
 });

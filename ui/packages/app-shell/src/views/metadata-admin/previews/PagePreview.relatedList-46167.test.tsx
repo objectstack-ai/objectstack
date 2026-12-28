@@ -45,7 +45,7 @@ import {
   CONTRACT_MEMBERS,
   CanvasWriteRefusedError,
   readOnlyCanvasSource,
-} from './readOnlyCanvasDataSource';
+} from '../../readOnlySource';
 
 const VENDOR = {
   name: 'vendor',
@@ -364,13 +364,15 @@ describe('readOnlyCanvasSource', () => {
     for (const name of WRITES) expect(adapter[name], name).not.toHaveBeenCalled();
   });
 
-  it('has none of the optional writes, nor the client that writes, nor a member it does not know', () => {
-    const adapter = { ...makeAdapter(), brandNewDoor: vi.fn() };
+  it('has none of the optional writes, nor a member it does not know, and hands out no client that writes', async () => {
+    const update = vi.fn();
+    const adapter = { ...makeAdapter(), brandNewDoor: vi.fn(), getClient: () => ({ data: { update } }) };
     const source = readOnlyCanvasSource(adapter, 'Nothing is saved.') as any;
     for (const name of WRITES.filter((n) => !['create', 'update', 'delete'].includes(n))) {
       expect(source[name], name).toBeUndefined();
     }
-    expect(source.getClient).toBeUndefined();
+    await expect(source.getClient().data.update('receipt', 'r1', {})).rejects.toBeInstanceOf(CanvasWriteRefusedError);
+    expect(update).not.toHaveBeenCalled();
     expect(source.brandNewDoor).toBeUndefined();
   });
 

@@ -185,16 +185,15 @@ own / my reports / my unit / my unit and below / the whole org" axis:
 | `own_and_reports` | the caller + their `sys_user.manager_id` report chain |
 | `unit` | owners who belong to the caller's business unit today |
 | `unit_and_below` | owners who belong to the caller's BU or a descendant BU today |
+| `company` | no owner-match: every record of the companies the position covers, [below](#one-company-of-a-group) |
 | `org` | the whole tenant (≈ `viewAllRecords` / `modifyAllRecords`) |
 
 Who belongs to a unit goes by the dates of the membership, and a unit that is
 switched off gives its own people nothing
 ([the rule](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates)).
-The enterprise edition's hierarchy resolver answers the `unit` depths and applies
-both.
 
-It resolves to an `owner_id IN (…)` set at request time (no
-subqueries, no recursion) and composes with the object's
+The other scopes resolve to an `owner_id IN (…)` set at request time (no
+subqueries, no recursion), and every scope composes with the object's
 [OWD baseline](/docs/permissions/sharing-rules); sharing rules still widen on
 top. When a user's position assignments carry a
 [BU anchor](/docs/permissions/positions#assignments--and-the-business-unit-anchor),
@@ -207,15 +206,51 @@ A `readScope` has no such condition: a permission set that declares one and
 grants no `allowRead` still brings its depth, and the read grant may come from
 any other position or grant the user holds. Alone, it lets nobody read.
 
-> **Open-core boundary.** `own` and `org` are open-source. The
-> hierarchy-relative scopes (`own_and_reports` / `unit` / `unit_and_below`)
-> require the enterprise hierarchy resolver; without it they **fail closed to
-> `own`** (never fail-open). Only the enterprise edition enforces them: the stack
-> declares `requires: ['hierarchy-security']` (`defineStack` refuses a hierarchy
-> scope without it) and wires `@objectstack/security-enterprise`'s plugin into
-> `plugins[]`. When the token is declared but no plugin in `plugins[]` provides
-> it, `os validate`, `os verify` (an advisory under `capabilities` in `--json`)
-> and `os serve` at start-up each name the token and the owner-only fallback.
+### One company of a group
+
+`company` is for an organization that holds several companies: business units of
+the kind company, with the group's own unit above them. It goes by the company a
+record belongs to (`owning_company_id`), not by who owns the record.
+
+- **Which companies.** A position held in a unit covers the company of that unit
+  and the companies below it. One held at the group's top unit covers every
+  company, and the records that name no company. A grant without a unit counts
+  for the units the person belongs to. The group's own records are reached from
+  every company of the group. A department beside the companies, such as a
+  finance department of the group, has no company: hold the position at the top
+  unit instead, or use `org`.
+- **Reading and writing are set apart.** `readScope: 'company'` with
+  `writeScope: 'own'` lets a person read their company's records and change their
+  own. A write reaches records that have an owner; one without is for a queue, a
+  share or Modify All.
+- **It adds, and takes nothing away.** The person's own records, their other
+  scopes and what is shared with them stay, in any company. `org`,
+  `viewAllRecords` and `modifyAllRecords` reach the whole group. An object whose
+  [OWD baseline](/docs/permissions/sharing-rules) lets everybody read stays
+  readable by everybody.
+- **With fewer than two companies it is `org`.** A permission set may declare it
+  before the second company exists. The group's top unit is not counted.
+- **An object whose records name no company** gets nothing from it: one without
+  an owner, or one held in another system.
+
+```typescript
+objects: {
+  crm_order: { allowRead: true, allowEdit: true, readScope: 'company', writeScope: 'own' },
+}
+```
+
+> **Every edition enforces every scope.** The hierarchy-relative scopes
+> (`own_and_reports` / `unit` / `unit_and_below`) are answered by a hierarchy
+> resolver that comes with record sharing (`@objectstack/plugin-sharing`), and a
+> stack declares nothing to use them. Up to 19.0 they needed the enterprise
+> edition and `requires: ['hierarchy-security']`; a stack that still declares the
+> token builds as before, and the token mounts nothing. Without
+> record sharing they **fail closed to `own`** (never fail-open), and
+> publishing a permission set that uses one is refused. When several servers
+> share one database, a change of a unit or a membership reaches the other
+> servers within a minute. Before upgrading, list
+> the people whose reach changes with
+> [`os migrate record-depth`](/docs/deployment/cli).
 
 > **A depth axis beside the super-user bit that bypasses it is REFUSED.** The
 > read-scope resolver answers `org` on the super-user bit *before* it consults

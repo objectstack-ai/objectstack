@@ -66,10 +66,11 @@ import { resolveMasterDetailRelation } from './master-detail.js';
 import { assertRecordCurrencyCodes, CURRENCY_CODE_REQUIRED_CODE, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs, RecordCurrencyCodeRequiredError, touchesRecordCurrency } from './validation/record-currency-code.js';
 import { assertUnitCodes, isUnitCodeRefusal, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes, UNIT_CODE_REQUIRED_CODE } from './validation/unit-code-membership.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
-import { homeAmountOutputs, isHomeAmountRefusal, planHomeAmounts } from './home-amount-projection.js';
+import { homeAmountOutputs, homeAmountsTouched, isHomeAmountRefusal, planHomeAmounts, projectHomeAmounts } from './home-amount-projection.js';
+import { fieldsMovedBy, planComputedSteps, planConversions, type Conversions } from './computed-write-steps.js';
 import { treeParentGuard } from './tree-parent-cycle.js';
 import { judgeNamedOwningCompany } from './owning-company-stamp.js';
-import { baseQuantityOutputs, isBaseQuantityRefusal, planBaseQuantities, projectBaseQuantitiesOntoPatch, projectBaseQuantitiesOntoRows, StaleUnitFactorError, UNIT_FACTOR_MISSING_CODE } from './base-quantity-projection.js';
+import { baseQuantitiesTouched, baseQuantityOutputs, isBaseQuantityRefusal, planBaseQuantities, projectBaseQuantitiesOntoPatch, projectBaseQuantitiesOntoRows, StaleUnitFactorError, UNIT_FACTOR_MISSING_CODE } from './base-quantity-projection.js';
 import { masterDetailHeadersCallerReads, referencesBesideStoredMembers, referencesCheckedBeforeRules } from './engine-referential-integrity.js';
 import { BatchReferenceAnswers } from './reference-check-batch.js';
 import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from './engine-update-dispatch.js';
@@ -210,15 +211,22 @@ function addedReferences(
  * A field is left out of the row, and so not judged, where the answer would
  * tell this caller about a value that is not theirs to read, or where there is
  * no row to compute over:
- *  - it reads a column of the stored row in `withheld`. The write computes it
- *    from the full row, so the preview may accept what the write refuses;
+ *  - it reads a column of the stored row in `withheld`, itself or through a
+ *    conversion this row makes. The write computes it from the full row, so
+ *    the preview may accept what the write refuses;
  *  - it reads through a reference and the caller may not write (`mayWrite`);
- *  - an update holds no stored row here.
+ *  - an update holds no stored row here;
+ *  - a conversion it reads is refused.
  *
- * Answers, per row, the fields whose sent value the write would replace.
+ * [#46080] A home amount or a base quantity one of them reads is converted
+ * first, in the write's order (`computed-write-steps.ts`), and put on the row
+ * beside it: a rule that compares the two sees the pair the write stores.
+ *
+ * Answers, per row, the fields whose sent value the write would replace, and
+ * the refusal of a conversion made here.
  */
 async function computePreviewedExpressions(
-  host: Pick<ValidateHost, 'facade' | 'resolveFormulaPermissions' | 'resolveFormulaRelated'>,
+  host: Pick<ValidateHost, 'facade' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'homeAmountServing' | '_registry' | 'find'>,
   plan: FormulaPlanEntry[],
   write: {
     object: string; schema: any; mode: 'insert' | 'update'; context: ExecutionContext | undefined; mayWrite: boolean;
@@ -229,7 +237,7 @@ async function computePreviewedExpressions(
   withheld: ReadonlyArray<readonly string[]>,
   suppliedRows: ReadonlyArray<Record<string, unknown>>,
   skip: (i: number) => boolean,
-): Promise<string[][]> {
+): Promise<{ replaced: string[][]; refusals: unknown[] }> {
   const { object, schema, mode, context } = write;
   const names = new Set(plan.map((entry) => entry.name));
   const serving: StoredExpressionServing = {
@@ -243,6 +251,9 @@ async function computePreviewedExpressions(
   };
   // The write's first pass is silent. Without it the answer is the same where no computed field reads another.
   const sinks = storedExpressionsReading(plan, names).length > 0 ? [undefined, write.onFault] : [write.onFault];
+  const steps = planComputedSteps(plan, schema);
+  const conversions = planConversions(schema);
+  const refusals: unknown[] = [];
   const hops = write.mayWrite ? [] : plan.flatMap((entry) => [...(entry.hops?.keys() ?? [])]);
   const sent = rows.slice();
   // Rows that compute the same fields are computed together, so a hop is read once for all of them.
@@ -250,7 +261,12 @@ async function computePreviewedExpressions(
   const judged = rows.map((row, i): FormulaPlanEntry[] => {
     if (skip(i)) return [];
     const unread = new Set([...hops, ...(withheld[i] ?? []).filter((name) => !names.has(name) && !(name in row))]);
-    const left = mode === 'update' && !storedRows[i] ? plan : storedExpressionsReading(plan, unread);
+    // An update makes the conversions its row moves; the result of any other is read as stored.
+    const written = Object.fromEntries([...fieldsMovedBy(Object.keys(row), plan, conversions)].map((name) => [name, true]));
+    const unknown = fieldsMovedBy(unread, plan, mode === 'insert' ? conversions : {
+      homeAmounts: homeAmountsTouched(conversions.homeAmounts, written), baseQuantities: baseQuantitiesTouched(conversions.baseQuantities, written),
+    });
+    const left = mode === 'update' && !storedRows[i] ? plan : plan.filter((entry) => unknown.has(entry.name));
     rows[i] = { ...row };
     for (const { name } of left) delete rows[i]![name];
     const part = plan.filter((entry) => !left.includes(entry));
@@ -259,16 +275,49 @@ async function computePreviewedExpressions(
     together.get(key)!.at.push(i);
     return part;
   });
+  const image = (i: number): Record<string, unknown> => ({ ...storedRows[i], ...rows[i] });
+  const compute = async (part: FormulaPlanEntry[], at: number[], onFault: StoredExpressionServing['onFault']): Promise<void> => {
+    const computed = await computeStoredExpressions(part, at.map(image), context, { ...serving, onFault });
+    at.forEach((i, k) => {
+      if (mode === 'update') applyStoredExpressionsToPatch(rows[i]!, computed[k]!, storedRows[i]);
+      else Object.assign(rows[i]!, computed[k]);
+    });
+  };
+  const homeServing = host.homeAmountServing(context);
+  const door = {
+    readUnitRows: organizationUnitRowsOf({ _registry: host._registry, find: (o, q) => host.find(o, q as never) }, context as Record<string, unknown> | undefined),
+    organizationOf: (row: Record<string, unknown>) => ObjectQLStatics.homeAmountOrganizationOf(row, context),
+  };
+  const convert = async ({ homeAmounts, baseQuantities }: Conversions, i: number): Promise<void> => {
+    const row = { ...rows[i]! };
+    const converted = mode === 'insert' ? homeAmounts : homeAmountsTouched(homeAmounts, row);
+    if (converted.length > 0) {
+      Object.assign(row, await projectHomeAmounts(converted, { ...storedRows[i], ...row }, homeServing, {
+        object, operation: mode, organizationId: door.organizationOf({ ...storedRows[i], ...row }), recordId: storedRows[i]?.id,
+      }));
+    }
+    if (mode === 'insert') await projectBaseQuantitiesOntoRows(object, schema, [row], door, undefined, undefined, baseQuantities);
+    rows[i] = mode === 'insert' ? row : await projectBaseQuantitiesOntoPatch(object, schema, row, async () => [storedRows[i]], door, baseQuantities);
+  };
   for (const { part, at } of together.values()) {
-    for (const onFault of part.length > 0 ? sinks : []) {
-      const computed = await computeStoredExpressions(part, at.map((i) => ({ ...storedRows[i], ...rows[i] })), context, { ...serving, onFault });
-      at.forEach((i, k) => {
-        if (mode === 'update') applyStoredExpressionsToPatch(rows[i]!, computed[k]!, storedRows[i]);
-        else Object.assign(rows[i]!, computed[k]);
-      });
+    const first = steps.first.filter((entry) => part.includes(entry));
+    for (const onFault of first.length > 0 ? sinks : []) await compute(first, at, onFault);
+    let open = at;
+    for (const [r, round] of steps.rounds.entries()) {
+      const waiting = steps.rounds.slice(r).flatMap((later) => later.expressions).filter((entry) => part.includes(entry));
+      if (waiting.length === 0) break;
+      for (const i of open) {
+        // The refusal is the row's answer, given where the row is judged.
+        await convert(round, i).catch((refusal: unknown) => {
+          refusals[i] = refusal;
+          for (const { name } of waiting) delete rows[i]![name];
+        });
+      }
+      open = open.filter((i) => refusals[i] === undefined);
+      await compute(round.expressions.filter((entry) => part.includes(entry)), open, write.onFault);
     }
   }
-  return judged.map((part, i) => replacedStoredExpressionFields(part, suppliedRows[i], sent[i], [rows[i]!]));
+  return { refusals, replaced: judged.map((part, i) => replacedStoredExpressionFields(part.filter(({ name }) => name in rows[i]!), suppliedRows[i], sent[i], [rows[i]!])) };
 }
 
 /** The body of `ObjectQL#validate`; the method's docblock there is its contract. */
@@ -629,7 +678,7 @@ export async function validate(
   // input, a fault is not the write's answer, so it is not reported.
   const storedExpressionPlan = planStoredExpressions(schemaForValidation);
   const faultSink = appMayFill || !mayWrite ? undefined : this.facade['formulaFaultSink'](object);
-  const expressionReplacedPerRow = storedExpressionPlan.length === 0 ? [] : await computePreviewedExpressions(this, storedExpressionPlan, {
+  const { replaced: expressionReplacedPerRow, refusals: conversionRefusals } = storedExpressionPlan.length === 0 ? { replaced: [], refusals: [] } : await computePreviewedExpressions(this, storedExpressionPlan, {
     object, schema: schemaForValidation, mode, context: options?.context, mayWrite, permissionResolution,
     onFault: faultSink && mode === 'insert' ? withoutAwaitedNumberFaults(faultSink, storedExpressionPlan, schemaForValidation) : faultSink,
   }, rows, storedRows, withheldColumns, rawRows, (i) => wallRefusalOf(i) !== undefined);
@@ -762,8 +811,8 @@ export async function validate(
         ? addedReferences(schemaForValidation as any, row, storedRows[i]!, previewParents?.parents[i] ?? undefined, options?.context?.timezone)
         : undefined))
     : [];
-  const checkUpdateReferences = (i: number, answers: BatchReferenceAnswers | undefined, msgs?: typeof messages) =>
-    this.assertReferencesResolve(schemaForValidation, updateReferences[i], rawRows[i], options?.context, msgs, undefined, undefined, answers);
+  const checkUpdateReferences = (i: number, answers: BatchReferenceAnswers | undefined, msgs?: typeof messages, treeLoops?: () => Promise<void>) =>
+    this.assertReferencesResolve(schemaForValidation, updateReferences[i], rawRows[i], options?.context, msgs, undefined, undefined, answers, treeLoops);
   const updateReferenceAnswers = updateReferences.length > 1
     ? await BatchReferenceAnswers.read({
         resolveObjectName: (target) => this.resolveObjectName(target),
@@ -771,7 +820,7 @@ export async function validate(
         callerReads: (o, ids, context) => masterDetailHeadersCallerReads.call(this, o, ids, context, 'throw'),
         find: (o, q) => this.find(o, q),
         elevated: (context) => ObjectQLStatics.referenceCheckContext(context),
-      }, options?.context, rows.length, checkUpdateReferences)
+      }, options?.context, rows.length, (i, answers) => checkUpdateReferences(i, answers))
     : undefined;
 
   // [#26684] Judged one row after another, as the write's validation loop
@@ -847,6 +896,9 @@ export async function validate(
       }
     };
     try {
+      // [#46080] An insert converts before it validates, so a conversion it refuses is its
+      // answer, not that the field computed from it is blank. An update meets it below.
+      if (mode === 'insert' && conversionRefusals[i] !== undefined) await admitBlanks(() => { throw conversionRefusals[i]; });
       // [#21663] `'include'` in both modes: the caller-write strips ran
       // above, so this is the payload the write stores — and the write
       // judges its readonly values' shape (insert in the same call, update
@@ -967,9 +1019,10 @@ export async function validate(
             schemaForValidation, row, options?.context, messages,
           );
         }
-        if (treeRow) await treeParents?.judge(row, [treeRow]);
-        // [#44006] …and the by-id update's own check, after the tree's as there.
-        if (updateReferences[i]) await checkUpdateReferences(i, updateReferenceAnswers, messages);
+        const judgeTreeLoops = async (): Promise<void> => { if (treeRow) await treeParents?.judge(row, [treeRow]); };
+        // [#44006] …and the by-id update's own check, which judges the tree where the write's does.
+        if (updateReferences[i]) await checkUpdateReferences(i, updateReferenceAnswers, messages, judgeTreeLoops);
+        else await judgeTreeLoops();
       };
       const referencesFirst = referencesCheckedBeforeRules(options?.context);
       if (referencesFirst) await checkReferences();

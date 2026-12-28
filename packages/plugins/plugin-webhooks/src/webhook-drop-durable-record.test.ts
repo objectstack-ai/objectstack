@@ -90,7 +90,8 @@ function makeEngine(
     resolveSecretField?: (object: string, id: string, field: string) => Promise<string | null>,
 ): IDataEngine {
     const engine: any = {
-        async find() { return rows; },
+        // The delivery rows are the outbox's, not this double's.
+        async find(name: string) { return name === 'sys_http_delivery' ? [] : rows; },
         async findOne(_n: string, opts?: any) {
             assertEngineFindOnePredicate(_n, opts);
             const id = opts?.where?.id;

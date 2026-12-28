@@ -667,6 +667,7 @@ export const ERROR_CODE_LEDGER = {
     'PREVIEW_CONVERTER_TIMEOUT',     // 504: no answer within OS_STORAGE_PREVIEW_TIMEOUT_SECONDS (default 25 s, below the converter's own 30 s so this deadline fires first), counted from sending, queue wait included; recorded only on the file's second timeout in a row (same converter version, counted in process memory) where no other conversion from this process overlapped it; beside another conversion, or the first time, answered and not recorded. Limit: other processes sharing the converter are invisible, so two alone timeouts that both waited behind their work are still recorded
     'PREVIEW_CONVERTER_UNREACHABLE', // 502: no answer about the document: the request never arrived, or the converter or a proxy answered a status that is not the document's (401, 403, 404, 502, 504, …); not recorded
     'PREVIEW_GENERATING',            // 409: the redirecting route only (objectstack#42570): the copy is being made, so there is no link yet; carries Retry-After. `…/preview/url` answers the same state as a 202 success
+    'PREVIEW_LIMIT_REACHED',         // 403: the converter answered 402, whoever runs it counts conversions and this deployment's allowance for the month is used up; stored copies still open; not recorded. Not the standard QUOTA_EXCEEDED: that 429 sends the reader to try later, and here the next step is the download
     'PREVIEW_NOT_CONFIGURED',        // 404: no converter configured (or one that cannot be read) — Office files are download-only; no byte is read
     'PREVIEW_PASSWORD_PROTECTED',    // 422: the converter needs a password to open the document; recorded
     'PREVIEW_SOURCE_TOO_LARGE',      // 413: sys_file.size over OS_STORAGE_PREVIEW_MAX_SOURCE_MB, or unrecorded, judged before a byte is read; judged again on the bytes read
@@ -765,6 +766,7 @@ export const ERROR_CODE_LEDGER = {
   ],
   '@objectstack/plugin-sharing': [
     'AUDIENCE_NOT_ALLOWED',
+    'COMPANY_LIMIT_REACHED',      // [ADR-0117 D9] 403: the write would leave the organization with more companies than it may have (`company-limit-guard.ts`)
     'ELIGIBILITY_UNEVALUABLE',    // [#7861] publicSharing.eligibility would not compile / faulted on the record — refused, never issued past an unanswered policy
     'EXPIRED_OR_REVOKED',
     'EXPIRY_IN_PAST',
@@ -2190,7 +2192,7 @@ export const ERROR_CODE_LEDGER = {
     // inside its `PLUGIN_CONTRACT_VIOLATION` envelope at `kernel.use()`. No
     // `status` of its own — it rides that envelope's.
     'PLUGIN_UI_REQUIRED_KEY_MISSING',
-    // The seven `defineStack` refusals (#14552, #15963) — one code per raise
+    // The `defineStack` refusals (#14552, #15963) — one code per raise
     // site, every one `status: 422` (`StackRefusalError`, `stack.zod.ts`), the
     // findings the site collected on `issues`. Raised by `os validate` /
     // `os build` and the `os serve` / `os migrate` host configs, where a throw
@@ -2198,7 +2200,6 @@ export const ERROR_CODE_LEDGER = {
     // call sites under `packages/runtime/src` + `packages/rest/src`).
     'STACK_CAPABILITY_UNKNOWN',                  // `requires` names a token no runtime provides
     'STACK_CROSS_REFERENCE_INVALID',             // items name objects the stack does not define (the ADR-0130 matrix, plus the duplicate-action-key / global-`update` / mapping-transform findings the same aggregate carries)
-    'STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED', // a HIERARCHY permission scope while `requires` omits `hierarchy-security`
     'STACK_NAMESPACE_PREFIX_INVALID',            // an object name lacks the `manifest.namespace` prefix
     // [#20367 ruling B] The provenance refusal of the same family: an input
     // `composeStacks` was handed that no stack producer built (a plain object,
@@ -2215,16 +2216,15 @@ export const ERROR_CODE_LEDGER = {
     // `door: 'none'` on the same reading as the rows around it.
     'STACK_SINGLE_APP_VIOLATION',                // an `app` or `module` package declares more than one app (ADR-0019 D3 as amended)
     'STACK_TRIGGER_CAPABILITY_REQUIRED',         // an auto-launched flow while `requires` omits `triggers` or `automation` (the pair installs its trigger)
-    // [ADR-0131 D6] The eighth `defineStack` refusal, same family and same
+    // [ADR-0131 D6] Another `defineStack` refusal, same family and same
     // reading (`door: 'none'`, `status: 422`): the package permits the
     // `unmanaged` install mode while it carries what an unmanaged install
     // cannot copy — an item of a runtime-uncreatable type, code, an extension
     // of another package's items. Its install-time counterpart is
     // `UNMANAGED_INSTALL_UNCOPYABLE` under `@objectstack/metadata-protocol`.
     'STACK_UNMANAGED_INSTALL_UNCOPYABLE',
-    // [ruling A on #24910] The third declared-capability refusal of the same
+    // [ruling A on #24910] The other declared-capability refusal of the same
     // family and reading (`door: 'none'`, `status: 422`), beside
-    // `STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED` and
     // `STACK_TRIGGER_CAPABILITY_REQUIRED`: a declared webhook while `requires`
     // omits `webhooks` or `realtime`, the pair that dispatches it. One code for
     // every arm; which token is missing is in the finding.

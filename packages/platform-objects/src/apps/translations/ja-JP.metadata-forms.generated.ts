@@ -541,7 +541,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "一意性のスコープ（ADR-0120）。未設定の場合は一意ではありません。非推奨の裸の true（global を意味します）は選択肢にありません。true を持つインデックスは、スコープを選ぶまでその値を保持します。",
         options: {
           global: "グローバル — インストール全体で 1 件、ちょうどこれらの列に対して",
-          organization: "組織 — 組織ごとに 1 件（ドライバーが組織列を先頭に追加）"
+          organization: "組織 — 組織ごとに 1 件（ドライバーが組織列を先頭に追加）",
+          company: "会社 — 会社ごとに 1 件（各レコードが示す会社で判定）"
         }
       },
       ownership: {
@@ -3499,6 +3500,14 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       drilldown: {
         label: "ドリルダウン",
         helpText: "集計された行またはセルをクリックして、その元になっているレコードを開きます。"
+      },
+      userFilters: {
+        label: "閲覧者向けフィルター",
+        helpText: "閲覧者がこのレポートを絞り込める項目です。選んだ内容は保存されません。"
+      },
+      "userFilters.dimensions": {
+        label: "絞り込み項目",
+        helpText: "倉庫や品目グループなど、レコードを参照するデータソースのグループです。グループを選ぶと、その下のグループも含まれます。"
       },
       blocks: {
         label: "ブロック",

@@ -11,10 +11,11 @@
 import { Routes, Route, Navigate, matchRoutes, useNavigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense, useMemo, createElement, type ComponentType, type ReactNode } from 'react';
 import { useAssistant } from '../assistant/assistantBus.js';
-import { LazyModalForm } from '../views/lazyFormSurfaces.js';
+import { DesignModeRecordForm } from '../views/designModeRecords.js';
 import { RecordFormOpening } from './RecordFormOpening.js';
 import { ConsoleFormOwnerLine } from '../views/consoleFormOwnerLine.js';
 import { FormCompanyFieldHost } from '../views/consoleFormCompanyField.js';
+import { UnitCompanyChangeHost } from '../views/UnitCompanyChangeHost.js';
 import { Empty, EmptyTitle, EmptyDescription, Button, cn } from '@object-ui/components';
 import { toast } from 'sonner';
 import { useActionRunner, useGlobalUndo, useMutationInvalidationBridge, notifyDataChanged, FilterScopeProvider, resolveApprovalLock, claimAnswerWarnings, toastRecordSave, type AnswerWarningClaim, type RecordSaveFeedback } from '@object-ui/react';
@@ -1849,6 +1850,8 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       <AgentRunLinkHost>
       {/* objectstack#44086 — every create form under here offers the company of its record. */}
       <FormCompanyFieldHost dataSource={dataSource}>
+      {/* objectstack#44086 — a business unit saved with another kind or parent says first whose company changes. */}
+      <UnitCompanyChangeHost dataSource={dataSource}>
       <ConsoleLayout
         activeAppName={activeAppKey ?? activeApp.name}
         activeApp={activeApp}
@@ -2010,7 +2013,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
             // objectstack#35403 — an edit draws the record's owner read-only,
             // with Change Owner beside it where the caller may transfer it.
             <ConsoleFormOwnerLine>
-            <LazyModalForm
+            <DesignModeRecordForm
               key={`${formObjectDef.name}:${editingRecord?.id || 'new'}`}
               lockedBy={formLockedBy}
               // The definition this host already holds, so the dialog opens at
@@ -2099,10 +2102,11 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
               dataSource={formDataSource ?? undefined}
             >
               <RouteSlotShown onShownChange={setRecordFormCodeDrawn} />
-            </LazyModalForm>
+            </DesignModeRecordForm>
             </ConsoleFormOwnerLine>
           )}
       </ConsoleLayout>
+      </UnitCompanyChangeHost>
       </FormCompanyFieldHost>
       </AgentRunLinkHost>
       </RecordDuplicateContext.Provider>
@@ -2172,9 +2176,12 @@ function buildItemRoute(item: any, ctx?: NavTemplateContext): string {
  * walks groups and lands on an `object`, `page`, `dashboard`, `report` or
  * `component` entry (objectui#12113 added `component`). It skips the item
  * types that address nothing inside the app (`url`, `separator`, `action`).
- * The walk covers every tree the member is shown: the top-level `navigation`
- * first, then each `areas[].navigation` in order, so an app whose entries live
- * only under `areas` lands too (objectstack-ai/objectstack#29771).
+ * The walk covers every tree the member is shown: each `areas[].navigation` in
+ * order, so an app whose entries live only under `areas` lands too
+ * (objectstack-ai/objectstack#29771), and the top-level `navigation` only when
+ * no area lands, on a `doc` entry included. Entries other packages contribute
+ * fold into `navigation`, and an app with areas does not open on one of those
+ * while an area has a page (objectstack#46266).
  * A `doc` entry is passed over there: a working entry outranks reading
  * material, so an app whose first entry is its manual still opens on its first
  * working entry. Only when no entry lands does the root open the FIRST `doc`
@@ -2193,22 +2200,31 @@ function buildItemRoute(item: any, ctx?: NavTemplateContext): string {
  */
 function resolveLandingRoute(
   app: { landing?: unknown } | null | undefined,
-  shownTrees: readonly NavigationItem[][],
+  shownAreas: readonly NavigationItem[][],
+  shownNavigation: NavigationItem[],
   evaluateVisibility: LandingVisibilityEvaluator,
   ctx?: NavTemplateContext,
 ): string {
-  const declared = resolveDeclaredLandingRoute(app?.landing, shownTrees, evaluateVisibility, (item) =>
-    buildItemRoute(item, ctx),
+  const declared = resolveDeclaredLandingRoute(
+    app?.landing,
+    [...shownAreas, shownNavigation],
+    evaluateVisibility,
+    (item) => buildItemRoute(item, ctx),
   );
-  return declared || firstRouteAcross(shownTrees, ctx) || firstRouteAcross(shownTrees, ctx, DOC_LANDING_TYPES);
+  if (declared) return declared;
+  for (const trees of [shownAreas, [shownNavigation]]) {
+    const route = firstRouteAcross(trees, ctx) || firstRouteAcross(trees, ctx, DOC_LANDING_TYPES);
+    if (route) return route;
+  }
+  return '';
 }
 
 /**
  * objectstack-ai/objectstack#29771 — the first route of `types` across every
- * tree the member is shown, in order: the top-level `navigation`, then each
- * `areas[].navigation` as authored. The preference holds across the trees, not
- * per tree: a working entry in any area outranks a `doc` entry in the
- * top-level navigation, as it does inside one tree (#29678). The sidebar elects
+ * given tree, in order: an app's areas as authored, or its top-level
+ * `navigation`. The preference holds across the areas, not per area: a working
+ * entry in any area outranks a `doc` entry in another, as it does inside one
+ * tree (#29678). The sidebar elects
  * the area that holds the landed entry (`electSidebarArea`), so a landing in a
  * later area opens with that area active.
  */
@@ -2340,10 +2356,11 @@ function AppRootLanding({
     areas: areas.map((area) => ({ navigation: navEntriesShownToMember(area?.navigation || [], gates) })),
   };
   // objectstack-ai/objectstack#28022 — a declared landing entry may name an
-  // entry of any tree the member is shown, `navigation` first.
+  // entry of any tree the member is shown, the areas first (objectstack#46266).
   const landing = resolveLandingRoute(
     app,
-    [navigation, ...shownApp.areas.map((area) => area.navigation)],
+    shownApp.areas.map((area) => area.navigation),
+    navigation,
     gates.evaluateVisibility,
     landingCtx,
   );
@@ -2356,7 +2373,8 @@ function AppRootLanding({
   };
   const undecidedLanding = resolveLandingRoute(
     app,
-    [undecided, ...undecidedApp.areas.map((area) => area.navigation)],
+    undecidedApp.areas.map((area) => area.navigation),
+    undecided,
     gates.evaluateVisibility,
     // A record a pending read has not named yet is still a landing of its own:
     // without the stand-in it would have no route, and the root would land on

@@ -541,7 +541,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Eindeutigkeitsbereich (ADR-0120). Nicht gesetzt: nicht eindeutig. Das veraltete bloße true (es bedeutet global) wird nicht angeboten; ein Index, der es trägt, behält es, bis Sie einen Bereich wählen.",
         options: {
           global: "Global — ein Inhaber in der gesamten Installation, über genau diese Spalten",
-          organization: "Organisation — ein Inhaber pro Organisation (der Treiber stellt die Organisationsspalte voran)"
+          organization: "Organisation — ein Inhaber pro Organisation (der Treiber stellt die Organisationsspalte voran)",
+          company: "Unternehmen — ein Inhaber pro Unternehmen, nach dem Unternehmen, das jeder Datensatz nennt"
         }
       },
       ownership: {
@@ -3499,6 +3500,14 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       drilldown: {
         label: "Drilldown",
         helpText: "Auf eine aggregierte Zeile/Zelle klicken, um die zugrunde liegenden Datensätze zu öffnen"
+      },
+      userFilters: {
+        label: "Filter für Leser",
+        helpText: "Wonach sich dieser Bericht beim Lesen filtern lässt. Die Auswahl wird nicht gespeichert."
+      },
+      "userFilters.dimensions": {
+        label: "Filtern nach",
+        helpText: "Gruppierungen der Datenquelle, die auf Datensätze verweisen, etwa ein Lager oder eine Artikelgruppe. Eine Gruppe schließt auch die Gruppen darunter ein."
       },
       blocks: {
         label: "Blöcke",

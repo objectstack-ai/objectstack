@@ -210,6 +210,7 @@ import type {
   AudienceBindingSuggestion,
   AudienceBindingSuggestionSync,
   AutomationResult,
+  CompanyCoverageAnswer,
   DelegableScope,
   EffectiveAccess,
   FlowRuntimeState,
@@ -240,7 +241,7 @@ import type { InstalledPackage } from '@objectstack/spec/kernel';
 // `/api` for the route-ledger resolver; the type lives on the system entry).
 import type { ResolvedBook } from '@objectstack/spec/system';
 import type { ConnectorDescriptor } from '@objectstack/spec/integration';
-import type { ExplainDecision, ExplainOperation } from '@objectstack/spec/security';
+import type { CompanyCoverageRequest, ExplainDecision, ExplainOperation } from '@objectstack/spec/security';
 // [#18728] The identity wires are RELAYED from the spec, not re-declared here
 // (maintainer ruling C, batch #158 item 4). `Invitation` / `Member` /
 // `Organization` are `z.input` of the three published schemas; the schemas
@@ -449,6 +450,10 @@ export interface MoveToCompanyDetailPreview {
   other: number;
   /** The objects under this one, whose records go along by the same rule. */
   below: Array<{ object: string; label: string }>;
+  /** Of the records that go along and those under them, the ones the company cannot take, as `duplicates` of the preview. */
+  duplicates?: Array<{ object: string; id: string }>;
+  /** Records that go along and were not compared, because one call compares only so many. */
+  notCompared?: number;
 }
 
 /** [#44086] `data.previewMoveToCompany`'s answer. */
@@ -460,6 +465,41 @@ export interface MoveToCompanyPreview {
   /** Ids the caller's read did not answer. */
   unavailable: number;
   details: MoveToCompanyDetailPreview[];
+  /**
+   * [#44085] Records the company named in the request cannot take: it holds
+   * their value of a field that is unique inside a company. Present where the
+   * request names a company and the caller holds the transfer grant.
+   */
+  duplicates?: string[];
+}
+
+/** [#44086] A business unit as a save would leave it. A member that is left out does not change. */
+export interface UnitCompanyChange {
+  unitId: string;
+  kind?: string;
+  /** The unit above, `null` for none. */
+  parentId?: string | null;
+}
+
+/** [#44086] One difference such a save makes to the company of people and of records. */
+export interface UnitCompanyGroup {
+  /** `unit`: `from` is no company any more, and every record of it is meant. `people`: the records those people own in `from` are. */
+  reason: 'unit' | 'people';
+  from: CompanyOption | null;
+  /** The company after, `null` for none. */
+  to: CompanyOption | null;
+  people: number;
+  /** The departments those people are in, for `people` alone. */
+  unitIds?: string[];
+  /** The records that are meant, by object; `along` names what goes with them and is not counted. */
+  objects: Array<{ object: string; label: string; count: number; along: Array<{ object: string; label: string }> }>;
+}
+
+/** [#44086] `data.previewUnitCompanyChange`'s answer. */
+export interface UnitCompanyPreview {
+  /** The companies after the save. */
+  companies: CompanyOption[];
+  groups: UnitCompanyGroup[];
 }
 
 /** [#44086] `data.defaultCompany`'s answer. */
@@ -7553,6 +7593,22 @@ export class ObjectStackClient {
       },
 
       /**
+       * ADR-0117 D6 — which companies the posts of the caller's organization
+       * cover: `unitIds` for posts held at a business unit, `userIds` for what
+       * a person holds without one (at most 200 of each). `coverage: null` is
+       * "not told" (the caller may not read that unit or that person's
+       * access), never "covers none". It describes; the server allows and
+       * refuses nothing by it.
+       */
+      describeCompanyCoverage: async (request: CompanyCoverageRequest): Promise<CompanyCoverageAnswer> => {
+          const res = await this.fetch(`${this.baseUrl}/api/v1/security/company-coverage`, {
+              method: 'POST',
+              body: JSON.stringify(request),
+          });
+          return this.unwrapResponse<CompanyCoverageAnswer>(res);
+      },
+
+      /**
        * #41279 — what a holder of one position alone is granted, per object:
        * each verb, the record depth the sets declare and the sets each grant
        * comes from. With `includeEveryone`, also what every member is given
@@ -9249,8 +9305,9 @@ export class ObjectStackClient {
      * record that did not move with its code and sentence. `details` names the
      * detail objects whose records of the same company go along; the others keep
      * their company. Where `details[].remaining` is not zero, ask again for the
-     * moved records of one former company with `from` set to it. A move changes
-     * nobody's access.
+     * moved records of one former company with `from` set to it. Who has
+     * the record scope `company` then reaches the record by its new company;
+     * nobody else's access changes.
      */
     moveToCompany: async (object: string, ids: string[], request: MoveToCompanyRequest): Promise<MoveToCompanyReport> => {
         const route = this.getRoute('data');
@@ -9264,13 +9321,16 @@ export class ObjectStackClient {
     /**
      * [#44086] What moving these records would change, and the companies on
      * offer: `POST /data/:object/move-company/preview`. Writes nothing. Every
-     * count is of what the caller can read.
+     * count is of what the caller can read. With `companyId`, the company the
+     * records would go to, the answer also names the ones it cannot take because
+     * it holds their value of a field that is unique inside a company
+     * (`duplicates`, #44085).
      */
-    previewMoveToCompany: async (object: string, ids: string[]): Promise<MoveToCompanyPreview> => {
+    previewMoveToCompany: async (object: string, ids: string[], options: { companyId?: string } = {}): Promise<MoveToCompanyPreview> => {
         const route = this.getRoute('data');
         const res = await this.fetch(
             `${this.baseUrl}${route}/${encodeURIComponent(object)}/move-company/preview`,
-            { method: 'POST', body: JSON.stringify({ ids }) },
+            { method: 'POST', body: JSON.stringify({ ids, ...(options.companyId !== undefined ? { companyId: options.companyId } : {}) }) },
         );
         return this.unwrapResponse<MoveToCompanyPreview>(res);
     },
@@ -9289,6 +9349,22 @@ export class ObjectStackClient {
             { method: 'POST', body: JSON.stringify({ record }) },
         );
         return this.unwrapResponse<DefaultCompany>(res);
+    },
+
+    /**
+     * [#44086] What saving another kind or another parent of business units
+     * would do to the company of people and of records:
+     * `POST /data/sys_business_unit/company-change/preview`. Writes nothing.
+     * Every count is of what the caller can read. The records keep their company
+     * until somebody moves them with `moveToCompany`.
+     */
+    previewUnitCompanyChange: async (changes: UnitCompanyChange[]): Promise<UnitCompanyPreview> => {
+        const route = this.getRoute('data');
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/sys_business_unit/company-change/preview`,
+            { method: 'POST', body: JSON.stringify({ changes }) },
+        );
+        return this.unwrapResponse<UnitCompanyPreview>(res);
     },
 
     /**

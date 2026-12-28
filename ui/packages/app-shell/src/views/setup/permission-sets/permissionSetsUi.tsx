@@ -78,6 +78,8 @@ export function bitWords(bit: AnchorForbiddenBit, c: PermissionSetsC, objectLabe
       return c('bit.guestEdit', { obj: objectLabel(bit.object) });
     case 'guest_delete_own':
       return c('bit.guestDeleteOwn', { obj: objectLabel(bit.object) });
+    case 'guest_company_scope':
+      return c('bit.guestCompanyScope', { obj: objectLabel(bit.object) });
   }
 }
 

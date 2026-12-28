@@ -146,6 +146,7 @@ describe('[#44081] a new record names the company it belongs to', () => {
 
   beforeAll(async () => {
     stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], {
+      companies: 'any-number',
       security: new SecurityPlugin({
         defaultPermissionSets: [...securityDefaultPermissionSets, baseline],
         fallbackPermissionSet: baseline.name,

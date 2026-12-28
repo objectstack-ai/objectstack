@@ -129,6 +129,10 @@ import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+// The design-mode case makes the app menu preload its design-mode panel, a
+// fire-and-forget import() nothing awaits: loaded here, it cannot still be in
+// flight when the file ends. Same module as the app menu's own import().
+import '../DesignModeAreaMenu.js';
 import { SidebarProvider } from '@object-ui/components';
 import { AdapterCtx } from '@object-ui/react';
 import { registerUnsavedEdits } from '../../chrome/unsavedEdits';
@@ -283,6 +287,71 @@ describe('the first row and the menu', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('Purchasing')).toBeInTheDocument();
+  });
+});
+
+describe('what the top-level navigation of an app with areas holds (objectstack#46266)', () => {
+  // As the server answers it: entries of other packages fold into `navigation`, a group they bring along with them.
+  const added = [
+    entry('visits', 'visit'),
+    { id: 'reports', type: 'group', label: 'Reports', children: [entry('surveys', 'survey')] },
+  ];
+  const extended = { ...erp, navigation: added };
+  const tiles = (name: string) =>
+    within(within(menu()).getByRole('group', { name })).getAllByRole('menuitem').map((tile) => tile.textContent);
+
+  it('is one more area at the end, Other, and holds every one of its entries', async () => {
+    open('/apps/crm/order', [extended]);
+    openMenu();
+    expect(tiles('Areas of Northwind')).toEqual(['Home', 'Sales', 'Purchasing', 'Stock', 'Making', 'Quality', 'Other']);
+    await act(async () => void fireEvent.click(areaTile('Other')));
+    expect(page.path).toBe('/apps/crm/visit');
+    expect(head()).toHaveTextContent('Northwind/Other');
+    expect(screen.getByRole('link', { name: 'visits entry' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reports/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'orders entry' })).not.toBeInTheDocument();
+  });
+
+  it('shows Other on a page of one of them, and the declared area on a page both hold', () => {
+    const both = [{ ...extended, navigation: [...added, entry('orders_too', 'order')] }];
+    const first = open('/apps/crm/survey', both);
+    expect(head()).toHaveTextContent('Northwind/Other');
+    first.unmount();
+    open('/apps/crm/order', both);
+    expect(head()).toHaveTextContent('Northwind/Sales');
+  });
+
+  it('is no area for a person who may open none of them', () => {
+    permissionsState = { can: (name) => !['visit', 'survey'].includes(name), hasCapabilities: () => true };
+    open('/apps/crm/order', [extended]);
+    openMenu();
+    expect(tiles('Areas of Northwind')).not.toContain('Other');
+  });
+
+  it('is offered for an app that is not open, one with a single declared area included', () => {
+    open('/apps/crm/order', [erp, { ...workshop, navigation: added }]);
+    openMenu();
+    fireEvent.click(within(menu()).getByRole('menuitem', { name: 'Areas of Workshop' }));
+    expect(tiles('Areas of Workshop')).toEqual(['Only One', 'Other']);
+  });
+
+  it('is on the app root only after the declared areas, and an app without areas gets none', () => {
+    open('/apps/crm', [extended, expenses]);
+    expect(head()).toHaveTextContent('Northwind/Home');
+    openMenu();
+    expect(within(menu()).queryByRole('menuitem', { name: 'Areas of Expenses' })).not.toBeInTheDocument();
+  });
+
+  it('is named in the sidebar of a host that draws no app menu', () => {
+    metadataState = { apps: [extended], objects: [] };
+    render(
+      <MemoryRouter initialEntries={['/apps/crm/order']}>
+        <SidebarProvider>
+          <UnifiedSidebar activeAppName="crm" />
+        </SidebarProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('button', { name: 'Other' })).toBeInTheDocument();
   });
 });
 

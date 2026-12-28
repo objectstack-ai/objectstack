@@ -286,7 +286,7 @@ export type SharingWriteVerdict = 'allow' | 'abstain' | 'deny';
  * ## Write DEPTH is an input the CALLER supplies — absent means `own` (#7144)
  *
  * The write gates below widen ownership "by write DEPTH" (ADR-0057 D1: `own` /
- * `own_and_reports` / `unit` / `unit_and_below` / `org`). That depth is NOT a
+ * `own_and_reports` / `unit` / `unit_and_below` / `company` / `org`). That depth is NOT a
  * field of {@link ExecutionContext}, and this service never derives it: the
  * CRUD middleware resolves it for the object of the operation IN FLIGHT and
  * stamps it on the operation context as an operation-private (`__`-prefixed)
@@ -508,7 +508,7 @@ export interface ISharingService {
    * extension — a hierarchy manager whose effective WRITE scope (`unit` /
    * `unit_and_below` / `own_and_reports`, from
    * `ISecurityService.resolveWriteScope`) covers the record's owner through the
-   * enterprise hierarchy resolver. **Fails closed**: no security service →
+   * hierarchy resolver. **Fails closed**: no security service →
    * owner-only; no hierarchy resolver → owner + Modify-All; unknown record /
    * principal-less context → `false`.
    *
@@ -889,10 +889,43 @@ export type HierarchyDepthLeg =
  * have no parts, and a person whose widest scope is `own_and_reports` has that
  * one alone. Absent too on the delegated principal's own leg (ADR-0090 D10),
  * whose depth is a ceiling and is held at no post.
+ *
+ * `companies` is what the `company` depth of one or more posts adds
+ * (ADR-0117 D6): the records marked with those companies, whoever owns them.
+ * It stands beside `scope`, which is never `company`, so a reader that does not
+ * know it reaches less, never more. `'every'` says that a post declares the
+ * depth in an organization with fewer than two companies, where it is `org`:
+ * `scope` is `org` then. Absent where no post declares it, where it reaches no
+ * record, and where `org` covers it.
  */
 export interface RecordDepth {
-  scope: ObjectAccessScope;
+  scope: Exclude<ObjectAccessScope, 'company'>;
   legs?: HierarchyDepthLeg[];
+  companies?: CompanyReach | 'every';
+}
+
+/**
+ * [ADR-0117 D6] The records a `company` depth reaches, by the company they are
+ * marked with (`owning_company_id`): those marked with one of `companies`, and,
+ * where `withoutCompany` is set, those marked with none. `companies` holds the
+ * covered companies and the top units that stand for a whole group.
+ *
+ * `countedUnits` stands beside `withoutCompany`: every unit of the organization
+ * that is a company or a group's top now. A record marked with any other unit
+ * names no company. Without the list only an empty mark does.
+ *
+ * A request that reads several organizations judges each record by its own:
+ * `organization` is the one the marks above are of, so a record of another one
+ * is not taken for a record without a company, and `wholeOrganizations` are
+ * those with fewer than two companies, where the depth is `org`. Both are
+ * absent where one organization is read.
+ */
+export interface CompanyReach {
+  readonly companies: readonly string[];
+  readonly withoutCompany: boolean;
+  readonly countedUnits?: readonly string[];
+  readonly organization?: string;
+  readonly wholeOrganizations?: readonly string[];
 }
 
 /**
@@ -1021,11 +1054,11 @@ export interface HierarchyScopeContext {
 }
 
 /**
- * Pluggable resolver for {@link HierarchyScope}s. The OPEN edition ships no
- * implementation; the ENTERPRISE package `@objectstack/security-enterprise`
- * registers one under the `hierarchy-scope-resolver` kernel service. When
- * absent, the sharing layer fails CLOSED to owner-only (a hierarchy scope never
- * widens without the resolver).
+ * Pluggable resolver for {@link HierarchyScope}s, registered under the
+ * `hierarchy-scope-resolver` kernel service. `@objectstack/plugin-sharing`
+ * registers the platform's own while the name is free; one that a distribution
+ * registers itself wins. When absent, the sharing layer fails CLOSED to
+ * owner-only (a hierarchy scope never widens without the resolver).
  *
  * [ADR-0090 Addendum — assignment-level BU anchor] When resolving `unit` /
  * `unit_and_below`, an implementation MUST prefer the caller's ANCHORED

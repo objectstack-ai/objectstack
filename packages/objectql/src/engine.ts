@@ -936,9 +936,9 @@ export class ObjectQL implements IObjectQLEngine {
     return HooksAndFunctionsFacet.hasHooksFor.call(hooksAndFunctionsHost.of(this), event, object);
   }
 
-  private opensAfterAbortUnit(event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined): OwnWriteUnit {
+  private opensAfterAbortUnit(event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined, payloads?: readonly unknown[]): OwnWriteUnit {
     // [#29986 codemod] The body moved to `engine-hooks-and-functions.ts`, its docblock with it (see `HooksAndFunctionsHost`).
-    return HooksAndFunctionsFacet.opensAfterAbortUnit.call(hooksAndFunctionsHost.of(this), event, object, context);
+    return HooksAndFunctionsFacet.opensAfterAbortUnit.call(hooksAndFunctionsHost.of(this), event, object, context, payloads);
   }
 
   /** Whether a hook on `objectName` may ask for a transaction (`requireTransaction`); the contract is `IObjectQLEngine`'s. */
@@ -2679,6 +2679,7 @@ export class ObjectQL implements IObjectQLEngine {
     context: any,
     msgCtx?: { locale?: string; translate?: any; objectName?: string },
     storedRows?: StoredReferenceRows, wallJudgesOrganization?: boolean, answers?: BatchReferenceAnswers, // [#45182]
+    treeLoops?: () => Promise<void>,
   ): Promise<void> {
     // [#25522 cut 10] The body moved to `engine-referential-integrity.ts`, its docblock with it (see `ReferentialIntegrityHost`).
     // [#30205] `referenceRow` answers a referenced user's ban state from the existence probe's own read.
@@ -2692,7 +2693,7 @@ export class ObjectQL implements IObjectQLEngine {
       referenceExists: (...a) => this.referenceExists(...a),
       referenceRow: (...a) => this.referenceRow(...a),
     };
-    return resolveReferencesAnswered.call(host, answers, schema, data, supplied, context, msgCtx, storedRows, wallJudgesOrganization);
+    return resolveReferencesAnswered.call(host, answers, schema, data, supplied, context, msgCtx, storedRows, wallJudgesOrganization, treeLoops);
   }
 
   private referenceRow(target: string, id: unknown, context: ExecutionContext | undefined, extraFields: readonly string[]): Promise<Record<string, unknown> | false | null> {
@@ -5015,7 +5016,9 @@ export class ObjectQL implements IObjectQLEngine {
    *
    * The entry is the unit: a restore that would write what it should not is refused
    * before it writes, with one of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` (409) or, for a
-   * parent loop, `400 VALIDATION_FAILED`; each reason is named in `recycle-bin/restore.ts`.
+   * parent loop, `400 VALIDATION_FAILED`. A link to a restored row the caller cannot read
+   * is refused `400 VALIDATION_FAILED` at its own write, and the restore is undone. Each
+   * reason is named in `recycle-bin/restore.ts`.
    *
    * Authorized as the `restore` operation on the object of the entry's master row.
    * Who may restore which entry is told in `recycle-bin/restore.ts`, with the body.

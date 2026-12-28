@@ -92,6 +92,10 @@ import {
     STORED_METADATA_TYPE_READ_CAPABILITIES,
     // Who may read a package: the cohort `GET /packages` admits.
     OBJECT_SCHEMA_READ_ONLY_EXEMPT_CAPABILITIES,
+    // Handler source is served to authors: the one home of the document
+    // functions, shared with the engine's stored-row read gate.
+    HANDLER_SOURCE_READ_CAPABILITIES,
+    withoutHandlerSources,
 } from '@objectstack/metadata-core';
 import { ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, ANONYMOUS_DENY_STATUS } from '@objectstack/core';
 // [#22614] The registry's one spelling of a container's binding, through its
@@ -1147,7 +1151,7 @@ export function withheldListViewNames(stored: unknown, served: unknown): string[
  * `/meta` save door admits by capability (`manage_metadata`) is, so a skill
  * loaded to be edited and saved back is always read whole.
  */
-export const SKILL_INSTRUCTIONS_READ_CAPABILITIES: readonly string[] = Object.freeze(['manage_metadata', 'studio.access']);
+export const SKILL_INSTRUCTIONS_READ_CAPABILITIES: readonly string[] = HANDLER_SOURCE_READ_CAPABILITIES;
 
 /**
  * [#40942] May this caller read a skill's `instructions`? A holder of one of
@@ -2177,12 +2181,29 @@ export function createMetaItemReadGate(
             if (document == null) return serve(document);
             const ctx = await resolveCallerOnce();
             const sysPerms = callerSystemPermissions(ctx);
+            // [#46075] Handler source is served to authors: the object's
+            // actions go through the `action` arm's projection below.
+            const sourced = mayReadSkillInstructions(ctx) ? document : withoutHandlerSources('object', document);
             // ADR-0106 D4: whoever may write a schema reads all of it — the
             // same caller property, on every door, that serves them its fields
             // unmasked; a pruned load saved back would delete the list views
             // withheld from them.
-            if (!sysPerms || isObjectSchemaMaskExempt(ctx)) return serve(document);
-            return serve(filterObjectListViewsForUser(document, sysPerms));
+            if (!sysPerms || isObjectSchemaMaskExempt(ctx)) return serve(sourced);
+            return serve(filterObjectListViewsForUser(sourced, sysPerms));
+        };
+    }
+
+    if (metaType === 'action' || metaType === 'hook' || metaType === 'job') {
+        // Handler source is served to authors, by the test a skill's
+        // `instructions` use ({@link mayReadSkillInstructions}); anyone else is
+        // served the action, the hook or the job without it
+        // (`handler-source-read.ts`, `@objectstack/metadata-core`), on every
+        // door and under both `arms`: a per-caller projection that refuses
+        // nothing. Whether the caller is shown an action at all is the item
+        // chain's `action` step ({@link projectMetaActionItem}), not this arm.
+        return async (document) => {
+            if (document == null) return serve(document);
+            return serve(mayReadSkillInstructions(await resolveCallerOnce()) ? document : withoutHandlerSources(metaType, document));
         };
     }
 
@@ -2428,12 +2449,33 @@ export function createMetaListReadGate(
             if (items.length === 0) return items;
             const ctx = await sources.resolveCaller();
             const sysPerms = callerSystemPermissions(ctx);
-            if (!sysPerms || isObjectSchemaMaskExempt(ctx)) return items;
+            // [#46075] The list face of the item gate's `object` arm: handler
+            // source is served to authors, whoever is exempt from the prune.
+            const withSource = mayReadSkillInstructions(ctx);
+            const prunes = !!sysPerms && !isObjectSchemaMaskExempt(ctx);
+            if (withSource && !prunes) return items;
             let changed = false;
             const out = items.map((it: any) => {
-                const gated = filterObjectListViewsForUser(it, sysPerms);
+                const sourced = withSource ? it : withoutHandlerSources('object', it);
+                const gated = prunes ? filterObjectListViewsForUser(sourced, sysPerms) : sourced;
                 if (gated !== it) changed = true;
                 return gated;
+            });
+            return changed ? out : items;
+        };
+    }
+
+    if (metaType === 'action' || metaType === 'hook' || metaType === 'job') {
+        // The list face of the item gate's handler source arm: each action,
+        // hook or job without its handler's source for a caller who may not
+        // author metadata.
+        return async (items) => {
+            if (items.length === 0 || mayReadSkillInstructions(await sources.resolveCaller())) return items;
+            let changed = false;
+            const out = items.map((it: any) => {
+                const served = withoutHandlerSources(metaType, it);
+                if (served !== it) changed = true;
+                return served;
             });
             return changed ? out : items;
         };

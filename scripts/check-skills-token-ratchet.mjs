@@ -2033,7 +2033,19 @@ export const CEILINGS = new Map([
   // and `currency-mode-family-closure.pin.test.ts` rule A reads the `fixed` condition there.
   // 19745 -> 19741 bytes; pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(19741 / 4)
-  ['skills/objectstack-data/rules/field-types.md', 4936],
+  // 4936 -> 5049 (#45627): § Currency teaches `homeAmount.rateFrom` in one paragraph after the
+  // `homeAmount` one: what it is for (a reversal takes the rate its original stored), its
+  // shape (a single-value `lookup` with `deleteBehavior: 'restrict'`, then the amount there),
+  // what a write refuses and that it never falls back to `rateDate`, what the named record
+  // can no longer change, and the destructive finding on removing or re-pointing it. The
+  // skill did not name the key, so a model wrote a reversal that converts at the rate of its
+  // own date. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). PAID DOWN FIRST: the `password` row's "a generic `password`
+  // field", which its own sentence says ("On a generic object"). CHECKED: the file was read
+  // whole; no other sentence restates another of this file. 19741 -> 20196 bytes (+455), the
+  // measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(20196 / 4)
+  ['skills/objectstack-data/rules/field-types.md', 5049],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
@@ -2888,7 +2900,18 @@ export const CEILINGS = new Map([
   // opens)", which the `submitText` bullet above it says of the same condition. 17878 -> 18117
   // bytes (+239), the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18117 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4530],
+  // 4530 -> 4563 (#46075; the ruling recorded in 8124265067 on that card orders the changed
+  // sentence into this file): § Action Parameter Patterns says that handler code is not one of
+  // the places where naming a field withholds an action from a caller who may not read it ("any
+  // field the declaration names outside its labels, messages and handler code"), and why: it
+  // runs as the system, so who may press the action is decided with `requiredPermissions`, and
+  // the handler returns nothing of a field some callers may not read. PAID DOWN FIRST, same
+  // file: the quoted error text `("has no declaration")`, which restated "the `404` of an
+  // unknown name" beside it. Raise path the standing ruling 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068, letter B). 18119 -> 18250 bytes (+131), the measured remainder,
+  // pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18250 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4563],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling

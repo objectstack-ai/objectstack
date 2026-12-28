@@ -56,11 +56,11 @@ describe('#26188 — hierarchy scope without a resolver (pure gate)', () => {
         expect(err!.rulesRun).toContain(HIERARCHY_SCOPE_CAPABILITY_REQUIRED);
     });
 
-    it('the message opens with the sentence `defineStack` refuses the same grant with, and names the enterprise capability', () => {
+    it('the message opens with the finding sentence, and names the package that brings a resolver', () => {
         const [issue] = hierarchyIssues((judge().error as any).issues);
         const [grant] = findHierarchyScopeGrants([managerSet()]);
         expect(issue.message.startsWith(`${grant!.finding}. `)).toBe(true);
-        expect(issue.message).toContain('`hierarchy-security`');
+        expect(issue.message).toContain('@objectstack/plugin-sharing');
     });
 
     it('resolver absent, draft: the save is let through with the same finding as a warning advisory', () => {

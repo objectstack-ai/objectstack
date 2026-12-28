@@ -8,7 +8,9 @@
  * (`action.zod.ts`, the `action` an `element:button` carries, objectstack#40210).
  *
  * The console's action runner performs the hop after EVERY executor that
- * succeeds, unless the success is marked as a hand-off (`flow`, below). Each
+ * succeeds, with two exceptions: a success marked as a hand-off (`flow`, below),
+ * and one whose user opened a record in this window from a `recordLink` of the
+ * action's result (`resultDialog`, `action.zod.ts`). Each
  * branch of `ActionRunner.execute` (a host-registered handler, a built-in, the
  * declarative `operation: 'update'`) ends in
  * `handlePostExecution`, which hands `onSuccess` to `readOnSuccessNavigation`

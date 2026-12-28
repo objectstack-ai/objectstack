@@ -58,8 +58,9 @@ import {
     memberOption,
     resolveBundleMemberSelector,
 } from './protocol-bundle-members.js';
+import { withoutHiddenRows } from './protocol-hidden-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { packagelessSaveBinding } from './protocol-lock-version-gates.js';
+import { packagelessReadAddress, packagelessSaveBinding } from './protocol-lock-version-gates.js';
 import {
     admitExactQualifier,
     declinedCopyReplaced,
@@ -90,6 +91,7 @@ import { type ServedOverrideRow, isServedOverrideRowOf } from './served-override
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment, servedHolderAddressOf, withheldByDisable } from './protocol-meta-item-face.js';
 import { servesEnvironmentRow } from './protocol-environment-row-beside-shippers.js';
+import { countedRowsOf } from './protocol-read-beside-disabled-rows.js';
 import { packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
 import { withLayeredReadAdvisories } from './metadata-read-advisor.js';
 
@@ -120,7 +122,11 @@ export async function packagelessLayeredReadRefusal(host: Pick<ProtocolHost, 'de
     const judged = await servedAddressJudgment(host, pluralToSingular(type), name, member);
     if (judged?.kind === 'refused') return judged.error;
     if (judged !== undefined) return undefined;
-    const address = await host.packagelessAddress(pluralToSingular(type), name, member);
+    // [ADR-0150 D3] Beside an enabled package that ships the name, a disabled
+    // package's stored row is no address either, nor its pair's: the door
+    // answers as without them, and never names them ({@link withoutHiddenRows}).
+    const counted = await withoutHiddenRows(host, pluralToSingular(type), name, member);
+    const address = await counted.packagelessAddress(pluralToSingular(type), name, member);
     // [#34441 cell 2] …and a base whose dependents' rows at the member are
     // bundle additions to it is the one holder, read at its address by
     // {@link getMetaItemLayered} ({@link rowHeldBaseAddressOf}), as the plain
@@ -587,6 +593,14 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         host.throwMetadataServiceUnavailable(codeDegraded.errors);
     }
 
+    // [ADR-0150 D3] The stored rows every layer below is picked from, where the
+    // read names no package: less the ones hidden with a disabled package, as
+    // the door's refusal counts them ({@link packagelessLayeredReadRefusal}) and
+    // the by-name read picks. The door counting them so while this read picked
+    // from every row answered the disabled package's row, the first one stored,
+    // where two enabled packages ship the name. ⛔ Not the lock's rows.
+    const counted = request.packageId || environmentRow ? host : await withoutHiddenRows(host, request.type, request.name, member);
+
     // ── [#36601] The published layer's version, only when the caller asked ──
     //
     // The keyed token of the stored ACTIVE row at this read's address
@@ -616,7 +630,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
                 ? undefined
                 // [#43523] …at the row a save naming no package writes, as the
                 // plain read's ({@link packagelessSaveBinding}).
-                : packagelessSaveBinding(host, request.type, request.name, member, await host.packagelessAddress(pluralToSingular(request.type), request.name, member)));
+                : packagelessSaveBinding(host, request.type, request.name, member, await counted.packagelessAddress(pluralToSingular(request.type), request.name, member)));
         } catch (error) {
             // [#5707] The overlay read's rule: an unprovisioned store holds
             // no active row (`null` is then the truth); any other failure is
@@ -652,8 +666,12 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // lock stays at the request's address, as the `_lock` gate judges it.
     // Asked outside the `try` below: its own failed read already answers
     // the #5532 envelope, with the driver's error as `cause`.
-    const contentPackageId = request.packageId || (environmentRow ? null : await host.packagelessReadAddress(request.type, request.name, member));
+    const contentPackageId = request.packageId || (environmentRow ? null : counted === host
+        ? await host.packagelessReadAddress(request.type, request.name, member)
+        : await packagelessReadAddress.call(counted, request.type, request.name, member));
     try {
+        // Read here, after the version above and never before it, for its reason.
+        const countedRows = counted === host ? undefined : await counted.readItemActiveRows(request.type, request.name);
         // ADR-0048 prefer-local. [#21716] The ONE served-row resolution
         // {@link getMetaItem} calls too — see {@link findServedOverlayRow}.
         // [#26699] At the addressed member, as that read asks it.
@@ -669,12 +687,12 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
             ...(contentPackageId !== undefined ? { packageId: contentPackageId } : {}),
             ...memberOption(member),
             servedOverride: true,
-        });
+        }, countedRows);
         // [#28830, #28390 ruling A] The pair's own added member is the
         // overlay on the base's address, as the by-name read serves it
         // ({@link findPairAddedMemberRow}); another package's never is.
         if (!served && wantedMember !== undefined && typeof contentPackageId === 'string') {
-            const row = await host.findPairAddedMemberRow(request.type, request.name, contentPackageId, member, wantedMember);
+            const row = await host.findPairAddedMemberRow(request.type, request.name, contentPackageId, member, wantedMember, countedRows);
             if (row) served = { row };
         }
         overlayLockLayer = await host.overlayLockLayerAt({
@@ -807,7 +825,10 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // A row of a package outside X's closure is not an orphan of X's name:
     // it is that package's own item (ADR-0048 §3.3), and not reported here.
     // With several such rows, the pair's is reported, else the first
-    // package's in id order.
+    // package's in id order. [ADR-0150 D3] A row hidden with a disabled package
+    // is none of them ({@link countedRowsOf}), whether or not the read names X:
+    // FROM (`main` c1ee52aa) a disabled dependent's row was the `overlay` here,
+    // and `/published`'s document.
     let orphaned = false;
     // [#34441 cell 1] …and only over a code layer of the member this read
     // addresses: a dependent's row of a member the base does not ship is no
@@ -821,7 +842,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         const base = contentPackageId;
         let rows: readonly StoredOverlayRow[] = [];
         try {
-            rows = await host.readItemActiveRows(request.type, request.name);
+            rows = countedRowsOf(host.engine, request.type, request.name, member, await host.readItemActiveRows(request.type, request.name));
         } catch (error) {
             // [#5707] The same rule as the overlay read above: a read that
             // did not happen is not an item with no orphan.

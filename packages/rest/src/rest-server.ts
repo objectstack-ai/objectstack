@@ -6958,7 +6958,10 @@ export class RestServer {
      * permission sets with their origins
      * (`GET {basePath}/security/users/:id/effective-access`, the service's
      * `describeEffectiveAccess`, gated by explain's caller gate in the
-     * SERVICE; an unknown id answers the same 403 as a forbidden one), and
+     * SERVICE; an unknown id answers the same 403 as a forbidden one), which
+     * companies the posts of the caller's organization cover
+     * (`POST {basePath}/security/company-coverage`, the service's
+     * `describeCompanyCoverage`, ADR-0117 D6), and
      * what a holder of one position alone is granted, per object
      * (`GET {basePath}/security/positions/:name/object-access`, the service's
      * `describePositionObjectAccess`, #41279), and the access overview built

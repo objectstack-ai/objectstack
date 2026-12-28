@@ -541,7 +541,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Ámbito de unicidad (ADR-0120). Sin definir: no es único. El true desnudo obsoleto (significa global) no se ofrece; un índice que lo lleve lo conserva hasta que elijas un ámbito.",
         options: {
           global: "Global — un solo titular en toda la instalación, sobre exactamente estas columnas",
-          organization: "Organización — un titular por organización (el controlador antepone la columna de organización)"
+          organization: "Organización — un titular por organización (el controlador antepone la columna de organización)",
+          company: "Empresa — un titular por empresa, según la empresa que indica cada registro"
         }
       },
       ownership: {
@@ -3499,6 +3500,14 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       drilldown: {
         label: "Desglose",
         helpText: "Haz clic en una fila o celda resumida para abrir los registros que hay detrás."
+      },
+      userFilters: {
+        label: "Filtros para el lector",
+        helpText: "Por qué se puede filtrar este informe al leerlo. Lo que cada persona elige no se guarda."
+      },
+      "userFilters.dimensions": {
+        label: "Filtrar por",
+        helpText: "Agrupaciones de la fuente de datos que apuntan a registros, como un almacén o un grupo de artículos. Un grupo incluye también los grupos que tiene por debajo."
       },
       blocks: {
         label: "Bloques",

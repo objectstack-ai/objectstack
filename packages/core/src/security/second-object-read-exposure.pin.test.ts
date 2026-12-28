@@ -457,6 +457,12 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-served-read',
     reason: 'authoring-time static analysis of metadata; reads no record',
   },
+  // [#46178] A related list's `recordLink.recordId` judged as a single reference of the child: asks only whether a
+  // target is declared.
+  'packages/lint/src/related-list-record-link.ts': {
+    kind: 'not-a-served-read',
+    reason: 'authoring-time static analysis of metadata; reads no record',
+  },
   // [#45942] A form total's line amount, followed through a reference to the field that closes it: judged on the
   // declared permissions, and names the target's field in the message only.
   'packages/lint/src/validate-form-total-visibility.ts': {

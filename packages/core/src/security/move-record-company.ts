@@ -18,8 +18,10 @@
  * not asked: it is off by default on a `controlled_by_parent` detail, whose
  * owner means nothing, while its company does.
  *
- * ⛔ The company is a fact about the record. Moving one changes nobody's access,
- * and nothing here allows or refuses by the company a record is in.
+ * ⛔ The company is a fact about the record. Of the permissions only the record
+ * scope `company` reads it, so a move changes who reaches the record for those
+ * who hold that scope and for nobody else. Nothing here allows or refuses by the
+ * company a record is in: the write path's own judges do.
  *
  * ## The target
  *
@@ -42,6 +44,14 @@
  * ones it did not start (`remaining`). By then their master is in the new
  * company, so a call that goes on says which company the details are still in
  * (`from`). It starts from the lowest id again, the refused ones included.
+ *
+ * ## A number the company already has
+ *
+ * A field can be unique inside a company (ADR-0120, `unique: 'company'`). A
+ * record whose value a record of the target company already holds is refused by
+ * the database, that record alone, and reported like any other refusal
+ * (`UNIQUE_VIOLATION`). A preview that names the target says beforehand which
+ * ones these are ({@link MoveCompanyPreview.duplicates}).
  */
 
 import {
@@ -55,6 +65,7 @@ import { SystemFieldName } from '@objectstack/spec/system';
 import { isSummaryRecomputeRefusal } from '@objectstack/types';
 import { objectNotFoundError } from '../utils/object-not-found.js';
 import { objectPackageDisabledError } from '../utils/object-package-disabled.js';
+import { CompanyDuplicates } from './company-duplicates.js';
 import {
   failureOf,
   USER_WORK_TRANSFER_ROW_CAP,
@@ -157,6 +168,15 @@ export interface MoveCompanyDetailPreview extends CompanyDetail {
   other: number;
   /** The objects under this one, whose rows go along by the same rule. */
   below: Array<{ object: string; label: string }>;
+  /**
+   * Of the rows that go along, and of those under them, the ones the target
+   * company cannot take: it holds a record with the same value of a field that
+   * is unique inside a company. Present where the preview names a target the
+   * caller may move these rows to.
+   */
+  duplicates?: Array<{ object: string; id: string }>;
+  /** Rows that go along and were not compared, because one call compares only so many. Present with `duplicates`. */
+  notCompared?: number;
 }
 
 /** What {@link previewMoveToCompany} answers. Every count is of what the caller can read. */
@@ -169,6 +189,13 @@ export interface MoveCompanyPreview {
   unavailable: number;
   /** The detail objects that hold at least one row of the records. */
   details: MoveCompanyDetailPreview[];
+  /**
+   * Ids of the records the target company cannot take: it holds a record with
+   * the same value of a field that is unique inside a company, or an earlier one
+   * of `ids` takes the value there. Present where the preview names a target the
+   * caller may move the records to.
+   */
+  duplicates?: string[];
 }
 
 function asRecord(value: unknown): AnyRec | undefined {
@@ -285,11 +312,12 @@ function idsIn(ids: readonly string[]): unknown {
  */
 async function assertTargetCompany(
   engine: MoveCompanyEngine, object: string, companyId: string, organizationId: string | undefined, context: unknown,
-): Promise<void> {
+): Promise<OwningCompanyTarget[]> {
   const targets = await engine.owningCompanyTargets(object, { ...(organizationId !== undefined ? { organizationId } : {}), context });
   if (!targets.some((target) => target.id === companyId)) {
     throw invalid(`companyId "${companyId}" is no company of the organization that you can choose`, 'companyId');
   }
+  return targets;
 }
 
 /**
@@ -305,6 +333,28 @@ async function writeCompany(engine: MoveCompanyEngine, object: string, id: strin
   } catch (err) {
     if (!isSummaryRecomputeRefusal(err)) throw err;
   }
+}
+
+/**
+ * Puts these rows of an object in the target company, in this order, and
+ * answers the ones that did not go, each with the reason. The move writes; the
+ * preview only judges.
+ */
+type PlaceRows = (object: string, ids: readonly string[]) => Promise<Map<string, unknown>>;
+
+/** The move's {@link PlaceRows}: one by-id write per row, as the caller. */
+function writingTo(engine: MoveCompanyEngine, companyId: string, context: unknown): PlaceRows {
+  return async (object, ids) => {
+    const refused = new Map<string, unknown>();
+    for (const id of ids) {
+      try {
+        await writeCompany(engine, object, id, companyId, context);
+      } catch (err) {
+        refused.set(id, err);
+      }
+    }
+    return refused;
+  };
 }
 
 /** Masters by the company they were in before the move. */
@@ -325,7 +375,10 @@ class DetailMove {
     private readonly companyId: string,
     private readonly context: unknown,
     private budget: number,
-    private readonly describe: UserWorkFailureDescriber | undefined,
+    private readonly place: PlaceRows,
+    private readonly describe?: UserWorkFailureDescriber,
+    /** Asked about a read that failed, before it is reported as the outcome's `readFailure`; may throw to end the walk. */
+    private readonly unread?: (err: unknown) => void,
   ) {}
 
   /** Move the rows of each of `details` that point at one of `masters` and carry the company it had. */
@@ -337,6 +390,7 @@ class DetailMove {
         try {
           await this.moveRows(detail, outcome, { [detail.field]: idsIn(ids), [COMPANY_FIELD]: from }, from, true);
         } catch (err) {
+          this.unread?.(err);
           const { code, message } = failureOf(ids[0], err, detail.object, this.describe);
           outcome.readFailure ??= { code, message };
         }
@@ -374,19 +428,13 @@ class DetailMove {
       });
       const ids = (Array.isArray(found) ? found : []).map((row) => String(row.id));
       if (ids.length === 0) return;
-      const moved: string[] = [];
-      for (const id of ids) {
-        last = id;
-        if (counted) this.budget -= 1;
-        try {
-          await writeCompany(this.engine, detail.object, id, this.companyId, this.context);
-          outcome.updated += 1;
-          moved.push(id);
-        } catch (err) {
-          outcome.failed += 1;
-          outcome.failures.push(failureOf(id, err, detail.object, this.describe));
-        }
-      }
+      last = ids[ids.length - 1];
+      if (counted) this.budget -= ids.length;
+      const refused = await this.place(detail.object, ids);
+      const moved = ids.filter((id) => !refused.has(id));
+      outcome.updated += moved.length;
+      outcome.failed += refused.size;
+      for (const [id, err] of refused) outcome.failures.push(failureOf(id, err, detail.object, this.describe));
       if (moved.length > 0) await this.moveBelow(detail, moved, from);
     }
   }
@@ -399,6 +447,7 @@ class DetailMove {
       try {
         await this.moveRows(below, outcome, where, from, false);
       } catch (err) {
+        this.unread?.(err);
         const { code, message } = failureOf(masters[0], err, below.object, this.describe);
         outcome.readFailure ??= { code, message };
       }
@@ -455,6 +504,7 @@ export async function moveRecordsToCompany(
   const report: MoveCompanyReport = {
     object, field: COMPANY_FIELD, companyId, updated: 0, unchanged: 0, failed: 0, failures: [], moved: [],
   };
+  const place = writingTo(engine, companyId, context);
   const masters: ByFormerCompany = new Map();
   for (const id of ids) {
     const row = rows.get(id);
@@ -464,18 +514,18 @@ export async function moveRecordsToCompany(
       if (options.from !== undefined) addTo(masters, options.from, id);
       continue;
     }
-    try {
-      await writeCompany(engine, object, id, companyId, context);
+    const refused = await place(object, [id]);
+    if (refused.has(id)) {
+      report.failed += 1;
+      report.failures.push(failureOf(id, refused.get(id), object, options.describeFailure));
+    } else {
       report.updated += 1;
       report.moved.push({ id, from });
       addTo(masters, from, id);
-    } catch (err) {
-      report.failed += 1;
-      report.failures.push(failureOf(id, err, object, options.describeFailure));
     }
   }
   if (details.length > 0) {
-    const move = new DetailMove(engine, companyId, context, cap, options.describeFailure);
+    const move = new DetailMove(engine, companyId, context, cap, place, options.describeFailure);
     await move.run(details, masters);
     report.details = move.outcomes;
   }
@@ -483,31 +533,122 @@ export async function moveRecordsToCompany(
 }
 
 /** Was the caller refused the read itself? */
-function isReadRefusal(err: unknown): boolean {
+export function isReadRefusal(err: unknown): boolean {
   const e = err as { code?: unknown; status?: unknown; statusCode?: unknown } | null;
   return e?.code === 'PERMISSION_DENIED' || e?.status === 403 || e?.statusCode === 403;
+}
+
+/**
+ * Which rows the target company cannot take, because a record of it already
+ * holds their value of a field that is unique inside a company
+ * ({@link CompanyDuplicates}). The rows are the ones the caller reads. Their
+ * values, and whether the company holds them, are read by the system: the answer
+ * is the one the database gives to the write, whatever of it the caller sees.
+ */
+class DuplicateForecast {
+  private readonly judges = new Map<string, CompanyDuplicates>();
+
+  constructor(
+    private readonly engine: MoveCompanyEngine,
+    private readonly companyId: string,
+    private readonly context: unknown,
+    private readonly mayMove: (object: string) => boolean,
+    private readonly rowCap: number,
+  ) {}
+
+  /** The rows of `ids` the company cannot take; `undefined` where the caller may not move this object's records. */
+  async duplicatesOf(object: string, ids: readonly string[]): Promise<Set<string> | undefined> {
+    if (!this.mayMove(object)) return undefined;
+    const judge = this.judgeOf(object);
+    if (!judge.judges || ids.length === 0) return new Set();
+    const found = await this.engine.find(object, {
+      where: { id: idsIn(ids) }, fields: [...judge.columns], limit: ids.length,
+      context: { isSystem: true, positions: [], permissions: [] },
+    });
+    const rows = new Map((Array.isArray(found) ? found : []).map((row: AnyRec) => [String(row.id), row]));
+    const placed = ids.flatMap((id) => (rows.has(id) ? [{ id, row: rows.get(id)!, companyId: this.companyId }] : []));
+    return new Set([...await judge.refusedOf(placed)].map((at) => placed[at]!.id));
+  }
+
+  /**
+   * The same for the rows of `detail` that go along with `masters`, and for what
+   * is under them. Rows the caller is refused to read are not compared; any other
+   * failure is thrown, so that it never reads as "no duplicate".
+   */
+  async ofDetail(detail: CompanyDetail, below: ReadonlyArray<{ object: string }>, masters: ByFormerCompany): Promise<Pick<MoveCompanyDetailPreview, 'duplicates' | 'notCompared'>> {
+    if (!this.mayMove(detail.object)) return {};
+    if (![detail, ...below].some(({ object }) => this.judgeOf(object).judges)) return { duplicates: [], notCompared: 0 };
+    const duplicates: Array<{ object: string; id: string }> = [];
+    let comparing = false;
+    const walk = new DetailMove(this.engine, this.companyId, this.context, this.rowCap, async (object, ids) => {
+      comparing = true;
+      const refused = await this.duplicatesOf(object, ids);
+      comparing = false;
+      for (const id of refused ?? []) duplicates.push({ object, id });
+      // Rows the caller may not move stay for another reason, and what is under them stays too.
+      return new Map([...refused ?? ids].map((id) => [id, undefined]));
+    }, undefined, (err) => {
+      if (comparing || !isReadRefusal(err)) throw err;
+    });
+    await walk.run([detail], masters);
+    return { duplicates, notCompared: walk.outcomes[0]?.remaining ?? 0 };
+  }
+
+  private judgeOf(object: string): CompanyDuplicates {
+    let judge = this.judges.get(object);
+    if (!judge) {
+      judge = new CompanyDuplicates(object, this.engine.getSchema(object), (name, query) => this.engine.find(name, query));
+      this.judges.set(object, judge);
+    }
+    return judge;
+  }
 }
 
 /**
  * What {@link moveRecordsToCompany} would do to `ids`, and the companies on
  * offer. Changes nothing. The records and every count are what the caller can
  * read; a detail the caller may not read at all is left out.
+ *
+ * With `companyId`, the answer also names the records that company cannot take
+ * ({@link MoveCompanyPreview.duplicates}). It is judged as the move judges it,
+ * and refused with the same `400` where it is not on offer.
  */
 export async function previewMoveToCompany(
-  engine: MoveCompanyEngine, object: string, ids: readonly string[], context: unknown,
+  engine: MoveCompanyEngine,
+  object: string,
+  ids: readonly string[],
+  context: unknown,
+  options: {
+    /** The company the records would go to. */
+    companyId?: string;
+    /** Whether the caller holds the transfer grant on an object. Without it no duplicate is named: they could not try. */
+    mayMove?: (object: string) => boolean;
+    rowCap?: number;
+  } = {},
 ): Promise<MoveCompanyPreview> {
   assertIds(ids, USER_WORK_TRANSFER_ROW_CAP);
   const def = companyObjectDefinition(engine, object);
   const { rows, organizationId } = await readRecords(engine, object, def, ids, context);
-  const companies = await engine.owningCompanyTargets(object, { ...(organizationId !== undefined ? { organizationId } : {}), context });
+  const { companyId } = options;
+  const companies = companyId === undefined
+    ? await engine.owningCompanyTargets(object, { ...(organizationId !== undefined ? { organizationId } : {}), context })
+    : await assertTargetCompany(engine, object, companyId, organizationId, context);
   const masters: ByFormerCompany = new Map();
   for (const id of ids) {
     const row = rows.get(id);
     if (row) addTo(masters, companyOf(row), id);
   }
+  const forecast = companyId === undefined ? undefined : new DuplicateForecast(
+    engine, companyId, context, options.mayMove ?? (() => true), options.rowCap ?? USER_WORK_TRANSFER_ROW_CAP,
+  );
+  const duplicates = await forecast?.duplicatesOf(object, ids.filter((id) => rows.has(id) && companyOf(rows.get(id)!) !== companyId));
+  // What is under a record that stays is not asked to go.
+  const going: ByFormerCompany = new Map([...masters].map(([from, group]) => [from, group.filter((id) => !duplicates?.has(id))] as const)
+    .filter(([, group]) => group.length > 0));
   const details: MoveCompanyDetailPreview[] = [];
   for (const detail of rows.size > 0 ? companyDetailsOf(engine, object) : []) {
     const count = (where: AnyRec) => engine.count(detail.object, { where, context });
+    let counted: MoveCompanyDetailPreview;
     try {
       const total = await count({ [detail.field]: idsIn([...rows.keys()]) });
       if (total === 0) continue;
@@ -519,19 +660,19 @@ export async function previewMoveToCompany(
         if (companyId !== null) none += await count({ ...under, [COMPANY_FIELD]: null });
       }
       const same = byCompany.reduce((sum, entry) => sum + entry.count, 0);
-      details.push({
-        ...detail, byCompany, none, other: Math.max(0, total - same - none),
-        below: companyDetailsBelow(engine, detail.object),
-      });
+      counted = { ...detail, byCompany, none, other: Math.max(0, total - same - none), below: companyDetailsBelow(engine, detail.object) };
     } catch (err) {
       if (!isReadRefusal(err)) throw err;
+      continue;
     }
+    details.push({ ...counted, ...(forecast && duplicates ? await forecast.ofDetail(detail, counted.below, going) : {}) });
   }
   return {
     object, companies,
     records: [...masters].map(([companyId, group]) => ({ companyId, count: group.length })),
     unavailable: ids.length - rows.size,
     details,
+    ...(duplicates ? { duplicates: [...duplicates] } : {}),
   };
 }
 

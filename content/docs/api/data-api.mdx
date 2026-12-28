@@ -482,7 +482,7 @@ Execute a batch operation (create / update / upsert / delete) on multiple record
 }
 ```
 
-Each row is looked up by its `erp_ref` value in your organization, with your own read access: one visible match is updated, no match is created. Send the same body twice and the first call creates the record, the second updates it. `matchFields` takes the import door's shape: a list of fields that together form one key, or a list of such lists tried in order. A row matching more than one record fails `409 AMBIGUOUS_MATCH`, as in the import. Rows of one request with the same key fail `DUPLICATE_MATCH_KEY` and none of them is written: with `continueOnError` each such row fails; otherwise the first one fails, naming the others, and the run stops there. A row with an empty key fails `BLANK_MATCH_KEY`, with one key set as well. Each key must also be declared unique on the object: a field with `unique` set, or exactly the fields of a unique index (in any order); any other key is refused `400` before a row is written. These two rules are the batch's own: the import creates a row with an empty key and accepts a key that is not unique. A row whose key value is an object or an array instead of one plain value fails `NON_SCALAR_MATCH_KEY`: it is never matched and never created, as in the import. So does a row whose key is a number field holding a value past what a number holds exactly (an integer past ±(2^53 − 1), or a decimal with more digits than a number carries), with `INEXACT_MATCH_KEY`: keep numbers that long in a text field. A row whose key is any other field sent a JSON number past that range fails the same way. A decimal sent as a JSON number has lost those digits before it arrives, so it is matched as the number it reads as: send long numbers as strings. Matching needs read access to the object, and the read check comes before match planning: without it the request is refused with one `403` before any row, and nothing is written. A key field you cannot read is refused `400` before any row. Updating needs edit access and creating needs create access, as on the single-record routes, and the response carries what the write returned. `matchFields` is refused on any other operation, on a row that also carries an `id`, and on a field the object does not declare or that holds several values. The per-row `externalId` key the request schema once accepted was never read; it is refused now (`400`), and `matchFields` replaces it.
+Each row is looked up by its `erp_ref` value in your organization, with your own read access: one visible match is updated, no match is created. Send the same body twice and the first call creates the record, the second updates it. `matchFields` takes the import door's shape: a list of fields that together form one key, or a list of such lists tried in order. A row matching more than one record fails `409 AMBIGUOUS_MATCH`, as in the import. Rows of one request with the same key fail `DUPLICATE_MATCH_KEY` and none of them is written: with `continueOnError` each such row fails; otherwise the first one fails, naming the others, and the run stops there. A row with an empty key fails `BLANK_MATCH_KEY`, with one key set as well. Each key must also be declared unique on the object: a field with `unique` set, or exactly the fields of a unique index (in any order); any other key is refused `400` before a row is written. `unique: 'company'` does not count: each company may hold the value, so it does not say which record is meant. The one exception is an index with that scope that lists `owning_company_id` itself: name the company in the key and in every row. These two rules are the batch's own: the import creates a row with an empty key and accepts a key that is not unique. A row whose key value is an object or an array instead of one plain value fails `NON_SCALAR_MATCH_KEY`: it is never matched and never created, as in the import. So does a row whose key is a number field holding a value past what a number holds exactly (an integer past ±(2^53 − 1), or a decimal with more digits than a number carries), with `INEXACT_MATCH_KEY`: keep numbers that long in a text field. A row whose key is any other field sent a JSON number past that range fails the same way. A decimal sent as a JSON number has lost those digits before it arrives, so it is matched as the number it reads as: send long numbers as strings. Matching needs read access to the object, and the read check comes before match planning: without it the request is refused with one `403` before any row, and nothing is written. A key field you cannot read is refused `400` before any row. Updating needs edit access and creating needs create access, as on the single-record routes, and the response carries what the write returned. `matchFields` is refused on any other operation, on a row that also carries an `id`, and on a field the object does not declare or that holds several values. The per-row `externalId` key the request schema once accepted was never read; it is refused now (`400`), and `matchFields` replaces it.
 
 **Optimistic concurrency (`expectedVersion`).** An `update`, `upsert` or `delete` row may carry `expectedVersion`, the version of the record you read (its `updated_at`). It is the token `PATCH` and `DELETE` of one record take, checked the same way:
 
@@ -783,8 +783,9 @@ Move records to another company of the organization, that is, change their
 and keeps its value. Each record is written by id, as the caller, and
 needs edit on the record **and** the transfer grant (`allowTransfer` on the
 object, or `modifyAllRecords`), the one a change of owner needs.
-`userActions.transfer` is not asked. A move changes nobody's access and keeps the
-owner. It leaves an entry in the record's history with the person, the time and
+`userActions.transfer` is not asked. A move keeps the owner. Who has the record
+scope `company` then reaches the record by its new company; nobody else's access
+changes. It leaves an entry in the record's history with the person, the time and
 the two companies by id, in `metadata.old` and `metadata.new`; the entry's text
 says that the company changed and names neither.
 
@@ -812,7 +813,11 @@ an object whose records have no company are refused `400 VALIDATION_ERROR`
 before anything is written.
 
 **Response** `200`, with a report. A record that did not move is listed with the
-code and sentence its own update was refused with; the others move.
+code its own update was refused with and the sentence for the person, or the
+developer's where there is none; the others move. A record whose value of a
+[`unique: 'company'`](/docs/data-modeling/indexing#one-holder-per-company) field or
+index the target company already holds is one of them, as `UNIQUE_VIOLATION`. The
+sentence names neither the field nor the other record.
 
 ```json
 {
@@ -841,7 +846,7 @@ rest is never reached, move the rest by their own ids.
 ### `POST /data/:object/move-company/preview`
 
 What a move of these records would find. Writes nothing. **Body**:
-`{ "ids": ["acc_1"] }`.
+`{ "ids": ["acc_1"] }`, and optionally `companyId`, the company they would go to.
 
 ```json
 {
@@ -866,6 +871,26 @@ master, which can go along; `none` and `other` count those without a company
 and those of another one, which stay. Every count is of what the caller can
 read, and `unavailable` counts the ids the caller's read did not answer.
 
+With `companyId` the answer also names the records that company cannot take,
+because it already holds their value of a
+[`unique: 'company'`](/docs/data-modeling/indexing#one-holder-per-company) field
+or index:
+
+- `duplicates`: the ids among the records themselves. Where two of them hold one
+  value, the one that comes later in `ids` is named.
+- `details[].duplicates`: `{ object, id }` for each record that would go along,
+  and for each one under it. What belongs to a record named in `duplicates` stays
+  with it and is not looked at.
+- `details[].notCompared`: how many records that would go along were not compared.
+  One call compares **500** per detail object, and always finishes what is under
+  them.
+
+They are named only to a caller with the transfer grant on the object. For anyone
+else, and on a call made on behalf of another person, the keys are absent. The
+move itself decides: a number somebody saves
+meanwhile is refused there. A `companyId` that is not on offer is refused `400
+VALIDATION_ERROR`, as on the move.
+
 ### `POST /data/:object/move-company/default`
 
 What a create form starts from: the company the new record would be given if the
@@ -881,6 +906,54 @@ form holds so far.
 `companyId` is `null` where no company follows from the values and the caller's
 department, and where the caller may not read the company or the column that
 names it. A create sends the choice as `owning_company_id`.
+
+### `POST /data/sys_business_unit/company-change/preview`
+
+What saving another `kind` or another `parent_business_unit_id` of business units
+would do to the company of people and of records. Writes nothing. Every read is
+the caller's own, so each count is of what the caller can read, and the save is
+judged when it is sent: a preview does not promise it. **Body**:
+
+```json
+{ "changes": [{ "unitId": "bu_east", "kind": "department" }, { "unitId": "bu_sales", "parentId": "bu_south" }] }
+```
+
+- `changes`: up to **500** existing units that are saved together, each by its
+  `unitId`.
+- `kind`, `parentId`: the new value. Leave out what does not change; a `parentId`
+  of `null` means no unit above.
+
+An empty list, a longer one, and a unit the caller cannot see are refused
+`400 VALIDATION_ERROR`.
+
+```json
+{
+  "success": true,
+  "data": {
+    "companies": [{ "id": "bu_north", "name": "North" }, { "id": "bu_south", "name": "South" }],
+    "groups": [
+      { "reason": "unit", "from": { "id": "bu_east", "name": "East" }, "to": null, "people": 12,
+        "objects": [{ "object": "account", "label": "Account", "count": 40, "along": [] }] },
+      { "reason": "people", "from": { "id": "bu_north", "name": "North" }, "to": { "id": "bu_south", "name": "South" }, "people": 1,
+        "unitIds": ["bu_sales"],
+        "objects": [{ "object": "account", "label": "Account", "count": 3, "along": [{ "object": "quote", "label": "Quote" }] }] }
+    ]
+  }
+}
+```
+
+`companies` are the ones after the save. A group with `reason` `unit` is a unit
+that is no company any more: its `objects` count every record that names it. A
+group with `reason` `people` is people whose company changes, the ones whose
+primary department is among `unitIds`: its `objects` count the records they own in
+`from`, and `along` names the details to send with them in
+the `details` of a move. They are empty where a `unit` group counts the same
+records. `from` is `null` for people who had no company. `to` is `null` where
+there is none after the save. An organization that has fewer than two companies
+gets two empty lists, also where these changes give it the second one.
+
+The save itself moves no record. To move the ones a group counts, save the units
+and send their ids to [`move-company`](#post-dataobjectmove-company).
 
 ## Export
 
@@ -973,8 +1046,10 @@ the approval's participants.
 | `lockReason` | exactly when `locked` is `true` | `closed_state` or `approval`. When both hold, `closed_state`. |
 | `lockSource` | exactly when `locked` is `true` | `record` (its own state or approval) or `master` (the master of a `master_detail` line). Within a reason, `master` wins. |
 
-`locked` describes a caller's write. A system context is bound by neither lock,
-and the read does not describe it.
+`locked` describes a caller's write, and the read does not describe a system
+context. Neither lock binds the platform's own; app automation that writes as the
+system is bound by an approval's lock from a decision until its outcome
+([the hold](/docs/automation/approvals#hold)).
 
 The approvals-family read (`GET /approvals/records/:object/:id/lock`,
 `POST /approvals/records/:object/locks`, `client.approvals.getRecordLock` and

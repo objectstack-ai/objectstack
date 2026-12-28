@@ -541,7 +541,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Portée d’unicité (ADR-0120). Non défini : non unique. L’ancienne valeur nue true (qui signifie global) n’est pas proposée ; un index qui la porte la conserve jusqu’à ce que vous choisissiez une portée.",
         options: {
           global: "Global — un seul détenteur dans toute l'installation, sur exactement ces colonnes",
-          organization: "Organisation — un détenteur par organisation (le pilote ajoute la colonne d'organisation en tête)"
+          organization: "Organisation — un détenteur par organisation (le pilote ajoute la colonne d'organisation en tête)",
+          company: "Entreprise — un détenteur par entreprise, selon l'entreprise indiquée par chaque enregistrement"
         }
       },
       ownership: {
@@ -3499,6 +3500,14 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       drilldown: {
         label: "Exploration",
         helpText: "Cliquer sur une ligne/cellule agrégée pour ouvrir les enregistrements sous-jacents"
+      },
+      userFilters: {
+        label: "Filtres du lecteur",
+        helpText: "Ce par quoi on peut filtrer ce rapport en le lisant. Les choix faits ne sont pas enregistrés."
+      },
+      "userFilters.dimensions": {
+        label: "Filtrer par",
+        helpText: "Regroupements de la source de données qui pointent vers des enregistrements, comme un entrepôt ou un groupe d’articles. Un groupe comprend aussi les groupes situés en dessous."
       },
       blocks: {
         label: "Blocs",

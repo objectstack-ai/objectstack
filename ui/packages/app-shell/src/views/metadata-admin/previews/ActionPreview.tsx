@@ -307,7 +307,9 @@ export function ActionPreview({ name, draft, locale }: MetadataPreviewProps) {
               <TypeIcon className="h-3.5 w-3.5" /> {tr('engine.actionPreview.onClick', locale)}
             </div>
             <div className="text-blue-950 font-mono break-all">
-              {describeHandler(type, target, !!body?.source, locale)}
+              {/* [#46075] Handler source is served to authors: any other reader is served
+                  the body without its `source`, and the action still has a handler. */}
+              {describeHandler(type, target, !!body?.source || (type === 'script' && !!body), locale)}
             </div>
             {confirmText && (
               <div className="mt-1.5 flex items-start gap-1.5 text-amber-900">

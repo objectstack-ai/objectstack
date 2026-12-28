@@ -1,5 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import type { SavepointHandles } from './unit-detach.js';
+
 /**
  * Where a write stands with respect to a transaction, for code that acts
  * BESIDE that write through the engine (the runtime's script-body doors) and
@@ -55,7 +57,7 @@ export function openTransactionKind(engine: unknown, threaded?: unknown): OpenTr
 }
 
 /** A unit entry as the engine's ambient store and its unit ledger hold it. */
-interface UnitEntry { transaction?: unknown; scope?: unknown; savepoint?: boolean }
+interface UnitEntry extends SavepointHandles { transaction?: unknown; scope?: unknown; savepoint?: boolean }
 
 interface TransactionJoinableEngine {
   txStore?: { getStore(): UnitEntry | undefined; run?<R>(entry: UnitEntry, body: () => R): R };
@@ -137,11 +139,11 @@ export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>
   if (!unit) return write();
   const handle = unit.transaction as { transaction: (body: (nested: object) => Promise<T>) => Promise<T> };
   return handle.transaction((nested) => {
-    const entry: UnitEntry = { ...unit, transaction: nested, savepoint: true };
+    const entry: UnitEntry = { ...unit, transaction: nested, savepoint: true, within: [handle, ...unit.within ?? []] };
     e?.openedUnits?.set(nested, entry);
     // Emptied when the write settles, as the engine empties a unit's own entry,
     // so work it started and did not await keeps no hold on the savepoint.
-    return e!.txStore!.run!(entry, write).finally(() => { entry.transaction = undefined; entry.scope = undefined; });
+    return e!.txStore!.run!(entry, write).finally(() => { entry.transaction = undefined; entry.scope = undefined; entry.within = undefined; });
   });
 }
 
@@ -153,6 +155,7 @@ export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>
 class SavepointOnceWriting implements UnitEntry {
   readonly savepoint: boolean;
   scope: unknown;
+  within: readonly unknown[];
   readonly #engine: TransactionJoinableEngine;
   readonly #late: LateSavepoint;
   #handle: object | undefined;
@@ -164,6 +167,7 @@ class SavepointOnceWriting implements UnitEntry {
     // What else the engine keeps on the unit (its commit queue, its marks) holds in here too.
     for (const key in unit) if (key !== 'transaction') (this as Record<string, unknown>)[key] = (unit as Record<string, unknown>)[key];
     this.savepoint = true;
+    this.within = [unit.transaction, ...unit.within ?? []];
   }
 
   /** Made for whoever reads it first: a body that sends nothing needs none. */
@@ -189,6 +193,7 @@ class SavepointOnceWriting implements UnitEntry {
     // Emptied as `runInSavepoint` empties its own entry.
     this.#over = true;
     this.scope = undefined;
+    this.within = [];
     return this.#late.end(failed);
   }
 }

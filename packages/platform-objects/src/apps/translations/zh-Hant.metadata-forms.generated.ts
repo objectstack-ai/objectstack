@@ -541,7 +541,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "唯一性範圍（ADR-0120）。未設定：不唯一。已棄用的裸 true（等同於 global）不在選項中；帶有它的索引會保留該值，直到你選擇一個範圍。",
         options: {
           global: "全域 — 整個安裝內僅一筆，恰好依這些欄",
-          organization: "組織 — 每個組織僅一筆（驅動程式會在前面加上組織欄）"
+          organization: "組織 — 每個組織僅一筆（驅動程式會在前面加上組織欄）",
+          company: "公司 — 每家公司僅一筆（依每筆記錄所屬的公司比較）"
         }
       },
       ownership: {
@@ -3499,6 +3500,14 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       drilldown: {
         label: "下鑽",
         helpText: "點選聚合後的列/儲存格，開啟其底層記錄"
+      },
+      userFilters: {
+        label: "使用者篩選",
+        helpText: "使用者看報表時可以依什麼篩選。所選內容不會儲存"
+      },
+      "userFilters.dimensions": {
+        label: "可篩選的分組",
+        helpText: "資料來源中指向記錄的分組，例如倉庫或物料群組。選取一個群組時，也包含它下面的群組"
       },
       blocks: {
         label: "分塊",

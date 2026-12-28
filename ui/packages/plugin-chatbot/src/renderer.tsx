@@ -12,7 +12,7 @@ import type { ChatbotSchema, ChatbotEnhancedSchema, ChatbotFloatingSchema } from
 import { Chatbot } from './index';
 import { ChatbotEnhanced } from './ChatbotEnhanced';
 import { FloatingChatbot } from './FloatingChatbot';
-import { useObjectChat } from './useObjectChat';
+import { HeldChat, useBlockChat } from './heldChat';
 import { toRuntimeMessages } from './chatMessageAdapter';
 
 /**
@@ -80,7 +80,7 @@ ComponentRegistry.register('chatbot',
       messages,
       isLoading,
       sendMessage,
-    } = useObjectChat({
+    } = useBlockChat({
       api: schema.api,
       initialMessages: schema.messages,
       conversationId: schema.conversationId,
@@ -111,26 +111,28 @@ ComponentRegistry.register('chatbot',
     const runtimeMessages = useMemo(() => toRuntimeMessages(messages), [messages]);
 
     return (
-      <Chatbot
-        {...toDomProps(props)}
-        messages={runtimeMessages}
-        placeholder={schema.placeholder}
-        onSendMessage={handleSendMessage}
-        // `hostDisabled` is `SchemaRenderer`'s EVALUATED verdict on the node's
-        // `disabled` (its `_disabled` flag, forwarded as a real
-        // `disabled` prop). Consuming it — rather than re-reading the raw
-        // `schema.disabled` beside it — keeps one carrier for one question
-        // (AGENTS.md #0.1): the raw value may be an expression STRING, which is
-        // truthy however it evaluates.
-        disabled={hostDisabled || isLoading}
-        showTimestamp={schema.showTimestamp}
-        userAvatarUrl={schema.userAvatarUrl}
-        userAvatarFallback={schema.userAvatarFallback}
-        assistantAvatarUrl={schema.assistantAvatarUrl}
-        assistantAvatarFallback={schema.assistantAvatarFallback}
-        maxHeight={schema.maxHeight}
-        className={className}
-      />
+      <HeldChat>
+        <Chatbot
+          {...toDomProps(props)}
+          messages={runtimeMessages}
+          placeholder={schema.placeholder}
+          onSendMessage={handleSendMessage}
+          // `hostDisabled` is `SchemaRenderer`'s EVALUATED verdict on the node's
+          // `disabled` (its `_disabled` flag, forwarded as a real
+          // `disabled` prop). Consuming it — rather than re-reading the raw
+          // `schema.disabled` beside it — keeps one carrier for one question
+          // (AGENTS.md #0.1): the raw value may be an expression STRING, which is
+          // truthy however it evaluates.
+          disabled={hostDisabled || isLoading}
+          showTimestamp={schema.showTimestamp}
+          userAvatarUrl={schema.userAvatarUrl}
+          userAvatarFallback={schema.userAvatarFallback}
+          assistantAvatarUrl={schema.assistantAvatarUrl}
+          assistantAvatarFallback={schema.assistantAvatarFallback}
+          maxHeight={schema.maxHeight}
+          className={className}
+        />
+      </HeldChat>
     );
   },
   {
@@ -269,7 +271,7 @@ ComponentRegistry.register('chatbot-enhanced',
       resumeTurn,
       clear,
       isApiMode,
-    } = useObjectChat({
+    } = useBlockChat({
       api: schema.api,
       initialMessages: schema.messages,
       conversationId: schema.conversationId,
@@ -299,35 +301,37 @@ ComponentRegistry.register('chatbot-enhanced',
     const runtimeMessages = useMemo(() => toRuntimeMessages(messages), [messages]);
 
     return (
-      <ChatbotEnhanced
-        {...toDomProps(props)}
-        messages={runtimeMessages}
-        placeholder={schema.placeholder}
-        onSendMessage={handleSendMessage}
-        onClear={handleClear}
-        onStop={isApiMode && isLoading ? stop : undefined}
-        onReload={isApiMode ? reload : undefined}
-        onResumeTurn={resumeTurn}
-        // The evaluated verdict, not the raw schema value — see the `chatbot`
-        // registration above. `isLoading` travels on its own prop here.
-        disabled={hostDisabled}
-        isLoading={isLoading}
-        error={error}
-        showTimestamp={schema.showTimestamp}
-        userAvatarUrl={schema.userAvatarUrl}
-        userAvatarFallback={schema.userAvatarFallback}
-        assistantAvatarUrl={schema.assistantAvatarUrl}
-        assistantAvatarFallback={schema.assistantAvatarFallback}
-        maxHeight={schema.maxHeight}
-        enableMarkdown={schema.enableMarkdown ?? true}
-        enableFileUpload={schema.enableFileUpload ?? false}
-        processVisibility={schema.processVisibility}
-        // Passed through undefined when unauthored, so `<ChatbotEnhanced>`'s own
-        // `surface = 'card'` default keeps applying — the absent case is
-        // unchanged by this wiring (objectui#6687).
-        surface={schema.surface}
-        className={className}
-      />
+      <HeldChat>
+        <ChatbotEnhanced
+          {...toDomProps(props)}
+          messages={runtimeMessages}
+          placeholder={schema.placeholder}
+          onSendMessage={handleSendMessage}
+          onClear={handleClear}
+          onStop={isApiMode && isLoading ? stop : undefined}
+          onReload={isApiMode ? reload : undefined}
+          onResumeTurn={resumeTurn}
+          // The evaluated verdict, not the raw schema value — see the `chatbot`
+          // registration above. `isLoading` travels on its own prop here.
+          disabled={hostDisabled}
+          isLoading={isLoading}
+          error={error}
+          showTimestamp={schema.showTimestamp}
+          userAvatarUrl={schema.userAvatarUrl}
+          userAvatarFallback={schema.userAvatarFallback}
+          assistantAvatarUrl={schema.assistantAvatarUrl}
+          assistantAvatarFallback={schema.assistantAvatarFallback}
+          maxHeight={schema.maxHeight}
+          enableMarkdown={schema.enableMarkdown ?? true}
+          enableFileUpload={schema.enableFileUpload ?? false}
+          processVisibility={schema.processVisibility}
+          // Passed through undefined when unauthored, so `<ChatbotEnhanced>`'s own
+          // `surface = 'card'` default keeps applying — the absent case is
+          // unchanged by this wiring (objectui#6687).
+          surface={schema.surface}
+          className={className}
+        />
+      </HeldChat>
     );
   },
   {
@@ -408,7 +412,7 @@ ComponentRegistry.register('chatbot-floating',
       resumeTurn,
       clear,
       isApiMode,
-    } = useObjectChat({
+    } = useBlockChat({
       api: schema.api,
       initialMessages: schema.messages,
       conversationId: schema.conversationId,

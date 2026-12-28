@@ -541,7 +541,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "고유성 범위(ADR-0120)입니다. 설정하지 않으면 고유하지 않습니다. 사용 중단된 단순 true(전역을 의미)는 제공되지 않으며, 이를 가진 색인은 범위를 고를 때까지 그 값을 유지합니다.",
         options: {
           global: "전역 — 설치 전체에서 하나의 보유자, 정확히 이 열들에 대해",
-          organization: "조직 — 조직당 하나의 보유자(드라이버가 조직 열을 앞에 추가)"
+          organization: "조직 — 조직당 하나의 보유자(드라이버가 조직 열을 앞에 추가)",
+          company: "회사 — 회사당 하나의 보유자(각 레코드가 지정한 회사 기준)"
         }
       },
       ownership: {
@@ -3499,6 +3500,14 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       drilldown: {
         label: "드릴다운",
         helpText: "집계된 행/셀을 클릭해 기본 레코드 열기"
+      },
+      userFilters: {
+        label: "독자용 필터",
+        helpText: "이 보고서를 읽는 사람이 필터링할 수 있는 기준입니다. 선택한 내용은 저장되지 않습니다."
+      },
+      "userFilters.dimensions": {
+        label: "필터 기준",
+        helpText: "창고나 품목 그룹처럼 레코드를 가리키는 데이터 소스의 그룹입니다. 그룹을 선택하면 그 아래 그룹도 포함됩니다."
       },
       blocks: {
         label: "블록",

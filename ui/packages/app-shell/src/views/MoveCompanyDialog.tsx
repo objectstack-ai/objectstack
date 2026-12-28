@@ -20,8 +20,13 @@
  * the only judge: a record the caller may not move comes back with the server's
  * own sentence, and the others go on.
  *
- * Moving a record changes nobody's access, and the dialog says so
- * ({@link CompanyAccessNote}).
+ * Once a company is chosen, it names the records that company cannot take
+ * because it holds their number already (objectstack#44085). That is a forecast:
+ * the move stays on offer, and moves the others. The other company's record is
+ * never named.
+ *
+ * Moving a record changes who reaches it for those who hold the record scope
+ * `company`, and for nobody else; the dialog says so ({@link CompanyAccessNote}).
  */
 
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
@@ -55,7 +60,7 @@ import {
   type MoveCompanyReport,
 } from './moveCompany.js';
 
-/** That a change of company changes nobody's access: the one place that says it. */
+/** Whose access a change of company changes: the one place that says it. */
 export function CompanyAccessNote() {
   const { t } = useObjectTranslation();
   return <p className="text-xs text-muted-foreground">{t('console.moveCompany.access')}</p>;
@@ -66,6 +71,9 @@ type RunState =
   | { phase: 'running' }
   | { phase: 'refused'; message: string }
   | { phase: 'done'; report: MoveCompanyReport };
+
+/** The preview for the chosen company; no `answer` where it could not be had. */
+type Forecast = { companyId: string; answer?: MoveCompanyPreview };
 
 export interface MoveCompanyDialogProps {
   open: boolean;
@@ -85,6 +93,7 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
   const [preview, setPreview] = useState<MoveCompanyPreview | null>(null);
   const [previewFailure, setPreviewFailure] = useState<string | null>(null);
   const [companyId, setCompanyId] = useState('');
+  const [asked, setAsked] = useState<Forecast | null>(null);
   const [ticks, setTicks] = useState<ReadonlySet<string>>(() => new Set());
   const [run, setRun] = useState<RunState>({ phase: 'idle' });
   const formId = useId();
@@ -97,6 +106,7 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
     setPreview(null);
     setPreviewFailure(null);
     setCompanyId('');
+    setAsked(null);
     setTicks(new Set());
     setRun({ phase: 'idle' });
     const data = adapter.getClient().data;
@@ -106,6 +116,22 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
     );
     return () => { live = false; };
   }, [open, adapter, objectName, idsKey]);
+
+  // Which records the chosen company cannot take. An answer for another choice is not shown.
+  useEffect(() => {
+    if (!open || !adapter || !companyId) return;
+    let live = true;
+    const data = adapter.getClient().data;
+    previewInFull((object, some, options) => data.previewMoveToCompany(object, some, options), objectName, JSON.parse(idsKey) as string[], companyId).then(
+      (answer) => { if (live) setAsked({ companyId, answer }); },
+      () => { if (live) setAsked({ companyId }); },
+    );
+    return () => { live = false; };
+  }, [open, adapter, objectName, idsKey, companyId]);
+  const forecast = asked?.companyId === companyId ? asked : null;
+  // An empty list says that none stays. No list says that nobody compared: the
+  // question failed, or the server names none to this caller.
+  const compared = forecast?.answer?.duplicates;
 
   /** A company by name: one on offer, or one the records brought along (a unit that is no company now is not on offer). */
   const companyName = (id: string | null): string => {
@@ -226,10 +252,27 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
                 </ul>
               </Section>
             )}
+            {compared && compared.length > 0 && (
+              <div className="grid gap-1 text-sm" role="status" data-testid="move-company-duplicates">
+                <p>{t('console.moveCompany.duplicates', { count: compared.length, company: companyName(companyId) })}</p>
+                <ul className="grid max-h-32 gap-1 overflow-y-auto text-xs font-medium">
+                  {compared.map((id) => <li key={id} className="break-words">{recordName(id)}</li>)}
+                </ul>
+              </div>
+            )}
+            {forecast && !compared && (
+              <p className="text-sm text-muted-foreground" role="status" data-testid="move-company-duplicates-unread">
+                {t('console.moveCompany.duplicatesUnread', { company: companyName(companyId) })}
+              </p>
+            )}
             {plan && plan.details.length > 0 && (
               <Section title={t('console.moveCompany.details')}>
                 {plan.details.map((detail) => {
                   const tickId = `${formId}-${detail.object}`;
+                  const ahead = forecast?.answer?.details.find((candidate) => candidate.object === detail.object);
+                  const stays = ahead?.duplicates?.length ?? 0;
+                  // Without a list for this object, none of its records was compared.
+                  const unchecked = !compared ? 0 : ahead?.duplicates ? ahead.notCompared ?? 0 : detail.movable;
                   return (
                     <div key={detail.object} className="flex items-start gap-2 text-sm">
                       {detail.movable > 0 && (
@@ -265,6 +308,14 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
                                 .join(t('validation.formInvalidJoiner')),
                             })}
                           </p>
+                        )}
+                        {detail.movable > 0 && stays > 0 && (
+                          <p className="text-xs" data-testid={`move-company-detail-duplicates-${detail.object}`}>
+                            {t('console.moveCompany.detailDuplicates', { count: stays, company: companyName(companyId) })}
+                          </p>
+                        )}
+                        {detail.movable > 0 && unchecked > 0 && (
+                          <p className="text-xs text-muted-foreground">{t('console.moveCompany.detailUnchecked', { count: unchecked })}</p>
                         )}
                         {detail.other > 0 && (
                           <p className="text-xs text-muted-foreground">{t('console.moveCompany.detailOther', { count: detail.other })}</p>
@@ -326,7 +377,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** What did not go as asked: how many moved, and every one that did not, by name, in the server's words. */
-function MoveCompanyReportView({ report, company, recordName, detailLabels }: {
+export function MoveCompanyReportView({ report, company, recordName, detailLabels }: {
   report: MoveCompanyReport;
   company: string;
   recordName: (id: string) => string;

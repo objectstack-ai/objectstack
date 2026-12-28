@@ -254,11 +254,12 @@ import { LifecycleFacet } from './sql-driver-lifecycle.js';
 import { CrudFacet } from './sql-driver-crud.js';
 // [#29520 codemod] The sequence semantics a second face shares, stated once: the methods of the same names below hand the bodies what they read (`SequenceSemanticsHost`).
 import { SequenceSemanticsFacet } from './sql-driver-sequence-semantics.js';
-import { skipsLockedRows } from './sql-driver-skip-locked.js';
+import { serverProductOf, skipsLockedRows } from './sql-driver-skip-locked.js';
 // [#29520 codemod] Bulk & Batch Operations: the methods of the same names below hand the bodies what they read (`BulkOperationsHost`).
 import { BulkOperationsFacet } from './sql-driver-bulk-operations.js';
 import { incrementById } from './sql-driver-increment.js';
 import { rowHoldFor } from './sql-driver-read-statement.js';
+import { objectLockFor } from './sql-driver-object-lock.js';
 // [#29520 codemod] Transactions: the methods of the same names below hand the bodies what they read (`TransactionsSectionHost`).
 import { TransactionsSectionFacet } from './sql-driver-transactions-section.js';
 // [#29520 codemod] Aggregation: the methods of the same names below hand the bodies what they read (`AggregationHost`).
@@ -3445,7 +3446,7 @@ export class SqlDriver implements IDataDriver {
   }
   incrementById(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null> { return incrementById.call(sequenceSemanticsHost.of(this), bulkOperationsHost.of(this), aggregationHost.of(this), object, id, change, options); }
   rowHoldFor(object: string, hold: DriverRowHold): ReturnType<NonNullable<IDataDriver['rowHoldFor']>> { return rowHoldFor.call(sequenceSemanticsHost.of(this), this, object, hold); }
-
+  objectLockFor(object: string): ReturnType<NonNullable<IDataDriver['objectLockFor']>> { return objectLockFor.call(sequenceSemanticsHost.of(this), crudHost.of(this), classHeadHost.of(this), this, object); }
   deleteMany(object: string, query: DriverQuery, options?: DriverOptions): Promise<number> {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).
     return BulkOperationsFacet.deleteMany.call(bulkOperationsHost.of(this), object, query, options);
@@ -5473,7 +5474,7 @@ export class SqlDriver implements IDataDriver {
     // [#29520 codemod] The body moved to `sql-driver-managed-drift.ts` (see `ManagedDriftHost`).
     return ManagedDriftFacet.dialectName.call(managedDriftHost.of(this));
   }
-
+  /** [#45965] The product behind a MySQL client once connected, else `undefined`; read structurally by `plugin-sharing`. */ public get serverProduct() { return serverProductOf(this.knex); }
   /** [#41874] The exact text collation a table created now names (MySQL family), else `null`; read structurally by `service-package`. */
   public textCollationForNewTables(): Promise<string | null> {
     return RotationFacet.textCollationForNewTables.call(rotationHost.of(this));

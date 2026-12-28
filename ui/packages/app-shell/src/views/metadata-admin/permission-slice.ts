@@ -18,7 +18,6 @@
  * ({@link EDITOR_AUTHORED_KEYS}).
  */
 
-import type { HierarchyScope } from '@objectstack/spec/contracts';
 import { objectPermissionGrants, customizationBasePackageId } from '@objectstack/spec/browser-safe';
 import type { ObjectAccessScope } from '@objectstack/spec/security';
 import { readFieldRow } from './field-row-bits.js';
@@ -195,7 +194,7 @@ export function objectRowGrantsAny(perm: ObjectPerm): boolean {
  * objectstack#26187 — `ObjectAccessScopeSchema`'s values, narrowest first, in
  * the spec's own order. Restated rather than imported for the reason
  * `useTenancyPosture` gives: the `@objectstack/spec/security` value entry adds
- * its schema modules to the console bundle for a five-value list. The type is
+ * its schema modules to the console bundle for a six-value list. The type is
  * the spec's, so a value the spec does not declare does not compile, and
  * `PermissionMatrixEditor.recordScope-26187.test.tsx` compares this list with
  * the schema's `options`, so one the spec adds fails CI here.
@@ -205,24 +204,9 @@ export const OBJECT_ACCESS_SCOPES: readonly ObjectAccessScope[] = [
   'own_and_reports',
   'unit',
   'unit_and_below',
+  'company',
   'org',
 ];
-
-/**
- * The three scopes only a hierarchy resolver enforces (`HierarchyScope`):
- * `hierarchy-security`, an enterprise capability. The open runtime resolves
- * them to the owner alone (fails closed), so the pickers keep them selectable
- * and say so.
- */
-export const HIERARCHY_SCOPES: ReadonlySet<HierarchyScope> = new Set<HierarchyScope>([
-  'own_and_reports',
-  'unit',
-  'unit_and_below',
-]);
-
-export function isHierarchyScope(value: string | undefined): boolean {
-  return value !== undefined && (HIERARCHY_SCOPES as ReadonlySet<string>).has(value);
-}
 
 export interface FieldPerm {
   readable?: boolean;

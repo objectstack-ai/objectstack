@@ -6,6 +6,7 @@
 // reads the answer yet, so it is asked for here as a gate would ask it.
 //
 //   Group (division, top)
+//   ├─ Finance (department)
 //   ├─ East (company)
 //   │  ├─ East sales (department)
 //   │  └─ Suzhou (company)
@@ -61,14 +62,14 @@ describe('[#44093] the companies each post covers', () => {
   };
 
   beforeAll(async () => {
-    stack = await bootStack(app);
+    stack = await bootStack(app, { companies: 'any-number' });
     admin = await stack.signIn();
     ql = await stack.kernel.getServiceAsync('objectql');
     await stack.signUp('pco-zhang@verify.test');
     zhang = ((await ql.findOne('sys_user', { where: { email: 'pco-zhang@verify.test' }, ...SYS })) as any).id;
     organization = (await (await stack.kernel.getServiceAsync<{ defaultOrgId(): Promise<string | null> }>('tenancy')).defaultOrgId())!;
     for (const [id, kind, parent] of [
-      ['pco_group', 'division', null],
+      ['pco_group', 'division', null], ['pco_finance', 'department', 'pco_group'],
       ['pco_east', 'company', 'pco_group'], ['pco_east_sales', 'department', 'pco_east'], ['pco_suzhou', 'company', 'pco_east'],
       ['pco_south', 'company', 'pco_group'],
     ] as const) {
@@ -96,6 +97,39 @@ describe('[#44093] the companies each post covers', () => {
     expect(role?.user_id).toBeTruthy();
     const { companies } = (await resolvePostCompanies(ql, { userId: role.user_id, organizationId: organization, posts: [{ unit: null }] })).of({ unit: null });
     expect([...companies]).toEqual([]);
+  });
+
+  it('POST /security/company-coverage tells an administrator about units and people, and a member about units and themselves', async () => {
+    const ask = async (token: string, body: unknown) => {
+      const res = await stack.apiAs(token, 'POST', '/security/company-coverage', body);
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    const covers = (companyIds: string[]) => ({ companyIds: expect.toSatisfy((ids: string[]) => [...ids].sort().join() === companyIds.join()) });
+    const asked = { unitIds: ['pco_group', 'pco_finance', 'pco_east', 'pco_gone'], userIds: [zhang] };
+
+    const told = await ask(admin, asked);
+    expect(told.status).toBe(200);
+    expect(told.body).toEqual({
+      organizationId: organization,
+      units: [
+        { unitId: 'pco_group', coverage: covers(['pco_east', 'pco_south', 'pco_suzhou']) },
+        { unitId: 'pco_finance', coverage: covers([]) },
+        { unitId: 'pco_east', coverage: covers(['pco_east', 'pco_suzhou']) },
+        { unitId: 'pco_gone', coverage: null },
+      ],
+      users: [{ userId: zhang, coverage: covers(['pco_south']) }],
+      companies: ['pco_east', 'pco_south', 'pco_suzhou'].map((id) => ({ id, name: id })),
+    });
+
+    // A plain member reads units, and no other person's access.
+    const wang = await stack.signUp('pco-wang@verify.test');
+    const wangId = ((await ql.findOne('sys_user', { where: { email: 'pco-wang@verify.test' }, ...SYS })) as any).id;
+    const seen = await ask(wang, { unitIds: ['pco_east'], userIds: [zhang, wangId, 'no_such_user'] });
+    expect(seen.body.units).toEqual([{ unitId: 'pco_east', coverage: covers(['pco_east', 'pco_suzhou']) }]);
+    expect(seen.body.users.map(({ coverage }: any) => coverage)).toEqual([null, covers([]), null]);
+
+    expect((await ask(admin, { units: ['pco_east'] })).status).toBe(400);
+    expect((await ask('', { unitIds: ['pco_east'] })).status).toBe(401);
   });
 
   it('the next request follows a change of a unit, a post and a membership', async () => {

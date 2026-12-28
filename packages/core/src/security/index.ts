@@ -936,6 +936,27 @@ export {
   type RecordCompany,
 } from './move-record-company.js';
 
+// [#44086, ADR-0117] What another kind or parent of a business unit does to the
+// company of people and records, read before the save.
+export {
+  previewUnitCompanyChange,
+  type UnitCompanyChange,
+  type UnitCompanyEngine,
+  type UnitCompanyGroup,
+  type UnitCompanyPreview,
+  type UnitCompanyRecords,
+} from './unit-company-change.js';
+
+// #44085 — which records a company cannot take because it holds their number
+// already (ADR-0120, `unique: 'company'`): asked by the preview above and by
+// `@objectstack/objectql`'s fill of old records.
+export {
+  CompanyDuplicates,
+  companyUniqueKeysOf,
+  type CompanyDuplicateFind,
+  type CompanyPlacement,
+} from './company-duplicates.js';
+
 // Ruling of record 6355206139 — the EXTERNAL rung's OWD seam: plugin-security
 // stamps whether a held grant's RLS speaks, plugin-sharing floors the OWD.
 export {
@@ -957,6 +978,19 @@ export {
   resolveReadableParentIds,
   type ReadableParentIdsEngine,
 } from './readable-parent-ids.js';
+
+// [ADR-0117 D6] The records a `company` depth reaches, as a filter and for one row.
+export {
+  COMPANY_REACH_FIELD,
+  NO_COMPANY_REACHED,
+  companyReachAdmits,
+  companyReachColumns,
+  companyReachFilter,
+  reachesNoCompany,
+  recordsNameACompany,
+  recordsNameAnOrganization,
+  unitedCompanyReach,
+} from './company-reach.js';
 
 // [#11968] Authorization caching SUBSTRATE, TTL-bounded and invalidated over a
 // best-effort cross-node channel — the channel contract and the boot-time
@@ -1043,3 +1077,9 @@ export {
 export { openTransactionOf } from './open-transaction.js';
 export { currentInboundRequest, withRequestGrantRows, type InboundRequest } from './request-grant-rows.js';
 export { readAccountRow, readPrincipalRowsTogether } from './resolve-authz-context.js';
+
+// Whether the read being asked decides a write: the scope the master-detail
+// write gate asks in, and where a read granted for reading alone answers
+// nothing. Here because its readers (`@objectstack/plugin-security` and
+// `@objectstack/plugin-sharing`) cannot import each other.
+export { askedByAWrite, isAskedByAWrite } from './asked-by-a-write.js';

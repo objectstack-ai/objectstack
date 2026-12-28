@@ -78,6 +78,17 @@ export const reportForm = defineMetadataForm({
         },
         { field: 'hideZeroRows', label: 'Hide Zero Rows', helpText: 'Leave out the rows whose every number is 0. Totals stay the same.' },
         { field: 'drilldown', helpText: 'Click a summarized row or cell to open the records behind it.' },
+        // #46446 — its one child is declared for the reason the composites below
+        // declare theirs, and in the vocabulary of the rows above.
+        {
+          field: 'userFilters',
+          label: 'Reader Filters',
+          type: 'composite',
+          helpText: 'What people can filter this report by when they read it. Nothing they choose is saved.',
+          fields: [
+            { field: 'dimensions', label: 'Filter By', widget: 'string-tags', helpText: 'Groupings of the data source that point to records, such as a warehouse or an item group. A group also covers the groups below it.' },
+          ],
+        },
       ],
     },
     {

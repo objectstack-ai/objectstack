@@ -123,6 +123,18 @@ for (const cell of DIALECT_CELLS) {
         expect(await ids()).toEqual(['before']);
       });
 
+      it.runIf(c.id === 'pg')('nor after an advisory lock by one number, but after one by two, the lock of an object', async () => {
+        for (const [lock, answer] of [['select pg_advisory_xact_lock(45071::bigint)', undefined], ['select pg_advisory_xact_lock(45071::int, 1::int)', 'LOCK_CONFLICT']] as const) {
+          await caught(trx.transaction(async (sp) => {
+            await outside(async () => { await trx.raw(lock); });
+            await insert('taken again', sp);
+          }));
+          expect((await caught(driver.commit(trx)))?.code).toBe(answer);
+          trx = await driver.beginTransaction();
+        }
+        await driver.rollback(trx);
+      });
+
       it('a savepoint inside one that let others in lets nobody in itself', async () => {
         let beside!: Promise<unknown>;
         await trx.transaction(async (sp) => {

@@ -60,6 +60,7 @@ type Doors = Readonly<Record<string, readonly [calls: number, source: keyof type
 
 const DOORS: Doors = {
   'packages/cli/src/commands/serve.ts': [1, 'platform', "the datasource admin's store of connection secrets"],
+  'packages/cli/src/utils/sealed-view.ts': [1, 'platform', "what an `os migrate` rewrite of sealed rows creates beside them: the file rows (`sys_file`) of `files-to-references`, the audit rows (`sys_audit_log`) of the two recompute commands"],
   'packages/core/src/utils/import-documents.ts': [3, 'caller', "an import of documents with their lines, under the context of the person who imports; a line takes its head's company"],
   'packages/core/src/utils/import-runner.ts': [5, 'caller', 'an import of rows, under the context of the person who imports; a row may name a company by its column'],
   'packages/mcp/src/stdio-data-bridge.ts': [1, 'caller', 'the `create_record` tool of a local MCP server, as the person it is signed in as'],

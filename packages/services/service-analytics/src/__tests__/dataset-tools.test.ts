@@ -2667,12 +2667,15 @@ describe('[#42678] query_dataset — the row restriction and the date window beh
 
   it('a date that only bounds the figure is not called a grouping; a grouped one still is', async () => {
     const dateRange = ['2026-07-01', '2026-09-30'];
-    const only = await ask({ timeDimensions: [{ dimension: 'closed_on', dateRange }] });
-    expect(occurrences(only.line, 'Close date')).toBe(1);
+    // `dateGranularity` sizes the bucket of a grouped date; it groups nothing by itself.
+    for (const bounded of [{}, { dateGranularity: 'month' }]) {
+      const only = await ask({ ...bounded, timeDimensions: [{ dimension: 'closed_on', dateRange }] });
+      expect(occurrences(only.line, 'Close date'), JSON.stringify(bounded)).toBe(1);
+    }
     for (const grouped of [
       { timeDimensions: [{ dimension: 'closed_on', granularity: 'month', dateRange }] },
       { dimensions: ['closed_on'], timeDimensions: [{ dimension: 'closed_on', dateRange }] },
-      { dateGranularity: 'month', timeDimensions: [{ dimension: 'closed_on', dateRange }] },
+      { dimensions: ['closed_on'], dateGranularity: 'month', timeDimensions: [{ dimension: 'closed_on', dateRange }] },
     ]) expect(occurrences((await ask(grouped)).line, 'Close date'), JSON.stringify(grouped)).toBe(2);
   });
 
@@ -2715,7 +2718,7 @@ describe('[#42678] query_dataset — the row restriction and the date window beh
       for (const grouped of [
         { timeDimensions: [{ dimension: 'closed_on', granularity: 'month', dateRange: Q3 }] },
         { dimensions: ['closed_on'], timeDimensions: [{ dimension: 'closed_on', dateRange: Q3 }] },
-        { dateGranularity: 'month', timeDimensions: [{ dimension: 'closed_on', dateRange: Q3 }] },
+        { dimensions: ['closed_on'], dateGranularity: 'month', timeDimensions: [{ dimension: 'closed_on', dateRange: Q3 }] },
       ]) {
         const { provenance } = await ask(grouped);
         expect(provenance.dimensions, JSON.stringify(grouped)).toEqual([{ name: 'closed_on', label: 'Close date' }]);
