@@ -22,10 +22,11 @@
  * header actually drew, so a fold that draws different actions reads
  * different widths, as in a browser.
  *
- * The description is drawn beside the title in a window under 768px, and that
- * is where this suite puts it; the widths above are the header's own. From
- * 768px up the page bar folds for its title alone (objectstack#43766,
- * `PageHeader.pageBar-43766.test.tsx`).
+ * The window is under 768px, where the description is a line of its own under
+ * the row (objectstack#44686), so the row folds for its title alone, as the
+ * page bar does from 768px up (objectstack#43766,
+ * `PageHeader.pageBar-43766.test.tsx`). Setup's posture draws the description
+ * beside the actions and folds for it too. The widths above are the header's own.
  */
 
 import * as React from 'react';
@@ -214,22 +215,17 @@ function mount({
   return { header, cluster, labelled, onImport };
 }
 
-/** The description's room in the model: the text block less the title, the hairline and their gaps. */
-function descriptionFits(header: HTMLElement) {
-  const text = header.querySelector('h1')!.parentElement!;
-  return DESCRIPTION.length * 7 <= text.clientWidth - 'Users'.length * 10 - 1;
-}
-
 describe('the console page header folds its actions before its text (objectui#12705)', () => {
-  it('three actions in a 600 px header fold to one labelled action and the ⋯; the description is whole', () => {
-    headerWidth = 600;
+  it('three actions in a 440 px header fold to one labelled action and the ⋯; the description is under them', () => {
+    headerWidth = 440;
     const { header, cluster, labelled } = mount();
     expect(cluster.getAttribute('data-folded')).toBe('true');
     expect(labelled()).toEqual(['New']);
     expect(within(cluster).getByTestId('more')).toBeTruthy();
     const description = within(header).getByText(DESCRIPTION);
     expect(description.textContent).toBe(DESCRIPTION);
-    expect(descriptionFits(header)).toBe(true);
+    // Outside the row that holds the title and the actions.
+    expect(cluster.parentElement!.contains(description)).toBe(false);
   });
 
   it('in a 1280 px header all three actions stay labelled', () => {
@@ -240,7 +236,7 @@ describe('the console page header folds its actions before its text (objectui#12
   });
 
   it('a folded action in the ⋯ runs its handler, and keeps its disabled state', () => {
-    headerWidth = 600;
+    headerWidth = 440;
     const { cluster, onImport } = mount();
     fireEvent.pointerDown(within(cluster).getByTestId('more'), { button: 0, pointerType: 'mouse' });
     expect(screen.getByTestId('folded-update-stage').getAttribute('data-disabled')).not.toBeNull();
@@ -249,25 +245,25 @@ describe('the console page header folds its actions before its text (objectui#12
   });
 
   it('follows the header’s own width both ways: unfolds when it widens and folds again when it narrows', () => {
-    headerWidth = 600;
+    headerWidth = 440;
     const { cluster, labelled } = mount();
     expect(labelled()).toEqual(['New']);
     resizeTo(1280);
     expect(cluster.getAttribute('data-folded')).toBe('false');
     expect(labelled()).toEqual(['New', 'Import', 'Update Stage']);
-    resizeTo(600);
+    resizeTo(440);
     expect(labelled()).toEqual(['New']);
   });
 
   it('a width where the folded face fits but `actions` would clip the text stays folded (no flip-flop)', () => {
-    // Unfolded the text needs 51 + 224 = 275 px beside 356 px of actions:
-    // 691 px. Folded, beside 140 px, it fits from 475 px. At 650 px it fits
-    // folded and would clip unfolded, so the fold holds.
-    headerWidth = 600;
+    // Unfolded the title needs 50 px beside 356 px of actions: 466 px. Folded,
+    // beside 140 px, it fits from 250 px. At 460 px it fits folded and would
+    // clip unfolded, so the fold holds.
+    headerWidth = 440;
     const { labelled } = mount();
-    resizeTo(650);
+    resizeTo(460);
     expect(labelled()).toEqual(['New']);
-    resizeTo(691);
+    resizeTo(466);
     expect(labelled()).toEqual(['New', 'Import', 'Update Stage']);
   });
 
@@ -280,8 +276,8 @@ describe('the console page header folds its actions before its text (objectui#12
     expect(within(header).getByTestId('page-header-description').textContent).toBe(DESCRIPTION);
   });
 
-  it('CONTROL — a page passing only `actions` keeps them at 600 px, as before', () => {
-    headerWidth = 600;
+  it('CONTROL — a page passing only `actions` keeps them at 440 px, as before', () => {
+    headerWidth = 440;
     const { cluster, labelled } = mount({ fold: false });
     expect(cluster.getAttribute('data-folded')).toBeNull();
     expect(labelled()).toEqual(['New', 'Import', 'Update Stage']);
@@ -292,7 +288,7 @@ describe('the console page header folds its actions before its text (objectui#12
  * objectstack#35446 — the opt-in compact form: below `compactBelow` px of its
  * own width the one-row header drops its description and draws the folded
  * actions, even where the content fold above would keep them (700 px fits all
- * three actions beside the description in this model).
+ * three actions beside the title in this model).
  */
 describe('the console page header’s opt-in compact form (objectstack#35446)', () => {
   it('a 700 px header with compactBelow 768 draws no description and folds Import into the ⋯', () => {
@@ -301,8 +297,6 @@ describe('the console page header’s opt-in compact form (objectstack#35446)', 
     const { header, cluster, labelled } = mount({ compactBelow: 768, onImport });
     expect(header.getAttribute('data-compact')).toBe('true');
     expect(within(header).queryByText(DESCRIPTION)).toBeNull();
-    // No description to share the row with: the title is not capped to 60 % of it.
-    expect(header.querySelector('h1')!.className).not.toContain('sm:max-w-[60%]');
     expect(cluster.getAttribute('data-folded')).toBe('true');
     expect(labelled()).toEqual(['New']);
     fireEvent.pointerDown(within(cluster).getByTestId('more'), { button: 0, pointerType: 'mouse' });
@@ -328,7 +322,6 @@ describe('the console page header’s opt-in compact form (objectstack#35446)', 
     const { header, labelled } = mount();
     expect(header.getAttribute('data-compact')).toBeNull();
     expect(within(header).getByText(DESCRIPTION)).toBeTruthy();
-    expect(header.querySelector('h1')!.className).toContain('sm:max-w-[60%]');
     expect(labelled()).toEqual(['New', 'Import', 'Update Stage']);
   });
 

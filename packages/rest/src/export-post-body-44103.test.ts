@@ -87,9 +87,11 @@ function boot({ enable, canExport = true, requireAuth = false, context = { userI
         );
         await (route.handler as any)(req, res);
         // The file name carries the second it was written in.
+        const disposition = headers['Content-Disposition'] as string | undefined;
         delete headers['Content-Disposition'];
         return {
             ...answer,
+            fileName: disposition?.replace(/\d{8}-\d{6}/g, 'NOW'),
             headers,
             file: chunks.join(''),
             reads: findData.mock.calls.map(([request_]) => request_),
@@ -158,6 +160,53 @@ describe('[#44103] POST /data/:object/export answers what the GET answers', () =
     });
 });
 
+describe('[#46199] fileNamePrefix names the file on both doors', () => {
+    const header = (plain: string, full: string) => `attachment; filename="${plain}"; filename*=UTF-8''${full}`;
+
+    it.each<[string, Record<string, unknown>, string]>([
+        ['no name', {}, header('task-NOW.csv', 'Task-NOW.csv')],
+        ['a name', { fileNamePrefix: 'bills 2026-11' }, header('bills_2026-11-NOW.csv', 'bills%202026-11-NOW.csv')],
+        ['a name and a format', { fileNamePrefix: 'bills', format: 'json' }, header('bills-NOW.json', 'bills-NOW.json')],
+        ['a non-ASCII name', { fileNamePrefix: '账单' }, header('task-NOW.csv', '%E8%B4%A6%E5%8D%95-NOW.csv')],
+        ['a hostile name', { fileNamePrefix: 'a"\r\nX: 1/b' }, header('a_X__1_b-NOW.csv', 'a_X_%201_b-NOW.csv')],
+        ['an empty name', { fileNamePrefix: '' }, header('task-NOW.csv', 'Task-NOW.csv')],
+    ])('%s', async (_what, params, expected) => {
+        const doors = boot();
+        const viaGet = await doors.get(params);
+        const viaPost = await doors.post(params);
+        for (const answer of [viaGet, viaPost]) {
+            expect(answer.status).toBe(200);
+            expect(answer.fileName).toBe(expected);
+        }
+    });
+
+    it('changes the name and nothing else', async () => {
+        const doors = boot();
+        const bare = await doors.get();
+        const named = await doors.get({ fileNamePrefix: 'bills' });
+        expect({ ...named, fileName: undefined }).toEqual({ ...bare, fileName: undefined });
+    });
+
+    it('a hostile name crosses the real adapter as one header', async () => {
+        const server = new HonoHttpServer(0);
+        boot({ server });
+        const answer = await (server.getRawApp() as any).fetch(new Request(
+            `http://local/api/v1/data/task/export?fileNamePrefix=${encodeURIComponent('账单"\r\nX-Injected: 1')}`,
+        ));
+        expect(answer.status).toBe(200);
+        expect(answer.headers.get('x-injected')).toBeNull();
+        expect(answer.headers.get('content-disposition')?.replace(/\d{8}-\d{6}/g, 'NOW'))
+            .toBe(header('task-NOW.csv', `${encodeURIComponent('账单_X-Injected_ 1')}-NOW.csv`));
+    });
+
+    it('a name given twice is refused, not picked from', async () => {
+        const answer = await boot().get({ fileNamePrefix: ['bills', 'tax'] });
+        expect(answer.status).toBe(400);
+        expect(answer.body?.error?.code).toBe('VALIDATION_ERROR');
+        expect(answer.reads).toEqual([]);
+    });
+});
+
 describe('[#44103] POST /data/:object/export refuses what the GET refuses', () => {
     it.each<[string, BootOptions, Record<string, unknown>, number]>([
         ['a caller without the export permission', { canExport: false }, { format: 'csv' }, 403],
@@ -213,7 +262,7 @@ describe('[#44103] a JSON value the GET could not carry is refused, never droppe
         ['fields', 5], ['fields', ['title', null]],
         ['format', ['csv', 'json']], ['format', null],
         ['limit', [1, 2]], ['limit', null], ['page', {}],
-        ['header', 0], ['template', 1], ['locale', 5],
+        ['header', 0], ['template', 1], ['locale', 5], ['fileNamePrefix', 5], ['fileNamePrefix', ['a']],
     ])('%s: %j', async (name, value) => {
         expectRefused(await boot().post({ [name]: value }), `"${name}"`);
     });
@@ -266,7 +315,8 @@ describe('[#44103] a JSON value the GET could not carry is refused, never droppe
         // A parameter added to the closed set and forgotten here still reads as text.
         for (const name of DATA_EXPORT_PARAMS) {
             const text = { format: 'csv', limit: '5', page: '50', filter: '{}', orderby: 'id:asc', template: 'false' }[name] ?? 'title';
-            expect((await boot().post({ [name]: text })).status, name).toBe(200);
+            // [#44963] `mappingName` is read, and refused without `template=true` beside it.
+            expect((await boot().post({ [name]: text })).status, name).toBe(name === 'mappingName' ? 400 : 200);
         }
     });
 });

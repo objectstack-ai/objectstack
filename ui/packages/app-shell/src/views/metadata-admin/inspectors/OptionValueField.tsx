@@ -87,7 +87,7 @@ function OptionText({ option }: { option: ChoiceOption }) {
   return (
     <>
       {option.label}
-      {option.label !== option.value && <span className="ml-1.5 font-mono text-3xs text-muted-foreground">{option.value}</span>}
+      {option.label !== option.value && <span className="ms-1.5 [unicode-bidi:isolate] font-mono text-3xs text-muted-foreground">{option.value}</span>}
     </>
   );
 }

@@ -243,12 +243,16 @@ const NOT_CONTROLS: Array<[file: string, key: string, reason: string]> = [
   ['packages/plugin-gantt/src/GanttView.tsx', 'div · stopPropagation', DRAG],
   ['packages/plugin-gantt/src/GanttView.tsx', 'div · stopPropagation', DRAG],
   ['packages/plugin-gantt/src/GanttView.tsx', 'div · stopPropagation', DRAG],
+  // The large pictures of a details section: a click on a picture opens it and does not reach the row.
+  ['packages/plugin-detail/src/LargeImages.tsx', 'div · keepPictureClicks', GUARD],
   ['packages/plugin-grid/src/components/RowActionMenu.tsx', 'div · stopPropagation', GUARD],
   // The row-hover overlay cluster (objectstack#40009), the same wrapper as RowActionMenu's: it keeps a click on its
   // menu trigger or its padding from opening the row's record.
   ['packages/plugin-grid/src/objectGridRowActionsOverlay.tsx', 'div · stopPropagation', GUARD],
   // A card's field cell: it stops a click on a link or button inside from also opening the card.
   ['packages/plugin-list/src/ObjectGallery.tsx', 'div · closest,stopPropagation', GUARD],
+  // The cell of a phone card's "⋮" (objectstack#46178): a press on it never opens the card.
+  ['packages/plugin-list/src/ObjectGallery.tsx', 'div · stopPropagation', GUARD],
 ];
 
 /**

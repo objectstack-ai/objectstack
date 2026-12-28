@@ -55,13 +55,16 @@ export async function startingAnswerOf(response: Response): Promise<StartingAnsw
 /**
  * The POST routes that only read: their question is too long for an address, so
  * it travels in the body. A record page opens through the first, grouped lists
- * and totals read through the second, and dashboards and reports through the
- * last. The list is closed: a POST that is not on it is a write.
+ * and totals read through the second, dashboards and reports through the third.
+ * The last two are Studio's: why a person has access, and the preview of an
+ * email template. The list is closed: a POST that is not on it is a write.
  */
 const READ_ONLY_POST_ROUTES = [
   /\/api\/v\d+\/data\/[^/]+\/[^/]+\/page$/,
   /\/api\/v\d+\/data\/[^/]+\/query$/,
   /\/api\/v\d+\/analytics\/dataset\/query(?:\/batch)?$/,
+  /\/api\/v\d+\/security\/explain$/,
+  /\/api\/v\d+\/email\/render$/,
 ];
 
 /** Whether a request only reads, so the adapter may send it again by itself. */

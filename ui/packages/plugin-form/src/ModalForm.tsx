@@ -25,16 +25,9 @@ import {
   Skeleton,
   Button,
   cn,
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogFooter,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogAction,
-  AlertDialogCancel,
   RecordTopBarButton,
   toast,
+  ComputedDefaultsContext,
   FormSectionNavContext,
   Switch,
   resolveIcon,
@@ -79,6 +72,8 @@ import { seedCreateValues } from './schemaDefaults';
 import { createWritePayload } from './writePayload';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
+import { useComputedDefaultsSource } from './useComputedDefaultsSource';
+import { useFormCompanyField } from './formCompanyField';
 import { OCC_SAVE_KEPT_EDITING, useOccSave } from './occSave';
 import {
   NO_LOAD_FAILURES,
@@ -94,7 +89,8 @@ import { useRecordInvalidation } from './recordInvalidation';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { focusFirstEditableField, useRecordFormFocus } from './initialFieldFocus';
 import { FormSectionNav, useFormSectionNav } from './FormSectionNav';
-import { FormDirtyReportContext } from './formDirtyReport';
+import { FormDirtyReportContext, SaveUnknownReportContext } from './formDirtyReport';
+import { CloseGuardAlert } from './CloseGuardAlert';
 import { useModalFormMaximized } from './modalMaximize';
 import { isSubmitShortcut, submitShortcutLabel, useModalFormCreateMore } from './createMore';
 
@@ -295,7 +291,7 @@ export interface ModalFormSchema {
    * record and stays where it is, instead of closing or leaving for the new
    * record.
    */
-  onSuccess?: (data: any, outcome?: { createMore?: boolean }) => void | Promise<void>;
+  onSuccess?: (data: any, outcome?: { createMore?: boolean; openSaved?: boolean }) => void | Promise<void>;
   onError?: (error: Error) => void;
   onCancel?: () => void;
   /**
@@ -461,6 +457,10 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // field opens on in create mode.
   const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
   const [objectSchema, setObjectSchema] = useState<any>(null);
+  // The expression defaults a create shows while it is open (objectstack#44589).
+  const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
+  // The company of a new record, as the last field (objectstack#44086).
+  const withCompany = useFormCompanyField(schema, objectSchema);
   const [formData, setFormData] = useState<Record<string, any>>({});
   // The ONE field-gate step every layout draws through (`gateFormFields`,
   // objectui#10612): FLS drops non-readable fields and disables non-editable
@@ -497,6 +497,8 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // tries to close a dirty form.
   const [isDirty, setIsDirty] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  // The master-detail body's save got no answer: every close asks first, Cancel too.
+  const [saveUnknown, setSaveUnknown] = useState(false);
   // Per-section LIVE collapse state, keyed like the divider rows. Unseeded on
   // purpose: an untoggled section falls back to its declared `collapsed`
   // inside `resolveSectionCollapse`, the one reader of that member — the same
@@ -1055,12 +1057,18 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // instead of discarding the user's input. `viaCancel` marks the Cancel button.
   const attemptClose = useCallback((viaCancel: boolean) => {
     cancelIntentRef.current = viaCancel;
-    if (confirmOnDiscard && isDirty) {
+    if (saveUnknown || (confirmOnDiscard && isDirty)) {
       setDiscardOpen(true);
     } else {
       finalizeClose();
     }
-  }, [confirmOnDiscard, isDirty, finalizeClose]);
+  }, [confirmOnDiscard, isDirty, saveUnknown, finalizeClose]);
+
+  // Cancel of the master-detail body.
+  const closeMasterDetail = useCallback(() => {
+    if (saveUnknown) attemptClose(false);
+    else schema.onOpenChange?.(false);
+  }, [saveUnknown, attemptClose, schema]);
 
   // Browser-native "leave site?" prompt on tab close / reload while the form
   // is dirty. The in-app guard above only covers Radix close paths (backdrop,
@@ -1300,7 +1308,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
         allFields.push(...(collapse.collapsed ? g.fields.map((f) => ({ ...f, hidden: true })) : g.fields));
       });
 
-      const stackedFormSchema: FormSchema = { ...sharedFormSchema, fields: allFields };
+      const stackedFormSchema: FormSchema = { ...sharedFormSchema, fields: withCompany(allFields) };
       return <SchemaRenderer schema={stackedFormSchema} />;
     }
 
@@ -1351,7 +1359,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       const groupedContainerClass = CONTAINER_GRID_COLS[columns];
       const groupedFormSchema: FormSchema = {
         ...baseFormSchema,
-        fields: allFields,
+        fields: withCompany(allFields),
         columns,
         ...(groupedContainerClass ? { fieldContainerClass: groupedContainerClass } : {}),
       };
@@ -1367,7 +1375,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
 
     const flatFormSchema: FormSchema = {
       ...baseFormSchema,
-      fields: gateFields(layoutResult.fields),
+      fields: withCompany(gateFields(layoutResult.fields)),
       columns: layoutResult.columns,
       ...(containerFieldClass ? { fieldContainerClass: containerFieldClass } : {}),
     };
@@ -1492,24 +1500,14 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // nothing. Nesting lets Radix stack the two modals correctly: the alert
   // becomes the topmost layer and its buttons work.
   const discardDialog = (
-    <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t('form.discardTitle')}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t('form.discardMessage')}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel onClick={() => { cancelIntentRef.current = false; }}>
-            {t('form.keepEditing')}
-          </AlertDialogCancel>
-          <AlertDialogAction onClick={finalizeClose}>
-            {t('form.discard')}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <CloseGuardAlert
+      open={discardOpen}
+      onOpenChange={setDiscardOpen}
+      saveUnknown={saveUnknown}
+      t={t}
+      onKeep={() => { cancelIntentRef.current = false; }}
+      onClose={finalizeClose}
+    />
   );
 
   if (subforms?.length && schema.mode !== 'view') {
@@ -1549,6 +1547,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
             <Suspense fallback={<div className="px-4 sm:px-6 py-4"><ModalFormBodyPending /></div>}>
             <MasterDetailFrameContext.Provider value={MODAL_MASTER_DETAIL_FRAME}>
             <FormDirtyReportContext.Provider value={setIsDirty}>
+            <SaveUnknownReportContext.Provider value={setSaveUnknown}>
             <MasterDetailForm
               schema={{
                 type: 'object-master-detail-form',
@@ -1578,12 +1577,13 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
                 // `onCancel` (the dialog still closes on Escape and its X).
                 showSubmit,
                 details: subforms as any,
-                onSuccess: async (rec: any) => { await schema.onSuccess?.(rec); schema.onOpenChange?.(false); },
+                onSuccess: async (...saved: [any, { openSaved?: boolean }?]) => { await schema.onSuccess?.(...saved); schema.onOpenChange?.(false); },
                 onError: schema.onError,
-                onCancel: showCancel ? () => schema.onOpenChange?.(false) : undefined,
+                onCancel: showCancel ? closeMasterDetail : undefined,
               }}
               dataSource={dataSource}
             />
+            </SaveUnknownReportContext.Provider>
             </FormDirtyReportContext.Provider>
             </MasterDetailFrameContext.Provider>
             </Suspense>
@@ -1648,7 +1648,9 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
             <Suspense fallback={<ModalFormBodyPending />}>
               {/* A new key after a 「Create more」 save draws the form again
                   from its opening values (objectstack-ai/objectstack#35980). */}
-              <React.Fragment key={formResetKey}>{renderContent()}</React.Fragment>
+              <ComputedDefaultsContext.Provider key={formResetKey} value={computedDefaults}>
+                {renderContent()}
+              </ComputedDefaultsContext.Provider>
             </Suspense>
           </UploadGateProvider>
         </div>
@@ -1665,7 +1667,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
               {/* 「Create more」 (objectstack-ai/objectstack#35980): at the
                   footer's start, away from the buttons. */}
               {createMoreOffered && showSubmit && (
-                <label className="flex min-h-[44px] items-center gap-2 text-sm text-muted-foreground sm:mr-auto sm:min-h-0">
+                <label className="flex min-h-[44px] items-center gap-2 text-sm text-muted-foreground sm:me-auto sm:min-h-0">
                   <Switch
                     checked={createMore}
                     onCheckedChange={setCreateMore}
@@ -1708,14 +1710,14 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
                   aria-keyshortcuts="Meta+Enter Control+Enter"
                   className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
                 >
-                  {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                   {uploadGate.uploading ? uploadGate.busyLabel : submitLabel}
                   {/* The save shortcut's keycaps (objectstack-ai/objectstack#35980);
                       the phone sheet has no keyboard to show them for. */}
                   <kbd
                     aria-hidden="true"
                     data-testid="modal-form-submit-shortcut"
-                    className="ml-2 hidden rounded border border-current/25 px-1 font-sans text-xs leading-4 opacity-75 sm:inline"
+                    className="ms-2 hidden [unicode-bidi:isolate] rounded border border-current/25 px-1 font-sans text-xs leading-4 opacity-75 sm:inline"
                   >
                     {submitShortcutLabel()}
                   </kbd>

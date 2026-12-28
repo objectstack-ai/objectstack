@@ -87,3 +87,14 @@ describe('FlowObjectListField — select column', () => {
     expect(screen.getByText('role (deprecated)')).toBeInTheDocument();
   });
 });
+
+describe('a reference column has a line of its own (objectstack#45028)', () => {
+  it('the value is on the line under its label, every other column beside its label', () => {
+    renderList([{ type: 'department', value: 'bu_acme' }], [COLUMNS[0], { ...COLUMNS[1], kind: 'reference', ref: { kind: 'department' } }]);
+    // jsdom lays nothing out: these are the classes the layout rests on.
+    const line = (label: string) => screen.getByText(label).parentElement!;
+    expect(line('Type')).toHaveClass('flex');
+    expect(line('Value')).not.toHaveClass('flex');
+    expect(line('Value')).toContainElement(screen.getByDisplayValue('bu_acme'));
+  });
+});

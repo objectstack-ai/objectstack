@@ -110,7 +110,7 @@ async function measure(schema: unknown) {
       <SchemaRenderer schema={toRenderableSchema(schema as never) as never} />
     </SchemaRendererProvider>,
   );
-  await waitFor(() => expect(container.textContent ?? '').not.toContain('Loading map...'));
+  await waitFor(() => expect(container.textContent ?? '').not.toContain('Loading map…'));
   const nodes = Array.from(container.querySelectorAll('*'));
   const out = {
     elements: nodes.length,

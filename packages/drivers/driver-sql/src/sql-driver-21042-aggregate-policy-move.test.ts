@@ -24,7 +24,9 @@
  * probe captures knex's `toSQL()` where the statement would execute, so no
  * connection is opened. Both registration paths fill the registries the
  * policies read — a managed object (`registerObjectMetadata`) and a federated
- * one (`registerExternalObject`) — and each must emit the same expression.
+ * one (`registerExternalObject`) — and each must emit the same expression,
+ * but for one class since [#45794]: a boolean of an external MySQL object is
+ * read as a number by `avg` / `min` / `max` ({@link Cell.external}).
  *
  * The columns are one of each class: an exact-decimal `number` and the
  * driver's `float` alias (fractional), a `rating` and the `integer` alias
@@ -64,6 +66,8 @@ interface Cell {
   readonly q: (name: string) => string;
   /** The captured aggregate expression per column; columns absent here are not pinned on this dialect. */
   readonly expressions: Readonly<Record<string, Row>>;
+  /** [#45794] The expressions an external object has of its own: its column may be a `BIT`. */
+  readonly external?: Readonly<Record<string, Row>>;
 }
 
 const pgDouble = (x: string) => `cast(cast(${x} as text) as double precision)`;
@@ -100,6 +104,10 @@ const CELLS: readonly Cell[] = [
       o_text: ['count(`o_text`)', 'count(distinct `o_text`)', 'sum(`o_text`)', 'avg(`o_text`)', 'min(`o_text`)', 'max(`o_text`)'],
       o_select_multi: ['count(`o_select_multi`)', 'count(distinct `o_select_multi`)', 'sum(`o_select_multi`)', 'avg(`o_select_multi`)', 'min(`o_select_multi`)', 'max(`o_select_multi`)'],
       o_untyped: ['count(`o_untyped`)', 'count(distinct `o_untyped`)', 'sum(`o_untyped`)', 'avg(`o_untyped`)', 'min(`o_untyped`)', 'max(`o_untyped`)'],
+    },
+    external: {
+      b_boolean: ['count(`b_boolean`)', 'count(distinct `b_boolean`)', 'sum(`b_boolean`)', `avg(${myDouble('(`b_boolean` + 0)')})`, 'min((`b_boolean` + 0))', 'max((`b_boolean` + 0))'],
+      b_toggle: ['count(`b_toggle`)', 'count(distinct `b_toggle`)', 'sum(`b_toggle`)', `avg(${myDouble('(`b_toggle` + 0)')})`, 'min((`b_toggle` + 0))', 'max((`b_toggle` + 0))'],
     },
   },
   {
@@ -167,7 +175,8 @@ for (const cell of CELLS) {
         expect(await probe.compile(table, 'count', undefined)).toEqual({ sql: frame('count(*)'), bindings: [] });
       });
 
-      for (const [column, row] of Object.entries(cell.expressions)) {
+      const expressions = { ...cell.expressions, ...(fill === 'external' ? cell.external : {}) };
+      for (const [column, row] of Object.entries(expressions)) {
         it(`${column}: every function emits the pre-move expression`, async () => {
           for (const [i, fn] of FUNCTIONS.entries()) {
             expect(await probe.compile(table, fn, column), `${fn}(${column})`).toEqual({ sql: frame(row[i]!), bindings: [] });

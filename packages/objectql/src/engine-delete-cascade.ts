@@ -52,6 +52,9 @@
  * object-level closure `ObjectQL.getCascadeDeleteObjects` serves to the
  * metadata read) reads relations through it too, never through a copy.
  *
+ * [#45044] Also added after the move: `nameRefusedCascadeChild`, which words a
+ * cascaded child's access refusal for the person who deleted the parent.
+ *
  * ## Module helpers
  *
  * The bodies read four top-level `engine.ts` helpers that staying bodies
@@ -78,8 +81,14 @@
 
 import type { ServiceObject } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { renderOperationMessage } from '@objectstack/spec/system';
-import { resolveFieldLabel } from './validation/record-validator.js';
+import {
+  BUILTIN_OPERATION_MESSAGES,
+  operationMessageTranslationKey,
+  renderOperationMessage,
+  resolveBundleLocale,
+} from '@objectstack/spec/system';
+import { messagesFor, objectLabelOf } from './closed-state-lock.js';
+import { resolveFieldLabel, type ValidationMessageContext } from './validation/record-validator.js';
 import {
   cascadeMemberKey,
   cascadeSetAdd,
@@ -97,6 +106,7 @@ import type { CascadeDeleteSet, ObjectQL } from './engine.js';
  * members are getters.
  */
 export interface DeleteCascadeHost {
+  readonly _registry: ObjectQL['_registry'];
   readonly logger: ObjectQL['logger'];
   cascadeRelationBehavior: ObjectQL['cascadeRelationBehavior'];
   fileReferenceCheckElevation: ObjectQL['fileReferenceCheckElevation'];
@@ -719,4 +729,109 @@ export async function deleteRestrictedError(
   // the client as an absent key rather than as a lie.
   if (discloseCount) err.dependentCount = dependents.length;
   return err;
+}
+
+/**
+ * The refusal codes a data middleware answers a write the caller may not make
+ * with: plugin-security's object and row gates, plugin-sharing's by-id gate.
+ */
+const ACCESS_REFUSAL_CODES: ReadonlySet<unknown> = new Set(['PERMISSION_DENIED', 'FORBIDDEN']);
+
+/**
+ * Does `messageKey` have text in the locale `messages` answers in: a
+ * deployment's `errors.<key>` override, or the built-in catalog?
+ */
+function hasTextFor(messageKey: string, messages: ValidationMessageContext | undefined): boolean {
+  const locale = messages?.locale;
+  if (!locale) return false;
+  const key = operationMessageTranslationKey(messageKey);
+  try {
+    const override = messages.translate?.(key, locale);
+    if (typeof override === 'string' && override.length > 0 && override !== key) return true;
+  } catch {
+    // A misbehaving i18n service must not turn a 403 into a 500.
+  }
+  return resolveBundleLocale(BUILTIN_OPERATION_MESSAGES, locale) !== undefined;
+}
+
+/**
+ * [#45044] Reword the refusal of a cascaded child's delete so the person who
+ * deleted the PARENT learns what stands in the way.
+ *
+ * A child is deleted with the caller's own rights, so the gate that refuses it
+ * answers the sentence it answers a direct delete ("You do not have permission
+ * to perform this action"), and the doors report the object of the ROUTE: a
+ * person who may delete the parent read that they may not, and nothing named
+ * the child. The walk is the one place that knows both, so it puts the child
+ * object's LABEL in the sentence, in the caller's locale, as
+ * {@link deleteRestrictedError} names its dependent object.
+ *
+ * The child object is named only to a caller who can SEE the related records:
+ * `callerReads` asks the read door for the records the walk had `left` to
+ * delete, one batch of them, the refused one first. When it does not return
+ * them all, or refuses, or fails, the sentence names nothing, as the gate's own
+ * did, and so it does for an object with no label. The refusal does not depend
+ * on it.
+ *
+ * The language is the one the replaced sentence had: the first of the request's
+ * locale and the workspace default that the sentence has text in, else `en`
+ * (plugin-security's `denialLocaleOf`, ruling C on #32440). The label is read
+ * in that same language.
+ *
+ * Only `message` moves. `code`, status, `details` and `developerMessage` stay
+ * as the gate raised them, so positions and permission sets reach nobody they
+ * did not reach before.
+ *
+ * Left exactly as raised:
+ *  - a refusal of anything but a delete of `childName`: a write a child's hook
+ *    made to another object, or the refusal of a grandchild of another object;
+ *  - a refusal that names a record the walk was not deleting: a child's hook
+ *    deleted another record of the same object, or a walk below this one, in a
+ *    hierarchy, was refused;
+ *  - one whose `message` is not the end user's half. A gate that localized its
+ *    `message` carries `developerMessage` beside it; one that did not is
+ *    speaking to a developer, or is an app's own words.
+ */
+export async function nameRefusedCascadeChild(
+  host: Pick<DeleteCascadeHost, '_registry' | 'logger' | 'validationMessageContext'>,
+  childName: string,
+  left: ReadonlyArray<string | number>,
+  error: unknown,
+  context: ExecutionContext | undefined,
+  callerReads: (ids: ReadonlyArray<string | number>) => Promise<boolean>,
+): Promise<void> {
+  const refusal = error as {
+    code?: unknown; message?: unknown; developerMessage?: unknown; details?: { operation?: unknown; object?: unknown; recordId?: unknown };
+  } | null | undefined;
+  if (!refusal || !ACCESS_REFUSAL_CODES.has(refusal.code) || typeof refusal.developerMessage !== 'string') return;
+  if (refusal.details?.operation !== 'delete' || refusal.details.object !== childName) return;
+  const refusedId = refusal.details.recordId;
+  const isRefused = (id: string | number) => refusedId != null && String(id) === String(refusedId);
+  if (refusedId != null && !left.some(isRefused)) return;
+  let disclosable = false;
+  try {
+    // The refused record first: the read covers one batch.
+    disclosable = await callerReads([...left.filter(isRefused), ...left.filter((id) => !isRefused(id))]);
+  } catch (readError) {
+    host.logger.warn(
+      `[cascade-delete] the '${childName}' records of a refused cascade could not be read under the caller's own ` +
+      `identity, so the refusal does not name their object (the refusal itself stands)`,
+      { object: childName, error: readError instanceof Error ? readError.message : String(readError) },
+    );
+  }
+  const wordedIn = (locale: string | undefined) => {
+    const messages = messagesFor(host, childName, { locale });
+    const label = disclosable ? objectLabelOf(host, childName, messages) : undefined;
+    return label === undefined
+      ? { messages, messageKey: 'cascade_delete_denied_opaque' }
+      : { messages, messageKey: 'cascade_delete_denied', params: { dependentObject: label } };
+  };
+  const worded = [context?.locale, context?.workspaceLocale]
+    .filter((locale) => typeof locale === 'string' && locale.length > 0)
+    .map(wordedIn)
+    .find(({ messages, messageKey }) => hasTextFor(messageKey, messages)) ?? wordedIn(context?.locale);
+  const sentence = renderOperationMessage(worded, { locale: worded.messages?.locale, translate: worded.messages?.translate });
+  // plugin-sharing's `CODE: sentence` idiom (ADR-0111) keeps its prefix.
+  const prefix = `${String(refusal.code)}: `;
+  refusal.message = String(refusal.message).startsWith(prefix) ? `${prefix}${sentence}` : sentence;
 }

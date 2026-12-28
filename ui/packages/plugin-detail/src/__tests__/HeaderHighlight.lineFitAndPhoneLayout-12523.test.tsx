@@ -96,7 +96,7 @@ const chipsOf = (container: HTMLElement) =>
  * Below `sm`, every chip is one cell of a two-column grid with no separator
  * (objectstack#34595 — this pinned a full-width line per chip before).
  */
-const PHONE_LAYOUT = ['max-sm:min-w-0', 'max-sm:max-w-full', 'max-sm:border-l-0', 'max-sm:px-0'];
+const PHONE_LAYOUT = ['max-sm:min-w-0', 'max-sm:max-w-full', 'max-sm:border-s-0', 'max-sm:px-0'];
 
 describe('a phone drawn from a format gets the phone basis (objectui#12523)', () => {
   it('gives the `text` + `format: phone` chip the 16rem floor objectui#11659 gave phones', () => {
@@ -160,20 +160,21 @@ describe('a wrapped line starts flush, like the first (objectui#12523)', () => {
     const { container } = renderLead();
 
     for (const chip of chipsOf(container)) {
-      expect(chip).toHaveClass('border-l', 'px-5');
-      expect(chip).not.toHaveClass('first:border-l-0');
+      expect(chip).toHaveClass('border-s', 'px-5');
+      expect(chip).not.toHaveClass('first:border-s-0');
       expect(chip).not.toHaveClass('first:pl-0');
     }
   });
 
-  it('pulls the row left by one separator and clips only the left edge, from `sm` up', () => {
+  it('pulls the row back by one separator and clips only the start edge, from `sm` up', () => {
     const { container } = renderLead();
 
     const row = chipsOf(container)[0].parentElement;
     expect(row).toHaveClass('flex', 'flex-wrap');
-    expect(row).toHaveClass('sm:-ml-[calc(var(--spacing)*5+1px)]');
+    expect(row).toHaveClass('sm:-ms-[calc(var(--spacing)*5+1px)]');
     expect(row).toHaveClass(
       'sm:[clip-path:inset(-100vmax_-100vmax_-100vmax_calc(var(--spacing)*3.5+1px))]',
+      'sm:rtl:[clip-path:inset(-100vmax_calc(var(--spacing)*3.5+1px)_-100vmax_-100vmax)]',
     );
   });
 });

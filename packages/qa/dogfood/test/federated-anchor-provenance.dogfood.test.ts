@@ -17,8 +17,9 @@
  *
  *  1. BEFORE-PICTURE PRESERVED — direction B keeps injecting: the federated
  *     `showcase_ext_customer` still registers the 7 platform anchors it is
- *     owed (the card's 7 plus the ownership `queue`, ADR-0142 D3, less the
- *     tenant anchor — see 0 below) over the 4-column remote table,
+ *     owed (the card's 7 plus the owning company and the ownership `queue`,
+ *     ADR-0142 D3, less the tenant anchor — see 0 below — and the owning
+ *     business unit, which the platform adds to no object any more) over the 4-column remote table,
  *     byte-identical to the shipped definition tables (no `provisioned` key in
  *     any served or registered field definition — the #7865 fence: the marker
  *     changes what no consumer accepts).
@@ -49,7 +50,7 @@ import {
   AUDIT_FIELD_DEFS,
   TENANT_SCOPE_FIELD_DEF,
   OWNER_FIELD_DEF,
-  OWNING_BUSINESS_UNIT_FIELD_DEF,
+  OWNING_COMPANY_FIELD_DEF,
   QUEUE_FIELD_DEF,
   platformProvisionsStorage,
   resolveInjectedColumnProvenance,
@@ -64,19 +65,19 @@ const LOCAL = 'showcase_project';
 /**
  * The anchors the #7865 card measured on this exact object, less the tenant
  * anchor: since the object declares `tenancy: { enabled: false }` (ADR-0015
- * §10) the registry injects no `organization_id` into it.
+ * §10) the registry injects no `organization_id` into it. Less the owning
+ * business unit too, which the platform adds to no object any more.
  */
-const SIX_ANCHORS = [
+const MEASURED_ANCHORS = [
   'created_at',
   'created_by',
   'updated_at',
   'updated_by',
   'owner_id',
-  'owning_business_unit_id',
 ] as const;
 
-/** Every injected anchor today: the measured six plus the ownership `queue` (ADR-0142 D3). */
-const INJECTED_ANCHORS = [...SIX_ANCHORS, 'queue'] as const;
+/** Every injected anchor today: the measured five, the owning company, and the ownership `queue` (ADR-0142 D3). */
+const INJECTED_ANCHORS = [...MEASURED_ANCHORS, 'owning_company_id', 'queue'] as const;
 
 /** The remote table's real columns, as the showcase declares them. */
 const DECLARED = ['name', 'email', 'region', 'lifetime_value'] as const;
@@ -84,7 +85,7 @@ const DECLARED = ['name', 'email', 'region', 'lifetime_value'] as const;
 const SHIPPED_DEFS: Record<string, Readonly<Record<string, unknown>>> = {
   organization_id: TENANT_SCOPE_FIELD_DEF,
   owner_id: OWNER_FIELD_DEF,
-  owning_business_unit_id: OWNING_BUSINESS_UNIT_FIELD_DEF,
+  owning_company_id: OWNING_COMPANY_FIELD_DEF,
   queue: QUEUE_FIELD_DEF,
   ...AUDIT_FIELD_DEFS,
 };

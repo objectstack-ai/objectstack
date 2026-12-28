@@ -50,7 +50,7 @@ const APP = {
 };
 
 /** The columns the plan injects on an ordinary object and withholds on a better-auth one. */
-const WITHHELD = ['organization_id', 'created_by', 'updated_by', 'owner_id', 'owning_business_unit_id'];
+const WITHHELD = ['organization_id', 'created_by', 'updated_by', 'owner_id'];
 
 const OWNER_EMAIL = 'extension-wall-owner@verify.test';
 const MEMBER_EMAIL = 'extension-wall-member@verify.test';

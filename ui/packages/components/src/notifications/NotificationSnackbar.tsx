@@ -18,6 +18,7 @@
 
 import * as React from 'react';
 import { X } from 'lucide-react';
+import { useObjectTranslation } from '@object-ui/i18n';
 import {
   resolveNotificationPosition,
   useNotifications,
@@ -49,6 +50,7 @@ export interface NotificationSnackbarProps {
  * ```
  */
 export function NotificationSnackbar({ className }: NotificationSnackbarProps) {
+  const { t } = useObjectTranslation();
   const snackbars = useNotificationsByPresentation('snackbar');
   const { dismiss, config, pauseAutoDismiss, resumeAutoDismiss } = useNotifications();
 
@@ -117,7 +119,7 @@ export function NotificationSnackbar({ className }: NotificationSnackbarProps) {
           size="icon"
           variant="ghost"
           className="h-7 w-7 shrink-0"
-          aria-label={`Dismiss ${notification.title}`}
+          aria-label={t('common.dismissNamed', { title: notification.title, defaultValue: 'Dismiss {{title}}' })}
           onClick={() => dismiss(notification.id)}
         >
           <X className="h-4 w-4" aria-hidden="true" />

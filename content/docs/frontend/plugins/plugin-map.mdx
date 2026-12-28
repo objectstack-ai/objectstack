@@ -34,7 +34,7 @@ An `object-map` node takes its props in its `properties` bag, whose members are
 `@objectstack/spec`'s `ComponentPropsMap['object-map']` row. `objectui validate`
 judges the bag against that row and refuses a prop written flat on the node by
 name, naming its bag member (`Did you mean objectName → properties.objectName?`),
-as the spec's own page component does (objectui#10859). `SchemaRenderer` hoists
+as the spec's own page component does. `SchemaRenderer` hoists
 the bag onto the node before `ObjectMap` runs, so `ObjectMapSchema` is the node as
 the renderer reads it, and as code composes it.
 
@@ -151,8 +151,8 @@ const staticLocations = {
 
 ### No API provider
 
-The view-level `data.provider: 'api'` is retired in `@objectstack/spec`
-(objectstack#23082), and `ObjectMap` has no branch for it: a schema that still
+The view-level `data.provider: 'api'` is retired in `@objectstack/spec`,
+and `ObjectMap` has no branch for it: a schema that still
 carries one plots no markers and requests nothing. Without a `DataSource` it
 fails one step earlier, with the error an object-bound map gets:
 `DataSource required for the object provider`.

@@ -11,6 +11,10 @@
  *   GET  /api/v1/ai/agents/:agentName/batches/:batchId       → fetchAgentBatch()
  *   POST /api/v1/ai/agents/:agentName/batches/:batchId/stop  → stopAgentBatch()
  *
+ * Each call sends the package holding the agent as `?package=`
+ * (`AiAgentBatchQuerySchema`), so a name two packages hold means this holder's
+ * agent and its batches; none for an agent no package holds.
+ *
  * Each call answers the outcomes `agent-run-api.ts` names. `unknown` on the
  * start says the batch may have started: the caller reads the list again
  * rather than offering the same start a second time.
@@ -30,7 +34,7 @@ import {
   type AiAgentBatchRequest,
   type AiAgentBatchesResponse,
 } from '@objectstack/spec/api';
-import { agentPath, authFetch, classify, type AgentRunCallResult } from './agent-run-api.js';
+import { agentPath, authFetch, classify, packageParam, type AgentRunCallResult } from './agent-run-api.js';
 
 export type AgentBatchCallResult<T> = AgentRunCallResult<T, AiAgentBatchError>;
 
@@ -78,14 +82,20 @@ const batchErrorSchema = {
   },
 };
 
+/** The agent a batch call means: its name, and the package holding it when one does. */
+export interface AgentBatchAddress {
+  agentName: string;
+  packageId?: string;
+}
+
 async function call<T>(
-  agentName: string,
+  { agentName, packageId }: AgentBatchAddress,
   tail: string,
   dataSchema: { safeParse(value: unknown): { success: boolean } },
   init: RequestInit = {},
 ): Promise<AgentBatchCallResult<T>> {
   try {
-    const res = await authFetch(`${agentPath(agentName)}/batches${tail}`, {
+    const res = await authFetch(`${agentPath(agentName)}/batches${tail}${packageParam(packageId)}`, {
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       ...init,
@@ -97,8 +107,8 @@ async function call<T>(
 }
 
 /** `POST .../batches/preview`: what a batch over these records would do. Starts nothing. */
-export function previewAgentBatch(agentName: string, request: AiAgentBatchRequest, signal?: AbortSignal) {
-  return call<AiAgentBatchPreview>(agentName, '/preview', AiAgentBatchPreviewSchema, {
+export function previewAgentBatch(agent: AgentBatchAddress, request: AiAgentBatchRequest, signal?: AbortSignal) {
+  return call<AiAgentBatchPreview>(agent, '/preview', AiAgentBatchPreviewSchema, {
     method: 'POST',
     body: JSON.stringify(request),
     signal,
@@ -106,23 +116,23 @@ export function previewAgentBatch(agentName: string, request: AiAgentBatchReques
 }
 
 /** `POST .../batches`: start the batch. */
-export function startAgentBatch(agentName: string, request: AiAgentBatchRequest) {
-  return call<AiAgentBatch>(agentName, '', AiAgentBatchSchema, { method: 'POST', body: JSON.stringify(request) });
+export function startAgentBatch(agent: AgentBatchAddress, request: AiAgentBatchRequest) {
+  return call<AiAgentBatch>(agent, '', AiAgentBatchSchema, { method: 'POST', body: JSON.stringify(request) });
 }
 
 /** `GET .../batches`: the latest batches, without their problems. */
-export function fetchAgentBatches(agentName: string, signal?: AbortSignal) {
-  return call<AiAgentBatchesResponse>(agentName, '', AiAgentBatchesResponseSchema, { signal });
+export function fetchAgentBatches(agent: AgentBatchAddress, signal?: AbortSignal) {
+  return call<AiAgentBatchesResponse>(agent, '', AiAgentBatchesResponseSchema, { signal });
 }
 
 /** `GET .../batches/:batchId`: one batch with its problems. */
-export function fetchAgentBatch(agentName: string, batchId: string, signal?: AbortSignal) {
-  return call<AiAgentBatch>(agentName, `/${encodeURIComponent(batchId)}`, AiAgentBatchSchema, { signal });
+export function fetchAgentBatch(agent: AgentBatchAddress, batchId: string, signal?: AbortSignal) {
+  return call<AiAgentBatch>(agent, `/${encodeURIComponent(batchId)}`, AiAgentBatchSchema, { signal });
 }
 
 /** `POST .../batches/:batchId/stop`: keep the records not started yet from being run. */
-export function stopAgentBatch(agentName: string, batchId: string) {
-  return call<AiAgentBatch>(agentName, `/${encodeURIComponent(batchId)}/stop`, AiAgentBatchSchema, { method: 'POST' });
+export function stopAgentBatch(agent: AgentBatchAddress, batchId: string) {
+  return call<AiAgentBatch>(agent, `/${encodeURIComponent(batchId)}/stop`, AiAgentBatchSchema, { method: 'POST' });
 }
 
 export type AgentBatchesState =
@@ -166,9 +176,10 @@ function withBatch(state: AgentBatchesState, batch: AiAgentBatch): AgentBatchesS
  * called when a batch seen live no longer is.
  */
 export function useAgentBatches(
-  agentName: string,
+  { agentName, packageId }: AgentBatchAddress,
   onEnded?: () => void,
 ): { state: AgentBatchesState; reload: () => void; install: (batch: AiAgentBatch) => void } {
+  const agent = React.useMemo(() => ({ agentName, packageId }), [agentName, packageId]);
   const [state, setState] = React.useState<AgentBatchesState>({ status: 'loading' });
   const [reloadKey, setReloadKey] = React.useState(0);
   const onEndedRef = React.useRef(onEnded);
@@ -182,7 +193,7 @@ export function useAgentBatches(
     const controller = new AbortController();
     const startedAfter = installs.current;
     void (async () => {
-      const list = await fetchAgentBatches(agentName, controller.signal);
+      const list = await fetchAgentBatches(agent, controller.signal);
       if (controller.signal.aborted || installs.current !== startedAfter) return;
       if (list.kind !== 'ok') {
         const hidden = list.kind === 'not_configured' || (list.kind === 'refused' && list.error.code === 'PERMISSION_DENIED');
@@ -194,12 +205,12 @@ export function useAgentBatches(
       const newest = batches[0];
       setState({ status: 'ready', batches, current: newest ?? null });
       if (!newest) return;
-      const one = await fetchAgentBatch(agentName, newest.id, controller.signal);
+      const one = await fetchAgentBatch(agent, newest.id, controller.signal);
       if (controller.signal.aborted || installs.current !== startedAfter || one.kind !== 'ok') return;
       setState((prev) => withBatch(prev, one.data));
     })();
     return () => controller.abort();
-  }, [agentName, reloadKey]);
+  }, [agent, reloadKey]);
 
   const current = state.status === 'ready' ? state.current : null;
   const runningId = current && isBatchLive(current) ? current.id : null;
@@ -209,7 +220,7 @@ export function useAgentBatches(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
       const startedAfter = installs.current;
-      const one = await fetchAgentBatch(agentName, runningId, controller.signal);
+      const one = await fetchAgentBatch(agent, runningId, controller.signal);
       if (controller.signal.aborted) return;
       if (one.kind === 'ok' && installs.current === startedAfter) {
         setState((prev) => withBatch(prev, one.data));
@@ -225,7 +236,7 @@ export function useAgentBatches(
       controller.abort();
       clearTimeout(timer);
     };
-  }, [agentName, runningId]);
+  }, [agent, runningId]);
 
   const reload = React.useCallback(() => setReloadKey((k) => k + 1), []);
   const install = React.useCallback((batch: AiAgentBatch) => {

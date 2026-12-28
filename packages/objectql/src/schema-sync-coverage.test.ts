@@ -44,13 +44,14 @@ function driverDouble({ name = 'default', batch, refused = new Set(), deferred =
 async function rig(driver: unknown, options: { skipSchemaSync?: boolean } = {}) {
   const engine = new ObjectQL({ logger: silent });
   const services = new Map<string, unknown>();
+  const triggered: string[] = [];
   const ctx = {
     logger: silent,
     getService: (name: string) => services.get(name),
     registerService: (name: string, service: unknown) => void services.set(name, service),
     getServices: () => services,
     hook() {},
-    async trigger() {},
+    async trigger(name: string) { triggered.push(name); },
   } as any;
   const plugin = new ObjectQLPlugin({ ql: engine, registerProtocol: false, ...options } as any);
   await plugin.init(ctx);
@@ -59,7 +60,8 @@ async function rig(driver: unknown, options: { skipSchemaSync?: boolean } = {}) 
   engine.registerObject(TASK, 'com.test.notes');
   return {
     engine,
-    sync: () => (plugin as any).installRegisteredSchemas(ctx) as Promise<void>,
+    triggered,
+    sync: (options?: { onlyUncovered?: boolean }) => (plugin as any).installRegisteredSchemas(ctx, options) as Promise<void>,
     covers: (name: string) => (engine as any)[SCHEMA_SYNC_COVERS_ENGINE_KEY](name) as boolean,
   };
 }
@@ -133,5 +135,67 @@ describe('schema sync coverage: what ObjectQLPlugin publishes on the engine', ()
     const skipped = await rig(driverDouble(), { skipSchemaSync: true });
     await skipped.sync();
     expect(skipped.covers('note')).toBe(false);
+  });
+});
+
+describe('schema sync coverage: the pass after the metadata hydration', () => {
+  /** The driver double, recording the tables each pass asked it for. */
+  function recording(options: DriverOptions = {}) {
+    const asked: string[][] = [];
+    const driver = driverDouble({ batch: 'ok', ...options });
+    return {
+      asked,
+      driver: {
+        ...driver,
+        async syncSchemasBatch(schemas: Array<{ object: string }>) {
+          asked.push(schemas.map(({ object }) => object).sort());
+          if (options.batch === 'refused') throw new Error('refused the batch');
+        },
+      },
+    };
+  }
+
+  it('asks nothing again when nothing changed, and announces no sync', async () => {
+    const { asked, driver } = recording();
+    const { sync, triggered } = await rig(driver);
+    await sync();
+    await sync({ onlyUncovered: true });
+    expect(asked).toEqual([['note', 'task']]);
+    expect(triggered).toEqual(['objectql:schema-synced']);
+  });
+
+  it('asks for the hydrated and the changed object alone, and announces that sync', async () => {
+    const { asked, driver } = recording();
+    const { engine, sync, triggered } = await rig(driver);
+    await sync();
+    engine.registerObject({ ...NOTE, name: 'hydrated' } as ServiceObject, 'com.test.late');
+    engine.registry.registerObject(
+      { name: 'task', fields: { extra: { type: 'text' } } } as unknown as ServiceObject, 'com.test.ext', undefined, 'extend',
+    );
+    await sync({ onlyUncovered: true });
+    expect(asked).toEqual([['note', 'task'], ['hydrated', 'task']]);
+    expect(triggered).toHaveLength(2);
+  });
+
+  it('asks again for what was refused, and for everything while the driver holds its DDL back', async () => {
+    const { asked, driver } = recording({ batch: 'refused', refused: new Set(['note']) });
+    const refused = await rig(driver);
+    await refused.sync();
+    await refused.sync({ onlyUncovered: true });
+    expect(asked).toEqual([['note', 'task'], ['note']]);
+
+    const heldBack = recording({ deferred: true });
+    const deferred = await rig(heldBack.driver);
+    await deferred.sync();
+    await deferred.sync({ onlyUncovered: true });
+    expect(heldBack.asked).toEqual([['note', 'task'], ['note', 'task']]);
+  });
+
+  it('a pass without the option asks for every object, as a metadata reload does', async () => {
+    const { asked, driver } = recording();
+    const { sync } = await rig(driver);
+    await sync();
+    await sync();
+    expect(asked).toHaveLength(2);
   });
 });

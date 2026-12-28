@@ -973,11 +973,19 @@ describe('FlowSchema - errorHandling', () => {
       expect(result.data!.errorHandling?.maxRetries).toBe(1);
     });
 
-    it("keeps maxRetries: 0 legal under 'fail' and 'continue' — they never read it", () => {
-      for (const strategy of ['fail', 'continue'] as const) {
+    it("keeps maxRetries: 0 legal under 'fail' and 'continue_on_error' — they never read it", () => {
+      for (const strategy of ['fail', 'continue_on_error'] as const) {
         const result = retryFlow({ strategy, maxRetries: 0, backoffMs: 0, backoffMultiplier: 1 });
         expect(result.success, `${strategy} should accept a spelled-out block`).toBe(true);
       }
+    });
+
+    it("refuses the retired 'continue' with both replacements, and never as a bare enum miss", () => {
+      const result = retryFlow({ strategy: 'continue' });
+
+      expect(result.success).toBe(false);
+      const issue = result.error!.issues.find((i) => i.path.join('.') === 'errorHandling.strategy');
+      expect(issue?.message).toMatch(/strategy: 'continue'` was removed in .*'continue_on_error'.*'fail'/s);
     });
 
     it('parses every retry knob to a concrete value — the engine reads them with no fallback', () => {
@@ -1007,7 +1015,7 @@ describe('FlowSchema - errorHandling', () => {
         { id: 'fallback', type: 'end', label: 'Fallback' },
       ],
       edges: [],
-      errorHandling: { strategy: 'continue', fallbackNodeId: 'fallback' },
+      errorHandling: { strategy: 'fail', fallbackNodeId: 'fallback' },
     })).toThrow(/`fallbackNodeId`[\s\S]*https:\/\/objectstack\.ai\/docs\/protocol-upgrade/);
   });
 

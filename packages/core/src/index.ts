@@ -69,15 +69,40 @@ export * from './public-origin.js';
 // the dataset tools (`@objectstack/service-analytics`) and the MCP record
 // tools (`@objectstack/mcp`), which cannot import each other.
 export * from './sentence-locale.js';
+export * from './filter-not-an-option.js'; // [#45413] the same two readers, the same reason
 // The keyword leg's sliding-window terms: one copy for the two knowledge
 // adapters and `@objectstack/service-segmenter`, which cannot import each other.
 export * from './keyword-terms.js';
 export * from './caller-identity.js';
+// [ADR-0117] Which company a business unit belongs to: one answer for every
+// writer of a record's owning company.
+export * from './owning-company.js';
+// [ADR-0117 D6] Which companies each post of a person covers. Its reader of units
+// is for the modules beside it.
+export {
+  resolveCompanyCoverages,
+  resolvePostCompanies,
+  type CompanyCoverages,
+  type CompanyCoveragesRequest,
+  type PostCompanies,
+  type PostCompaniesEngine,
+  type PostCompaniesRequest,
+  type PostPlace,
+} from './post-companies.js';
+// [ADR-0117 D6] A person's own companies: those of the units they are a member of.
+export * from './member-companies.js';
+// [ADR-0117 D2, D4] Which companies a person may name on an object.
+export * from './nameable-companies.js';
 // [ADR-0160 D3] The one envelope a record-material tool answer is built in
 // (`get_record_context`, `@objectstack/service-record-context`).
 export * from './record-material-envelope.js';
 // The one place a plugin hands a boot report that no request waits for.
 export * from './after-boot.js';
+export * from './beside-boot.js';
+// The async storage a kernel-lived instance gives back at teardown. Here
+// because its owners (`@objectstack/objectql`, `@objectstack/plugin-security`,
+// `@objectstack/driver-turso`) cannot import each other.
+export { ReleasableAsyncLocalStorage } from './releasable-async-storage.js';
 export * from './lite-kernel.js';
 export * from './types.js';
 export * from './logger.js';
@@ -103,6 +128,9 @@ export * as QA from './qa/index.js';
 
 // Export security utilities
 export * from './security/index.js';
+// The Default Organization as the resolver keeps it between requests: for a
+// caller that asks on every write and can live with the memo's bounds.
+export { memoisedDefaultOrganizationId } from './security/resolve-authz-context.js';
 
 // Export environment utilities
 export * from './utils/env.js';
@@ -140,8 +168,10 @@ export * from './utils/bulk-write.js';
 // copy: one runner, one coercion, one mapping pipeline.
 export * from './utils/import-field-meta.js';
 export * from './utils/import-coerce.js';
+export { importUnitName } from './utils/import-unit-names.js';
 export * from './utils/import-mapping.js';
 export * from './utils/import-runner.js';
+export * from './utils/import-documents.js';
 export * from './utils/match-key.js';
 
 // Export the shared write-response `internal: true` strip (#7823, #8497) — the
@@ -156,6 +186,11 @@ export * from './utils/internal-write-response.js';
 // migrations with durable recovery, plus the shared `engineCanRollBack` gate
 // that `@objectstack/metadata-protocol`'s atomic `batchData` also uses.
 export * from './utils/migration-journal.js';
+
+// Export the door for a save that is stored whole or not at all (ADR-0119 D4),
+// which `@objectstack/rest` and `@objectstack/metadata-protocol` both open and
+// `@objectstack/objectql` stands behind.
+export * from './utils/save-unit.js';
 
 // Export the advisory-hit aggregation scope (#13889) — the seam between the
 // evaluator that PRODUCES an advisory hit (`@objectstack/objectql`) and the
@@ -232,6 +267,9 @@ export * from './utils/readable-ids-driver-refusal.js';
 // [ADR-0155 D4] …and the fixed-read leaves' refusal, on the same floor for the
 // same reason: the engine's seam answers it now, each evaluator on its own card.
 export * from './utils/fixed-read-leaf-refusal.js';
+export * from './utils/fixed-read-leaf-mysql-plan.js';
+// [ADR-0172 D3] …and the one value a long list is bound as, for the same two compilers.
+export * from './utils/long-list-one-value.js';
 
 // [#12350 / ADR-0126 §4] THE activation-ledger row contract, parameterized by
 // `metadata_type`. Same reason as the two entries above: its consumers —
@@ -266,6 +304,7 @@ export * from './utils/object-not-found.js';
 // `/meta` reads and the Change Owner doors refuse an object of a disabled
 // package with it. `@objectstack/metadata-protocol` re-exports it.
 export * from './utils/object-package-disabled.js';
+export * from './utils/object-fields-unjudgeable.js';
 
 // [#22777] The one walk that finds a filter's nested-relation conditions and
 // their target objects: the data door (`@objectstack/metadata-protocol`) and
@@ -294,12 +333,32 @@ export * from './namespace-resolver.js';
 // (service-messaging's two outbox dispatchers, service-queue's DbQueueAdapter).
 // It lives here because it is a timing primitive belonging to neither domain.
 export * from './dispatch-loop.js';
+// Which `metadata:reloaded` consumers a reload concerns: the one closed list of
+// display types and the one rule over it. Here because its consumers (the
+// translation sync, @objectstack/service-automation, @objectstack/objectql)
+// cannot import each other. The list itself is `@internal`.
+export * from './metadata-reload-scope.js';
 
 // How many record-change flow runs the code being executed descends from: the
 // async scope and its stored form. Here because its readers
 // (`@objectstack/service-automation`, which limits the chain, and
 // `@objectstack/service-messaging`, whose queues carry it) cannot import each other.
 export * from './record-change-chain.js';
+
+// The moment after which nothing done here may still wait for a database lock.
+// Here because the runner that opens the scope and the driver that reads it
+// share no other package.
+export * from './lock-wait-limit.js';
+
+// The calls of one batch of a caller. Here because the doors that run the batch
+// and the plugin that counts for all its calls share no other package.
+export * from './batch-calls.js';
+
+// The stored row and the pre-image of a write's `after*` dispatch, whatever an
+// app's hook did to the answer: read by the platform's own handlers. Here because
+// they do not depend on the engine, which keeps the rows and adds its lookup.
+export { addStoredHookRowLookup, storedHookRow } from './stored-hook-row.js';
+export type { StoredHookRow, StoredHookRowLookup } from './stored-hook-row.js';
 
 // Re-export contracts from @objectstack/spec for backward compatibility
 export type { 
@@ -321,3 +380,9 @@ export type {
 // The reserved route label for unrouted requests on the `afterResponse`
 // observation seam (#9835) — a VALUE, so it rides beside the type block above.
 export { UNMATCHED_ROUTE_PATTERN } from '@objectstack/spec/contracts';
+
+// [ADR-0153 D3] Which switched-on pull jobs write the same records. Here
+// because its readers cannot import each other: the metadata doors
+// (`@objectstack/metadata-protocol`) and the purge
+// (`@objectstack/service-automation`) both already depend on this package.
+export * from './shared-sync-target.js';

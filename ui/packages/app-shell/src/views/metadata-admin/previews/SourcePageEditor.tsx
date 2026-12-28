@@ -23,8 +23,9 @@
 
 import * as React from 'react';
 import { Skeleton } from '@object-ui/components';
-import { SchemaRenderer, PreviewModeProvider } from '@object-ui/react';
+import { SchemaRenderer } from '@object-ui/react';
 import { PreviewShell, PreviewErrorBoundary } from './PreviewShell.js';
+import { ReadOnlyPreview } from './ReadOnlyPreview.js';
 import { useMonacoFallback } from '../useMonacoFallback.js';
 import { pageKindNode } from '../../pageKindNode.js';
 import { t as tr } from '../i18n.js';
@@ -127,7 +128,8 @@ function SourceTextarea({
 }) {
   const lines = value.split('\n');
   return (
-    <div className="h-full overflow-auto bg-background" data-testid="source-page-textarea">
+    // Source code reads left to right in every language, its line numbers on the left.
+    <div dir="ltr" className="h-full overflow-auto bg-background" data-testid="source-page-textarea">
       <div className="relative min-h-full py-3 pl-12 pr-3 font-mono text-xs leading-5">
         <div aria-hidden="true">
           {lines.map((line, i) => (
@@ -254,7 +256,7 @@ export function SourcePageEditor({
   const previewEl = (
     <div className="h-full min-h-[260px] overflow-auto bg-muted/20">
       <PreviewErrorBoundary fallbackHint={tr('engine.sourcePageEditor.renderFailed', locale)}>
-        <PreviewModeProvider><SchemaRenderer schema={previewSchema as never} /></PreviewModeProvider>
+        <ReadOnlyPreview locale={locale}><SchemaRenderer schema={previewSchema as never} /></ReadOnlyPreview>
       </PreviewErrorBoundary>
     </div>
   );

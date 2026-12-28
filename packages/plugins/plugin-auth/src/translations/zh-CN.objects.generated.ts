@@ -19,7 +19,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       oidc_client_secret: {
         label: "OIDC 客户端密钥",
-        help: "由 IdP 签发的 OAuth 客户端密钥，保存在引擎的加密凭据通道中。静态存储时加密写入 sys_secret；读取时只返回掩码，绝不返回密钥本身。仅由 better-auth 适配层写入和读回（注册 / 更新提供方 / 回调）。"
+        help: "身份提供方签发的 OAuth 客户端密钥。加密存储，读取时只返回掩码，绝不返回密钥本身。仅在注册提供方、更新提供方和登录时使用。"
       }
     }
   }

@@ -24,6 +24,7 @@ export const WELL_KNOWN_CAPABILITY_KEYS: readonly (keyof WellKnownCapabilities)[
   'export',
   'chunkedUpload',
   'transactionalBatch',
+  'idempotentBatch',
   'websockets',
   'files',
   'analytics',

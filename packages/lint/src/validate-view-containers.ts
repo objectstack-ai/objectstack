@@ -48,6 +48,8 @@
 // the schema refuses it too, but `os lint` never parses, so the pre-parse
 // door needs its own voice.
 
+import { subjectCollection } from './subject-reads.js';
+
 export type ViewContainerSeverity = 'error' | 'warning';
 
 export interface ViewContainerFinding {
@@ -100,7 +102,7 @@ export function validateViewContainers(stack: Record<string, unknown>): ViewCont
   // [#5320] `viewItems:` is the machine-assembled channel, never an authoring
   // surface — the stack schema types it `never`, and this pre-parse door says
   // the same thing to `os lint` callers the parse never reaches.
-  const viewItems = (stack as AnyRec).viewItems;
+  const viewItems = subjectCollection(stack, 'viewItems');
   if (viewItems != null && asEntries(viewItems).length > 0) {
     out.push({
       severity: 'error',
@@ -116,7 +118,7 @@ export function validateViewContainers(stack: Record<string, unknown>): ViewCont
     });
   }
 
-  for (const { key, value } of asEntries((stack as AnyRec).views)) {
+  for (const { key, value } of asEntries(subjectCollection(stack, 'views'))) {
     // Non-object entries are the schema step's problem, not this rule's.
     if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
     const rec = value as AnyRec;

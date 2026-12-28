@@ -54,7 +54,7 @@ function registryWith(packages: Record<string, string[]>, namespaces: Record<str
         getEnvironmentScopedItem: () => undefined,
         getPackage: (id: string): Installed | undefined => (namespaces[id] ? installed({ id, namespace: namespaces[id] }) : undefined),
         getAllPackages: (): Installed[] => Object.keys(namespaces).map((id) => installed({ id, namespace: namespaces[id] })),
-        getNamespaceOwners: (ns: string) => Object.keys(namespaces).filter((id) => namespaces[id] === ns),
+        getNamespaceAddressOwners: (ns: string) => Object.keys(namespaces).filter((id) => namespaces[id] === ns),
     };
 }
 

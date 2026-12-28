@@ -83,6 +83,7 @@ const de = {
         runFlow: 'Flow ausführen',
         failed: 'Fehlgeschlagen',
         waitingForInput: 'Wartet auf Eingabe',
+        completedWithFailures: 'abgeschlossen, fehlgeschlagene Schritte: {{failed}}',
         result: 'Ergebnis',
         pausedAtScreen: 'Dieser Lauf ist am Bildschirm {{node}} angehalten.',
         continueRun: 'Lauf fortsetzen',

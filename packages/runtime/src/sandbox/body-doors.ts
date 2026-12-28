@@ -57,7 +57,7 @@ import {
   type BodyMailSendInput,
 } from '@objectstack/spec/data';
 import type { EmailAddress, IEmailService, SendEmailInput } from '@objectstack/spec/contracts';
-import { APP_AUTOMATION_ELEVATION, boundCallerMail, mailAddressOf } from '@objectstack/core';
+import { APP_AUTOMATION_ELEVATION, APP_AUTOMATION_OWNER, boundCallerMail, mailAddressOf } from '@objectstack/core';
 
 /** Who is calling, as the host resolved it for one body invocation. */
 export interface BodyDoorCaller {
@@ -220,7 +220,8 @@ function refuseOverRecordedLimits(message: BodyMailSendInput): void {
 }
 
 /**
- * The caller's read scope: the context with the body's elevation taken off.
+ * The caller's read scope: the context with the body's elevation, and whose
+ * body it is, taken off.
  * An action body's engine context is the caller's envelope elevated
  * (`buildActionExecutionContext`); this hands back the envelope. No context is
  * a scope with no principal.
@@ -232,6 +233,7 @@ export function callerScopeOf(context: Record<string | symbol, unknown> | undefi
     delete out[APP_AUTOMATION_ELEVATION];
     delete out.isSystem;
   }
+  delete out[APP_AUTOMATION_OWNER];
   return out;
 }
 

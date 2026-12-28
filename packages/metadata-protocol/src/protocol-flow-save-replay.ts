@@ -131,6 +131,30 @@ export async function flowSaveReplaysRetired(
 }
 
 /**
+ * The canonical body a re-saved flow is stored as, with one question left open:
+ * a stored `errorHandling.strategy: 'continue'` keeps its word. It never took
+ * effect, so the conversion reads it as `'fail'`; whether the flow should go on
+ * past a failed step is its owner's to say, and Studio asks for as long as the
+ * word is stored. A save of something else is no answer, so it does not write
+ * one. Every other conversion's result is stored as it is.
+ *
+ * The word reaches this in a re-save of a flow stored with it, and in a write
+ * the server itself makes: a new flow that says it is refused before. A door
+ * that hands over a converted body, as the stored migration pass and a package
+ * duplicate do, has written `'fail'` already, and that is stored.
+ */
+export function storableFlowBody(body: unknown, canonical: unknown): unknown {
+    const said = strategyOf(body);
+    if (said !== 'continue' || strategyOf(canonical) === said) return canonical;
+    const flow = canonical as { errorHandling: Record<string, unknown> };
+    return { ...flow, errorHandling: { ...flow.errorHandling, strategy: said } };
+}
+
+function strategyOf(body: unknown): unknown {
+    return (body as { errorHandling?: { strategy?: unknown } } | null | undefined)?.errorHandling?.strategy;
+}
+
+/**
  * [#21982] The body a flow is JUDGED in when the save door's canonicalizer did
  * not resolve or threw: the request body with the spec's ADR-0087 D2
  * conversions applied (`applyConversionsToFlow`), the full chain minus

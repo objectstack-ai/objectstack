@@ -24,7 +24,12 @@
  *    a fixed topic registers it at its own seam, and there is no list here.
  *  - **flow**: the topic each `notify` step of this environment's flows names.
  *    A step that names none sends under `notify` (the step's own default), so
- *    `notify` is listed for it. Flows are the environment's metadata, not an
+ *    `notify` is listed for it. A step inside a `loop`, `parallel` or
+ *    `try_catch` region is a step of the flow like any other. The topic is
+ *    served with the name of the email template its steps send
+ *    (`flow-topic-names.ts`), and with no description: a template carries no
+ *    text for the reader on when it is sent. A topic with no such name is
+ *    listed by its key. Flows are the environment's metadata, not an
  *    organization's (ADR-0131 D6): every organization of the environment runs
  *    the same flows, so every organization is offered the same flow topics.
  *  - **stored**: the distinct `sys_notification.topic` values the CALLER'S
@@ -56,6 +61,7 @@
  * list only tells the console which values that refusal accepts.
  */
 
+import { collectFlowGraphs } from '@objectstack/spec/automation';
 import { TEMPLATE_CHANNELS } from './objects/notification-template.object.js';
 import type { RenderedNotificationTopic } from './notification-topic-registry.js';
 
@@ -75,15 +81,19 @@ export interface PreferenceTopicOption {
     wildcard: boolean;
     /** Every source that names this topic; empty on the wildcard. */
     sources: PreferenceTopicSource[];
-    /** The name its sending feature registered, in the caller's language; absent on a topic no feature registered. */
+    /**
+     * The topic's name in the caller's language: the one its sending feature
+     * registered, else the one its flow steps' templates give
+     * (`flow-topic-names.ts`). Absent when it has neither.
+     */
     label?: string;
-    /** When the topic fires, as its sending feature registered it; absent with `label`. */
+    /** When the topic fires, as its sending feature registered it; absent on a topic no feature registered. */
     description?: string;
     /**
      * The payload members a template for the topic may use, as registered.
-     * Absent with `label`, and absent on a registered topic whose sender has
-     * not declared its variables: there the generic ones apply. `[]` means the
-     * sender declared that it sends none.
+     * Absent on a topic no feature registered, and on a registered topic whose
+     * sender has not declared its variables: there the generic ones apply.
+     * `[]` means the sender declared that it sends none.
      */
     variables?: PreferenceTopicVariable[];
 }
@@ -136,6 +146,24 @@ export interface PreferenceOptionsSources {
      * (`MessagingService.notificationTopics`), rendered in `locale`.
      */
     registeredTopics?(locale: string | undefined): readonly RenderedNotificationTopic[];
+    /**
+     * The names, in `locale`, of the topics these `notify` steps send
+     * (`readFlowTopicNames`). Asked once per read, for the steps whose topic
+     * no feature registered. A read that fails rejects, as `readFlows` does.
+     */
+    flowTopicNames?(steps: readonly NotifyStep[], locale: string | undefined): Promise<ReadonlyMap<string, string>>;
+}
+
+/** One `notify` step of the environment's flows. */
+export interface NotifyStep {
+    /** The topic it sends under: its own, or {@link NOTIFY_STEP_DEFAULT_TOPIC}. */
+    topic: string;
+    /** The email template it names, as the delivery reads it; absent on a step with an inline title. */
+    template?: string;
+    /** The name of the flow the step is in. */
+    flow?: string;
+    /** The package the flow is served under. */
+    packageId?: string;
 }
 
 /** The event object whose stored topics are listed. */
@@ -170,7 +198,9 @@ export async function readPreferenceOptions(
         registered.set(t.topic, t);
         add(t.topic, 'platform');
     }
-    for (const topic of notifyStepTopics(await sources.readFlows())) add(topic, 'flow');
+    const steps = notifySteps(await sources.readFlows());
+    for (const step of steps) add(step.topic, 'flow');
+    const flowNames = await sources.flowTopicNames?.(steps.filter((s) => !registered.has(s.topic)), locale);
     for (const topic of await storedTopics(sources.getData(), organizationId)) add(topic, 'stored');
 
     const order: PreferenceTopicSource[] = ['platform', 'flow', 'stored'];
@@ -178,6 +208,7 @@ export async function readPreferenceOptions(
         { value: PREFERENCE_WILDCARD, wildcard: true, sources: [] },
         ...[...bySource.keys()].sort().map((value): PreferenceTopicOption => {
             const r = registered.get(value);
+            const flowName = flowNames?.get(value);
             return {
                 value,
                 wildcard: false,
@@ -190,7 +221,9 @@ export async function readPreferenceOptions(
                               ? { variables: r.variables.map((v) => ({ name: v.name, description: v.description })) }
                               : {}),
                       }
-                    : {}),
+                    : flowName !== undefined
+                      ? { label: flowName }
+                      : {}),
             };
         }),
     ];
@@ -211,25 +244,43 @@ export async function readPreferenceOptions(
 }
 
 /**
- * The topics the `notify` steps of `flows` send under: a step's own string
- * `topic`, or {@link NOTIFY_STEP_DEFAULT_TOPIC} for a step that names none.
- * Each flow is read as the protocol hands it: the document, or an `{ item }`
- * wrapper around it.
+ * Every `notify` step of `flows`, one inside a structured region included. A
+ * step sends under its own string `topic`, or {@link NOTIFY_STEP_DEFAULT_TOPIC}
+ * when it names none. Its template is `config.template`, else the `template`
+ * of its literal `payload`, trimmed: what the step hands the delivery
+ * (`notify-node.ts`). Each flow is read as the protocol hands it: the
+ * document, or an `{ item }` wrapper around it.
  */
-export function notifyStepTopics(flows: readonly unknown[] | undefined): string[] {
-    const topics = new Set<string>();
+export function notifySteps(flows: readonly unknown[] | undefined): NotifyStep[] {
+    const steps: NotifyStep[] = [];
     for (const entry of flows ?? []) {
-        const flow = entry && typeof entry === 'object' && 'item' in entry ? (entry as { item: unknown }).item : entry;
-        const nodes = (flow as { nodes?: unknown } | null | undefined)?.nodes;
-        if (!Array.isArray(nodes)) continue;
-        for (const node of nodes) {
-            if (!node || typeof node !== 'object' || (node as { type?: unknown }).type !== 'notify') continue;
-            const topic = ((node as { config?: { topic?: unknown } }).config ?? {}).topic;
-            if (typeof topic === 'string' && topic !== '') topics.add(topic);
-            else if (topic === undefined || topic === null || topic === '') topics.add(NOTIFY_STEP_DEFAULT_TOPIC);
+        const flow = (entry && typeof entry === 'object' && 'item' in entry ? (entry as { item: unknown }).item : entry) as
+            | { name?: unknown; _packageId?: unknown; nodes?: unknown }
+            | null
+            | undefined;
+        if (!Array.isArray(flow?.nodes)) continue;
+        const flowName = textOf(flow.name);
+        const packageId = textOf(flow._packageId);
+        for (const node of collectFlowGraphs({ nodes: flow.nodes }).flatMap((graph) => graph.nodes)) {
+            if (node.type !== 'notify') continue;
+            const config = (node.config ?? {}) as { topic?: unknown; template?: unknown; payload?: unknown };
+            const topic = config.topic ?? '';
+            if (typeof topic !== 'string') continue;
+            const template = textOf(config.template) ?? textOf((config.payload as { template?: unknown } | null | undefined)?.template);
+            steps.push({
+                topic: topic === '' ? NOTIFY_STEP_DEFAULT_TOPIC : topic,
+                ...(template !== undefined ? { template } : {}),
+                ...(flowName !== undefined ? { flow: flowName } : {}),
+                ...(packageId !== undefined ? { packageId } : {}),
+            });
         }
     }
-    return [...topics];
+    return steps;
+}
+
+/** A non-blank string, trimmed; `undefined` for anything else. */
+function textOf(value: unknown): string | undefined {
+    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
 /** The distinct stored topics of one organization; none without an organization or an engine. */

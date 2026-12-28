@@ -372,9 +372,9 @@ describe.each<Source>(['server', 'client'])('a %s-grouped grid draws a date-fami
       await settledChips(ds, ['This week', 'August', 'Q4 opening']);
       // amer's latest is "This week", apac's only dated row is "August", and
       // emea's two rows share one instant.
-      expect(chipOf('amer')).toBe(`max: ${cellOfRow('This week', 'Closed At')}`);
-      expect(chipOf('apac')).toBe(`max: ${cellOfRow('August', 'Closed At')}`);
-      expect(chipOf('emea')).toBe(`max: ${cellOfRow('Q4 opening', 'Closed At')}`);
+      expect(chipOf('amer')).toBe(`Latest: ${cellOfRow('This week', 'Closed At')}`);
+      expect(chipOf('apac')).toBe(`Latest: ${cellOfRow('August', 'Closed At')}`);
+      expect(chipOf('emea')).toBe(`Latest: ${cellOfRow('Q4 opening', 'Closed At')}`);
       for (const key of ['amer', 'apac', 'emea']) {
         expect(chipOf(key)).not.toMatch(/NaN|\d{4}-\d{2}-\d{2}T/);
       }
@@ -385,9 +385,9 @@ describe.each<Source>(['server', 'client'])('a %s-grouped grid draws a date-fami
     it('a `min` reads the Period Start cell of the group\'s earliest row', async () => {
       const ds = renderGrouped(source, [{ field: 'region' }], { date: format }, [{ field: 'period_start', type: 'min' }]);
       await settledChips(ds, ['September', 'August', 'Q4 opening']);
-      expect(chipOf('amer')).toBe(`min: ${cellOfRow('September', 'Period Start')}`);
-      expect(chipOf('apac')).toBe(`min: ${cellOfRow('August', 'Period Start')}`);
-      expect(chipOf('emea')).toBe(`min: ${cellOfRow('Q4 opening', 'Period Start')}`);
+      expect(chipOf('amer')).toBe(`Earliest: ${cellOfRow('September', 'Period Start')}`);
+      expect(chipOf('apac')).toBe(`Earliest: ${cellOfRow('August', 'Period Start')}`);
+      expect(chipOf('emea')).toBe(`Earliest: ${cellOfRow('Q4 opening', 'Period Start')}`);
     });
   });
 
@@ -400,9 +400,9 @@ describe.each<Source>(['server', 'client'])('a %s-grouped grid draws a date-fami
     await settledChips(ds, []);
     // Held until the definition lands: the faces are read off it.
     await vi.waitFor(() => {
-      expect(chipOf('amer')).toBe('max: 120.25');
-      expect(chipOf('apac')).toBe('max: 40');
-      expect(chipOf('emea')).toBe('max: 900');
+      expect(chipOf('amer')).toBe('Max: 120.25');
+      expect(chipOf('apac')).toBe('Max: 40');
+      expect(chipOf('emea')).toBe('Max: 900');
     });
     if (source === 'server') {
       // Dropped before the header query is compiled: the server is not asked
@@ -414,14 +414,14 @@ describe.each<Source>(['server', 'client'])('a %s-grouped grid draws a date-fami
     }
   });
 
-  it('CONTROL — a numeric `min` / `max` / `avg` still prints the number as before', async () => {
+  it('CONTROL — a numeric `min` / `max` / `avg` prints the number, not a time', async () => {
     const ds = renderGrouped(source, [{ field: 'region' }], {}, [
       { field: 'amount', type: 'min' },
       { field: 'amount', type: 'avg' },
     ]);
     await settledChips(ds, []);
-    expect(chipOf('amer')).toBe('min: 80.50avg: 100.38');
-    expect(chipOf('emea')).toBe('min: 300avg: 600');
+    expect(chipOf('amer')).toBe('Min: 80.5Avg: 100.38');
+    expect(chipOf('emea')).toBe('Min: 300Avg: 600');
   });
 });
 

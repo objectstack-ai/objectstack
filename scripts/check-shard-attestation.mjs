@@ -1119,6 +1119,22 @@ export function invokesScript(runText, flag) {
 }
 
 /**
+ * The `--total` a `run:` block hands this script's `--emit`, as the word
+ * `emit()` itself would read (`argValue`: the word after the first `--total`),
+ * or `undefined` when it hands none. `--total=14` is `undefined` here because
+ * `emit()` does not read that spelling either. Pure.
+ *
+ * @param {unknown} runText a step's `run:` string
+ */
+export function emittedTotal(runText) {
+  const command = shellCommands(runText).find((candidate) => invokes(candidate, SCRIPT_BASENAME, '--emit'));
+  if (command === undefined) return undefined;
+  const words = commandWords(command).map(({ word }) => word);
+  const at = words.indexOf('--total');
+  return at === -1 ? undefined : words[at + 1];
+}
+
+/**
  * Scan `.github/workflows/ci.yml` and hold the gates to their own declaration.
  *
  * The whole point of "declared = enforced" is that the roster the gate counts
@@ -1378,6 +1394,16 @@ export async function scanWorkflow(root) {
             `Anything after them can fail the job while its credential already counts as a pass (#6082).`,
         );
         continue;
+      }
+      // The credential's own id carries `--total`, so an emit step left behind
+      // by a matrix change publishes `dogfood-1-of-4` where the gate counts
+      // `dogfood-1-of-6`: every queue group red, and nothing red before it.
+      const emitted = emittedTotal(emit.run);
+      if (emitted !== String(total)) {
+        problems.push(
+          `job '${leg.job}' declares ${total} shard(s), but its attestation step passes --total ${emitted ?? '(none)'} — each credential would ` +
+            `name a roster the gate does not count, so '${id}' goes red on every run. Pass --total ${total}.`,
+        );
       }
       const targetNeeds = Array.isArray(target.needs) ? target.needs : target.needs ? [target.needs] : [];
       const seedOnlyGuard = emit.if === SEED_ONLY_CREDENTIAL_IF && upload.if === SEED_ONLY_CREDENTIAL_IF;
@@ -1907,11 +1933,12 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '#43281 a pull request that owes its tests: no cancelled or unexplained skip passes': 14,
   '#43502 a merge queue build: one package’s shards, counted, and an empty plan is green': 7,
   '#43281 the static guard holds a draft-held gate to its if:, its name and the owed flag': 17,
+  'the static guard holds the emit --total to the matrix size': 14,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 29;
+const SELF_TEST_BATTERY_FLOOR = 30;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -3174,6 +3201,22 @@ async function selfTest() {
       hasProblem(await fixture('an expression job name', (s) => s.replace('    name: Dogfood Verify CLI\n', '    name: Dogfood Verify CLI (${{ github.event_name }})\n')), '#22606', "job 'dogfood-verify' is named"),
       "#22606: a leg name the runtime cannot read from text ⇒ red — its check run could never be found",
     );
+
+    // ── the emit step's own --total ──────────────────────────────────────────
+    battery('the static guard holds the emit --total to the matrix size');
+    for (const id of baseline.attesterIds) {
+      const size = id === 'dogfood-verify' ? 1 : shardTotal(good, id); // the one leg with no matrix
+      const { problems } = await fixture(`${id} emits another --total`, inJob(id, ` --total ${size} `, ` --total ${size + 1} `));
+      assert(
+        problems.length === 1 && problems[0].includes(`job '${id}' declares ${size} shard(s)`) && problems[0].includes(`--total ${size + 1}`),
+        `an emit step of '${id}' whose --total is not its matrix size ⇒ exactly one red, naming both numbers (got ${JSON.stringify(problems)})`,
+      );
+    }
+    assert(['test', 'dogfood', 'test-ui'].every((id) => baseline.attesterIds.includes(id)), 'the loop above covered every sharded job that attests');
+    assert(hasProblem(await fixture('dogfood emits no --total', inJob('dogfood', / --total \d+ /, ' ')), "job 'dogfood'", '--total (none)'), 'an emit step with no --total ⇒ red');
+    assert(emittedTotal('node scripts/check-shard-attestation.mjs --emit \\\n  --job a --shard 1 --total "6" --out x') === '6', 'emittedTotal reads a continued line and a quoted value');
+    assert(emittedTotal('echo --total 4\nnode scripts/check-shard-attestation.mjs --emit --total 6') === '6', "emittedTotal reads the emit command's own --total, not a neighbour's");
+    assert(emittedTotal('node scripts/check-shard-attestation.mjs --emit --total=6') === undefined, 'emittedTotal: `--total=6` is no value, as emit() reads none from it');
 
     // ── #22653: every matrix leg can be asked, so test-gate owes it too ──────
     // A partially attested cancelled matrix asks each unattested shard's own

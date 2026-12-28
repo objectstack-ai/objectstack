@@ -17,6 +17,8 @@ Three draft doors naming no package now give one answer where the name's draft a
 - **One enabled draft holder, beside active rows bound to two or more packages, or beside a disabled holder while the registry counts a second enabled holder of the name.** All three doors serve that package's draft, and the strict draft read now gives its `version` (it answered `version: null`).
 - **Only disabled packages hold drafts.** No pending draft: the strict draft read answers `404 NO_DRAFT`, the preview serves the published read, and the layered draft layer is `null`.
 
+Beside stored rows of two or more enabled packages and of a disabled one, the read and the preview of an `action`, a `skill` and the other types the changeset `44158-stored-row-out-of-the-shippers-slot` lists answer `409` whatever draft is stored.
+
 Unchanged: a read that names its package, a stored package-unbound draft, and every arrangement whose draft address is not ambiguous.
 
 To read one package's draft, name it: add `?package=<id>` on the REST door, or pass `packageId` in process.

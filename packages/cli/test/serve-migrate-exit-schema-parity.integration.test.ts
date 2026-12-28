@@ -50,6 +50,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import { ONE_UTC_DAY } from '../src/utils/__tests__/utc-day.js';
 import { CLI, E2E_SECRET_KEY, KERNEL_ASSIGNED_PORT, childEnv } from './helpers/serve-process.js';
 
 /** The fixture app's own object; its table proves the config was loaded. */
@@ -105,6 +106,8 @@ function migrateAndExit(label: string, extraArgs: string[]): Promise<MigrateRun>
           OS_DISABLE_CONSOLE: '1',
           OS_SECRET_KEY: E2E_SECRET_KEY,
           OS_MIGRATE_AND_EXIT: '1',
+          // One day for both runs: a rotated table's name holds its UTC day.
+          NODE_OPTIONS: [process.env.NODE_OPTIONS, ONE_UTC_DAY].filter(Boolean).join(' '),
         }),
         stdio: ['ignore', 'pipe', 'pipe'],
       },

@@ -140,6 +140,17 @@ function withRequiredFieldsHint(
   return { ...result, error: `${sentence}${/[。！？]$/u.test(sentence) ? '' : ' '}${hint}` };
 }
 
+/**
+ * A failure whose sentence is the console's own (it names a pack key) reads in
+ * the session's language (objectstack#42846). The key is spent here: what the
+ * runner's toast and the params dialog show is `error`.
+ */
+function inSessionLanguage(result: ActionResult, t: ConsoleServerActionTranslate): ActionResult {
+  const { errorKey, ...rest } = result;
+  if (errorKey === undefined || !result.error) return result;
+  return { ...rest, error: t(errorKey, result.error) || result.error };
+}
+
 /** Minimal HTML escape for locale strings interpolated into the spinner document. */
 function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -259,7 +270,7 @@ export function createConsoleServerActionHandler(opts: ConsoleServerActionOption
         closeTab(preOpenedTab);
         // Don't toast here — the ActionRunner's post-execution hook surfaces
         // `error` as a toast; toasting here too double-fires it.
-        return withRequiredFieldsHint(result, action, t);
+        return withRequiredFieldsHint(inSessionLanguage(result, t), action, t);
       }
       // ── redirectUrl convention ────────────────────────────────────────
       // Read off the HANDLER's return value, not the action envelope wrapping

@@ -64,9 +64,14 @@ export * from './readable-ids-conformance';
 // on ADR-0139 D1's device; no operator, so no request can spell it. Nothing
 // writes it until plugin-sharing's switch (ADR-0155 plan step 6).
 export * from './shared-record-ids';
-// [ADR-0155 D4] What `SharedRecordIds` shares with ADR-0147's leaf, built once in
-// the two-leaf shape: the fixed inner read's description, and the brand
-// dispatch the comparand door's `admitFixedReadLeaves` option reads.
+// [ADR-0170 D3] `UnitSharedRecordIds` — the second leaf over sys_record_share:
+// "the ids of object X's records it grants to one of these business units", by
+// one type of unit row. Its own brand; it carries the person the units were read
+// for, which the engine seam checks. Nothing writes it yet.
+export * from './unit-shared-record-ids';
+// [ADR-0155 D4] What the fixed-read leaves share, built once: the fixed inner
+// read's description, and the brand dispatch the comparand door's
+// `admitFixedReadLeaves` option reads.
 export * from './fixed-read-leaf';
 // [ADR-0155 D4] One conformance case-set for the fixed-read leaves, a set of
 // cases per leaf: what an evaluator answers, and what the engine seam admits.
@@ -196,6 +201,9 @@ export * from './wall-clock';
 // beside the filter lowering that anchors a bare day with it;
 // `@objectstack/core` re-exports it.
 export * from './day-start';
+// The canonical date-bucket keys and the calendar span of each, on the two
+// modules above; `@objectstack/core` re-exports them.
+export * from './date-bucket';
 export * from './work-calendar';
 // [ADR-0053 D-D1, amended 2026-09-30 — #5930] The shared `FilterCondition →
 // FilterCondition` lowering the seams run once, after the comparand doors and
@@ -240,6 +248,8 @@ export * from './field.zod';
 // [ADR-0146 D10] The customer extension rules on a base object's fields: the
 // `__c` reservation and the base-field display-property whitelist.
 export * from './field-customization';
+// [ADR-0168 D3.1] What a stored default visibility says: who reads, who changes.
+export * from './default-visibility';
 // [ADR-0144 Open item 3] The CLDR fraction digits per currency — the checked-in
 // CLDR snapshot whose key set is the `iso_4217_currency` value domain. Its
 // digit counts are CLDR's, which differ from ISO 4217's minor units for some
@@ -272,6 +282,9 @@ export * from './field-history-default';
 // The plain-text face of a markdown / html / richtext value (#40112, #40138): one
 // reading for plugin-audit's activity summary writer and objectui's change line.
 export * from './field-plain-text';
+// The marks and the words of a comment (#44020): one reading for the Console's
+// comment and for the notice plugin-audit writes about it.
+export * from './comment-text';
 // The unknown-authoring-key lint's CORE — comparator, finding shape, curated
 // guidance tables (#3786). Kept frontend-safe: the stack WALKER that imports
 // every schema lives in kernel/metadata-authoring-lint.ts, so this subpath's
@@ -312,6 +325,28 @@ export * from './recycle-bin.zod';
 // carrying NO `filter` key, so the `where`/`filter` mixing the engine refuses
 // on a value disagreement is a compile error instead of a runtime throw.
 export * from './hook-api';
+// The app's own objects as types: the map `os generate types` extends, the row
+// and write types read from it, and `ctx.api` of a body over them.
+export type {
+  AppAggregateQuery,
+  AppCountQuery,
+  AppExpandQuery,
+  AppFieldName,
+  AppFieldOperators,
+  AppLinkName,
+  AppObjectName,
+  AppObjects,
+  AppQuery,
+  AppRecord,
+  AppRecordExpanded,
+  AppRecordWrite,
+  AppSort,
+  AppWhere,
+  BodyApi,
+  BodyObjectApi,
+  BodyObjectName,
+} from './app-objects';
+export type { BatchHookContext, BatchHookEventType, BatchHookRecord, BodyContext, BodyLog, BodyMailContext, HookBodyContext, HookWriteEventType } from './body-context';
 // The bulk-write hook dispatch contract (ADR-0058 Addendum II) — what a
 // predicate (`multi: true`) write hands a lifecycle hook in BOTH phases: per-row
 // dispatch, per-row `previous`, a batch-scoped payload, and one budget ceiling
@@ -321,6 +356,9 @@ export * from './hook-api';
 // flag per event so "not yet" can never read as "yes".
 export * from './bulk-write-hook-conformance';
 export * from './mapping.zod';
+// [#32062, ADR-0153 D1–D4] The one judgement of a mapping that names a source, asked by
+// `defineStack` and by the metadata door (`@objectstack/lint`).
+export * from './sourced-mapping';
 export * from './picklist.zod';
 export * from './data-engine.zod';
 export * from './driver.zod';
@@ -487,6 +525,10 @@ export * from './private-object-owner';
 // it) so `@objectstack/lint` — spec-only by contract — can warn at author time.
 export * from './injected-system-column-provenance';
 
+// The child field a roll-up that names no `relationshipField` reads through
+// (#44748): one answer for the engine, the publish check and the Console.
+export * from './summary-relation';
+
 // controlled_by_parent master predicate (ADR-0055 §1, #23272) — the single
 // source for "does this object satisfy the exactly-one-master rule" and "does
 // this field count as its master". Read by `ObjectSchema`'s refinement, the
@@ -514,7 +556,13 @@ export * from './record-currency-path';
 // and Studio, so the four cannot drift.
 export * from './related-list-body-table';
 export * from './related-list-entry';
+export * from './related-list-record-link.zod';
 
 // Feed & Activity Protocol — retains only the UI activity-timeline config enums
 // (FeedItemType / FeedFilterMode); the feed backend contracts were retired (ADR-0052 §5).
 export * from './feed.zod';
+
+// The one reading of an object's resolvable query-field set — shared by the
+// data door's field-existence checks and the engine's read-path undeclared-name
+// refusal, so the two decide a query name the one way.
+export * from './declared-field-set';

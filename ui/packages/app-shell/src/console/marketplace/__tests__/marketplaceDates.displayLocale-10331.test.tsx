@@ -83,6 +83,9 @@ vi.mock('../marketplaceApi', () => ({
 vi.mock('../../../assistant/assistantBus', () => ({ emitMetadataRefresh: () => {} }));
 vi.mock('../../../providers/MetadataProvider', () => ({ useMetadata: () => ({ refresh: () => {} }) }));
 
+// The module graph reaches this on demand; its first load is paid here, during
+// collection (`pnpm check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtime-config';
 import { MarketplacePage } from '../MarketplacePage';
 
@@ -125,7 +128,7 @@ async function relativeLine(locale: string): Promise<string> {
   underSession(locale, <MarketplacePage />);
   const card = await screen.findByTestId('marketplace-card-com.acme.crm');
   // The relative time is the card's last line; the version badge sits beside it.
-  const text = card.querySelector('span.ml-auto')?.textContent ?? '';
+  const text = card.querySelector('span.ms-auto')?.textContent ?? '';
   cleanup();
   return text;
 }

@@ -2,8 +2,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * check-keyed-text-bounds (#12147) -- a text-family column that a DECLARED
- * INDEX keys on must declare a `maxLength`.
+ * check-keyed-text-bounds (#12147, #43192) -- a text-family column that an
+ * index keys on must declare a `maxLength`, and a plain key must fit in the
+ * 3072 bytes MySQL allows. Both are asked of the indexes an object declares AND
+ * of the ones the SQL driver adds on its own.
  *
  *   node scripts/check-keyed-text-bounds.mjs              # judge the tree
  *   node scripts/check-keyed-text-bounds.mjs --list       # the full sweep, per object
@@ -46,11 +48,9 @@
  * published surfaces to serve a test, and a leaf conformance package grows a
  * dependency edge per plugin forever.
  *
- * So this is the idiom the repo already blesses for dependency-free detection
- * -- "a detector with no dependencies cannot itself fail to resolve in CI",
- * per `check:cross-package-test-inputs`. Node builtins plus the shared comment
- * mask, nothing else: it runs against an empty `node_modules`, so a reviewer
- * can run it in place and CI cannot fail it for the wrong reason.
+ * So this reads source. It needs an install and no build: the driver's own
+ * answers (below) are evaluated from its TypeScript, because the lint job has no
+ * `dist/`.
  *
  * ## The price of a source scan, and the two things that pay it
  *
@@ -64,16 +64,16 @@
  *     `Field.<builder>`, a field whose `type` is not a string literal, a
  *     `maxLength` that is not a literal, an index entry that is not an object
  *     literal, an index keying a column the object does not declare. The
- *     refusals are only raised for columns a declared index actually KEYS, so
+ *     refusals are only raised for columns an index actually KEYS, so
  *     an unrelated authoring style elsewhere in the object costs nothing.
  *     `--list` prints every unclassified-but-unkeyed field, so the population
  *     that is being tolerated is visible rather than assumed.
  *
  *  2. **Vacuity floors.** A sweep that finds nothing because it swept nothing
- *     reports exactly what a clean tree reports. Four counts have floors --
- *     object files walked, object declarations parsed, index entries read,
- *     text-family fields seen -- and the fifth, the KEYED text columns that are
- *     the judged population, has the strictest one. Below any floor the gate
+ *     reports exactly what a clean tree reports. Five counts have floors --
+ *     object files walked, object declarations parsed, declared index entries
+ *     read, indexes the driver adds, text-family fields seen -- and the sixth,
+ *     the KEYED text columns, has the strictest one. Below any floor the gate
  *     refuses (`exit 2`) instead of passing.
  *
  * ## The provenance of a floor, and how to reproduce it
@@ -102,18 +102,10 @@
  *     itself reproduces on the landing commit (or on the ref with that PR's diff
  *     applied).
  *
- * All five counts are source-only, so where the tree is available the
- * re-derivation is cheap: no install and no build. The first record
- * (113/118/255/594/151, ref `fa5d137ab0`, written by a PR whose diff declared no
- * object) re-derived at its ref on 2026-08-29 -- exactly the record, which is
- * the measurement that ruled out "the original count was written wrong". The
- * current record is C3 stage 8's: 111/116/236/592/148, re-derived on 2026-10-13
- * on the stage-8 tree (ref `6d7f4df3c9` plus the stage-8 diff). Against the ref
- * alone the instrument reads 115/120/248/612/152. The difference is the four
- * retired security-catalog object files (-4 files, -4 objects, -12 index
- * entries, -21 text fields, -5 keyed columns), less one text field the same diff
- * adds: `sys_user_permission_set.permission_set_id` became `Field.text` and is
- * keyed by its unique index (+1 text field, +1 keyed column).
+ * All six counts are source-only, so where the tree is available the
+ * re-derivation is cheap: an install and no build. The current record was taken
+ * when the indexes the driver adds joined the sweep (#43192), by a PR whose diff
+ * declares no object, so it re-derives on the ref itself.
  *
  * ⚠️ A SHALLOW clone cannot do this at all -- `MEASURED.ref` predates the
  * default checkout window, so the commit is simply absent. That is why the
@@ -162,15 +154,40 @@
  * joining or leaving the family is a decision someone makes here rather than a
  * silent widening of what goes unpoliced.
  *
- * ## Scope: `maxLength` presence, deliberately -- not the >768 ceiling
+ * ## The indexes the driver adds on its own
  *
- * Route A's rule is "a keyed text-family column declares a bound". Whether a
- * declared bound is small enough for MySQL's utf8mb4 key-part ceiling (768
- * characters) is a DIFFERENT class with a different disposition -- #11627 for
- * the UNIQUE half (carried on a hash-shadow column) and #11701 for the
- * non-unique half (no shadow is possible; the column must be keyable or the
- * index must go). Those two are not folded in here, and the `platform-objects`
- * pin's `#11701` describe stays exactly where it is for that reason.
+ * Schema sync builds indexes no object declares: one per field-level `unique`,
+ * one per single-valued reference column, `(created_at, id)`, and `(owner_id)`.
+ * `sys_file.owner_id` was an unbounded text column under the last of them, and
+ * MySQL built the table without the index while this gate passed (#43132). So
+ * the gate asks the driver: `uniqueIndexesFromFields`, `normalizeDeclaredIndex`
+ * and `implicitReferenceIndexes` are called, from the driver's own source
+ * (`sql-driver-source-exports.mjs`), on the fields and indexes parsed here. The
+ * list is not copied, so a rule the driver gains is judged the day it lands.
+ *
+ * Each object is asked twice, without and with an organization column, because
+ * the two deployments get different sets, and the union is judged.
+ *
+ * ⚠️ A column the platform INJECTS (`owner_id`, `created_by` and the rest on
+ * most objects) is not in the source, so its index is not seen. Those are
+ * `varchar(255)` references, and one alone is far inside the limit.
+ *
+ * ## The length of a key
+ *
+ * MySQL allows 3072 bytes for ONE key, over all of its columns together, and
+ * charges a `varchar(n)` its declared `n` at 4 bytes a character (utf8mb4). Every
+ * column of `(sealed_object, chain_key, kind)` was bounded, and the key was
+ * 255 + 259 + 255 characters: 3076 bytes, refused (#43132).
+ *
+ * The characters of a column are the driver's answer (`varcharColumnChars`). The
+ * bytes of the columns that hold no text are in `FIXED_KEY_BYTES`, measured.
+ *
+ * Only a PLAIN index is judged on length. MySQL refuses a UNIQUE one just the
+ * same, and the driver then carries it on a hash column (#11627), so it exists
+ * and holds; the passing line counts those. A plain index has no such route: a
+ * hash serves no lookup, so the table is left without it. For the same reason an
+ * unbounded text column keyed only by its own field-level `unique` is named in
+ * the passing line and not failed.
  *
  * ## The authoring shape: `ObjectSchema.create` is the one authorised spelling
  *
@@ -212,7 +229,10 @@
  *
  * ## What a red means
  *
- * A keyed text-family field arrived without a `maxLength`. Do not silence it:
+ * A plain key over 3072 bytes: shorten a column to what its producer writes, or
+ * key fewer columns. There is no allowlist for it.
+ *
+ * Or a keyed text-family field arrived without a `maxLength`. Do not silence it:
  * derive a bound from the value's PRODUCER and declare it, naming the producer
  * in the declaration so it is vetoable in review. If the value genuinely cannot
  * be bounded, add an `ALLOWLIST` row naming why -- and read #11701 first, since
@@ -226,6 +246,7 @@ import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from './invoked-as.mjs';
 import { blank, maskComments, maskCommentsAndLiterals, scanSource } from './js-comment-mask.mjs';
+import { sourceExports } from './sql-driver-source-exports.mjs';
 import { readSqlDriverSource } from './sql-driver-split-source.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
@@ -246,12 +267,15 @@ import { readSqlDriverSource } from './sql-driver-split-source.mjs';
 // remedy is to find what stopped registering.
 const SELF_TEST_BATTERIES = Object.freeze({
   'the emitter-derived family': 6,
+  "the driver's own answers": 8,
+  'the indexes the driver adds': 10,
+  'the length of a key': 13,
   'the detector FIRES': 15,
   'the detector STAYS SILENT': 8,
   'refusals: the shapes it will not guess at': 11,
   'the authoring shape: the factory is the one authorised declaration': 15,
   'the allowlist mechanism, driven on synthetic objects': 10,
-  'the vacuity floors': 5,
+  'the vacuity floors': 6,
   'provenance: the record must stay reproducible, and visibly so': 7,
   'the watch-hint declaration vs the repo-wide walk': 4,
   'package attribution, which the per-package allowlist rests on': 4,
@@ -259,7 +283,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 10;
+const SELF_TEST_BATTERY_FLOOR = 13;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -354,6 +378,30 @@ const EMITTER_ANCHOR = 'keyed ? this.keyableTextLength(field) : null';
  */
 const BUILTIN_COLUMNS = new Set(['id', 'created_at', 'updated_at']);
 
+/** What MySQL allows for one key, over all of its columns (InnoDB, DYNAMIC row format). */
+const MAX_KEY_BYTES = 3072;
+
+/** The bytes utf8mb4 charges a key for one character of a `varchar`. */
+const BYTES_PER_CHAR = 4;
+
+/**
+ * The key bytes of the columns that hold no text, by the column the driver makes
+ * of them. Measured on MySQL 8.0.46: the widest `varbinary` that still fits in a
+ * key beside one such column, taken from 3072.
+ */
+const FIXED_KEY_BYTES = {
+  boolean: 1, // tinyint(1)
+  toggle: 1,
+  date: 3,
+  datetime: 7, // datetime(3)
+  time: 5, // time(3)
+  integer: 4, // int
+  exact: 30, // decimal(65,30), the driver's exact numeric column
+};
+
+/** The type each driver built-in stands for: `id` is a `varchar(255)`, the timestamps are `datetime(3)`. */
+const BUILTIN_FIELDS = { id: { type: 'string' }, created_at: { type: 'datetime' }, updated_at: { type: 'datetime' } };
+
 /**
  * The per-package allowlist: keyed text-family columns this gate does not fail
  * on, each with its package, its disposition and its reason.
@@ -400,28 +448,24 @@ const ALLOWLIST_KINDS = new Set(['unboundable', 'pending']);
 
 const MEASURED = Object.freeze({
   // The base of the PR that last wrote this census; the census is that base
-  // plus the PR's diff. ⚠️ Not a tree the five counts hold on by itself -- see
-  // the header for the recipe that actually reproduces it, and for why that
-  // distinction is not a detail. Immutable, so the record stays reproducible
-  // forever even as `main` moves away from it.
-  // ⛔ Never repoint it without re-running all five counts against the new tree.
-  //
-  // [C3 stage 8] Re-measured, all five, when the four security-catalog row
-  // objects retired (ADR-0131 D3): net 4 files, 4 objects, 12 index entries, 20
-  // text fields and 4 keyed columns fewer (the header itemises it). The census is
-  // the stage-8 tree's, the ref its base.
-  ref: '6d7f4df3c9',
-  files: 111,
-  objects: 116,
-  indexEntries: 236,
-  textFields: 592,
-  keyedTextColumns: 148,
+  // plus the PR's diff -- see the header for the recipe that reproduces it.
+  // Immutable, so the record stays reproducible forever even as `main` moves
+  // away from it.
+  // ⛔ Never repoint it without re-running all six counts against the new tree.
+  ref: '998b98702d',
+  files: 149,
+  objects: 154,
+  indexEntries: 302,
+  addedIndexes: 217,
+  textFields: 839,
+  keyedTextColumns: 207,
 });
-const MIN_FILES = 105;
-const MIN_OBJECTS = 110;
-const MIN_INDEX_ENTRIES = 210;
-const MIN_TEXT_FIELDS = 550;
-const MIN_KEYED_TEXT_COLUMNS = 140;
+const MIN_FILES = 140;
+const MIN_OBJECTS = 145;
+const MIN_INDEX_ENTRIES = 270;
+const MIN_ADDED_INDEXES = 200;
+const MIN_TEXT_FIELDS = 770;
+const MIN_KEYED_TEXT_COLUMNS = 190;
 
 const SKIP_DIRS = new Set([
   '.git', 'node_modules', 'dist', 'build', 'coverage', '.turbo', '.next', '.cache', '.changeset',
@@ -609,6 +653,15 @@ function readBound(struct, start, end) {
   return { kind: 'opaque', text };
 }
 
+/** `unique:` / `multiple:` as declared: a boolean, a string, `undefined` when absent, or `{ opaque }`. */
+function readFlag(struct, masked, prop) {
+  if (prop === undefined) return undefined;
+  const [a, b] = trimSpan(struct, prop.start, prop.end);
+  const text = struct.slice(a, b);
+  if (text === 'true' || text === 'false') return text === 'true';
+  return stringValue(struct, masked, a, b) ?? { opaque: text };
+}
+
 function lineStarts(source) {
   const starts = [0];
   for (let i = 0; i < source.length; i += 1) if (source[i] === '\n') starts.push(i + 1);
@@ -674,6 +727,72 @@ export function readTextFamilyFromEmitter(root) {
   }
   if (labels.length === 0) return { error: `no \`case\` labels precede the keyed-text arm in ${EMITTER_FILE}.` };
   return { family: labels.sort() };
+}
+
+// ---------------------------------------------------------------------------
+// The driver's own answers: the indexes it adds, and how wide a column is
+
+const DRIVER_SRC = 'packages/drivers/driver-sql/src';
+
+/**
+ * The driver's rules, called from its source at `root`. A name that moved or a
+ * module that cannot be read THROWS, on this call and not in the middle of a
+ * sweep: a rule that quietly answered "no indexes" is the pass this gate must
+ * not give.
+ */
+export function readDriverIndexRules(root) {
+  const read = sourceExports(root);
+  const { uniqueIndexesFromFields, normalizeDeclaredIndex, implicitReferenceIndexes } = read(`${DRIVER_SRC}/schema-drift.ts`);
+  const { ColumnCreationFacet: facet } = read(`${DRIVER_SRC}/sql-driver-column-creation.ts`);
+  const { numericColumnFor } = read('packages/spec/src/data/numeric-column-representation.ts');
+  const organizationColumn = read('packages/spec/src/system/constants/system-names.ts').SystemFieldName.ORGANIZATION_ID;
+  const host = {
+    declaredVarcharLength: facet.declaredVarcharLength,
+    keyableTextLength: facet.keyableTextLength,
+    // A database built today keeps a file id, not a JSON envelope.
+    mediaColumnIsJson: () => false,
+  };
+
+  /** Every index schema sync builds for one object, declared ones normalized, `added` on the rest. */
+  const keysOf = (table, fields, declaredIndexes) => {
+    const byKey = new Map();
+    const put = (index, added) => {
+      const id = `${index.unique}\0${index.columns.join('\0')}`;
+      const known = byKey.get(id);
+      if (known === undefined) byKey.set(id, { ...index, added });
+      else if (!added) known.added = false;
+    };
+    for (const tenantField of [null, organizationColumn]) {
+      for (const d of declaredIndexes) {
+        const index = normalizeDeclaredIndex(table, d, tenantField);
+        if (index !== null) put(index, false);
+      }
+      for (const index of uniqueIndexesFromFields(table, fields, tenantField)) put(index, true);
+      for (const index of implicitReferenceIndexes({ table, fields, tenantField, declaredIndexes })) put(index, true);
+    }
+    return [...byKey.values()];
+  };
+
+  /**
+   * `{ chars }` for a column that holds text, `{ bytes }` for one that does not,
+   * `{ unbounded: true }` for a text column with no length, and `null` for a
+   * column with no key width at all (JSON, virtual): MySQL refuses those in a
+   * key for another reason, and this gate does not judge it.
+   */
+  const widthOf = (field) => {
+    const chars = facet.varcharColumnChars.call(host, field, { unique: false });
+    if (chars !== null) return { chars };
+    // A declared bound no single key part can hold: the driver leaves the column TEXT.
+    if (facet.varcharColumnChars.call({ ...host, keyableTextLength: (f) => f.maxLength ?? 0 }, field, { unique: false }) !== null) {
+      return field.maxLength === undefined ? { unbounded: true } : { chars: field.maxLength };
+    }
+    const numeric = numericColumnFor(field.type)?.kind;
+    const bytes = FIXED_KEY_BYTES[numeric ?? field.type];
+    if (numeric !== undefined && bytes === undefined) throw new Error(`no key width is measured for a '${numeric}' numeric column (FIXED_KEY_BYTES)`);
+    return bytes === undefined ? null : { bytes };
+  };
+
+  return { keysOf, widthOf, organizationColumn };
 }
 
 // ---------------------------------------------------------------------------
@@ -827,7 +946,7 @@ function literalShapeMessage(name, signal) {
  *
  * @returns {{ objects: Array, refusals: Array, shapeViolations: Array }}
  */
-function parseObjectFile(absPath, relPath, source, textFamily) {
+function parseObjectFile(absPath, relPath, source, textFamily, rules) {
   const { masked, struct } = project(source);
   const starts = lineStarts(source);
   const refusals = [];
@@ -871,7 +990,7 @@ function parseObjectFile(absPath, relPath, source, textFamily) {
     }
 
     // ── indexes ────────────────────────────────────────────────────────────
-    /** @type {Array<{ columns: string[], unique: string, at: number }>} */
+    /** @type {Array<{ columns: string[], unique: boolean | string | undefined, at: number }>} */
     const indexes = [];
     if (indexesEntry !== undefined) {
       const [ia, ib] = trimSpan(struct, indexesEntry.start, indexesEntry.end);
@@ -912,14 +1031,18 @@ function parseObjectFile(absPath, relPath, source, textFamily) {
         }
         if (broken) break;
         const uniqueProp = props.find((p) => p.key === 'unique');
-        const unique = uniqueProp === undefined
-          ? 'absent'
-          : struct.slice(...trimSpan(struct, uniqueProp.start, uniqueProp.end)).trim();
+        const unique = readFlag(struct, masked, uniqueProp);
+        if (unique?.opaque !== undefined) {
+          refuse(uniqueProp.start, `\`${name}.indexes[].unique\` is not a literal (${unique.opaque}), so whether the key's length is judged cannot be read`);
+          broken = true;
+          break;
+        }
         indexes.push({ columns, unique, at: ta });
       }
       if (broken) continue;
     }
 
+    /** column -> where to point when it cannot be read; the driver's own keys join below. */
     const keyed = new Map();
     for (const ix of indexes) for (const c of ix.columns) if (!keyed.has(c)) keyed.set(c, ix.at);
 
@@ -928,7 +1051,7 @@ function parseObjectFile(absPath, relPath, source, textFamily) {
       if (keyed.size > 0) {
         refuse(braceOpen, `\`${name}\` declares indexes but no readable \`fields:\`, so the keyed columns cannot be typed`);
       }
-      objects.push({ name, file: relPath, fields: [], indexes, keyedTextColumns: [], unclassifiedUnkeyed: [] });
+      objects.push({ name, file: relPath, fields: [], indexes, keys: [], keyedTextColumns: [], hashedTextColumns: [], unclassifiedUnkeyed: [] });
       continue;
     }
     const [fa2] = trimSpan(struct, fieldsEntry.start, fieldsEntry.end);
@@ -940,7 +1063,7 @@ function parseObjectFile(absPath, relPath, source, textFamily) {
     const fieldEntries = objectEntries(struct, masked, fa2, fieldsClose);
 
     const fields = [];
-    const unclassifiedUnkeyed = [];
+    const unclassified = [];
     let broken = false;
     for (const fe of fieldEntries) {
       if (fe.key === null) {
@@ -951,42 +1074,65 @@ function parseObjectFile(absPath, relPath, source, textFamily) {
         break;
       }
       const classified = classifyField(struct, masked, fe.start, fe.end);
-      const isKeyed = keyed.has(fe.key);
-      if (classified.error !== undefined) {
-        if (isKeyed) {
-          refuse(fe.keyAt, `\`${name}.${fe.key}\` is keyed by a declared index and ${classified.error}`);
-          broken = true;
-          break;
-        }
-        unclassifiedUnkeyed.push({ column: `${name}.${fe.key}`, why: classified.error });
-        continue;
-      }
-      fields.push({ column: fe.key, type: classified.type, bound: classified.bound, at: fe.keyAt });
+      if (classified.error !== undefined) unclassified.push({ column: fe.key, why: classified.error, at: fe.keyAt });
+      else fields.push({ column: fe.key, ...classified, at: fe.keyAt });
     }
     if (broken) continue;
+
+    // ── the driver's own indexes ───────────────────────────────────────────
+    // Asked of every column, one this scan cannot classify included (with no
+    // type), so an unreadable `owner_id` is a refusal and not a column nobody saw.
+    const driverFields = Object.fromEntries([
+      ...unclassified.map((u) => [u.column, {}]),
+      ...fields.map((f) => [f.column, driverField(f)]),
+    ]);
+    const keys = rules.keysOf(name, driverFields, indexes.map((ix) => ({ fields: ix.columns, unique: ix.unique })));
+    const fieldAt = new Map([...fields, ...unclassified].map((f) => [f.column, f.at]));
+    for (const k of keys) for (const c of k.columns) if (!keyed.has(c) && fieldAt.has(c)) keyed.set(c, fieldAt.get(c));
+
+    const unreadable = unclassified.find((u) => keyed.has(u.column));
+    if (unreadable !== undefined) {
+      refuse(unreadable.at, `\`${name}.${unreadable.column}\` is keyed by an index and ${unreadable.why}`);
+      continue;
+    }
+    const unclassifiedUnkeyed = unclassified.map((u) => ({ column: `${name}.${u.column}`, why: u.why }));
 
     const byName = new Map(fields.map((f) => [f.column, f]));
     for (const [col, at] of keyed) {
       if (byName.has(col) || BUILTIN_COLUMNS.has(col)) continue;
-      const excused = unclassifiedUnkeyed.some((u) => u.column === `${name}.${col}`);
-      refuse(at, excused
-        ? `\`${name}\` keys an index on \`${col}\`, whose declaration this scan cannot classify`
-        : `\`${name}\` keys an index on \`${col}\`, which the object does not declare and which is not a driver built-in (${[...BUILTIN_COLUMNS].join(', ')})`);
+      refuse(at, `\`${name}\` keys an index on \`${col}\`, which the object does not declare and which is not a driver built-in (${[...BUILTIN_COLUMNS].join(', ')})`);
       broken = true;
       break;
     }
     if (broken) continue;
 
-    const keyedTextColumns = fields
-      .filter((f) => keyed.has(f.column) && textFamily.has(f.type))
-      .map((f) => ({
-        column: `${name}.${f.column}`,
-        type: f.type,
-        bound: f.bound,
-        line: lineAt(starts, f.at),
-      }));
+    // A column the object declares under a built-in's name is still the driver's
+    // own column (`id` is a `varchar(255)` whatever the declaration says).
+    const text = fields.filter((f) => textFamily.has(f.type) && !BUILTIN_COLUMNS.has(f.column));
+    const asColumn = (f) => ({ column: `${name}.${f.column}`, type: f.type, bound: f.bound, line: lineAt(starts, f.at) });
+    const judged = new Set([
+      ...indexes.flatMap((ix) => ix.columns),
+      ...keys.filter((k) => k.added && !k.unique).flatMap((k) => k.columns),
+    ]);
+    const keyedTextColumns = text.filter((f) => judged.has(f.column)).map(asColumn);
+    const hashedTextColumns = text
+      .filter((f) => keyed.has(f.column) && !judged.has(f.column) && f.bound.kind !== 'integer')
+      .map(asColumn);
 
-    objects.push({ name, file: relPath, fields, indexes, keyedTextColumns, unclassifiedUnkeyed });
+    const measuredKeys = keys.map((k) => {
+      // An organization column the object does not declare is the injected reference.
+      const columns = k.columns.map((column) => ({
+        column,
+        width: rules.widthOf(BUILTIN_FIELDS[column] ?? driverFields[column] ?? { type: 'lookup' }),
+      }));
+      // A scoped unique is the declared columns behind the organization column.
+      const declaredAs = k.added ? undefined
+        : indexes.find((ix) => k.columns.slice(-ix.columns.length).join() === ix.columns.join());
+      const at = declaredAs?.at ?? fieldAt.get(k.columns[0]) ?? braceOpen;
+      return { ...k, columns, line: lineAt(starts, at) };
+    });
+
+    objects.push({ name, file: relPath, fields, indexes, keys: measuredKeys, keyedTextColumns, hashedTextColumns, unclassifiedUnkeyed });
   }
 
   // The backstop for a file nothing read. It steps aside when the authoring-shape
@@ -1006,9 +1152,30 @@ function parseObjectFile(absPath, relPath, source, textFamily) {
   return { objects, refusals, shapeViolations };
 }
 
+/** One classified field as the driver reads it. */
+function driverField(f) {
+  return {
+    type: f.type,
+    ...(f.bound.kind === 'integer' ? { maxLength: f.bound.value } : {}),
+    ...(f.unique === undefined ? {} : { unique: f.unique }),
+    ...(f.multiple === undefined ? {} : { multiple: f.multiple }),
+  };
+}
+
+/** The `unique` and `multiple` of one field's config, or `{ error }`: both decide which indexes the driver adds. */
+function readKeyFlags(struct, masked, props) {
+  const flags = {};
+  for (const key of ['unique', 'multiple']) {
+    const flag = readFlag(struct, masked, props.find((p) => p.key === key));
+    if (flag?.opaque !== undefined) return { error: `declares \`${key}: ${flag.opaque}\`, which is not a literal this gate can read` };
+    flags[key] = flag;
+  }
+  return flags;
+}
+
 /**
- * The `type` and declared `maxLength` of one field declaration.
- * @returns {{ type: string, bound: object } | { error: string }}
+ * The `type`, declared `maxLength`, `unique` and `multiple` of one field declaration.
+ * @returns {{ type: string, bound: object, unique?: boolean | string, multiple?: boolean | string } | { error: string }}
  */
 function classifyField(struct, masked, start, end) {
   const [a, b] = trimSpan(struct, start, end);
@@ -1028,19 +1195,22 @@ function classifyField(struct, masked, start, end) {
     // `Field.code(language, config)` and `Field.select(options, config)` put it
     // second, everything else first.
     const bounds = [];
+    const config = [];
     for (const [ea, eb] of arrayElements(struct, parenOpen, parenClose)) {
       const [ta] = trimSpan(struct, ea, eb);
       if (struct[ta] !== '{') continue;
       const close = matchBracket(struct, ta);
       if (close < 0) continue;
       for (const p of objectEntries(struct, masked, ta, close)) {
+        config.push(p);
         if (p.key === 'maxLength') bounds.push(readBound(struct, p.start, p.end));
       }
     }
     if (bounds.length > 1) return { error: 'declares `maxLength` more than once' };
     const bound = bounds[0] ?? { kind: 'absent' };
     if (bound.kind === 'opaque') return { error: `declares \`maxLength: ${bound.text}\`, which is not a literal this gate can read` };
-    return { type, bound };
+    const flags = readKeyFlags(struct, masked, config);
+    return flags.error === undefined ? { type, bound, ...flags } : flags;
   }
 
   if (struct[a] === '{') {
@@ -1054,7 +1224,8 @@ function classifyField(struct, masked, start, end) {
     const maxProp = props.find((p) => p.key === 'maxLength');
     const bound = maxProp === undefined ? { kind: 'absent' } : readBound(struct, maxProp.start, maxProp.end);
     if (bound.kind === 'opaque') return { error: `declares \`maxLength: ${bound.text}\`, which is not a literal this gate can read` };
-    return { type, bound };
+    const flags = readKeyFlags(struct, masked, props);
+    return flags.error === undefined ? { type, bound, ...flags } : flags;
   }
 
   return { error: `is declared as \`${struct.slice(a, Math.min(b, a + 40)).trim()}\`, a shape this gate cannot classify` };
@@ -1062,11 +1233,19 @@ function classifyField(struct, masked, start, end) {
 
 /**
  * Walk `root`, parse every object file, and return the whole reading.
- * Pure: no printing, no exits -- so `--self-test` can drive it over fixtures.
+ * Pure: no printing, no exits -- so `--self-test` can drive it over fixtures,
+ * which carry no driver and pass the real one's `rules`.
  */
-export function sweep(root) {
+export function sweep(root, rules) {
   const emitter = readTextFamilyFromEmitter(root);
   if (emitter.error !== undefined) return { fatal: emitter.error };
+  if (rules === undefined) {
+    try {
+      rules = readDriverIndexRules(root);
+    } catch (error) {
+      return { fatal: `cannot ask the driver which indexes it adds: ${error?.message ?? error}` };
+    }
+  }
   const textFamily = new Set(emitter.family);
 
   const files = walkObjectFiles(root);
@@ -1077,7 +1256,7 @@ export function sweep(root) {
   for (const abs of files) {
     const rel = relative(root, abs).split(sep).join('/');
     relFiles.push(rel);
-    const parsed = parseObjectFile(abs, rel, readFileSync(abs, 'utf8'), textFamily);
+    const parsed = parseObjectFile(abs, rel, readFileSync(abs, 'utf8'), textFamily, rules);
     objects.push(...parsed.objects);
     refusals.push(...parsed.refusals);
     shapeViolations.push(...parsed.shapeViolations);
@@ -1088,6 +1267,7 @@ export function sweep(root) {
     files: files.length,
     objects: objects.length,
     indexEntries: objects.reduce((n, o) => n + o.indexes.length, 0),
+    addedIndexes: objects.reduce((n, o) => n + o.keys.filter((k) => k.added).length, 0),
     textFields: objects.reduce((n, o) => n + o.fields.filter((f) => textFamily.has(f.type)).length, 0),
     keyedTextColumns: objects.reduce((n, o) => n + o.keyedTextColumns.length, 0),
   };
@@ -1113,6 +1293,36 @@ export function unboundedKeyedColumns(objects, allowlist) {
     }
   }
   return offenders;
+}
+
+/**
+ * The keys over MySQL's limit, unique ones included and marked. A key with an
+ * unbounded text column has no length to add up; `unboundedKeyedColumns` names
+ * that column.
+ */
+export function overlongKeys(objects) {
+  const found = [];
+  for (const o of objects) {
+    for (const k of o.keys) {
+      if (k.columns.some((c) => c.width?.unbounded)) continue;
+      const parts = k.columns.map((c) => ({
+        column: c.column,
+        chars: c.width?.chars,
+        bytes: c.width?.chars === undefined ? (c.width?.bytes ?? 0) : c.width.chars * BYTES_PER_CHAR,
+      }));
+      const bytes = parts.reduce((n, p) => n + p.bytes, 0);
+      if (bytes <= MAX_KEY_BYTES) continue;
+      found.push({ object: o.name, file: o.file, line: k.line, added: k.added, unique: k.unique, parts, bytes });
+    }
+  }
+  return found;
+}
+
+/** One over-long key, with the numbers per column. */
+function describeKey(k) {
+  const parts = k.parts.map((p) => `${p.column} ${p.chars === undefined ? '' : `${p.chars} x ${BYTES_PER_CHAR} = `}${p.bytes}`);
+  return `${k.object} (${k.parts.map((p) => p.column).join(', ')})  ${k.bytes} bytes, limit ${MAX_KEY_BYTES}`
+    + `${k.added ? '  [the driver adds this index]' : ''}\n      ${parts.join(' + ')}`;
 }
 
 /**
@@ -1160,10 +1370,12 @@ const FLOORS = [
     'The `ObjectSchema.create` matcher broke. Refusing to report clean over declarations nobody read.'],
   ['indexEntries', MIN_INDEX_ENTRIES, 'declared index entr(ies)',
     'The index reader broke. With no indexes read, NOTHING is keyed and every column passes.'],
+  ['addedIndexes', MIN_ADDED_INDEXES, 'index(es) the driver adds',
+    'The driver answers with fewer indexes than it builds, so the columns they key are not judged.'],
   ['textFields', MIN_TEXT_FIELDS, 'text-family field(s)',
     'The field classifier or the emitter-derived family broke. With no text fields seen, nothing is judged.'],
   ['keyedTextColumns', MIN_KEYED_TEXT_COLUMNS, 'keyed text-family column(s)',
-    'This is the JUDGED population -- the intersection of declared indexes with text-family fields.\n'
+    'This is the JUDGED population -- the intersection of the indexes with text-family fields.\n'
     + 'A dead intersection produces an empty finding set, and the empty set is what success looks like.'],
 ];
 
@@ -1190,7 +1402,7 @@ function floorProblem(counts) {
  *
  * Pure, so `--self-test` drives it with no tree.
  *
- * @param {{files?: number, objects?: number, indexEntries?: number, textFields?: number, keyedTextColumns?: number}} counts
+ * @param {{files?: number, objects?: number, indexEntries?: number, addedIndexes?: number, textFields?: number, keyedTextColumns?: number}} counts
  * @returns {string}
  */
 export function provenanceLine(counts) {
@@ -1269,6 +1481,8 @@ function main() {
 
   const offenders = unboundedKeyedColumns(result.objects, ALLOWLIST);
   const stale = staleAllowlistRows(result.objects, ALLOWLIST);
+  const overlong = overlongKeys(result.objects);
+  const refusedKeys = overlong.filter((k) => !k.unique);
 
   if (stale.length > 0) {
     console.error(`✗ check:keyed-text-bounds: ${stale.length} stale ALLOWLIST row(s)\n`);
@@ -1283,11 +1497,12 @@ function main() {
       console.error(`      ${o.file}:${o.line}`);
     }
     console.error(
-      '\nA text-family column a declared index keys on must declare a `maxLength` (route A, #11374).\n'
+      '\nA text-family column an index keys on must declare a `maxLength` (route A, #11374). The index may\n'
+      + 'be one no object declares: the driver adds some on its own, `(owner_id)` among them.\n'
       + 'Without one `driver-sql` emits it TEXT; MySQL then refuses `ALTER TABLE ... ADD INDEX` with\n'
-      + 'ER_BLOB_KEY_WITHOUT_LENGTH, and the object lands REGISTERED-BUT-BROKEN with its declared index\n'
+      + 'ER_BLOB_KEY_WITHOUT_LENGTH, and the object lands REGISTERED-BUT-BROKEN with that index\n'
       + 'silently absent (measured live on MySQL 8.0.46, #12058).\n\n'
-      + 'Fix it one of three ways, per column:\n'
+      + 'Fix it one of these ways, per column:\n'
       + '  1. declare a bound derived from the value PRODUCER, and name the producer in the declaration;\n'
       + '  2. if nothing reads the column as a predicate, remove the index and say so;\n'
       + '  3. if the column is boundable but sourcing the bound is its own piece of work, add a\n'
@@ -1297,7 +1512,19 @@ function main() {
     );
   }
 
-  if (offenders.length > 0 || stale.length > 0) return 1;
+  if (refusedKeys.length > 0) {
+    console.error(`✗ check:keyed-text-bounds: ${refusedKeys.length} plain key(s) longer than MySQL allows\n`);
+    for (const k of refusedKeys) console.error(`  • ${describeKey(k)}\n      ${k.file}:${k.line}`);
+    console.error(
+      `\nMySQL allows ${MAX_KEY_BYTES} bytes for one key, over all of its columns together, and refuses the index with\n`
+      + 'ER_TOO_LONG_KEY. The table lands without it, and every start logs the refusal.\n\n'
+      + 'Fix it one of two ways:\n'
+      + '  1. shorten a column to what its value PRODUCER writes, and name the producer in the declaration;\n'
+      + '  2. key fewer columns: the leading ones carry the lookup.',
+    );
+  }
+
+  if (offenders.length > 0 || stale.length > 0 || refusedKeys.length > 0) return 1;
 
   const unclassified = result.objects.reduce((n, o) => n + o.unclassifiedUnkeyed.length, 0);
   const pending = ALLOWLIST.filter((r) => r.kind === 'pending').length;
@@ -1306,11 +1533,13 @@ function main() {
     `✓ check:keyed-text-bounds: ${result.counts.files} *${OBJECT_FILE_SUFFIX} files under `
     + `${ROOT_DIR_WATCH_HINTS.join(' + ')} (walk is repo-wide; 0 outside), `
     + `${result.counts.objects} object declarations, ${result.counts.indexEntries} declared index entries, `
+    + `${result.counts.addedIndexes} more the driver adds, `
     + `${result.counts.textFields} text-family fields; ${result.counts.keyedTextColumns} keyed text-family `
     + `columns judged, ${result.counts.keyedTextColumns - ALLOWLIST.length} bounded. `
     + `Family read off the emitter: ${result.family.join(', ')}. `
     + `Allowlist: ${pending} pending, ${unboundable} unboundable, all rows still real. `
     + `${unclassified} unclassified field(s), none of them keyed. `
+    + `Every plain key fits in ${MAX_KEY_BYTES} bytes; ${overlong.length} UNIQUE key(s) do not and are carried on a hash column. `
     // ⚠️ Reported as what was SCANNED, never as "every declaration is the factory".
     // The real tree holds no literal-shaped declaration, so this zero has no
     // floor under it and a dead detector prints the identical line — measured by
@@ -1320,6 +1549,11 @@ function main() {
     + `Authoring shape: ${result.counts.files} file(s) scanned for a non-factory declaration, `
     + '0 found (this zero is not a floor — `--self-test` is what proves the scan can fire).',
   );
+  const hashed = result.objects.flatMap((o) => o.hashedTextColumns);
+  if (hashed.length > 0) {
+    console.log(`  note — ${hashed.length} text column(s) with a field-level \`unique\` and no \`maxLength\`, which MySQL `
+      + `carries on a hash column: ${hashed.map((c) => c.column).join(', ')}.`);
+  }
   console.log(provenanceLine(result.counts));
   return 0;
 }
@@ -1349,6 +1583,12 @@ function list() {
       }
     }
   }
+  const added = result.objects.flatMap((o) => o.keys.filter((k) => k.added).map((k) => ({ ...k, object: o.name })));
+  console.log(`\nindexes the driver adds: ${added.length}`);
+  for (const k of added) console.log(`    ${k.unique ? 'UNIQUE ' : ''}${k.object} (${k.columns.map((c) => c.column).join(', ')})`);
+  const overlong = overlongKeys(result.objects);
+  console.log(`\nkeys over ${MAX_KEY_BYTES} bytes: ${overlong.length}`);
+  for (const k of overlong) console.log(`    ${k.unique ? 'UNIQUE, carried on a hash column' : 'PLAIN, refused by MySQL'}: ${describeKey(k)}   ${k.file}:${k.line}`);
   const unclassified = result.objects.flatMap((o) => o.unclassifiedUnkeyed.map((u) => ({ ...u, file: o.file })));
   console.log(`\nunclassified fields (none keyed, or the run would have refused): ${unclassified.length}`);
   for (const u of unclassified) console.log(`    ${u.column}  ${u.why}   ${u.file}`);
@@ -1451,10 +1691,11 @@ export function selfTest() {
   };
 
   const tmp = mkdtempSync(join(tmpdir(), 'keyed-text-bounds-'));
+  const rules = readDriverIndexRules(REPO_ROOT);
   const run = (files, opts) => {
     const root = mkdtempSync(join(tmp, 'case-'));
     makeTree(root, files, opts);
-    return sweep(root);
+    return sweep(root, rules);
   };
   const oneObject = (body, opts) => run({ 'packages/p/src/a.object.ts': objectFile(body) }, opts);
   // Judged against an EMPTY allowlist: these fixtures are about the detector,
@@ -1502,6 +1743,106 @@ export function selfTest() {
       { emitter: splitHost('return varcharColumnChars(field, keyed);') });
     t('a marked stub of any other shape REFUSES rather than reading the stub',
       oddStub.fatal !== undefined && /is not one `return <X>Facet\.<m>…` stub/.test(oddStub.fatal), oddStub.fatal);
+
+    // ── the driver's own answers ──────────────────────────────────────────
+    battery("the driver's own answers");
+    const addedNames = (fields, declared = []) =>
+      rules.keysOf('o', fields, declared).filter((k) => k.added).map((k) => `${k.unique ? 'unique ' : ''}${k.columns.join(',')}`).sort();
+    t('the driver is asked, and says an object with no declared index still gets `(created_at, id)`',
+      JSON.stringify(addedNames({})) === JSON.stringify(['created_at,id']), JSON.stringify(addedNames({})));
+    t('a text column is as wide as its bound', rules.widthOf({ type: 'text', maxLength: 259 }).chars === 259);
+    t('a text column with no bound has no width', rules.widthOf({ type: 'text' }).unbounded === true);
+    t('a bound one key part cannot hold is still counted, though the driver leaves the column TEXT',
+      rules.widthOf({ type: 'text', maxLength: 1024 }).chars === 1024);
+    t('a reference and a select take the 255 the driver creates',
+      rules.widthOf({ type: 'lookup' }).chars === 255 && rules.widthOf({ type: 'select' }).chars === 255);
+    t('a number, a boolean and a datetime take the measured bytes',
+      rules.widthOf({ type: 'number' }).bytes === 30 && rules.widthOf({ type: 'rating' }).bytes === 4
+      && rules.widthOf({ type: 'boolean' }).bytes === 1 && rules.widthOf({ type: 'datetime' }).bytes === 7);
+    t('a JSON column has no key width', rules.widthOf({ type: 'json' }) === null);
+    let lostRule = null;
+    try { sourceExports(REPO_ROOT)(`${DRIVER_SRC}/schema-drift.ts`).noSuchRule; } catch (error) { lostRule = String(error?.message); }
+    t('a rule the driver no longer exports THROWS, and is never read as "adds nothing"',
+      /exports no value named 'noSuchRule'/.test(lostRule ?? ''), lostRule);
+
+    // ── the indexes the driver adds ───────────────────────────────────────
+    battery('the indexes the driver adds');
+    // `sys_file` as it was before #43132: no index names `owner_id`, the driver
+    // adds `(owner_id)`, and MySQL built the table without it.
+    const sysFileBefore = `{ name: 'sys_file', fields: {
+      id: Field.text({ label: 'File ID', required: true, readonly: true }),
+      key: Field.text({ label: 'Storage Key', required: true, maxLength: 512 }),
+      status: Field.select(['pending', 'committed', 'deleted'], { label: 'Status' }),
+      ref_object: Field.text({ label: 'Owning Object', maxLength: 255 }),
+      ref_id: Field.text({ label: 'Owning Record', maxLength: 255 }),
+      owner_id: Field.text({ label: 'Owner' }),
+      created_at: Field.datetime({ label: 'Created At' }),
+    }, indexes: [{ fields: ['key'], unique: true }, { fields: ['ref_object', 'ref_id'] }] }`;
+    const fileBefore = oneObject(sysFileBefore);
+    t('BEFORE #43132 -- `sys_file.owner_id`, unbounded and keyed only by the driver, is a finding',
+      fileBefore.refusals.length === 0 && offendersOf(fileBefore).map((o) => o.column).join() === 'sys_file.owner_id',
+      JSON.stringify({ found: offendersOf(fileBefore), refusals: fileBefore.refusals }));
+    const fileAfter = oneObject(sysFileBefore.replace("{ label: 'Owner' }", "{ label: 'Owner', maxLength: 255 }"));
+    t('AFTER #43132 -- the same object with `maxLength: 255` on it passes',
+      fileAfter.refusals.length === 0 && offendersOf(fileAfter).length === 0 && overlongKeys(fileAfter.objects).length === 0,
+      JSON.stringify(offendersOf(fileAfter)));
+    t('a single-valued reference is keyed, a multi-valued one is not',
+      addedNames({ parent: { type: 'lookup' }, many: { type: 'lookup', multiple: true } }).join('|') === 'created_at,id|parent');
+    t('`multiple` is read off the source and reaches the driver',
+      oneObject(`{ name: 'o', fields: { p: Field.lookup('x', { multiple: true }) } }`).objects[0].keys.every((k) => k.columns[0].column !== 'p')
+      && oneObject(`{ name: 'o', fields: { p: Field.lookup('x', {}) } }`).objects[0].keys.some((k) => k.columns[0].column === 'p'));
+    const fieldUnique = oneObject(`{ name: 'o', fields: { slug: Field.text({ unique: true }) } }`);
+    t('an unbounded column under a field-level `unique` is named, not failed: the driver carries it on a hash column',
+      offendersOf(fieldUnique).length === 0 && fieldUnique.objects[0].hashedTextColumns.map((c) => c.column).join() === 'o.slug',
+      JSON.stringify(fieldUnique.refusals));
+    t('a declared `id` with no length is the driver\'s own varchar(255), and not a finding',
+      offendersOf(oneObject(`{ name: 'o', fields: { id: Field.text({}) }, indexes: [{ fields: ['id'] }] }`)).length === 0);
+    t('an index the driver would add twice over a declared one is not counted as added',
+      addedNames({ owner_id: { type: 'text' } }, [{ fields: ['owner_id'] }]).join('|') === 'created_at,id');
+    t('both deployments are asked: an organization column adds a leading key part to a scoped unique',
+      addedNames({ slug: { type: 'text', unique: true } }).join('|') === 'created_at,id|unique organization_id,slug|unique slug',
+      addedNames({ slug: { type: 'text', unique: true } }).join('|'));
+    const opaqueOwner = oneObject(`{ name: 'o', fields: { owner_id: SHARED_OWNER } }`);
+    t('an `owner_id` this scan cannot classify REFUSES, though no declared index names it',
+      opaqueOwner.refusals.length === 1 && /o\.owner_id.*is keyed by an index/.test(opaqueOwner.refusals[0].message),
+      JSON.stringify(opaqueOwner.refusals));
+    const opaqueUnique = oneObject(`{ name: 'o', fields: { c: Field.text({ maxLength: 5 }) }, indexes: [{ fields: ['c'], unique: IS_UNIQUE }] }`);
+    t('an `unique` that is not a literal REFUSES: it decides whether the length is judged',
+      opaqueUnique.refusals.length === 1 && /indexes\[\]\.unique/.test(opaqueUnique.refusals[0].message), JSON.stringify(opaqueUnique.refusals));
+
+    // ── the length of a key ───────────────────────────────────────────────
+    battery('the length of a key');
+    const plainOverlong = (r) => overlongKeys(r.objects ?? []).filter((k) => !k.unique);
+    // `sys_audit_amendment` as it was before #43132: every column bounded, the sum over the limit.
+    const amendment = (index) => oneObject(`{ name: 'sys_audit_amendment', fields: {
+      sealed_object: Field.text({ maxLength: 255 }), chain_key: Field.text({ maxLength: 259 }),
+      kind: Field.select(['redaction', 'expiry'], { label: 'Kind' }),
+    }, indexes: [{ fields: [${index}] }] }`);
+    const amendmentBefore = plainOverlong(amendment("'sealed_object', 'chain_key', 'kind'"));
+    t('BEFORE #43132 -- `sys_audit_amendment (sealed_object, chain_key, kind)` is a finding, at 3076 bytes',
+      amendmentBefore.length === 1 && amendmentBefore[0].bytes === 3076, JSON.stringify(amendmentBefore));
+    t('...with the numbers per column in its line',
+      /sealed_object 255 x 4 = 1020 \+ chain_key 259 x 4 = 1036 \+ kind 255 x 4 = 1020/.test(describeKey(amendmentBefore[0])),
+      describeKey(amendmentBefore[0]));
+    t('...and the first rule does not see it: every column of it declares its length',
+      offendersOf(amendment("'sealed_object', 'chain_key', 'kind'")).length === 0);
+    t('AFTER #43132 -- `(sealed_object, chain_key)` passes', plainOverlong(amendment("'sealed_object', 'chain_key'")).length === 0);
+    const pair = (a, b, extra = '') => oneObject(`{ name: 'o', fields: { a: Field.text({ maxLength: ${a} }), b: Field.text({ maxLength: ${b} }), n: Field.number({}), d: Field.datetime({}) }, indexes: [{ fields: ['a', 'b'${extra}] }] }`);
+    t('3072 bytes exactly fits, as MySQL has it', plainOverlong(pair(500, 268)).length === 0);
+    t('one character more does not', plainOverlong(pair(500, 269)).length === 1);
+    t('a column that holds no text takes its bytes too: 3072 of text and a datetime is 3079',
+      plainOverlong(pair(500, 268, ", 'd'"))[0]?.bytes === 3079);
+    t('...and 3060 of text and a datetime fits (3067)', plainOverlong(pair(500, 265, ", 'd'")).length === 0);
+    t('...but not with a number beside it (3097)', plainOverlong(pair(500, 265, ", 'd', 'n'"))[0]?.bytes === 3097);
+    const wide = oneObject(`{ name: 'o', fields: { c: Field.text({ maxLength: 1024 }) }, indexes: [{ fields: ['c'] }] }`);
+    t('one column over the limit by itself is a finding on a plain index', plainOverlong(wide).length === 1);
+    const wideUnique = oneObject(`{ name: 'o', fields: { c: Field.text({ maxLength: 1024 }) }, indexes: [{ fields: ['c'], unique: 'global' }] }`);
+    t('...and on a UNIQUE one it is counted, not failed: the driver carries it on a hash column',
+      plainOverlong(wideUnique).length === 0 && overlongKeys(wideUnique.objects).length === 1);
+    t('`unique: false` is a plain index', plainOverlong(
+      oneObject(`{ name: 'o', fields: { c: Field.text({ maxLength: 1024 }) }, indexes: [{ fields: ['c'], unique: false }] }`)).length === 1);
+    t('a key with an unbounded column is left to the first rule, and named once',
+      overlongKeys(oneObject(`{ name: 'o', fields: { a: Field.text({ maxLength: 768 }), b: Field.text({}) }, indexes: [{ fields: ['a', 'b'] }] }`).objects).length === 0);
 
     // ── the detector FIRES ────────────────────────────────────────────────
     battery('the detector FIRES');
@@ -1743,6 +2084,7 @@ export function selfTest() {
       file: 'packages/p/src/a.object.ts',
       fields: [],
       indexes: [],
+      keys: [],
       keyedTextColumns: [{ column: 'o.blob', type: 'text', bound: { kind: 'absent' }, line: 3 }],
       unclassifiedUnkeyed: [],
     }];
@@ -1778,9 +2120,11 @@ export function selfTest() {
     t('an EMPTY tree trips a floor rather than reporting clean',
       floorProblem(empty.counts) !== null, JSON.stringify(empty.counts));
     t('a tree with objects but NO indexes read trips the index floor',
-      floorProblem({ files: 999, objects: 999, indexEntries: 0, textFields: 999, keyedTextColumns: 999 }) !== null);
+      floorProblem({ files: 999, objects: 999, indexEntries: 0, addedIndexes: 999, textFields: 999, keyedTextColumns: 999 }) !== null);
+    t('a driver that answers with no index of its own trips its floor',
+      /the driver adds/.test(floorProblem({ files: 999, objects: 999, indexEntries: 999, addedIndexes: 0, textFields: 999, keyedTextColumns: 999 }) ?? ''));
     t('a tree whose keyed-text INTERSECTION collapses trips its own floor',
-      floorProblem({ files: 999, objects: 999, indexEntries: 999, textFields: 999, keyedTextColumns: 0 }) !== null);
+      floorProblem({ files: 999, objects: 999, indexEntries: 999, addedIndexes: 999, textFields: 999, keyedTextColumns: 0 }) !== null);
     t('the floors pass at the values in the record', floorProblem(MEASURED) === null);
     t('every floor sits at or below the value it was measured from -- a floor ABOVE its own '
       + 'measurement reds every real run, the opposite failure and just as invisible in review',
@@ -1822,7 +2166,7 @@ export function selfTest() {
       `${ownCode.split(MEASURED.ref).length - 1} code occurrence(s) of the ref literal`);
     // A census just below the record, derived from it, so a re-measure moves it too.
     const drifted = {
-      files: MEASURED.files - 1, objects: MEASURED.objects - 1, indexEntries: MEASURED.indexEntries - 4,
+      files: MEASURED.files - 1, objects: MEASURED.objects - 1, indexEntries: MEASURED.indexEntries - 4, addedIndexes: MEASURED.addedIndexes - 2,
       textFields: MEASURED.textFields - 5, keyedTextColumns: MEASURED.keyedTextColumns - 3,
     };
     const provDrifted = provenanceLine(drifted);
@@ -1832,7 +2176,7 @@ export function selfTest() {
       && provDrifted.includes(FLOORS.map(([, min]) => min).join('/'))
       && provDrifted.includes(MEASURED.ref), provDrifted);
     t('PROVENANCE — drift is reported in BOTH directions, and equality says so',
-      provDrifted.includes('-1/-1/-4/-5/-3')
+      provDrifted.includes('-1/-1/-4/-2/-5/-3')
       && provenanceLine(MEASURED).includes('=/=/=/=/=')
       && provenanceLine({ ...MEASURED, files: MEASURED.files + 28 }).includes('+28/'),
       provDrifted);

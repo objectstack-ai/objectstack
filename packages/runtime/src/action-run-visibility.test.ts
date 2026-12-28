@@ -128,6 +128,19 @@ const SHAPES = {
     'a handler target and an inline param that name no field the member cannot read': {
         type: 'script', target: 'apply_project_amount', params: [{ name: 'new_amount', type: 'number' }],
     },
+    // [#46075] A handler runs as the system: its code is not a position the caller is served.
+    'a handler whose code reads a field the member cannot read': {
+        type: 'script', body: { language: 'js', source: 'return { over: ctx.record.budget > 1000 };' },
+    },
+    'a handler that names such a field in a comment and a string': {
+        type: 'script', body: { language: 'js', source: '// budget is settled elsewhere\nreturn { message: "budget" };' },
+    },
+    'a handler that names such a field of another object': {
+        type: 'script', body: { language: 'js', source: `return ctx.api.object('${VENDOR.name}').find({ where: { rate: { $gt: 0 } } });` },
+    },
+    'a handler that reads such a field beside a visibility predicate that reads it too': {
+        type: 'script', visible: 'record.budget > 0', body: { language: 'js', source: 'return ctx.record.budget;' },
+    },
 } as const;
 
 describe('[ADR-0106 D1] the run doors withhold exactly the actions the /meta projection withholds', () => {
@@ -179,6 +192,10 @@ describe('[ADR-0106 D1] the run doors withhold exactly the actions the /meta pro
             'an inline param named like a field the member cannot read': 'withhold',
             'a param default equal to the name of a field the member cannot read': 'withhold',
             'a handler target and an inline param that name no field the member cannot read': 'serve',
+            'a handler whose code reads a field the member cannot read': 'serve',
+            'a handler that names such a field in a comment and a string': 'serve',
+            'a handler that names such a field of another object': 'serve',
+            'a handler that reads such a field beside a visibility predicate that reads it too': 'withhold',
         });
         // A posture that cannot be evaluated is a fault, never a run.
         const outage = maskerFor(OUTAGE, { userId: 'u_member', systemPermissions: [] });

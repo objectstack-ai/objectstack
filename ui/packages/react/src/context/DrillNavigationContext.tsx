@@ -16,11 +16,11 @@
  * console-specific URL building + SPA routing, which lives in the app shell,
  * not the renderer.
  *
- * The app shell provides `openRecordList`; the drill drawers consume it to
- * render an "Open in list →" action (and to honor `drillDown.target:
- * 'navigate'`, which skips the drawer entirely). When no provider is present
- * (e.g. an embedded/standalone renderer with no router) the affordance is
- * simply hidden — drill stays in the drawer.
+ * The app shell provides `openRecordList`; the drills consume it to honor
+ * `drillDown.target: 'navigate'`, which skips the drawer entirely, and
+ * `object-chart`'s own drawer to render an "Open in list →" action. When no
+ * provider is present (e.g. an embedded/standalone renderer with no router)
+ * the drill stays in the drawer and the action is hidden.
  */
 
 import React, { createContext, useContext } from 'react';
@@ -46,8 +46,9 @@ export interface DrillNavigationValue {
    */
   openRecordList?: (objectName: string, filter?: Record<string, unknown>) => void;
   /**
-   * Whether the host's list route can say `filter` EXACTLY. The drill drawers
-   * offer "Open in list →" and take `drillDown.target: 'navigate'` only when
+   * Whether the host's list route can say `filter` EXACTLY. The drills take
+   * `drillDown.target: 'navigate'` (and `object-chart`'s own drawer offers "Open
+   * in list →") only when
    * `openRecordList` exists and this answers `true` (or is absent); on `false`
    * the drill stays in the drawer, the same fallback as a host with no
    * `openRecordList`.

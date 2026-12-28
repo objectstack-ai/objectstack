@@ -25,16 +25,18 @@ import { useDisplayLocale } from '@object-ui/i18n';
 import { actionErrorDetail, formatDateTimeStamp } from '@object-ui/core';
 import { AlertCircle, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, Loader2, PauseCircle, RefreshCw, SkipForward } from 'lucide-react';
 import { EmptyDescription, cn } from '@object-ui/components';
-import { collectFlowGraphs } from '@objectstack/spec/automation';
-import { apiBase } from './useFlowNodePalette.js';
-import { t as tr, tFormat } from '../i18n.js';
-import { flowNodeDisplayName } from './flow-canvas-parts.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { collectFlowGraphs, type ExecutionStatus, type ExecutionStepLog } from '@objectstack/spec/automation';
+import { recordChangeTriggerHookEvents } from '@objectstack/spec/browser-safe';
+import { apiBase, useFlowNodePalette } from './useFlowNodePalette.js';
+import { t as tr, tFormat, translateFlowMeta, translateNodeLabel } from '../i18n.js';
+import { fieldsForNodeType, localizeFlowFields } from '../inspectors/flow-node-config.js';
+import { NODE_PALETTE, defaultNodeLabel, flowNodeDisplayName, type PaletteItem } from './flow-canvas-parts.js';
+import { consoleApiFetch } from '../metadataClientFactory.js';
 import { flowDoorPath } from '../../studio-design/packages-io.js';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/** The console's one authenticated fetch: a read waits there while the system starts, a write is sent once (objectstack#44574). */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 /** An error on a run/step. The engine sends the run-level `error` as a plain
@@ -86,6 +88,8 @@ export interface FlowRun {
   trigger?: { type?: string; userId?: string; object?: string };
   steps?: RunStep[];
   error?: RunError;
+  /** `failed`: how many of its steps failed. A completed run may have some; absent on a run nobody counted. */
+  summary?: { failed?: number };
 }
 
 /**
@@ -274,13 +278,73 @@ export async function fetchFlowRuns(flowName: string, signal?: AbortSignal, pack
   }
 }
 
-const STATUS_META: Record<string, { icon: React.ComponentType<{ className?: string }>; cls: string; labelKey: string }> = {
+interface StatusMeta {
+  icon: React.ComponentType<{ className?: string }>;
+  cls: string;
+  labelKey: string;
+}
+
+const STATUS_META: Record<ExecutionStatus, StatusMeta> = {
   completed: { icon: CheckCircle2, cls: 'text-emerald-600 dark:text-emerald-400', labelKey: 'engine.flowRuns.status.completed' },
   failed: { icon: AlertCircle, cls: 'text-rose-600 dark:text-rose-400', labelKey: 'engine.flowRuns.status.failed' },
   paused: { icon: PauseCircle, cls: 'text-amber-600 dark:text-amber-400', labelKey: 'engine.flowRuns.status.paused' },
   running: { icon: Loader2, cls: 'text-sky-600 dark:text-sky-400', labelKey: 'engine.flowRuns.status.running' },
   cancelled: { icon: SkipForward, cls: 'text-muted-foreground', labelKey: 'engine.flowRuns.status.cancelled' },
+  pending: { icon: Clock, cls: 'text-muted-foreground', labelKey: 'engine.flowRuns.status.pending' },
+  timed_out: { icon: Clock, cls: 'text-muted-foreground', labelKey: 'engine.flowRuns.status.timedOut' },
+  retrying: { icon: Clock, cls: 'text-muted-foreground', labelKey: 'engine.flowRuns.status.retrying' },
+  refused: { icon: Clock, cls: 'text-muted-foreground', labelKey: 'engine.flowRuns.status.refused' },
+  missed: { icon: Clock, cls: 'text-muted-foreground', labelKey: 'engine.flowRuns.status.missed' },
 };
+
+/** The word for each status a step can carry (`ExecutionStepLogSchema.status`, objectstack#44760). */
+const STEP_STATUS_KEY: Record<ExecutionStepLog['status'], string> = {
+  success: 'engine.flowRuns.stepStatus.success',
+  failure: 'engine.flowRuns.stepStatus.failure',
+  skipped: 'engine.flowRuns.stepStatus.skipped',
+};
+
+/** A step's status in words; one the spec does not name reads as it came. */
+function stepStatusLabel(status: string, locale?: string): string {
+  const key = (STEP_STATUS_KEY as Record<string, string | undefined>)[status];
+  return key ? tr(key, locale) : status;
+}
+
+/**
+ * A node type by the name its card has on the canvas; a type the client does
+ * not list (`map`, a plugin's own) by the name the add-node menu shows, which
+ * is the one the engine's descriptor carries (`palette`). A type no descriptor
+ * names keeps its code.
+ */
+function nodeTypeLabel(type: string, palette: readonly PaletteItem[], locale?: string): string {
+  const listed = type === 'start' || NODE_PALETTE.some((p) => p.type === type);
+  return listed ? defaultNodeLabel(type, locale) : translateNodeLabel(type, locale, palette.find((p) => p.type === type)?.label);
+}
+
+/** Words for the record triggers the Start node binds but does not offer, by the hook events the spec reads from the token. */
+const UNLISTED_RECORD_TRIGGER_KEY: Record<string, string> = {
+  beforeInsert: 'engine.flowRuns.trigger.beforeCreate',
+  beforeDelete: 'engine.flowRuns.trigger.beforeDelete',
+  'beforeInsert,beforeUpdate': 'engine.flowRuns.trigger.beforeWrite',
+};
+
+/**
+ * What started the run, in words: the flow header's word for the trigger kind,
+ * else the Start node's own option for it (`record-after-create`). A record
+ * token is matched by the hook events it binds, so `insert` reads as `create`.
+ * Any other value reads as it came.
+ */
+function triggerLabel(type: string, locale?: string): string {
+  const kind = translateFlowMeta('type', type, locale);
+  if (kind !== type) return kind;
+  if (type === 'record_change') return tr('engine.flowRuns.trigger.recordChange', locale);
+  const options = localizeFlowFields('start', fieldsForNodeType('start'), locale).find((f) => f.id === 'triggerType')?.options;
+  const events = String(recordChangeTriggerHookEvents(type));
+  const option = options?.find((o) => o.value === type || (events && String(recordChangeTriggerHookEvents(o.value)) === events));
+  if (option) return option.label;
+  const key = UNLISTED_RECORD_TRIGGER_KEY[events];
+  return key ? tr(key, locale) : type;
+}
 
 /** Resolve a run status to its icon, tone and localized label. Unknown statuses
  *  fall back to the raw status string (no key). */
@@ -306,8 +370,23 @@ function flowNodeNames(nodes: readonly unknown[] | undefined, locale?: string): 
   return names;
 }
 
+/**
+ * A completed run says so in green only if every step of it worked. One that
+ * went on past a failed step (`strategy: 'continue_on_error'`, a `fault` edge,
+ * a `try_catch`) is amber and says how many failed.
+ */
+function runMeta(run: FlowRun, locale?: string) {
+  const failed = run.summary?.failed ?? 0;
+  if (run.status !== 'completed' || failed < 1) return statusMeta(run.status, locale);
+  return {
+    icon: AlertCircle,
+    cls: 'text-warning',
+    label: tFormat('engine.flowRuns.status.completedWithFailures', locale, { count: failed }),
+  };
+}
+
 function statusMeta(status: string, locale?: string) {
-  const meta = STATUS_META[status];
+  const meta = (STATUS_META as Record<string, StatusMeta | undefined>)[status];
   if (meta) return { icon: meta.icon, cls: meta.cls, label: tr(meta.labelKey, locale) };
   return { icon: Clock, cls: 'text-muted-foreground', label: status };
 }
@@ -331,7 +410,7 @@ function fmtDuration(ms?: number): string | null {
   return `${Math.round(ms / 60_000)}m`;
 }
 
-function StepRow({ step, depth = 0, names }: { step: RunStep; depth?: number; names: NodeNames }) {
+function StepRow({ step, depth = 0, locale, names, palette }: { step: RunStep; depth?: number; locale?: string; names: NodeNames; palette: readonly PaletteItem[] }) {
   const cls =
     step.status === 'success'
       ? 'text-emerald-600 dark:text-emerald-400'
@@ -339,6 +418,8 @@ function StepRow({ step, depth = 0, names }: { step: RunStep; depth?: number; na
         ? 'text-rose-600 dark:text-rose-400'
         : 'text-muted-foreground';
   const stepErr = errorText(step.error);
+  const name = names.get(step.nodeId) ?? step.nodeId;
+  const type = step.nodeType ? nodeTypeLabel(step.nodeType, palette, locale) : '';
   // objectstack-ai/objectstack#3407: advisory warnings are amber and never recolor the status — a step
   // that legally stripped a write is still a `success`, just not silent. The
   // status badge keeps its tone; the ⚠ marker and the amber sub-lines below
@@ -348,15 +429,16 @@ function StepRow({ step, depth = 0, names }: { step: RunStep; depth?: number; na
     : [];
   return (
     <>
-      <li className="flex items-baseline gap-1.5 py-0.5" style={depth ? { paddingLeft: depth * 12 } : undefined}>
-        <span className={cn('shrink-0 text-[9px] font-semibold uppercase', cls)}>{step.status}</span>
-        <span className="truncate font-mono text-[10px]" title={step.nodeId}>{names.get(step.nodeId) ?? step.nodeId}</span>
-        {step.nodeType && <span className="shrink-0 text-[9px] uppercase text-muted-foreground">{step.nodeType}</span>}
+      <li className="flex flex-wrap items-baseline gap-x-1.5 py-0.5" style={depth ? { paddingLeft: depth * 12 } : undefined}>
+        <span className={cn('shrink-0 text-3xs font-semibold', cls)}>{stepStatusLabel(step.status, locale)}</span>
+        <span className="truncate font-mono text-[10px]" title={step.nodeId}>{name}</span>
+        {/* A node nobody named reads as its type already: once is enough. */}
+        {type && type.toLowerCase() !== name.toLowerCase() && <span className="shrink-0 text-3xs text-muted-foreground">{type}</span>}
         {warnings.length > 0 && (
           <AlertTriangle aria-hidden className="h-2.5 w-2.5 shrink-0 text-amber-600 dark:text-amber-400" />
         )}
         {fmtDuration(step.durationMs) && (
-          <span className="ml-auto shrink-0 text-[9px] text-muted-foreground">{fmtDuration(step.durationMs)}</span>
+          <span className="ms-auto shrink-0 text-[9px] text-muted-foreground">{fmtDuration(step.durationMs)}</span>
         )}
         {stepErr && (
           <span className="min-w-0 truncate text-[9px] text-rose-600" title={stepErr}>
@@ -397,11 +479,11 @@ function RegionHeader({ label, depth }: { label: string; depth: number }) {
 
 /** Render a step and, nested beneath it, its structured-region body steps —
  *  grouped by iteration / branch / handler (objectstack-ai/objectstack#1505). Recurses for nested regions. */
-function StepNode({ node, depth, locale, names }: { node: StepTreeNode; depth: number; locale?: string; names: NodeNames }) {
+function StepNode({ node, depth, locale, names, palette }: { node: StepTreeNode; depth: number; locale?: string; names: NodeNames; palette: readonly PaletteItem[] }) {
   const groups = node.children.length > 0 ? groupChildren(node.children, locale) : [];
   return (
     <>
-      <StepRow step={node.step} depth={depth} names={names} />
+      <StepRow step={node.step} depth={depth} locale={locale} names={names} palette={palette} />
       {groups.map((g, gi) => (
         <React.Fragment key={gi}>
           {g.label != null && <RegionHeader label={g.label} depth={depth + 1} />}
@@ -412,6 +494,7 @@ function StepNode({ node, depth, locale, names }: { node: StepTreeNode; depth: n
               depth={g.label != null ? depth + 2 : depth + 1}
               locale={locale}
               names={names}
+              palette={palette}
             />
           ))}
         </React.Fragment>
@@ -420,10 +503,10 @@ function StepNode({ node, depth, locale, names }: { node: StepTreeNode; depth: n
   );
 }
 
-function RunRow({ run, locale, names }: { run: FlowRun; locale?: string; names: NodeNames }) {
+function RunRow({ run, locale, names, palette }: { run: FlowRun; locale?: string; names: NodeNames; palette: readonly PaletteItem[] }) {
   const displayLocale = useDisplayLocale();
   const [open, setOpen] = React.useState(false);
-  const meta = statusMeta(run.status, locale);
+  const meta = runMeta(run, locale);
   const Icon = meta.icon;
   const steps = Array.isArray(run.steps) ? run.steps : [];
   const runErr = errorText(run.error);
@@ -432,7 +515,7 @@ function RunRow({ run, locale, names }: { run: FlowRun; locale?: string; names: 
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-1.5 p-1.5 text-left"
+        className="flex w-full items-center gap-1.5 p-1.5 text-start"
         aria-expanded={open}
       >
         {open ? (
@@ -446,14 +529,14 @@ function RunRow({ run, locale, names }: { run: FlowRun; locale?: string; names: 
           {fmtTime(run.startedAt, displayLocale)}
         </span>
         {fmtDuration(run.durationMs) && (
-          <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">{fmtDuration(run.durationMs)}</span>
+          <span className="ms-auto shrink-0 text-[10px] text-muted-foreground">{fmtDuration(run.durationMs)}</span>
         )}
       </button>
       {open && (
         <div className="border-t px-2 py-1.5">
           <div className="pb-1 font-mono text-[9px] text-muted-foreground" title={run.id}>
             {tFormat('engine.flowRuns.runId', locale, { id: run.id })}
-            {run.trigger?.type && ` · ${tFormat('engine.flowRuns.trigger', locale, { type: run.trigger.type })}`}
+            {run.trigger?.type && ` · ${tFormat('engine.flowRuns.trigger', locale, { type: triggerLabel(run.trigger.type, locale) })}`}
           </div>
           {runErr && (
             <div className="pb-1 text-[10px] text-rose-600">{runErr}</div>
@@ -463,13 +546,25 @@ function RunRow({ run, locale, names }: { run: FlowRun; locale?: string; names: 
           ) : (
             <ul>
               {buildStepTree(steps).map((node, i) => (
-                <StepNode key={`${node.step.nodeId}#${i}`} node={node} depth={0} locale={locale} names={names} />
+                <StepNode key={`${node.step.nodeId}#${i}`} node={node} depth={0} locale={locale} names={names} palette={palette} />
               ))}
             </ul>
           )}
         </div>
       )}
     </li>
+  );
+}
+
+/** The listed runs. Asks for the palette here, so a panel with no run to show asks the engine for no names. */
+function RunList({ runs, locale, names }: { runs: FlowRun[]; locale?: string; names: NodeNames }) {
+  const palette = useFlowNodePalette();
+  return (
+    <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
+      {runs.map((r) => (
+        <RunRow key={r.id} run={r} locale={locale} names={names} palette={palette} />
+      ))}
+    </ul>
   );
 }
 
@@ -549,7 +644,7 @@ export function FlowRunsPanel({
           onClick={() => setReloadKey((k) => k + 1)}
           title={tr('engine.flowRuns.refresh', locale)}
           aria-label={tr('engine.flowRuns.refresh', locale)}
-          className="ml-auto rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+          className="ms-auto rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
         >
           <RefreshCw className={cn('h-3 w-3', state === 'loading' && 'animate-spin')} />
         </button>
@@ -565,11 +660,7 @@ export function FlowRunsPanel({
       ) : state === 'ready' && runs.length === 0 ? (
         <EmptyDescription className="text-xs italic">{tr('engine.flowRuns.empty', locale)}</EmptyDescription>
       ) : (
-        <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
-          {runs.map((r) => (
-            <RunRow key={r.id} run={r} locale={locale} names={names} />
-          ))}
-        </ul>
+        <RunList runs={runs} locale={locale} names={names} />
       )}
     </div>
   );

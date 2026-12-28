@@ -282,23 +282,44 @@ export interface EveryoneSuggestions {
   declined: SuggestedBinding[];
   /** Accepted by a deployment decision, by set name: may be revoked. */
   accepted: Map<string, SuggestedBinding>;
+  /** Accepted too, but `everyone` does not give the set now (objectstack#45238): may be revoked. */
+  notInForce: SuggestedBinding[];
 }
 
 /**
  * The everyone anchor's rows of the suggestion record. A `confirmed` row
  * counts as an acceptance only with `deployment_decision` — the same reading
  * the server branches on (a `confirmed` row without it is one the deployment's
- * baseline names, which it refuses to dismiss).
+ * baseline names, which it refuses to dismiss). An acceptance the server says is not in
+ * force is kept apart, whether or not the position's definition still names its set.
  */
 export function everyoneSuggestions(rows: readonly SuggestedBinding[]): EveryoneSuggestions {
-  const out: EveryoneSuggestions = { pending: [], declined: [], accepted: new Map() };
+  const out: EveryoneSuggestions = { pending: [], declined: [], accepted: new Map(), notInForce: [] };
   for (const row of rows) {
     if (row.anchor !== 'everyone') continue;
     if (row.status === 'pending') out.pending.push(row);
     else if (row.status === 'dismissed') out.declined.push(row);
-    else if (row.status === 'confirmed' && row.deployment_decision === true) out.accepted.set(row.permission_set_name, row);
+    else if (row.status === 'confirmed' && row.deployment_decision === true) {
+      if (row.in_force === false) out.notInForce.push(row);
+      else out.accepted.set(row.permission_set_name, row);
+    }
   }
   return out;
+}
+
+/**
+ * `names` less the sets a not-in-force acceptance already has a card for. The
+ * definition may still name such a set: switching an app off takes it from
+ * everyone at once, and the definition follows at the next derivation. A set
+ * another acceptance gives, or one the server lists as granted, stays.
+ */
+export function withoutNotInForce(
+  names: readonly string[],
+  suggestions: EveryoneSuggestions,
+  granted: readonly string[] | null,
+): string[] {
+  const withheld = new Set(suggestions.notInForce.map((row) => row.permission_set_name));
+  return names.filter((name) => !withheld.has(name) || suggestions.accepted.has(name) || granted?.includes(name) === true);
 }
 
 /**
@@ -335,13 +356,14 @@ export function definitionOf<T extends Record<string, unknown>>(item: T): Record
 }
 
 /** The capabilities a set's object rows carry, as the summary names them. */
-export type SummaryOp = 'read' | 'create' | 'edit' | 'delete' | 'export';
+export type SummaryOp = 'read' | 'create' | 'edit' | 'delete' | 'deleteOwn' | 'export';
 
 const OP_FLAGS: Array<[SummaryOp, string]> = [
   ['read', 'allowRead'],
   ['create', 'allowCreate'],
   ['edit', 'allowEdit'],
   ['delete', 'allowDelete'],
+  ['deleteOwn', 'allowDeleteOwn'],
   ['export', 'allowExport'],
 ];
 
@@ -356,7 +378,10 @@ export function objectGrantGroups(set: ServedPermissionSet): Array<{ objects: st
   const objects = set.objects && typeof set.objects === 'object' ? set.objects : {};
   for (const [object, perm] of Object.entries(objects)) {
     if (!perm || typeof perm !== 'object') continue;
-    const ops = OP_FLAGS.filter(([, flag]) => (perm as Record<string, unknown>)[flag] === true).map(([op]) => op);
+    const ops = OP_FLAGS.filter(([, flag]) => (perm as Record<string, unknown>)[flag] === true)
+      .map(([op]) => op)
+      // Delete already covers the person's own records.
+      .filter((op, _i, all) => op !== 'deleteOwn' || !all.includes('delete'));
     if (ops.length === 0) continue;
     const key = ops.join(',');
     const group = groups.find((g) => g.ops.join(',') === key);
@@ -617,9 +642,9 @@ export type SingleOp = 'read' | 'create' | 'edit' | 'delete' | 'export';
 export const SINGLE_OPS: readonly SingleOp[] = ['read', 'create', 'edit', 'delete', 'export'];
 
 /** The record scopes the spec declares (`ObjectAccessScopeSchema`); `null`: the object's default decides. */
-export type RecordScope = 'own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'org';
+export type RecordScope = 'own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'company' | 'org';
 
-export const RECORD_SCOPES: readonly RecordScope[] = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'];
+export const RECORD_SCOPES: readonly RecordScope[] = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org'];
 
 export interface SinglePermission {
   object: string;

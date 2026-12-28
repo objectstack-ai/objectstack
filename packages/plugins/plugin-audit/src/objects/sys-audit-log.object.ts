@@ -421,7 +421,8 @@ export const SysAuditLog = ObjectSchema.create({
     // `audit` slot), called by both action doors in `@objectstack/runtime` —
     // REST `POST /actions/:object/:action` and the `/mcp` bridge's
     // `run_action` / `resume_run` — on every branch (script, api, flow,
-    // declarative update): one row per invocation that reached its branch,
+    // declarative update; the run-again door `POST /jobs/run-again` calls it
+    // too, and names no surface): one row per invocation that reached its branch,
     // naming the door in `metadata.surface` (`rest` / `mcp`), so an
     // administrator tells an agent's call from a click without a second log.
     // Its shipped surfaces are the unfiltered `recent` and `all_events` views
@@ -563,7 +564,7 @@ export const SysAuditLog = ObjectSchema.create({
         required: true,
         readonly: true,
         searchable: true,
-        description: 'Action type (snake_case)',
+        description: 'What was done, for example “Create”, “Update” or “Login”.',
         group: 'Event',
       },
     ),
@@ -599,7 +600,7 @@ export const SysAuditLog = ObjectSchema.create({
       readonly: true,
       searchable: true,
       maxLength: 255,
-      description: 'Target object (e.g. sys_user, project_task)',
+      description: 'The object the event was about.',
       group: 'Target',
     }),
 

@@ -82,7 +82,7 @@ import type { RunModule } from './engine-run.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import { renderTextSlot } from './builtin/template.js';
-import { isSkippedScopeKey } from './scope-key-segments.js';
+import { isListPosition, isSkippedScopeKey } from './scope-key-segments.js';
 import { renderSaveNoticeMessage } from './builtin/save-notice-node.js';
 import {
     engineUpdateDispatchRejectError,
@@ -186,8 +186,14 @@ interface SimulatedWrite {
     object: string;
     recordIds: string[];
     values?: Record<string, unknown>;
+    /** The first rows of a list create, whose step carries no `values`. */
+    rows?: Record<string, unknown>[];
+    rowsTruncated?: true;
     permission: FlowDryRunWritePermission;
 }
+
+/** The rows a list create's step shows (`FlowDryRunWriteStep.rows`). */
+const MAX_SHOWN_ROWS = 200;
 
 /**
  * The `executeNode` a container's region runs its body through while a dry
@@ -224,6 +230,11 @@ function project(row: Record<string, unknown>, fields: unknown): Record<string, 
     return out;
 }
 
+/** Is the caller running inside a dry run? */
+export function dryRunActive(): boolean {
+    return frames.getStore() !== undefined;
+}
+
 /** The refusal a write the object-level check refuses answers (`PERMISSION_DENIED`, 403). */
 function writeRefusedError(operation: 'insert' | 'update', object: string): Error {
     return Object.assign(
@@ -246,7 +257,7 @@ type DryRunWriteCheck = Pick<ISecurityService, 'canWriteObject'>;
  * CRUD executors' data lookup (`builtin/crud-nodes.ts`).
  *
  *  - Writes are simulated ("Writes: simulated, never made"): `insert`,
- *    `update` and `delete` write nothing, record the write on the node's step,
+ *    `insertMany`, `update` and `delete` write nothing, record the write on the node's step,
  *    and lay it over the run's own view of the rows. An update or a delete
  *    targets exactly the rows the engine's own dispatch picks.
  *  - A read that names an id answers the run's view: a created row holds only
@@ -327,7 +338,39 @@ export function dryRunDataEngine(real: unknown, security: () => DryRunWriteCheck
         if (seg?.step) (seg as { write?: SimulatedWrite }).write = write;
     };
 
+    /** Lay one simulated new row over the run's view, under a placeholder id. */
+    const createRow = (object: string, data: unknown): Record<string, unknown> => {
+        const id = `${state.placeholderPrefix}${++state.placeholderCount}`;
+        const row = { ...(isPlainObject(data) ? data : {}), id };
+        let rows = state.created.get(object);
+        if (!rows) state.created.set(object, (rows = new Map()));
+        rows.set(id, row);
+        return { ...row };
+    };
+
     const overrides: Record<string, unknown> = {
+        /**
+         * A list create: one write on the step, whatever its length. The
+         * object is judged once, as the live node asks it, so no record is
+         * refused alone; duplicates and validation are not judged.
+         */
+        async insertMany(object: string, list: readonly unknown[], options?: { context?: unknown }) {
+            const permission = list.length === 0 ? 'not_judged' as const : await judge('insert', object, options?.context, undefined);
+            const refused = permission === 'refused';
+            const created = refused ? [] : list.map((data) => createRow(object, data));
+            record({
+                operation: 'create',
+                object,
+                recordIds: refused
+                    ? list.map(() => `${state.placeholderPrefix}${++state.placeholderCount}`)
+                    : created.map((row) => String(row.id)),
+                rows: list.slice(0, MAX_SHOWN_ROWS).map((data) => (isPlainObject(data) ? { ...data } : {})),
+                ...(list.length > MAX_SHOWN_ROWS ? { rowsTruncated: true as const } : {}),
+                permission,
+            });
+            if (refused) throw writeRefusedError('insert', object);
+            return created.map((row) => ({ ok: true as const, record: row }));
+        },
         async insert(object: string, data: unknown, options?: { context?: unknown }) {
             const values = isPlainObject(data) ? { ...data } : {};
             const permission = await judge('insert', object, options?.context, data);
@@ -440,17 +483,28 @@ function dryExecuteNode(
     const parent = frames.getStore()?.segment ?? state.root;
     const segment: Segment = { parent, node, flow, step: openStep(state, node), children: [] };
     parent.children.push(segment);
+    /** This node's failure did not end the run: a `fault` edge or the flow's strategy goes on past it. */
+    const goesOn = (): void => { if (state.failedAt === segment) state.failedAt = undefined; };
     const nodeHost: ThisParameterType<typeof executeNodeBody> = {
         renderRefusalMessage: state.host.renderRefusalMessage,
         nodeExecutors: dryExecutorView(state),
         executeWithTimeout: state.host.executeWithTimeout,
-        setNodeError: state.host.setNodeError,
-        executeNode: (...a) => dryExecuteNode(state, ...a),
+        // A failure met before the dry executor ran is told here.
+        setNodeError: (scope, nodeId, message) => {
+            if (!state.stoppedAt && segment.step?.error === undefined && segment.step?.refusal === undefined) {
+                noteFailure(state, segment, { error: message });
+            }
+            state.host.setNodeError(scope, nodeId, message);
+        },
+        executeNode: (...a) => { goesOn(); return dryExecuteNode(state, ...a); },
         // The dry executors decide their own stops (`supportsPause` and the
         // types no class names), so the live run's declaration check on a
         // suspension has nothing to judge here.
         refuseUndeclaredSuspension: () => null,
-        traverseNext: (...a) => traverseNextBody.call(traverseHost(state), ...a),
+        traverseNext: (...a) => { goesOn(); return traverseNextBody.call(traverseHost(state), ...a); },
+        typeSupportsPause: (type) => state.host.getActionDescriptor(type)?.supportsPause === true,
+        // A dry run writes nothing, so no statement of its own ends a transaction.
+        inOpenTransaction: () => false,
     };
     return frames.run({ state, segment }, () => executeNodeBody.call(nodeHost, node, flow, variables, context, steps));
 }
@@ -626,8 +680,9 @@ function annotate(state: DryRunState, segment: Segment, node: FlowNodeParsed, re
  * states): a path with a skipped segment is written nowhere, and the walk
  * descends through own properties only, so a segment the path's re-split
  * produced that `root` does not hold ends the write instead of resolving
- * through an inherited slot. A slot left unwritten keeps its authored value in
- * the payload.
+ * through an inherited slot. A part that is no position in the list it meets
+ * ({@link isListPosition}) ends the write too. A slot left unwritten keeps its
+ * authored value in the payload.
  */
 function setAtPath(root: Record<string, unknown>, path: string, value: unknown): void {
     const parts: Array<string | number> = [];
@@ -643,7 +698,9 @@ function setAtPath(root: Record<string, unknown>, path: string, value: unknown):
         cursor = (cursor as Record<string | number, unknown>)[parts[i]];
         if (cursor === null || typeof cursor !== 'object') return;
     }
-    (cursor as Record<string | number, unknown>)[parts[parts.length - 1]] = value;
+    const last = parts[parts.length - 1];
+    if (Array.isArray(cursor) && !isListPosition(cursor, String(last))) return;
+    (cursor as Record<string | number, unknown>)[last] = value;
 }
 
 /**
@@ -745,6 +802,8 @@ function finishStep(segment: Segment): FlowDryRunStep {
         step.object = write?.object ?? String(config?.objectName ?? '');
         step.recordIds = write?.recordIds ?? [];
         if (write?.values && step.operation !== 'delete') step.values = write.values;
+        if (write?.rows) step.rows = write.rows;
+        if (write?.rowsTruncated) step.rowsTruncated = true;
         step.permission = write?.permission ?? 'not_judged';
     }
     const out: Record<string, unknown> = {};

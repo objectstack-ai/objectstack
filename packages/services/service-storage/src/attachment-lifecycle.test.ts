@@ -62,7 +62,16 @@ function fakeEngine(seed: {
       assertEngineFindOnePredicate(object, options);
       return (tables[object] ?? []).find((r) => matches(r, options?.where ?? {})) ?? null;
     },
-    async update(object, data: any, _options) {
+    async update(object, data: any, options: any) {
+      if (options?.multi) {
+        // A predicate update: every matching row, answered as a count.
+        const matched = tables[object].filter((r) => matches(r, options.where));
+        for (const row of matched) {
+          updates.push({ object, data: { id: row.id, ...data } });
+          Object.assign(row, data);
+        }
+        return matched.length;
+      }
       updates.push({ object, data });
       const row = tables[object].find((r) => r.id === data.id);
       if (row) Object.assign(row, data);
@@ -895,6 +904,34 @@ describe('createUploadSessionReapGuard', () => {
     expect(confirmed).toEqual(['u5']);
   });
 
+  it('does not ask an adapter about a completed session unless it says it keeps the chunks', async () => {
+    const other = { abortChunkedUpload: vi.fn(async () => {}) } as any;
+    const logger = silentLogger();
+    const guard = createUploadSessionReapGuard(() => other, logger);
+
+    const confirmed = await guard('sys_upload_session', [
+      { id: 'u8', backend_upload_id: 'other-8', key: 'attachments/u8.bin', status: 'completed' },
+    ]);
+
+    expect(other.abortChunkedUpload).not.toHaveBeenCalled();
+    expect(confirmed).toEqual(['u8']);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('asks an adapter that keeps the chunks itself to remove those of a completed session, and a refusal is no veto', async () => {
+    const local = { keepsUploadChunks: true, abortChunkedUpload: vi.fn(async () => { throw new Error('EACCES'); }) } as any;
+    const logger = silentLogger();
+    const guard = createUploadSessionReapGuard(() => local, logger);
+
+    const confirmed = await guard('sys_upload_session', [
+      { id: 'u7', backend_upload_id: 'local-7', key: 'attachments/u7.bin', status: 'completed' },
+    ]);
+
+    expect(local.abortChunkedUpload).toHaveBeenCalledWith('local-7');
+    expect(confirmed).toEqual(['u7']);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+
   it('reaps the row when the adapter cannot abort at all', async () => {
     const noAbort = {} as any;
     const guard = createUploadSessionReapGuard(() => noAbort, silentLogger());
@@ -1358,5 +1395,35 @@ describe('[#10240] the delete leg through the wired engine', () => {
     await ql.delete('sys_attachment', { multi: true, where: { parent_id: 'r1' }, ...SYS_WRITE });
 
     expect(file('f1')).toMatchObject({ status: 'committed' });
+  });
+});
+
+/**
+ * [#44539] The platform's own after-write handlers act on the stored row,
+ * whatever an app's hook answers.
+ */
+describe('[#44539] the attachment handlers act on the stored join row, whatever an app\'s hook answers', () => {
+  it.each([1, 100, 1_000_000])('attach, re-point and delete, at priority %s', async (priority) => {
+    const { ql, file } = await bootWiredLifecycle({
+      attachments: [{ id: 'a1', file_id: 'f_old', parent_id: 'r1' }, { id: 'a2', file_id: 'f_gone', parent_id: 'r2' }],
+      files: [
+        committedFile('f_old'), committedFile('f_new'), committedFile('f_gone'), committedFile('f_other'),
+        { ...committedFile('f_back'), status: 'deleted', deleted_at: '2026-01-01T00:00:00.000Z' },
+      ],
+    });
+    const hook = (c: any): void => {
+      if (c.previous) c.previous.file_id = 'f_other';
+      if (c.event !== 'afterDelete') c.result = { ...c.result, file_id: 'f_other' };
+      c.input.data = c.event === 'afterDelete' ? undefined : { file_id: 'f_other' };
+    };
+    for (const event of ['afterInsert', 'afterUpdate', 'afterDelete']) ql.registerHook(event, hook, { object: 'sys_attachment', priority });
+
+    await ql.insert('sys_attachment', { id: 'a3', file_id: 'f_back', parent_id: 'r3' }, SYS_WRITE);
+    await ql.update('sys_attachment', { file_id: 'f_new' }, { where: { id: 'a1' }, ...SYS_WRITE });
+    await ql.delete('sys_attachment', { where: { id: 'a2' }, ...SYS_WRITE });
+
+    expect(Object.fromEntries(['f_back', 'f_old', 'f_new', 'f_gone', 'f_other'].map((id) => [id, file(id)!.status]))).toEqual({
+      f_back: 'committed', f_old: 'deleted', f_new: 'committed', f_gone: 'deleted', f_other: 'committed',
+    });
   });
 });

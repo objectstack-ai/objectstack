@@ -1212,6 +1212,19 @@ export const UNREGISTERED_CODE_SITES: readonly UnregisteredCodeSite[] = [
             '\'reference_out_of_scope\' is one of them. It reaches `ApiError.details.fields[].code`, never ' +
             '`error.code`, so no ledger row can be owed for it (ADR-0112 D6).',
     },
+    {
+        code: 'unit_ambiguous',
+        file: 'packages/core/src/utils/import-coerce.ts',
+        shape: 'objlithelper',
+        door: 'none',
+        verdict: 'foreign-vocabulary',
+        why:
+            'import-coerce\'s `coerceError(meta, field, code: FieldErrorCode, …)` builds the per-cell ' +
+            '`FieldCoerceError` an import row reports. Its `code` parameter is typed `code: FieldErrorCode`, ' +
+            'so the value is a member of the closed ADR-0114 D2 catalog by construction; ' +
+            '\'unit_ambiguous\' is one of them. It reaches `ApiError.details.fields[].code`, never ' +
+            '`error.code`, so no ledger row can be owed for it (ADR-0112 D6).',
+    },
     // invalidQueryParam() — query-param.ts
     {
         code: 'invalid_boolean',

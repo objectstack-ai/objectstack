@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const arObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "إصدار المرفق",
+    pluralLabel: "إصدارات المرفقات",
+    description: "الملفات التي احتواها المرفق، صف واحد لكل إصدار",
+    fields: {
+      id: {
+        label: "معرّف إصدار المرفق"
+      },
+      attachment_id: {
+        label: "المرفق",
+        help: "المرفق الذي تنتمي إليه هذه النسخة."
+      },
+      version_number: {
+        label: "الإصدار",
+        help: "يزداد بدءًا من 1 داخل المرفق الواحد"
+      },
+      file_id: {
+        label: "الملف",
+        help: "الملف المخزَّن الذي يحوي محتوى هذه النسخة."
+      },
+      file_name: {
+        label: "اسم الملف"
+      },
+      mime_type: {
+        label: "نوع MIME"
+      },
+      size: {
+        label: "الحجم (بايت)"
+      },
+      uploaded_by: {
+        label: "رفعه"
+      },
+      note: {
+        label: "ملاحظة",
+        help: "ما الذي تغيّر في هذا الإصدار، بكلمات من رفعه"
+      },
+      created_at: {
+        label: "تاريخ الإنشاء"
+      }
+    }
+  },
   sys_file: {
     label: "ملف النظام",
     pluralLabel: "ملفات النظام",
@@ -105,7 +146,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "تاريخ الحذف",
-        help: "طابع زمني للشاهد — يُضبط عند إزالة آخر مرجع sys_attachment لملف في نطاق المرفقات؛ وبعد انقضاء فترة السماح يستردّ TTL دورة الحياة الصف (وبايتات تخزينه، عبر حارس الاسترداد في sys_file). قيمته NULL للصفوف الحيّة."
+        help: "وقت وضع علامة الحذف على الملف: عند إزالة آخر مرفق له، أو عندما يتوقف حقل الملف في سجل عن استخدامه، أو عند رفعه عبر رابط ولم يُضف بعد إلى أي سجل. بعد فترة سماح يُحذف الملف ومحتواه. يُمسح عندما يبدأ سجل باستخدام الملف."
       }
     }
   },

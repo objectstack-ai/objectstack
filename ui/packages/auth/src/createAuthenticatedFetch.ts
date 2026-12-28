@@ -17,6 +17,7 @@ import {
 } from './organization-change-events.js';
 import { ActiveOrganizationStorage } from './ActiveOrganizationStorage.js';
 import { takeEarlyBootRead } from './earlyBootReads.js';
+import { isApiPath, stateConsoleLanguage } from './consoleLanguageHeader.js';
 
 /**
  * Options for creating an authenticated adapter.
@@ -126,7 +127,7 @@ export function createAuthenticatedFetch(
     if (options?.sameOriginOnly && isCrossOrigin(url) && !isTrustedOrigin(url, options.trustedOrigin)) {
       return fetch(input, init);
     }
-    const isApiCall = /\/api\//i.test(url);
+    const isApiCall = isApiPath(url);
     const token = TokenStorage.get();
     if (token && isApiCall) {
       headers.set('Authorization', `Bearer ${token}`);
@@ -173,19 +174,9 @@ export function createAuthenticatedFetch(
       headers.set('X-Tenant-ID', activeOrgId);
     }
     // Inject the active UI language so the server resolves metadata labels
-    // (object/field/view labels, action-dialog text) in the right locale. The
-    // i18n provider keeps `<html lang>` in sync with the in-app language
-    // switcher, so reading it here means a language switch carries the new
-    // `Accept-Language` on every subsequent request — closing the gap where
-    // server-resolved labels stayed in the old language until a page refresh
-    // (issue objectstack-ai/objectstack#1319). We only fold it in for our own API calls, and never
-    // clobber an `Accept-Language` the caller set explicitly.
-    if (isApiCall && !headers.has('Accept-Language') && typeof document !== 'undefined') {
-      const lang = document.documentElement.lang;
-      if (lang) {
-        headers.set('Accept-Language', lang);
-      }
-    }
+    // (object/field/view labels, action-dialog text) in the right locale
+    // (objectstack-ai/objectstack#1319). The rule is the auth client's too.
+    stateConsoleLanguage(headers, url);
     // A boot read `index.html` already asked, the same question to the
     // header, is adopted instead of asked again; `earlyBootReads.ts` holds the
     // rules. Everything below treats it as the response it is.

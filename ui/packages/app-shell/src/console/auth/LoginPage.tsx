@@ -222,6 +222,7 @@ export function LoginPage() {
           usePasswordSignInText: t('auth.login.usePasswordSignInText'),
           ssoButton: t('auth.login.ssoButton'),
           ssoEmailRequiredText: t('auth.login.ssoEmailRequiredText'),
+          ssoNoProviderText: t('auth.login.ssoNoProviderText'),
           ssoOnlyDescription: t('auth.login.ssoOnlyDescription'),
           usePasswordText: t('auth.login.usePasswordText'),
           backToSsoText: t('auth.login.backToSsoText'),

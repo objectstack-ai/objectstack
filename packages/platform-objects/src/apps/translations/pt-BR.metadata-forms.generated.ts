@@ -74,27 +74,27 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       highlightFields: {
         label: "Campos em destaque",
-        helpText: "Nomes de campos deste objeto, os mais importantes primeiro — a primeira entrada vence onde só cabe uma (ADR-0085). Define as colunas padrão das listas e das listas relacionadas, os cartões, as pré-visualizações de registros filhos, o cartão flutuante do registro e o seletor de registros. Um nome que não seja um campo deste objeto é recusado na publicação."
+        helpText: "Nomes de campos deste objeto, os mais importantes primeiro — a primeira entrada vence onde só cabe uma (ADR-0085). Define as colunas padrão das listas e das listas relacionadas, os cartões no celular de uma lista que não declara colunas e de uma lista relacionada que não indica nenhuma, os cartões de um quadro que não indica campos de cartão nem colunas, as pré-visualizações de registros filhos, o cartão flutuante do registro e o seletor de registros. Um nome que não seja um campo deste objeto é recusado na publicação."
       },
       relatedLists: {
         label: "Abas da página do registro",
         helpText: "As abas da página do registro depois da visão geral, em ordem. Cada entrada é o nome de um objeto filho (por exemplo task), object.field quando esse filho tem mais de uma relação com este objeto, uma aba integrada (sys_attachment, sys_approval_request, sys_activity) ou uma entrada com título e colunas próprios, definida nas configurações do objeto no App Studio. Assim que algo é listado, uma lista relacionada que nenhuma entrada nomeia não mostra aba, inclusive uma lista que outro pacote adiciona, até que este objeto a nomeie; os anexos só aparecem quando listados. Vazio: todas as listas aparecem na ordem padrão. Um nome que não corresponde a nenhuma relação que aponte para este objeto é recusado ao salvar o objeto."
       },
       pinOverview: {
-        label: "Pin Overview",
-        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+        label: "Fixar visão geral",
+        helpText: "Define se a página de registro larga, no computador, fixa a visão geral (os campos do próprio registro) em uma coluna à esquerda, ao lado das outras abas. Ligado, também sem definição: ela é fixada sempre que a página é larga o bastante e tem outras abas. Desligado: a página inteira no computador não fixa em nenhuma largura, e a visão geral é a primeira aba, aberta por padrão, com os campos em até três colunas conforme a largura, mesmo quando ela contém uma tabela relacionada. A prévia lateral e o celular ficam iguais nos dois casos."
       },
       fieldTabs: {
-        label: "Field Tabs",
-        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+        label: "Abas de campos",
+        helpText: "Grupos de campos exibidos como abas da página de registro padrão, logo após a visão geral, nesta ordem e antes das listas relacionadas. Cada aba indica os grupos que exibe, em ordem; a visão geral fica com os grupos que nenhuma aba indica e os campos sem grupo. A aba usa o título e o ícone do primeiro grupo. O formulário de entrada, as páginas de impressão e as páginas personalizadas não mudam. Um grupo que posiciona uma lista relacionada mostra essa tabela na aba em vez da visão geral; os formulários continuam mostrando-a no grupo. Um grupo indicado duas vezes ou não declarado em Grupos de campos é recusado."
       },
       "fieldTabs.key": {
         label: "Chave",
-        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+        helpText: "Chave técnica em snake_case, única entre as abas de campos deste objeto; é também o endereço da aba na página de registro (fields:chave)."
       },
       "fieldTabs.groups": {
         label: "Grupos",
-        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+        helpText: "As chaves dos grupos de campos que esta aba exibe, em ordem (pelo menos uma). Um grupo preenchido por uma lista relacionada mostra essa tabela aqui."
       },
       searchableFields: {
         label: "Campos pesquisáveis",
@@ -159,6 +159,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "fieldGroups.formColumns.defaultHidden": {
         label: "Oculta por padrão",
         helpText: "A coluna começa no seletor de colunas da grade em vez de na tela; o usuário pode exibi-la. A coluna de um campo obrigatório é sempre exibida."
+      },
+      "fieldGroups.formColumns.visibleWhen": {
+        label: "Visível quando",
+        helpText: "Predicado CEL sobre o registro pai (por exemplo parent.has_shelves == true). A grade tem a coluna somente enquanto ele for TRUE ou enquanto uma linha tiver um valor nela. Não definido: sempre presente."
       },
       "fieldGroups.inlineEdit": {
         label: "Edição em linha",
@@ -453,29 +457,36 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Ativar/desativar recursos do sistema"
       },
       "enable.trackHistory": {
-        label: "Acompanhar histórico"
+        label: "Acompanhar histórico",
+        helpText: "Mostrar na linha do tempo do registro as mudanças nos campos dele."
       },
       "enable.fieldHistory": {
         label: "Valores de alterações de campo",
         helpText: "Valores antigo → novo dos campos alterados na linha do tempo de atividades do registro. Padrão é ligado. Desligado deixa de mostrar valores em todo o objeto, seja o que for que um campo diga."
       },
       "enable.searchable": {
-        label: "Pesquisável"
+        label: "Pesquisável",
+        helpText: "Incluir os registros deste objeto na busca global."
       },
       "enable.apiEnabled": {
-        label: "API ativada"
+        label: "API ativada",
+        helpText: "Oferecer os registros deste objeto pela API. Quando desativado, as páginas que os leem pela API também param de funcionar."
       },
       "enable.files": {
-        label: "Arquivos"
+        label: "Arquivos",
+        helpText: "Mostrar um painel de anexos nos registros. Quando desativado, nenhum arquivo pode ser anexado a eles."
       },
       "enable.feeds": {
-        label: "Feeds"
+        label: "Feeds",
+        helpText: "Permitir que os usuários comentem os registros. Quando desativado, novos comentários são recusados."
       },
       "enable.activities": {
-        label: "Atividades"
+        label: "Atividades",
+        helpText: "Guardar uma linha do tempo de quando um registro foi criado, alterado ou excluído."
       },
       "enable.clone": {
-        label: "Clonar"
+        label: "Clonar",
+        helpText: "Permitir que os usuários façam uma cópia de um registro."
       },
       "enable.approvalsVisibleToReaders": {
         label: "Aprovações visíveis para leitores",
@@ -534,18 +545,27 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Escopo de unicidade (ADR-0120). Não definido: não é único. O true simples obsoleto (que significa global) não é oferecido; um índice que o tenha o mantém até você escolher um escopo.",
         options: {
           global: "Global — um único detentor em toda a instalação, exatamente sobre estas colunas",
-          organization: "Organização — um detentor por organização (o driver antepõe a coluna de organização)"
+          organization: "Organização — um detentor por organização (o driver antepõe a coluna de organização)",
+          company: "Empresa — um detentor por empresa, conforme a empresa indicada em cada registro"
         }
       },
       ownership: {
         label: "Propriedade",
         helpText: "Modelo de propriedade dos registros. Ausente equivale a user.",
         options: {
-          user: "Usuário — owner_id reatribuível mais owning_business_unit_id",
-          business_unit: "Unidade de negócio — apenas owning_business_unit_id, sem owner_id",
+          user: "Usuário — owner_id reatribuível mais owning_company_id",
+          business_unit: "Unidade de negócio — sem owner_id",
           org: "Organização",
           none: "Nenhum — sem proprietário por registro, nenhuma das duas âncoras"
         }
+      },
+      owningCompany: {
+        label: "Origem da empresa",
+        helpText: "Quais registros relacionados dão a empresa a um registro novo, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estes campos de busca do objeto são consultados em ordem, e responde o primeiro que está preenchido e cujo registro tem empresa; caso contrário, vale a empresa do proprietário. Sem definição, um detalhe recebe a empresa do registro mestre, e qualquer outro registro a do proprietário. Um registro que um fluxo ou hook cria como sistema recebe a empresa do registro que o disparou antes da do proprietário. Lido uma única vez, na criação do registro."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Campos de busca",
+        helpText: "Nomes dos campos de busca deste objeto, na ordem em que são consultados. O primeiro que está preenchido e cujo registro tem empresa a dá ao registro novo."
       },
       sharingModel: {
         label: "Modelo de compartilhamento",
@@ -634,7 +654,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       userActions: {
         label: "Ações do usuário",
-        helpText: "Quais entradas genéricas (Novo, Importar, Editar, Excluir, Exportar) os clientes de interface oferecem nos registros deste objeto, substituindo o padrão do managedBy uma entrada por vez. Uma entrada não definida mantém esse padrão: platform oferece as cinco; config e system-data todas menos Importar; engine-owned, append-only e better-auth apenas Exportar. Um interruptor não tocado não grava nada, portanto aparece desativado mesmo onde o padrão oferece a entrada. Em um objeto engine-owned ou append-only, ativar uma entrada também permite que os usuários façam essa gravação pela API de dados. Os usuários ainda precisam da permissão correspondente. Alterar proprietário não faz parte dessa matriz: seu padrão segue o modelo de compartilhamento (veja sua entrada)."
+        helpText: "Quais entradas genéricas (Novo, Importar, Editar, Excluir, Exportar) os clientes de interface oferecem nos registros deste objeto, substituindo o padrão do managedBy uma entrada por vez. Uma entrada não definida mantém esse padrão: platform oferece as cinco; config e system-data todas menos Importar; engine-owned, append-only, synced e better-auth apenas Exportar. Um interruptor não tocado não grava nada: Exportar aparece ativado, pois todos os padrões o oferecem; os demais aparecem desativados mesmo onde o padrão oferece a entrada. Em um objeto engine-owned ou append-only, ativar uma entrada também permite que os usuários façam essa gravação pela API de dados. Os usuários ainda precisam da permissão correspondente. Alterar proprietário não faz parte dessa matriz: seu padrão segue o modelo de compartilhamento (veja sua entrada)."
       },
       "userActions.create": {
         label: "Criar",
@@ -662,19 +682,43 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       actionLayout: {
         label: "Disposição das ações",
-        helpText: "A ordem das ações deste objeto e quais são botões, por escopo: pinned (no máximo 3 botões, em ordem) e more (a ordem do menu Mais; uma ação não nomeada em nenhum dos dois segue na sua ordem padrão). Sem definir: cada superfície escolhe seus botões pela ordem das ações, como antes."
+        helpText: "Quais ações deste objeto aparecem como botões e a ordem de todas elas. Se ficar vazio, cada lugar escolhe seus botões pela ordem habitual das ações."
       },
       "actionLayout.list": {
         label: "Lista",
-        helpText: "A barra de ferramentas da página de lista, como {\"pinned\": [...], \"more\": [...]}: nomes de ações colocadas na barra da lista; $import / $export apenas em pinned. No máximo 3 fixadas. Sem fixar, a página ainda mostra seu próprio menu Importar / Exportar. O os validate recusa um nome que não é uma ação deste objeto ou que não está na barra da lista; esse nome não desenha nada."
+        helpText: "A barra de ferramentas da página de lista. Use os nomes de API das ações colocadas nela; outros nomes não mostram nada. $import e $export representam Importar e Exportar e só podem ser botões. Sem eles, a página mostra o próprio menu para os dois."
+      },
+      "actionLayout.list.pinned": {
+        label: "Botões",
+        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Se ficar vazio e não houver nada em Mais, a ordem habitual das ações escolhe os botões; se ficar vazio e houver nomes em Mais, todas as ações ficam em Mais."
+      },
+      "actionLayout.list.more": {
+        label: "Menu Mais",
+        helpText: "Nomes das ações no início do menu Mais, nesta ordem. As outras seguem na ordem habitual."
       },
       "actionLayout.record": {
         label: "Registro",
-        helpText: "O cabeçalho do registro (página do registro, pré-visualização lateral, barra inferior do celular), como {\"pinned\": [...], \"more\": [...]}: nomes de ações colocadas no cabeçalho do registro ou no seu menu Mais. No máximo 3 fixadas. O os validate recusa um nome que não é uma ação deste objeto ou que não está na página do registro; esse nome não desenha nada."
+        helpText: "O topo de um registro: na página dele, na prévia lateral e na barra do celular. Use os nomes de API das ações colocadas na página do registro; outros nomes não mostram nada."
+      },
+      "actionLayout.record.pinned": {
+        label: "Botões",
+        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Se ficar vazio e não houver nada em Mais, a ordem habitual das ações escolhe os botões; se ficar vazio e houver nomes em Mais, todas as ações ficam em Mais."
+      },
+      "actionLayout.record.more": {
+        label: "Menu Mais",
+        helpText: "Nomes das ações no início do menu Mais, nesta ordem. As outras seguem na ordem habitual."
       },
       "actionLayout.selection": {
-        label: "Selection",
-        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+        label: "Seleção",
+        helpText: "A barra que aparece quando duas ou mais linhas de uma grade são selecionadas. Use os nomes de API das ações colocadas ali; outros nomes não mostram nada. Com isto definido, as ações em massa de uma visualização vêm primeiro em “Mais”."
+      },
+      "actionLayout.selection.pinned": {
+        label: "Botões",
+        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Se ficar vazio e não houver nada em Mais, a ordem habitual das ações escolhe os botões; se ficar vazio e houver nomes em Mais, todas as ações ficam em Mais."
+      },
+      "actionLayout.selection.more": {
+        label: "Menu Mais",
+        helpText: "Nomes das ações no início do menu Mais, nesta ordem. As outras seguem na ordem habitual."
       },
       editMode: {
         label: "Modo de edição",
@@ -882,6 +926,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           plain: "Simples"
         }
       },
+      nullLabel: {
+        label: "Texto do valor vazio",
+        helpText: "Palavra exibida no lugar de um travessão quando o valor está vazio, por exemplo Ilimitado. Somente exibição: o valor continua vazio em filtros, relatórios e exportações. Uma fórmula que não pode ser calculada também fica vazia e mostra esta palavra."
+      },
       currencyConfig: {
         label: "Configuração de moeda",
         helpText: "Em qual moeda este campo está — um campo de moeda, ou uma fórmula cujo tipo de retorno é Moeda. Não definido: modo dinâmico. O valor é um número simples em todos os modos."
@@ -910,6 +958,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       maxSize: {
         label: "Tamanho máximo",
         helpText: "Tamanho máximo permitido do arquivo em BYTES (inteiro positivo). Aplicado no servidor na gravação contra o tamanho do arquivo armazenado — um arquivo sem tamanho registrado não pode falhar nesta verificação."
+      },
+      requiredParts: {
+        label: "Partes obrigatórias",
+        helpText: "Partes do endereço que devem ser preenchidas: rua, cidade, estado / província, CEP / código postal, país. Um endereço sem nenhuma parte preenchida continua permitido, a menos que o campo seja obrigatório; assim que uma parte é preenchida, ou se o campo é obrigatório, todas as partes escolhidas aqui devem ser preenchidas. Não definido: qualquer parte basta."
       },
       accept: {
         label: "Aceitar",
@@ -1189,10 +1241,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Identificador em snake_case (imutável após a criação)"
       },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "O nome com que este hook é exibido."
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "O que o hook faz e por quê, para quem o mantém."
       },
       object: {
         label: "Objeto",
@@ -1274,12 +1328,17 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Handler",
         helpText: "Nome da função handler (obsoleto — prefira `body`)"
       },
+      batch: {
+        label: "Em lote",
+        helpText: "Executa uma única vez para todos os registros de uma inserção, que o código lê em ctx.records, em vez de uma vez por registro. Somente eventos de inserção"
+      },
       async: {
         label: "Assíncrono",
         helpText: "Executar em segundo plano, sem bloquear a transação"
       },
       onError: {
         label: "Em caso de erro",
+        helpText: "O que acontece quando o hook falha. Abortar recusa a operação e mostra o erro; Registrar anota o erro e continua.",
         options: {
           abort: "Abortar",
           log: "Registrar"
@@ -1429,10 +1488,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case, único por ambiente"
       },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "O nome com que esta visualização aparece."
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "Uma frase que explica o que esta visualização mostra."
       },
       type: {
         label: "Tipo",
@@ -1440,7 +1501,23 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       data: {
         label: "Dados",
-        helpText: "Fonte de dados — por exemplo {\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "De onde a visualização tira suas linhas."
+      },
+      "data.provider": {
+        label: "Origem",
+        helpText: "Ler os registros de um objeto ou mostrar uma lista fixa de linhas.",
+        options: {
+          object: "Um objeto",
+          value: "Uma lista fixa"
+        }
+      },
+      "data.object": {
+        label: "Objeto",
+        helpText: "O objeto cujos registros a visualização mostra."
+      },
+      "data.items": {
+        label: "Linhas",
+        helpText: "As linhas da lista fixa."
       },
       columns: {
         label: "Colunas",
@@ -1584,22 +1661,363 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Opções de tamanho de página disponíveis"
       },
       kanban: {
-        label: "Kanban"
+        label: "Kanban",
+        helpText: "Como o quadro e seus cartões são desenhados."
+      },
+      "kanban.groupByField": {
+        label: "Colunas por",
+        helpText: "O quadro tem uma coluna para cada opção deste campo, em geral um status."
+      },
+      "kanban.lanes": {
+        label: "Colunas visíveis",
+        helpText: "As colunas a desenhar, nesta ordem. Escreva o valor armazenado de cada opção, não o nome. Se ficar vazio, cada opção tem uma coluna. Registros com qualquer outro valor ficam em “Sem categoria”."
+      },
+      "kanban.columns": {
+        label: "Campos do cartão",
+        helpText: "Os campos que cada cartão mostra abaixo do título."
+      },
+      "kanban.titleField": {
+        label: "Campo de título",
+        helpText: "O campo que dá título a cada cartão. Se ficar vazio, é o nome do registro."
+      },
+      "kanban.summarizeField": {
+        label: "Total da coluna",
+        helpText: "Um campo numérico. O topo de cada coluna mostra o total dele. Não aparece quando o resumo da coluna abaixo está definido."
+      },
+      "kanban.summary": {
+        label: "Resumo da coluna",
+        helpText: "Um número no pé de cada coluna, como uma contagem ou uma média."
+      },
+      "kanban.summary.type": {
+        label: "Número",
+        helpText: "O que o número representa.",
+        options: {
+          none: "Nenhum",
+          count: "Contagem",
+          sum: "Soma",
+          avg: "Média",
+          min: "Mínimo",
+          max: "Máximo"
+        }
+      },
+      "kanban.summary.field": {
+        label: "Campo",
+        helpText: "O campo usado para calcular o número. Soma, média, mínimo e máximo precisam de um."
+      },
+      "kanban.showFieldLabels": {
+        label: "Mostrar nomes dos campos",
+        helpText: "Escrever o nome de cada campo ao lado do valor. Fica ativado, a menos que você desative."
+      },
+      "kanban.hideEmptyFields": {
+        label: "Ocultar campos vazios",
+        helpText: "Omitir um campo sem valor. Fica ativado, a menos que você desative."
+      },
+      "kanban.cardFooter": {
+        label: "Contagens no cartão",
+        helpText: "Contagens no pé de cada cartão; cada uma aparece quando é maior que zero."
+      },
+      "kanban.cardFooter.comments": {
+        label: "Comentários abertos",
+        helpText: "Quantas conversas de comentários do registro ainda não foram resolvidas."
+      },
+      "kanban.cardFooter.attachments": {
+        label: "Anexos",
+        helpText: "Quantos arquivos estão anexados ao registro. O objeto precisa permitir anexos."
       },
       calendar: {
-        label: "Calendário"
+        label: "Calendário",
+        helpText: "Quais campos posicionam um registro no calendário e como ele aparece ali."
+      },
+      "calendar.startDateField": {
+        label: "Campo de data de início",
+        helpText: "O calendário coloca cada registro nesta data."
+      },
+      "calendar.endDateField": {
+        label: "Campo de data de término",
+        helpText: "O último dia de um registro que dura vários dias. Se ficar vazio, um registro ocupa um dia."
+      },
+      "calendar.titleField": {
+        label: "Campo de título",
+        helpText: "O texto de uma entrada. Se ficar vazio, é o nome do registro."
+      },
+      "calendar.colorField": {
+        label: "Campo de cor",
+        helpText: "Cada entrada recebe a cor da opção escolhida neste campo."
+      },
+      "calendar.allDayField": {
+        label: "Campo de dia inteiro",
+        helpText: "Um campo sim/não. Uma entrada com “Sim” fica no topo do dia, sem horário."
+      },
+      "calendar.initialDate": {
+        label: "Abre em",
+        helpText: "Se ficar vazio, o calendário abre em hoje. Escreva first_record para o registro mais antigo, next_record para o próximo a partir de hoje ou uma palavra de data como {next_month_start}."
       },
       gantt: {
-        label: "Gantt"
+        label: "Gantt",
+        helpText: "Quais campos formam uma barra e o que as pessoas podem fazer no gráfico."
+      },
+      "gantt.startDateField": {
+        label: "Campo de data de início",
+        helpText: "Cada barra começa nesta data."
+      },
+      "gantt.endDateField": {
+        label: "Campo de data de término",
+        helpText: "Cada barra termina nesta data."
+      },
+      "gantt.titleField": {
+        label: "Campo de título",
+        helpText: "O nome de uma tarefa na lista de tarefas e na barra dela."
+      },
+      "gantt.progressField": {
+        label: "Campo de progresso",
+        helpText: "Uma porcentagem de 0 a 100. A barra é preenchida até esse ponto."
+      },
+      "gantt.dependenciesField": {
+        label: "Campo de predecessoras",
+        helpText: "O campo que lista as tarefas pelas quais esta espera. O gráfico desenha uma linha entre elas."
+      },
+      "gantt.colorField": {
+        label: "Campo de cor",
+        helpText: "Cada barra recebe a cor da opção escolhida neste campo."
+      },
+      "gantt.parentField": {
+        label: "Campo pai",
+        helpText: "O campo que indica a tarefa pai. A lista de tarefas passa a mostrá-las como uma árvore."
+      },
+      "gantt.typeField": {
+        label: "Campo de tipo de linha",
+        helpText: "Um campo que contém task, summary, milestone ou group. Ele decide como a linha é desenhada."
+      },
+      "gantt.baselineStartField": {
+        label: "Campo de início planejado",
+        helpText: "Quando a tarefa deveria começar. Com as duas datas planejadas, o plano é desenhado ao lado da barra."
+      },
+      "gantt.baselineEndField": {
+        label: "Campo de término planejado",
+        helpText: "Quando a tarefa deveria terminar."
+      },
+      "gantt.groupByField": {
+        label: "Campo de agrupamento",
+        helpText: "Tarefas com o mesmo valor neste campo ficam juntas sob um título."
+      },
+      "gantt.resourceView": {
+        label: "Mostrar carga de trabalho",
+        helpText: "Mostrar quanto trabalho cada pessoa ou recurso tem, no lugar das barras das tarefas. Precisa de um campo de recurso."
+      },
+      "gantt.assigneeField": {
+        label: "Campo de recurso",
+        helpText: "A pessoa ou o recurso para quem uma tarefa conta na carga de trabalho."
+      },
+      "gantt.effortField": {
+        label: "Campo de esforço",
+        helpText: "Um campo numérico: quanto uma tarefa conta na carga de trabalho. Se ficar vazio, cada tarefa conta como 1."
+      },
+      "gantt.capacity": {
+        label: "Capacidade",
+        helpText: "Quanto uma pessoa ou um recurso pode assumir na carga de trabalho. O que passar disso é marcado. Se ficar vazio, é 1."
+      },
+      "gantt.tooltipFields": {
+        label: "Campos da dica",
+        helpText: "Campos mostrados quando o ponteiro está sobre uma barra, nesta ordem. Escreva os nomes como uma lista, por exemplo [\"status\", \"owner\"]."
+      },
+      "gantt.quickFilters": {
+        label: "Filtros rápidos",
+        helpText: "Menus de filtro acima do gráfico, um por linha. Deixe as opções vazias para oferecer as do próprio campo."
+      },
+      "gantt.quickFilters.field": {
+        label: "Campo"
+      },
+      "gantt.quickFilters.label": {
+        label: "Rótulo"
+      },
+      "gantt.quickFilters.options": {
+        label: "Opções"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "Ajustar às tarefas filtradas",
+        helpText: "Depois de filtrar, ajustar as datas às tarefas que restam. Fica ativado, a menos que você desative."
+      },
+      "gantt.viewMode": {
+        label: "Unidade de tempo",
+        helpText: "O que uma coluna representa quando o gráfico é aberto.",
+        options: {
+          day: "Dia",
+          week: "Semana",
+          month: "Mês",
+          quarter: "Trimestre",
+          year: "Ano"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "Campo de cor do contorno",
+        helpText: "Um campo que contém uma cor, como red ou #ff0000. A barra ganha um contorno nessa cor, por exemplo para uma tarefa atrasada."
+      },
+      "gantt.lockField": {
+        label: "Campo de bloqueio",
+        helpText: "Um campo sim/não. Uma barra com “Sim” pode ser aberta, mas não movida, redimensionada nem vinculada."
+      },
+      "gantt.objectField": {
+        label: "Campo do objeto da linha",
+        helpText: "Para um gráfico que mistura registros de vários objetos: o campo com o nome de API do objeto a que uma linha pertence. Abrir a linha abre então esse registro."
+      },
+      "gantt.summaryExtent": {
+        label: "Comprimento de uma barra pai",
+        helpText: "De onde a barra de uma tarefa pai tira suas datas. Se ficar vazio, das subtarefas. Uma tarefa pai sem datas próprias sempre as tira das subtarefas.",
+        options: {
+          children: "Das subtarefas",
+          self: "Das próprias datas"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "Recolhido a partir do nível",
+        helpText: "Tarefas deste nível para baixo começam recolhidas. O nível mais alto é 0. Se ficar vazio, tudo começa aberto."
+      },
+      "gantt.dependencyTypes": {
+        label: "Tipos de vínculo",
+        helpText: "Permitir escolher o tipo de um vínculo, como início para início. Fica ativado por padrão. Desative quando o campo de predecessoras guarda apenas qual tarefa vem primeiro."
+      },
+      "gantt.timeZone": {
+        label: "Fuso horário",
+        helpText: "O fuso horário do gráfico, como Asia/Shanghai. Se ficar vazio, é o que as outras páginas usam."
+      },
+      "gantt.exportFileName": {
+        label: "Nome do arquivo exportado",
+        helpText: "O começo do nome de um arquivo PNG ou PDF exportado. O horário é acrescentado depois."
+      },
+      "gantt.interactions": {
+        label: "O que pode ser alterado",
+        helpText: "O que uma pessoa que pode editar os registros consegue fazer no gráfico. Tudo fica ativado, a menos que você desative."
+      },
+      "gantt.interactions.move": {
+        label: "Mover barras",
+        helpText: "Arrastar uma barra para outras datas."
+      },
+      "gantt.interactions.resize": {
+        label: "Mudar a duração",
+        helpText: "Arrastar o início ou o fim de uma barra."
+      },
+      "gantt.interactions.progress": {
+        label: "Definir o progresso",
+        helpText: "Arrastar o progresso de uma barra."
+      },
+      "gantt.interactions.link": {
+        label: "Vincular tarefas",
+        helpText: "Adicionar e remover as linhas entre tarefas."
+      },
+      "gantt.timeSegments": {
+        label: "Turnos",
+        helpText: "Dividir cada dia em turnos. Usado quando a unidade de tempo é “Dia”."
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "O dia começa às",
+        helpText: "Quando o primeiro turno começa, por exemplo 08:00. Se ficar vazio, o dia começa à meia-noite."
+      },
+      "gantt.timeSegments.bands": {
+        label: "Turnos do dia",
+        helpText: "Os turnos em ordem, a partir do início do dia. Escreva os horários como 08:00."
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "Chave"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "Rótulo"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "Início"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "Fim"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "Cor"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "Marcar a meia-noite",
+        helpText: "Desenhar uma linha tracejada à meia-noite em um turno que passa dela. Fica ativado, a menos que você desative."
       },
       gallery: {
-        label: "Galeria"
+        label: "Galeria",
+        helpText: "O que cada cartão mostra e o tamanho dele."
+      },
+      "gallery.coverField": {
+        label: "Campo de imagem",
+        helpText: "O campo de imagem ou de anexo de onde vem a capa de cada cartão."
+      },
+      "gallery.coverFit": {
+        label: "Ajuste da imagem",
+        helpText: "Uma capa preenchida corta a imagem. Uma imagem inteira aparece pequena ao lado do título, o que combina com logotipos e ícones.",
+        options: {
+          cover: "Preencher a capa",
+          contain: "Imagem inteira"
+        }
+      },
+      "gallery.cardSize": {
+        label: "Tamanho do cartão",
+        helpText: "O tamanho inicial dos cartões. Cada pessoa pode mudá-lo para si na barra de ferramentas.",
+        options: {
+          small: "Pequeno",
+          medium: "Médio",
+          large: "Grande"
+        }
+      },
+      "gallery.titleField": {
+        label: "Campo de título",
+        helpText: "O campo que dá título a cada cartão. Se ficar vazio, é o nome do registro."
+      },
+      "gallery.visibleFields": {
+        label: "Campos do cartão",
+        helpText: "Os campos que cada cartão mostra abaixo do título."
       },
       timeline: {
-        label: "Linha do tempo"
+        label: "Linha do tempo",
+        helpText: "Quais campos posicionam um registro na linha do tempo e como as entradas são agrupadas."
+      },
+      "timeline.startDateField": {
+        label: "Campo de data de início",
+        helpText: "Cada registro fica na linha do tempo nesta data."
+      },
+      "timeline.endDateField": {
+        label: "Campo de data de término",
+        helpText: "Quando é diferente da data de início, uma entrada mostra as duas datas."
+      },
+      "timeline.titleField": {
+        label: "Campo de título",
+        helpText: "O texto de uma entrada."
+      },
+      "timeline.groupByField": {
+        label: "Campo de agrupamento",
+        helpText: "Entradas com o mesmo valor ficam juntas. Se ficar vazio, são agrupadas por data, como “Hoje” e “Esta semana”."
+      },
+      "timeline.colorField": {
+        label: "Campo de cor",
+        helpText: "Cada entrada recebe a cor da opção escolhida neste campo."
       },
       chart: {
-        label: "Gráfico"
+        label: "Gráfico",
+        helpText: "O que o gráfico desenha. Precisa de um conjunto de dados e de pelo menos uma medida."
+      },
+      "chart.chartType": {
+        label: "Tipo de gráfico",
+        helpText: "Como os números são desenhados. Se ficar vazio, é um gráfico de barras.",
+        options: {
+          bar: "Gráfico de barras",
+          line: "Gráfico de linhas",
+          pie: "Gráfico de pizza",
+          area: "Gráfico de área",
+          scatter: "Gráfico de dispersão"
+        }
+      },
+      "chart.dataset": {
+        label: "Conjunto de dados",
+        helpText: "O conjunto de dados de onde o gráfico lê os números."
+      },
+      "chart.dimensions": {
+        label: "Dimensões",
+        helpText: "Pelo que os números são agrupados, com os nomes do conjunto de dados."
+      },
+      "chart.values": {
+        label: "Medidas",
+        helpText: "Os números a desenhar, com os nomes do conjunto de dados."
       },
       userFilters: {
         label: "Filtros do usuário",
@@ -1688,10 +2106,6 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Cor da linha",
         helpText: "Permitir que os usuários configurem a coloração das linhas pela barra de ferramentas. Alternância booleana — as regras de cor ficam no bloco `rowColor` da visualização. Desativado por padrão: a coloração das linhas é opcional."
       },
-      "userActions.buttons": {
-        label: "Botões",
-        helpText: "IDs dos botões de ação personalizados a exibir na barra de ferramentas"
-      },
       addRecord: {
         label: "Adicionar registro",
         helpText: "Configuração do ponto de entrada para adicionar registros"
@@ -1702,7 +2116,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "addRecord.position": {
         label: "Posição",
-        helpText: "Posição do botão de adicionar registro: `top` (a barra de ferramentas, o padrão), `bottom` (abaixo da lista) ou `both`"
+        helpText: "Posição do botão de adicionar registro: `top` (a barra de ferramentas, o padrão), `bottom` (abaixo da lista) ou `both`",
+        options: {
+          top: "Na barra de ferramentas",
+          bottom: "Abaixo da lista",
+          both: "Nos dois lugares"
+        }
       },
       showRecordCount: {
         label: "Mostrar contagem de registros",
@@ -1741,8 +2160,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Usuário que bloqueou a configuração da visualização"
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this view: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone who can see the list sees this view. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the view in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you no longer see this view in the list either."
+        label: "Permissões exigidas",
+        helpText: "Quem vê esta visualização: as capacidades que a pessoa precisa ter, todas as listadas. Os conjuntos de permissões concedem capacidades, e um cargo repassa as dos seus conjuntos de permissões. Deixe em branco e todos que veem a lista veem esta visualização. Para mostrá-la a vários grupos, escolha uma capacidade e conceda-a ao conjunto de permissões de cada grupo. O servidor faz valer a regra: os demais não encontram a visualização na lista e são recusados se a abrirem diretamente. A regra também vale para você: liste uma capacidade que você não tem, ou escrita errada, e você também deixa de ver esta visualização na lista."
       },
       object: {
         label: "Objeto"
@@ -1769,7 +2188,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       interface: {
         label: "Interface (páginas de lista)",
-        description: "Modo interface (paridade com o Airtable): a página define diretamente sua própria superfície de dados — colunas, filtros, visualizações e barra de ferramentas — sem herdar de uma visualização separada."
+        description: "Modo interface: a página define diretamente sua própria superfície de dados — colunas, filtros, visualizações e barra de ferramentas — sem herdar de uma visualização separada."
       },
       advanced: {
         label: "Avançado",
@@ -1888,6 +2307,14 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Aparência",
         helpText: "Visualizações permitidas (Grade / Kanban / Calendário / …) e visibilidade da descrição"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "Mostrar descrição",
+        helpText: "Mostrar a descrição acima da lista."
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "Visualizações permitidas",
+        helpText: "As formas de ver esta lista. Com apenas uma escolhida, a página fica nela."
+      },
       "interfaceConfig.userFilters": {
         label: "Filtros do usuário",
         helpText: "Barra de filtros do usuário final: Nenhuma (sem barra) / Abas (predefinições nomeadas) / Lista suspensa (por campo). Nenhuma remove a configuração."
@@ -1896,19 +2323,82 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Ações do usuário",
         helpText: "Alternâncias da barra de ferramentas (busca, ordenação, filtro, altura da linha)"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "Ordenação",
+        helpText: "Permitir que os usuários ordenem os registros"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "Busca",
+        helpText: "Permitir que os usuários pesquisem os registros"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "Filtro",
+        helpText: "Permitir que os usuários filtrem os registros"
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "Altura da linha",
+        helpText: "Permitir que os usuários mudem a altura das linhas."
+      },
+      "interfaceConfig.userActions.group": {
+        label: "Grupo",
+        helpText: "Permitir que os usuários mudem como a lista é agrupada."
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "Editar na linha",
+        helpText: "Permitir que quem pode editar um registro o altere na própria lista."
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "Ocultar campos",
+        helpText: "Permitir que cada usuário oculte e mostre colunas para si mesmo."
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "Cor da linha",
+        helpText: "Permitir que os usuários colorem as linhas pela barra de ferramentas."
+      },
       "interfaceConfig.addRecord": {
         label: "Adicionar registro",
         helpText: "Ponto de entrada para adicionar registros"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "Ativado"
+        label: "Ativado",
+        helpText: "Mostrar o botão que adiciona um registro."
       },
       "interfaceConfig.addRecord.position": {
-        label: "Posição"
+        label: "Posição",
+        helpText: "Onde fica o botão que adiciona um registro.",
+        options: {
+          top: "Na barra de ferramentas",
+          bottom: "Abaixo da lista",
+          both: "Nos dois lugares"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "Estado vazio",
         helpText: "O que a página mostra quando a lista dela não tem linhas: um título, uma mensagem, um ícone e um link. Definido aqui, substitui o estado vazio da visualização de origem."
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "Título",
+        helpText: "O título mostrado quando a lista não tem linhas."
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "Mensagem",
+        helpText: "Uma linha de texto abaixo do título, por exemplo o que fazer em seguida."
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "Ícone",
+        helpText: "O ícone acima do título. Vazio: é mostrado o padrão."
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "Atalho",
+        helpText: "Um link abaixo da mensagem, por exemplo para uma página de instruções."
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "Texto do link",
+        helpText: "As palavras em que se clica."
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "Endereço",
+        helpText: "A página ou o endereço web que o link abre."
       },
       "interfaceConfig.buttons": {
         label: "Botões",
@@ -1942,6 +2432,18 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       aria: {
         label: "ARIA",
         helpText: "Atributos de acessibilidade (rótulos ARIA, roles)"
+      },
+      "aria.ariaLabel": {
+        label: "Nome para leitores de tela",
+        helpText: "Como um leitor de tela chama esta página."
+      },
+      "aria.ariaDescribedBy": {
+        label: "Descrito por",
+        helpText: "ID do elemento da página cujo texto a descreve em mais detalhes."
+      },
+      "aria.role": {
+        label: "Papel",
+        helpText: "Como um leitor de tela entende esta página, por exemplo main ou region. Deixe vazio se não tiver certeza."
       }
     }
   },
@@ -1965,8 +2467,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "Filtros padrão e globais aplicados a todos os widgets."
       },
       access: {
-        label: "Access",
-        description: "Who can see this dashboard."
+        label: "Acesso",
+        description: "Quem pode ver este painel."
       },
       advanced: {
         label: "Avançado",
@@ -1983,7 +2485,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "O título que as pessoas veem para este painel."
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "Uma frase sobre o que este painel mostra, exibida abaixo do título."
       },
       columns: {
         label: "Colunas",
@@ -2039,6 +2542,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "widgets.description": {
         label: "Descrição do widget"
       },
+      "widgets.emptyState": {
+        label: "Estado vazio",
+        helpText: "O que uma lista ou um gráfico mostra quando não tem linhas: um título, uma mensagem, um ícone e um link. Deixe vazio para usar o texto padrão. Um widget que mostra um único número não o aceita."
+      },
       "widgets.type": {
         label: "Tipo de visualização"
       },
@@ -2092,12 +2599,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "O período com que o painel abre e se os usuários podem escolher as próprias datas."
       },
       "dateRange.field": {
-        label: "Date Field",
-        helpText: "The date field the period filters on. Leave it empty to use the creation date."
+        label: "Campo de data",
+        helpText: "O campo de data pelo qual o período filtra. Deixe em branco para usar a data de criação."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the dashboard opens with.",
+        label: "Período padrão",
+        helpText: "O período com que o painel é aberto.",
         options: {
           today: "Hoje",
           yesterday: "Ontem",
@@ -2119,8 +2626,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let viewers pick their own start and end dates."
+        label: "Permitir período personalizado",
+        helpText: "Permite que quem visualiza escolha as datas de início e fim."
       },
       globalFilters: {
         label: "Filtros globais",
@@ -2162,8 +2669,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Os widgets aos quais este filtro se aplica, por ID de widget, quando o escopo é widget."
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this dashboard: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone sees this dashboard. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the dashboard in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you can no longer open this dashboard either."
+        label: "Permissões exigidas",
+        helpText: "Quem vê este painel: as capacidades que a pessoa precisa ter, todas as listadas. Os conjuntos de permissões concedem capacidades, e um cargo repassa as dos seus conjuntos de permissões. Deixe em branco e todos veem este painel. Para mostrá-lo a vários grupos, escolha uma capacidade e conceda-a ao conjunto de permissões de cada grupo. O servidor faz valer a regra: os demais não encontram o painel na lista e são recusados se o abrirem diretamente. A regra também vale para você: liste uma capacidade que você não tem, ou escrita errada, e você também não consegue mais abrir este painel."
       }
     }
   },
@@ -2559,6 +3066,22 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Identidade visual",
         helpText: "Cores primária/secundária, logotipo, tema"
       },
+      "branding.primaryColor": {
+        label: "Cor principal",
+        helpText: "A cor principal da página enquanto este aplicativo está aberto, em código hexadecimal, como #1D4ED8."
+      },
+      "branding.accentColor": {
+        label: "Cor de destaque",
+        helpText: "A cor por trás dos itens destacados enquanto este aplicativo está aberto, em código hexadecimal."
+      },
+      "branding.logo": {
+        label: "Logotipo",
+        helpText: "Endereço web do logotipo. Use uma imagem quadrada de pelo menos 64 pixels, em SVG se possível."
+      },
+      "branding.favicon": {
+        label: "Ícone da aba do navegador",
+        helpText: "Endereço web do ícone na aba do navegador enquanto este aplicativo está aberto."
+      },
       requiredPermissions: {
         label: "Permissões exigidas",
         helpText: "Permissões necessárias para acessar este app"
@@ -2751,6 +3274,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Objeto de referência",
         helpText: "O objeto do qual um parâmetro de pesquisa escolhe o registro."
       },
+      "params.checkAsCaller": {
+        label: "A pessoa precisa poder ver o registro",
+        helpText: "Ligado: a ação é recusada quando a pessoa que a executa não pode ver o registro escolhido aqui. Desligado: qualquer registro é aceito, e o próprio código da ação precisa verificá-lo."
+      },
       "params.defaultFromRow": {
         label: "Padrão a partir da linha",
         helpText: "Preenche esta entrada com o mesmo campo do registro em que a ação é executada."
@@ -2929,11 +3456,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Identificador único em snake_case"
       },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "O nome com que este relatório é exibido."
       },
       description: {
         label: "Descrição",
-        helpText: "One sentence on what this report shows, displayed under its name."
+        helpText: "Uma frase sobre o que este relatório mostra, exibida abaixo do nome."
       },
       type: {
         label: "Tipo",
@@ -2969,9 +3497,21 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           desc: "Decrescente"
         }
       },
+      hideZeroRows: {
+        label: "Ocultar linhas zeradas",
+        helpText: "Omite as linhas em que todos os números são 0. Os totais não mudam."
+      },
       drilldown: {
         label: "Detalhamento",
         helpText: "Clique em uma linha/célula agregada para abrir os registros subjacentes"
+      },
+      userFilters: {
+        label: "Filtros do leitor",
+        helpText: "Por que as pessoas podem filtrar este relatório ao lê-lo. O que elas escolhem não é salvo."
+      },
+      "userFilters.dimensions": {
+        label: "Filtrar por",
+        helpText: "Agrupamentos da fonte de dados que apontam para registros, como um armazém ou um grupo de itens. Um grupo inclui também os grupos abaixo dele."
       },
       blocks: {
         label: "Blocos",
@@ -3008,6 +3548,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "blocks.order": {
         label: "Ordem"
       },
+      "blocks.hideZeroRows": {
+        label: "Ocultar linhas zeradas",
+        helpText: "Omite as linhas deste bloco em que todos os números são 0. Os totais não mudam."
+      },
       runtimeFilter: {
         label: "Filtro em tempo de execução",
         helpText: "Filtro de escopo na renderização, combinado com AND no momento da consulta"
@@ -3016,17 +3560,155 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Gráfico",
         helpText: "Configuração do gráfico (tipo, legenda, cores)"
       },
+      "chart.type": {
+        label: "Tipo de gráfico",
+        helpText: "Como o gráfico é desenhado. Um gráfico precisa desta escolha, de um eixo horizontal e de um eixo vertical."
+      },
+      "chart.title": {
+        label: "Título",
+        helpText: "O título acima do gráfico."
+      },
+      "chart.subtitle": {
+        label: "Subtítulo",
+        helpText: "Uma linha menor abaixo do título."
+      },
+      "chart.description": {
+        label: "Descrição para leitores de tela",
+        helpText: "O que o gráfico mostra, lido em voz alta por um leitor de tela."
+      },
+      "chart.xAxis": {
+        label: "Eixo horizontal (grupo)",
+        helpText: "Nome da dimensão da fonte de dados pela qual o gráfico é agrupado."
+      },
+      "chart.yAxis": {
+        label: "Eixo vertical (métrica)",
+        helpText: "Nome da medida da fonte de dados que o gráfico mostra."
+      },
+      "chart.series": {
+        label: "Séries",
+        helpText: "Muda a aparência de séries específicas. Cada linha indica a medida que muda, ou um valor da divisão mais abaixo."
+      },
+      "chart.series.name": {
+        label: "Nome"
+      },
+      "chart.series.label": {
+        label: "Rótulo"
+      },
+      "chart.series.type": {
+        label: "Tipo de gráfico",
+        helpText: "Desenha esta série como barras, linha ou área. Qualquer outro tipo não muda nada."
+      },
+      "chart.series.color": {
+        label: "Cor"
+      },
+      "chart.series.stack": {
+        label: "Grupo de empilhamento"
+      },
+      "chart.series.yAxis": {
+        label: "Lado do eixo",
+        options: {
+          left: "Esquerda",
+          right: "Direita"
+        }
+      },
+      "chart.series.variant": {
+        label: "Papel",
+        options: {
+          primary: "Principal",
+          comparison: "Comparação"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "Padrão de traços"
+      },
+      "chart.series.opacity": {
+        label: "Opacidade"
+      },
+      "chart.colors": {
+        label: "Cores",
+        helpText: "As cores do gráfico, na ordem em que são usadas."
+      },
+      "chart.height": {
+        label: "Altura (px)",
+        helpText: "Uma altura fixa em pixels. Vazio: 280."
+      },
+      "chart.showLegend": {
+        label: "Mostrar legenda",
+        helpText: "Mostrar o que cada cor representa."
+      },
+      "chart.showDataLabels": {
+        label: "Mostrar valores",
+        helpText: "Escrever os números no gráfico."
+      },
+      "chart.annotations": {
+        label: "Linhas e faixas de referência",
+        helpText: "Linhas ou faixas desenhadas sobre o gráfico, por exemplo uma meta."
+      },
+      "chart.annotations.type": {
+        label: "Espécie",
+        options: {
+          line: "Linha",
+          region: "Faixa"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "Eixo",
+        options: {
+          x: "Horizontal (X)",
+          y: "Vertical (Y)"
+        }
+      },
+      "chart.annotations.value": {
+        label: "Valor"
+      },
+      "chart.annotations.endValue": {
+        label: "Valor final"
+      },
+      "chart.annotations.color": {
+        label: "Cor"
+      },
+      "chart.annotations.label": {
+        label: "Rótulo"
+      },
+      "chart.annotations.style": {
+        label: "Estilo da linha",
+        options: {
+          solid: "Contínua",
+          dashed: "Tracejada",
+          dotted: "Pontilhada"
+        }
+      },
+      "chart.interaction": {
+        label: "Interação",
+        helpText: "O que os usuários podem fazer no gráfico."
+      },
+      "chart.interaction.tooltips": {
+        label: "Mostrar detalhes ao passar o mouse",
+        helpText: "Mostrar os números sob o ponteiro."
+      },
+      "chart.interaction.brush": {
+        label: "Seletor de intervalo",
+        helpText: "Mostrar abaixo do gráfico um controle deslizante que amplia uma parte dele."
+      },
+      "chart.seriesBy": {
+        label: "Dividir por",
+        helpText: "Nome de uma segunda dimensão; o gráfico desenha uma série para cada um dos valores dela. Precisa ser diferente do eixo horizontal. Gráficos de pizza, rosca, funil, treemap e Sankey não a aceitam."
+      },
+      "chart.showEmptyGroups": {
+        label: "Mostrar grupos vazios",
+        helpText: "Mostrar também as opções do eixo horizontal que não têm registros. Funciona em gráficos de barras, colunas, barras horizontais, linhas, área, radar e combinados."
+      },
       dateRange: {
         label: "Intervalo de datas",
         helpText: "Período padrão e opção de intervalo personalizado. A dimensão deve ser uma dimensão de data do conjunto de dados; deixe-a em branco quando o conjunto de dados tiver exatamente uma."
       },
       "dateRange.dimension": {
-        label: "Date Field",
-        helpText: "The date grouping of the data source the period applies to. Leave it empty when the data source has only one."
+        label: "Campo de data",
+        helpText: "O agrupamento por data da fonte de dados ao qual o período se aplica. Deixe em branco quando a fonte de dados tiver só um."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the report opens with.",
+        label: "Período padrão",
+        helpText: "O período com que o relatório é aberto.",
         options: {
           today: "Hoje",
           yesterday: "Ontem",
@@ -3048,24 +3730,24 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let people pick their own start and end dates."
+        label: "Permitir período personalizado",
+        helpText: "Permite que as pessoas escolham as datas de início e fim."
       },
       exportOptions: {
         label: "Opções de exportação",
         helpText: "Formatos de download (csv, xlsx) e nome do arquivo. Quem pode baixar é definido pela permissão de exportação no objeto do conjunto de dados."
       },
       "exportOptions.formats": {
-        label: "Formats",
-        helpText: "The download formats offered. Left unset, both csv and xlsx are offered; an empty list turns downloads off."
+        label: "Formatos",
+        helpText: "Os formatos de download oferecidos. Sem definição: csv e xlsx; uma lista vazia desativa os downloads."
       },
       "exportOptions.includeHeaders": {
-        label: "Include Headers",
-        helpText: "Put the column names in the first row of the downloaded file."
+        label: "Incluir cabeçalhos",
+        helpText: "Coloca os nomes das colunas na primeira linha do arquivo baixado."
       },
       "exportOptions.fileNamePrefix": {
-        label: "File Name",
-        helpText: "The start of the downloaded file’s name, used instead of the report name."
+        label: "Nome do arquivo",
+        helpText: "O início do nome do arquivo baixado. Em branco, o arquivo recebe o rótulo do relatório ou, se não houver rótulo, o nome dele."
       }
     }
   },
@@ -3186,6 +3868,14 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Duração",
         helpText: "Mede o tempo entre dois campos de data e hora de cada registro."
       },
+      "measures.balance": {
+        label: "Saldo",
+        helpText: "Lê tudo antes do período escolhido, ou até o último dia dele, em vez de apenas o que está dentro do período. Para somas e contagens, como o estoque no início e no fim de um mês."
+      },
+      "measures.reverseSign": {
+        label: "Sinal oposto",
+        helpText: "Mostra a soma com o sinal oposto, como mercadorias vendidas que são gravadas com valores negativos. Somente para somas."
+      },
       "measures.synonyms": {
         label: "Sinônimos",
         helpText: "Palavras que as pessoas usam para esta medida em uma pergunta (ex.: receita, vendas, revenue), separadas por vírgulas; pode misturar idiomas. Comparadas pelas ferramentas de IA do conjunto de dados, nunca exibidas. No máximo 20, cada uma com no máximo 60 caracteres; uma palavra só pode corresponder a um membro deste conjunto de dados"
@@ -3201,7 +3891,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "Informações básicas",
-        description: "Identidade do fluxo e como ele começa."
+        description: "Como o fluxo se chama e para que serve."
       },
       canvas: {
         label: "Tela",
@@ -3338,7 +4028,36 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       errorHandling: {
         label: "Tratamento de erros",
-        helpText: "O que fazer quando um nó falha (fail, retry, continue)"
+        helpText: "O que fazer quando um nó falha (fail, retry, continue_on_error)"
+      },
+      "errorHandling.strategy": {
+        label: "Quando uma etapa falha",
+        helpText: "Parar encerra a execução com um erro. Tentar de novo recomeça o fluxo inteiro desde a primeira etapa; uma falha depois de uma espera, uma aprovação ou uma tela não é tentada de novo. Continuar marca a etapa como falha e segue para a próxima; se uma decisão, uma aprovação, uma tela ou uma espera falhar, a execução ainda é encerrada.",
+        options: {
+          fail: "Parar",
+          retry: "Tentar de novo",
+          continue_on_error: "Continuar"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "Número de novas tentativas",
+        helpText: "Quantas vezes tentar de novo, de 1 a 10. Preencha quando o fluxo tentar de novo."
+      },
+      "errorHandling.backoffMs": {
+        label: "Primeira espera (ms)",
+        helpText: "Quanto esperar antes da primeira nova tentativa, em milissegundos."
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "Multiplicador da espera",
+        helpText: "Cada espera seguinte é a anterior vezes este número. Com 1, todas são iguais."
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "Espera máxima (ms)",
+        helpText: "Nenhuma espera entre duas novas tentativas passa deste valor, em milissegundos."
+      },
+      "errorHandling.jitter": {
+        label: "Variar a espera",
+        helpText: "Encurta cada espera em uma quantidade aleatória, para que execuções que falharam juntas não tentem de novo todas no mesmo momento."
       },
       successMessage: {
         label: "Mensagem de sucesso",
@@ -3352,21 +4071,140 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   },
   job: {
     label: "Tarefa em segundo plano",
-    fields: {
-      name: {
-        label: "Nome"
-      },
-      label: {
-        label: "Rótulo"
+    sections: {
+      basics: {
+        label: "Informações básicas",
+        description: "Como a tarefa se chama e se ela é executada."
       },
       schedule: {
-        label: "Agendamento"
+        label: "Quando é executada",
+        description: "A tarefa é executada sozinha nestes momentos."
       },
-      enabled: {
-        label: "Ativado"
+      pull: {
+        label: "Dados a importar",
+        description: "O que a tarefa faz a cada execução. Uma tarefa criada aqui importa os dados de um mapeamento de importação."
+      },
+      limits: {
+        label: "Limite de tempo e novas tentativas",
+        description: "Quanto tempo uma tentativa pode levar e o que acontece depois de uma falha."
+      },
+      code: {
+        label: "Código de um pacote",
+        description: "Mostra o código executado por uma tarefa que vem em um pacote. Uma tarefa com código é escrita no próprio pacote e não pode ser salva aqui."
+      }
+    },
+    fields: {
+      label: {
+        label: "Rótulo",
+        helpText: "O nome que as pessoas veem, por exemplo: Importação noturna de pedidos."
+      },
+      name: {
+        label: "Nome",
+        helpText: "Identificador único em snake_case. Não pode ser alterado depois que a tarefa é criada."
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "O que a tarefa faz e por quê, para quem cuida dela."
+      },
+      enabled: {
+        label: "Ativado",
+        helpText: "Desative para manter a tarefa sem executá-la."
+      },
+      organization: {
+        label: "Organização",
+        helpText: "ID da organização para a qual a tarefa é executada. Obrigatório para uma importação quando a implantação atende mais de uma organização; caso contrário, deixe em branco."
+      },
+      schedule: {
+        label: "Agendamento",
+        helpText: "Escolha como a tarefa se repete e preencha os campos que aparecerem."
+      },
+      "schedule.type": {
+        label: "Repetição",
+        helpText: "Por expressão cron, em intervalo fixo ou uma única vez.",
+        options: {
+          cron: "Expressão cron",
+          interval: "Intervalo fixo",
+          once: "Uma vez"
+        }
+      },
+      "schedule.expression": {
+        label: "Expressão cron",
+        helpText: "Minuto, hora, dia do mês, mês e dia da semana, separados por espaços. Por exemplo, 0 2 * * * executa todos os dias às 02:00."
+      },
+      "schedule.timezone": {
+        label: "Fuso horário",
+        helpText: "O fuso em que a expressão cron é lida, por exemplo Asia/Shanghai ou America/New_York. Em branco: UTC."
+      },
+      "schedule.intervalMs": {
+        label: "Intervalo (ms)",
+        helpText: "Tempo entre duas execuções, em milissegundos. Uma hora são 3600000."
+      },
+      "schedule.at": {
+        label: "Executar em",
+        helpText: "Data e hora da execução em UTC, por exemplo 2030-01-31T02:00:00Z."
+      },
+      pull: {
+        label: "Importação",
+        helpText: "O mapeamento de importação cujos dados cada execução traz."
+      },
+      "pull.mapping": {
+        label: "Mapeamento de importação",
+        helpText: "Nome do mapeamento de importação, em snake_case. Ele precisa ler de um conector ou de uma fonte de dados e define em qual objeto as linhas são gravadas e como."
+      },
+      timeoutMs: {
+        label: "Limite de tempo (ms)",
+        helpText: "O tempo máximo de uma tentativa, em milissegundos. Em branco: a tarefa não define limite."
+      },
+      retryPolicy: {
+        label: "Novas tentativas",
+        helpText: "Tenta de novo uma execução que falhou ou excedeu o tempo. Deixe tudo em branco para executar uma vez, sem novas tentativas."
+      },
+      "retryPolicy.maxRetries": {
+        label: "Número de novas tentativas",
+        helpText: "Quantas vezes tentar de novo, de 1 a 10. Preencha sempre que definir qualquer outro valor aqui."
+      },
+      "retryPolicy.backoffMs": {
+        label: "Primeira espera (ms)",
+        helpText: "Quanto esperar antes da primeira nova tentativa, em milissegundos."
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "Multiplicador da espera",
+        helpText: "Cada espera seguinte é a anterior vezes este número. Com 1, todas são iguais."
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "Espera máxima (ms)",
+        helpText: "Nenhuma espera entre duas novas tentativas passa deste valor, em milissegundos."
+      },
+      "retryPolicy.jitter": {
+        label: "Variar a espera",
+        helpText: "Encurta cada espera de forma aleatória, para que tarefas que falharam juntas não tentem de novo todas no mesmo momento."
+      },
+      body: {
+        label: "Script executado",
+        helpText: "O script que a tarefa executa no lugar de uma importação."
+      },
+      "body.language": {
+        label: "Linguagem",
+        helpText: "As tarefas executam apenas JavaScript.",
+        options: {
+          js: "JavaScript (em sandbox)"
+        }
+      },
+      "body.source": {
+        label: "Código-fonte",
+        helpText: "O script em si. Ele não pode importar outros arquivos."
+      },
+      "body.capabilities": {
+        label: "Recursos",
+        helpText: "O que o script pode usar: api.read, api.write, api.transaction, crypto.uuid, log, email.send ou activity.append."
+      },
+      "body.memoryMb": {
+        label: "Limite de memória (MB)",
+        helpText: "A memória máxima de uma execução, em megabytes, até 256."
+      },
+      handler: {
+        label: "Função do pacote",
+        helpText: "Nome da função do pacote que a tarefa executa. É uma forma antiga de dar código à tarefa; se também houver um script, o script é usado. Limpe este campo para transformar a tarefa em uma importação; uma tarefa com código não pode ser salva aqui."
       }
     }
   },
@@ -3402,15 +4240,24 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   },
   translation: {
     label: "Tradução",
+    sections: {
+      basics: {
+        label: "Informações básicas",
+        description: "Como esta tradução se chama e em que idioma está. Os textos a traduzir são adicionados depois de salvar."
+      }
+    },
     fields: {
-      name: {
-        label: "Nome"
-      },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "Nome exibido nas listas, por exemplo App de vendas, japonês."
+      },
+      name: {
+        label: "Nome",
+        helpText: "Identificador único em snake_case, por exemplo sales_ja_jp. Não pode ser alterado depois da criação."
       },
       locale: {
-        label: "Idioma"
+        label: "Idioma",
+        helpText: "Código do idioma de destino, por exemplo zh-CN ou ja-JP."
       }
     }
   },
@@ -3435,7 +4282,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "Variáveis",
-        description: "Variáveis declaradas. Exibidas como dicas no App Studio e validadas por sendTemplate() quando obrigatórias."
+        description: "Os valores de que este modelo precisa. O envio é recusado enquanto faltar um obrigatório."
       },
       delivery_overrides: {
         label: "Substituições de entrega",
@@ -3451,31 +4298,69 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case com pontos (por exemplo auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "Nome exibido nas listas."
       },
       locale: {
         label: "Idioma",
         helpText: "Tag BCP-47 — por exemplo en-US, zh-CN"
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "Para que serve o e-mail. Os destinatários não veem isto."
       },
       subject: {
-        label: "Assunto"
+        label: "Assunto",
+        helpText: "Uma só linha. Escreva {{user.name}} onde entra um valor, ou {{amount | currency:EUR}} para formatá-lo."
       },
       bodyHtml: {
-        label: "Corpo em HTML"
+        label: "Corpo em HTML",
+        helpText: "Escreva {{user.name}} onde entra um valor, ou {{amount | currency:EUR}} para formatá-lo."
       },
       bodyText: {
-        label: "Corpo em texto"
+        label: "Corpo em texto",
+        helpText: "Para programas de e-mail que não exibem HTML. Em branco: criado a partir do corpo HTML."
       },
       variables: {
         label: "Variáveis",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Uma linha para cada valor escrito entre chaves, como {{user.name}}."
+      },
+      "variables.name": {
+        label: "Nome",
+        helpText: "Escrito como entre as chaves, por exemplo user.name."
+      },
+      "variables.type": {
+        label: "Tipo",
+        helpText: "Espécie de valor. Em branco: texto.",
+        options: {
+          string: "Texto",
+          number: "Número",
+          boolean: "Sim ou não",
+          date: "Data",
+          url: "Endereço web",
+          user: "Usuário",
+          record: "Registro"
+        }
+      },
+      "variables.required": {
+        label: "Obrigatório",
+        helpText: "Recusar o envio enquanto faltar este valor."
+      },
+      "variables.description": {
+        label: "Descrição",
+        helpText: "Observação para quem edita este modelo."
       },
       fromOverride: {
         label: "Substituição do remetente",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Envia este e-mail de outro endereço. Em branco: o remetente habitual."
+      },
+      "fromOverride.name": {
+        label: "Nome do remetente",
+        helpText: "Nome exibido ao lado do endereço."
+      },
+      "fromOverride.address": {
+        label: "Endereço de e-mail",
+        helpText: "Endereço de onde o e-mail é enviado."
       },
       replyTo: {
         label: "Responder para",
@@ -3483,49 +4368,143 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "Ativo",
-        helpText: "Quando desmarcado, sendTemplate() retorna TEMPLATE_INACTIVE."
+        helpText: "Desligado, o envio com este modelo é recusado."
       }
     }
   },
   doc: {
     label: "Documentação",
     description: "Uma página de ajuda escrita em Markdown que um pacote fornece ou que você mesmo escreve",
+    sections: {
+      basics: {
+        label: "Informações básicas",
+        description: "Como a página se chama e como os leitores a encontram."
+      },
+      page: {
+        label: "Página",
+        description: "O texto da página, suas traduções e seu lugar em um livro."
+      }
+    },
     fields: {
-      name: {
-        label: "Nome"
-      },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "O título que os leitores veem. Em branco: o nome da página."
       },
-      group: {
-        label: "Grupo"
-      },
-      tags: {
-        label: "Marcadores"
+      name: {
+        label: "Nome",
+        helpText: "Identificador único em snake_case, que também é o endereço da página. Não pode ser alterado depois que a página é criada."
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "Uma linha sobre o conteúdo da página, exibida nas listas de páginas."
+      },
+      order: {
+        label: "Ordem",
+        helpText: "Posição da página no grupo: números menores primeiro, depois por título."
+      },
+      tags: {
+        label: "Marcadores",
+        helpText: "Um grupo do livro pode reunir suas páginas por marcador: ele mostra todas as que têm o marcador."
+      },
+      group: {
+        label: "Grupo",
+        helpText: "Chave do grupo do livro a que esta página pertence. Deixe em branco se o grupo já reúne a página por nome ou marcador."
+      },
+      content: {
+        label: "Conteúdo",
+        helpText: "O texto da página, em Markdown."
+      },
+      translations: {
+        label: "Traduções",
+        helpText: "A página em outros idiomas, uma entrada por idioma, por exemplo zh-CN. Se faltar o idioma do leitor, ele vê o texto acima."
+      },
+      "translations.label": {
+        label: "Rótulo",
+        helpText: "O título neste idioma."
+      },
+      "translations.description": {
+        label: "Descrição",
+        helpText: "A descrição de uma linha neste idioma."
+      },
+      "translations.content": {
+        label: "Conteúdo",
+        helpText: "O texto da página neste idioma, em Markdown."
       }
     }
   },
   book: {
     label: "Livro de documentação",
     description: "Um sumário que agrupa páginas de ajuda em seções ordenadas",
+    sections: {
+      basics: {
+        label: "Informações básicas",
+        description: "Como o livro se chama e quem pode lê-lo."
+      },
+      contents: {
+        label: "Sumário",
+        description: "Os grupos que os leitores veem. Cada grupo reúne suas páginas por nome ou marcador, ou as recebe de uma lista que você informa."
+      }
+    },
     fields: {
-      name: {
-        label: "Nome"
-      },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "O título que os leitores veem. Em branco: o nome do livro."
       },
-      audience: {
-        label: "Público"
-      },
-      groups: {
-        label: "Grupos"
+      name: {
+        label: "Nome",
+        helpText: "Identificador único em snake_case. Não pode ser alterado depois que o livro é criado."
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "Do que o livro trata."
+      },
+      audience: {
+        label: "Público",
+        helpText: "Quem pode ler o livro. Em branco: todas as pessoas conectadas. Para limitar a um conjunto de permissões ou a uma capacidade, defina isso no código-fonte do livro.",
+        options: {
+          org: "Todas as pessoas conectadas",
+          public: "Qualquer pessoa, sem entrar"
+        }
+      },
+      slug: {
+        label: "Endereço",
+        helpText: "Última parte do endereço web do livro. Em branco: criada a partir do nome."
+      },
+      icon: {
+        label: "Ícone",
+        helpText: "Exibido ao lado do título."
+      },
+      order: {
+        label: "Ordem",
+        helpText: "Posição do livro na lista de livros: números menores primeiro."
+      },
+      groups: {
+        label: "Grupos",
+        helpText: "Uma entrada por grupo, na ordem de leitura."
+      },
+      "groups.label": {
+        label: "Rótulo",
+        helpText: "Título do grupo."
+      },
+      "groups.key": {
+        label: "Chave",
+        helpText: "Identificador curto em snake_case, único neste livro. Uma página pode informá-lo para entrar no grupo."
+      },
+      "groups.include": {
+        label: "Páginas a reunir",
+        helpText: "Nomes das páginas a reunir; * vale por qualquer texto. Por exemplo, crm_guide_* reúne todas as páginas cujo nome começa com crm_guide_. Para reunir por marcador, defina isso no código-fonte do livro."
+      },
+      "groups.pages": {
+        label: "Páginas nesta ordem",
+        helpText: "Nomes das páginas na ordem de exibição. Quando esta lista é preenchida, os nomes acima não são usados. Quando é esvaziada, eles voltam a ser usados."
+      },
+      "groups.order": {
+        label: "Ordem",
+        helpText: "Posição do grupo no livro: números menores primeiro. Em branco: a ordem desta lista."
+      },
+      "groups.package": {
+        label: "Pacote",
+        helpText: "ID do pacote de onde reunir as páginas. Em branco: o pacote do próprio livro."
       }
     }
   },
@@ -3580,7 +4559,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       objects: {
         label: "Objetos",
-        helpText: "{ \"account\": { allowRead: true, allowEdit: true, ... } }"
+        helpText: "Criar, ler, editar e excluir por objeto, por exemplo { \"account\": { allowRead: true, allowEdit: true, ... } }"
       },
       fields: {
         label: "Campos",
@@ -3607,13 +4586,15 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     fields: {
       name: {
         label: "Nome",
-        helpText: "snake_case"
+        helpText: "Identificador único em snake_case, por exemplo sales_manager."
       },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "Nome que as pessoas veem, por exemplo Gerente de vendas."
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "Para que serve o cargo."
       },
       permissionSets: {
         label: "Conjuntos de permissões",
@@ -3621,7 +4602,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       delegatable: {
         label: "Delegável",
-        helpText: "Os detentores podem delegar este cargo eles mesmos, por tempo limitado e com um motivo. Padrão false — a delegação é exclusiva de administradores."
+        helpText: "Os detentores podem delegar este cargo eles mesmos, por tempo limitado e com um motivo. Desligado, só administradores podem."
       }
     }
   },
@@ -3716,12 +4697,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "Habilidades e fontes de conhecimento que o agente pode usar."
       },
       write_back: {
-        label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        label: "Gravação de resultado",
+        description: "Onde uma execução grava sua resposta no registro em que foi executada: um objeto e até cinco de seus campos."
       },
       trigger: {
-        label: "Background trigger",
-        description: "Run the agent by itself when a record of its write-back object is created or updated."
+        label: "Gatilho em segundo plano",
+        description: "Executa o agente sozinho quando um registro do seu objeto de gravação é criado ou atualizado."
       },
       access: {
         label: "Segurança",
@@ -3729,21 +4710,21 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     },
     fields: {
-      name: {
-        label: "Nome",
-        helpText: "Identificador único (snake_case)"
-      },
       label: {
         label: "Rótulo",
         helpText: "Nome de exibição (por exemplo, \"Assistente de vendas\")"
+      },
+      name: {
+        label: "Nome",
+        helpText: "Identificador único (snake_case)"
       },
       role: {
         label: "Função",
         helpText: "Persona do agente (por exemplo, \"Especialista em atendimento ao cliente\")"
       },
       description: {
-        label: "Description",
-        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+        label: "Descrição",
+        helpText: "O que este agente faz, para os administradores que o escolhem, revisam ou desativam"
       },
       avatar: {
         label: "Avatar",
@@ -3762,33 +4743,110 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Modelo",
         helpText: "Configuração do modelo de IA (nome do modelo, temperatura etc.)"
       },
+      "model.model": {
+        label: "Modelo",
+        helpText: "O modelo de IA que este agente usa. Vazio: o modelo padrão deste ambiente."
+      },
+      "model.temperature": {
+        label: "Temperatura",
+        helpText: "Quanto as respostas variam, de 0 a 2. Mais baixa, mais estável; mais alta, mais livre. Vazio: 0,7."
+      },
+      "model.maxTokens": {
+        label: "Resposta mais longa (tokens)",
+        helpText: "A resposta mais longa que o modelo pode escrever, em tokens."
+      },
+      "model.topP": {
+        label: "Valor Top P",
+        helpText: "Outra forma de dizer quanto as respostas variam, acima de 0 e até 1. Defina este valor ou a temperatura, não os dois; alguns modelos não aceitam nenhum."
+      },
       planning: {
         label: "Planejamento",
         helpText: "Configuração de raciocínio autônomo: um fusível contra loops descontrolados, contado em chamadas ao modelo (cada uma, uma chamada ao modelo mais seu lote de ferramentas), após o qual o agente para (1–1000, padrão 10)."
+      },
+      "planning.maxIterations": {
+        label: "Limite de etapas",
+        helpText: "Quantas vezes uma execução pode chamar o modelo antes de parar, de 1 a 1000. Vazio: 10."
       },
       memory: {
         label: "Memória",
         helpText: "Memória de longo prazo: notas destiladas mantidas por usuário, recuperadas antes de cada conversa e gravadas por uma reflexão a cada reflectionInterval interações entregues. Quando a memória de longo prazo está ativada, maxEntries e reflectionInterval são obrigatórios. Aplicado pelo runtime de IA na nuvem."
       },
+      "memory.longTerm": {
+        label: "Memória de longo prazo",
+        helpText: "Notas guardadas para cada pessoa e lembradas no início de uma conversa."
+      },
+      "memory.longTerm.enabled": {
+        label: "Ativada",
+        helpText: "Guardar notas de uma conversa para a outra. Quando ativada, preencha os dois números abaixo."
+      },
+      "memory.longTerm.maxEntries": {
+        label: "Notas guardadas",
+        helpText: "Quantas notas são guardadas para cada pessoa. As mais antigas são descartadas primeiro."
+      },
+      "memory.reflectionInterval": {
+        label: "Respostas entre notas",
+        helpText: "Uma nova nota é escrita cada vez que o agente dá este número de respostas. Deixe vazio enquanto a memória de longo prazo estiver desativada."
+      },
       structuredOutput: {
         label: "Saída estruturada",
         helpText: "Contrato de saída para a resposta final do agente: formato JSON, o JSON Schema contra o qual ela é verificada, novas tentativas, formato alternativo e etapas de transformação. Aplicado pelo runtime de IA na nuvem."
+      },
+      "structuredOutput.format": {
+        label: "Formato",
+        helpText: "O que a resposta final precisa ser. Preencha sempre que definir algo mais aqui.",
+        options: {
+          json_object: "Objeto JSON",
+          json_schema: "JSON que segue um esquema"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "Esquema JSON",
+        helpText: "A forma que a resposta precisa ter, escrita como JSON Schema."
+      },
+      "structuredOutput.strict": {
+        label: "Rigoroso",
+        helpText: "A resposta precisa corresponder exatamente ao esquema."
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "Tentar de novo quando a verificação falha",
+        helpText: "Perguntar de novo ao modelo quando a resposta dele não passa na verificação."
+      },
+      "structuredOutput.maxRetries": {
+        label: "Número de novas tentativas",
+        helpText: "Quantas vezes perguntar de novo ao modelo. Vazio: 3."
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "Formato alternativo",
+        helpText: "Quando as tentativas acabam, a última resposta é verificada com este formato.",
+        options: {
+          json_object: "Objeto JSON",
+          json_schema: "JSON que segue um esquema"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "Etapas sobre a resposta",
+        helpText: "O que é feito com a resposta antes de usá-la.",
+        options: {
+          trim: "Remover espaços das pontas",
+          parse_json: "Ler como JSON",
+          validate: "Verificar com o esquema"
+        }
       },
       skills: {
         label: "Habilidades",
         helpText: "Nomes das habilidades (arquitetura Agente→Habilidade→Ferramenta)"
       },
       webSearch: {
-        label: "Web Search",
-        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
+        label: "Pesquisa na web",
+        helpText: "Permite que uma execução pesquise na web com a ferramenta de pesquisa do próprio provedor do modelo. Desativada por padrão. O modelo escreve as consultas a partir do que a execução lê, o registro e tudo o que suas habilidades leem, e o provedor as executa como pesquisas na web; portanto, esse texto sai da chamada ao modelo. Os resultados são textos da web pública: entram na execução e podem mudar a resposta. Ainda sem efeito: até que o ambiente de execução hospedado que lê esta configuração seja lançado, uma execução não pesquisa nem é recusada. Depois disso, uma execução é recusada quando as configurações de IA deste ambiente ou o provedor do modelo não permitem pesquisa na web."
       },
       writeBack: {
-        label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        label: "Destino de gravação",
+        helpText: "O objeto e seus campos (1 a 5) em que uma execução grava um valor cada: texto, área de texto, markdown, número, booleano ou seleção de valor único. A publicação recusa um objeto ou campo que não existe, um campo de outro tipo ou citado duas vezes, uma seleção de vários valores, uma seleção sem opções próprias e um número sem mínimo e máximo ao mesmo tempo."
       },
       "writeBack.object": {
-        label: "Object",
-        helpText: "The object whose records a run writes its answer to."
+        label: "Objeto",
+        helpText: "O objeto em cujos registros uma execução grava."
       },
       "writeBack.fields": {
         label: "Campos",
@@ -3803,19 +4861,41 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Somente campos de seleção: os valores de opção que uma execução pode gravar, pelo valor armazenado. Deixe vazio para permitir todas as opções."
       },
       "writeBack.field": {
-        label: "Field",
-        helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
+        label: "Campo (forma antiga de campo único)",
+        helpText: "Este agente indica seu único campo de gravação da forma antiga, que continua funcionando. Para gravar mais campos, limpe este e liste todos em Campos: um destino não pode usar as duas formas."
       },
       trigger: {
-        label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
+        label: "Gatilho",
+        helpText: "Quando o agente é executado em segundo plano. Requer um destino de gravação. Uma edição que altera apenas os campos de gravação nunca inicia uma execução. Só funciona onde a implantação oferece um executor em segundo plano."
+      },
+      "trigger.on": {
+        label: "Executar quando",
+        helpText: "A alteração em um registro do objeto de gravação que inicia uma execução.",
+        options: {
+          create: "Um registro é criado",
+          update: "Um registro é atualizado",
+          write: "Um registro é criado ou atualizado"
+        }
+      },
+      "trigger.condition": {
+        label: "Condição",
+        helpText: "Opcional. Uma expressão CEL que precisa ser verdadeira para iniciar uma execução: record é o registro como foi salvo, previous é o registro antes da alteração (ex.: record.status == 'open'). Um registro novo não tem previous: uma condição que lê um de seus campos não inicia nenhuma execução para ele. Deixe em branco para executar a cada alteração desse tipo."
       },
       guardrails: {
         label: "Salvaguardas",
         helpText: "Regras de segurança e políticas de conteúdo"
       },
-      "model.model": {
-        label: "Modelo"
+      "guardrails.maxTokensPerInvocation": {
+        label: "Limite de tokens",
+        helpText: "O máximo de tokens que um turno pode usar. O turno para quando chega a esse número."
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "Limite de tempo (segundos)",
+        helpText: "O máximo que um turno pode durar, em segundos."
+      },
+      "guardrails.blockedTopics": {
+        label: "Ferramentas e ações bloqueadas",
+        helpText: "O que o agente não pode usar. Digite o nome exato de uma ferramenta, uma categoria de ferramentas, ou action_ seguido do tipo de ação."
       }
     }
   },
@@ -3953,42 +5033,42 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     label: "Pacote de contexto de IA",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The pack's identity and the object whose records it reads."
+        label: "Informações básicas",
+        description: "A identidade do pacote e o objeto cujos registros ele lê."
       },
       material: {
-        label: "Material",
-        description: "What of the record is handed to the model. Each picker offers the fields of the root object, or of the related list's own object."
+        label: "Conteúdo",
+        description: "O que do registro é entregue ao modelo. Cada seletor oferece os campos do objeto raiz ou do objeto da lista relacionada."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). A skill's context key and the get_record_context tool name the pack by it."
+        label: "Nome",
+        helpText: "Identificador único (snake_case). A chave context de uma habilidade e a ferramenta get_record_context indicam o pacote por ele."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, the header of the tool answer. A pack has no description: write its purpose here."
+        label: "Rótulo",
+        helpText: "Nome de exibição e título da resposta da ferramenta. Um pacote não tem descrição: escreva aqui para que ele serve."
       },
       object: {
-        label: "Root object",
-        helpText: "The root object: the pack reads one record of it."
+        label: "Objeto raiz",
+        helpText: "O objeto raiz: o pacote lê um registro dele."
       },
       fields: {
-        label: "Fields",
-        helpText: "The root object's fields handed to the model, in order (at most 30). A lookup among them is answered with the name of the record it points at."
+        label: "Campos",
+        helpText: "Os campos do objeto raiz entregues ao modelo, em ordem (no máximo 30). Um campo de lookup é respondido com o nome do registro para o qual aponta."
       },
       related: {
-        label: "Related lists",
-        helpText: "Child lists that point at the record, one level deep (at most 3). Each list names its child object, the reference field that points at the root, and the columns read for each row (at most 10); with no columns a row is read by its name."
+        label: "Listas relacionadas",
+        helpText: "Listas filhas que apontam para o registro, em um só nível (no máximo 3). Cada lista indica o objeto filho, o campo de referência que aponta para a raiz e as colunas lidas em cada linha (no máximo 10); sem colunas, só o nome da linha é lido."
       },
       body: {
-        label: "Body",
-        helpText: "The one long-text field read as the record's body."
+        label: "Corpo",
+        helpText: "O campo de texto longo lido como corpo do registro."
       },
       "body.field": {
-        label: "Body field",
-        helpText: "A long-text field of the root object (textarea, markdown, html, richtext). Any other field is reported when the pack is saved, and the pack then carries no body."
+        label: "Campo do corpo",
+        helpText: "Um campo de texto longo do objeto raiz (textarea, markdown, html, richtext). Qualquer outro campo é apontado ao salvar o pacote, que então fica sem corpo."
       }
     }
   },
@@ -3996,69 +5076,69 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     label: "Fonte de conhecimento",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The source's identity, whether agents may search it, and the store that holds its index."
+        label: "Informações básicas",
+        description: "A identidade da fonte, se os agentes podem pesquisá-la e o armazenamento que guarda o índice."
       },
       records: {
-        label: "Records",
-        description: "Which records of which object are indexed, and which of their fields. Each field picker offers the fields of the object chosen here."
+        label: "Registros",
+        description: "Quais registros de qual objeto são indexados, e quais dos seus campos. Cada seletor oferece os campos do objeto escolhido aqui."
       },
       refresh: {
-        label: "Refresh",
-        description: "How the index follows the records."
+        label: "Atualização",
+        description: "Como o índice acompanha os registros."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). search_knowledge lists the source by it, and its sourceIds argument names the source by it."
+        label: "Nome",
+        helpText: "Identificador único (snake_case). search_knowledge lista a fonte por ele, e o argumento sourceIds indica a fonte por ele."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, shown in the sources list of a search_knowledge answer."
+        label: "Rótulo",
+        helpText: "Nome de exibição na lista de fontes de uma resposta de search_knowledge."
       },
       description: {
-        label: "Description",
-        helpText: "What the source holds, shown beside its name in the sources list of a search_knowledge answer."
+        label: "Descrição",
+        helpText: "O que a fonte contém, exibido ao lado do nome na lista de fontes de uma resposta de search_knowledge."
       },
       aiExposed: {
-        label: "Searchable by AI agents",
-        helpText: "Whether search_knowledge may search this source for AI agents. On by default."
+        label: "Pesquisável por agentes de IA",
+        helpText: "Define se search_knowledge pode pesquisar esta fonte para agentes de IA. Ligado por padrão."
       },
       adapter: {
-        label: "Store",
-        helpText: "The store that holds the index, by its adapter id (pgvector, turso, memory). Leave it blank for the deployment's store: pgvector on PostgreSQL, turso otherwise, else the only store mounted. A store this deployment does not mount is refused at save. The memory store keeps nothing across a restart, so every boot builds its index again and sends the whole source to the embedding provider."
+        label: "Armazenamento",
+        helpText: "O armazenamento que guarda o índice, pelo ID do adaptador (pgvector, turso, memory). Deixe em branco para usar o da implantação: pgvector no PostgreSQL, senão turso, senão o único armazenamento montado. Um armazenamento que esta implantação não monta é recusado ao salvar. O armazenamento memory não guarda nada após reiniciar: cada inicialização refaz o índice e envia a fonte inteira de novo ao provedor de embeddings."
       },
       source: {
-        label: "Source",
-        helpText: "What the source indexes: the records of one object."
+        label: "Origem",
+        helpText: "O que a fonte indexa: os registros de um objeto."
       },
       "source.kind": {
-        label: "Kind",
-        helpText: "What the source indexes. A source indexes the records of one object.",
+        label: "Tipo",
+        helpText: "O que a fonte indexa. Uma fonte indexa os registros de um único objeto.",
         options: {
           object: "Registros de um objeto"
         }
       },
       "source.object": {
-        label: "Object",
-        helpText: "The object whose records are indexed. Each matching record becomes one document."
+        label: "Objeto",
+        helpText: "O objeto cujos registros são indexados. Cada registro correspondente vira um documento."
       },
       "source.content": {
-        label: "Content fields",
-        helpText: "The fields whose text is indexed, in order. Each field is named: there is no wildcard. Embedding is egress, and a build costs money: the first build reads every record the filter matches and sends the text of each listed field to your embedding provider, which bills for it, and that text is kept in an index outside the record store. A rebuild after you change the embedding model or the split sends all of it again. A field added to the object later is not indexed until you add it here. Credential and internal fields are never indexed, even when listed."
+        label: "Campos de conteúdo",
+        helpText: "Os campos cujo texto é indexado, em ordem. Cada campo é informado pelo nome: não há curinga. O embedding envia dados para fora, e cada construção custa dinheiro: a primeira lê todos os registros que o filtro aceita e envia o texto de cada campo listado ao seu provedor de embeddings, que cobra por isso, e esse texto fica em um índice fora do armazenamento de registros. Reconstruir depois de mudar o modelo de embedding ou a divisão envia tudo de novo. Um campo adicionado depois ao objeto só é indexado quando você o adiciona aqui. Campos de credenciais e campos internos nunca são indexados, mesmo se listados."
       },
       "source.metadataFields": {
-        label: "Filter fields",
-        helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
+        label: "Campos de filtro",
+        helpText: "Campos guardados junto de cada trecho, para que uma pesquisa possa filtrar por eles (por exemplo, um status ou um responsável). Cada um precisa ser um campo que você pode consultar."
       },
       "source.documentBy": {
-        label: "Document unit",
-        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+        label: "Unidade de documento",
+        helpText: "Opcional. O campo que liga cada registro ao registro pai do qual faz parte (uma cláusula à sua política): um campo de lookup ou mestre-detalhe de valor único, que também esteja em Campos de filtro. Uma pesquisa por registros responde então um resultado por pai em vez de um por registro; um registro sem pai é o seu próprio resultado. Definir isto não reconstrói nada; adicionar o campo a Campos de filtro, sim."
       },
       "source.affinity": {
-        label: "Order for the asker",
-        helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        label: "Ordem conforme quem pergunta",
+        helpText: "Opcional. Entradas que sobem na resposta os resultados ligados a quem pergunta. Por exemplo, [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] coloca primeiro a própria unidade, depois as unidades superiores e depois o resto, e [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] deixa um resultado da pessoa passar à frente de até 3 outros (1 a 20). Cada campo precisa estar em Campos de filtro e apontar para usuários (caller user) ou unidades de negócios (caller business_unit); no máximo um nearest. Nada é descartado nem pontuado de outra forma, e definir isto não reconstrói nada."
       },
       "source.retrieval": {
         label: "Busca",
@@ -4074,28 +5154,28 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "source.expand": {
-        label: "Bring with a hit",
-        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+        label: "Trazer com o resultado",
+        helpText: "O que um resultado traz junto, para que a resposta não seja cortada no meio de um trecho. Deixe em branco para não trazer nada. Definir isto não reconstrói nada."
       },
       "source.expand.window": {
-        label: "Neighbouring passages",
-        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+        label: "Trechos vizinhos",
+        helpText: "Opcional. Quantos trechos de cada lado do trecho encontrado, no mesmo documento, o resultado traz junto (1 a 9). Eles não contam no número de resultados, e um trecho que já está na resposta não vem duas vezes. Não permitido com a divisão Inteiro, em que um documento é um só trecho."
       },
       "source.expand.follow": {
-        label: "Related records",
-        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
+        label: "Registros relacionados",
+        helpText: "Opcional. Campos de lookup ou mestre-detalhe, que também estejam em Campos de filtro: um resultado traz o registro para o qual cada um aponta, com objeto, ID e nome de exibição, lido com as permissões de quem pergunta. Um registro que a pessoa não pode ler não é trazido. Um lookup de vários valores traz os 10 primeiros registros. Um nível apenas."
       },
       "source.where": {
-        label: "Records to index",
-        helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."
+        label: "Registros a indexar",
+        helpText: "Um filtro ObjectQL sobre o objeto, por exemplo {\"status\": {\"$ne\": \"done\"}}. Só os registros que ele aceita são indexados. Em branco: todos os registros."
       },
       "source.split": {
-        label: "Passages",
-        helpText: "How each document is cut into passages. Blank: recursive, with the settings page's chunk size (800 characters unless changed)."
+        label: "Trechos",
+        helpText: "Como cada documento é dividido em trechos. Deixe o grupo inteiro em branco para a divisão recursiva com o tamanho de bloco da página de configurações (800 caracteres, se não foi alterado). Para definir um tamanho de trecho, escolha também uma estratégia: um tamanho sem estratégia é recusado ao salvar."
       },
       "source.split.strategy": {
-        label: "Strategy",
-        helpText: "Whole: one passage per document. Recursive: cut at blank lines, then line breaks, then sentence ends. Markdown: one passage per heading, carrying its heading path.",
+        label: "Estratégia",
+        helpText: "Inteiro: um trecho por documento. Recursivo: corta em linhas em branco, depois em quebras de linha, depois em fins de frase. Markdown: um trecho por título, com o caminho do título.",
         options: {
           whole: "Documento inteiro",
           recursive: "Recursivo",
@@ -4103,20 +5183,251 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "source.split.maxChars": {
-        label: "Longest passage",
-        helpText: "In characters. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
+        label: "Trecho mais longo",
+        helpText: "Em caracteres. Exige uma estratégia. Prevalece sobre o tamanho de bloco da página de configurações; o limite de entrada do modelo de embedding pode reduzi-lo. Não vale para a estratégia Inteiro."
       },
       "source.split.minChars": {
-        label: "Shortest passage",
-        helpText: "Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+        label: "Trecho mais curto",
+        helpText: "Em caracteres. Exige uma estratégia. Pedaços vizinhos menores que isto são unidos até este tamanho (padrão 200). Só para Recursivo e Markdown; em Markdown, uma seção que cabe é um único trecho, então só os pedaços de uma seção que não cabe são unidos."
       },
       refresh: {
-        label: "Refresh",
-        helpText: "How the index is kept in step with the records."
+        label: "Atualização",
+        helpText: "Como o índice se mantém em dia com os registros."
       },
       "refresh.onRecordChange": {
-        label: "Sync on record changes",
-        helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+        label: "Sincronizar quando registros mudarem",
+        helpText: "Mantém o índice em dia quando registros são criados, alterados e excluídos (ligado por padrão). Desligado: um indexador externo cuida do índice, e a plataforma não o sincroniza nem o constrói."
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "Informações básicas",
+        description: "Como o conector se chama e se está em uso."
+      },
+      connection: {
+        label: "Conexão",
+        description: "Como o conector chega ao outro sistema e se autentica nele."
+      },
+      actions: {
+        label: "Ações",
+        description: "O que um fluxo pode pedir ao conector."
+      },
+      limits: {
+        label: "Limite de tempo e novas tentativas",
+        description: "Quanto esperar pelo outro sistema e quando tentar de novo."
+      },
+      notes: {
+        label: "Observações"
+      }
+    },
+    fields: {
+      label: {
+        label: "Rótulo",
+        helpText: "O nome que as pessoas veem, por exemplo: API de cobrança."
+      },
+      name: {
+        label: "Nome",
+        helpText: "Identificador único em snake_case. Os fluxos chamam o conector por ele, e não pode ser alterado depois que o conector é criado."
+      },
+      type: {
+        label: "Tipo de sistema",
+        helpText: "A que o conector se conecta.",
+        options: {
+          saas: "Aplicativo de negócios",
+          database: "Banco de dados",
+          file_storage: "Armazenamento de arquivos",
+          message_queue: "Fila de mensagens",
+          api: "Serviço web (API)",
+          custom: "Outro"
+        }
+      },
+      icon: {
+        label: "Ícone",
+        helpText: "Aparece ao lado do nome."
+      },
+      description: {
+        label: "Descrição",
+        helpText: "Para que serve o conector."
+      },
+      enabled: {
+        label: "Ativado",
+        helpText: "Desative para manter o conector sem usá-lo."
+      },
+      provider: {
+        label: "Provedor",
+        helpText: "O que faz as chamadas: rest, openapi ou mcp, ou um provedor adicionado por um plugin. Em branco: a entrada só descreve um sistema e não pode ser chamada."
+      },
+      providerConfig: {
+        label: "Configurações do provedor",
+        helpText: "Configurações do provedor, em JSON. Para rest, o endereço base: {\"baseUrl\": \"https://api.example.com\"}. Para openapi, inclua \"spec\" com o endereço da descrição da API. Para mcp, \"transport\". Nunca coloque aqui uma senha ou chave."
+      },
+      auth: {
+        label: "Autenticação",
+        helpText: "Como o conector se autentica. Quando o sistema não pede autenticação, escolha none ou deixe tudo em branco."
+      },
+      "auth.type": {
+        label: "Método",
+        helpText: "none: sem autenticação. bearer: um token. api-key: uma chave em um cabeçalho ou no endereço. basic: um nome de usuário e uma senha. oauth2: OAuth 2.0. app-credential: um aplicativo Feishu, DingTalk ou WeCom. signed: cada solicitação é assinada com uma chave."
+      },
+      "auth.grant": {
+        label: "Fluxo OAuth",
+        helpText: "Se um administrador entra uma vez ou se o conector se autentica sozinho.",
+        options: {
+          authorization_code: "Um administrador entra",
+          client_credentials: "O conector se autentica sozinho"
+        }
+      },
+      "auth.vendor": {
+        label: "Plataforma",
+        helpText: "A plataforma à qual o aplicativo pertence.",
+        options: {
+          feishu: "Aplicativo Feishu",
+          dingtalk: "Aplicativo DingTalk",
+          wecom: "Aplicativo WeCom"
+        }
+      },
+      "auth.scheme": {
+        label: "Método de assinatura",
+        helpText: "aliyun-acs3-hmac-sha256: Alibaba Cloud. tencentcloud-tc3-hmac-sha256: Tencent Cloud. alipay-v3: Alipay, a plataforma de pagamentos."
+      },
+      "auth.username": {
+        label: "Nome de usuário",
+        helpText: "O nome de usuário para a autenticação."
+      },
+      "auth.appId": {
+        label: "ID do aplicativo",
+        helpText: "Feishu: o App ID. DingTalk: o AppKey. WeCom: o ID da empresa."
+      },
+      "auth.keyId": {
+        label: "ID da chave",
+        helpText: "Alibaba Cloud: o AccessKey ID. Tencent Cloud: o SecretId. Alipay: o ID do aplicativo."
+      },
+      "auth.clientSource": {
+        label: "Origem do cliente",
+        helpText: "Selecione quando o administrador de cada instalação registra o próprio cliente OAuth e o informa na conexão. Nesse caso, o ID do cliente e o nome do segredo não são pedidos aqui.",
+        options: {
+          installer: "O administrador que faz a conexão"
+        }
+      },
+      "auth.clientId": {
+        label: "ID do cliente",
+        helpText: "ID do cliente OAuth registrado no outro sistema."
+      },
+      "auth.credentialRef": {
+        label: "Nome do segredo",
+        helpText: "O nome com que o token, a chave ou a senha foi armazenado, nunca o segredo em si. Defina o valor na configuração, em “Credenciais dos conectores”, ou em uma variável de ambiente com esse nome."
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Nome da chave pública do Alipay",
+        helpText: "O nome com que a chave pública do Alipay foi armazenada. Ela serve para conferir as respostas do Alipay."
+      },
+      "auth.headerName": {
+        label: "Cabeçalho",
+        helpText: "Cabeçalho HTTP que leva a chave. Em branco: X-API-Key."
+      },
+      "auth.paramName": {
+        label: "Parâmetro do endereço",
+        helpText: "Preencha quando o sistema recebe a chave como parâmetro de consulta em vez de cabeçalho."
+      },
+      "auth.authorizationUrl": {
+        label: "Endereço de autorização",
+        helpText: "Página em que o administrador entra. Deixe em branco só para mcp por HTTP, que a encontra."
+      },
+      "auth.tokenUrl": {
+        label: "Endereço dos tokens",
+        helpText: "Endereço que emite os tokens. Deixe em branco só para mcp por HTTP, que o encontra."
+      },
+      "auth.scopes": {
+        label: "Escopos",
+        helpText: "As permissões a pedir, como o outro sistema as chama."
+      },
+      "auth.resource": {
+        label: "Recurso",
+        helpText: "Endereço da API a que o token se destina. Preencha só quando o outro sistema pedir resource ou audience."
+      },
+      actions: {
+        label: "Ações",
+        helpText: "Uma entrada por ação. Com um provedor, as ações vêm do provedor e não aparecem aqui."
+      },
+      "actions.label": {
+        label: "Rótulo",
+        helpText: "O nome que as pessoas veem."
+      },
+      "actions.key": {
+        label: "Chave",
+        helpText: "Identificador da ação, único neste conector."
+      },
+      "actions.description": {
+        label: "Descrição",
+        helpText: "O que a ação faz."
+      },
+      "actions.effect": {
+        label: "Efeito",
+        helpText: "Se a ação muda algo no outro sistema. Em branco: não se sabe.",
+        options: {
+          read: "Só lê",
+          write: "Faz alterações"
+        }
+      },
+      "actions.inputSchema": {
+        label: "Entrada",
+        helpText: "O que a ação recebe, como JSON Schema."
+      },
+      "actions.outputSchema": {
+        label: "Saída",
+        helpText: "O que a ação devolve, como JSON Schema."
+      },
+      requestTimeoutMs: {
+        label: "Limite de tempo (ms)",
+        helpText: "Quanto esperar por uma resposta, em milissegundos, de 1000 a 300000."
+      },
+      retryConfig: {
+        label: "Novas tentativas",
+        helpText: "Quando tentar de novo uma solicitação que falhou."
+      },
+      "retryConfig.strategy": {
+        label: "Estratégia",
+        helpText: "Como a espera muda de uma tentativa para a outra. Fixa: cada espera é igual à primeira.",
+        options: {
+          exponential_backoff: "Cada vez maior, multiplicada",
+          linear_backoff: "Cada vez maior, no mesmo passo",
+          fixed_delay: "Fixa",
+          no_retry: "Não tentar de novo"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "Tentativas",
+        helpText: "Quantas vezes enviar a solicitação no total, contando a primeira, até 10."
+      },
+      "retryConfig.initialDelayMs": {
+        label: "Primeira espera (ms)",
+        helpText: "Quanto esperar antes da primeira nova tentativa, em milissegundos."
+      },
+      "retryConfig.maxDelayMs": {
+        label: "Espera máxima (ms)",
+        helpText: "Nenhuma espera entre duas tentativas passa deste valor, em milissegundos."
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "Multiplicador da espera",
+        helpText: "Cada espera seguinte é a anterior vezes este número. Usado só pela estratégia multiplicada."
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "Códigos de status para tentar de novo",
+        helpText: "Códigos de status HTTP que valem outra tentativa. Em branco: 408, 429, 500, 502, 503 e 504, ou 429 e todos a partir de 500 quando nada está preenchido nas novas tentativas."
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "Tentar de novo após erros de rede",
+        helpText: "Tentar de novo também quando não for possível chegar ao outro sistema."
+      },
+      "retryConfig.jitter": {
+        label: "Variar a espera",
+        helpText: "Acrescenta um pouco de tempo aleatório a cada espera, para que muitas solicitações não tentem de novo no mesmo momento."
+      },
+      metadata: {
+        label: "Informações adicionais",
+        helpText: "Suas próprias observações, em JSON. Elas não mudam o funcionamento do conector."
       }
     }
   }

@@ -21,8 +21,7 @@ import {
   type DroppedFieldsEvent,
 } from '@objectstack/spec/data';
 import {
-  itemOwnerPackageId,
-  itemTranslateOptions,
+  objectTranslateOptions,
   translateObject,
   type ObjectLike,
   type TranslationBundle,
@@ -448,6 +447,8 @@ export interface UploadLinkInspectOptions {
 /** The data-engine surface these verbs use: the reads and writes every engine has, plus its schema read. */
 export interface RecordFileEngine extends IDataEngine {
   getObject?(objectName: string): unknown;
+  /** The schema registry, for an object's packaged base. Optional: without it the catalog names the record and the field. */
+  readonly registry?: unknown;
   /**
    * [#32768] The engine's write-free verdict on whether `field` takes the
    * caller's write on this record now (ObjectQL's `judgeFieldWriteLock`): its
@@ -492,8 +493,8 @@ export interface RecordFileAccessDeps {
     attachFileAs(input: AttachFileInput, context: ExecutionContext): Promise<AttachedFile>;
     assertMayAttach(parentObject: string, parentId: string, context: ExecutionContext): Promise<void>;
   };
-  /** The download door's verdict on one file for one resolved caller (`judgeFileRead`). */
-  judgeFileRead(file: FileRecord, context: ExecutionContext): Promise<'allow' | 'deny'>;
+  /** The download door's verdict on one file for one resolved caller (`judgeFileAccess`); `'view'`: read it, take no copy. */
+  judgeFileRead(file: FileRecord, context: ExecutionContext): Promise<'allow' | 'view' | 'deny'>;
   /** The download doors' servability rule (committed, or a tombstone something still holds). */
   isServable(file: FileRecord): Promise<boolean>;
   /**
@@ -955,7 +956,8 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
       refuse('FILE_NOT_FOUND', 404, 'File not found or not downloadable');
     }
     // The download door's verdict, for the same caller.
-    if (file.acl !== 'public_read' && (await this.deps.judgeFileRead(file, caller)) !== 'allow') {
+    const verdict = file.acl === 'public_read' ? 'allow' : await this.deps.judgeFileRead(file, caller);
+    if (verdict === 'deny') {
       if (located.attachmentId !== undefined) {
         refuse('ATTACHMENT_DOWNLOAD_DENIED', 403, 'You do not have access to a record this file is attached to');
       }
@@ -971,7 +973,9 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
       if (read.byteLength <= maxBytes) bytes = read;
     }
     const ttl = this.deps.getDownloadTtl();
-    const url = await mintDownloadUrl(storage, file, ttl);
+    // [#46121] A caller who may view the file and not download it is given its
+    // content to read and no link to the file.
+    const url = verdict === 'allow' ? await mintDownloadUrl(storage, file, ttl) : null;
     return {
       ...entry,
       maxBytes,
@@ -1328,7 +1332,7 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
       const schema = engine.getObject?.(state.object) as
         | { label?: unknown; fields?: Record<string, { label?: unknown; type?: string; maskingRule?: unknown }> }
         | undefined;
-      const labels = this.labelsIn(schema, state.object, state.field, lang);
+      const labels = this.labelsIn(engine.registry, schema, state.object, state.field, lang);
       const names: UploadLinkNames = {};
       if (labels.objectLabel !== undefined) {
         names.objectLabel = labels.objectLabel;
@@ -1372,10 +1376,12 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
   /**
    * [#32712] The object's label, and the file field's, in `lang`: the
    * translator `GET /meta/object/:name` serves labels through
-   * (`translateObject`), over the i18n service's bundle; without one, the
+   * (`translateObject`), over the i18n service's bundle, with the object's
+   * packaged base from the engine's `registry` (#45687); without a bundle, the
    * labels as declared. A label that is not a non-empty string is absent.
    */
   private labelsIn(
+    registry: unknown,
     schema: { label?: unknown; fields?: Record<string, { label?: unknown }> } | undefined,
     object: string,
     field: string | undefined,
@@ -1392,7 +1398,7 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
     const i18n = this.deps.getI18n?.();
     const bundle = i18n ? translationBundleOf(i18n, this.deps.logger) : undefined;
     if (!i18n || !bundle) return { objectLabel, fieldLabel };
-    const translated = translateObject(doc, bundle, itemTranslateOptions(i18n, lang, itemOwnerPackageId(schema)));
+    const translated = translateObject(doc, bundle, objectTranslateOptions(i18n, lang, registry, object, schema));
     const fields = translated.fields as Record<string, { label?: unknown }> | Array<{ name?: string; label?: unknown }> | undefined;
     const translatedField = field === undefined
       ? undefined

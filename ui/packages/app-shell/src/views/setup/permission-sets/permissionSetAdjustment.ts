@@ -281,16 +281,17 @@ export function marksFromEdit(app: SetDefinition, edited: SetDefinition): CellMa
   return out;
 }
 
-/** The marks of one object row (its object cells), for the row's 「已调整 / 本组织添加 · 恢复」 line. */
-export function rowMarkOf(marks: CellMarks, kind: 'object' | 'field', target: string): 'adjusted' | 'added' | null {
+/**
+ * The mark of one object or field row, for its 「已调整 / 本组织添加 · 恢复」 line.
+ * `added` is for a row the app's set does not name: where the app names it, the
+ * organization changed the app's grant, also when every changed cell is one the
+ * app's entry leaves out (its cell mark stays `added`: the app has no such cell).
+ */
+export function rowMarkOf(marks: CellMarks, app: SetDefinition, kind: 'object' | 'field', target: string): 'adjusted' | 'added' | null {
   const prefix = `${kind}:${target}:`;
-  let found: 'adjusted' | 'added' | null = null;
-  for (const [key, mark] of marks) {
-    if (!key.startsWith(prefix)) continue;
-    if (mark.source === 'adjusted') return 'adjusted';
-    found = 'added';
-  }
-  return found;
+  if (![...marks.keys()].some((key) => key.startsWith(prefix))) return null;
+  const named = kind === 'object' ? app.objects : app.fields;
+  return isRecord(named) && isRecord(named[target]) ? 'adjusted' : 'added';
 }
 
 // ─── Restore ───────────────────────────────────────────────────────────────
@@ -406,17 +407,17 @@ export function appNamesTab(app: SetDefinition, tab: string): boolean {
 
 /**
  * The record depths a scope select offers in an adjustment (risk R12). Without
- * the enterprise hierarchy resolver the hierarchy depths (本人及下属 / 本部门 /
+ * a hierarchy resolver the hierarchy depths (本人及下属 / 本部门 /
  * 本部门及下级) are evaluated as owner-only, and the adjustment door refuses
  * them. Discovery's `capabilities.hierarchyScopes` says whether this
  * deployment mounts it (`useHierarchyScopesEnforced`, the object tab's read).
  * `hierarchyEnforced: true` lists every depth. Otherwise — the key `false`,
- * absent or unreadable, or not yet answered — the select offers only the two
- * depths every build enforces, and keeps the depth already in force so a
+ * absent or unreadable, or not yet answered — the select offers only the
+ * depths that need no resolver, and keeps the depth already in force so a
  * save never rewrites it silently. ⛔ Never offer a hierarchy depth the
  * server has not said is enforced, unless it is already the cell's value.
  */
-export const ENFORCED_SCOPES: readonly RecordScope[] = ['own', 'org'];
+export const ENFORCED_SCOPES: readonly RecordScope[] = ['own', 'company', 'org'];
 
 export function scopeChoicesOf(current: unknown, hierarchyEnforced = false): RecordScope[] {
   if (hierarchyEnforced) return [...RECORD_SCOPES];
@@ -468,14 +469,16 @@ export interface ExtensionCells {
   tabPermissions?: Record<string, string>;
 }
 
-const SCOPE_RANK: Record<string, number> = { own: 0, own_and_reports: 1, unit: 2, unit_and_below: 3, org: 4 };
+const SCOPE_RANK: Record<string, number> = { own: 0, own_and_reports: 1, unit: 2, unit_and_below: 3, company: 4, org: 5 };
 const TAB_RANK: Record<string, number> = { hidden: 0, default_off: 1, visible: 2, default_on: 3 };
 
 /** Whether `to` gives more than `from` for this cell — the log's reading, for print only (the door judges saves). */
 function widens(kind: AdjustmentCellKind, cell: string | undefined, from: unknown, to: unknown): boolean {
   if (kind === 'tab') return typeof from === 'string' && typeof to === 'string' && (TAB_RANK[to] ?? -1) > (TAB_RANK[from] ?? -1);
   if (cell && SCOPE_CELLS.has(cell)) {
-    return typeof from === 'string' && typeof to === 'string' && (SCOPE_RANK[to] ?? -1) > (SCOPE_RANK[from] ?? -1);
+    if (typeof from !== 'string' || typeof to !== 'string') return false;
+    // `company` goes by the record's company, a unit scope by its owner: neither covers the other, so a change widens.
+    return (SCOPE_RANK[to] ?? -1) > (SCOPE_RANK[from] ?? -1) || (from === 'company' && to !== 'company' && to !== 'own');
   }
   return from !== true && to === true;
 }

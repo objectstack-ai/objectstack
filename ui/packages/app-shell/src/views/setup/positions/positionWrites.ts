@@ -49,7 +49,14 @@
 import { actionErrorDetail } from '@object-ui/core';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { errorCodeIs } from '@object-ui/types';
-import { authoredBuffer, extractDraftBody, type AuthoredLayers, type MetadataClient } from '@object-ui/data-objectstack';
+import {
+  authoredBuffer,
+  extractDraftBody,
+  readSaveAdvisories,
+  type AuthoredLayers,
+  type MetadataClient,
+  type RuntimeAuthoringIssue,
+} from '@object-ui/data-objectstack';
 import { apiBase } from '../../../utils/apiBase.js';
 import { publishDetailSave } from '../../metadata-admin/detailSaveAtOnce.js';
 import { withHeldSaveAdvisories, type HeldStep } from '../../../providers/saveAdvisoryToast.js';
@@ -79,7 +86,10 @@ const TYPE = 'position';
 type WriteClient = Pick<MetadataClient, 'save' | 'publish' | 'reset' | 'getDraft'>;
 
 /** What a write did. */
-export type PositionWriteOutcome = { kind: 'published' } | { kind: 'refused'; error: unknown };
+export type PositionWriteOutcome =
+  /** `advisories`: what a saved adjustment breaks, present only when something. */
+  | { kind: 'published'; advisories?: RuntimeAuthoringIssue[] }
+  | { kind: 'refused'; error: unknown };
 
 /** What an edit read before it writes. */
 export type PositionForWrite =
@@ -324,7 +334,10 @@ export async function submitPositionAdjustment(
       body: JSON.stringify(request),
     });
     const json: unknown = await res.json().catch(() => null);
-    if (res.ok && !(isRecord(json) && json.success === false)) return { kind: 'published' };
+    if (res.ok && !(isRecord(json) && json.success === false)) {
+      const advisories = readSaveAdvisories(isRecord(json) ? json.data : undefined);
+      return { kind: 'published', ...(advisories.length > 0 ? { advisories } : {}) };
+    }
     const error = isRecord(json) && isRecord(json.error) ? json.error : null;
     const code = typeof error?.code === 'string' ? error.code : undefined;
     const details = error && isRecord(error.details) ? error.details : {};

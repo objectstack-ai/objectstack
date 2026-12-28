@@ -23,8 +23,8 @@ export const entry: SemanticMigration = {
     + 'exists. The same rule now also refuses a text filter whose effective field is one the engine refuses a '
     + 'text search on (`filterOperatorFieldTypeFit`, the engine door\'s own judgement): `os validate` and '
     + '`os build` report it, and publish answers `422 INVALID_METADATA` (a draft still saves and its '
-    + '`_diagnostics` report the same verdict). A `formula` field and a field with no declared type are not '
-    + 'judged. There is no mechanical rewrite: a conversion cannot know which field or filter type the author '
+    + '`_diagnostics` report the same verdict). A `formula` field is refused under its own entry, '
+    + '`dataset-filter-on-formula-field-refused`, and a field with no declared type is not judged. There is no mechanical rewrite: a conversion cannot know which field or filter type the author '
     + 'meant. A stored dashboard still loads and renders as before; a draft of it still saves, and its next '
     + 'publish is refused until the binding is fixed.',
   acceptanceCriteria:

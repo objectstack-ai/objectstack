@@ -231,6 +231,17 @@ export class RecycleBinCapture {
   ) {}
 
   /**
+   * The rows the entry will hold, the deleted record first: each member of the
+   * cascade the bin takes, as it was read before the walk. `undefined` until
+   * {@link onCollected} has run. [ADR-0148 D2] What a restore cannot bring back
+   * is not a line of the record, so `own-delete-set-judge.ts` reads the lines
+   * from here and nowhere else.
+   */
+  get capturedRows(): readonly RecycleBinSnapshotRow[] | undefined {
+    return this.rows;
+  }
+
+  /**
    * Handed to `cascadeDeleteRelations`: called once, with the delete's own
    * freshly collected set, after its restricts are judged and before the walk
    * writes. Reads every member's row raw, inside this unit of work.

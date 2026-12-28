@@ -813,6 +813,24 @@ describe('queryDataset passes the server drillRanges sidecar through (#1752)', (
     expect(consumerDrillView(result, ['region']).canDrill).toBe(true);
   });
 
+  it('keeps the ranges of the comparison beside them, an empty entry included (objectstack#45463)', async () => {
+    const compareDrillRanges = [{ close_date: { field: 'close_date', gte: '2025-06-01', lt: '2025-07-01' } }, {}];
+    const answer = async (body: Record<string, unknown>) => {
+      const { fetchImpl } = makeFetch({ ok: true, body: { rows: [{ revenue: 1 }, { revenue: 2 }], fields: [], ...body } });
+      const adapter = new ObjectStackAdapter({ baseUrl: 'http://localhost:3000', autoReconnect: false, fetch: fetchImpl as any });
+      return (await adapter.queryDataset(inlineDataset as any, selection)).compareDrillRanges;
+    };
+    expect(await answer({ compareDrillRanges })).toEqual(compareDrillRanges);
+    expect(await answer({})).toBeUndefined();
+  });
+
+  it('keeps the ranges behind balance measures (objectstack#46444)', async () => {
+    const balanceDrillRanges = [{ closing: { posted: { field: 'day', lt: '2026-04-01' } } }, {}];
+    const { fetchImpl } = makeFetch({ ok: true, body: { rows: [{ closing: 1 }, { closing: 2 }], fields: [], balanceDrillRanges } });
+    const adapter = new ObjectStackAdapter({ baseUrl: 'http://localhost:3000', autoReconnect: false, fetch: fetchImpl as any });
+    expect((await adapter.queryDataset(inlineDataset as any, selection)).balanceDrillRanges).toEqual(balanceDrillRanges);
+  });
+
   it('is pinned at compile time as the SHARED DatasetDrillRange, not a restatement', () => {
     type DrillRanges = NonNullable<DatasetEnvelope['drillRanges']>;
     type RangeEntry = DrillRanges[number][string];

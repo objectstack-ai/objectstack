@@ -60,6 +60,7 @@ import { ExpressionProvider } from '../providers/ExpressionProvider.js';
 import { buildExpressionUser } from '../providers/expressionUser.js';
 import { SkeletonDetail } from '../skeletons/index.js';
 import { ManagedByBadge } from '../components/ManagedByBadge.js';
+import { designModeRecordSource, useDesignModeRecordRefusal } from './designModeRecords.js';
 import { readRecordFormCreateValues, readRecordFormDuplicate, readRecordFormFocus, recordFormSubforms, resolveRecordFormChrome } from '../utils/recordFormNavigation.js';
 import { recordFormFieldNames } from '../utils/recordFormFields.js';
 import { useRecordDuplicateNotice } from './recordDuplicateHost.js';
@@ -103,7 +104,8 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
   // drawn disabled, and the proxy leaves it out of every create and update.
   // Outside preview this is `dataSource` itself. The answer-warning claim below
   // keeps the raw adapter.
-  const formDataSource = usePreviewFormDataSource(dataSource);
+  // In the app's Design mode a save is refused, with the reason (objectstack#46438).
+  const formDataSource = designModeRecordSource(usePreviewFormDataSource(dataSource), useDesignModeRecordRefusal());
   // ⛔ `metadata.objects` is read only when the route handed none: reading it
   // loads the whole registry (objectui#12811).
   const metadata = useMetadata();
@@ -265,7 +267,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
     };
   }, [dataSource, mode, objectName, recordId]);
 
-  const handleSuccess = useCallback((saved?: any) => {
+  const handleSuccess = useCallback((saved?: any, outcome?: { openSaved?: boolean }) => {
     const feedback = answerWarningClaim.current?.take(saved);
     toastRecordSave(toast, recordSaveMessage(t, {
       label,
@@ -275,8 +277,9 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
     }), feedback);
     // objectstack#43804 — a copy opens as the new record, in the form's place:
     // going back would show the source again, as if nothing had been made.
+    // So does 「Open saved version」 (objectstack#44545).
     const savedId = saved?.id ?? saved?._id;
-    if (duplicateOf && savedId != null && savedId !== '') {
+    if ((duplicateOf || outcome?.openSaved) && savedId != null && savedId !== '') {
       navigate(`${objectListUrl}/record/${encodeURIComponent(String(savedId))}`, {
         replace: true,
         state: { from: { pathname: objectListUrl, label: listLabel } },
@@ -360,7 +363,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
           </EmptyDescription>
           <div className="mt-4">
             <Button variant="outline" onClick={() => navigate(baseUrl)}>
-              <ArrowLeft className="mr-2 h-4 w-4" />
+              <ArrowLeft className="me-2 h-4 w-4" />
               {t('empty.back')}
             </Button>
           </div>
@@ -417,7 +420,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
                 this badge's. */}
             <ManagedByBadge
               object={objectDef as any}
-              className="ml-1"
+              className="ms-1"
             />
           </nav>
           {/* ADR-0105 group posture: reads span all the user's organizations
@@ -429,7 +432,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
             activeOrganization &&
             (objectDef as any)?.fields?.organization_id && (
               <span
-                className="ml-auto inline-flex items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 text-xs text-muted-foreground"
+                className="ms-auto inline-flex items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 text-xs text-muted-foreground"
                 data-testid="record-form-write-target-org"
               >
                 <Building2 className="h-3.5 w-3.5 shrink-0" />

@@ -159,3 +159,18 @@ describe('PercentField reads `scale`, not `precision` (objectui#9568)', () => {
     expect(inputStep()).toBe('0.1');
   });
 });
+
+describe('PercentField scales by the shared, exact function (objectstack#45678)', () => {
+  it('a share that ends on a half rounds up on the readonly face', () => {
+    renderReadonly(23 / 80, { scale: 1 });
+    expect(readonlyText()).toContain('28.8%');
+  });
+
+  it('the box holds the points as they are written, without a binary rest', () => {
+    renderEditable(0.07);
+    expect(screen.getByRole('spinbutton')).toHaveValue(7);
+    cleanup();
+    renderEditable(0.29);
+    expect(screen.getByRole('spinbutton')).toHaveValue(29);
+  });
+});

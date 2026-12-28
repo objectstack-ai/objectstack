@@ -205,13 +205,13 @@ PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 
 - ③ 请审 = 交棒:objectstack 照红线翻 ready、两套现 head 皆绿,他仓凭红线两记录,才同轮一笔 `label-write.mjs --handoff` 交②③。
 - 作者是审批人 ⇒ `assign` 它、请其余;⛔ 永不请席位自身账号;Tier S 不交人。
 - `pr_create` 派不请;`pr_ready` 不请,翻 ready 时 GitHub 仍自行通知 `.github/CODEOWNERS` 各行的 code owner;非例外 head 移即退回;脱中继 PR 自读请/派。
-- 速读「要你做什么」求批点名 PASS 评论 id+`Head-sha`,请点「Merge when ready」,⛔ 不提管理员绕过;无 PASS ⇒ 写 contract review owed 不求批。
+- 速读「要你做什么」求批点名 PASS 评论 id+`Head-sha`,请点「Merge when ready」(他仓草稿请批准),⛔ 不提管理员绕过;无 PASS ⇒ 写 contract review owed 不求批。
 - ④ 轮报单列 awaiting a human merge 并现读请审人;⛔ 未请审不在 chat 报「等你批」,先补请。
 - `domain:skills` 卡的 PR:纯代码面如 `scripts/pm/` 由接卡席自读(清单不减)后落地,守卫仪器除外。
 - Tier S 照 AGENTS.md 指令 14。
 - 入队资格:每 check 绿或预期 skip(draft 缺红线两套),⛔ 非必查子集;名单 check-expected-skips.mjs 只判 objectstack。
-- 非必查红是真缺陷或坏门,归 PM 入队前处置;第三种按设计而红,三条全立才可带红入队:
-- 源码自述 pushed 分支上按设计而红、不跑 `merge_group`、PR 评论记明门与因,缺一即否。
+- 非必查红是真缺陷或坏门,归 PM 入队前处置;第三种按设计而红,三条全立才入队:
+- 源码自述 pushed 分支上按设计而红、不跑 `merge_group`、PR 评论记明门与因。
 - 本段只适用本循环派发的 dev PR;PM 自有工具 PR 留维护者。
 
 ## 升级与决策

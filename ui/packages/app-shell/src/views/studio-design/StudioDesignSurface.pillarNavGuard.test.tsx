@@ -28,15 +28,13 @@
  * window's URL is kept at the router's, as `BrowserRouter` keeps it, because
  * that guard reads the window's URL to skip a link to the page already shown.
  *
- * objectstack#36905 — a permission set opens full-screen at its metadata
- * address (`StudioPermissionSetPage` in the area), and the overview on its own
- * route (`/studio/<package>/owd`); epic decision 12 keeps every departure
- * above guarded there.
+ * A permission set opens on its Access page (`/studio/<package>/access-sets`),
+ * and the overview on its own route (`/studio/<package>/owd`); epic decision 12
+ * keeps every departure above guarded there.
  *
- * Rendered through the real StudioDesignSurface + StudioMetadataArea +
- * StudioPermissionSetPage + PermissionMatrixEditPage stack (mocking only data
- * I/O, the area's other pages and heavy siblings), so the dirty report crosses
- * every real seam.
+ * Rendered through the real StudioDesignSurface, its Access section and the
+ * overview (mocking only data I/O, the area's pages and heavy siblings), so
+ * the dirty report crosses every real seam.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -46,7 +44,7 @@ import '@objectstack/lint';
 // record preview's `lazy()` detail entry: its first load is paid at collection too.
 import '@object-ui/plugin-detail';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 // First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
 import '@objectstack/formula/formula-return';
@@ -68,6 +66,7 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
         { type: 'object', label: 'Object', domain: 'data' },
         { type: 'flow', label: 'Flow', domain: 'automation' },
         { type: 'permission', label: 'Permission', domain: 'security', allowEnvironmentOverlay: true },
+        { type: 'position', label: 'Position', domain: 'security', allowEnvironmentOverlay: true },
       ],
     }),
   };
@@ -208,12 +207,12 @@ function SearchProbe() {
   return <output data-testid="router-search">{useLocation().search}</output>;
 }
 
-const SET_ADDRESS = '/studio/app.a/metadata/permission/set_a?package=app.a';
+const SET_ADDRESS = '/studio/app.a/access-sets?set=set_a';
 
-async function renderSurfaceAt(url: string) {
+async function renderSurfaceAt(url: string, basename?: string) {
   window.history.replaceState(null, '', url);
   render(
-    <MemoryRouter initialEntries={[url]}>
+    <MemoryRouter initialEntries={[url]} basename={basename}>
       <Routes>
         <Route path="/studio/:packageId/:tab" element={<StudioPillarRedirect><StudioDesignSurface /></StudioPillarRedirect>} />
         {/* objectstack#36899 — a menu type entry opens that type's area list. */}
@@ -226,12 +225,13 @@ async function renderSurfaceAt(url: string) {
   );
 }
 
-/** objectstack#36905 — the set's full-screen page at its metadata address. */
+/** The set's page in the Access group. */
 async function renderSurfaceOnSet() {
   await renderSurfaceAt(SET_ADDRESS);
-  // Wait for its matrix row so the whole editor (not just the header) has
+  // Wait for its object row so the whole page (not just the header) has
   // loaded before a test flips a cell.
-  await screen.findByText('a_account', undefined, { timeout: 8000 });
+  await screen.findByTestId('permission-set-object-row', undefined, { timeout: 8000 });
+  await waitFor(() => expect(screen.getByTestId('studio-access-set-body')).toHaveAttribute('aria-busy', 'false'));
 }
 
 /** objectstack#36905 — the overview's own route. */
@@ -257,12 +257,8 @@ async function leftAndGuardCleared(asked: number) {
   expect(confirmSpy).toHaveBeenCalledTimes(asked);
 }
 
-/**
- * The open set's machine name is its header title's tooltip (the Delegated
- * admin tab, kept mounted, lists every set name too), so "the matrix shows set
- * X" is asked of that header alone.
- */
-const inSetHeader = () => within(screen.getByTestId('permission-detail-header'));
+/** The set's page is on screen, on `set_a`. */
+const expectOnSet = () => expect(screen.getByTestId('studio-access-set-page')).toHaveAttribute('data-set', 'set_a');
 
 /** Edit a row of the (real) OWD overview. */
 async function dirtyTheOwdOverview() {
@@ -273,18 +269,16 @@ async function dirtyTheOwdOverview() {
   return owdPrivate;
 }
 
-/** Flip a cell in the open matrix so the editor reports dirty. */
+const readFlag = () => within(screen.getByTestId('permission-set-object-row')).getByTestId('permission-set-flag-allowRead');
+
+/** Flip a cell in the open set so the page reports dirty. */
 function dirtyTheMatrix() {
-  const row = screen.getByText('a_account').closest('tr')!;
-  // objectui#12456 — the bulk strip draws on the row under the pointer.
-  fireEvent.mouseEnter(row);
-  fireEvent.click(within(row).getByRole('button', { name: 'None' }));
+  fireEvent.click(readFlag());
 }
 
 const matrixEditSurvived = () => {
-  // Row "None" left Read unchecked — a remount would reload allowRead: true.
-  const row = screen.getByText('a_account').closest('tr')!;
-  expect(within(row).getByRole('checkbox', { name: 'a_account Read' })).not.toBeChecked();
+  // Read is left unticked: a remount would read `allowRead: true` again.
+  expect(readFlag()).not.toBeChecked();
 };
 
 describe('Studio — unsaved pillar edits guard (#2600)', () => {
@@ -296,7 +290,7 @@ describe('Studio — unsaved pillar edits guard (#2600)', () => {
     leave();
 
     expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(inSetHeader().getByTitle('set_a')).toBeInTheDocument();
+    expectOnSet();
     matrixEditSurvived();
 
     // Confirming the same departure discards and leaves; the unmounted
@@ -337,7 +331,7 @@ describe('Studio — unsaved pillar edits guard (#2600)', () => {
     confirmSpy.mockReturnValueOnce(false);
     openOwd();
     expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(inSetHeader().getByTitle('set_a')).toBeInTheDocument();
+    expectOnSet();
     matrixEditSurvived();
 
     confirmSpy.mockReturnValueOnce(true);
@@ -362,7 +356,7 @@ describe('Studio — unsaved pillar edits guard (#2600)', () => {
     confirmSpy.mockReturnValueOnce(false);
     fireEvent.click(screen.getByTestId('studio-package-back'));
     expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(inSetHeader().getByTitle('set_a')).toBeInTheDocument();
+    expectOnSet();
     matrixEditSurvived();
 
     confirmSpy.mockReturnValueOnce(true);
@@ -394,7 +388,7 @@ describe('a dirty pillar registers with the shell seam (objectui#13253)', () => 
     expect(screen.getByTestId('owd-internal-a_account').textContent).toBe(owdPrivate);
   });
 
-  it('a dirty matrix: a shell departure asks once, though the matrix and the surface both register', async () => {
+  it('a dirty matrix: a shell departure asks once, though the page and the surface could both register', async () => {
     await renderSurfaceOnSet();
     dirtyTheMatrix();
 
@@ -412,5 +406,85 @@ describe('a dirty pillar registers with the shell seam (objectui#13253)', () => 
     confirmUnsavedLeave(go);
     expect(go).toHaveBeenCalledTimes(1);
     expect(confirmSpy).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * objectstack#46596 — the open set and the open position are only in the query,
+ * so leaving one for its list changes no path. `/_console` is where a server
+ * serves the Console: the router's path leaves that prefix out, a link's does not.
+ */
+describe.each(['', '/_console'])('an item open in the query, the Console served at "%s/"', (prefix) => {
+  const ITEMS = [
+    {
+      kind: 'set',
+      address: SET_ADDRESS,
+      otherTab: 'system',
+      entry: 'type:permission',
+      edit: () => fireEvent.click(screen.getByTestId('permission-set-flag-allowRead')),
+      ready: 'permission-set-object-row',
+    },
+    {
+      kind: 'position',
+      address: '/studio/app.a/access-positions?position=pos_a',
+      otherTab: 'what',
+      entry: 'type:position',
+      edit: () => fireEvent.change(screen.getByTestId('studio-access-position-label'), { target: { value: 'Renamed' } }),
+      ready: 'studio-access-position-label',
+    },
+  ];
+
+  describe.each(ITEMS)('the $kind page', ({ kind, address, otherTab, entry, edit, ready }) => {
+    const page = () => screen.queryByTestId(`studio-access-${kind}-page`);
+    const unsaved = () => screen.queryByTestId(`studio-access-${kind}-save`);
+    const click = (testId: string) => fireEvent.click(screen.getByTestId(testId));
+
+    beforeEach(async () => {
+      const server = freshServer();
+      const position = { name: 'pos_a', label: 'Position A', permissionSets: ['set_a'] };
+      const client = makeClient(server);
+      const list = client.list;
+      client.list = async (type: string) => (type === 'position' ? [position] : list(type));
+      server.byName.pos_a = position;
+      clientImpl = client;
+      await renderSurfaceAt(prefix + address, prefix || undefined);
+      await screen.findByTestId(ready, undefined, { timeout: 8000 });
+      await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+    });
+
+    it('its breadcrumb asks once: Cancel keeps the edit, OK opens the list', async () => {
+      edit();
+      await waitFor(() => expect(unsaved()).toBeInTheDocument());
+
+      confirmSpy.mockReturnValueOnce(false);
+      click(`studio-access-${kind}-crumb`);
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+      expect(unsaved()).toBeInTheDocument();
+
+      confirmSpy.mockReturnValueOnce(true);
+      click(`studio-access-${kind}-crumb`);
+      expect(confirmSpy).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(page()).not.toBeInTheDocument());
+    });
+
+    it('its own menu entry still asks once', async () => {
+      edit();
+      await waitFor(() => expect(unsaved()).toBeInTheDocument());
+
+      confirmSpy.mockReturnValue(true);
+      fireEvent.click(menuEntry(entry));
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(page()).not.toBeInTheDocument());
+    });
+
+    it('its tabs ask nothing and keep the edit', async () => {
+      edit();
+      await waitFor(() => expect(unsaved()).toBeInTheDocument());
+
+      click(`studio-access-${kind}-tab-${otherTab}`);
+      await waitFor(() => expect(screen.getByTestId('router-search')).toHaveTextContent(`tab=${otherTab}`));
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(unsaved()).toBeInTheDocument();
+    });
   });
 });

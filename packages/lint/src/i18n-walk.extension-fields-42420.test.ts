@@ -52,6 +52,21 @@ describe('collectExpectedEntries — fields an objectExtensions entry adds (#424
     expect(paths({ objects: [ACCOUNT], packages })).toEqual(expect.arrayContaining(TIER_PATHS));
   });
 
+  it('emits `nullLabel` only for a field that authors one (#45528)', () => {
+    const limits = {
+      name: 'limits',
+      label: 'Limits',
+      fields: {
+        credit_limit: { type: 'currency', label: 'Credit Limit', nullLabel: 'Unlimited' },
+        revenue: { type: 'currency', label: 'Revenue' },
+      },
+    };
+    const words = entries({ objects: [limits] }).filter((e) => e.path.endsWith('.nullLabel'));
+    expect(words).toMatchObject([
+      { path: 'objects.limits.fields.credit_limit.nullLabel', sourceValue: 'Unlimited', inline: 'Unlimited' },
+    ]);
+  });
+
   it('emits one key for a field both declare, seeded from the extension that replaces it', () => {
     const redeclared = { extend: 'account', fields: { name: { type: 'text', label: 'Legal Name' } } };
     const labels = entries({ objects: [ACCOUNT], objectExtensions: [redeclared] })

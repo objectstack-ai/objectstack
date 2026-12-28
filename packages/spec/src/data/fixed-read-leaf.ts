@@ -1,24 +1,25 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0155 D4] The pieces two engine-internal leaves share, built once in the
- * two-leaf shape: ADR-0155's `SharedRecordIds` (`./shared-record-ids.ts`) and
- * ADR-0147's leaf over `sys_member`, which is not built yet and adds its row
- * here when its spec card lands. ⛔ Neither record builds a private copy of
- * anything below (ADR-0155 D4, "Sequencing").
+ * [ADR-0155 D4] The pieces the engine-internal leaves share, built once:
+ * ADR-0155's `SharedRecordIds` (`./shared-record-ids.ts`), ADR-0170's
+ * `UnitSharedRecordIds` (`./unit-shared-record-ids.ts`), and ADR-0147's leaf
+ * over `sys_member`, which is not built yet and adds its row here when its spec
+ * card lands. ⛔ No record builds a private copy of anything below (ADR-0155
+ * D4, "Sequencing").
  *
- * Both leaves are a *fixed-read leaf*: a branded `$in` comparand that arrives
+ * Each is a *fixed-read leaf*: a branded `$in` comparand that arrives
  * composed and compiles to a FIXED INNER READ — one platform table, one
  * projected column, a closed set of bound equality and membership predicates,
  * behind a blank-id guard, under system authority, with the tenant scope its
- * record rules (none for either: ADR-0147 D-b, ADR-0155 ① ruled A). That is one
- * mechanism, and this module declares its two shared halves:
+ * record rules (none for any: ADR-0147 D-b, ADR-0155 ① ruled A, ADR-0170 D3).
+ * That is one mechanism, and this module declares its two shared halves:
  *
  *  - **The description** ({@link FixedInnerRead}). Each leaf supplies its own
  *    ({@link fixedInnerReadOf}), and each evaluator (`driver-sql`, the Turso
  *    remote transport, `driver-memory`, the analytics native compiler) builds
- *    its compile of the description once. ⛔ No evaluator restates either
- *    leaf's predicate by hand.
+ *    its compile of the description once. ⛔ No evaluator restates a leaf's
+ *    predicate by hand.
  *  - **The brand dispatch** ({@link fixedReadLeafBrandOf},
  *    {@link isFixedReadLeaf}). The comparand-shape door admits these leaves
  *    through ONE option that names the brands it admits,
@@ -27,8 +28,8 @@
  *
  * What is per leaf and never shared: the brand, its factory and guard, its
  * meaning and its producer; what it compiles to OUTSIDE its subquery (ADR-0147
- * ORs a caller arm in; `SharedRecordIds` is the subquery alone); and what an
- * evaluator that cannot run it answers. The executor seam that passes these
+ * ORs a caller arm in; the two share-grant leaves are the subquery alone); and
+ * what an evaluator that cannot run it answers. The executor seam that passes these
  * leaves through (position, verb, recipient, descent into composed scopes, the
  * two classes it recognises) is the engine's, built once in
  * `@objectstack/objectql` (ADR-0155 plan step 2).
@@ -60,6 +61,7 @@
  */
 
 import { SHARED_RECORD_IDS_BRAND, SharedRecordIds, isSharedRecordIds } from './shared-record-ids';
+import { UNIT_SHARED_RECORD_IDS_BRAND, UnitSharedRecordIds, isUnitSharedRecordIds } from './unit-shared-record-ids';
 
 /**
  * [ADR-0155 D4] The fixed inner read a fixed-read leaf denotes: the set of
@@ -86,7 +88,7 @@ export interface FixedInnerRead {
 }
 
 /** The brand of every fixed-read leaf declared in this package. ADR-0147's leaf adds its own. */
-export type FixedReadLeafBrand = typeof SHARED_RECORD_IDS_BRAND;
+export type FixedReadLeafBrand = typeof SHARED_RECORD_IDS_BRAND | typeof UNIT_SHARED_RECORD_IDS_BRAND;
 
 /**
  * [ADR-0155 D4, O1 as ruled] The name of every fixed-read leaf declared in
@@ -98,16 +100,18 @@ export type FixedReadLeafBrand = typeof SHARED_RECORD_IDS_BRAND;
  * `unique symbol` cannot be a value of a schema; {@link fixedReadLeafNameOf}
  * is the one mapping from a leaf, and so from its brand, to its name.
  */
-export const FIXED_READ_LEAF_NAMES = Object.freeze(['SharedRecordIds'] as const);
+export const FIXED_READ_LEAF_NAMES = Object.freeze(['SharedRecordIds', 'UnitSharedRecordIds'] as const);
 
 /** One of {@link FIXED_READ_LEAF_NAMES}. */
 export type FixedReadLeafName = (typeof FIXED_READ_LEAF_NAMES)[number];
 
 /** Every fixed-read leaf declared in this package. ADR-0147's leaf adds its own. */
-export type FixedReadLeaf = SharedRecordIds;
+export type FixedReadLeaf = SharedRecordIds | UnitSharedRecordIds;
 
 /**
- * One row per fixed-read leaf: its brand, its name, its guard and its description.
+ * One row per fixed-read leaf: its brand, its name, its guard and its
+ * description. `innerRead` is each factory's own, so its parameter is that
+ * row's leaf alone; {@link fixedInnerReadOf} calls it only behind the row's guard.
  *
  * Each guard refuses a value that carries any symbol-keyed property besides its
  * own brand, so the guards are disjoint and at most one row answers for any
@@ -118,13 +122,19 @@ const FIXED_READ_LEAVES: readonly {
   readonly brand: FixedReadLeafBrand;
   readonly name: FixedReadLeafName;
   readonly is: (value: unknown) => boolean;
-  readonly innerRead: (leaf: FixedReadLeaf) => FixedInnerRead;
+  readonly innerRead: (leaf: never) => FixedInnerRead;
 }[] = Object.freeze([
   Object.freeze({
     brand: SHARED_RECORD_IDS_BRAND,
     name: 'SharedRecordIds',
     is: isSharedRecordIds,
     innerRead: SharedRecordIds.innerRead,
+  }),
+  Object.freeze({
+    brand: UNIT_SHARED_RECORD_IDS_BRAND,
+    name: 'UnitSharedRecordIds',
+    is: isUnitSharedRecordIds,
+    innerRead: UnitSharedRecordIds.innerRead,
   }),
 ]);
 
@@ -161,7 +171,7 @@ export function isFixedReadLeaf(value: unknown, brands?: readonly FixedReadLeafB
 
 /**
  * The fixed inner read `leaf` denotes, from the leaf's own description
- * (`SharedRecordIds.innerRead` for that brand).
+ * (its own factory's `innerRead`).
  *
  * @throws TypeError when `leaf` is not a fixed-read leaf: ⛔ an evaluator never
  *         reads one as an ordinary comparand, and never reads a non-leaf as one.
@@ -170,10 +180,11 @@ export function fixedInnerReadOf(leaf: FixedReadLeaf): FixedInnerRead {
   const row = FIXED_READ_LEAVES.find((candidate) => candidate.is(leaf));
   if (row === undefined) {
     throw new TypeError(
-      'fixedInnerReadOf() needs a branded fixed-read leaf (SharedRecordIds), received ' +
+      'fixedInnerReadOf() needs a branded fixed-read leaf (' + `${FIXED_READ_LEAF_NAMES.join(', ')}), received ` +
         `${leaf === null ? 'null' : Array.isArray(leaf) ? 'an array' : typeof leaf}` +
         `${leaf !== null && typeof leaf === 'object' && !Array.isArray(leaf) ? ' without a fixed-read leaf brand' : ''}.`,
     );
   }
-  return row.innerRead(leaf);
+  // The row's guard admitted `leaf`, so it is the one this row describes.
+  return row.innerRead(leaf as never);
 }

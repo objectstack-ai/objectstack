@@ -23,6 +23,8 @@ import {
   REFERENCE_VALUE_TYPES,
   isAggregateCompatibleWithFieldType,
   isApiOperationAllowed,
+  isUniqueDeclared,
+  companyUniqueWithoutCompany,
   FIELD_GROUP_SYSTEM_FIELDS,
   fieldGroupsPlaceRelationship,
   readFieldGroupMembership,
@@ -31,9 +33,11 @@ import {
   masterDetailRequiredOmitted,
   referenceCarrierOf,
   resolveEffectiveApiMethods,
+  summaryRelationOf,
   type AggregationFunction,
 } from '@objectstack/spec/data';
 import { VALUE_DOMAIN_FIELD_NAMES, type ValueDomain } from '@objectstack/spec/shared';
+import { SystemObjectName } from '@objectstack/spec/system';
 import { injectedColumnDefsFor } from './system-fields.js';
 import { servedFieldGroupsByObject } from './object-graph.js';
 
@@ -587,6 +591,7 @@ function cbpMasterReferenceFinding(
 export const UNIQUE_DOUBLE_DECLARATION = 'unique/double-declaration';
 export const UNIQUE_UNSCOPED_DECLARED_INDEX = 'unique/unscoped-declared-index';
 export const UNIQUE_LEGACY_ORGANIZATION_COMPOSITE = 'unique/legacy-organization-composite';
+export const UNIQUE_COMPANY_WITHOUT_COMPANY = 'unique/company-without-company';
 
 /**
  * The organization column, as an AUTHOR would have spelled it.
@@ -602,30 +607,78 @@ function authoredTenantColumn(obj: any): string {
   return typeof declared === 'string' && declared.trim() ? declared.trim() : 'organization_id';
 }
 
-/** Is `unique` declared at all? Mirrors `isUniqueDeclared` in @objectstack/spec/data. */
-function uniqueDeclared(u: unknown): boolean {
-  return u === true || u === 'global' || u === 'organization';
-}
+/** The boundaries a declaration can ask for, the widest holder set first. */
+type UniqueBoundary = 'global' | 'organization' | 'company';
+const BOUNDARIES: readonly UniqueBoundary[] = ['global', 'organization', 'company'];
+
+/** How each boundary is said in a finding. */
+const BOUNDARY_WORD: Record<UniqueBoundary, string> = {
+  global: 'installation-wide',
+  organization: 'per-organization',
+  company: 'per-company',
+};
 
 /**
  * Which boundary does a FIELD-level `unique` ask for? Bare `true` is the
  * positional synonym of `'organization'` (#3696, ADR-0120 D1 — valid
  * indefinitely).
  */
-function fieldUniqueScope(u: unknown): 'organization' | 'global' {
-  return u === 'global' ? 'global' : 'organization';
+function fieldUniqueScope(u: unknown): UniqueBoundary {
+  return u === 'global' || u === 'company' ? u : 'organization';
 }
 
 /**
  * Which boundary does a DECLARED-index `unique` ask for? `'organization'` asks
  * for the NULL-safe organization key part to be prepended at registration
- * (ADR-0120 D1/D3); `'global'` is the verbatim column list. Bare `true` — the
+ * (ADR-0120 D1/D3), `'company'` for the record's company beside it; `'global'`
+ * is the verbatim column list. Bare `true` — the
  * positional spelling of `'global'`, refused since protocol 18 (#5082) — still
  * reads as `'global'` here, because this rule also runs over the unparsed
  * stack `os lint` sees, where R11 reports the spelling itself.
  */
-function indexUniqueScope(u: unknown): 'organization' | 'global' {
-  return u === 'organization' ? 'organization' : 'global';
+function indexUniqueScope(u: unknown): UniqueBoundary {
+  return u === 'organization' || u === 'company' ? u : 'global';
+}
+
+/**
+ * (ADR-0120, the note of 2026-12-27 under D1) `unique: 'company'` on an
+ * object whose records the platform writes no company on, so no key can compare
+ * by it. The judgment and the sentence are the spec's
+ * (`companyUniqueWithoutCompany`), which the object's parse and `defineStack`
+ * refuse by; this rule says it under `os lint`, which parses nothing.
+ *
+ * An extension's declaration is judged against the object it extends, where the
+ * stack holds that object. Where it does not, the registry judges it when it
+ * merges the extension, builds nothing for it and names it.
+ */
+export function lintCompanyUniqueScope(
+  objects: any[],
+  extensions: ReadonlyArray<{ target: any; path: string; body: any }> = [],
+): LocatedLintIssue[] {
+  const issues: LocatedLintIssue[] = [];
+  const report = (object: any, declaring: any, at: string, subject?: string): void => {
+    for (const { path, verdict, remedy } of companyUniqueWithoutCompany(object, declaring, subject)) {
+      const [surface, key] = path;
+      const index = surface === 'indexes' ? declaring.indexes[key as number] : undefined;
+      issues.push({
+        severity: 'error',
+        rule: UNIQUE_COMPANY_WITHOUT_COMPANY,
+        where: index === undefined
+          ? fieldWhere(object, String(key))
+          : indexWhere(object, index, key as number, Array.isArray(index?.fields) ? index.fields.map(String) : []),
+        message: verdict,
+        path: `${at}.${surface}${surface === 'fields' ? `.${String(key)}` : `[${String(key)}]`}.unique`,
+        fix: remedy,
+      });
+    }
+  };
+  (Array.isArray(objects) ? objects : []).forEach((obj, i) => {
+    if (obj?.name) report(obj, obj, `objects[${i}]`);
+  });
+  for (const { target, path, body } of extensions) {
+    report(target, body, path, `The extension of object \`${String(target?.name)}\``);
+  }
+  return issues;
 }
 
 /**
@@ -702,16 +755,14 @@ export function lintUnscopedDeclaredIndexes(objects: any[]): LocatedLintIssue[] 
  * field: `true`/`'organization'` = per-organization, `'global'` =
  * installation-wide; declared index: `'global'` (or bare `true`, its
  * deprecated spelling) = installation-wide, `'organization'` =
- * per-organization — giving four quadrants:
+ * per-organization; `'company'` = per-company on both. Two cases:
  *
- *   - Different scopes (field per-organization × index `'global'`, or field
- *     `'global'` × index `'organization'`): CONTRADICTION. The installation-wide
- *     index is physically stricter and wins; the per-organization constraint
- *     can never be tripped. One declared intent is silently dead.
- *   - Same scope (both per-organization, or both installation-wide):
- *     REDUNDANCY — the same index declared twice.
+ *   - Different scopes: CONTRADICTION. The wider index is physically stricter
+ *     and wins; the narrower constraint can never be tripped. One declared
+ *     intent is silently dead.
+ *   - Same scope: REDUNDANCY — the same index declared twice.
  *
- * Tenancy is deliberately NOT inferred here — the quadrants are judged from
+ * Tenancy is deliberately NOT inferred here — the cases are judged from
  * the two spellings alone, which is exactly what the vocabulary buys
  * (pre-ADR-0120, the contradiction quadrant could only be described
  * conditionally on unknowable tenancy).
@@ -739,7 +790,7 @@ export function lintUniqueDeclarations(objects: any[]): LocatedLintIssue[] {
     // spelling — it agrees with the field-level default rather than fighting it.
     const singleColumnUniqueIndexes = new Map<string, any>();
     for (const idx of declaredIndexes) {
-      if (!uniqueDeclared(idx?.unique)) continue;
+      if (!isUniqueDeclared(idx?.unique)) continue;
       const cols = Array.isArray(idx?.fields) ? idx.fields.filter((f: unknown) => typeof f === 'string') : [];
       if (cols.length !== 1) continue;
       if (!singleColumnUniqueIndexes.has(cols[0])) singleColumnUniqueIndexes.set(cols[0], idx);
@@ -747,7 +798,7 @@ export function lintUniqueDeclarations(objects: any[]): LocatedLintIssue[] {
     if (singleColumnUniqueIndexes.size === 0) continue;
 
     for (const { name, def } of fieldEntries(obj.fields)) {
-      if (!uniqueDeclared(def?.unique)) continue;
+      if (!isUniqueDeclared(def?.unique)) continue;
       const idx = singleColumnUniqueIndexes.get(name);
       if (!idx) continue;
 
@@ -757,31 +808,31 @@ export function lintUniqueDeclarations(objects: any[]): LocatedLintIssue[] {
       const fieldSpelling = `\`unique: ${typeof def.unique === 'string' ? `'${def.unique}'` : def.unique}\``;
       const indexSpelling = `\`unique: ${typeof idx.unique === 'string' ? `'${idx.unique}'` : idx.unique}\``;
 
-      // [#22161] One verdict per quadrant; the scope matrix itself is
+      // [#22161] One verdict per case; the scope matrix itself is
       // `os explain` text.
       let message: string;
       let fix: string;
       if (fScope === iScope) {
         // Same scope on both sides — the same index declared twice.
-        const boundary = fScope === 'global' ? 'installation-wide' : 'per-organization';
+        const boundary = BOUNDARY_WORD[fScope];
         message =
           `"${obj.name}.${name}" field ${fieldSpelling} and index${indexLabel} ${indexSpelling} both ask ` +
           `for ${boundary} uniqueness: the same index declared twice`;
         fix =
-          fScope === 'global'
-            ? `Keep ONE spelling of installation-wide uniqueness: \`unique: 'global'\` on '${name}', or the declared index — not both.`
-            : `Keep ONE spelling of per-organization uniqueness: \`unique: 'organization'\` on '${name}' (preferred), or the declared index — not both.`;
+          `Keep ONE spelling of ${boundary} uniqueness: \`unique: '${fScope}'\` on '${name}'` +
+          `${fScope === 'global' ? '' : ' (preferred)'}, or the declared index — not both.`;
       } else {
-        // Different scopes — the installation-wide side is physically stricter
-        // and wins; the per-organization intent is dead on arrival.
+        // Different scopes — the wider side is physically stricter and wins;
+        // the narrower intent is dead on arrival.
+        const [wider, narrower] = BOUNDARIES.filter((b) => b === fScope || b === iScope) as [UniqueBoundary, UniqueBoundary];
         message =
           `"${obj.name}.${name}" field ${fieldSpelling} and index${indexLabel} ${indexSpelling} CONTRADICT: ` +
-          `the installation-wide one wins, so the per-organization intent is silently dead`;
+          `the ${BOUNDARY_WORD[wider]} one wins, so the ${BOUNDARY_WORD[narrower]} intent is silently dead`;
         // [#22161] One remedy line; where each spelling may live is
         // `os explain` text.
         fix =
-          "Pick ONE scope and say it once: keep `unique: 'global'` and drop the per-organization side, or set " +
-          "`unique: 'organization'` and drop the installation-wide one.";
+          `Pick ONE scope and say it once: keep \`unique: '${wider}'\` and drop the ${BOUNDARY_WORD[narrower]} side, or set ` +
+          `\`unique: '${narrower}'\` and drop the ${BOUNDARY_WORD[wider]} one.`;
       }
 
       issues.push({
@@ -827,7 +878,8 @@ export function lintUniqueDeclarations(objects: any[]): LocatedLintIssue[] {
  * the rows the void constraint admitted may still be there. Fixing this on the
  * author's behalf would schedule that migration without asking.
  *
- * Not fired for `unique: 'organization'` — that IS the respelling — nor for a
+ * Not fired for `unique: 'organization'` — that IS the respelling — nor for
+ * `'company'`, whose listed organization column is keyed as there, nor for a
  * unique declared on the organization column ALONE, which is not a composite and
  * has no per-organization reading to recover.
  */
@@ -844,7 +896,7 @@ export function lintLegacyOrganizationComposites(objects: any[]): LocatedLintIss
     for (let j = 0; j < declaredIndexes.length; j++) {
       const idx = declaredIndexes[j];
       // Already the target spelling, or not a unique at all.
-      if (!uniqueDeclared(idx?.unique) || idx.unique === 'organization') continue;
+      if (!isUniqueDeclared(idx?.unique) || idx.unique === 'organization' || idx.unique === 'company') continue;
       const cols = Array.isArray(idx?.fields)
         ? idx.fields.filter((f: unknown) => typeof f === 'string')
         : [];
@@ -941,8 +993,10 @@ function acceptedChildTypesOf(fn: AggregationFunction): string {
  * ({@link ROLLUP_CHILD_WITHOUT_PARENT_REFERENCE}): does the roll-up have a
  * column to match a child row to its parent by? `ObjectQL.buildSummaryIndex`
  * (`engine-summaries-and-expansion.ts`) takes `summaryOperations.relationshipField`
- * when it is written, and otherwise the first `lookup` / `master_detail` field
- * of the child whose `reference` names the parent. With neither, the index
+ * when it is written, and otherwise the first authored `lookup` / `master_detail`
+ * field of the child whose `reference` names the parent, then, for a roll-up on
+ * Users, the first authored `user` field, and last a column the platform adds
+ * (`summaryRelationOf` in `@objectstack/spec/data`). With none of them, the index
  * build `continue`s past the summary with nothing logged: it is never seeded
  * and never recomputed, so it reads 0 / null on every parent while every child
  * write reports success. Refused at `error`, mirroring that scan exactly — the
@@ -954,6 +1008,11 @@ function acceptedChildTypesOf(fn: AggregationFunction): string {
  * parent id, so it is never recomputed and reads the same. One naming a field
  * that exists is not second-guessed (a text column holding the parent id
  * matches by equality all the same).
+ *
+ * A roll-up left with only the platform's column is computed, through a link
+ * the author never wrote: on Users, the records a person CREATED. That is
+ * {@link ROLLUP_PLATFORM_COLUMN_AS_PARENT_REFERENCE}, a warning, because a count
+ * of created records can be what is meant; naming the column says so (#44748).
  *
  * ## Silence, never a guess
  *
@@ -979,21 +1038,10 @@ export function lintSummaryRollups(objects: any[]): LocatedLintIssue[] {
 const ROLLUP_CHILD_WITHOUT_PARENT_REFERENCE = 'rollup/child-without-parent-reference';
 
 /**
- * Does the engine's foreign-key scan take this child field as the parent's
- * foreign key? A `reference` that is not a string makes `refOf` throw; the
- * engine's scan catches exactly that and moves on to the next field, so one
- * unreadable sibling hides no readable foreign key, and so does this: such a
- * field does not point back. (A served child can carry one — a raw
- * registration, or a row stored before the parse tightened.)
+ * The rule id for a roll-up that names no `relationshipField` and whose child
+ * points at the parent only through a column the platform adds.
  */
-function pointsBackTo(def: any, parent: string): boolean {
-  if (def?.type !== 'master_detail' && def?.type !== 'lookup') return false;
-  try {
-    return refOf(def) === parent;
-  } catch {
-    return false;
-  }
-}
+const ROLLUP_PLATFORM_COLUMN_AS_PARENT_REFERENCE = 'rollup/platform-column-as-parent-reference';
 
 /**
  * {@link lintSummaryRollups}, with the child's fields AS SERVED when the
@@ -1056,10 +1104,26 @@ export function summaryRollupFindings(
           });
         }
       } else {
-        const hasForeignKey =
-          childFields.some((f) => pointsBackTo(f.def, obj.name)) ||
-          [...injected.values()].some((def) => pointsBackTo(def, obj.name));
-        if (!hasForeignKey) {
+        const relation = summaryRelationOf(
+          { ...child, fields: Object.fromEntries(childFields.map((f) => [f.name, f.def])) }, obj.name,
+        );
+        if (relation?.platformColumn) {
+          const platformColumn = relation.field;
+          issues.push({
+            severity: 'warning',
+            rule: ROLLUP_PLATFORM_COLUMN_AS_PARENT_REFERENCE,
+            where: fieldWhere(obj, fieldName),
+            message:
+              `summary field "${obj.name}.${fieldName}" rolls up ${childName}, whose only link to ${obj.name} is ` +
+              `'${platformColumn}', a column the platform adds: each ${obj.name} totals the ${childName} records whose ` +
+              `${platformColumn} is that record`,
+            path: `${fieldPath}.summaryOperations`,
+            fix:
+              `Add a field to ${childName} that points to ${obj.name} and name it in summaryOperations.relationshipField. ` +
+              `If '${platformColumn}' is what you mean, name that: relationshipField: '${platformColumn}'.`,
+          });
+        } else if (relation === undefined) {
+          const onUsers = obj.name === SystemObjectName.USER;
           issues.push({
             severity: 'error',
             rule: ROLLUP_CHILD_WITHOUT_PARENT_REFERENCE,
@@ -1067,12 +1131,12 @@ export function summaryRollupFindings(
             // One verdict: why the engine skips it is the docblock's text.
             message:
               `summary field "${obj.name}.${fieldName}" rolls up ${childName}, which has no lookup or ` +
-              `master_detail field referencing ${obj.name}: the engine finds no child rows of a ${obj.name}, ` +
+              `master_detail field${onUsers ? ', nor a user field for one person,' : ''} referencing ${obj.name}: the engine finds no child rows of a ${obj.name}, ` +
               `so the summary is never computed and reads 0 or empty`,
             path: `${fieldPath}.summaryOperations.object`,
             fix:
               `Add a field to ${childName} that points back: { type: 'master_detail', reference: '${obj.name}' } ` +
-              `(or a lookup), or roll up a child object that already references ${obj.name}.`,
+              `(or a lookup${onUsers ? ", or { type: 'user' }" : ''}), or roll up a child object that already references ${obj.name}.`,
           });
         }
       }

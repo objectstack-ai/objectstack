@@ -72,15 +72,17 @@ export function previewWithServedText(
  * every shape the spec allows; so does a dataset report the builder has no
  * setting for (a cross-tab, several values, or a saved filter its 「+ Filter」
  * cannot hold — an `$or`, a nested group, an operator it does not offer).
- * A saved filter it CAN hold opens in the builder (objectstack#36645).
+ * A saved filter it CAN hold opens in the builder (objectstack#36645), and so
+ * does a report with reader filters (`userFilters`), which both editors list
+ * (objectstack#46552): giving a report its first one does not change its editor.
  */
 export function opensInBuilder(report: Record<string, unknown> | null | undefined): boolean {
   if (!report) return false;
   if (report.type === 'joined') return false;
   if (report.objectName !== undefined || report.dataSource !== undefined || report.data !== undefined) return false;
   // Shapes the builder has no setting for keep the panel, which edits them: a
-  // cross-tab (`columns`), several values, and a saved filter (`runtimeFilter`)
-  // the builder's filter cannot hold. The question is the filter editor's own
+  // cross-tab (`columns`), several values, and a saved filter
+  // (`runtimeFilter`) the builder's filter cannot hold. The question is the filter editor's own
   // read-back (`conditionToGroup`), asked without the field list: its shape
   // alone decides here, and an operator the field's type does not offer is
   // kept as saved in the builder, not rewritten (objectstack#36645).

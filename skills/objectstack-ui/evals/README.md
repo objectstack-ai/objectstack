@@ -15,13 +15,15 @@ view / page / dashboard / report metadata.
   currency or unit: the code or unit dimension (or the home amount) a
   `sum` needs, on the dataset's object and along an `include` path, a
   derived sum across units left unwritten, the dataset's code dimension
-  added before a field is switched to per-record currency, and a dashboard
+  added before a field is switched to per-record currency, a dashboard
   filter bound only to a field its type can compare (a requested wrong-type
-  binding re-targeted or opted out).
+  binding re-targeted or opted out), and one net number from two measures
+  that differ by a field of the parent record.
 - `page-data-bindings.json` — a page element's API `dataSource` drawn with
   `face: 'quiet'` for a small figure inside a line; an action param's own
   `lookupFilters` reading the row its dialog was opened on (`{ $record }`);
-  and a grid grouping level's `label` / `nullLabel`.
+  a grid grouping level's `label` / `nullLabel`; and a react page a `modal`
+  action opens reading its record from `recordContext`, `null` guarded.
 - `record-page.json` — the record page as the object declares it: a tab
   put first, and the attachments tab removed, by the parent's `relatedLists`
   naming every tab it keeps (no page file); a field placed in its group's

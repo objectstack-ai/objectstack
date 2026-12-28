@@ -18,7 +18,7 @@ ObjectStack form.
   Registration belongs to the renderer, and metadata reaches it by naming a widget
   with a string — see [Registering a Widget](#registering-a-widget). The
   `WidgetManifest` family that used to sit beside this contract was removed in
-  `@objectstack/spec` 17.0.0 (#5055, ADR-0049): no schema anywhere ever carried it.
+  `@objectstack/spec` 17.0.0: no schema anywhere ever carried it.
 </Callout>
 
 ## Philosophy: Props Down, Events Up
@@ -130,20 +130,20 @@ same sentence, or the same asterisk, appears twice.
   objectui feeds it from react-hook-form's `fieldState.error?.message` and leaves it
   `undefined` while the field is valid — but the host already renders that text below the
   control. Read it to set `aria-invalid`, nothing else. A widget that also prints it
-  displays the same message twice (objectui#3222).
+  displays the same message twice.
 - **If you compute `aria-invalid` yourself, derive it from `error` — and mind the spread
   order.** A host may already be injecting a correct `aria-invalid`: objectui's
   `<FormControl>` is a Radix `Slot` that does. So forward the props you don't consume
   onto the control you render, and never write an `aria-invalid` computed from something
   else *after* that spread — it silently overwrites the host's correct value with `false`.
   That is exactly what seven built-in objectui widgets did while the slot went unproduced,
-  so an invalid field was never announced to a screen reader (objectui#3222).
+  so an invalid field was never announced to a screen reader.
 - **Never draw your own required marker.** The host's label owns the `*`; a second author
   for it produces the same double display, which is why `required` is deliberately absent
   from objectui's rendered props type. The one thing a widget genuinely adds is the state
   on the control — `aria-required`, which assistive tech announces *as* a state instead of
   folding it into the accessible name, and which keeps working for a field rendered with
-  no label at all (objectui#3290). Reflect `required` as `aria-required` and stop there;
+  no label at all. Reflect `required` as `aria-required` and stop there;
   objectui goes further and injects `aria-required` itself, so forwarding your leftover
   props gets it for free. Do **not** set the native `required` attribute — that arms the
   browser's own constraint-validation bubble alongside the host's messages.
@@ -199,8 +199,8 @@ protocol declares the props contract that a widget must implement; it does not
 declare the registry.
 
 <Callout type="warn">
-  **`WidgetManifest` and its family were removed in `@objectstack/spec` 17.0.0**
-  (#5055, ADR-0049 enforce-or-remove). `WidgetManifestSchema`,
+  **`WidgetManifest` and its family were removed in `@objectstack/spec` 17.0.0**.
+  `WidgetManifestSchema`,
   `WidgetLifecycleSchema`, `WidgetEventSchema`, `WidgetPropertySchema` and
   `WidgetSourceSchema` — with the `npm` / `remote` / `inline` implementation
   union, the `onMount` / `onValidate` lifecycle hooks and the declarable
@@ -215,8 +215,8 @@ declare the registry.
   widget for real — is untouched. If you were building a value of one of these
   types in your own TypeScript, delete it: the object was received by nobody.
 
-  Widget registration returns as protocol metadata only through the *enforce*
-  route of ADR-0049 — a registry and a loader first, then the vocabulary that
+  Widget registration returns as protocol metadata only with its enforcement —
+  a registry and a loader first, then the vocabulary that
   describes what they actually do.
 </Callout>
 
@@ -246,7 +246,7 @@ aria:
   role: textbox
 ```
 
-`AriaPropsSchema` is `.strict()` (#4001), so a misspelled key is a parse failure
+`AriaPropsSchema` is `.strict()`, so a misspelled key is a parse failure
 carrying its own prescription rather than an accessible name that silently
 disappears. Note that a *widget* does not author this block — the shapes above do.
 What a widget contributes is the state on the control it renders
@@ -255,26 +255,25 @@ What a widget contributes is the state on the control it renders
 ## Performance
 
 There is **no** performance block anywhere in this contract — and since 17.0.0
-(#7176) there is no authorable virtual-scrolling switch anywhere else either.
-The view-level boolean `virtualScroll` this section used to point at was retired
-under ADR-0049 enforce-or-remove: every measured reader only copied the key
+there is no authorable virtual-scrolling switch anywhere else either.
+The view-level boolean `virtualScroll` this section used to point at was retired:
+every measured reader only copied the key
 forward and the grid renderer never applied it, so authoring it was a
 parse-clean no-op. Large datasets page via the view's `pagination` block.
 
 <Callout type="info">
-  `widget.performance` was removed at the #3896 audit close-out and its tombstone
-  was subsumed by #5055 when the manifest that carried it was itself removed — so
+  `widget.performance` was removed, and then the manifest that carried it was itself removed — so
   there is no longer a key to reject, because there is no longer a shape to author
   it into. The view-level `virtualScroll` it used to defer to was itself retired
-  at #7176 (pass-through-only — copied by every bridge, applied by nothing); real
+  (pass-through-only — copied by every bridge, applied by nothing); real
   list virtualization is an implementation card first, and the key stays retired
   pending it.
 </Callout>
 
 ## Theme
 
-The `themes` authoring surface was **retired** in `@objectstack/spec` 17.1
-(#10485, ADR-0049 enforce-or-remove). Authored themes were parsed and stored,
+The `themes` authoring surface was **retired** in `@objectstack/spec` 17.1.
+Authored themes were parsed and stored,
 but no framework package ever read them back and nothing selected an active
 theme, so a declared theme never changed anything on screen. A stack that still
 declares `themes:` is now refused at parse with a prescription pointing here.

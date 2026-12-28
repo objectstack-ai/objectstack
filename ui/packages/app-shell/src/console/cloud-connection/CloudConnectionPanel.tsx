@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { ComponentRegistry, formatDateTimeStamp } from '@object-ui/core';
+import { HeldInPreview } from '../blocks/HeldInPreview.js';
 
 const BASE = '/api/v1/cloud-connection';
 
@@ -415,7 +416,7 @@ export function CloudConnectionPanel() {
 // SDUI registration: page metadata (shipped by @objectstack/cloud-connection)
 // references this widget by type. The renderer passes the component node as
 // `schema`; the panel needs no properties today.
-ComponentRegistry.register('cloud-connection:panel', () => <CloudConnectionPanel />, {
+ComponentRegistry.register('cloud-connection:panel', () => <HeldInPreview><CloudConnectionPanel /></HeldInPreview>, {
   namespace: 'app-shell',
   label: 'Cloud Connection Panel',
   category: 'plugin',

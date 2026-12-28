@@ -165,3 +165,16 @@ describe('ADR-0090 — no bundle still names the pre-rename "role" concept', () 
     });
   }
 });
+
+// objectstack#46145 — the console shows a field's help on its column header, so
+// the help of the pointer's id half names its sibling by label, never as
+// `object_name`.
+describe('the help of a shared record names the Object column by its label', () => {
+  it.each(LOCALES)('%s', (_locale, objs) => {
+    for (const object of ['sys_record_share', 'sys_share_link']) {
+      const { fields } = objs[object] as { fields: Record<string, { label: string; help: string }> };
+      expect(fields.record_id.help, object).toContain(fields.object_name.label);
+      expect(fields.record_id.help, object).not.toContain('object_name');
+    }
+  });
+});

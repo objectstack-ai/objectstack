@@ -31,6 +31,7 @@ import {
   READ_SCOPE_FIXED_READ_LEAF_BRANDS,
   assertReadScopePlaceholdersResolvable,
   compileScopedFilterToSql,
+  fixedReadLeafPlanHintSql,
   readScopeInContextDay,
 } from '../read-scope-sql.js';
 import { nonTextColumnResolver, textOperatorPolarity } from '../non-text-column.js';
@@ -58,7 +59,7 @@ import { whereIntegerColumnComparison } from '../integer-column-comparison-sql.j
 import { textMatchPredicateSql, sqlDialectFor, type AnalyticsSqlDialect } from '../text-match-sql.js';
 import { resolveAnalyticsDateRangeString } from '@objectstack/core';
 import { explicitDateRangeWindow } from '../date-range-array-arm.js';
-import { scopedMeasureFilter } from '../scoped-measure-key.js';
+import { measureFilterToCompile } from '../measure-filter-in-where.js';
 import { declaredCubeFilterMember, declaredCubeMemberKey } from '../cube-member-key.js';
 import {
   rebucketCrossObject,
@@ -616,11 +617,13 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     // returns `null` for a filter that constrains nothing (an empty object),
     // matching the engine's own "empty filter is vacuous" convention — so a
     // vacuous measure filter adds no `filter` key rather than an empty one.
+    // [#33878] On the dataset door the filter is already in this query's `where`
+    // and the query says so: no second copy (`measure-filter-in-where.ts`).
     const aggregations: Array<{ field: string; method: AggregationFunction; alias: string; filter?: Record<string, unknown> }> = [];
     if (query.measures && query.measures.length > 0) {
       for (const measure of query.measures) {
         const { field, method } = this.resolveMeasureAggregation(cube, measure);
-        const measureFilter = scopedMeasureFilter(datasetScope, measure, cube.name);
+        const measureFilter = measureFilterToCompile(query, datasetScope, measure, cube.name);
         const filterCondition = measureFilter
           ? this.filterNodeToCondition(normalizeAnalyticsFilterTree({ where: measureFilter }, lowering), cube)
           : null;
@@ -1152,7 +1155,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     if (query.measures) {
       for (const m of query.measures) {
         const { field, method } = this.resolveMeasureAggregation(cube, m);
-        const measureFilter = scopedMeasureFilter(datasetScope, m, cube.name);
+        const measureFilter = measureFilterToCompile(query, datasetScope, m, cube.name);
         const predicate = measureFilter
           ? this.renderFilterNodeSql(normalizeAnalyticsFilterTree({ where: measureFilter }, echoLowering), cube, params, ctx)
           : null;
@@ -1301,7 +1304,8 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     // [#31626] On SQL Server a lone limit is the `TOP (n)` after `SELECT` that
     // driver-sql's find path runs (`windowTopSql`, below with the rest).
     const dialect = sqlDialectFor(ctx, tableName);
-    let sql = `SELECT ${windowTopSql(query.limit, query.offset, dialect)}${selectParts.join(', ')} FROM ${echoIdentifier(tableName)}`;
+    // [ADR-0170 D3] …and MySQL's plan hint, which that driver states too.
+    let sql = `SELECT ${fixedReadLeafPlanHintSql(dialect, [scope])}${windowTopSql(query.limit, query.offset, dialect)}${selectParts.join(', ')} FROM ${echoIdentifier(tableName)}`;
     if (joinClauses.length > 0) sql += ' ' + joinClauses.join(' ');
     if (whereParts.length > 0) {
       sql += ` WHERE ${whereParts.join(' AND ')}`;
@@ -1580,7 +1584,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
    * one more producer — so it folds in HERE for the #10861 reason and not into
    * `dataset-compiler.ts`, which still cannot see which driver will serve the
    * dataset. Only the REQUESTED measures are folded: both doors' aggregation
-   * loops read `scopedMeasureFilter(…, m, …)` for `m of query.measures` and nothing else,
+   * loops read `measureFilterToCompile(…, m, …)` for `m of query.measures` and nothing else,
    * so a filter declared on a measure this query never asks for reaches no
    * engine, and refusing on it would reject a query for a member that was never
    * going to be evaluated.
@@ -1628,7 +1632,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     // edit; `query.measures` is the iteration order both aggregation loops use,
     // so the view covers exactly the filters that will be lowered.
     const measureLeaves = (query.measures ?? []).flatMap((m) => {
-      const measureFilter = scopedMeasureFilter(datasetScope, m, cube.name);
+      const measureFilter = measureFilterToCompile(query, datasetScope, m, cube.name);
       return measureFilter
         ? leaves(
             normalizeAnalyticsFilterTree({ where: measureFilter }, NO_DATETIME_COLUMNS),

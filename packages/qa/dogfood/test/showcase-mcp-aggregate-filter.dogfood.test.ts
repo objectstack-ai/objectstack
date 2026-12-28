@@ -24,7 +24,10 @@
 //      security middleware's own refusal on BOTH doors (403 PERMISSION_DENIED),
 //      not an unfiltered count — the refusal comes from the engine path, since
 //      `packages/mcp` evaluates no filter;
-//   4. an undeclared entry key is refused by MCP, naming the key.
+//   4. an undeclared entry key is refused by MCP, naming the key;
+//   5. [#45413] a choice field filtered by an option's label is noted on the
+//      answer, and a caller who cannot read that field (`health`) is refused as
+//      in (3), with none of its options named.
 //
 // CONTROLS. The same member's UNFILTERED count is served by both doors and
 // agrees, so the refusal in (3) is the predicate's and not the member's read of
@@ -65,8 +68,11 @@ describe('showcase: MCP aggregate_records honours a per-aggregation filter as RE
   let adminTok: string;
   let memberTok: string;
 
+  /** `aggregate_records` through {@link mcpCall}. */
+  const mcpAggregate = (token: string, args: Record<string, unknown>) => mcpCall(token, 'aggregate_records', args);
+
   /** POST /api/v1/mcp tools/call; returns `{ isError, payload }` with the text content parsed. */
-  async function mcpAggregate(token: string, args: Record<string, unknown>) {
+  async function mcpCall(token: string, name: string, args: Record<string, unknown>) {
     const res = await stack.api('/mcp', {
       method: 'POST',
       headers: {
@@ -74,7 +80,7 @@ describe('showcase: MCP aggregate_records honours a per-aggregation filter as RE
         Accept: 'application/json, text/event-stream',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify(mcpBody('tools/call', { name: 'aggregate_records', arguments: args })),
+      body: JSON.stringify(mcpBody('tools/call', { name, arguments: args })),
     });
     expect(res.status, `MCP transport: ${await res.clone().text()}`).toBe(200);
     const rpc: any = await res.json();
@@ -110,15 +116,18 @@ describe('showcase: MCP aggregate_records honours a per-aggregation filter as RE
     memberTok = await stack.signUp(MEMBER);
     ql = await stack.kernel.getServiceAsync('objectql');
 
-    // A scratch set that denies READ on `budget` only: the app's everyone
-    // baseline already grants read on `showcase_project`, so the set adds
-    // nothing but the field deny. Object-qualified key (a bare `budget` key
+    // A scratch set that denies READ on `budget` and `health` only: the app's
+    // everyone baseline already grants read on `showcase_project`, so the set
+    // adds nothing but the two field denies. Object-qualified key (a bare `budget` key
     // enforces nothing).
     const authored = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${SCRATCH_SET}?package=${PAIR_PKG}`, {
       name: SCRATCH_SET,
       label: 'Scratch: FLS read deny on showcase_project.budget (#28550)',
       objects: {},
-      fields: { [`${OBJECT}.budget`]: { readable: false, editable: false } },
+      fields: {
+        [`${OBJECT}.budget`]: { readable: false, editable: false },
+        [`${OBJECT}.health`]: { readable: false, editable: false },
+      },
     });
     expect(authored.status, 'scratch set authored through the metadata door').toBeLessThan(300);
     const ps = await catalogPermissionSet(ql, SCRATCH_SET);
@@ -191,6 +200,30 @@ describe('showcase: MCP aggregate_records honours a per-aggregation filter as RE
     expect(mcp.isError, `MCP served an answer: ${mcp.text}`).toBe(true);
     expect(mcp.payload?.error?.code).toBe('PERMISSION_DENIED');
     expect(mcp.payload?.error?.status).toBe(403);
+  });
+
+  it('[#45413] an option label in a filter is noted; of a field the caller cannot read, nothing is said', async () => {
+    const count = [{ function: 'count', alias: 'n' }];
+    const calls = (field: string, label: string): Array<[string, Record<string, unknown>]> => [
+      ['query_records', { objectName: OBJECT, where: { [field]: label } }],
+      ['aggregate_records', { objectName: OBJECT, where: { [field]: label }, aggregations: count }],
+      ['aggregate_records', { objectName: OBJECT, aggregations: [{ ...count[0], filter: { [field]: label } }] }],
+    ];
+    for (const [tool, args] of calls('health', 'Red')) {
+      const admin = await mcpCall(adminTok, tool, args);
+      expect(admin.isError, admin.text).toBe(false);
+      expect(admin.payload.notAnOption, tool).toEqual([{ field: 'health', values: [{ value: 'Red', storedValue: 'red' }] }]);
+
+      const member = await mcpCall(memberTok, tool, args);
+      expect(member.payload?.error?.code, member.text).toBe('PERMISSION_DENIED');
+      expect(member.text).not.toMatch(/otAnOption|yellow/i);
+    }
+    // The same member is told about a field they can read.
+    for (const [tool, args] of calls('status', 'On Hold')) {
+      const member = await mcpCall(memberTok, tool, args);
+      expect(member.isError, member.text).toBe(false);
+      expect(member.payload.notAnOption, tool).toEqual([{ field: 'status', values: [{ value: 'On Hold', storedValue: 'on_hold' }] }]);
+    }
   });
 
   it('CONTROL — the same member\'s unfiltered count is served by both doors and agrees', async () => {

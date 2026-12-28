@@ -24,7 +24,9 @@
  * - DELEGATES (non-tenant-admins holding ≥1 `adminScope`) may write ONLY
  *   what one of their scopes fully approves: the right kind of action
  *   (manageAssignments), inside their BU subtree — an assignment's anchor and
- *   the user it is given to alike — handing out only
+ *   the user it is given to alike — where a unit switched off, or below one that
+ *   is, counts for what the write takes away and never for what it gives
+ *   ({@link CoveredUnits}); handing out only
  *   allowlisted sets, with STRICT containment whenever the granted set itself
  *   carries an adminScope. A position assignment hands out every set it
  *   grants — the sets its definition lists. The rows it governs are the two assignment tables
@@ -98,6 +100,11 @@ const MAX_TREE_DEPTH = 32;
 /** [ADR-0091 D3] Default self-delegation ceiling: 30 days. A "temporary"
  *  grant that can be rolled forever is a permanent grant with extra steps. */
 const DEFAULT_DELEGATION_CEILING_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** The filter value for these ids: the id itself when there is one, as a read about one person has always named it. */
+function oneOrIn(ids: readonly string[]): string | { $in: string[] } {
+  return ids.length === 1 ? ids[0]! : { $in: [...ids] };
+}
 
 /**
  * The organization a delegated-admin resolution runs in — the caller's own
@@ -270,7 +277,7 @@ export interface DelegableScopeReport {
    * identity name, which no writer may assign.
    */
   isTenantAdmin: boolean;
-  /** Every `adminScope` the caller holds, with its subtree resolved to ids. */
+  /** Every `adminScope` the caller holds, with the units it gives in resolved to ids ({@link CoveredUnits}, `current`). */
   scopes: Array<{
     setName: string;
     businessUnit: string;
@@ -279,13 +286,25 @@ export interface DelegableScopeReport {
     assignablePermissionSets: string[];
     businessUnitIds: string[];
   }>;
-  /** Union of the subtrees where the caller may PLACE people (`manageAssignments`). */
+  /**
+   * Units where the caller may PLACE people: for a delegate, the union of the
+   * `businessUnitIds` of the scopes that carry `manageAssignments`; for a tenant
+   * or organization administrator, every unit of the organization.
+   */
   placeableBusinessUnitIds: string[];
   /**
    * Positions the caller may assign. Through a scope: each distributes at least
    * one permission set, and every set it distributes is allowlisted.
    */
   assignablePositions: string[];
+  /**
+   * The assignments the caller may take away, as `authorize` admits a removal:
+   * a row whose unit and position are both in one entry. One entry for each
+   * scope that carries `manageAssignments`, on its recorded units
+   * ({@link CoveredUnits}); `businessUnitIds` is `null`, any row of the
+   * organization, for a tenant or organization administrator.
+   */
+  removableAssignments: Array<{ businessUnitIds: string[] | null; positions: string[] }>;
 }
 
 /** What a caller of {@link DelegatedAdminGate.assert} may say of the write besides the operation context. */
@@ -303,10 +322,34 @@ export interface DelegatedAdminAssertOptions {
 }
 
 /**
- * Which of a user's unit memberships count: those within their dates, or every
- * recorded one ({@link DelegatedAdminGate.businessUnitsOfUser}).
+ * Which rows of the tree count for a judgment: those that count today, or every
+ * recorded one. What a delegate GIVES is judged on `current`; what a write
+ * TAKES AWAY on `recorded`, so a row a delegate could remove never loses the
+ * delegate who may remove it. Of a user's memberships, `current` are those
+ * within their dates ({@link DelegatedAdminGate.businessUnitsOfUser}); of a
+ * scope's units, those switched on ({@link CoveredUnits}).
  */
-type MembershipDates = 'current' | 'recorded';
+type Counted = 'current' | 'recorded';
+
+/**
+ * The units under one root, by what counts ({@link Counted}). `recorded` is the
+ * root and every unit below it. `current` is the root while it is switched on,
+ * and each unit below it reached through switched-on units only: a unit that is
+ * off covers nothing, and neither does what lies below it. Always a subset, and
+ * empty beside a non-empty `recorded` exactly where the root itself is off.
+ */
+type CoveredUnits = Readonly<Record<Counted, ReadonlySet<string>>>;
+
+const NO_UNITS: CoveredUnits = { recorded: new Set<string>(), current: new Set<string>() };
+
+/**
+ * Is a `sys_business_unit` row switched on? Off is `active` false, the 0 SQLite
+ * stores included; a row that does not say is on, as sharing rules, queues and
+ * approvals read it.
+ */
+function unitSwitchedOn(row: any): boolean {
+  return row?.active !== false && row?.active !== 0;
+}
 
 interface HeldScope {
   /** The set that carries the scope (for error messages). */
@@ -319,8 +362,13 @@ interface HeldScope {
    * `AdminScope` and appears at the two `parseMaybeJson` sites below.
    */
   scope: AdminScopeParsed & { assignablePermissionSets: string[] };
-  /** Resolved BU ids covered (root + descendants when includeSubtree). Empty = misconfigured → approves nothing. */
-  subtree: Set<string>;
+  /**
+   * Resolved BU ids covered (root + descendants when includeSubtree), read by
+   * {@link scopeCovers} alone wherever a write is judged. No recorded unit =
+   * misconfigured → approves nothing; no current one = its own unit is switched
+   * off → gives nothing.
+   */
+  units: CoveredUnits;
   /**
    * [ADR-0150 D3] The holders the allowlist names, each `permissionSetAddressKey`:
    * every name resolved from the package of the set that carries the scope — a
@@ -357,6 +405,12 @@ interface BoundSet {
  */
 function delegablePosition(sets: readonly BoundSet[]): boolean {
   return sets.length > 0;
+}
+
+/** Does held scope `s` cover one of `unitIds`, on the units that count for the judgment? */
+function scopeCovers(s: Pick<HeldScope, 'units'>, counted: Counted, unitIds: Iterable<string>): boolean {
+  for (const id of unitIds) if (s.units[counted].has(id)) return true;
+  return false;
 }
 
 /**
@@ -520,14 +574,17 @@ function outsideScope(reason: string): ScopeViolation {
 }
 
 /**
- * A {@link ScopeViolation} for a unit or a user outside the subtree of `s`. A
- * scope that covers no unit answers one reason, naming what to repair, whatever
- * left it without one.
+ * A {@link ScopeViolation} for a unit or a user outside the subtree of `s`, on
+ * the units that count for the judgment. A scope that covers none of them
+ * answers what to repair instead, whatever the write names: its unit is
+ * switched off, or its name is not one unit of the organization.
  */
-function outsideSubtree(s: Pick<HeldScope, 'scope' | 'subtree'>, reason: string): ScopeViolation {
-  return outsideScope(s.subtree.size > 0
-    ? reason
-    : `the scope's business unit '${s.scope.businessUnit}' does not resolve to exactly one business unit of the active organization`);
+function outsideSubtree(s: Pick<HeldScope, 'scope' | 'units'>, counted: Counted, reason: string): ScopeViolation {
+  if (s.units[counted].size > 0) return outsideScope(reason);
+  const root = `the scope's business unit '${s.scope.businessUnit}'`;
+  return outsideScope(s.units.recorded.size > 0
+    ? `${root} is switched off, so nothing can be assigned or granted through it — switch the unit on to give again`
+    : `${root} does not resolve to exactly one business unit of the active organization`);
 }
 
 /** The refusal for an assignment or direct-grant write the held scopes all rejected. */
@@ -707,7 +764,7 @@ function grantHolderOf(row: any): string | null {
 
 /**
  * [ADR-0090 D12; ruling on #26059, Q3] Does the gate judge a target user
- * through the caller's own read ({@link DelegatedAdminGate.callerReadsUser})?
+ * through the caller's own read ({@link DelegatedAdminGate.callerReadsUsers})?
  * Wherever that read can be asked at all: `sys_user` is registered on the
  * engine, and the engine offers a `find` to ask it with. Then a delegated
  * answer about a user the caller cannot read does not depend on that user's
@@ -973,6 +1030,62 @@ export class DelegatedAdminGate {
   }
 
   /**
+   * [ADR-0105 D8] May the caller place an invitee into business unit
+   * `businessUnitId`, with no position? Such an invitation writes no
+   * `sys_user_position` row for {@link assert} to judge, so its unit is judged
+   * here, by the unit half of each tier's assignment rule:
+   *
+   * - a tenant-level administrator passes, as for an assignment;
+   * - an organization administrator: a unit of its active organization;
+   * - a delegate: a unit inside the subtree of a held scope that grants
+   *   `manageAssignments`, on the units that count today ({@link Counted}).
+   *
+   * Everyone else, a call with no principal and a call with no unit are
+   * refused. {@link describeDelegableScope} offers the same units
+   * (`placeableBusinessUnitIds`).
+   */
+  async assertUnitPlacement(businessUnitId: string, callerContext: any): Promise<void> {
+    const ctx = callerContext ?? {};
+    const details = { operation: 'insert', object: 'sys_business_unit_member', businessUnitId };
+    const denied = (reason: string) =>
+      new PermissionDeniedError(`[Security] Access denied: placing a person in a business unit — ${reason}.`, details);
+
+    if (!ctx.userId) throw denied('it requires an authenticated administrator (ADR-0090 D12)');
+    if (!businessUnitId) throw denied('no business unit is named');
+
+    let sets: PermissionSet[] = [];
+    try {
+      sets = await this.deps.resolveSets(ctx);
+    } catch {
+      sets = []; // resolution failure → treated as no authority (fail closed)
+    }
+    if (isTenantLevelAdmin(this.deps.ql, sets)) return;
+
+    const organizationId = callerOrganizationId(ctx);
+    const isOrganizationAdmin = holdsOrganizationAdmin(this.deps.ql, sets);
+    if (!organizationId && (isOrganizationAdmin || adminScopesCarriedBy(sets).length > 0)) {
+      throw denied(NO_ACTIVE_ORGANIZATION);
+    }
+    if (isOrganizationAdmin && organizationId && (await this.businessUnitInOrganization(businessUnitId, organizationId))) {
+      return;
+    }
+
+    const held = await this.resolveHeldScopes(sets, organizationId);
+    if (held.length === 0) {
+      throw denied(isOrganizationAdmin
+        ? `business unit '${businessUnitId}' is not a unit of the organization you administer`
+        : 'it requires tenant-level or organization administration, or a delegated adminScope (ADR-0090 D12)');
+    }
+    const failure = this.firstApprovalFailure(held, (s) => {
+      if (!s.scope.manageAssignments) return 'the scope does not grant manageAssignments';
+      return scopeCovers(s, 'current', [businessUnitId])
+        ? null
+        : outsideSubtree(s, 'current', `business unit '${businessUnitId}' is outside the delegated subtree`);
+    });
+    if (failure) throw refusalFor(failure, 'placing a person in a business unit rejected', details);
+  }
+
+  /**
    * [ADR-0090 D6 × D12] Does the actor (via their resolved sets) hold a
    * delegated `adminScope` whose BU subtree covers `targetUserId`? Used by
    * the explain API: an administrator who can already manage a user's
@@ -981,7 +1094,8 @@ export class DelegatedAdminGate {
    * `manage_users`. Any held scope qualifies, whether or not it grants
    * `manageAssignments`: it administers capability inside the subtree, and
    * the report is read-only. Fail-closed: unresolvable scopes/memberships
-   * cover nothing.
+   * cover nothing, and neither does a unit that is switched off or lies below
+   * one that is ({@link CoveredUnits}), as for what a delegate gives.
    *
    * `callerContext` supplies the organization the scopes resolve in. Omitted,
    * or naming no organization, it covers nobody: a delegated scope held in a
@@ -1000,14 +1114,22 @@ export class DelegatedAdminGate {
     targetUserId: string,
     callerContext?: any,
   ): Promise<boolean> {
+    return (await this.scopesCoverUsers(sets, [targetUserId], callerContext)).has(targetUserId);
+  }
+
+  /**
+   * {@link scopesCoverUser} for several people: those of `targetUserIds` a held
+   * scope covers. The scopes are resolved once, and each read names every person.
+   */
+  async scopesCoverUsers(
+    sets: PermissionSet[],
+    targetUserIds: readonly string[],
+    callerContext?: any,
+  ): Promise<Set<string>> {
     const held = await this.resolveHeldScopes(sets, callerOrganizationId(callerContext));
-    if (held.length === 0) return false;
-    const userBUs = await this.targetUserUnits(callerContext, targetUserId);
-    if (userBUs.size === 0) return false;
-    for (const s of held) {
-      for (const bu of userBUs) if (s.subtree.has(bu)) return true;
-    }
-    return false;
+    if (held.length === 0) return new Set();
+    const units = await this.targetUsersUnits(callerContext, targetUserIds, 'current');
+    return new Set([...units].filter(([, userBUs]) => held.some((s) => scopeCovers(s, 'current', userBUs))).map(([id]) => id));
   }
 
   /**
@@ -1018,7 +1140,8 @@ export class DelegatedAdminGate {
    * A delegation's scope also grants read on these units, so delegated
    * administration can name the units it administers; the authz middleware
    * admits that read on this answer alone. Any held scope counts, as for
-   * {@link scopesCoverUser}.
+   * {@link scopesCoverUser}. Every recorded unit, switched-off ones included:
+   * a delegate names the units whose assignments it removes.
    *
    * Fail closed: no scope, or a scope that resolves to no unit of the
    * caller's organization, covers nothing — an empty set.
@@ -1026,7 +1149,7 @@ export class DelegatedAdminGate {
   async scopedBusinessUnitIds(sets: PermissionSet[], callerContext?: any): Promise<ReadonlySet<string>> {
     const held = await this.resolveHeldScopes(sets, callerOrganizationId(callerContext));
     const ids = new Set<string>();
-    for (const s of held) for (const id of s.subtree) ids.add(id);
+    for (const s of held) for (const id of s.units.recorded) ids.add(id);
     return ids;
   }
 
@@ -1041,7 +1164,12 @@ export class DelegatedAdminGate {
    * lists here are computed by the SAME `resolveHeldScopes` /
    * `setsBoundToPosition` / containment helpers the write path enforces
    * with, so an option this report offers is one `assert()` accepts — the
-   * picker narrows, it does not decide.
+   * picker narrows, it does not decide. Its lists say what the caller may GIVE,
+   * so a delegated scope names its current units alone ({@link CoveredUnits}):
+   * one whose own unit is switched off is listed with none, and offers no
+   * position. What the caller may TAKE AWAY is `removableAssignments`, on the
+   * recorded units, scope by scope: a removal is admitted by one scope that
+   * covers both the row's unit and its position, never by two between them.
    *
    * Self-scoped by construction: the caller's own resolved sets are the
    * only input, so reading it discloses nothing beyond the authority they
@@ -1098,6 +1226,7 @@ export class DelegatedAdminGate {
     };
 
     if (isTenantLevelAdmin(this.deps.ql, sets)) {
+      const positions = await allPositions();
       return {
         isTenantAdmin: true,
         scopes: [],
@@ -1107,7 +1236,8 @@ export class DelegatedAdminGate {
         // organization has no organization to place anyone in, so it is
         // offered no unit (ADR-0123 D2).
         placeableBusinessUnitIds: organizationId ? await this.organizationBusinessUnitIds(organizationId) : [],
-        assignablePositions: await allPositions(),
+        assignablePositions: positions,
+        removableAssignments: organizationId ? [{ businessUnitIds: null, positions }] : [],
       };
     }
 
@@ -1118,19 +1248,28 @@ export class DelegatedAdminGate {
       includeSubtree: h.scope.includeSubtree,
       manageAssignments: h.scope.manageAssignments,
       assignablePermissionSets: [...h.scope.assignablePermissionSets],
-      businessUnitIds: [...h.subtree],
+      businessUnitIds: [...h.units.current],
     }));
 
     // Placement needs `manageAssignments` — a scope without it is an
     // allowlist that places nobody — and a unit to place into.
-    const placing = held.filter((h) => h.scope.manageAssignments && h.subtree.size > 0);
-    const placeableBusinessUnitIds = [...new Set(placing.flatMap((h) => [...h.subtree]))];
+    const placing = held.filter((h) => h.scope.manageAssignments && h.units.current.size > 0);
+    const placeableBusinessUnitIds = [...new Set(placing.flatMap((h) => [...h.units.current]))];
+
+    // A removal needs `manageAssignments` too, and any recorded unit.
+    const removing = held.filter((h) => h.scope.manageAssignments && h.units.recorded.size > 0);
 
     // A position is assignable when it distributes a set and at least ONE
     // placing scope allowlists every set it distributes — exactly
-    // `assertAssignmentWrite`'s test, containment check included.
+    // `assertAssignmentWrite`'s test, containment check included. A removal is
+    // the same test on the recorded units, and is kept beside the scope that
+    // passes it.
+    const speaksFor = (s: HeldScope, boundSets: readonly BoundSet[], counted: Counted): boolean =>
+      delegablePosition(boundSets) &&
+      boundSets.every((bound) => scopeAllows(s, bound) && this.assertScopeGrantContainment(bound, held, counted) === null);
     const assignablePositions: string[] = [];
-    if (placing.length > 0) {
+    const removable = removing.map((s) => ({ scope: s, positions: [] as string[] }));
+    if (removing.length > 0) {
       for (const positionName of await allPositions()) {
         let boundSets: BoundSet[];
         try {
@@ -1138,37 +1277,39 @@ export class DelegatedAdminGate {
         } catch {
           continue; // a position whose binding cannot be read is not offered
         }
-        const ok = delegablePosition(boundSets) && placing.some((s) =>
-          boundSets.every(
-            (bound) =>
-              scopeAllows(s, bound) &&
-              this.assertScopeGrantContainment(bound, held, /*dryRun*/ true) === null,
-          ),
-        );
-        if (ok) assignablePositions.push(positionName);
+        if (placing.some((s) => speaksFor(s, boundSets, 'current'))) assignablePositions.push(positionName);
+        for (const r of removable) if (speaksFor(r.scope, boundSets, 'recorded')) r.positions.push(positionName);
       }
     }
+    const removableAssignments: DelegableScopeReport['removableAssignments'] = removable
+      .filter((r) => r.positions.length > 0)
+      .map((r) => ({ businessUnitIds: [...r.scope.units.recorded], positions: r.positions }));
 
     // [ADR-0090 D12, amended 2026-10-17] An organization administrator places
     // into every unit of its organization and assigns every position inside
     // the organization boundary — `organizationAdminFailure`'s own test, so an
-    // option offered here is one the write path admits. The ADR-0068 D2
+    // option offered here is one the write path admits. It removes on the same
+    // test, whatever unit the row names or none. The ADR-0068 D2
     // identity names carry no sets, so the boundary does not settle them; the
     // shared listing has already left them out (see `allPositions`).
     if (holdsOrganizationAdmin(this.deps.ql, sets) && organizationId) {
       for (const id of await this.organizationBusinessUnitIds(organizationId)) {
         if (!placeableBusinessUnitIds.includes(id)) placeableBusinessUnitIds.push(id);
       }
+      const inside: string[] = [];
       for (const positionName of await allPositions()) {
-        if (assignablePositions.includes(positionName)) continue;
         let failure: unknown;
         try {
           failure = await this.positionBoundaryFailure(positionName);
         } catch {
           continue; // a position whose sets cannot be read is not offered
         }
-        if (failure === null) assignablePositions.push(positionName);
+        if (failure === null) inside.push(positionName);
       }
+      for (const positionName of inside) {
+        if (!assignablePositions.includes(positionName)) assignablePositions.push(positionName);
+      }
+      if (inside.length > 0) removableAssignments.unshift({ businessUnitIds: null, positions: inside });
     }
 
     return {
@@ -1176,6 +1317,7 @@ export class DelegatedAdminGate {
       scopes,
       placeableBusinessUnitIds,
       assignablePositions,
+      removableAssignments,
     };
   }
 
@@ -1192,19 +1334,30 @@ export class DelegatedAdminGate {
     targetUserId: string,
     callerContext?: any,
   ): Promise<boolean> {
-    if (!holdsOrganizationAdmin(this.deps.ql, sets)) return false;
+    return (await this.organizationAdminCoversUsers(sets, [targetUserId], callerContext)).has(targetUserId);
+  }
+
+  /** {@link organizationAdminCoversUser} for several people, in one read: those of `targetUserIds` it covers. */
+  async organizationAdminCoversUsers(
+    sets: PermissionSet[],
+    targetUserIds: readonly string[],
+    callerContext?: any,
+  ): Promise<Set<string>> {
     const organizationId = callerOrganizationId(callerContext);
     const ql = this.deps.ql;
-    if (!organizationId || !targetUserId || !ql?.find) return false;
+    const ids = [...new Set(targetUserIds.filter(Boolean))];
+    if (ids.length === 0 || !holdsOrganizationAdmin(ql, sets) || !organizationId || !ql?.find) return new Set();
     try {
       const rows = await ql.find('sys_member', {
-        where: { user_id: targetUserId, organization_id: organizationId },
-        limit: 1,
+        where: { user_id: oneOrIn(ids), organization_id: organizationId },
         context: SYSTEM_CTX,
       });
-      return (Array.isArray(rows) ? rows : []).some((r: any) => rowOrganizationId(r) === organizationId);
+      return new Set((Array.isArray(rows) ? rows : [])
+        .filter((r: any) => rowOrganizationId(r) === organizationId)
+        .map((r: any) => String(r.user_id ?? r.userId))
+        .filter((id: string) => ids.includes(id)));
     } catch {
-      return false;
+      return new Set();
     }
   }
 
@@ -1380,7 +1533,7 @@ export class DelegatedAdminGate {
   }
 
   /**
-   * Does the caller's own read door return user `userId`? The question the
+   * Which of `userIds` does the caller's own read door return? The question the
    * engine's reference check asks of a `user_id` a write names
    * (`masterDetailHeadersCallerReads`, `@objectstack/objectql`) and the
    * grant-holder membership hook asks before it
@@ -1397,18 +1550,19 @@ export class DelegatedAdminGate {
    * raised, as for the gate's other reads: an outage is neither an answer nor
    * a refusal.
    */
-  private async callerReadsUser(context: any, userId: string): Promise<boolean> {
+  private async callerReadsUsers(context: any, userIds: readonly string[]): Promise<Set<string>> {
     const ql = this.deps.ql;
-    if (!ql?.find) return false;
+    if (!ql?.find || userIds.length === 0) return new Set();
     let rows: unknown;
     try {
-      rows = await ql.find(TARGET_USER_OBJECT, { where: { id: userId }, fields: ['id'], context });
+      rows = await ql.find(TARGET_USER_OBJECT, { where: { id: oneOrIn(userIds) }, fields: ['id'], context });
     } catch (e) {
       const status = declaredHttpStatus(e);
-      if (status !== undefined && status < 500) return false;
+      if (status !== undefined && status < 500) return new Set();
       throw e;
     }
-    return (Array.isArray(rows) ? rows : []).some((r: any) => r?.id != null && String(r.id) === userId);
+    const read = new Set((Array.isArray(rows) ? rows : []).filter((r: any) => r?.id != null).map((r: any) => String(r.id)));
+    return new Set(userIds.filter((id) => read.has(id)));
   }
 
   /**
@@ -1416,7 +1570,7 @@ export class DelegatedAdminGate {
    * delegated subtree may cover target user `userId`, as answered to the
    * caller whose own context is `context`: the user's memberships
    * ({@link businessUnitsOfUser}, read by the system) when the caller's own
-   * read returns the user ({@link callerReadsUser}), and none when it does
+   * read returns the user ({@link callerReadsUsers}), and none when it does
    * not. A user the caller cannot read thus holds no unit any subtree covers,
    * exactly as an id naming no user holds none, so every delegated answer
    * about it — the write gate's refusal, the explain doors' coverage — is the
@@ -1424,18 +1578,27 @@ export class DelegatedAdminGate {
    * caller's read ({@link judgesTargetUserThroughCallerRead}); elsewhere the
    * memberships alone. A store fault in the caller's read propagates.
    *
-   * `memberships` says which rows count: those within their dates for a write
+   * `counted` says which memberships do: those within their dates for a write
    * that gives, every row for one that takes away ({@link businessUnitsOfUser}).
+   * The units are the user's own; whether a scope covers one is asked of the
+   * scope ({@link scopeCovers}), on the same word.
    */
   private async targetUserUnits(
     context: any,
     userId: string,
-    memberships: MembershipDates = 'current',
+    counted: Counted,
   ): Promise<Set<string>> {
-    if (judgesTargetUserThroughCallerRead(this.deps.ql) && !(await this.callerReadsUser(context, userId))) {
-      return new Set<string>();
-    }
-    return this.businessUnitsOfUser(userId, memberships);
+    return (await this.targetUsersUnits(context, [userId], counted)).get(userId) ?? new Set<string>();
+  }
+
+  /** {@link targetUserUnits} for several people, by person. One the caller cannot read has no entry. */
+  private async targetUsersUnits(
+    context: any,
+    userIds: readonly string[],
+    counted: Counted,
+  ): Promise<Map<string, Set<string>>> {
+    const judged = judgesTargetUserThroughCallerRead(this.deps.ql) ? [...await this.callerReadsUsers(context, userIds)] : userIds;
+    return this.businessUnitsOfUsers(judged, counted);
   }
 
   /**
@@ -1593,7 +1756,8 @@ export class DelegatedAdminGate {
    *     is never self-delegated — that would bypass the D12 containment gate);
    *  7. [cloud#830 follow-up] if the delegation carries a `business_unit_id`
    *     anchor, that anchor falls inside the delegator's OWN effective anchor
-   *     for the position — a delegation may NARROW visibility, never widen it.
+   *     for the position — a delegation may NARROW visibility, never widen it,
+   *     and a unit that is switched off gives no anchor.
    * The writer is stamped into `granted_by` by {@link DelegatedAdminGate.assert}
    * once this returns (dual audit: `granted_by` = writer, `delegated_from` =
    * authority source).
@@ -1778,7 +1942,10 @@ export class DelegatedAdminGate {
     // administers. A removal only takes away what the row's anchor, inside the
     // subtree, already puts in the delegate's hands, so it is judged on that
     // anchor alone: a holder who has left the subtree can still be removed.
+    // What the row is left with is given, on the units that count today; what
+    // it is taken from is taken away, on every recorded one ({@link Counted}).
     const removes = opCtx.operation === 'delete' || opCtx.operation === 'purge';
+    const leaves: Counted = removes ? 'recorded' : 'current';
     // An invitation's placement is an insert; no other write lacks its user.
     const inviteePending = opCtx.operation === 'insert' && options.inviteePending === true;
     for (const t of targets) {
@@ -1790,7 +1957,7 @@ export class DelegatedAdminGate {
       // is the stored row's either way.
       const positionNamed = mayName(t, positionSide, 'position');
       const positions = [
-        { name: positionName, named: positionNamed, sets: await this.setsBoundToPosition(positionName) },
+        { name: positionName, named: positionNamed, counted: leaves, sets: await this.setsBoundToPosition(positionName) },
       ];
       // [ADR-0168 M3] An edit that changes the position takes the stored one
       // away from its holder, so it is judged as the removal of that assignment
@@ -1800,6 +1967,7 @@ export class DelegatedAdminGate {
         positions.push({
           name: storedPosition,
           named: mayName(t, 'prev', 'position'),
+          counted: 'recorded',
           sets: await this.setsBoundToPosition(storedPosition),
         });
       }
@@ -1809,7 +1977,7 @@ export class DelegatedAdminGate {
       const targetUserId = removes ? null : grantHolderOf(t.next ?? t.prev);
       const judgesUser = !removes && !(targetUserId === null && inviteePending);
       const userBUs = targetUserId
-        ? await this.targetUserUnits(opCtx.context, targetUserId)
+        ? await this.targetUserUnits(opCtx.context, targetUserId, 'current')
         : new Set<string>();
       // An update that points a stored assignment at another user takes it from
       // its stored user, who is judged as the user it is given to is — both ends
@@ -1823,19 +1991,22 @@ export class DelegatedAdminGate {
         // New/updated rows must be anchored inside the delegate's subtree.
         if (t.next) {
           if (!buId) return 'the assignment has no business_unit_id anchor — delegated assignments must target your subtree (ADR-0090 Addendum)';
-          if (!s.subtree.has(String(buId))) {
-            return outsideSubtree(s, mayName(t, 'next', 'business_unit_id')
+          if (!scopeCovers(s, 'current', [String(buId)])) {
+            return outsideSubtree(s, 'current', mayName(t, 'next', 'business_unit_id')
               ? `business unit '${buId}' is outside the delegated subtree`
               : "the assignment's business unit is outside the delegated subtree");
           }
         }
         // Pre-image (update/delete) must also lie inside the subtree — a
-        // delegate can neither capture nor evict assignments beyond it.
+        // delegate can neither capture nor evict assignments beyond it. An
+        // update takes the row from it, a removal takes the row away; any other
+        // verb leaves the row there.
         if (t.prev) {
+          const from: Counted = t.next ? 'recorded' : leaves;
           const prevBu = t.prev.business_unit_id ?? null;
           if (!prevBu) return 'the existing assignment is unanchored (no business_unit_id) — only a tenant admin may modify it';
-          if (!s.subtree.has(String(prevBu))) {
-            return outsideSubtree(s, mayName(t, 'prev', 'business_unit_id')
+          if (!scopeCovers(s, from, [String(prevBu)])) {
+            return outsideSubtree(s, from, mayName(t, 'prev', 'business_unit_id')
               ? `the existing assignment's business unit '${prevBu}' is outside the delegated subtree`
               : "the existing assignment's business unit is outside the delegated subtree");
           }
@@ -1859,7 +2030,7 @@ export class DelegatedAdminGate {
             const contained = this.assertScopeGrantContainment(
               bound,
               held,
-              /*dryRun*/ true,
+              position.counted,
               position.named ? undefined : "a permission set the assignment's position distributes",
             );
             if (contained) return contained;
@@ -1867,16 +2038,16 @@ export class DelegatedAdminGate {
         }
         if (judgesUser) {
           if (!targetUserId) return 'the assignment names no target user';
-          if (![...userBUs].some((bu) => s.subtree.has(bu))) {
-            return outsideSubtree(s, mayName(t, t.next ? 'next' : 'prev', 'user_id')
+          if (!scopeCovers(s, 'current', userBUs)) {
+            return outsideSubtree(s, 'current', mayName(t, t.next ? 'next' : 'prev', 'user_id')
               ? `target user '${targetUserId}' is outside the delegated subtree`
               : "the assignment's target user is outside the delegated subtree");
           }
         }
         if (fromHolder) {
           if (!fromHolder.userId) return 'the existing assignment names no target user — only a tenant admin may move it';
-          if (![...fromHolder.units].some((bu) => s.subtree.has(bu))) {
-            return outsideSubtree(s, fromHolder.named
+          if (!scopeCovers(s, 'recorded', fromHolder.units)) {
+            return outsideSubtree(s, 'recorded', fromHolder.named
               ? `target user '${fromHolder.userId}' is outside the delegated subtree`
               : "the assignment's target user is outside the delegated subtree");
           }
@@ -1897,7 +2068,10 @@ export class DelegatedAdminGate {
 
   private async assertDirectGrantWrite(opCtx: any, held: HeldScope[]): Promise<void> {
     const targets = await this.delegatedTargets(opCtx);
+    // A removal takes the grant away; every other write leaves it with the user
+    // and the set it is judged on, which is giving ({@link Counted}).
     const removes = opCtx.operation === 'delete' || opCtx.operation === 'purge';
+    const leaves: Counted = removes ? 'recorded' : 'current';
     for (const t of targets) {
       const side = t.next ? 'next' : 'prev';
       const row = t.next ?? t.prev ?? {};
@@ -1908,10 +2082,11 @@ export class DelegatedAdminGate {
       // does not return is answered as a user that does not exist, which holds
       // no business unit the subtree can cover. So an unreadable target is
       // outside the subtree, whatever it is and whichever write carries it.
-      // A removal counts the user's ended memberships too, as a removed
-      // assignment is judged on its anchor and not on where its holder is now.
+      // A removal counts the user's ended memberships and switched-off units
+      // too, as a removed assignment is judged on its anchor and not on where
+      // its holder is now.
       const userBUs = targetUserId
-        ? await this.targetUserUnits(opCtx.context, targetUserId, removes ? 'recorded' : 'current')
+        ? await this.targetUserUnits(opCtx.context, targetUserId, leaves)
         : new Set<string>();
       // [ruling of record 6649064874] Named only when the caller
       // wrote or reads it ({@link mayName}); the verdict is the stored row's.
@@ -1974,13 +2149,14 @@ export class DelegatedAdminGate {
         // [ADR-0090 D12; ruling on #26059, Q3] A target user is inside the
         // subtree only through a business unit of the subtree. A user holding
         // no business-unit membership has none, and neither has an id naming
-        // no user, nor a user the caller cannot read, named or stored (above):
-        // each is outside the subtree, exactly as a user whose units all lie
-        // elsewhere is. So the refusal is one reason, one class, one sentence
-        // and one set of details for all of them, whether or not the target
-        // exists or holds a membership.
-        if (![...userBUs].some((bu) => s.subtree.has(bu))) {
-          return outsideSubtree(s, userNamed
+        // no user, nor a user the caller cannot read, named or stored (above),
+        // nor, where the grant is given, a user whose units are all switched
+        // off: each is outside the subtree, exactly as a user whose units all
+        // lie elsewhere is. So the refusal is one reason, one class, one
+        // sentence and one set of details for all of them, whether or not the
+        // target exists or holds a membership.
+        if (!scopeCovers(s, leaves, userBUs)) {
+          return outsideSubtree(s, leaves, userNamed
             ? `target user '${targetUserId}' is outside the delegated subtree`
             : "the grant's target user is outside the delegated subtree");
         }
@@ -1988,18 +2164,18 @@ export class DelegatedAdminGate {
         // gives it to: the same reason, sentence and details.
         if (fromHolder) {
           if (!fromHolder.userId) return 'the existing grant names no target user — only a tenant admin may move it';
-          if (![...fromHolder.units].some((bu) => s.subtree.has(bu))) {
-            return outsideSubtree(s, fromHolder.named
+          if (!scopeCovers(s, 'recorded', fromHolder.units)) {
+            return outsideSubtree(s, 'recorded', fromHolder.named
               ? `target user '${fromHolder.userId}' is outside the delegated subtree`
               : "the grant's target user is outside the delegated subtree");
           }
         }
         for (const judged of [...(setRow ? [setRow] : []), ...(alsoStored ?? [])]) {
-          const contained = this.assertScopeGrantContainment(judged, held, true, setNamed ? undefined : "the grant's permission set");
+          const contained = this.assertScopeGrantContainment(judged, held, leaves, setNamed ? undefined : "the grant's permission set");
           if (contained) return contained;
         }
         if (stored?.setRow) {
-          const contained = this.assertScopeGrantContainment(stored.setRow, held, true, stored.setNamed ? undefined : "the grant's permission set");
+          const contained = this.assertScopeGrantContainment(stored.setRow, held, 'recorded', stored.setNamed ? undefined : "the grant's permission set");
           if (contained) return judgedOn(stored, contained);
         }
         return null;
@@ -2041,12 +2217,13 @@ export class DelegatedAdminGate {
   /**
    * If `setRowOrDef` itself carries an adminScope, verify strict containment
    * against the actor's held scopes. Returns a failure description or null.
-   * (`dryRun` callers use the string as a per-scope rejection reason.)
-   * `unnamed`, when given, is how the description refers to the set instead of
-   * by name — for a set read from a value the caller may not be told
-   * ({@link mayName}).
+   * (Callers use the string as a per-scope rejection reason.) `counted` says
+   * which units make a held scope a container: the current ones for a set being
+   * given, every recorded one for a set being taken away. `unnamed`, when given,
+   * is how the description refers to the set instead of by name — for a set read
+   * from a value the caller may not be told ({@link mayName}).
    */
-  private assertScopeGrantContainment(setRowOrDef: any, held: HeldScope[], _dryRun: boolean, unnamed?: string): string | null {
+  private assertScopeGrantContainment(setRowOrDef: any, held: HeldScope[], counted: Counted, unnamed?: string): string | null {
     const carried: AdminScope | undefined =
       parseMaybeJson(setRowOrDef.admin_scope ?? setRowOrDef.adminScope) ?? undefined;
     if (!carried) return null;
@@ -2055,7 +2232,7 @@ export class DelegatedAdminGate {
     // definition (name + flags + allowlist). A scope that covers no unit
     // approves nothing, so it contains no scope either.
     for (const s of held) {
-      if (s.subtree.size === 0) continue;
+      if (s.units[counted].size === 0) continue;
       if (this.definitionContainsStrictly({ ...s.scope, allowed: s.allowed }, carried, setRowOrDef.assignableHolders)) return null;
     }
     return `granting ${unnamed ?? `set '${setRowOrDef.name ?? '?'}'`} would hand out an adminScope not strictly contained by yours`;
@@ -2117,7 +2294,7 @@ export class DelegatedAdminGate {
    *
    *  [ADR-0123 D1/D2] A delegated scope held in a context that names no
    *  organization covers nothing: with no organization, no scope is resolved
-   *  and no business unit is read — so no subtree, no covered unit
+   *  and no business unit is read — so no covered unit
    *  ({@link scopedBusinessUnitIds}), no delegable scope or placeable unit
    *  ({@link describeDelegableScope}), no user covered
    *  ({@link scopesCoverUser}), and the write gate refuses naming the missing
@@ -2132,23 +2309,23 @@ export class DelegatedAdminGate {
     if (!organizationId) return [];
     const out: HeldScope[] = [];
     for (const { setName, scope, carrier } of adminScopesCarriedBy(sets)) {
-      const subtree = await this.resolveSubtree(scope.businessUnit, scope.includeSubtree, organizationId);
-      out.push({ setName, scope, subtree, allowed: await this.allowlistHolders(scope.assignablePermissionSets, carrier) });
+      const units = await this.resolveSubtree(scope.businessUnit, scope.includeSubtree, organizationId);
+      out.push({ setName, scope, units, allowed: await this.allowlistHolders(scope.assignablePermissionSets, carrier) });
     }
     return out;
   }
 
   /**
-   * BU name → covered BU-id set (root + descendants when includeSubtree),
-   * resolved INSIDE the caller's own organization.
+   * BU name → covered BU ids (root + descendants when includeSubtree), by what
+   * counts ({@link CoveredUnits}), resolved INSIDE the caller's own organization.
    *
    * The name must be one unit of that organization, inactive units included:
-   * held by none or by several, it covers nothing. `sys_business_unit.name` is
-   * not a unique key, so the read asks for two rows. It names the organization
-   * in its `where` as well as in its context, so the answer is complete on a
-   * driver with no native tenant scoping too, and the row that comes back must
-   * still be stamped with it (`organization-scope.ts`). Fail closed: a read
-   * that fails covers nothing.
+   * held by none or by several, it covers nothing, recorded or current.
+   * `sys_business_unit.name` is not a unique key, so the read asks for two rows.
+   * It names the organization in its `where` as well as in its context, so the
+   * answer is complete on a driver with no native tenant scoping too, and the
+   * row that comes back must still be stamped with it (`organization-scope.ts`).
+   * Fail closed: a read that fails covers nothing.
    * `organizationId` is required: a context that names no organization holds
    * no scope ({@link resolveHeldScopes}) and never reaches this read, so every
    * by-name read here carries the caller's organization.
@@ -2157,9 +2334,9 @@ export class DelegatedAdminGate {
     businessUnitName: string,
     includeSubtree: boolean,
     organizationId: string,
-  ): Promise<Set<string>> {
+  ): Promise<CoveredUnits> {
     const ql = this.deps.ql;
-    if (!ql?.find) return new Set<string>();
+    if (!ql?.find) return NO_UNITS;
     let root: any = null;
     try {
       const roots = await ql.find('sys_business_unit', {
@@ -2169,15 +2346,20 @@ export class DelegatedAdminGate {
       });
       if (Array.isArray(roots) && roots.length === 1 && rowOrganizationId(roots[0]) === organizationId) root = roots[0];
     } catch { root = null; }
-    if (!root?.id) return new Set<string>();
-    if (!includeSubtree) return new Set<string>([String(root.id)]);
+    if (!root?.id) return NO_UNITS;
+    if (!includeSubtree) {
+      const recorded = new Set([String(root.id)]);
+      return { recorded, current: unitSwitchedOn(root) ? recorded : NO_UNITS.current };
+    }
     // The subtree is bounded to the caller's organization, the one the root
     // was resolved inside above — never "any organization".
     return this.resolveSubtreeById(String(root.id), organizationId);
   }
 
-  /** BU id → covered BU-id set (root id + all descendants). Subtree is always
-   *  walked: the delegator's readScope depth is not known on the delegation
+  /** BU id → covered BU ids (root id + all descendants), by what counts
+   *  ({@link CoveredUnits}): one walk down the recorded tree, which carries
+   *  whether each unit was reached through switched-on units only. The subtree
+   *  is always walked: the delegator's readScope depth is not known on the delegation
    *  path, so the whole subtree is the containment bound — matching the D12
    *  admin subtree check. Fail-closed on unresolvable ids (empty set).
    *
@@ -2196,10 +2378,9 @@ export class DelegatedAdminGate {
    *  an organization-less unit) covers nothing — a walk never starts at a unit
    *  outside the organization it is bounded to, whichever caller names the
    *  id. */
-  private async resolveSubtreeById(rootId: string, organizationId: string | null): Promise<Set<string>> {
-    const ids = new Set<string>();
+  private async resolveSubtreeById(rootId: string, organizationId: string | null): Promise<CoveredUnits> {
     const ql = this.deps.ql;
-    if (!ql?.find || !rootId) return ids;
+    if (!ql?.find || !rootId) return NO_UNITS;
     let roots: any[] = [];
     try {
       roots = await ql.find('sys_business_unit', {
@@ -2210,10 +2391,11 @@ export class DelegatedAdminGate {
     } catch { roots = []; }
     // The descendants' predicate, applied to the root: whatever a driver
     // returned, a unit outside the bound's organization roots no subtree.
-    const rootInOrganization = (Array.isArray(roots) ? roots : [])
-      .some((r: any) => String(r?.id ?? '') === String(rootId) && rowOrganizationId(r) === organizationId);
-    if (!rootInOrganization) return ids;
-    ids.add(String(rootId));
+    const root = (Array.isArray(roots) ? roots : [])
+      .find((r: any) => String(r?.id ?? '') === String(rootId) && rowOrganizationId(r) === organizationId);
+    if (!root) return NO_UNITS;
+    const recorded = new Set<string>([String(rootId)]);
+    const current = new Set<string>(unitSwitchedOn(root) ? recorded : []);
     let frontier: string[] = [String(rootId)];
     for (let depth = 0; depth < MAX_TREE_DEPTH && frontier.length > 0; depth++) {
       let children: any[] = [];
@@ -2238,11 +2420,14 @@ export class DelegatedAdminGate {
         // widens the subtree a delegation is judged against.
         if (rowOrganizationId(c) !== organizationId) continue;
         const id = String((c as any)?.id ?? '');
-        if (id && !ids.has(id)) { ids.add(id); next.push(id); }
+        if (!id || recorded.has(id)) continue;
+        recorded.add(id);
+        next.push(id);
+        if (unitSwitchedOn(c) && current.has(String((c as any).parent_business_unit_id))) current.add(id);
       }
       frontier = next;
     }
-    return ids;
+    return { recorded, current };
   }
 
   /** [cloud#830 follow-up] The union BU-subtree covered by the delegator's OWN
@@ -2252,6 +2437,9 @@ export class DelegatedAdminGate {
    *  `business_unit_id` anchor must fall inside this set. Fail-closed:
    *  unresolvable holdings/memberships contribute nothing, so an anchor that
    *  can't be proven inside the delegator's range is refused upstream.
+   *
+   *  A delegation gives, so the range is of current units ({@link CoveredUnits}):
+   *  a holding anchored in a switched-off unit, or a membership of one, gives none.
    *
    *  Every subtree in the union is one organization's, the caller's, its root
    *  included ({@link resolveSubtreeById}): a holding's anchor or a membership
@@ -2269,13 +2457,13 @@ export class DelegatedAdminGate {
     let memberSubtreeResolved = false;
     for (const h of directHoldings) {
       if (h.businessUnitId) {
-        for (const id of await this.resolveSubtreeById(h.businessUnitId, organizationId)) allowed.add(id);
+        for (const id of (await this.resolveSubtreeById(h.businessUnitId, organizationId)).current) allowed.add(id);
       } else if (!memberSubtreeResolved) {
         // An unanchored direct holding resolves to the delegator's own member
         // BU(s), those within their dates; resolve those once (they don't vary by holding).
         memberSubtreeResolved = true;
         for (const bu of await this.businessUnitsOfUser(userId, 'current')) {
-          for (const id of await this.resolveSubtreeById(bu, organizationId)) allowed.add(id);
+          for (const id of (await this.resolveSubtreeById(bu, organizationId)).current) allowed.add(id);
         }
       }
     }
@@ -2557,31 +2745,43 @@ export class DelegatedAdminGate {
    * `recorded` counts every row, whatever its dates: the answer for what TAKES
    * AWAY. A membership that ended must not leave the user's assignments and
    * grants without a delegate who may remove them.
+   *
+   * A membership read that fails is not a user without one: `current` then
+   * answers no unit, so nothing is given on it, and `recorded` still asks the
+   * primary unit.
    */
-  private async businessUnitsOfUser(userId: string, memberships: MembershipDates): Promise<Set<string>> {
-    const out = new Set<string>();
+  private async businessUnitsOfUser(userId: string, counted: Counted): Promise<Set<string>> {
+    return (await this.businessUnitsOfUsers([userId], counted)).get(userId)!;
+  }
+
+  /** {@link businessUnitsOfUser} for several people, by person: every one of `userIds` has an entry. */
+  private async businessUnitsOfUsers(userIds: readonly string[], counted: Counted): Promise<Map<string, Set<string>>> {
+    const none = () => new Map(userIds.map((id) => [id, new Set<string>()] as const));
+    const out = none();
     const ql = this.deps.ql;
-    if (!ql?.find) return out;
+    if (!ql?.find || out.size === 0) return out;
     const now = this.now();
-    let hasMembership = false;
+    const withMembership = new Set<string>();
     try {
-      const rows = await ql.find('sys_business_unit_member', {
-        where: { user_id: userId },
-        limit: 1000,
-        context: SYSTEM_CTX,
-      });
-      for (const m of Array.isArray(rows) ? rows : []) {
-        hasMembership = true;
-        if (memberships === 'current' && !isUnitMembershipActive(m, now)) continue;
-        const bu = (m as any)?.business_unit_id;
-        if (bu != null && bu !== '') out.add(String(bu));
+      const rows = await ql.find('sys_business_unit_member', { where: { user_id: oneOrIn([...out.keys()]) }, context: SYSTEM_CTX });
+      for (const m of (Array.isArray(rows) ? rows : []) as any[]) {
+        const userId = out.size === 1 ? userIds[0]! : String(m?.user_id);
+        withMembership.add(userId);
+        if (counted === 'current' && !isUnitMembershipActive(m, now)) continue;
+        const bu = m?.business_unit_id;
+        if (bu != null && bu !== '') out.get(userId)?.add(String(bu));
       }
-    } catch { /* table may not exist in minimal harnesses */ }
-    if (!hasMembership) {
+    } catch {
+      if (counted === 'current') return none();
+    }
+    const without = [...out.keys()].filter((id) => !withMembership.has(id));
+    if (without.length > 0) {
       try {
-        const users = await ql.find('sys_user', { where: { id: userId }, limit: 1, context: SYSTEM_CTX });
-        const primary = Array.isArray(users) && users[0] ? (users[0] as any).primary_business_unit_id : null;
-        if (primary != null && primary !== '') out.add(String(primary));
+        const users = await ql.find('sys_user', { where: { id: oneOrIn(without) }, context: SYSTEM_CTX });
+        for (const user of (Array.isArray(users) ? users : []) as any[]) {
+          const primary = user?.primary_business_unit_id;
+          if (primary != null && primary !== '') out.get(without.length === 1 ? without[0]! : String(user.id))?.add(String(primary));
+        }
       } catch { /* ignore */ }
     }
     return out;

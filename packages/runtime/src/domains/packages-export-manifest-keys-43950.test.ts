@@ -104,7 +104,14 @@ const LEFT_OUT: Record<string, [value: unknown, entry: Record<string, unknown>]>
     devLogins: [[{ email: 'a@example.com', password: MARK }], { count: 1, reason: 'deployment_settings' }],
     demoStaff: [[{ email: 'b@example.com', name: MARK }], { count: 1, reason: 'deployment_settings' }],
     devPlugins: [[MARK], { count: 1, reason: 'code' }],
+    syncable: [true, { count: 1, reason: 'not_supported' }],
 };
+
+/**
+ * The keys whose own row gives the reason of the arm for undecided keys.
+ * `syncable` (ADR-0171 D1): the package's own declaration, which no install reads.
+ */
+const ROW_SAYS_NOT_SUPPORTED: ReadonlySet<string> = new Set(['syncable']);
 
 describe('[#43950] every manifest key has a decision', () => {
     it.each([['ManifestSchema', ManifestSchema], ['ObjectStackDefinitionSchema', ObjectStackDefinitionSchema]] as const)(
@@ -113,7 +120,7 @@ describe('[#43950] every manifest key has a decision', () => {
             const undecided = live(schema).filter((key) => {
                 const decided = packageExportKeyRouteOf(key);
                 // `packages` is the envelope of a whole artifact: no package's own record holds it.
-                return key !== 'packages' && decided?.route === 'left_out' && decided.reason === 'not_supported';
+                return key !== 'packages' && !ROW_SAYS_NOT_SUPPORTED.has(key) && decided?.route === 'left_out' && decided.reason === 'not_supported';
             });
             expect(undecided, 'decide each in MANIFEST_KEY_ROUTES (package-export-content.ts): is it safe to write, and does an install read it?').toEqual([]);
         },
@@ -123,7 +130,7 @@ describe('[#43950] every manifest key has a decision', () => {
         const keys = [...new Set([...live(ManifestSchema), ...live(ObjectStackDefinitionSchema)])];
         const by = (route: string) => keys.filter((key) => {
             const decided = packageExportKeyRouteOf(key);
-            return decided?.route === route && !(decided.route === 'left_out' && decided.reason === 'not_supported');
+            return decided?.route === route && (ROW_SAYS_NOT_SUPPORTED.has(key) || !(decided.route === 'left_out' && decided.reason === 'not_supported'));
         }).sort();
         expect(Object.keys(DECLARED).sort()).toEqual(by('declared'));
         expect(Object.keys(LEFT_OUT).sort()).toEqual(by('left_out'));
@@ -190,6 +197,10 @@ describe('[#43950] what does not travel is named, and none of it is written', ()
 
     it('an empty value names nothing, and neither does a mark of this server', async () => {
         expect(await beside({ functions: {}, plugins: [], requires: [], devHint: '', _packageId: APP, _source: 'x' })).toEqual({});
+    });
+
+    it('`syncable: false` says what its absence says, so it is not named', async () => {
+        expect(await beside({ syncable: false })).toEqual({});
     });
 });
 

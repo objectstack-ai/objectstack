@@ -39,7 +39,7 @@ export function CopyButton({
       }}
     >
       {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-      {label ? <span className="ml-1">{copied && copiedLabel ? copiedLabel : label}</span> : null}
+      {label ? <span className="ms-1">{copied && copiedLabel ? copiedLabel : label}</span> : null}
     </Button>
   );
 }
@@ -47,7 +47,7 @@ export function CopyButton({
 export function Snippet({ text }: { text: string }) {
   return (
     <div className="flex items-start gap-2">
-      <pre className="min-w-0 flex-1 whitespace-pre-wrap break-all rounded-md bg-muted px-3 py-2 text-xs leading-relaxed">
+      <pre dir="ltr" className="min-w-0 flex-1 whitespace-pre-wrap break-all rounded-md bg-muted px-3 py-2 text-xs leading-relaxed">
         <code>{text}</code>
       </pre>
       <CopyButton text={text} />

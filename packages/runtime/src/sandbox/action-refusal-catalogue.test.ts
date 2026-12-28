@@ -168,6 +168,23 @@ describe('[#34273] a declared reason and declared params — the action body pat
         expect(mapDataError(err, 'crm_invoice').body.userMessage).toBe('赢单 的商机不能再改阶段。');
     });
 
+    it('[#45979] a translation that does not render answers with the declared sentence, filled, never with its braces', async () => {
+        const i18n = () => i18nService({
+            'objects.crm_invoice._actions.submit_signoff.refusals.STAGE_LOCKED.reasons.closed.message':
+                '{{ stage | uper }} 的商机不能再改阶段。',
+        });
+        const warnings: string[] = [];
+        const logger = { info() {}, debug() {}, error() {}, warn: (m: unknown) => { warnings.push(String(m)); } };
+        const err = await rejectionOf(boundAction(
+            "throw { code: 'STAGE_LOCKED', reason: 'closed', params: { stage: 'Closed Won' } };",
+            { i18n, logger },
+        )(actionCtx('zh-CN')));
+        const wire = mapDataError(err, 'crm_invoice');
+        expect(wire.status).toBe(400);
+        expect(wire.body.userMessage).toBe('A Closed Won opportunity can no longer change stage.');
+        expect(warnings.some((w) => w.includes("action 'submit_signoff'") && w.includes('zh-CN'))).toBe(true);
+    });
+
     it('a reason the code does not declare is a 500 fault naming the action, the code and the reason', async () => {
         const err = await rejectionOf(boundAction(
             "const r = 'clos' + 'd'; throw { code: 'STAGE_LOCKED', reason: r };",
@@ -294,9 +311,9 @@ describe('[#34273] the `/actions` door answers the declared refusal in the calle
  * MCP `run_action` tool renders a throw with (`actionsDoorAnswerOf`).
  */
 describe('the runner\'s own faults pass an action\'s refusal catalogue untouched', () => {
-    const CPU_SENTENCE = "Action 'submit_signoff' timed out: it exceeded its 50 ms time limit and was stopped.";
+    const CPU_SENTENCE = "Action 'submit_signoff' timed out: it exceeded its 50 ms time limit and was stopped. Nothing it wrote was saved.";
     const WALL_SENTENCE =
-        "Action 'submit_signoff' timed out: it exceeded its 300 ms time limit while waiting on platform calls, and was stopped.";
+        "Action 'submit_signoff' timed out: it exceeded its 300 ms time limit while waiting on platform calls, and was stopped. Nothing it wrote was saved.";
     const COMPILE_BODY = 'const input = ctx.input || {}; return 1;';
 
     /**
@@ -323,12 +340,20 @@ describe('the runner\'s own faults pass an action\'s refusal catalogue untouched
         const { error, logged, logger } = capturingLogger();
         const err = await rejectionOf(boundAction('while (true) {}', { logger, timeoutMs: 50 })(actionCtx()));
         expect(err).toBeInstanceOf(SandboxError);
-        const expected = { status: 500, code: 'INTERNAL_ERROR', message: CPU_SENTENCE };
+        const expected = { status: 500, code: 'ACTION_TIMED_OUT', message: CPU_SENTENCE };
         expect(await bothDoors(err)).toEqual({ actions: expected, mcp: expected });
 
         expect(error).toHaveBeenCalledTimes(1);
         expect(error.mock.calls[0][1]).toBe(err);
         expect(logged[0]).toMatch(/^action 'submit_signoff' exceeded CPU budget of 50ms/);
+    });
+
+    it('a timeout answers the person in the language of the request, on the wire of the `/actions` door', async () => {
+        const err = await rejectionOf(boundAction('while (true) {}', { timeoutMs: 50 })(actionCtx('zh-CN')));
+        const { error } = (await throughActionsDoor(err)).body;
+        expect(error).toMatchObject({
+            code: 'ACTION_TIMED_OUT', message: CPU_SENTENCE, userMessage: '该操作用时过长，已被停止。没有保存任何内容，请重试。',
+        });
     });
 
     it('a wall-clock timeout answers its sentence on both doors, and the log keeps the ceiling line', async () => {
@@ -337,7 +362,7 @@ describe('the runner\'s own faults pass an action\'s refusal catalogue untouched
         const err = await rejectionOf(
             boundAction('await new Promise(() => {});', { logger, runner: wallRunner })(actionCtx()),
         );
-        const expected = { status: 500, code: 'INTERNAL_ERROR', message: WALL_SENTENCE };
+        const expected = { status: 500, code: 'ACTION_TIMED_OUT', message: WALL_SENTENCE };
         expect(await bothDoors(err)).toEqual({ actions: expected, mcp: expected });
         expect(logged).toHaveLength(1);
         expect(logged[0]).toMatch(/^action 'submit_signoff' exceeded wall-clock ceiling of 300ms/);

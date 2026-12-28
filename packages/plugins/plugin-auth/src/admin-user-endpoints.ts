@@ -99,6 +99,11 @@ export interface AdminUserEndpointDeps {
   /** Is the better-auth phoneNumber plugin wired (#2766 V1.5)? */
   phoneNumberEnabled?(): boolean;
   /**
+   * Does the session that admitted the administrator still hold in the store?
+   * Asked right before a password is written, which cannot be taken back.
+   */
+  sessionHolds?: AdmittingSessionAsk;
+  /**
    * Is SSO-only mode on (`AuthManager.isSsoOnlyMode()`)? Read per call. Under
    * it, set-user-password refuses an IdP-provisioned target other than the
    * administrator themselves (`sso-only-local-password.ts`). Absent ⇒ off.
@@ -256,8 +261,10 @@ export interface EndpointResult {
   };
 }
 
+import { isAdmittingSessionEndedError, isAuthzStoreUnavailableError, type AdmittingSessionAsk } from '@objectstack/core';
 import { devSeedPasswordChoiceRefusal } from './dev-seed-credential.js';
 import { passwordRefusalInWords } from './password-refusal-words.js';
+import { createUserRefusalInWords } from './account-refusal-words.js';
 import { generatePlaceholderEmail } from './placeholder-email.js';
 import { authSystemWriteContext, runAttributedToUser } from './auth-actor-attribution.js';
 import { signInPhoneNumberHeld, storeSignInPhoneNumber } from './sign-in-phone-number.js';
@@ -819,7 +826,7 @@ export async function runAdminCreateUser(
   const rawEmail = body.email;
   const hasEmail = typeof rawEmail === 'string' && rawEmail.trim().length > 0;
   if (hasEmail && !isLikelyEmail((rawEmail as string).trim())) {
-    return badRequest('A valid email is required');
+    return createUserRefusalInWords(request, badRequest('A valid email is required'), 'invalidEmail');
   }
   const rawPhone = body.phoneNumber ?? body.phone_number;
   const hasPhone = typeof rawPhone === 'string' && rawPhone.trim().length > 0;
@@ -830,7 +837,8 @@ export async function runAdminCreateUser(
     }
     phoneNumber = normalizePhoneNumber(String(rawPhone));
     if (!phoneNumber) {
-      return badRequest('phoneNumber must be a valid phone number (E.164 recommended, e.g. +8613800000000)');
+      const refusal = badRequest('phoneNumber must be a valid phone number (E.164 recommended, e.g. +8613800000000)');
+      return createUserRefusalInWords(request, refusal, 'invalidPhone');
     }
   }
   if (!hasEmail && !phoneNumber) {
@@ -885,7 +893,7 @@ export async function runAdminCreateUser(
   // no current organization, or a host that cannot run the join, is refused
   // with nothing created — never handed a member-less account.
   const join = await settleCurrentOrganizationJoin(deps);
-  if (join && 'status' in join) return join;
+  if (join && 'status' in join) return createUserRefusalInWords(request, join);
 
   // The phone number is a sign-in identifier, so it is settled BEFORE the
   // account exists too: a host with no data engine cannot store it, and a
@@ -908,13 +916,14 @@ export async function runAdminCreateUser(
       };
     }
     if (await signInPhoneNumberHeld(engine as AdminUserDataEngine, phoneNumber)) {
-      return {
+      const refusal: EndpointResult = {
         status: 409,
         body: {
           success: false,
           error: { code: 'USER_ALREADY_EXISTS', message: 'Another user already signs in with this phone number' },
         },
       };
+      return createUserRefusalInWords(request, refusal, 'phoneTaken');
     }
   }
 
@@ -957,6 +966,7 @@ export async function runAdminCreateUser(
   }
 
   const createAccount = async (): Promise<CreatedAccount | EndpointResult> => {
+    await deps.sessionHolds?.();
     let created: { user?: { id?: string; email?: string; name?: string } } | null;
     try {
       const authApi = await deps.getAuthApi();
@@ -974,7 +984,7 @@ export async function runAdminCreateUser(
         },
       });
     } catch (error) {
-      return mapAuthApiError(error, 'create-user failed', deps.logger);
+      return createUserRefusalInWords(request, mapAuthApiError(error, 'create-user failed', deps.logger));
     }
 
     const userId = created?.user?.id;
@@ -1443,6 +1453,7 @@ export async function runAdminSetUserPassword(
     // credential account or create one for SSO/invite-onboarded users.
     const hashed = await authCtx.password.hash(resolved.password);
     const accounts = await authCtx.internalAdapter.findAccounts(userId);
+    await deps.sessionHolds?.();
     if (accounts.find((a) => a?.providerId === 'credential')) {
       await authCtx.internalAdapter.updatePassword(userId, hashed);
     } else {
@@ -1454,6 +1465,7 @@ export async function runAdminSetUserPassword(
       });
     }
   } catch (error) {
+    if (isAdmittingSessionEndedError(error) || isAuthzStoreUnavailableError(error)) throw error;
     return mapAuthApiError(error, 'set-user-password failed', deps.logger);
   }
 

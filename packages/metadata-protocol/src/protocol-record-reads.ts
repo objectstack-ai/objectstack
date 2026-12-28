@@ -754,16 +754,14 @@ export async function searchAll(
     // [#7643] SNIPPET tokens only, for the RECORD sweep. The engine does
     // its own tokenisation inside the `$search` expansion (same split,
     // same AND-of-terms rule), so these no longer decide what MATCHES on
-    // records — they decide where the excerpt is cut. Kept as a separate
-    // local rather than fed to the engine: the query text is what the
-    // contract carries, and a second pre-tokenised channel is exactly the
-    // divergence this card closed. [#13216] `allTerms` (uncapped) is what
-    // the PAGE sweep matches on — pages are metadata, not engine rows, so
-    // there is no expansion to delegate to, and matching on the capped
-    // list would silently drop terms 9+ from the page predicate while the
-    // engine still ANDs them for records.
+    // records — they decide which field the excerpt comes from and where it
+    // is cut. Kept as a separate local rather than fed to the engine: the
+    // query text is what the contract carries, and a second pre-tokenised
+    // channel is exactly the divergence this card closed. [#13216] They are
+    // also what the PAGE sweep matches on — pages are metadata, not engine
+    // rows, so there is no expansion to delegate to. Uncapped for both, as
+    // the engine ANDs every typed word.
     const allTerms = q.split(/\s+/).filter(Boolean);
-    const terms = allTerms.slice(0, 8);
 
     // One producer of excerpt geometry, shared by record and page hits
     // (#13216): the first term literally contained in `v` anchors a cut of
@@ -775,6 +773,28 @@ export async function searchAll(
         const start = Math.max(0, idx - 30);
         const end = Math.min(v.length, idx + 90);
         return (start > 0 ? '…' : '') + v.slice(start, end) + (end < v.length ? '…' : '');
+    };
+
+    // [#44973] …and one choice of WHICH text is excerpted, shared the same
+    // way: the one that holds the most of the typed words, the first of them
+    // on a tie. Taking the first text that holds ANY word showed a contact's
+    // phone beside a search for the mobile that differs in its last digit.
+    // Each word counts once however often it was typed. `undefined` when no
+    // text holds a word.
+    const bestExcerpt = (texts: readonly unknown[], excerptTerms: string[]): string | undefined => {
+        const words = [...new Set(excerptTerms.map(t => t.toLowerCase()))];
+        let best: string | undefined;
+        let bestHeld = 0;
+        for (const text of texts) {
+            if (typeof text !== 'string' || !text) continue;
+            const lc = text.toLowerCase();
+            const held = words.filter(w => lc.includes(w)).length;
+            if (held > bestHeld) {
+                best = text;
+                bestHeld = held;
+            }
+        }
+        return best === undefined ? undefined : cutExcerpt(best, excerptTerms);
     };
 
     // [#11754] No `?.` and no `?? []` on this read. The invented empty
@@ -1091,22 +1111,17 @@ export async function searchAll(
             for (const row of hitRows) {
                 const directory = recipientTitles && recipientKindField ? recipientDirectoryOf(row, recipientKindField) : undefined;
                 const title = renderTitle(row, referenceTitles ?? (directory ? recipientTitles?.get(directory) : undefined));
-                // Build snippet from first searchable field that contains a
-                // term. [#7643] `undefined` is a CORRECT answer here, not a
-                // miss: a companion (pinyin) hit matches the normalized
-                // `__search` blob, so no source column literally contains
-                // `hnkj` — the row is a real hit with nothing to excerpt.
+                // Build snippet from the searchable field that holds the most
+                // of the typed words (`bestExcerpt`), read only from the
+                // fields this caller may search. [#7643] `undefined` is a
+                // CORRECT answer here, not a miss: a companion (pinyin) hit
+                // matches the normalized `__search` blob, so no source column
+                // literally contains `hnkj` — the row is a real hit with
+                // nothing to excerpt.
                 // The companion is never a snippet source itself; it is
                 // stripped from rows on the way out (#7642) and its content
                 // is machine-normalized text no user typed.
-                let snippet: string | undefined;
-                for (const f of searchableFields) {
-                    const v = row[f];
-                    if (typeof v === 'string' && v) {
-                        snippet = cutExcerpt(v, terms);
-                        if (snippet !== undefined) break;
-                    }
-                }
+                const snippet = bestExcerpt(searchableFields.map((f) => row[f]), allTerms);
                 hits.push({
                     object: obj.name,
                     id: row.id,
@@ -1234,12 +1249,9 @@ export async function searchAll(
             if (!matched) continue;
             // Excerpt from the DESCRIPTION only: a name/label match is
             // already fully visible in the title, so absence is a correct
-            // answer there (#7643's rule, restated for metadata).
-            let snippet: string | undefined;
-            for (const d of descTexts) {
-                snippet = cutExcerpt(d, allTerms);
-                if (snippet !== undefined) break;
-            }
+            // answer there (#7643's rule, restated for metadata). Which
+            // locale's description is chosen as a record's field is.
+            const snippet = bestExcerpt(descTexts, allTerms);
             // Title through the SHARED label resolution (#6765) — the
             // default-locale chain (`en` → any available) rather than a
             // fourth hand-rolled spelling; this route carries no locale.

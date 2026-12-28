@@ -1,0 +1,53 @@
+---
+title: Related List Record Link — Data Protocol
+navTitle: Related List Record Link
+description: "Which record a row of a related list leads to: recordLink. Without it a row leads to its own record."
+---
+
+{/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
+
+Which record a row of a related list leads to: `recordLink`.
+
+[#46178] Without it a row leads to its own record. A line of a document is often only
+the way to that document (a purchase order's bill lines, where the reader
+wants the bill), so a list may name one LOOKUP of its child instead, and the
+row leads to the record that lookup holds.
+
+ONE shape on every surface that declares a related list: an object's
+`relatedLists` entry, an object extension's list placement, the paired
+`.custom` package's arrangement entry, and the `record:related_list` page
+block. The target object is not written here: the lookup declares it.
+
+Whether `recordId` is a field of the child, and a lookup that holds one
+record, is judged where the child's fields are known: `@objectstack/lint`
+`validate-related-list-refs` (`related-list-column-unknown`) and, for a page
+block, `validate-page-field-bindings` (`page-field-unknown`), which the CLI
+and the runtime metadata write door run.
+
+<Callout type="info">
+**Source:** `packages/spec/src/data/related-list-record-link.zod.ts`
+</Callout>
+
+## TypeScript Usage
+
+```typescript
+import { RelatedListRecordLinkSchema } from '@objectstack/spec/data';
+import type { RelatedListRecordLink } from '@objectstack/spec/data';
+
+// Validate data
+const result = RelatedListRecordLinkSchema.parse(data);
+```
+
+---
+
+## RelatedListRecordLink
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **recordId** | `string` | ✅ | A lookup field of the child object (lookup, master_detail, user or tree, holding one record), whose record the row leads to. The field declares the target object. |
+
+
+---
+

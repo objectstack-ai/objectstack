@@ -129,7 +129,7 @@ function addressedHost(
     return {
         'trigger-api': { handleInboundHook: member.handleInboundHook },
         ...(opts.flowOwner ? { automation: { packagedFlowOwner: vi.fn(opts.flowOwner) } } : {}),
-        objectql: { registry: { getNamespaceOwners: (ns: string) => namespaces[ns] ?? [] } },
+        objectql: { registry: { getNamespaceAddressOwners: (ns: string) => namespaces[ns] ?? [] } },
     };
 }
 
@@ -869,7 +869,7 @@ describe('[#31696] a name two packages hold, on a kernel with no http.server', (
             automation: { packagedFlowOwner: vi.fn(() => undefined), inboundHookSlot },
             objectql: {
                 registry: {
-                    getNamespaceOwners: (ns: string) => namespaces[ns] ?? [],
+                    getNamespaceAddressOwners: (ns: string) => namespaces[ns] ?? [],
                     getPackage: (id: string) => (declared[id] ? { manifest: { namespace: declared[id] } } : undefined),
                 },
             },

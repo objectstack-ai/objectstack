@@ -1,10 +1,11 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 20 — spawns the real producer once per single-cause fixture: 63 cases on real QuickJS sandboxes, the slowest being real waits that are their subject (600 ms and 500 ms host awaits, 250 ms CPU budgets spent by busy loops, wall-ceiling rollbacks); 4.8 s in a local run; slowest CI reading 10.1 s (scheduled full-battery run 41237094739, Test Core shard log) x 1.25, rounded up
+// test-budget: 30 — spawns the real producer once per single-cause fixture: 122 cases on real QuickJS sandboxes, the slowest being bodies that fill the default memory limit (up to 1.6 s) and real waits that are their subject (600 ms and 500 ms host awaits, 250 ms CPU budgets spent by busy loops, wall-ceiling rollbacks); CI reading 19.9 s for 121 of them (run 52159335650, Test Core shard log) and 14.7 s in a local run of all; the CI reading x 1.25, rounded up
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TRANSACTION_UNSUPPORTED_CODE } from '@objectstack/objectql';
-import { RELEASE_SYNC } from 'quickjs-emscripten';
-import { QuickJSScriptRunner, SandboxError, safeJsonStringify } from './quickjs-runner.js';
+import { QuickJSContext, RELEASE_SYNC } from 'quickjs-emscripten';
+import { configureJobWorkerEntry } from './quickjs-job-worker-host.js';
+import { QuickJSScriptRunner, SandboxError, isHostRelayedSandboxError, isRunnerOwnFault, safeJsonStringify } from './quickjs-runner.js';
 import type { ScriptContext, ScriptRunOptions } from './script-runner.js';
 
 // A pass-through spy on module construction, for the ADR-0102 isolation pin at
@@ -968,6 +969,106 @@ describe('QuickJSScriptRunner — CPU budget vs wall ceiling (ADR-0102)', () => 
   }, 10000);
 });
 
+describe('QuickJSScriptRunner — a limit that runs out during the setup of the sandbox', () => {
+  const LIMIT = 5_000;
+  const BODY = "return 'ran';";
+  // Every value the setup marshals and every graft it installs, for its kind.
+  const FULL: Record<'job' | 'hook' | 'action', { ctx: ScriptContext; opts?: Partial<ScriptRunOptions> }> = {
+    job: { ctx: { input: { a: 1 }, api: {}, session: { id: 's' } } as never },
+    hook: {
+      ctx: {
+        input: { a: 1 }, previous: { a: 0 }, user: { id: 'u' }, session: { id: 's' }, api: {}, result: { id: 'r' },
+        dispatch: { mode: 'record' }, inputOptions: { multi: false }, provenance: { flowRunId: 'f' },
+      } as never,
+      opts: { resultChange: 'carry' },
+    },
+    action: { ctx: { input: { a: 1 }, record: { id: 'r' }, user: { id: 'u' }, api: {} } as never },
+  };
+  const KINDS = ['job', 'hook', 'action'] as const;
+
+  /** Runs a body with `step` in the place of every evaluation in the VM, in order. */
+  async function runWith(
+    kind: (typeof KINDS)[number],
+    step: (code: string, index: number, evaluate: (code: string) => ReturnType<QuickJSContext['evalCode']>) => ReturnType<QuickJSContext['evalCode']>,
+  ): Promise<unknown> {
+    const real = QuickJSContext.prototype.evalCode;
+    let index = 0;
+    const spy = vi.spyOn(QuickJSContext.prototype, 'evalCode').mockImplementation(function (this: QuickJSContext, code, ...rest) {
+      return step(code, index++, (c) => real.call(this, c, ...rest));
+    });
+    try {
+      const run = new QuickJSScriptRunner().run(
+        { language: 'js', source: BODY, capabilities: [] }, FULL[kind].ctx,
+        { ...FULL[kind].opts, origin: { kind, name: 'slow' }, timeoutMs: LIMIT },
+      );
+      return await run.then((r) => r.value, (err: unknown) => err);
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  /** What the VM evaluates up to and including the body, in order. */
+  async function stepsOf(kind: (typeof KINDS)[number]): Promise<string[]> {
+    const codes: string[] = [];
+    expect(await runWith(kind, (code, _i, evaluate) => (codes.push(code), evaluate(code)))).toBe('ran');
+    return codes.slice(0, codes.findIndex((code) => code.includes(BODY)) + 1);
+  }
+
+  let now: { ahead: number };
+  beforeEach(() => {
+    now = { ahead: 0 };
+    const clock = Date.now.bind(Date);
+    vi.spyOn(Date, 'now').mockImplementation(() => clock() + now.ahead);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  // The clock jumps over the limit as the step begins, and the step then runs long
+  // enough for the engine to ask whether it is to stop: every step in turn, so one
+  // added later is covered, and no machine has to be slow.
+  it.each(KINDS)("a %s ends with the limit's message, whichever step the limit stops", async (kind) => {
+    const steps = await stepsOf(kind);
+    expect(steps.some((code) => code.includes('JSON.stringify, Array.isArray'))).toBe(true);
+    expect(steps.some((code) => code.includes('__ctx.api.transaction ='))).toBe(true);
+    expect(steps.length).toBeGreaterThan(8);
+
+    const answers: Array<{ step: string; answer: unknown }> = [];
+    for (const [at, code] of steps.entries()) {
+      const answer = await runWith(kind, (source, index, evaluate) => {
+        if (index !== at) return evaluate(source);
+        now.ahead += LIMIT + 1;
+        return evaluate(`{ let spin = 0; while (spin < 20000) spin++; }\n${source}`);
+      });
+      answers.push({ step: code.slice(0, 80), answer });
+    }
+
+    const message = `${kind} 'slow' exceeded CPU budget of ${LIMIT}ms (after 0 pump iterations)`;
+    expect(answers.map(({ step, answer }) => ({ step, message: (answer as Error)?.message ?? answer })))
+      .toEqual(steps.map((code) => ({ step: code.slice(0, 80), message })));
+    for (const { answer } of answers) {
+      expect(answer).toBeInstanceOf(SandboxError);
+      expect((answer as SandboxError).innerMessage).toBe(kind === 'action' ? `Action 'slow' timed out: it exceeded its ${LIMIT} ms time limit and was stopped. Nothing it wrote was saved.` : undefined);
+      expect((answer as SandboxError).status).toBe(kind === 'action' ? 500 : undefined);
+      expect((answer as SandboxError).code).toBe(kind === 'action' ? 'ACTION_TIMED_OUT' : undefined);
+    }
+  });
+
+  // The clock is over the limit here too, once the step has failed: what stopped it decides.
+  it.each([
+    ['JSON.stringify, Array.isArray', 'failed to install the query argument encoder: Error: broken'],
+    ['__ctx.api.transaction =', 'failed to install ctx.api.transaction: Error: broken'],
+  ])('a step that fails for another reason keeps its own message (%s)', async (mark, message) => {
+    for (const kind of KINDS) {
+      const answer = await runWith(kind, (code, _index, evaluate) => {
+        if (!code.includes(mark)) return evaluate(code);
+        const failed = evaluate("throw new Error('broken')");
+        now.ahead += LIMIT + 1;
+        return failed;
+      });
+      expect((answer as Error).message).toContain(message);
+    }
+  });
+});
+
 describe('QuickJSScriptRunner — long-running async host work (pump budget)', () => {
   // Regression: an action's single `ctx.api.update(...)` can synchronously drive
   // a large amount of awaited host work — e.g. a record-change flow that the
@@ -1713,26 +1814,279 @@ describe('QuickJSScriptRunner — idle pump backoff (#3233)', () => {
   }, 10000);
 });
 
-describe('QuickJSScriptRunner — one fresh WASM module and memory per invocation (ADR-0102 D2 invariant)', () => {
+describe('QuickJSScriptRunner — one fresh WASM module per invocation, no memory shared by two running bodies (ADR-0102 D2 invariant)', () => {
   const body = { language: 'js' as const, source: 'return { ok: true };', capabilities: [] };
 
-  it('builds a new module with its own linear memory for every run, concurrent runs included', async () => {
+  it('builds a new module for every run, and gives concurrent runs memories of their own', async () => {
     built.length = 0;
     await runner.runScript(body, ctx(), hookOpts);
     await Promise.all([runner.runScript(body, ctx(), hookOpts), runner.runScript(body, ctx(), actionOpts)]);
 
     expect(built).toHaveLength(3);
-    expect(new Set(built.map((b) => b.memory())).size).toBe(3);
+    expect(built[1].memory()).not.toBe(built[2].memory());
   });
 
-  it('builds them from one precompiled variant, never the stock one that compiles per run (D3)', async () => {
+  it('never builds from the stock variant, which compiles per run (D3)', async () => {
     built.length = 0;
     await runner.runScript(body, ctx(), hookOpts);
     await runner.runScript(body, ctx(), hookOpts);
 
     expect(built).toHaveLength(2);
-    expect(built[0].variant).toBeDefined();
-    expect(built[0].variant).not.toBe(RELEASE_SYNC);
-    expect(built[1].variant).toBe(built[0].variant);
+    for (const { variant } of built) {
+      expect(variant).toBeDefined();
+      expect(variant).not.toBe(RELEASE_SYNC);
+    }
   });
+});
+
+// ---------------------------------------------------------------------------
+// A body's memory limit covers all the memory the body keeps. What it keeps in
+// total is the size of the run's own WebAssembly memory, so the cases read that
+// size and the error, never the process's memory or a clock beyond "not the
+// wall ceiling".
+// ---------------------------------------------------------------------------
+describe('QuickJSScriptRunner — a body\'s memory limit covers all the memory the body keeps', () => {
+  const MB = 1024 * 1024;
+  const OUT_OF_MEMORY = 'InternalError: out of memory';
+  /** How a log and a job's run history name it: the script, and the limit it has. */
+  const ended = (who = "hook 't'", memoryMb = 32): string => `${who} threw: ${OUT_OF_MEMORY} (its memory limit is ${memoryMb} MB)`;
+  const generous = new QuickJSScriptRunner({ hookTimeoutMs: 10_000, actionTimeoutMs: 10_000, jobTimeoutMs: 10_000 });
+  const unhandled: unknown[] = [];
+  const note = (reason: unknown): void => void unhandled.push(reason);
+
+  beforeEach(() => {
+    configureJobWorkerEntry('in-process');
+    built.length = 0;
+    unhandled.length = 0;
+    process.on('unhandledRejection', note);
+  });
+  afterEach(async () => {
+    // One turn, so a rejection nobody took would have been reported.
+    await new Promise<void>((r) => setImmediate(r));
+    process.off('unhandledRejection', note);
+    configureJobWorkerEntry(undefined);
+    expect(unhandled).toEqual([]);
+  });
+
+  const keep = (count: number, bytes: number): string =>
+    `const kept = []; for (let i = 0; i < ${count}; i++) kept.push(new Uint8Array(${bytes}));`;
+  const HUNDRED_KB = 100 * 1024;
+  const UNTIL_REFUSED = { blocks: `for (;;) kept.push(new Uint8Array(${HUNDRED_KB}));`, small: 'for (;;) kept.push(new Uint8Array(1024));', values: 'for (let i = 0; ; i++) kept.push({ i, text: "row " + i });' };
+
+  const run = (source: string, over: Partial<ScriptContext> = {}, opts: { memoryMb?: number; kind?: 'hook' | 'action' | 'job'; resultChange?: 'carry' | 'detect' } = {}) =>
+    generous.runScript(
+      { language: 'js', source, capabilities: ['api.read', 'api.write', 'api.transaction', 'log'], memoryMb: opts.memoryMb },
+      ctx(over),
+      { origin: { kind: opts.kind ?? 'hook', name: 't' }, resultChange: opts.resultChange },
+    );
+  /** Every field a door could read off the refusal. */
+  const refusalOf = (work: Promise<unknown>) => work.then(
+    () => 'the run ended without an error',
+    (e: SandboxError) => ({
+      own: { ...e }, message: e.message, name: e.name, sandbox: e instanceof SandboxError,
+      hostRelayed: isHostRelayedSandboxError(e), runnerOwn: isRunnerOwnFault(e),
+    }),
+  );
+  /** Records of twenty short fields. */
+  const rows = (count: number) => Array.from({ length: count }, (_, i) =>
+    Object.fromEntries(Array.from({ length: 20 }, (_, k) => [k ? `field_${k}` : 'id', `value ${i} ${k}`])));
+  const memoryBytes = (): number => (built.at(-1)!.memory() as { buffer: ArrayBuffer }).buffer.byteLength;
+
+  it.each(['hook', 'action', 'job'] as const)('%s: blocks past the limit end as one block above it does', async (kind) => {
+    const one = await refusalOf(run(`return new Uint8Array(${33 * MB}).length;`, {}, { kind }));
+    expect(one).toMatchObject({ sandbox: true, message: ended(`${kind} 't'`), own: { innerMessage: OUT_OF_MEMORY } });
+    for (const loop of Object.values(UNTIL_REFUSED)) {
+      expect(await refusalOf(run(`const kept = []; ${loop}`, {}, { kind }))).toEqual(one);
+    }
+    // Also where the body only starts to keep it after an answer.
+    expect(await refusalOf(run(`await null; const kept = []; ${UNTIL_REFUSED.blocks}`, {}, { kind }))).toEqual(one);
+  });
+
+  it('an expression: blocks past the limit end as one block above it does', async () => {
+    const evaluate = (source: string) => refusalOf(generous.evalExpression({ language: 'expression', source }, ctx(), hookOpts));
+    const one = await evaluate(`new Uint8Array(${33 * MB}).length`);
+    expect(one).toMatchObject({ sandbox: true, message: ended(), own: { innerMessage: OUT_OF_MEMORY } });
+    expect(await evaluate(`(() => { const kept = []; ${UNTIL_REFUSED.blocks} })()`)).toEqual(one);
+    expect(await evaluate(`(() => { const kept = []; try { ${UNTIL_REFUSED.small} } catch (e) {} return 1; })()`)).toEqual(one);
+  });
+
+  it('a body that catches the error still ends with it, and no call of its goes out after it', async () => {
+    const called: string[] = [];
+    const seam = (name: string) => async () => void called.push(name);
+    const over = {
+      api: { object: () => ({ insert: seam('insert'), find: seam('find') }), beginTransaction: seam('begin') },
+      log: { debug: () => called.push('log'), info: () => called.push('log'), warn: () => called.push('log'), error: () => called.push('log') } as never,
+    };
+    for (const loop of Object.values(UNTIL_REFUSED)) {
+      const source = `let kept = []; const tried = [];
+        const attempt = async (call) => { try { await call(); } catch (e) { tried.push(String(e)); } };
+        try { ${loop} } catch (e) { kept = null; }
+        ctx.api.object('x').insert({ n: 1 }).catch(() => {});
+        await attempt(() => ctx.api.object('x').find({}));
+        await attempt(() => ctx.api.transaction(async () => {}));
+        await attempt(() => ctx.log.info('after'));
+        return 'went on';`;
+      expect(await refusalOf(run(source, over))).toMatchObject({ message: ended() });
+    }
+    expect(called).toEqual([]);
+  });
+
+  it('one block above the limit stays an error the body can catch and go on from', async () => {
+    const inserted: unknown[] = [];
+    const api = { object: () => ({ insert: async (row: unknown) => { inserted.push(row); return row; } }) };
+    const r = await run(
+      `let said; try { new Uint8Array(${33 * MB}); } catch (e) { said = String(e); }
+       await ctx.api.object('x').insert({ said }); return said;`,
+      { api },
+    );
+    expect(r.value).toBe(OUT_OF_MEMORY);
+    expect(inserted).toEqual([{ said: OUT_OF_MEMORY }]);
+  });
+
+  it.each([
+    { memoryMb: 1, passes: 5, ends: 20 },
+    { memoryMb: 8, passes: 70, ends: 100 },
+    { memoryMb: undefined, passes: 250, ends: 400 },
+    { memoryMb: 128, passes: 1000, ends: 1400 },
+  ])('memoryMb $memoryMb: a body that keeps $passes x 100 KB passes, one that keeps $ends x 100 KB ends', async ({ memoryMb, passes, ends }) => {
+    expect((await run(`${keep(passes, HUNDRED_KB)} return kept.length;`, {}, { memoryMb })).value).toBe(passes);
+    // After an `await` as well: the memory then grows while a queued job runs.
+    expect((await run(`await null; ${keep(passes, HUNDRED_KB)} return kept.length;`, {}, { memoryMb })).value).toBe(passes);
+    expect(await refusalOf(run(`${keep(ends, HUNDRED_KB)} return kept.length;`, {}, { memoryMb })))
+      .toMatchObject({ message: ended(undefined, memoryMb) });
+    // The engine's own part is under 6 MB, and the last step of a growth is 5 % of the size.
+    expect(memoryBytes()).toBeLessThanOrEqual(Math.max(16 * MB, ((memoryMb ?? 32) + 6) * 1.06 * MB));
+  });
+
+  it('memory a body lets go of is used again: what it keeps counts, not what it ever had', async () => {
+    const r = await run(`let n = 0; for (let i = 0; i < 2000; i++) n += new Uint8Array(${HUNDRED_KB}).length; return n;`);
+    expect(r.value).toBe(2000 * HUNDRED_KB);
+  });
+
+  // What the host hands in is the body's to keep: the answer of a read, and an error.
+  it.each([
+    { what: 'an answer above the limit', count: 6 },
+    { what: 'an answer too large to hand in at all', count: 20 },
+    { what: 'an error whose fields are too large to hand in', count: 20, fails: (fields: unknown[]) => Object.assign(new Error('refused'), { code: 'VALIDATION_FAILED', fields }) },
+    { what: 'an error whose message is', count: 20, fails: (fields: unknown[]) => new Error(JSON.stringify(fields)) },
+  ])('$what ends the run with the same error, at once', async ({ count, fails }) => {
+    // Each text its own: the engine keeps equal ones once.
+    const answer = Array.from({ length: count }, (_, id) => ({ id, text: String(id).padStart(MB, 'x') }));
+    const api = {
+      object: () => ({
+        find: async () => {
+          if (fails) throw fails(answer);
+          return answer;
+        },
+      }),
+    };
+    const stuckAtTheCeiling = new Promise<string>((r) => { setTimeout(() => r('still running'), 9_000).unref(); });
+    const outcome = refusalOf(run(`const rows = await ctx.api.object('x').find({}); return rows.length;`, { api }, { memoryMb: 6 }));
+    expect(await Promise.race([outcome, stuckAtTheCeiling])).toMatchObject({ message: ended(undefined, 6) });
+  });
+
+  it('a rejection that arrives once the run is over is not left unhandled', async () => {
+    let reject!: (e: Error) => void;
+    const api = { object: () => ({ find: () => new Promise((_, no) => { reject = no; }), count: async () => { setTimeout(() => reject(new Error('late')), 0); return 1; } }) };
+    const source = `ctx.api.object('x').find({}).catch(() => {}); await ctx.api.object('x').count({}); const kept = []; try { ${UNTIL_REFUSED.values} } catch (e) {} await new Promise(() => {});`;
+    expect(await refusalOf(run(source, { api }))).toMatchObject({ message: ended() });
+    await new Promise<void>((r) => setTimeout(r, 5));
+  });
+
+  it('a call whose arguments take the body over its limit is not made', async () => {
+    const inserted: unknown[] = [];
+    const api = { object: () => ({ insert: async (row: unknown) => void inserted.push(row) }) };
+    const source = `const rows = []; for (let i = 0; i < 24; i++) rows.push('x'.repeat(${MB}) + i);
+      try { await ctx.api.object('x').insert({ rows }); } catch (e) {} return 'went on';`;
+    expect(await refusalOf(run(source, { api }))).toMatchObject({ message: ended() });
+    expect(inserted).toEqual([]);
+  });
+
+  it('an open transaction is rolled back, and never committed', async () => {
+    const steps: string[] = [];
+    const handle = {};
+    const inner = { object: () => ({ insert: async () => void steps.push('insert') }) };
+    const api = {
+      ...inner,
+      beginTransaction: async () => (steps.push('begin'), { ctx: inner, handle, owned: true }),
+      commitTransaction: async () => void steps.push('commit'),
+      rollbackTransaction: async (h: unknown) => void steps.push(h === handle ? 'rollback' : 'another'),
+    };
+    const source = `await ctx.api.transaction(async () => {
+      await ctx.api.object('x').insert({}); const kept = [];
+      try { ${UNTIL_REFUSED.blocks} } catch (e) {}
+    }); return 'went on';`;
+    expect(await refusalOf(run(source, { api }))).toMatchObject({ message: ended() });
+    expect(steps).toEqual(['begin', 'insert', 'rollback']);
+  });
+
+  it('a body that goes over and never returns ends with the memory error, not at its time limit', async () => {
+    const source = `let kept = []; try { ${UNTIL_REFUSED.values} } catch (e) { kept = null; } for (;;) {}`;
+    const started = Date.now();
+    expect(await refusalOf(generous.runScript({ language: 'js', source, capabilities: [], timeoutMs: 8_000 }, ctx(), actionOpts)))
+      .toMatchObject({ message: ended("action 't'") });
+    expect(Date.now() - started).toBeLessThan(7_500);
+  });
+
+  it('the run after one that went over starts on a new memory of the engine\'s first size', async () => {
+    await refusalOf(run(`const kept = []; ${UNTIL_REFUSED.blocks}`));
+    const grown = built.at(-1)!.memory();
+    expect(memoryBytes()).toBeGreaterThan(16 * MB);
+    expect((await run('return ctx.input.n + 1;', { input: { n: 1 } })).value).toBe(2);
+    expect(built.at(-1)!.memory()).not.toBe(grown);
+    expect(memoryBytes()).toBe(16 * MB);
+  });
+
+  // The comparison needs more room than these limits leave, and gets it.
+  it.each(['carry', 'detect'] as const)('comparing ctx.result (%s) does not end a run whose body is within its limit', async (resultChange) => {
+    const result = rows(400);
+    const untouched = await run('return ctx.result.length;', { result }, { resultChange, memoryMb: 1 });
+    expect([untouched.value, untouched.resultChange, untouched.resultChanged ?? false]).toEqual([400, undefined, false]);
+    const rebuilt = await run('ctx.result = ctx.result.map((r) => ({ ...r, seen: true }));', { result }, { resultChange, memoryMb: 1 });
+    if (resultChange === 'detect') expect(rebuilt.resultChanged).toBe(true);
+    else expect((rebuilt.resultChange!.commit() as unknown[])).toHaveLength(400);
+  });
+
+  // What the comparison keeps has room beside the limit, and the body none of it.
+  it.each([
+    { what: 'records of one small value', record: (i: number): object => ({ n: i }) },
+    { what: 'empty records', record: (): object => ({}) },
+    { what: 'empty lists', record: (): object => [] },
+  ])('a body handed a ctx.result of many $what keeps no more than its limit', async ({ record }) => {
+    const over = { result: Array.from({ length: 8_000 }, (_, i) => record(i)) };
+    const opts = { resultChange: 'carry', memoryMb: 4 } as const;
+    expect((await run(`${keep(20, HUNDRED_KB)} return kept.length;`, over, opts)).value).toBe(20);
+    expect(await refusalOf(run(`${keep(45, HUNDRED_KB)} return kept.length;`, over, opts))).toMatchObject({ message: ended(undefined, 4) });
+  });
+
+  it.each(['input', 'previous', 'records', 'result'] as const)('a ctx.%s above the limit ends the run before the body starts', async (key) => {
+    const called: string[] = [];
+    const large = rows(1_000);
+    const handed: Partial<ScriptContext> = key === 'records' ? { records: large.map((input) => ({ input })) } as never : { [key]: large };
+    const log = { info: () => called.push('log') } as never;
+    expect(await refusalOf(run("ctx.log.info('started');", { ...handed, log }, { memoryMb: 1, resultChange: key === 'result' ? 'carry' : undefined })))
+      .toMatchObject({ message: ended(undefined, 1) });
+    expect(called).toEqual([]);
+  });
+
+  // The counts the upgrade entry and the changeset name.
+  it.each(['read', 'write'] as const)('under the default limit a ctx.api %s of 10,000 records of twenty short fields passes, and one of 15,000 ends', async (call) => {
+    const api = { object: () => ({ find: async (q: { limit: number }) => rows(q.limit), insert: async (sent: unknown[]) => sent.length }) };
+    const work = (count: number) => run(
+      call === 'read'
+        ? `return (await ctx.api.object('x').find({ limit: ${count} })).length;`
+        : `const sent = []; for (let i = 0; i < ${count}; i++) { const r = { id: 'value ' + i }; for (let k = 1; k < 20; k++) r['field_' + k] = 'value ' + i + ' ' + k; sent.push(r); }
+           return await ctx.api.object('x').insert(sent);`,
+      { api },
+      { kind: 'action' },
+    );
+    expect((await work(10_000)).value).toBe(10_000);
+    expect(await refusalOf(work(15_000))).toMatchObject({ message: ended("action 't'") });
+  }, 30_000);
+
+  it.each(['beforeInsert', 'afterInsert'])('under the default limit a batch hook on %s handed 5,000 of them in ctx.records passes, and one handed 10,000 ends', async (event) => {
+    const batch = (count: number) => run('return ctx.records.length;', { event, records: rows(count).map((input, index) => ({ index, input, ...(event === 'afterInsert' ? { result: { ...input } } : {}) })) } as never);
+    expect((await batch(5_000)).value).toBe(5_000);
+    expect(await refusalOf(batch(10_000))).toMatchObject({ message: ended() });
+  }, 30_000);
 });

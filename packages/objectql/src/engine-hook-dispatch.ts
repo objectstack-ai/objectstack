@@ -56,6 +56,7 @@ import {
   divergingHookPayloadKeys,
   MultiUpdateHookKeyDivergenceError,
 } from './multi-update-hook-key-divergence.js';
+import { markHookSavepoints, type OwnWriteUnit } from './hook-write-unit.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -70,6 +71,7 @@ export interface HookDispatchHost {
   readonly _registry: ObjectQL['_registry'];
   triggerHooks: ObjectQL['triggerHooks'];
   transaction: ObjectQL['transaction'];
+  readonly txStore: ObjectQL['txStore'];
 }
 
 /**
@@ -78,13 +80,23 @@ export interface HookDispatchHost {
  * the middleware chain (#35142, #35167) — so the chain, the authorization gate
  * included, runs before the unit opens and after it closes, and the `before*`
  * hooks' `ctx.api` writes, the row and the `after*` chain run inside it.
+ *
+ * [#44854] In a unit a hook asked for (`kind` is `'required'`) every hook body
+ * runs in a savepoint. Only a unit this call opened is marked so: one a
+ * middleware opened in between is joined and stays its own.
+ *
+ * [ADR-0172 D2] For a hook that asked with `'savepoint'` the write runs in one
+ * savepoint of the transaction that is open now, and in such a unit where none is.
+ * An entry of `updateEach` that is `'covered'` runs in its call's.
  */
 export async function inAfterAbortUnit<T>(
-  this: Pick<HookDispatchHost, 'transaction'>,
+  this: Pick<HookDispatchHost, 'transaction' | 'txStore'>,
   write: () => Promise<T>,
+  kind?: OwnWriteUnit,
 ): Promise<T> {
+  if (kind === 'covered') return write();
   let written: SummaryRecomputeError | undefined;
-  const result = await this.transaction(async () => {
+  const body = async (): Promise<T> => {
     try {
       return await write();
     } catch (e) {
@@ -92,7 +104,13 @@ export async function inAfterAbortUnit<T>(
       written = e;
       return undefined as T;
     }
-  });
+  };
+  const inSavepoint = typeof kind === 'object' ? kind.around() : undefined;
+  const required = kind === 'required' || typeof kind === 'object';
+  const result = await (inSavepoint ? inSavepoint(body) : this.transaction((_ctx, unit) => {
+    if (required && unit.owned) markHookSavepoints(this.txStore);
+    return body();
+  }, undefined, required ? { require: true } : undefined));
   if (written) throw written;
   return result;
 }
@@ -138,6 +156,8 @@ export async function inAfterAbortUnit<T>(
  * set is read ONCE and reused for every per-row evaluation. Re-reading the
  * batch after the write to capture driver-side stamps would be a second
  * full-set query for fields the after-view has never carried on this path.
+ * [#44793] After an update that stores an expression, `rows` are the matched
+ * rows as they were read again just before the write.
  *
  * For a DELETE there is no post-state, so `result` is left unset and
  * `input` carries no `data`: consumers fall back to `previous` (the deleted

@@ -9,7 +9,7 @@
 import * as React from 'react';
 import { cn } from '@object-ui/components';
 import type { FieldContainerLike } from '@object-ui/core';
-import { SchemaRenderer, toRenderableSchema, usePredicateScope, useRecordContext, useRecordPagePreferences, useSafeFieldLabel } from '@object-ui/react';
+import { SchemaRenderer, toRenderableSchema, usePredicateScope, useInlineEdit, useRecordContext, useRecordPagePreferences, useSafeFieldLabel } from '@object-ui/react';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import type { FieldRulePredicate } from '@object-ui/core';
 import {
@@ -27,7 +27,7 @@ import {
   type RecordPageTier,
 } from './synth/recordPageColumns';
 import { deriveFieldGroupDetailEntries } from './synth/buildDefaultPageSchema';
-import { fieldGroupPredicateVisible, lazyPredicateRecord } from './fieldPredicateVisibility';
+import { fieldGroupPredicateVisible, recordPredicateGate } from './fieldPredicateVisibility';
 import { useDetailTranslation } from './useDetailTranslation';
 import { RecordBodyTableEditorSlotContext, RecordBodyTablesContext, RelatedEnlargeContext, RelatedListEnlargedContext } from './relatedListCompact';
 import { ApprovalBandOnceScope, DefaultRecordPageContext, DetailsColumnCapContext, FieldTabTitledGroupContext } from './defaultRecordPage';
@@ -161,6 +161,18 @@ function relatedNodeId(node: any): RelatedCardId | null {
   return relatedCardId(p.objectName, p.relationshipField);
 }
 
+/** The related-list node of relationship `id` among `nodes`, a wrapped one (a `page:section`'s child) included. */
+function relatedNodeWithin(nodes: unknown, id: RelatedCardId, seen = new Set<unknown>()): any {
+  if (!nodes || typeof nodes !== 'object' || seen.has(nodes)) return undefined;
+  seen.add(nodes);
+  if (relatedNodeId(nodes) === id) return nodes;
+  for (const value of Object.values(nodes)) {
+    const found = relatedNodeWithin(value, id, seen);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /**
  * Whether an `Esc` belongs to a layer over the open face: an open menu, alert
  * or floating content (a select, a tooltip), or a dialog the face is not
@@ -286,8 +298,9 @@ function drawDetailsNodes(nodes: any[]): React.ReactNode {
  * The field groups of the object's field tabs (objectstack#37802) the record
  * page draws: a tab is drawn when at least one of its groups is — declared on
  * the object the page reads, holding a field (the shared derivation drops an
- * empty group) and admitted by its `visibleWhen` on this record, judged by the
- * call `record:details` makes for the same group (fail-closed). The verdict is
+ * empty group) and admitted by its `visibleWhen` on this record, or on the
+ * values being edited, judged by the call `record:details` makes for the same
+ * group (fail-closed). The verdict is
  * lifted here, where the tab row is built, so a tab whose groups are all
  * hidden or missing (a `.custom` package's `fieldGroups` replaced them) draws
  * no tab at all. Without an object definition on the record context (nothing
@@ -296,6 +309,7 @@ function drawDetailsNodes(nodes: any[]): React.ReactNode {
 function useDrawnFieldTabs(tabs: readonly RecordPageFieldTab[]): RecordPageFieldTab[] {
   const ctx = useRecordContext();
   const scope = usePredicateScope();
+  const draft = useInlineEdit()?.draft;
   if (tabs.length === 0) return [];
   const objSchema = (ctx as { objectSchema?: any } | null)?.objectSchema;
   if (!objSchema) return [...tabs];
@@ -303,7 +317,7 @@ function useDrawnFieldTabs(tabs: readonly RecordPageFieldTab[]): RecordPageField
   for (const entry of deriveFieldGroupDetailEntries(objSchema) ?? []) {
     if (typeof entry.key === 'string') entries.set(entry.key, entry);
   }
-  const record = lazyPredicateRecord((ctx as { data?: Record<string, unknown> } | null)?.data, objSchema?.fields);
+  const gate = recordPredicateGate((ctx as { data?: Record<string, unknown> } | null)?.data, objSchema?.fields, scope, draft);
   const objectName = typeof ctx?.objectName === 'string' ? ctx.objectName : '';
   const drawn = (group: string): boolean => {
     const entry = entries.get(group);
@@ -311,8 +325,7 @@ function useDrawnFieldTabs(tabs: readonly RecordPageFieldTab[]): RecordPageField
     if (entry.visibleWhen == null) return true;
     return fieldGroupPredicateVisible(
       entry.visibleWhen as FieldRulePredicate,
-      record(),
-      scope,
+      gate,
       `group '${group}' of the field tab on object '${objectName}'`,
     );
   };
@@ -650,10 +663,12 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     const target = relatedCountTargetOf(fieldTabTableNode(tab));
     if (target) countTargets.push(target);
   }
+  const openListsRef = React.useRef<readonly RelatedCardId[]>([]);
   const counts = useRelatedCounts(countTargets, {
     parentId: ctx?.recordId,
     dataSource: ctx?.dataSource,
     fieldsOf: relatedFieldsOf,
+    isOpen: (id) => openListsRef.current.includes(id),
   });
   const countOf = (id: RelatedCardId): number | null => {
     const state = counts.stateOf(id);
@@ -690,12 +705,11 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   });
   // A body table the details draw (a field group places it) opens as a tab of
   // its own while it is open: it has no tab of its own otherwise.
-  // objectstack#41075 — so does one a field tab draws.
+  // objectstack#41075 — so does one a field tab draws, and one an author
+  // wrapped in a `page:section` there: it offers ⤢ too (objectstack#46172).
   const bodyTableNode =
     enlargedRelated && !panelNodes.has(enlargedRelated)
-      ? [...columns.details, ...(columns.fieldTabs ?? []).flatMap((tab) => tab.children)].find(
-          (n) => relatedNodeId(n) === enlargedRelated,
-        )
+      ? relatedNodeWithin([...columns.details, ...(columns.fieldTabs ?? []).flatMap((tab) => tab.children)], enlargedRelated)
       : undefined;
   // objectstack#37802 — the object's field tabs, right after the overview, in
   // declared order, before every related and built-in tab. Fixed: the reader's
@@ -784,6 +798,10 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
       : undefined;
   const impliedTab = pinned && !requested ? otherTabs[0].id : undefined;
   const openTab = requested ?? impliedTab;
+  // The related lists the open tab draws, for the counts above.
+  React.useEffect(() => {
+    openListsRef.current = openTab ? fieldTabs.find((tab) => tab.id === openTab)?.tables ?? [openTab] : [];
+  });
 
   // Esc leaves a tab for 「详情」; pinned, the details are on screen already.
   const closeFace = pinned ? undefined : onCloseEnlargedRelated;

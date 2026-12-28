@@ -290,7 +290,7 @@ describe.each(['single', 'isolated'] as const)(
       it(`${LEAVERS[who]}: no read door serves the organization's requests, runs or notices`, async () => {
         expect(await readings(tokens[who], who)).toEqual({
           read: 404, history: false, listed: false, searched: false, waiting: false, file: false,
-          dataRequest: false, dataRequests: false, dataActions: false, screen: 403,
+          dataRequest: false, dataRequests: false, dataActions: false, screen: 404,
           inbox: { status: 200, listed: 0, unread: 0 },
         });
         expect((await http(tokens[who], 'GET', `/approvals/requests/${held[who].submitted}`)).status, 'the request they submitted').toBe(404);

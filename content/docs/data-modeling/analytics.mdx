@@ -1,10 +1,8 @@
 ---
 title: Analytics datasets — modelling for reports
 navTitle: Analytics Datasets
-description: The dataset semantic layer (ADR-0021) — define a metric once, bind reports and dashboards to it by name.
+description: The dataset semantic layer — define a metric once, bind reports and dashboards to it by name.
 ---
-
-> **Related ADR:** [ADR-0021 — Analytics: one semantic `dataset` layer](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0021-analytics-dataset-semantic-layer.md)
 
 A **dataset** is a named, reusable analytical definition — a base object, the
 relationships to include, and the declared **dimensions** (groupable axes) and
@@ -117,7 +115,7 @@ export default defineStack({
   and label, so a question asked in a user's own words misses the governed
   metric; validation and publish warn with `dataset-member-no-vocabulary`.
 - **Metric certification** — a `certified` flag that marks a measure as a
-  human-blessed governance checkpoint — is a design goal of ADR-0021 but is **not
+  human-blessed governance checkpoint — is a design goal but is **not
   yet implemented**; `DatasetMeasureSchema` has no `certified` field today.
 - **Derived measures** are first-class but *closed*: they reference other
   measures by name only (`ratio` / `sum` / `difference` / `product`).
@@ -253,6 +251,104 @@ in place of `field`:
 - Comparing each record's duration against a value held on another object (an
   SLA target per ticket type, say) is not part of it.
 
+### Balance measures
+
+A stock report shows the quantity at the start of the period, what moved in it,
+and the quantity at its end. A measure reads only the records of the period, so
+the first and the last need `balance`:
+
+```ts
+dimensions: [
+  { name: 'item', field: 'item', type: 'lookup' },
+  { name: 'posted_on', field: 'posted_on', type: 'date' },
+],
+measures: [
+  { name: 'opening_qty', aggregate: 'sum', field: 'quantity', balance: { at: 'start' } },
+  { name: 'moved_qty', aggregate: 'sum', field: 'quantity' },
+  { name: 'closing_qty', aggregate: 'sum', field: 'quantity', balance: { at: 'end' } },
+]
+```
+
+- `at: 'start'` reads every record before the first day of the period, and
+  `at: 'end'` every record through its last day. The opening plus the movement is
+  always the closing.
+- The period is the one the reader chose: the report's `dateRange`, or the
+  dashboard's and the widget's date conditions on the same field. Stated twice,
+  the narrower one holds, as it does for every other measure.
+
+  | The period | `at: 'start'` | `at: 'end'` |
+  | :--- | :--- | :--- |
+  | A start and an end | Before the start | Through the end |
+  | An end only | `0` | Through the end |
+  | A start only | Before the start | Every record that has a date |
+  | None ("All time") | `0` | Every record, with or without a date |
+
+- `dimension` names the date the period is on, one of the dataset's
+  `type: 'date'` dimensions. Leave it out when the dataset has exactly one. With
+  none or several, a balance that names no dimension is refused when the dataset
+  is parsed.
+- `aggregate` is `sum` or `count`. A measure `filter` and the grouping work as for
+  any measure, and a `derived` measure can name balances in `of`. A group with
+  only earlier records is still a line: 40 at the start, nothing moved, 40 at
+  the end.
+- A `compareTo` column and a total take the balance at the ends of their own
+  period.
+- A click on a balance opens the records it read, not those of the period.
+- A balance cannot be split by its own date: a stock at the end of each month is
+  not offered yet. Such a selection, and a condition on that date which is not a
+  plain bound (inside `$or` or `$not`, a single day, or another field of the
+  record as the bound), is refused with
+  `400 DATASET_INVALID` naming the measure.
+- Only a dataset query computes it. A query of the cube
+  (`POST /analytics/query`) that names a balance measure is refused with
+  `400 INVALID_FIELD`.
+
+### A sum with the opposite sign
+
+A stock ledger holds what goes out as a quantity below zero, and a report shows
+it above zero, under *Sold*. `reverseSign: true` turns the sign of a `sum`:
+
+```ts
+{ name: 'sold_qty', aggregate: 'sum', field: 'quantity', filter: { reason: 'sale' }, reverseSign: true },
+```
+
+- Records that add up to -9 are answered as 9, and records that add up to 9 as
+  -9.
+- Totals, order, a `compareTo` column and a `derived` measure all go by the number
+  shown. It works together with a measure `filter` and with `balance`.
+- A click opens the records of the sum. The list shows the stored values, so 9
+  opens records of -4 and -5. A `derived` measure that turns the sign opens none,
+  because a derived measure has no records of its own.
+- Only a `sum` takes it. Only a dataset query computes it: a query of the cube
+  (`POST /analytics/query`) that names such a measure is refused with
+  `400 INVALID_FIELD`.
+
+### Totals over different units or currencies
+
+A quantity whose unit is each record's own (`unitMode: 'record'`) is never added
+up over units, and an amount in each record's own currency
+(`currencyMode: 'record'`) is never added up over currencies. Put the unit or the
+currency among the dimensions, and each row has its number.
+
+A total of such a report or widget keeps the measures that can be added up. The
+others are empty there, and the cell says why:
+
+| Item | Unit | Quantity | Value |
+|---|---|---|---|
+| Bolt | kg | 10 | 300 |
+| Bolt | lb | 7 | 200 |
+| **Total** | | — | **500** |
+
+- A total that groups by the unit, such as one column of a matrix with the units
+  across, has its number.
+- The cell is empty even when all records happen to share one unit, so a report
+  does not change its shape with a filter.
+- A `derived` measure over such a measure has no total either.
+- In the answer the cell is `null`, and the entry of `totals` names the measure
+  with the reason: `notAdded: { quantity: 'unit' }`, or `'currency'`.
+- Without the unit or the currency among the dimensions, the rows themselves are
+  still refused with `400 INVALID_FIELD`.
+
 ### Creating one in Studio
 
 A package author does not have to leave the Studio to get a dataset over the
@@ -262,15 +358,16 @@ widget inspector's both carry a **New dataset** button. Its dialog asks for:
 - a **name** (the identifier is derived from it and stays editable);
 - the **object** the dataset reads, preselected when the package has exactly
   one;
-- optionally the fields to **group by** (select, radio, boolean, lookup and
-  master-detail fields, one dimension each) and the number fields to
+- optionally the fields to **group by** (select, radio, boolean, lookup,
+  master-detail, date and datetime fields, one dimension each; a date is grouped
+  by month, which the dataset designer can change) and the number fields to
   **total** (one `sum` measure each).
 
 It saves an ordinary `dataset` draft in the package, published with the rest of
 the package, and the picker selects it. Every dataset written this way counts
 its records (a `count` measure), so a report or a chart can bind it at once.
 Nothing is derived without the author: there are no implicit datasets. Joins,
-filters, date dimensions and derived measures are edited afterwards on the
+filters, other date groupings and derived measures are edited afterwards on the
 dataset's page in Studio's **All metadata** area.
 
 While no dataset reads one of the package's objects, the Studio pickers say so
@@ -373,7 +470,7 @@ capability the inline single-object query could never reach:
 Joins are **derived from the dataset's `include` declarations**: list the relationship
 paths to join (`include: ['account', 'account.owner']`), and dimensions/measures then
 reference fields along them by **dotted path** (`account.owner.region`). Only declared
-paths are joinable. Paths may chain **multiple to-one hops** (ADR-0071 — declaring
+paths are joinable. Paths may chain **multiple to-one hops** (declaring
 `account.owner` implicitly includes `account`), are capped at **3 join hops (4 objects)**,
 and are **to-one only**; to-many traversal is rejected (aggregate the many-side as its
 own measure instead).
@@ -451,7 +548,7 @@ dataset is unchanged: a caller who may not query it is refused by the query
 itself (`403`).
 
 A stored row of the name that two or more holders could own is no one holder's
-customization (ADR-0150 D4). A row bound to no package is declined at each
+customization. A row bound to no package is declined at each
 holder's address for a dataset, so it changes no answer: the name is judged as
 if the row were not there. An App's customization-pair row that names none of
 the App's modules makes each module's own address refuse the name until the row
@@ -496,6 +593,9 @@ measure values by hand:
   result `fields`, so a KPI or chart legend reads "Total Spent / $616,000"
   rather than "spent_sum / 616000". The renderer applies the `format` at display
   time (it can't be baked into the numeric row value charts plot).
+  Zeros after the point are always drawn (`0,0.00`: 12 reads `12.00`); zeros in
+  brackets are drawn only when the number has them (`0,0.[00000]`: 12 reads `12`,
+  10.785 reads `10.785`).
   A measure that declares `polarity` (`higher`, `lower` or `neutral`: which
   direction of change is good news) carries it on its column too, so a
   period-over-period delta on a lower-is-better KPI draws a rise as bad news;
@@ -503,7 +603,7 @@ measure values by hand:
 
 ## Migrating from inline queries
 
-ADR-0021's terminal state is **one** author-facing shape, and the cutover is now
+There is **one** author-facing shape, and the cutover is now
 complete: `report`, `dashboard` widgets, and list-view charts are all
 dataset-bound today (`ReportSchema`, `DashboardWidgetSchema`,
 `ListChartConfigSchema` in `packages/spec/src/ui`). The migration ran in two

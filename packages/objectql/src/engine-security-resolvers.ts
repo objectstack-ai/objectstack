@@ -32,7 +32,9 @@
  * engine.
  *
  * The module imports `engine.ts` for types only, so the two modules form no
- * evaluation cycle. `index.ts` re-exports nothing from this module.
+ * evaluation cycle. It imports one function of `engine-master-detail-related.ts`,
+ * which `engine.ts` imports before this module and whose own header covers
+ * its cycle with `engine.ts`. `index.ts` re-exports nothing from this module.
  */
 
 import { formulaWorkCalendarsFor } from './formula-work-calendars.js';
@@ -46,12 +48,24 @@ import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { EvalOptionLabels } from '@objectstack/formula';
 import { declaredOptionLabels, readerOptionLabels } from './formula-option-labels.js';
+import { readRowBlanks } from './declared-fields.js';
 import { SECURITY_SERVICE_SOURCE_SLOT, applyFormulaPlan, computeStoredExpressions, planFormulaProjection, planStoredExpressions, undeclaredRelatedFields } from './engine-top-level.js';
 import type {
   FieldOwnedFileReadAuthorizer, FormulaFaultSink, FormulaPlanEntry, FormulaRelated, HeldFileResolver,
   ReadableIdsChain, ReadableIdsSecurity, ReadableIdsSecurityResolution, WriteWallVerdict,
 } from './engine-top-level.js';
+import { markStoredExpressionHops } from './engine-master-detail-related.js';
 import type { ObjectQL } from './engine.js';
+
+/**
+ * Answers a caller's effective object permissions, object name to entry.
+ * `grantsOnly` asks for what the caller's permission sets grant, before an
+ * object's own `requiredPermissions` are applied; a resolver may ignore it.
+ */
+export type EffectiveObjectPermissionsResolver = (
+  context: unknown,
+  options?: { readonly grantsOnly?: boolean },
+) => Promise<unknown>;
 
 /**
  * The `ObjectQL` members the bodies of {@link SecurityResolversFacet} read — every one of
@@ -121,7 +135,7 @@ export class SecurityResolversFacet {
   }
 
   /** The body of `ObjectQL#registerEffectiveObjectPermissionsResolver`; the method's docblock there is its contract. */
-  static registerEffectiveObjectPermissionsResolver(this: Pick<SecurityResolversHost, '_effectiveObjectPermissionsResolver' | 'logger'>, fn: (context: unknown) => Promise<unknown>): void {
+  static registerEffectiveObjectPermissionsResolver(this: Pick<SecurityResolversHost, '_effectiveObjectPermissionsResolver' | 'logger'>, fn: EffectiveObjectPermissionsResolver): void {
     this._effectiveObjectPermissionsResolver = fn;
     this.logger.debug('Registered effective object-permission resolver for current_user.can()');
   }
@@ -329,7 +343,8 @@ export class SecurityResolversFacet {
    * [#24197] The related rows a formula plan reads ONE hop through a
    * reference field, resolved for a whole page of `rows` at once — the
    * formula half of {@link resolveOneHopRelated}, read under the CALLER's
-   * own authority.
+   * own authority for a `formula`, and with the platform's rights for a stored
+   * computed field (below).
    *
    * ## What it costs
    *
@@ -347,12 +362,41 @@ export class SecurityResolversFacet {
    * That is the declared depth (a second hop is not loaded — the lint refuses
    * one written out, this refuses one reached through a formula), and it is
    * what keeps two objects whose titles read each other from recursing.
+   *
+   * ## Whose rights read the hop (#46116; ADR-0079, addendum of 2026-12-27)
+   *
+   * A `formula` is computed on each read and handed to that reader, so its hop
+   * is read under the reader's own context. A stored computed field is
+   * computed once, on a write, and read by everyone afterwards, so its hop is
+   * read with the platform's rights: `isSystem: true` on the write's own
+   * context, the shape the roll-up recompute uses, so the transaction, the
+   * organization and the time zone stay the write's. The value is not handed
+   * to the writer by this read: what a reader is served is decided when the
+   * record is read. A plan is read that way only when every entry of it that
+   * reads a hop is a stored one ({@link FormulaPlanEntry.stored}); a plan
+   * holding a `formula` hop too is read under the context it came with.
+   *
+   * Which rows that read may return follows the reference. A link the write
+   * itself sets counts only when the writer's own read returns the linked row;
+   * the caller says which rows it does not return (`NamedReferenceReads`). A
+   * `master_detail`, `lookup` or `user` link that already stands is read as it
+   * stands. A `tree` parent is read only when the writer's own read returns
+   * it, also when it already stands. A row that read does not return computes
+   * blank, as a row that does not exist does. The loader decides it per
+   * reference ({@link resolveOneHopRelated}), so one plan can hold both.
+   *
+   * The same door either way, so nothing else differs: the read set is the
+   * named, declared fields; a hop into a stored metadata body is not read; and
+   * the related object's formulas read no hop of their own.
    */
   static async resolveFormulaRelated(this: Pick<SecurityResolversHost, '_registry' | 'formulaHopReads' | 'resolveOneHopRelated'>, schema: any, plan: readonly FormulaPlanEntry[], rows: ReadonlyArray<Record<string, unknown> | undefined | null>, context: unknown, query?: EngineQueryOptions): Promise<FormulaRelated | undefined> {
     const wanted = new Map<string, Set<string>>();
+    // [#46116] Whether every entry that reads a hop is a stored computed field.
+    let storedOnly = true;
     for (const entry of plan) {
       if (entry.hopConflict) continue;
       for (const [fk, named] of entry.hops ?? []) {
+        if (entry.stored !== true) storedOnly = false;
         let set = wanted.get(fk);
         if (!set) wanted.set(fk, (set = new Set()));
         for (const name of named) set.add(name);
@@ -384,6 +428,13 @@ export class SecurityResolversFacet {
       for (const name of missing) named.delete(name);
       if (named.size === 0) wanted.delete(fk);
     }
+    // [#46116] A stored computed field's hop is read with the platform's rights
+    // (see the docblock). The door stays the formula's, so the one-hop mark and
+    // the stored-metadata-body refusal hold for it as they do for a formula.
+    // The loader is handed the write's own context beside the mark: it reads
+    // the value with the platform's rights, and it asks the writer's own read
+    // which rows, for a reference it does not read as the link stands.
+    if (storedOnly) markStoredExpressionHops(wanted);
     const lookup = wanted.size > 0
       ? await this.resolveOneHopRelated(schema, wanted, rows, context, 'caller')
       : () => undefined;
@@ -413,6 +464,7 @@ export class SecurityResolversFacet {
       relatedFor: (plan, records) => this.resolveFormulaRelated(schema, plan, records, context),
       optionLabelsFor: (plan) => declaredOptionLabels(schema, plan),
       workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, context),
+      blanks: readRowBlanks(schema),
     });
   }
 
@@ -424,8 +476,8 @@ export class SecurityResolversFacet {
    * serves the object to the same reader — see {@link readerOptionLabels}.
    * `undefined` when no formula of `plan` calls `label()`.
    */
-  static formulaOptionLabels(this: Pick<SecurityResolversHost, 'i18nService'>, schema: unknown, plan: FormulaPlanEntry[], context: { locale?: string } | undefined): EvalOptionLabels | undefined {
-    return readerOptionLabels(schema, plan, context?.locale, this.i18nService);
+  static formulaOptionLabels(this: Pick<SecurityResolversHost, 'i18nService' | '_registry'>, schema: unknown, plan: FormulaPlanEntry[], context: { locale?: string } | undefined): EvalOptionLabels | undefined {
+    return readerOptionLabels(schema, plan, context?.locale, this.i18nService, this._registry);
   }
 
   /**

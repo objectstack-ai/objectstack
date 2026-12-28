@@ -83,6 +83,7 @@ const es = {
         runFlow: 'Ejecutar flujo',
         failed: 'Falló',
         waitingForInput: 'Esperando entrada',
+        completedWithFailures: 'completada, pasos con error: {{failed}}',
         result: 'Resultado',
         pausedAtScreen: 'Esta ejecución está en pausa en la pantalla {{node}}.',
         continueRun: 'Continuar ejecución',

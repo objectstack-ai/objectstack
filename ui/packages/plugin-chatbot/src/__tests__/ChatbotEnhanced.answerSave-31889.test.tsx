@@ -366,6 +366,57 @@ describe('Saved questions side panel (objectstack#31889)', () => {
     expect(calls[1]).toEqual({ url: '/api/v1/ai/saved-questions/q1/run', method: 'POST' });
   });
 
+  it('draws a rerun summary as a table in labels, with its query, never as JSON', async () => {
+    const run = (result: unknown) =>
+      stubRoutes((c) =>
+        c.method === 'GET'
+          ? ok({ questions: QUESTIONS })
+          : ok({ question: 'Open deals by stage', toolName: 'aggregate_data', result }),
+      );
+    const summary = {
+      rows: [
+        { stage: 'closed_won', stage__label: 'Closed Won', count: 2, sum_amount: 1294000 },
+        { stage: null, count: 1, sum_amount: 500, sum_amount__formatted: '$500' },
+      ],
+      totalGroups: 2,
+      fieldLabels: { stage: 'Stage', amount: 'Amount' },
+      source: {
+        ...source('deal'),
+        groupBy: ['stage'],
+        aggregations: [{ function: 'count' }, { function: 'sum', field: 'amount' }],
+      },
+    };
+    const cells = (panel: HTMLElement) =>
+      within(panel).getAllByRole('row').map((r) => Array.from(r.children).map((c) => c.textContent));
+    const runFirst = async () => {
+      const { unmount } = render(<ChatbotEnhanced messages={[]} conversationId="c1" saveAnswers />);
+      const panel = await openPanel();
+      fireEvent.click(await within(panel).findByRole('button', { name: 'Run: Open deals by stage' }));
+      await waitFor(() => expect(panel.querySelector('[data-saved-question-result]')).not.toBeNull());
+      return { panel, unmount };
+    };
+
+    run(summary);
+    const first = await runFirst();
+    expect(cells(first.panel)).toEqual([
+      ['Stage', 'Count', 'Amount Sum'],
+      ['Closed Won', '2', '1,294,000'],
+      ['—', '1', '$500'],
+    ]);
+    expect(within(first.panel).getByTestId('answer-source')).toBeInTheDocument();
+    first.unmount();
+
+    // A result that lacks a column its source names is not a table to draw.
+    run({ ...summary, rows: [{ stage: 'closed_won', count: 2 }] });
+    const second = await runFirst();
+    expect(within(second.panel).queryByRole('table')).toBeNull();
+    second.unmount();
+
+    run({ ...summary, rows: [] });
+    const third = await runFirst();
+    expect(third.panel).toHaveTextContent('No data');
+  });
+
   it('deletes a saved question and drops it from the list', async () => {
     const calls = stubRoutes((c) => {
       if (c.method === 'GET') return ok({ questions: QUESTIONS });

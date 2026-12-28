@@ -28,10 +28,14 @@
  * normalization step is covered separately in `useActionModal.test.ts`.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { renderHook, act, cleanup, render, screen, within } from '@testing-library/react';
 import React from 'react';
-import { MetadataCtx } from '@object-ui/react';
+// The first load of this module is paid here, during collection, and not inside a case's clock.
+import '@objectstack/formula/eval-permissions';
+import { ActionProvider, MetadataCtx } from '@object-ui/react';
+import { PageTitleHostContext } from '@object-ui/components';
+import { I18nProvider } from '@object-ui/i18n';
 import { useActionModal } from '../useActionModal';
 
 const LOG_CALL_PAGE = { name: 'log_call', type: 'utility', label: 'Log a Call' };
@@ -192,5 +196,192 @@ describe('useActionModal — a modal target names a page, only (objectstack#6739
 
     expect(r.success).toBe(false);
     expect(r.error).toBe('Modal action has no target to open.');
+  });
+});
+
+/**
+ * objectstack#45856 — the container draws the page's title, so the page says it
+ * nowhere below. A container with no title of its own leaves it to the page.
+ */
+describe('useActionModal — a page opened from an action shows its title once (objectstack#45856)', () => {
+  const BODY = 'Pick the new owner';
+  // The react tier is off here, so this page's body is the tier's notice. The
+  // title is the page frame's, drawn the same with the tier on or off.
+  const TIER_OFF = 'React pages are disabled on this deployment';
+  const react = { name: 'handover', label: 'Hand over', kind: 'react', regions: [], source: 'function Page() { return null; }' };
+  const html = { name: 'handover', label: 'Hand over', kind: 'html', regions: [], source: `<flex><p>${BODY}</p></flex>` };
+  const full = {
+    name: 'handover', label: 'Hand over', kind: 'full',
+    regions: [{ name: 'main', components: [{ type: 'element:text', properties: { content: BODY } }] }],
+  };
+
+  afterEach(cleanup);
+
+  /** The page behind its action, opened by the real handler. `hostDrawsTitle`: what the page behind the dialog was told. */
+  async function openPage(page: Record<string, unknown>, target: unknown, hostDrawsTitle = false) {
+    const { wrapper: Metadata } = makeWrapper({ page: [page] });
+    let open!: (schema: unknown) => Promise<unknown>;
+    function Host() {
+      const { modalHandler, modalElement } = useActionModal();
+      React.useEffect(() => { open = modalHandler; }, [modalHandler]);
+      return <ActionProvider>{modalElement}</ActionProvider>;
+    }
+    render(
+      <Metadata>
+        <PageTitleHostContext.Provider value={hostDrawsTitle}><Host /></PageTitleHostContext.Provider>
+      </Metadata>,
+    );
+    await act(async () => { void open(target); });
+    const dialog = within(await screen.findByRole('dialog'));
+    await dialog.findByText(page.kind === 'react' ? TIER_OFF : BODY);
+    return dialog.getAllByRole('heading', { name: 'Hand over' }).map((h) => h.tagName);
+  }
+
+  it.each([
+    ['a react page', { ...react, type: 'app' }],
+    ['a react page with no type', react],
+    ['an html page', { ...html, type: 'app' }],
+    ['an ordinary page', { ...full, type: 'app' }],
+  ])('%s, by its name, as an action opens it: the dialog title alone', async (_case, page) => {
+    expect(await openPage(page, 'handover')).toEqual(['H2']);
+  });
+
+  it.each(['center', 'fullscreen', 'side', 'bottom'])('placement %s: the container draws the one title', async (placement) => {
+    expect(await openPage({ ...react, type: 'app' }, { targetName: 'handover', placement })).toEqual(['H2']);
+  });
+
+  it.each(['center', 'side', 'bottom'])('placement %s with no title of its own: the page draws it', async (placement) => {
+    expect(await openPage({ ...react, type: 'app' }, { targetName: 'handover', placement, title: '' }, true)).toEqual(['H1']);
+  });
+});
+
+/**
+ * objectstack#39768: the dialog handed the page over with its kind in `type`
+ * alone, so `PageRenderer` drew an app, home or utility page as a record page:
+ * the record width, and no description anywhere.
+ */
+describe('useActionModal — a page in a dialog is drawn as its own kind (objectstack#39768)', () => {
+  const BODY = 'Pick the new owner';
+  const page = (extra: Record<string, unknown>) => ({
+    name: 'handover', label: 'Hand over', description: 'Give this account to a colleague',
+    regions: [{ name: 'main', components: [{ type: 'element:text', properties: { content: BODY } }] }],
+    ...extra,
+  });
+
+  afterEach(cleanup);
+
+  async function open(item: Record<string, unknown>, target: unknown = 'handover') {
+    const { wrapper: Metadata } = makeWrapper({ page: [item] });
+    let run!: (schema: unknown) => Promise<unknown>;
+    function Host() {
+      const { modalHandler, modalElement } = useActionModal();
+      React.useEffect(() => { run = modalHandler; }, [modalHandler]);
+      return <ActionProvider>{modalElement}</ActionProvider>;
+    }
+    render(<Metadata><Host /></Metadata>);
+    await act(async () => { void run(target); });
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText(BODY);
+    return dialog;
+  }
+  const kindOf = (dialog: HTMLElement) => dialog.querySelector('[data-page-type]')?.getAttribute('data-page-type');
+
+  it.each(['app', 'home', 'utility'])('an `%s` page: its own layout, and its description once, under the title', async (type) => {
+    const dialog = await open(page({ type }));
+    expect(kindOf(dialog)).toBe(type);
+    expect(within(dialog).getAllByText('Give this account to a colleague')).toHaveLength(1);
+    expect(dialog.getAttribute('aria-describedby')).toBe(within(dialog).getByText('Give this account to a colleague').id);
+  });
+
+  it('a description written per language is drawn in the reader\'s', async () => {
+    const dialog = await open(page({ type: 'home', description: { en: 'Written in English', 'zh-CN': '中文说明' } }));
+    expect(within(dialog).getByText('Written in English')).toBeTruthy();
+  });
+
+  it('a description the action passes wins over the page\'s', async () => {
+    const dialog = await open(page({ type: 'utility' }), { targetName: 'handover', description: 'From the action' });
+    expect(within(dialog).getByText('From the action')).toBeTruthy();
+    expect(within(dialog).queryByText('Give this account to a colleague')).toBeNull();
+  });
+
+  it.each([['record', { type: 'record' }], ['no', {}]])('control: a page of %s type stays a record page, with no description', async (_kind, extra) => {
+    const dialog = await open(page(extra));
+    expect(kindOf(dialog)).toBe('record');
+    expect(within(dialog).queryByText('Give this account to a colleague')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#46385: a title may be written as a map of languages. Each
+ * container drew it as it was, which React refuses, so an error stood in place
+ * of the page.
+ */
+describe('useActionModal: a title written per language (objectstack#46385)', () => {
+  const BODY = 'Scan the first box';
+  const LABEL = { en: 'Receive goods', 'zh-CN': '收货' };
+  const page = (label: unknown) => ({
+    name: 'receive', type: 'utility', label,
+    regions: [{ name: 'main', components: [{ type: 'element:text', properties: { content: BODY } }] }],
+  });
+
+  afterEach(cleanup);
+
+  async function open(target: unknown, { language = 'zh', label = LABEL as unknown } = {}) {
+    const { wrapper: Metadata } = makeWrapper({ page: [page(label)] });
+    let run!: (schema: unknown) => Promise<unknown>;
+    function Host() {
+      const { modalHandler, modalElement } = useActionModal();
+      React.useEffect(() => { run = modalHandler; }, [modalHandler]);
+      return <ActionProvider>{modalElement}</ActionProvider>;
+    }
+    render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+        <Metadata><Host /></Metadata>
+      </I18nProvider>,
+    );
+    await act(async () => { void run(target); });
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText(BODY);
+    return dialog;
+  }
+  const titles = (dialog: HTMLElement) => within(dialog).getAllByRole('heading').map((h) => h.textContent);
+
+  describe.each(['center', 'fullscreen', 'side', 'bottom'])('placement %s', (placement) => {
+    it('the page\'s label is drawn in the reader\'s language, and names the container', async () => {
+      const dialog = await open({ targetName: 'receive', placement });
+      expect(titles(dialog)).toEqual(['收货']);
+      expect(dialog).toHaveAccessibleName('收货');
+    });
+
+    it('a title and a description the action passes are drawn the same way', async () => {
+      const dialog = await open({
+        targetName: 'receive', placement,
+        title: { en: 'Receive at the dock', 'zh-CN': '月台收货' },
+        description: { en: 'One box at a time', 'zh-CN': '一次一箱' },
+      });
+      expect(titles(dialog)).toEqual(['月台收货']);
+      expect(dialog).toHaveAccessibleDescription('一次一箱');
+    });
+  });
+
+  it('a string target, as a stored action carries it, opens the same page', async () => {
+    expect(titles(await open('receive'))).toEqual(['收货']);
+  });
+
+  it('a language the map does not hold falls back to English', async () => {
+    expect(titles(await open('receive', { language: 'fr' }))).toEqual(['Receive goods']);
+  });
+
+  it('a title over content the action brings itself is drawn in the reader\'s language', async () => {
+    const dialog = await open({ title: LABEL, content: page('Not the title') });
+    expect(titles(dialog)).toEqual(['收货']);
+  });
+
+  it('a map that holds no text leaves the title to the page', async () => {
+    const { wrapper } = makeWrapper({ page: [page(LABEL)] });
+    const { result } = renderHook(() => useActionModal(), { wrapper });
+    let d: any;
+    await act(async () => { d = await result.current.resolveModalTarget({ targetName: 'receive', title: {} }); });
+    expect(d.title).toBe('Receive goods');
   });
 });

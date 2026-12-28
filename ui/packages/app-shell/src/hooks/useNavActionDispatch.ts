@@ -57,6 +57,7 @@
 
 import { useCallback } from 'react';
 import { toast } from 'sonner';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { useAction } from '@object-ui/react';
 import type { NavigationItem } from '@object-ui/types';
 import { useMetadata } from '../providers/MetadataProvider.js';
@@ -86,6 +87,7 @@ export function useNavActionDispatch(
 ): (item: NavigationItem) => void {
   const { execute } = useAction();
   const { getItem } = useMetadata();
+  const { t } = useObjectTranslation();
   const confirmUndeclared = options?.confirmUndeclared;
 
   return useCallback((item: NavigationItem) => {
@@ -99,7 +101,7 @@ export function useNavActionDispatch(
       // can reach here naming nothing.
       if (!actionName) {
         console.warn('[nav] action item has no actionDef.actionName — nothing to dispatch', item?.id);
-        toast.error('This menu item is not configured to run an action.');
+        toast.error(t('actions.nav.notConfigured', { defaultValue: 'This menu item is not configured to run an action.' }));
         return;
       }
 
@@ -110,13 +112,13 @@ export function useNavActionDispatch(
           : getItem('action', actionName))) as ActionDefLike | null;
       } catch (err) {
         console.warn(`[nav] failed to resolve action '${actionName}'`, err);
-        toast.error(`Could not load action "${actionName}".`);
+        toast.error(t('actions.nav.loadFailed', { defaultValue: 'Could not load action "{{name}}".', name: actionName }));
         return;
       }
 
       if (!def) {
         console.warn(`[nav] action '${actionName}' is not defined — nav item ${item?.id} cannot run`);
-        toast.error(`Action "${actionName}" is not defined.`);
+        toast.error(t('actions.nav.notDefined', { defaultValue: 'Action "{{name}}" is not defined.', name: actionName }));
         return;
       }
 
@@ -143,8 +145,8 @@ export function useNavActionDispatch(
         await execute(dispatch as never);
       } catch (err) {
         console.warn(`[nav] action '${actionName}' failed`, err);
-        toast.error(`Action "${actionName}" failed to run.`);
+        toast.error(t('actions.nav.runFailed', { defaultValue: 'Action "{{name}}" failed to run.', name: actionName }));
       }
     })();
-  }, [execute, getItem, packageId, confirmUndeclared]);
+  }, [execute, getItem, packageId, confirmUndeclared, t]);
 }

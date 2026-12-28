@@ -99,6 +99,8 @@ const RULE_CASES: ReadonlyArray<{ id: string; what: string; object?: string; nam
 /** One row each rule matches, and one no rule does: what a person sees of these is what the rules leave them. */
 const RULE_ROWS = [{ assignee: 'ada', team: 'b' }, { assignee: 'bo', team: 'a' }, { assignee: 'bo', team: 'b' }];
 
+const COMPANY_MODELS = ['company_read', 'company_read_write', 'public_read_company_write'];
+
 const PIN_APP: any = {
   // A namespace, so an adjustment can be saved to the app's `.custom` pair (ADR-0146 D3).
   manifest: { id: 'com.pin.impact', name: 'Access-impact door pins', version: '1.0.0', namespace: 'pin' },
@@ -106,6 +108,12 @@ const PIN_APP: any = {
     { name: 'pin_account', label: 'Account', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } },
     { name: 'pin_opportunity', label: 'Opportunity', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } },
     { name: 'pin_lead', label: 'Lead', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } },
+    ...COMPANY_MODELS.map((sharingModel) => (
+      { name: `pin_${sharingModel}`, label: sharingModel, sharingModel, fields: { name: { type: 'text', label: 'Name' } } })),
+    // An owner of its own and no company: adjustable, and "own company" has nothing to go by.
+    { name: 'pin_no_company', label: 'No company', sharingModel: 'private', ownership: 'none',
+      fields: { name: { type: 'text', label: 'Name' }, owner_id: { type: 'lookup', label: 'Owner', reference: 'sys_user' } } },
+    { name: 'pin_upgraded', label: 'Upgraded', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } },
     { name: 'pin_contact', label: 'Contact', sharingModel: 'private', fields: { stage: { type: 'text', label: 'Stage' } } },
     {
       name: 'pin_project', label: 'Project', sharingModel: 'private',
@@ -128,6 +136,8 @@ const PIN_APP: any = {
   permissions: [
     { name: 'pin_sales_user', label: 'Sales user', objects: { pin_account: SALES, pin_opportunity: SALES, pin_lead: SALES } },
     // The member baseline (the app's default set): read of accounts.
+    { name: 'pin_company_reader', label: 'Company reader', objects: Object.fromEntries(['pin_account', 'pin_upgraded', ...COMPANY_MODELS.map((m) => `pin_${m}`)]
+      .map((object) => [object, { allowRead: true, allowEdit: true }])) },
     { name: 'pin_read_only', label: 'Read only', isDefault: true, objects: { pin_account: { allowRead: true } } },
     {
       name: 'pin_contributor', label: 'Contributor',
@@ -261,6 +271,8 @@ beforeAll(async () => {
   await engine.insert('sys_user_permission_set', { user_id: 'usr_project_finance', permission_set: 'pin_project_finance', organization_id: org }, sys);
   await seedPerson('usr_project_liaison', 'Liaison Contributor', 'member', ['pin_contributor_role']);
   await engine.insert('sys_user_permission_set', { user_id: 'usr_project_liaison', permission_set: 'pin_liaison', organization_id: org }, sys);
+  await seedPerson('usr_company_reader', 'Company Reader', 'member', []);
+  await engine.insert('sys_user_permission_set', { user_id: 'usr_company_reader', permission_set: 'pin_company_reader', organization_id: org }, sys);
   // S26: a manager.
   await seedPerson('usr_manager', 'Manager One', 'member', ['pin_manager']);
   // Row-level rules: one holder of each case's position as it is, and one of it as proposed.
@@ -368,6 +380,58 @@ describe('[ADR-0168] the access-impact door over HTTP', () => {
     expect(chen.gained.records).toEqual([{ object: 'pin_account', from: 'private', to: 'read' }]);
     // An external member meets the owner-only floor whatever the default.
     expect(personOf(res.body.data, 'usr_li_na')?.changed ?? false).toBe(false);
+  });
+
+  // This organization has no company, so "own company" is everyone (two companies: the dogfood file
+  // `own-company-default-46270`, beside what each person then reads and changes).
+  for (const [value, met] of [['company_read', 'read'], ['company_read_write', 'public'], ['public_read_company_write', 'public']] as const) {
+    it(`a default visibility of ${value} is previewed: from it, to it, and back to the app's`, async () => {
+      const readerAfter = async (object: string, sharingModel: string | null) => {
+        const res = await impact({ sharingModel: { object, sharingModel } });
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(AccessImpactAnswerSchema.safeParse(res.body.data).success).toBe(true);
+        return personOf(res.body.data, 'usr_company_reader');
+      };
+      expect((await readerAfter('pin_account', value)).gained.records).toEqual([{ object: 'pin_account', from: 'private', to: met }]);
+      const object = `pin_${value}`;
+      expect((await readerAfter(object, 'private')).lost.records).toEqual([{ object, from: met, to: 'private' }]);
+      expect((await readerAfter(object, null)).changed).toBe(false);
+    });
+  }
+
+  it('⛔ an "own company" value the save refuses is no preview either: the records name no company', async () => {
+    for (const sharingModel of COMPANY_MODELS) {
+      const preview = await impact({ sharingModel: { object: 'pin_no_company', sharingModel } });
+      expect(preview.status, JSON.stringify(preview.body)).toBe(400);
+      expect(preview.body.error).toMatchObject({ code: 'VALIDATION_ERROR', details: { reason: 'records_name_no_company' } });
+      const save = await as(adminToken, 'PUT', '/security/object-default-visibility/pin_no_company', { sharingModel, confirmWidening: true, changeNote: 'pin' });
+      expect(save.status, JSON.stringify(save.body)).toBe(400);
+      expect(save.body.error.message).toBe(`${preview.body.error.message} Nothing was saved.`);
+    }
+    // The object itself is adjustable: every other value is previewed.
+    expect((await impact({ sharingModel: { object: 'pin_no_company', sharingModel: 'public_read' } })).status).toBe(200);
+  });
+
+  it('a value still in force after an upgrade took the company off the records is compared as it is enforced', async () => {
+    const save = await as(adminToken, 'PUT', '/security/object-default-visibility/pin_upgraded', { sharingModel: 'company_read', confirmWidening: true, changeNote: 'pin' });
+    expect(save.status, JSON.stringify(save.body)).toBe(200);
+    const readerAfter = async (sharingModel: string | null) => {
+      const res = await impact({ sharingModel: { object: 'pin_upgraded', sharingModel } });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return personOf(res.body.data, 'usr_company_reader');
+    };
+    // CONTROL: with a company on the records, and none in the organization, "own company" is everyone.
+    expect((await readerAfter(null)).lost.records).toEqual([{ object: 'pin_upgraded', from: 'read', to: 'private' }]);
+
+    const owner = engine.registry.getObjectOwner('pin_upgraded');
+    engine.registry.registerObject({
+      name: 'pin_upgraded', label: 'Upgraded', sharingModel: 'private', ownership: 'none',
+      fields: { name: { type: 'text', label: 'Name' }, owner_id: { type: 'lookup', label: 'Owner', reference: 'sys_user' } },
+    }, owner.packageId, owner.namespace, 'own');
+    const entry = await as(adminToken, 'GET', '/security/object-default-visibility/pin_upgraded');
+    expect(entry.body.data, JSON.stringify(entry.body)).toMatchObject({ effective: 'company_read', appDefault: 'private', adjustable: true });
+    expect((await readerAfter(null)).changed).toBe(false);
+    expect((await readerAfter('public_read')).gained.records).toEqual([{ object: 'pin_upgraded', from: 'private', to: 'read' }]);
   });
 
   it('pages: the first page names the total and says it is truncated', async () => {

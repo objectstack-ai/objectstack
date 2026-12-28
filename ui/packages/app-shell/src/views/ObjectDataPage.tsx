@@ -33,10 +33,10 @@
  */
 
 import * as React from 'react';
-import { Link, useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { Link, useHref, useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { ListView, conditionCandidatesOf, conditionOptionsOf, useLookupValueNames } from '@object-ui/plugin-list';
 import { relatedCreateSeedOf } from '@object-ui/plugin-detail/core';
-import { useNavigationOverlay, useRowPredicate, useSpecUiRenderSchemasWhen } from '@object-ui/react';
+import { useNavigationOverlay, useRowPredicate, useSpecUiRenderSchemasWhen, RelatedRecordActionsProvider, type RelatedRecordActionsValue } from '@object-ui/react';
 import {
   Button,
   Empty,
@@ -68,7 +68,7 @@ import {
   applyListStateParams,
   LIST_FILTER_PARAM,
   type ListStatePatch,
-  type ListUrlFieldGate,
+  listFieldGate,
   type ListUrlState,
 } from './userFilterUrlState.js';
 import {
@@ -86,6 +86,7 @@ import {
   defaultCalendarFromObject,
   defaultGalleryFromObject,
 } from './InterfaceListPage.js';
+import { documentHref } from './documentHref.js';
 import { RecordDetailView } from './RecordDetailView.js';
 import { AssistantIcon } from '../layout/assistantIcon.js';
 import { useChatDockControl } from '../layout/chatDockControl.js';
@@ -108,6 +109,7 @@ import {
   PREVIEW_QUERY_VALUE,
 } from '../preview/PreviewModeContext.js';
 import { usePreviewListDataSource } from '../preview/unpublishedObjectReads.js';
+import { DesignModeRecords, designModeRecordSource, useDesignModeRecordRefusal, useHeldInDesignMode } from './designModeRecords.js';
 import { useTenancyPosture } from '../hooks/useTenancyPosture.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import { useToolbarFocusAfterReset } from './ListDraftActions.js';
@@ -117,6 +119,8 @@ import type { RowCrudPredicates } from '../utils/crudAffordances.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
 import type { RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
 import { RECORD_PREVIEW_DEFAULT_WIDTH, RECORD_PREVIEW_WIDTH_KEY } from './recordDrawerContext.js';
+import { createReadsParent, useTrailParentRecord } from './useTrailParentRecord.js';
+import { useExportGrantLink } from './setup/exportGrantLink.js';
 import {
   RECORD_FORM_LINK_PARAM,
   RECORD_FORM_OBJECT_PARAM,
@@ -341,7 +345,10 @@ function addressPanelFilterConditionCount(searchParams: URLSearchParams): number
  */
 export const TRAIL_NEW_PARENT_READ_TIMEOUT_MS = 5000;
 
+const callNow = (go: () => void): void => go();
+
 export function ObjectDataPage({ dataSource, objects }: any) {
+  const exportGrantLink = useExportGrantLink();
   const { appName, objectName } = useParams();
   const { t, language } = useObjectTranslation();
   // objectstack#35624 — the app Save as view saves the new view into.
@@ -349,6 +356,8 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   const metadataLocale = useMetadataLocale();
   const { objectLabel, objectPluralLabel, fieldLabel, translateOptions } = useObjectLabel();
   const navigate = useNavigate();
+  // The router's root href, basename included (`documentHref`).
+  const routerRootHref = useHref('/');
   const [searchParams, setSearchParams] = useSearchParams();
   // The spec schemas the list state a URL carries is judged by, loaded on
   // demand (#40029): only an address that carries a filter, sort or grouping
@@ -380,7 +389,9 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   // objectstack#34807 — in the draft preview the list reads its object
   // definition with the draft-only fields marked, so a column on one is drawn
   // empty instead of refusing the whole list query; outside it, the adapter.
-  const listDataSource = usePreviewListDataSource(dataSource, objectDef);
+  // objectstack#46438 — in the app's Design mode this list changes no record either.
+  const designModeRefusal = useDesignModeRecordRefusal();
+  const listDataSource = designModeRecordSource(usePreviewListDataSource(dataSource, objectDef), designModeRefusal);
 
   // ADR-0047 filter persistence — same wiring as InterfaceListPage: the
   // `uf_*` chips are restored with the list's seed (below), once per object
@@ -442,9 +453,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
     if (reset) {
       listSeedRef.current = { key: listSeedKey, state: {}, reset: true };
     } else {
-      const acceptField: ListUrlFieldGate = (field: string) =>
-        !!objectDef.fields?.[field]
-        && (!perms.isLoaded || perms.checkField(objectDef.name, field, 'read'));
+      const acceptField = listFieldGate(objectDef, perms);
       const state = parseListStateParams(searchParams, acceptField, listUrlSchemas);
       const carried = addressPanelFilterConditionCount(searchParams);
       const refusedPanelFilter = carried > 0 && (state.filters?.conditions.length ?? 0) < carried;
@@ -642,6 +651,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   // object) has no record surface: its rows open nothing.
   const recordServed = servesRecordRead(objectName, perms);
   const openRecordForm = useRecordFormOpener();
+  const startNew = useHeldInDesignMode(callNow);
   const phone = usePhoneViewport();
   const recordUrl = React.useCallback(
     (id: string | number) =>
@@ -711,11 +721,22 @@ export function ObjectDataPage({ dataSource, objects }: any) {
       const id = record?.id ?? record?._id;
       if (id == null || id === '') return;
       const isMod = !!(event && (event.metaKey || event.ctrlKey || event.button === 1));
-      if (isMod) { window.open(recordUrl(id), '_blank'); return; }
+      if (isMod) { window.open(documentHref(routerRootHref, recordUrl(id)), '_blank'); return; }
       openRecordPage(id);
     },
-    [recordServed, recordUrl, openRecordPage],
+    [recordServed, recordUrl, routerRootHref, openRecordPage],
   );
+  // The record's address for the list, as the interface list page publishes it:
+  // the name is a real link only where a host does, and only a link opens in a
+  // new tab. This page's own object alone: a lookup keeps its plain value.
+  const recordLinks = React.useMemo<RelatedRecordActionsValue>(() => {
+    const opens = (target: string) => recordServed && target === objectName;
+    return {
+      resolve: () => ({}),
+      recordHref: (target, id) => (opens(target) ? documentHref(routerRootHref, recordUrl(id)) : null),
+      openRecord: (target, id) => { if (opens(target)) handleRecordClick({ id }); },
+    };
+  }, [recordServed, objectName, routerRootHref, recordUrl, handleRecordClick]);
   // The name cell's 「在侧边打开」: the record in the side drawer over the list,
   // for a row with a record surface on a desktop. A phone opens every record
   // as its page, so it draws no icon.
@@ -819,6 +840,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
         rowHeight: true,
         group: true,
         hideFields: true,
+        ...(designModeRefusal === null ? {} : { editInline: false }),
       },
       showRecordCount: true,
       // Deliberately NO `onSortChange` / `onFilterChange` persistence hooks in
@@ -826,7 +848,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
       // The list's own changes go to the ADDRESS only, through `ListView`'s
       // host callbacks below (objectstack#36408).
     };
-  }, [objectDef, columns, urlFilters, listSeed, kanban, calendar, gallery, userFilters, allowedVisualizations]);
+  }, [objectDef, columns, urlFilters, listSeed, kanban, calendar, gallery, userFilters, allowedVisualizations, designModeRefusal]);
 
   // "Save as view" — the one exit into the workspace: materialize the current
   // URL conditions as a new saved view, then navigate to it. Resolves whether
@@ -919,12 +941,14 @@ export function ObjectDataPage({ dataSource, objects }: any) {
    * a different surface drew the button.
    *
    * BINDING: a toolbar predicate evaluates ONCE per toolbar against the record
-   * of the scope the toolbar sits in — and this surface, like the standalone
-   * object list, has NO record in scope. `null` is therefore passed
-   * deliberately: a predicate reading `record.*` has nothing to bind, faults,
-   * and — per the fail-closed rule — hides the button, exactly as the spec
-   * spells out. Predicates over the host scope (`os.user.*` / `features.*`)
-   * bind normally and are the meaningful shape here.
+   * of the scope the toolbar sits in. A list opened from a record's related
+   * list has that record in scope: New creates its child, so the predicate
+   * reads it (objectstack#45599), and it is fetched only when one is declared.
+   * Any other list has NO record in scope, like the standalone object list, and
+   * `null` is passed deliberately: a predicate reading `record.*` has nothing
+   * to bind, faults, and — per the fail-closed rule — hides the button, exactly
+   * as the spec spells out. Predicates over the host scope (`os.user.*` /
+   * `features.*`) bind normally on both.
    *
    * LAYERING: surfaced only when the object-level verdict already passed. A
    * predicate may not RE-OPEN what the bucket, the effective API operations
@@ -936,20 +960,27 @@ export function ObjectDataPage({ dataSource, objects }: any) {
    */
   const objectCanCreate = newVerdict.allowed;
   const createPredicates: RowCrudPredicates | undefined = newVerdict.predicates;
+  const createParent = useTrailParentRecord(
+    dataSource,
+    sourceField && createReadsParent(createPredicates) ? source : undefined,
+  ) ?? null;
+  const createParentFields = sourceDef?.fields;
   /** `visibleWhen` — fails CLOSED, declared-ness by `?? true` rather than by
    *  truthiness, so `visibleWhen: false` (the objectui#3492 shape) hides "New"
    *  instead of reading as "ungated". The `true` default is a boolean, which
    *  the evaluator short-circuits without touching the engine. */
-  const createVisible = useRowPredicate(createPredicates?.visibleWhen ?? true, null, {
+  const createVisible = useRowPredicate(createPredicates?.visibleWhen ?? true, createParent, {
     fallback: false,
+    fields: createParentFields,
     warnOnError: true,
     label: 'builtin:create:visibleWhen',
   });
   /** `disabledWhen` — fails SOFT (an unevaluable predicate must not grey a
    *  button forever), with the `!= null` declared-ness gate OUTSIDE the
    *  evaluation so `disabledWhen: ''` reads as "no condition", not "disable". */
-  const createDisabledPred = useRowPredicate(createPredicates?.disabledWhen, null, {
+  const createDisabledPred = useRowPredicate(createPredicates?.disabledWhen, createParent, {
     fallback: false,
+    fields: createParentFields,
     warnOnError: true,
     label: 'builtin:create:disabledWhen',
   });
@@ -1007,7 +1038,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   const newButton = objectCanCreate && createVisible ? (
     <Button
       size="sm"
-      onClick={() => {
+      onClick={() => startNew(() => {
         // objectstack#35601 — under a source, New is that record's child:
         // the record form overlay, linked to it (as the related list's New).
         if (source && sourceField) {
@@ -1053,7 +1084,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
           return;
         }
         navigate('../new', { relative: 'path' });
-      }}
+      })}
       disabled={createDisabled || newPending}
       aria-busy={newPending || undefined}
       className="shadow-none gap-1.5 h-8 sm:h-9"
@@ -1119,9 +1150,16 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               </span>
             </span>
           }
-          subtitle={t('console.objectData.description', {
-            defaultValue: 'URL-defined data slice — not bound to any saved view.',
-          })}
+          // The page cannot tell a menu entry from a typed address, so the
+          // sentence holds for both, and only a filtered page has one
+          // (objectstack#42846).
+          subtitle={
+            urlFilters.length > 0
+              ? t('console.objectData.description', {
+                  defaultValue: 'Shows only the records that match the filters below.',
+                })
+              : undefined
+          }
           // The object's tile, in the colour the menu draws it in (objectstack#35985).
           iconTile={<ObjectIconTile size="lg" icon={(objectDef as any)?.icon} color={(objectDef as any)?.color} />}
           actions={
@@ -1203,7 +1241,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
                 <button
                   type="button"
                   onClick={() => removeUrlFilter(field)}
-                  className="ml-0.5 rounded-full hover:bg-muted p-0.5"
+                  className="ms-0.5 rounded-full hover:bg-muted p-0.5"
                   aria-label={t('console.objectData.removeFilter', {
                     defaultValue: 'Remove filter {{field}}',
                     field: fieldName,
@@ -1220,7 +1258,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               type="button"
               variant="ghost"
               size="sm"
-              className="ml-auto h-6 gap-1 px-1.5 text-xs text-muted-foreground"
+              className="ms-auto h-6 gap-1 px-1.5 text-xs text-muted-foreground"
               onClick={handleResetView}
               // Every reset ends here, before the address says so: focus is not held by it meanwhile.
               disabled={conditionsAreSourced || !!toolbarFocus}
@@ -1235,44 +1273,50 @@ export function ObjectDataPage({ dataSource, objects }: any) {
 
       <div className="flex-1 min-h-0 overflow-auto">
         {schema && (
-          <ListView
-            // objectstack#36577 — one list per seed: a new object or a
-            // 「Reset」 remounts it on the address it was seeded from.
-            key={listSeedKey}
-            schema={schema as any}
-            dataSource={listDataSource}
-            userFilterSelections={listUserFilterSelections}
-            onUserFilterSelectionsChange={handleUserFilterSelectionsChange}
-            // objectstack#36408 — the list's search, Filter panel, sort and
-            // grouping: opened from the address, and every change written
-            // back to it (replace). `schema` carries the address's sort and
-            // grouping, so this page's own defaults — no sort, no grouping —
-            // are handed apart: the address's sort is no default this page
-            // declares (the list draws no 「Reset to default」 for it).
-            initialSearchTerm={listSeed?.search}
-            initialFilters={listSeed?.filters}
-            viewDefaults={DATA_PAGE_LIST_DEFAULTS}
-            onSearchChange={(search: string) => writeListUrlState({ search })}
-            onFilterChange={(filters) => writeListUrlState({ filters })}
-            // No sort is this page's own default, so a cleared sort leaves the address.
-            onSortChange={(sort) => writeListUrlState({ sort: sort.length > 0 ? sort : null })}
-            onGroupingChange={(grouping) => writeListUrlState({ grouping: grouping ?? null })}
-            onRowClick={handleRecordClick}
-            conditionRowEnd={toolbarFocus}
-            // objectstack#35854 — the name opens the full page; the icon
-            // beside it, on hover, opens the record in the side drawer.
-            recordLinkAdornment={recordLinkAdornment}
-            onRowsChange={handleListRowsChange}
-            onTotalChange={handleListTotalChange}
-            onTotalDeclined={handleListTotalDeclined}
-            // objectstack#33317 — a list-only object's rows open nothing, so
-            // the grid draws them no record link and no Open.
-            rowOpensRecord={recordServed}
-            // objectstack#35727 — the address conditions are this page's own
-            // 「Filtered by」 tags; the list filters on them and draws no
-            // second, locked chip for them.
-            hostDrawnConditionFields={urlFilters.map(([field]) => field)}
-          />
+          <RelatedRecordActionsProvider value={recordLinks}>
+            <DesignModeRecords refusal={designModeRefusal}>
+            <ListView
+              // objectstack#36577 — one list per seed: a new object or a
+              // 「Reset」 remounts it on the address it was seeded from.
+              key={listSeedKey}
+              schema={schema as any}
+              dataSource={listDataSource}
+              userFilterSelections={listUserFilterSelections}
+              onUserFilterSelectionsChange={handleUserFilterSelectionsChange}
+              // objectstack#36408 — the list's search, Filter panel, sort and
+              // grouping: opened from the address, and every change written
+              // back to it (replace). `schema` carries the address's sort and
+              // grouping, so this page's own defaults — no sort, no grouping —
+              // are handed apart: the address's sort is no default this page
+              // declares (the list draws no 「Reset to default」 for it).
+              initialSearchTerm={listSeed?.search}
+              initialFilters={listSeed?.filters}
+              viewDefaults={DATA_PAGE_LIST_DEFAULTS}
+              onSearchChange={(search: string) => writeListUrlState({ search })}
+              onFilterChange={(filters) => writeListUrlState({ filters })}
+              // No sort is this page's own default, so a cleared sort leaves the address.
+              onSortChange={(sort) => writeListUrlState({ sort: sort.length > 0 ? sort : null })}
+              onGroupingChange={(grouping) => writeListUrlState({ grouping: grouping ?? null })}
+              onRowClick={handleRecordClick}
+              conditionRowEnd={toolbarFocus}
+              exportGrantLink={exportGrantLink}
+              // objectstack#35854 — the name opens the full page; the icon
+              // beside it, on hover, opens the record in the side drawer.
+              recordLinkAdornment={recordLinkAdornment}
+              onRowsChange={handleListRowsChange}
+              onTotalChange={handleListTotalChange}
+              onTotalDeclined={handleListTotalDeclined}
+              // objectstack#33317 — a list-only object's rows open nothing, so
+              // the grid draws them no record link and no Open.
+              rowOpensRecord={recordServed}
+              // objectstack#35727 — the address conditions are this page's own
+              // 「Filtered by」 tags; the list filters on them and draws no
+              // second, locked chip for them.
+              hostDrawnConditionFields={urlFilters.map(([field]) => field)}
+              editingHeld={designModeRefusal === null ? undefined : 'designMode'}
+            />
+            </DesignModeRecords>
+          </RelatedRecordActionsProvider>
         )}
       </div>
 

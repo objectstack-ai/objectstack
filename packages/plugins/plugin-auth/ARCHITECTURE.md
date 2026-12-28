@@ -136,13 +136,12 @@ const plugin = new AuthPlugin({
   baseUrl: 'http://localhost:3000',
   
   // OAuth providers - just configuration, no implementation needed
-  providers: [
-    {
-      id: 'google',
+  socialProviders: {
+    google: {
       clientId: process.env.GOOGLE_CLIENT_ID,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-    }
-  ],
+    },
+  },
   
   // Advanced features - just enable, no implementation needed
   plugins: {

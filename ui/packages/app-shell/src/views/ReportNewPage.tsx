@@ -177,7 +177,7 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
           return await pickPackage();
         } catch (err) {
           if (!isRuntimeCreateNotSaved(err)) throw err;
-          const refusal = runtimeCreateRefusalText(err, 'report', metadataLocale);
+          const refusal = runtimeCreateRefusalText(err, metadataLocale);
           if (!refusal) return null;
           throw Object.assign(new Error(refusal), { cause: err });
         }
@@ -194,7 +194,7 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
         packageId = await pickPackage();
       } catch (err) {
         if (!isRuntimeCreateNotSaved(err)) throw err;
-        const refusal = runtimeCreateRefusalText(err, 'report', metadataLocale);
+        const refusal = runtimeCreateRefusalText(err, metadataLocale);
         if (refusal) toast.error(t('form.saveError'), { description: refusal });
         return false;
       }
@@ -259,6 +259,14 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
                 reason,
               })
             : tFormat('engine.studio.data.appMenu.failedNoApp', metadataLocale, { object, reason }),
+        );
+      }
+      if (join.kind === 'skipped' && join.why === 'several-areas') {
+        toast.info(
+          tFormat('engine.studio.data.appMenu.severalAreas', metadataLocale, {
+            object: pickLocalized(label, language) || name,
+            app: navItemLabelText(join.app.label, metadataLocale) || join.app.name,
+          }),
         );
       }
       await refresh().catch(() => {});

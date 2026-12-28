@@ -86,6 +86,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
+import { subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 import { fetchCommits, isCommitStoreUnreachable, type CommitEntry } from '../../preview/commitHistory.js';
 import { useHistoryActorNames } from '../item-tools/historyActors.js';
 import { AppMark, type AppMarkApp } from '../../layout/AppMark.js';
@@ -192,27 +193,29 @@ type HistoryRead =
 /**
  * The publishes of `target`, newest first as the server lists them. Read while
  * `enabled` (the history tab is open) and again whenever `refreshKey` changes;
- * a list already read stays on screen during the re-read.
+ * a list already read stays on screen during the re-read. A failed read is
+ * read again on the pulse the connection notice's Retry sends.
  */
 function usePublishHistory(target: string, refreshKey: unknown, enabled: boolean): HistoryRead {
   const [read, setRead] = React.useState<{ target: string; read: HistoryRead } | null>(null);
+  const [again, setAgain] = React.useState(0);
+  const failed = enabled && read?.read.state === 'failed';
+  React.useEffect(() => (failed ? subscribeMetadataRefresh(() => setAgain((n) => n + 1)) : undefined), [failed]);
   React.useEffect(() => {
     if (!enabled) return;
-    let cancelled = false;
-    fetchCommits(target).then(
+    const gone = new AbortController();
+    fetchCommits(target, gone.signal).then(
       (commits) => {
-        if (!cancelled) setRead({ target, read: { state: 'read', commits } });
+        if (!gone.signal.aborted) setRead({ target, read: { state: 'read', commits } });
       },
       (e: unknown) => {
-        if (cancelled) return;
+        if (gone.signal.aborted) return;
         const error = e instanceof Error ? e.message : String(e);
         setRead({ target, read: { state: 'failed', error, unreachable: isCommitStoreUnreachable(e) } });
       },
     );
-    return () => {
-      cancelled = true;
-    };
-  }, [target, refreshKey, enabled]);
+    return () => gone.abort();
+  }, [target, refreshKey, enabled, again]);
   // Another package's answer is never shown as this one's.
   return read !== null && read.target === target ? read.read : { state: 'loading' };
 }
@@ -473,7 +476,7 @@ export function StudioPackageOverviewPage({
                     if (!beforeNavigate()) return;
                     navigate(appHomePath(packageAppSegment(packageId, apps, firstApp)));
                   }}
-                  className="text-left underline underline-offset-2 hover:text-foreground/80"
+                  className="text-start underline underline-offset-2 hover:text-foreground/80"
                 >
                   {navItemLabelText(firstApp.label, locale) || firstApp.name}
                 </button>,
@@ -534,7 +537,7 @@ export function StudioPackageOverviewPage({
               {t('engine.studio.packageMenu.revert', locale)}
             </button>
             {revertReason !== null && (
-              <p id={revertReasonId} data-testid="studio-overview-revert-reason" className="max-w-xs text-right text-xs text-muted-foreground">
+              <p id={revertReasonId} data-testid="studio-overview-revert-reason" className="max-w-xs text-end text-xs text-muted-foreground">
                 {revertReason}
               </p>
             )}

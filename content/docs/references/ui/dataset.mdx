@@ -1,7 +1,7 @@
 ---
 title: Dataset schema — UI Protocol reference
 navTitle: Dataset
-description: "Analytics Dataset — the one semantic layer. Reference for Dataset, DatasetDimension, DatasetDurationUnit and 5 more: every property with its type and default."
+description: "Analytics Dataset — the one semantic layer. Reference for Dataset, DatasetDimension, DatasetDurationUnit and 6 more: every property with its type and default."
 ---
 
 {/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
@@ -40,8 +40,8 @@ member: a synonym may not equal another member's name, label or synonym.
 ## TypeScript Usage
 
 ```typescript
-import { DatasetSchema, DatasetDimensionSchema, DatasetDurationUnit, DatasetMeasureSchema, DatasetMeasureDurationSchema, DatasetMeasurePolarity, DatasetMemberSynonymsSchema, DerivedMeasureOp } from '@objectstack/spec/ui';
-import type { Dataset, DatasetDimension, DatasetDurationUnit, DatasetMeasure, DatasetMeasureDuration, DatasetMeasurePolarity, DatasetMemberSynonyms } from '@objectstack/spec/ui';
+import { DatasetSchema, DatasetDimensionSchema, DatasetDurationUnit, DatasetMeasureSchema, DatasetMeasureBalanceSchema, DatasetMeasureDurationSchema, DatasetMeasurePolarity, DatasetMemberSynonymsSchema, DerivedMeasureOp } from '@objectstack/spec/ui';
+import type { Dataset, DatasetDimension, DatasetDurationUnit, DatasetMeasure, DatasetMeasureBalance, DatasetMeasureDuration, DatasetMeasurePolarity, DatasetMemberSynonyms } from '@objectstack/spec/ui';
 
 // Validate data
 const result = DatasetSchema.parse(data);
@@ -95,11 +95,13 @@ const result = DatasetSchema.parse(data);
 | **aggregate** | `Enum<'count' \| 'sum' \| 'avg' \| 'min' \| 'max' \| 'count_distinct'>` | optional | Aggregation (sum/avg/count/...); omit when `derived` is set |
 | **field** | `string` | optional | Aggregated field: a base field, a relationship path, or "*" for a count; optional for count(*). Never a SQL expression. |
 | **filter** | `any` | optional |  |
-| **format** | `string` | optional | Numeral pattern for a NUMERIC measure — grouping, decimals, percent; e.g. "0,0.00", "0.0%". An amount takes its symbol from `currency`, not from a "$" in the pattern. A DATE-valued measure never reads a date pattern: `"YYYY-MM-DD"` renders that arm's default face. A date or datetime value reads `format` as a display style — `short` or `relative`, honoured on both. |
+| **format** | `string` | optional | Numeral pattern for a NUMERIC measure — grouping, decimals, percent; e.g. "0,0.00", "0.0%". Decimals in brackets show only when the number has them: "0,0.[00000]" draws at most five and no zeros at the end, "0,0.00[000]" two to five. An amount takes its symbol from `currency`, not from a "$" in the pattern. A DATE-valued measure never reads a date pattern: `"YYYY-MM-DD"` renders that arm's default face. A date or datetime value reads `format` as a display style — `short` or `relative`, honoured on both. |
 | **currency** | `string` | optional | Display currency code (ISO 4217) |
 | **polarity** | `Enum<'higher' \| 'lower' \| 'neutral'>` | optional | Which direction of change is good news: higher (rise green, fall red), lower (fall green, rise red) or neutral (no good/bad colour). Colours a period-over-period delta; undeclared keeps rise green, fall red. |
 | **derived** | `{ op: Enum<'ratio' \| 'sum' \| 'difference' \| 'product'>; of: string[] }` | optional |  |
 | **duration** | `{ from: string; to: string; unit: Enum<'seconds' \| 'minutes' \| 'hours' \| 'days'> }` | optional | Time between two datetime columns of each record (`{ from, to, unit }`), reduced by `aggregate` (avg / min / max / sum). Records with either instant null are excluded. Replaces `field`. |
+| **balance** | `{ at: Enum<'start' \| 'end'>; dimension?: string }` | optional | Read everything up to one end of the chosen period instead of what falls within it (`{ at, dimension? }`): `at: "start"` is every record before its first day, `at: "end"` every record through its last day. For `sum` and `count`. A stock or an account balance at the start and end of a report. |
+| **reverseSign** | `boolean` | optional | Answer the sum with the opposite sign: records that add up to -9 show 9. For `sum` only. Totals, order, comparison and derived measures use the number shown, and it opens the same records as the sum. |
 | **synonyms** | `string[]` | optional | Words a person uses for this member in a question (e.g. ["收入", "销售额", "revenue"]), matched after normalization and never rendered. Each trimmed, non-empty, at most 60 characters; at most 20. Within one dataset a synonym may not equal another member's name, label or synonym. |
 | **description** | `string \| Record<string, string>` | optional | Business definition of this measure in plain language — one or two sentences on what it is and when to use it (e.g. "已赢单金额合计，按成交日期归月；不含报价中与已丢单"). Never a prompt or an instruction to an AI. At most 500 characters per locale. |
 
@@ -162,11 +164,13 @@ const result = DatasetSchema.parse(data);
 | **aggregate** | `Enum<'count' \| 'sum' \| 'avg' \| 'min' \| 'max' \| 'count_distinct'>` | optional | Aggregation (sum/avg/count/...); omit when `derived` is set |
 | **field** | `string` | optional | Aggregated field: a base field, a relationship path, or "*" for a count; optional for count(*). Never a SQL expression. |
 | **filter** | `any` | optional |  |
-| **format** | `string` | optional | Numeral pattern for a NUMERIC measure — grouping, decimals, percent; e.g. "0,0.00", "0.0%". An amount takes its symbol from `currency`, not from a "$" in the pattern. A DATE-valued measure never reads a date pattern: `"YYYY-MM-DD"` renders that arm's default face. A date or datetime value reads `format` as a display style — `short` or `relative`, honoured on both. |
+| **format** | `string` | optional | Numeral pattern for a NUMERIC measure — grouping, decimals, percent; e.g. "0,0.00", "0.0%". Decimals in brackets show only when the number has them: "0,0.[00000]" draws at most five and no zeros at the end, "0,0.00[000]" two to five. An amount takes its symbol from `currency`, not from a "$" in the pattern. A DATE-valued measure never reads a date pattern: `"YYYY-MM-DD"` renders that arm's default face. A date or datetime value reads `format` as a display style — `short` or `relative`, honoured on both. |
 | **currency** | `string` | optional | Display currency code (ISO 4217) |
 | **polarity** | `Enum<'higher' \| 'lower' \| 'neutral'>` | optional | Which direction of change is good news: higher (rise green, fall red), lower (fall green, rise red) or neutral (no good/bad colour). Colours a period-over-period delta; undeclared keeps rise green, fall red. |
 | **derived** | `{ op: Enum<'ratio' \| 'sum' \| 'difference' \| 'product'>; of: string[] }` | optional |  |
 | **duration** | `{ from: string; to: string; unit: Enum<'seconds' \| 'minutes' \| 'hours' \| 'days'> }` | optional | Time between two datetime columns of each record (`{ from, to, unit }`), reduced by `aggregate` (avg / min / max / sum). Records with either instant null are excluded. Replaces `field`. |
+| **balance** | `{ at: Enum<'start' \| 'end'>; dimension?: string }` | optional | Read everything up to one end of the chosen period instead of what falls within it (`{ at, dimension? }`): `at: "start"` is every record before its first day, `at: "end"` every record through its last day. For `sum` and `count`. A stock or an account balance at the start and end of a report. |
+| **reverseSign** | `boolean` | optional | Answer the sum with the opposite sign: records that add up to -9 show 9. For `sum` only. Totals, order, comparison and derived measures use the number shown, and it opens the same records as the sum. |
 | **synonyms** | `string[]` | optional | Words a person uses for this member in a question (e.g. ["收入", "销售额", "revenue"]), matched after normalization and never rendered. Each trimmed, non-empty, at most 60 characters; at most 20. Within one dataset a synonym may not equal another member's name, label or synonym. |
 | **description** | `string \| Record<string, string>` | optional | Business definition of this measure in plain language — one or two sentences on what it is and when to use it (e.g. "已赢单金额合计，按成交日期归月；不含报价中与已丢单"). Never a prompt or an instruction to an AI. At most 500 characters per locale. |
 
@@ -177,6 +181,25 @@ const result = DatasetSchema.parse(data);
 | **from** | `string` | ✅ | The earlier instant: a datetime field of the dataset's own object, by its bare name. |
 | **to** | `string` | ✅ | The later instant: a datetime field of the dataset's own object, by its bare name. |
 | **unit** | `Enum<'seconds' \| 'minutes' \| 'hours' \| 'days'>` | ✅ | Unit of the result: the measure answers a number of these (1.5 with "days" is a day and a half). |
+
+### Nested Shape: `DatasetMeasure.balance`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **at** | `Enum<'start' \| 'end'>` | ✅ | Which end of the period the balance is taken at: `start` reads every record before its first day, `end` every record through its last day. |
+| **dimension** | `string` | optional | The date dimension of this dataset whose period is meant (declared `type: 'date'`); omitted = the dataset's one date dimension. |
+
+
+---
+
+## DatasetMeasureBalance
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **at** | `Enum<'start' \| 'end'>` | ✅ | Which end of the period the balance is taken at: `start` reads every record before its first day, `end` every record through its last day. |
+| **dimension** | `string` | optional | The date dimension of this dataset whose period is meant (declared `type: 'date'`); omitted = the dataset's one date dimension. |
 
 
 ---

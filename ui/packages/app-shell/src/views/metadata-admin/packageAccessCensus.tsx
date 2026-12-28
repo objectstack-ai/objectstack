@@ -30,7 +30,7 @@
 
 import * as React from 'react';
 import { Checkbox, Label } from '@object-ui/components';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from './metadataClientFactory.js';
 import { t, tFormat, type SupportedLocale } from './i18n.js';
 
 /** One adjusted cell in force, as the census door serves it. */
@@ -79,7 +79,7 @@ export type PackageAccessCensusState =
 
 /** `GET /api/v1/security/package-access-census?package=ID`. */
 export async function readPackageAccessCensus(packageId: string): Promise<PackageAccessCensus> {
-  const res = await createAuthenticatedFetch()(
+  const res = await consoleApiFetch()(
     `/api/v1/security/package-access-census?package=${encodeURIComponent(packageId)}`,
     { credentials: 'include', headers: { Accept: 'application/json' } },
   );
@@ -214,6 +214,8 @@ const CELL_KEYS: Record<string, string> = {
   allowCreate: 'cellCreate',
   allowEdit: 'cellEdit',
   allowDelete: 'cellDelete',
+  allowDeleteOwn: 'cellDeleteOwn',
+  allowRestoreOwnDeleted: 'cellRestoreOwnDeleted',
   allowExport: 'cellExport',
   viewAllRecords: 'cellViewAll',
   modifyAllRecords: 'cellModifyAll',
@@ -352,7 +354,7 @@ export function PackageAccessCensusSummary({
           {tightenings.length > 0 && (
             <div data-testid="pkg-census-tightenings">
               <p>{tFormat(`${K}.tightenings`, locale, { count: tightenings.length })}</p>
-              <ul className="ml-4 grid max-h-32 list-disc gap-0.5 overflow-y-auto">
+              <ul className="ms-4 grid max-h-32 list-disc gap-0.5 overflow-y-auto">
                 {tightenings.map((a, i) => (
                   <li key={`${a.type}:${a.name}:${a.cell ?? ''}:${i}`} className="break-words" data-testid="pkg-census-tightening">
                     {describeCensusAdjustment(a, locale)}
@@ -364,7 +366,7 @@ export function PackageAccessCensusSummary({
           {visibility.length > 0 && (
             <div data-testid="pkg-census-visibility">
               <p>{tFormat(`${K}.visibility`, locale, { count: visibility.length })}</p>
-              <ul className="ml-4 grid max-h-24 list-disc gap-0.5 overflow-y-auto">
+              <ul className="ms-4 grid max-h-24 list-disc gap-0.5 overflow-y-auto">
                 {visibility.map((a) => (
                   <li key={`vis:${a.name}`} className="break-words" data-testid="pkg-census-visibility-item">
                     {describeCensusAdjustment(a, locale)}
@@ -382,7 +384,7 @@ export function PackageAccessCensusSummary({
       {references.length > 0 && (
         <div className="grid gap-1 rounded-md border p-2 text-xs" data-testid="pkg-census-references">
           <p>{tFormat(`${K}.references`, locale, { count: references.length, app })}</p>
-          <ul className="ml-4 grid max-h-24 list-disc gap-0.5 overflow-y-auto">
+          <ul className="ms-4 grid max-h-24 list-disc gap-0.5 overflow-y-auto">
             {references.map((r, i) => (
               <li key={`${r.via}:${r.position}:${r.set}:${i}`} className="break-words" data-testid="pkg-census-reference">
                 {describeReference(r, locale)}

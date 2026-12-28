@@ -83,6 +83,7 @@ const pt = {
         runFlow: 'Executar fluxo',
         failed: 'Falhou',
         waitingForInput: 'Aguardando entrada',
+        completedWithFailures: 'concluída, etapas com falha: {{failed}}',
         result: 'Resultado',
         pausedAtScreen: 'Esta execução está pausada na tela {{node}}.',
         continueRun: 'Continuar execução',

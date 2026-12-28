@@ -272,11 +272,13 @@ for (const s of SUBJECTS) for (const [kernel, environmentId] of KERNELS) {
       await expectRestored(p, s, {}, PAIR, 'v1');
     }, 60_000);
 
-    it('its package disabled since: refused naming it; enabled again, the same rollback restores it', async () => {
+    it('its package disabled since: refused with the enable as the remedy and no package id, as the request names none; enabled again, the same rollback restores it', async () => {
       const p = await deleted();
       p.engine.registry.disablePackage(PAIR);
       const answer = await expectRefused(p, s, {}, 'RESOURCE_CONFLICT', 409);
-      expect(answer.message).toContain(PAIR);
+      expect(answer.message).toContain('belongs to a disabled package');
+      expect(answer.message).toContain('PATCH /api/v1/packages/:id/enable');
+      expect(JSON.stringify(answer)).not.toContain(PAIR);
       p.engine.registry.enablePackage(PAIR);
       await expectRestored(p, s, {}, PAIR, 'v1');
     }, 60_000);
@@ -288,11 +290,14 @@ for (const s of SUBJECTS) for (const [kernel, environmentId] of KERNELS) {
       expect(answer.message).toContain(PAIR);
     }, 60_000);
 
-    it('recorded for the organization customization package, which takes no extension: refused', async () => {
+    it('recorded for the organization customization package, which takes no extension of an app\'s item: refused', async () => {
       const p = await deleted();
       await p.protocol.ensureOrganizationCustomizationPackage({});
       await p.engine.update('sys_metadata_history', { package_id: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID }, { where: { type: s.type, name: s.name }, multi: true, context: { isSystem: true } });
-      await expectRefused(p, s, {}, 'WRITABLE_PACKAGE_REQUIRED', 422);
+      // It takes an extension of Users and Organizations (objectstack#44447), so
+      // the app's object is refused by the body; a picklist, by the type.
+      if (s.type === 'object_extension') await expectRefused(p, s, {}, 'VALIDATION_ERROR', 400);
+      else await expectRefused(p, s, {}, 'WRITABLE_PACKAGE_REQUIRED', 422);
     }, 60_000);
 
     it('the package refuses the body now (it dropped the dependency that reaches the app): that refusal is the answer', async () => {

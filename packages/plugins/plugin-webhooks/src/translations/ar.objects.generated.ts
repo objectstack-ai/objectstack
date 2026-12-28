@@ -34,6 +34,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "الكائن",
         help: "الكائن الذي تؤدي تغييرات سجلاته إلى إرسال هذا الـ Webhook."
       },
+      record_company_id: {
+        label: "الشركة",
+        help: "إرسال تغييرات السجلات التي تنتمي إلى هذه الشركة فقط، دون الشركات التي تحتها. اتركه فارغًا لإرسال تغييرات جميع السجلات. لا يمكن اختيار الوحدة العليا للمجموعة."
+      },
       triggers: {
         label: "المشغّلات",
         help: "تغييرات السجلات التي ترسل هذا الـ Webhook. تعمل الخيارات الجماعية عند تحديث سجلات كثيرة أو حذفها دفعة واحدة، وترسل عدد السجلات التي تغيّرت بدلًا من السجلات نفسها.",
@@ -125,7 +129,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       active_webhook_has_trigger: {
-        message: "Choose at least one trigger. An active webhook with no trigger never sends anything. To keep it without triggers, switch Active off."
+        message: "اختر مشغّلًا واحدًا على الأقل. خطاف الويب النشط من دون مشغّل لا يرسل شيئًا أبدًا. للإبقاء عليه من دون مشغّلات، أوقف «نشط»."
+      },
+      company_webhook_has_no_bulk_trigger: {
+        message: "لا يمكن لخطاف الويب المقتصر على شركة استخدام المشغّلات الجماعية: يوضّح التغيير الجماعي عدد السجلات التي تغيّرت، لا الشركة التي تنتمي إليها. أزل المشغّلات الجماعية أو اترك «الشركة» فارغًا."
       }
     },
     _relatedLists: {

@@ -66,7 +66,7 @@ describe('[ADR-0155 O2] the catalog prime and the cast it puts on the inner read
     const { sql, bindings } = probe.compile(EXT, leafWhere());
     expect(sql).toBe(
       'select * from "srid_ext" where "id" in (select CAST(NULLIF("record_id", \'\') AS "pg_catalog"."int4") from "sys_record_share" '
-        + 'where "object_name" = $1 and "recipient_type" = $2 and "recipient_id" = $3 and "record_id" is not null and "record_id" <> $4)',
+        + 'where "object_name" = $1 and "recipient_type" = $2 and "recipient_id" = $3 and "record_id" is not null and NULLIF("record_id", $4) = "record_id")',
     );
     // The cast adds no parameter: the inner read binds what step 3's does.
     expect(bindings).toEqual([EXT, 'user', 'u9', '']);

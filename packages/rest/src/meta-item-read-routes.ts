@@ -116,6 +116,9 @@ import {
     // [#21476] The ADR-0106 fingerprint the admin read folds the reason into
     // — and [#22639] the list views the read gate withheld.
     objectFieldVisibilityFingerprint,
+    // Handler source is served to authors: what the gate withheld, folded
+    // into the cached read's validator.
+    withheldHandlerSources,
 } from '@objectstack/metadata-core';
 import type { GetMetaItemCachedRequest, GetMetaItemRequest, GetMetaItemsRequest } from '@objectstack/spec/api';
 import {
@@ -861,8 +864,12 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         // [#40942] …and a `skill`, served without its
                         // `instructions` to a caller who may not author
                         // metadata (`withheldSkillInstructions` folds it).
+                        // [#46075] …and an `action`, a `hook` and a `job`,
+                        // whose handler source is served to authors, as it is
+                        // on an `object`'s own actions
+                        // (`withheldHandlerSources` folds them all).
                         const audienceFolds = metaType === 'view' || metaType === 'object' || metaType === 'form'
-                            || metaType === 'skill';
+                            || metaType === 'skill' || metaType === 'action' || metaType === 'hook' || metaType === 'job';
                         // [ADR-0106 D1] And for an `action`: it is withheld
                         // from a caller who cannot read a field it binds, and
                         // that caller is answered as for a name with nothing
@@ -995,6 +1002,7 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                             audienceFingerprint = objectFieldVisibilityFingerprint([
                                 ...metaReadGate.withheldListViewNames(cachedDocument, verdict.document),
                                 ...metaReadGate.withheldSkillInstructions(cachedDocument, verdict.document),
+                                ...withheldHandlerSources(metaType, cachedDocument, verdict.document),
                             ]);
                             cachedDocument = verdict.document;
                         }

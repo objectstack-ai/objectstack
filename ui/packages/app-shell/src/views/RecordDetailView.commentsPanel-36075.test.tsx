@@ -28,7 +28,7 @@ import * as React from 'react';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, within, act, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -58,6 +58,8 @@ vi.mock('./MetadataInspector', () => ({
   useMetadataInspector: () => ({ showDebug: false, toggle: () => {} }),
 }));
 
+// The permission grammar these mounts judge with, loaded before the first one.
+import '@objectstack/formula/eval-permissions';
 import { I18nProvider } from '@object-ui/i18n';
 import { MetadataCtx } from '@object-ui/react';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
@@ -68,6 +70,7 @@ import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecord
 
 const OBJECT_NAME = 'crm_case';
 const NO_FEEDS = 'crm_note';
+const WITH_FILES = 'crm_deal';
 const RECORD_ID = 'case-41';
 const THREAD = `${OBJECT_NAME}:${RECORD_ID}`;
 
@@ -93,6 +96,7 @@ const FIELDS = { id: { type: 'text', label: 'Id' }, subject: { type: 'text', lab
 const OBJECTS = [
   { name: OBJECT_NAME, label: 'Case', fields: FIELDS },
   { name: NO_FEEDS, label: 'Note', fields: FIELDS, enable: { feeds: false } },
+  { name: WITH_FILES, label: 'Deal', fields: FIELDS, enable: { files: true } },
 ];
 
 const AUTHORED_PAGE = {
@@ -144,7 +148,7 @@ const PERMS = {
   hasAnyQueue: false,
   objectsUsingQueues: [],
   permissionSets: ['member'],
-  objects: { [OBJECT_NAME]: FULL, [NO_FEEDS]: FULL, sys_comment: FULL },
+  objects: { [OBJECT_NAME]: FULL, [NO_FEEDS]: FULL, [WITH_FILES]: FULL, sys_comment: FULL },
   fields: {},
 } as MePermissionsAuthenticatedResponse;
 
@@ -160,7 +164,14 @@ interface MountOptions {
 /** The router's location now, for the phone's `?comments=` entries. */
 function LocationProbe() {
   const location = useLocation();
-  return <span data-testid="location" data-search={location.search} data-pushed={String(!!(location.state as any)?.__commentsPushed)} />;
+  const navigate = useNavigate();
+  return (
+    <>
+      <span data-testid="location" data-search={location.search} data-pushed={String(!!(location.state as any)?.__commentsPushed)} />
+      <button type="button" data-testid="follow-link" onClick={() => navigate('?attachment=a1&comments=c1')} />
+      <button type="button" data-testid="browser-back" onClick={() => navigate(-1)} />
+    </>
+  );
 }
 
 async function mount({ objectName = OBJECT_NAME, pages = [], embedded = false, search = '', dataSource = makeDataSource() }: MountOptions = {}) {
@@ -563,6 +574,48 @@ describe('a comment notice opens the comments at its comment (objectstack#36410)
     fireEvent.click(panel(container)!.querySelector('[data-comments-panel-close]')!);
     await waitFor(() => expect(panel(container)).toBeNull());
     expect(search()).toBe('');
+  });
+
+  it("a link to one of the record's files: the attachments tab, and neither of the record's own comment surfaces (objectstack#46129)", async () => {
+    const { container } = await mount({ objectName: WITH_FILES, search: '?attachment=a1&comments=c-ada' });
+    expect(await within(container).findByRole('tab', { name: /Attachments/, selected: true })).toBeInTheDocument();
+    expect(panel(container)).toBeNull();
+    fireEvent.click(button(container)!);
+    await waitFor(() => expect(panel(container)).not.toBeNull());
+    expect(panel(container)!.querySelector('[data-comment-target="true"]')).toBeNull();
+    expect(search()).toBe('?attachment=a1&comments=c-ada');
+  });
+
+  it('a page of two strips: a link followed on the open record opens the attachments tab, Back returns; a tab picked moves its own strip alone (objectstack#46129)', async () => {
+    const strip = (id: string, items: Array<[string, string]>) => ({
+      type: 'page:tabs',
+      id,
+      properties: { items: items.map(([label, value]) => ({ label, value, children: [] })) },
+    });
+    const page = {
+      ...AUTHORED_PAGE,
+      name: 'deal_detail_page',
+      object: WITH_FILES,
+      regions: [{
+        name: 'main',
+        components: [
+          strip('one', [['First', 'first'], ['Second', 'second'], ['Attachments', 'attachments']]),
+          strip('two', [['Alpha', 'first'], ['Beta', 'second']]),
+        ],
+      }],
+    };
+    const { container } = await mount({ objectName: WITH_FILES, pages: [page] });
+    const tabs = within(container);
+    const selected = () => tabs.getAllByRole('tab', { selected: true }).map((tab) => tab.textContent);
+    await waitFor(() => expect(selected()).toEqual(['First', 'Alpha']));
+    fireEvent.mouseDown(tabs.getByRole('tab', { name: 'Second' }), { button: 0 });
+    await waitFor(() => expect(search()).toBe('?tab=second'));
+    expect(selected()).toEqual(['Second', 'Alpha']);
+    fireEvent.click(tabs.getByTestId('follow-link'));
+    await waitFor(() => expect(selected()[0]).toBe('Attachments'));
+    fireEvent.click(tabs.getByTestId('browser-back'));
+    await waitFor(() => expect(selected()[0]).toBe('Second'));
+    expect(search()).toBe('?tab=second');
   });
 
   it('desktop CONTROL: an empty ?comments= opens nothing', async () => {

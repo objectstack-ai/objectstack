@@ -58,7 +58,7 @@ export function AiStoppedBanner({ className }: { className?: string }) {
         <p className="min-w-0 flex-1">{aiUsageCopyFor(banner.messages, language)}</p>
       </div>
       {action && href ? (
-        <Button asChild size="sm" variant="outline" className="h-8 shrink-0 text-foreground max-sm:ml-7">
+        <Button asChild size="sm" variant="outline" className="h-8 shrink-0 text-foreground max-sm:ms-7">
           <a href={href} target="_blank" rel="noopener noreferrer" data-testid="ai-stopped-action">
             {aiUsageCopyFor(action.labels, language)}
           </a>

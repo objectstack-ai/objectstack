@@ -12,6 +12,7 @@
     "security/AdminScope",
     "security/AuthzPosture",
     "security/CapabilityDeclaration",
+    "security/CompanyCoverageRequest",
     "security/CriteriaSharingRule",
     "security/DeclaredQueueMember",
     "security/DefaultRowScope",

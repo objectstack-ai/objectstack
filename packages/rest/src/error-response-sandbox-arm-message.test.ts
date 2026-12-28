@@ -220,6 +220,14 @@ const ARMS: readonly Arm[] = [
         code: 'OBJECT_API_METHOD_NOT_ALLOWED',
         keeps: { object: 'contact', allowed: ['get'] },
     },
+    {
+        // [#44992] The same arm, for an object of a disabled package.
+        arm: 'OBJECT_PACKAGE_DISABLED',
+        declares: { code: 'OBJECT_PACKAGE_DISABLED', status: 404, object: 'contact' },
+        status: 404,
+        code: 'OBJECT_PACKAGE_DISABLED',
+        keeps: { object: 'contact' },
+    },
 ];
 
 describe('#14704 · the single `/data` door never ships the QuickJS wrapper out of a declared-code arm', () => {

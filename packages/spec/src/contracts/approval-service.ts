@@ -240,7 +240,9 @@ export interface ApprovalRequestRow {
    * ({@link ApprovalRequestRow.payload}), every member derived from it
    * (`payload_display`, `payload_labels`, a title picked from it) and the
    * prior values and readings are then absent, and a client says the values
-   * are unavailable rather than rendering an empty record. Absent whenever any
+   * are unavailable rather than rendering an empty record. Also `true` on the row
+   * alone, as a colleague who may recall the request but not read it is served
+   * it (`viewer.can_recall_as_editor`). Absent whenever any
    * of them is served, and on a system read.
    */
   payload_withheld?: true;
@@ -267,6 +269,21 @@ export interface ApprovalRequestRow {
    * read is served it whole.
    */
   prior_values?: Record<string, unknown> | null;
+  /**
+   * Which of {@link ApprovalRequestRow.prior_values} were first read as a
+   * request of the approval was sent back (ADR-0019 R8), as field names: the
+   * save that started the run left such a field alone, and a revision changed
+   * it. Its value before that save is the one {@link ApprovalRequestRow.payload}
+   * holds, which can differ from its prior value where a step of the flow wrote
+   * it in between. Every prior value not named here is the value before the save.
+   *
+   * `[]`: no prior value was read at a send-back, or, as served, every one
+   * that was is withheld from this reader. Absent: not recorded, on a
+   * request whose approval began before requests recorded the names, and where
+   * `prior_values` is `null` or absent. Narrowed to the fields the reader may
+   * read, and withheld, as `prior_values` is.
+   */
+  prior_values_from_send_back?: string[];
   /**
    * The record as this request opened (ADR-0019 R3): a reading of the stored
    * record taken at the opening, of the fields the prior values may hold.
@@ -435,8 +452,10 @@ export interface ApprovalRequestRow {
    * to its label — e.g. `{ "queue:billing": "Billing Desk" }`. A reference
    * with no entry has no resolved label (no resolver, a failed read, or one
    * bare name resolving to two queues on one step); a client then reads the
-   * name, never another queue's label. Absent when no served reference has
-   * one. Display-only.
+   * name, never another queue's label. A declared queue's label is served in
+   * the reader's language when the language pack carries `queues.<name>.label`
+   * and one package declares the name; otherwise the recorded label stands.
+   * Absent when no served reference has one. Display-only.
    */
   pending_approver_origin_labels?: Record<string, string>;
   /**
@@ -645,6 +664,9 @@ export interface ApprovalRequestRow {
    * multiple approvals: `unanimous` (got/need = approvals of total),
    * `quorum` (got/need = approvals of the M threshold), `per_group`
    * (got/need = satisfied groups of total groups, plus per-group detail).
+   * A group's `label` is its name in the reader's locale, present when the
+   * app's translations name it; `group` is the key `pending_approver_groups`
+   * uses.
    * Absent for `first_response`. Display-only — the engine's finalization
    * tally in decideNode stays authoritative.
    */
@@ -652,7 +674,7 @@ export interface ApprovalRequestRow {
     behavior: 'unanimous' | 'quorum' | 'per_group';
     got: number;
     need: number;
-    groups?: Array<{ group: string; got: number; need: number; satisfied: boolean }>;
+    groups?: Array<{ group: string; label?: string; got: number; need: number; satisfied: boolean }>;
   };
 
   /**
@@ -724,6 +746,19 @@ export interface ApprovalRequestRow {
    *   resubmit doors refuse such a request with `INVALID_STATE`, by the same
    *   read, so the Recall and Resubmit actions read it to hide themselves.
    *   Optional only because a server that predates it does not send it.
+   * - `can_recall_as_editor` — true on a `pending` request whose step says
+   *   `recallBy: 'record_editors'`, for a person who did not submit it and may
+   *   edit its record: the recall door admits them. Computed by the door's own
+   *   rule, on a request read by id and on a list of ONE record
+   *   (`listRequests` with `object` and `recordId`); a list that names no
+   *   record, the inbox, serves `false` without asking. Optional only because
+   *   a server that predates it does not send it.
+   *
+   * A caller who sees a request only through that rule is served its row
+   * alone: `payload`, the record's title and every value read from the record
+   * are left out ({@link ApprovalRequestRow.payload_withheld} is `true`), its
+   * history is served empty, and its files and every door but the recall
+   * answer as for a request the caller may not read.
    *
    * Absent when the row is surfaced outside a service read with a user context
    * (e.g. a raw data-API grid); a `record.viewer.*` predicate then fails closed.
@@ -737,6 +772,7 @@ export interface ApprovalRequestRow {
     reassign_refused_user_id?: string | null;
     reassign_refused_user_ids?: string[];
     superseded?: boolean;
+    can_recall_as_editor?: boolean;
   };
 }
 
@@ -1023,6 +1059,20 @@ export interface ApprovalActionRow {
  *    that field (`closedStates`), which a restore never writes;
  *  - `not_landed`: the write ran and the field still does not hold its prior
  *    value (a `readonlyWhen` that holds drops the value without refusing).
+ *
+ * Where a number's unit or currency has to go back, or somebody changed it while
+ * the request was pending, the number, that field and the other numbers in it
+ * are one group, which goes back whole or stays whole (R4's amendment). When it
+ * stays, each field named for it carries the group's one reason, also a field
+ * that could go back by itself:
+ *  - `moved`: one of them was changed, or no request read a value to go back to
+ *    in that unit;
+ *  - `closed_value`: one would have to be written to a closed value, or the
+ *    engine refuses the unit or currency;
+ *  - `not_landed`: one of them is locked, and nothing of the group was written.
+ *
+ * Where the unit or currency holds its value, each number is decided by itself,
+ * and is a `closed_value` too where the engine refuses its unit or currency.
  */
 export const APPROVAL_RESTORE_SKIP_REASONS = ['moved', 'closed_value', 'not_landed'] as const;
 
@@ -1194,7 +1244,9 @@ export interface ApprovalDecisionAdmissionInput {
    * `returned` request, which the override does not reach. It is judged on
    * the address, not the person: a system context naming the submitter reads
    * `false`, and an administrator who submitted the request but names another
-   * of their addresses reads `true`. A recall's audit row does not record it
+   * of their addresses reads `true`. `false` does not mean the submitter: a
+   * colleague the step's `recallBy: 'record_editors'` admits reads `false`
+   * too, with {@link actorId} naming them. A recall's audit row does not record it
    * (`via_override` is written on decide and reassign rows only).
    * It is an audit fact about the arm this decision took, ⛔ not the decider's
    * standing: an override actor who reassigned the request to themselves
@@ -1304,7 +1356,8 @@ export interface ApprovalDecisionAdmission {
 export interface ApprovalRecallInput {
   /**
    * The actor the recall is recorded against. On a `pending` request: the
-   * submitter, a system context, or a #3424 override actor. On a `returned`
+   * submitter, a system context, a #3424 override actor, or, where the step
+   * says `recallBy: 'record_editors'`, a person who may edit the record. On a `returned`
    * request the submitter alone — see {@link IApprovalService.recall} for why
    * the two sets differ.
    */
@@ -1846,7 +1899,12 @@ export interface IApprovalService {
    * - `pending` — the submitter, a system context, or a #3424 override actor
    *   (the stuck-request recovery path: the same privilege carried by
    *   {@link ApprovalRequestRow}'s `viewer.can_override`, and scoped to
-   *   `pending` for the same reason).
+   *   `pending` for the same reason). Where the request's step says
+   *   `recallBy: 'record_editors'`, also a person of the organization who may
+   *   edit the record at that moment, by the security service's judgement of
+   *   an update of it (`viewer.can_recall_as_editor`): never an agent, a
+   *   service principal, a guest or an external member. The submitter is then
+   *   told who took it back.
    * - `returned` (ADR-0044) — the submitter ALONE, and only on the LATEST
    *   `returned` request of its (run, node): they abandon the revision window
    *   instead of resubmitting, the request flips `returned → recalled`, and

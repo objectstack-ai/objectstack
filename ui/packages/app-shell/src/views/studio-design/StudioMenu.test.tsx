@@ -641,6 +641,20 @@ describe('drawn as the app\'s menu (objectstack#37452)', () => {
   const groupLabel = (testId: string) =>
     screen.getByTestId(testId).querySelector<HTMLElement>('[data-sidebar="group-label"]')!;
 
+  it('the group that lists the open page has the darker heading, and closed it is announced as the current one (objectstack#46234)', () => {
+    renderAt(`/studio/${PKG}/metadata/flow?package=${PKG}`);
+    const current = groupLabel('studio-menu-group-automation');
+    expect(current).toHaveClass('text-foreground/95');
+    expect(current).not.toHaveAttribute('aria-current');
+    fireEvent.click(current);
+    expect(current).toHaveClass('text-foreground/95');
+    expect(current).toHaveAttribute('aria-current', 'true');
+    const other = groupLabel('studio-menu-group-data');
+    expect(other).not.toHaveClass('text-foreground/95');
+    fireEvent.click(other);
+    expect(other).not.toHaveAttribute('aria-current');
+  });
+
   it('a group\'s label is the app menu\'s disclosure button: open by default, closing it hides its entries', () => {
     renderAt(`/studio/${PKG}/data`);
     const label = groupLabel('studio-menu-group-data');
@@ -709,6 +723,22 @@ describe('drawn as the app\'s menu (objectstack#37452)', () => {
     setWidth(1280);
     renderAt(`/studio/${PKG}/data`);
     expect(groupLabel('studio-menu-group-data')).not.toHaveClass('min-h-[44px]');
+  });
+
+  it('in the phone drawer every row is a 44 px tap target too, 概览, 「高级」 and All types included; CONTROL: docked none is (objectstack#44350)', async () => {
+    const keys = ['overview', 'type:object', 'type:flow', 'type:hook', 'allTypes'];
+    setWidth(390);
+    renderAt(`/studio/${PKG}/data`);
+    fireEvent.click(toggle());
+    await screen.findByRole('dialog');
+    fireEvent.click(fold());
+    for (const key of keys) expect(entry(key), key).toHaveClass('min-h-[44px]');
+    expect(fold()).toHaveClass('min-h-[44px]');
+    cleanup();
+    setWidth(1280);
+    renderAt(`/studio/${PKG}/data`);
+    for (const key of keys) expect(entry(key), key).not.toHaveClass('min-h-[44px]');
+    expect(fold()).not.toHaveClass('min-h-[44px]');
   });
 
   it('an entry draws a bare line icon before its name, on the app menu\'s row', () => {

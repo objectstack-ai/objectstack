@@ -54,7 +54,7 @@ type Dict = Record<string, unknown>;
  * by a decision taken here and never by default.
  */
 export const PACKAGE_MANIFEST_SERVED_KEYS: readonly string[] = [
-  'id', 'namespace', 'defaultDatasource', 'version', 'type', 'scope', 'installModes', 'name', 'description',
+  'id', 'namespace', 'defaultDatasource', 'version', 'type', 'scope', 'installModes', 'syncable', 'name', 'description',
   'permissions', 'objects', 'datasources', 'dependencies', 'contributes', 'data', 'capabilities',
   'navigationContributions', 'engine', 'engines', 'runtime', 'packaging', 'main', 'integrity', 'functions',
   'datasourceMapping', 'translations', 'objectExtensions', 'picklists', 'picklistExtensions', 'apps', 'views',

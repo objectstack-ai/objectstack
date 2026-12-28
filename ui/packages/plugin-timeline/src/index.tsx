@@ -16,13 +16,13 @@ const Timeline = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ol
     ref={ref}
-    className={cn("relative ml-3 border-l border-gray-200", className)}
+    className={cn("relative ms-3 border-s border-gray-200", className)}
     {...props}
   />
 ))
 Timeline.displayName = "Timeline"
 
-const timelineItemVariants = cva("ml-6", {
+const timelineItemVariants = cva("ms-6", {
   variants: {
     density: {
       default: "mb-10",
@@ -46,7 +46,7 @@ const TimelineItem = React.forwardRef<
 TimelineItem.displayName = "TimelineItem"
 
 const timelineMarkerVariants = cva(
-  "absolute -left-3 w-6 h-6 rounded-full border-2 flex items-center justify-center",
+  "absolute -start-3 w-6 h-6 rounded-full border-2 flex items-center justify-center",
   {
     variants: {
       variant: {
@@ -186,7 +186,7 @@ const TimelineGanttRowLabels = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("w-48 border-r bg-white", className)}
+    className={cn("w-48 border-e bg-white", className)}
     {...props}
   />
 ))
@@ -253,7 +253,8 @@ const TimelineGanttBar = React.forwardRef<
         className
       )}
       style={{
-        left: `${start}%`,
+        // From the side the page reads from, as the header's row of cells runs.
+        insetInlineStart: `${start}%`,
         width: `${width}%`,
       }}
       {...props}

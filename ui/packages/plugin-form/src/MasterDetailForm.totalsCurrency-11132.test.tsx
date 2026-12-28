@@ -83,7 +83,7 @@ function dataSource(children: Record<string, ReturnType<typeof lineSchema>>) {
 
 /**
  * The three ways an entry reaches the form, one per branch of its resolve
- * effect: fully configured (no child schema is fetched), identity-only columns
+ * effect: fully configured (that effect fetches no child schema; the lines take it from the one the form loads), identity-only columns
  * hydrated from the child schema (the shape `inlineColumns` produces), and a
  * bare `childObject` whose FK and columns are derived and whose amount field
  * is the one the placing group declares (`amountField`).
@@ -160,6 +160,7 @@ describe('the master-detail totals stack shows the amounts’ own currency (obje
   });
 
   it.each([
+    ['fully configured', FULL],
     ['hydrated columns', HYDRATED],
     ['derived', DERIVED],
   ])('an amount field with a FIXED currency shows that one, not the tenant’s — %s entry', async (_shape, detail) => {
@@ -169,6 +170,21 @@ describe('the master-detail totals stack shows the amounts’ own currency (obje
       tenantCurrency: 'USD',
     });
     expect(stack).toEqual({ subtotal: '€1,234.50', tax: '€123.45', total: '€1,357.95' });
+  });
+
+  // objectstack#45940 — each line is in its own currency, which the one stack
+  // cannot name: ⛔ never the tenant's sign over lines that show their own.
+  it.each([
+    ['fully configured', FULL],
+    ['hydrated columns', HYDRATED],
+    ['derived', DERIVED],
+  ])('an amount in each LINE’s own currency gives the stack no sign — %s entry', async (_shape, detail) => {
+    const stack = await renderStack({
+      details: [detail],
+      children: { po_line: lineSchema('po_line', { currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' } }) },
+      tenantCurrency: 'USD',
+    });
+    expect(stack).toEqual({ subtotal: '1,234.50', tax: '123.45', total: '1,357.95' });
   });
 
   it('a DYNAMIC currency config is not a fixed one: the tenant’s currency wins over its defaultCurrency', async () => {

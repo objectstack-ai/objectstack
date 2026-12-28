@@ -59,12 +59,13 @@ const TICKET = {
     people: { type: 'user', multiple: true, label: 'People' },
     status: { type: 'select', label: 'Status', options: OPTIONS },
     owner: { type: 'user', label: 'Owner' },
+    client: { type: 'lookup', label: 'Client', reference: ACCOUNT },
   },
 };
 const OBJECTS = [TICKET, { name: ACCOUNT, label: 'Account', fields: { name: { type: 'text', label: 'Name' } } }];
 const EN = { defaultLanguage: 'en', detectBrowserLanguage: false };
 
-function openAt(condition: Record<string, string>, objects: unknown[] = OBJECTS) {
+function openAt(condition: Record<string, string>, objects: unknown[] = OBJECTS, own: Record<string, string> = {}) {
   const find = vi.fn(async (object: string, _query?: { $filter?: unknown }) =>
     object === ACCOUNT ? { data: [{ id: 'a1', name: 'Globex' }], total: 1 } : { data: [{ id: 't1', name: 'T' }], total: 1 });
   const dataSource = {
@@ -72,7 +73,7 @@ function openAt(condition: Record<string, string>, objects: unknown[] = OBJECTS)
     getObjectSchema: vi.fn(async (object: string) => structuredClone(OBJECTS.find((o) => o.name === object))),
   };
   // As `NavigationRenderer` writes a menu entry's `filters`.
-  const search = new URLSearchParams(Object.entries(condition).map(([field, value]) => [`filter[${field}]`, value]));
+  const search = new URLSearchParams([...Object.entries(condition).map(([field, value]) => [`filter[${field}]`, value]), ...Object.entries(own)]);
   const page = (known: unknown[]) => (
     <I18nProvider config={EN}>
       <ExpressionProvider user={{ id: 'u1', name: 'Ada', profile: 'admin' }}>
@@ -137,5 +138,26 @@ describe('objectstack#43869 — a menu entry on a field that holds several value
       { field: 'marks', operator: 'contains', value: 'urgent' },
       { field: 'status', operator: 'equals', value: 'urgent' },
     ]);
+  });
+});
+
+describe("objectstack#43834 — the page's own address holds a condition on a field of the related record", () => {
+  const RELATED = { uf__filter: JSON.stringify({ logic: 'and', conditions: [{ field: 'client.name', operator: 'equals', value: 'Globex' }] }) };
+  const ASKED = JSON.stringify(['client', '=', { name: 'Globex' }]);
+  const { isLoaded, checkField } = answers.permissions;
+  afterEach(() => { Object.assign(answers.permissions, { isLoaded, checkField }); });
+
+  it('keeps it: an editable chip, and a read that asks for the related record', async () => {
+    const list = openAt({}, OBJECTS, RELATED);
+    await waitFor(() => expect(screen.getByTestId('filter-chip-open-client.name')).toHaveTextContent('Globex'));
+    await waitFor(() => expect(JSON.stringify(list.asked())).toContain(ASKED));
+  });
+
+  it('drops one through a lookup the reader may not read', async () => {
+    Object.assign(answers.permissions, { isLoaded: true, checkField: (_object: string, field: string) => field !== 'client' });
+    const list = openAt({}, OBJECTS, RELATED);
+    await waitFor(() => expect(list.asked().length).toBeGreaterThan(0));
+    expect(screen.queryByTestId('filter-chip-open-client.name')).toBeNull();
+    expect(JSON.stringify(list.asked())).not.toContain('Globex');
   });
 });

@@ -65,6 +65,21 @@ describe('validateResponsiveStyles (ADR-0065)', () => {
     expect(rules(findings)).toContain(STYLE_UNKNOWN_CSS_PROPERTY);
   });
 
+  it('knows the properties that say where a printed sheet may end (#45073)', () => {
+    const findings = validateResponsiveStyles(stackWith({
+      id: 'totals', type: 'flex',
+      responsiveStyles: { large: { breakInside: 'avoid', breakBefore: 'page', breakAfter: 'avoid', orphans: 3, widows: 3 } },
+    }));
+    expect(findings).toEqual([]);
+  });
+
+  it('CONTROL: a misspelt break property is still flagged (#45073)', () => {
+    const findings = validateResponsiveStyles(stackWith({
+      id: 'totals', type: 'flex', responsiveStyles: { large: { breakInsde: 'avoid' } },
+    }));
+    expect(rules(findings)).toEqual([STYLE_UNKNOWN_CSS_PROPERTY]);
+  });
+
   it('warns on an unknown design token (typo)', () => {
     const findings = validateResponsiveStyles(stackWith({
       id: 'x', type: 'flex', responsiveStyles: { large: { padding: 'var(--spcae-6)' } },

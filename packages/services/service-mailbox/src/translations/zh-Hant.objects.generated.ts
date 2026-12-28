@@ -70,11 +70,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         help: "Message-ID 郵件標頭，已去除角括號"
       },
       in_reply_to: {
-        label: "In-Reply-To",
+        label: "所回覆的郵件",
         help: "In-Reply-To 郵件標頭：本郵件所回覆郵件的 ID，以空格分隔"
       },
       reference_ids: {
-        label: "References",
+        label: "引用的郵件",
         help: "References 郵件標頭：對話中各郵件的 ID，以空格分隔"
       },
       from_address: {
@@ -86,11 +86,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         help: "第一個寄件者地址的顯示名稱"
       },
       sender_address: {
-        label: "Sender",
+        label: "實際寄件者",
         help: "Sender 郵件標頭（若郵件帶有）"
       },
       reply_to: {
-        label: "Reply-To",
+        label: "回覆地址",
         help: "以逗號分隔的 Reply-To 地址"
       },
       to_addresses: {

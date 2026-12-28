@@ -18,6 +18,9 @@
  * Nothing is refreshed here: a save is written through the data source, and
  * the list and the open record read it off the invalidation bus.
  *
+ * In the app's Design mode nothing opens, and one sentence says why
+ * (`./designModeRecords.tsx`, objectstack#46438).
+ *
  * `undefined` outside an app route (`/apps/:appName/...`): Studio's page
  * preview mounts no record form, so there is nothing to open there. The list
  * page still draws "Add record" in that preview, where it shows the author the
@@ -33,6 +36,7 @@ import {
   type ObjectDefinitionForNavigation,
   type RecordFormOpenOptions,
 } from '../utils/recordFormNavigation.js';
+import { useHeldInDesignMode } from './designModeRecords.js';
 import { RECORD_FORM_LINK_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_PARAM } from '../urlParams.js';
 
 /** Open the form of `objectDef`: on the record of `recordId`, or on a new record when it is `null`. */
@@ -71,5 +75,5 @@ export function useRecordFormOpener(): OpenRecordForm | undefined {
     },
     [appName, navigate, setSearchParams],
   );
-  return appName ? open : undefined;
+  return useHeldInDesignMode(appName ? open : undefined);
 }

@@ -22,10 +22,9 @@ export const SETUP_ACCESS_DOC: Doc = {
   order: 2,
   content: `# Who can see and do what
 
-> **Editions.** Letting a permission set reach records by business unit (read
-> scope "unit" and the other hierarchy scopes) needs the enterprise edition. On
-> the open edition, business units still decide who a sharing rule reaches.
-> Everything else on this page is the same on every edition.
+> **Editions.** Everything on this page is the same on every edition. That
+> includes the record scopes that go by business unit or by manager (read scope
+> "unit" and the other hierarchy scopes).
 
 ## Access adds up
 
@@ -96,9 +95,7 @@ Then check the cases a permission cannot fix:
         '访问权限如何叠加，对象权限与记录可见性有何区别，以及如何查明某人为什么看不到或改不了某条记录。',
       content: `# 谁能看到什么、做什么
 
-> **版本说明。** 让权限集按业务单元读取记录（读取范围「unit」及其他层级范围）需要企业版。
-> 在开源版中，业务单元仍然决定共享规则能覆盖到谁。
-> 本页其余内容在所有版本中都一样。
+> **版本说明。** 本页内容在所有版本中都一样，包括按业务单元或按上下级决定的记录范围（读取范围「unit」及其他层级范围）。
 
 ## 访问权限是叠加的
 

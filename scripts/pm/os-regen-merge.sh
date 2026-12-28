@@ -490,7 +490,6 @@ read_regen_patterns() {
 # and it retired with that page's route (#22927) — no pattern is `mixed` today, so the
 # self-test drives the mixed limb on a SYNTHETIC pattern until a real one arrives.
 OS_REGEN_CLASSES='
-packages/spec/liveness/state-counts/**                       whole
 packages/spec/authorable-surface/**                          whole
 packages/spec/authorable-surface.base.json                   whole
 packages/spec/authorable-defaults/**                         whole
@@ -500,7 +499,6 @@ packages/spec/src/meta-spelling/meta-url-data.generated.ts   whole
 packages/spec/export-origins/**                              whole
 packages/spec/declaration-map/**                             whole
 packages/spec/api-surface-signatures.json                    whole
-docs/audits/2026-07-unknown-key-strictness-ledger.counts/**  whole
 content/docs/references/**                                   whole
 packages/spec/docs/references/**                             whole
 skills/*/references/_index.md                                whole

@@ -15,6 +15,7 @@ import { ObjectStackProtocolImplementation } from './protocol.js';
 import '@objectstack/lint';
 import { ensureOrganizationCustomizationPackage, type OrganizationCustomizationPackageHost } from './protocol-organization-customization-package.js';
 import { NO_PACKAGE_SCOPED_READS } from './no-package-scoped-reads.testkit.js';
+import { sortAsAsked, type EngineOrder } from './engine-order.testkit.js';
 
 const ID = 'com.objectstack.organization-customization';
 const NS = 'org_customization';
@@ -191,8 +192,9 @@ describe('revertCommit: the type gate in the restore limb (N2)', () => {
         let nextId = 0;
         const engine: any = {
             manifests: new Map(),
-            async find(t: string, q?: { where?: Record<string, unknown>; limit?: number }) {
+            async find(t: string, q?: { where?: Record<string, unknown>; orderBy?: EngineOrder; limit?: number }) {
                 const rows = table(t).filter((r) => matches(r, q?.where));
+                sortAsAsked(rows, q?.orderBy);
                 return typeof q?.limit === 'number' ? rows.slice(0, q.limit) : rows;
             },
             async findOne(t: string, q: { where: Record<string, unknown> }) {

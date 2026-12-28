@@ -35,7 +35,7 @@
  * declares:
  *
  *   - (a) `reserved_outside_pair` — in a package that is NOT a base's paired
- *     `.custom` ({@link isCustomizationPackage}), every field spelled `__c`
+ *     `.custom` ({@link isCustomerLayerPackage}), every field spelled `__c`
  *     ({@link isExtensionFieldName}), on its own objects or in its
  *     `objectExtensions`, is refused: rename it. A field one vendor package adds
  *     to another's object keeps the plain spelling (ADR-0029 D7).
@@ -43,6 +43,10 @@
  *     `objectExtensions[].fields` key without the suffix is refused: suffix it,
  *     or change the base field's display properties in the extension's
  *     `fieldPatches` (the per-field patch slot, `data/object.zod.ts`).
+ *
+ * The organization customization package stands where a pair does (ADR-0146 D3,
+ * "The interface stage"): it is a customer's layer too ({@link isCustomerLayerPackage}),
+ * so a field it adds to Users or Organizations ends in `__c`.
  *
  * A `.custom` pair's own new objects are not judged, and neither is an
  * extension of one of them: their fields are the pair's own. A write bound to
@@ -61,7 +65,7 @@
  */
 
 import { isExtensionFieldName } from '@objectstack/spec/data';
-import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import { isCustomerLayerPackage } from '@objectstack/spec/kernel';
 import type { MetadataIssueEntry } from './protocol.js';
 
 /** Which of the two cases refused a field. */
@@ -148,7 +152,7 @@ export function judgeExtensionFieldSuffix(subject: ExtensionFieldSuffixSubject):
     const { packageId } = subject;
     if (typeof packageId !== 'string' || packageId === '') return [];
     const at = subject.at ?? '';
-    const pair = isCustomizationPackage(packageId);
+    const pair = isCustomerLayerPackage(packageId);
     const refusals: ExtensionFieldSuffixRefusal[] = [];
     const own = objectEntries(subject.objects);
 

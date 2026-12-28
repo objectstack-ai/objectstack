@@ -141,6 +141,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "수신 사용자",
         help: "이 전송의 대상 사용자입니다. 수신자가 어떤 사용자에게도 속하지 않는 이메일 주소나 전화번호이면 비어 있습니다."
       },
+      recipient_address: {
+        label: "수신 주소",
+        help: "전송이 보내지는 이메일 주소 또는 전화번호입니다. 수신자가 사용자이면 비어 있습니다(읽을 때 계산)."
+      },
       channel: {
         label: "채널"
       },
@@ -174,7 +178,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "클레임한 노드",
-        help: "in_flight 동안의 노드 ID"
+        help: "'전송 중' 상태 동안의 노드 ID"
       },
       claimed_at: {
         label: "클레임 일시(ms)"
@@ -347,7 +351,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "출처",
-        help: "출처 도메인(예: 'webhook' | 'flow'). UNIQUE(source, dedup_key)."
+        help: "요청을 보낸 곳입니다. 예: 웹훅, 흐름."
       },
       ref_id: {
         label: "참조 ID",
@@ -355,7 +359,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "중복 제거 키",
-        help: "최대 한 번만 대기열에 넣기 위한 UNIQUE(source, dedup_key)"
+        help: "같은 요청이 대기열에 한 번만 들어가도록 합니다. 같은 ‘출처’ 안에서 고유합니다."
       },
       label: {
         label: "레이블",
@@ -397,7 +401,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "파티션",
-        help: "hash(ref_id) mod partitionCount — 저비용 WHERE를 위해 미리 계산"
+        help: "이 전달이 속한 대기열의 구획입니다. 각 작업자가 자기 전달을 빨리 찾도록 미리 계산해 둡니다."
       },
       status: {
         label: "상태",

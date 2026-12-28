@@ -439,6 +439,31 @@ export interface IFileAccessDelegate {
      * throw is treated as a denial too, since authorization must fail closed.
      */
     authorizeFileRead(recordId: string, context: unknown): Promise<boolean>;
+
+    /**
+     * [#46121, #46397] What a download of the files of `recordId`, a row of the
+     * delegating object, is judged on. Asked where an organization restricts
+     * downloads, after the caller was found to read the file, with the caller's
+     * execution context. The caller may download it when either holds:
+     *
+     *  - `own`: the row is the caller's in its own right, whatever it is about,
+     *    such as a mail in a mailbox they own;
+     *  - they read and may edit one of `records`, the records the row is about:
+     *    the record under approval, or each record a mail is linked to.
+     *
+     * So may the file's uploader and the platform administrator; anyone else
+     * only views it. No record and no `own` is nobody's to download.
+     *
+     * Only a platform object's delegate is asked (a name under `sys_`, `cloud_`
+     * or `ai_`; `hasPlatformObjectPrefix`). The files of any
+     * other object follow who may edit the row, whatever its delegate answers.
+     * Leave it out when a platform object's rows are about no record: its files
+     * are then downloaded by whoever may read them. A throw refuses the download.
+     */
+    downloadBasis?(
+        recordId: string,
+        context: unknown,
+    ): Promise<{ own?: boolean; records: Array<{ object: string; recordId: string }> }>;
 }
 
 // ==========================================

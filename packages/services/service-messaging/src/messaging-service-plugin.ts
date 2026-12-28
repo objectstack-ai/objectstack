@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Plugin, PluginContext, RequestAuthService, TenancyPostureSource } from '@objectstack/core';
-import { CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, publicOriginService, resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
+import { admittingSessionAsk, CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, publicOriginService, resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
 import { TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR } from '@objectstack/platform-objects';
 import { installEgressGuard, type EgressGuard, type EgressPolicy } from '@objectstack/core/egress';
 import type { IDataEngine, IHttpServer } from '@objectstack/spec/contracts';
@@ -10,8 +10,9 @@ import { PREFERENCE_OPTIONS_ROUTE, registerPreferenceOptionsRoutes } from './pre
 import { IN_APP_MESSAGE_ROUTE, IN_APP_MESSAGE_TOPIC_DESCRIPTOR, registerInAppMessageRoutes } from './in-app-message-routes.js';
 import { MY_PREFERENCES_ROUTE, registerMyPreferencesRoutes } from './my-preferences-routes.js';
 import { NOTIFICATION_TEMPLATE_PREVIEW_ROUTE, registerNotificationTemplatePreviewRoutes } from './notification-template-preview-routes.js';
-import { resolveMessagingCaller, type MessagingCallerSources } from './messaging-request-caller.js';
-import type { PreferenceOptionsEngine } from './preference-options.js';
+import { resolveMessagingCaller, webHeadersOf, type MessagingCallerSources } from './messaging-request-caller.js';
+import { flowTopicNameSources, readFlowTopicNames } from './flow-topic-names.js';
+import type { NotifyStep, PreferenceOptionsEngine } from './preference-options.js';
 import type { NotificationTopicI18n } from './notification-topic-registry.js';
 import { MessagingService } from './messaging-service.js';
 import type { MessagingChannel } from './channel.js';
@@ -47,6 +48,7 @@ import {
     type PlacementHookEngine,
 } from './notification-template-placement.js';
 import { NotificationTextRenderer, type NotificationTextI18n } from './notification-text.js';
+import { installInboxOrganizationReadGate, type InboxOrganizationReadGateEngine } from './inbox-organization-read-gate.js';
 import { installInboxReaderLocale, type InboxReaderLocaleEngine } from './inbox-reader-locale.js';
 import { convertWildcardPreferenceUsers } from './preference-user-conversion.js';
 import { convertLegacyNoneDigestsOnce } from './preference-digest-conversion.js';
@@ -568,6 +570,16 @@ export class MessagingServicePlugin implements Plugin {
             );
         }
 
+        // [ADR-0093 D8.1] A notice of an organization is served to a current
+        // member of it, at the data door as at the inbox door. See
+        // inbox-organization-read-gate.ts.
+        if (this.options.registerInbox && !installInboxOrganizationReadGate(engine as InboxOrganizationReadGateEngine | undefined)) {
+            ctx.logger.warn(
+                '[messaging] no ObjectQL engine with a middleware registry: a read of inbox rows at the data door is not '
+                + "narrowed to the organizations the reader is a member of; the inbox routes' reads are",
+            );
+        }
+
         // [#32240] A keyed inbox row reads in the READER's request language:
         // the same renderer delivery uses, re-rendering the row's stored keys
         // on a read that carries a locale. See inbox-reader-locale.ts.
@@ -619,20 +631,20 @@ export class MessagingServicePlugin implements Plugin {
         // admin default silently stops applying across the upgrade and the
         // resolver carries no `'*'` tolerance. Idempotent and never throws; see
         // {@link convertWildcardPreferenceUsers}.
-        if (typeof ctx.hook === 'function') {
-            ctx.hook('kernel:ready', async () => {
-                await convertWildcardPreferenceUsers(getData(), ctx.logger);
-            });
-        }
-
         // [ruling 7073270426 on #35123] `digest` lost its `defaultValue:
         // 'none'`: a stored `none` is now a person's explicit choice, and the
         // legacy `none` nobody chose becomes empty — ONCE per deployment,
         // recorded in `sys_migration`, never on every boot (that would erase
         // the choices made since). See preference-digest-conversion.ts.
+        //
+        // [#46223] The two rewrite different columns, and neither needs the
+        // other's answer, so the boot waits for both at once.
         if (typeof ctx.hook === 'function') {
             ctx.hook('kernel:ready', async () => {
-                await convertLegacyNoneDigestsOnce(getData(), ctx.logger);
+                await Promise.all([
+                    convertWildcardPreferenceUsers(getData(), ctx.logger),
+                    convertLegacyNoneDigestsOnce(getData(), ctx.logger),
+                ]);
             });
         }
 
@@ -840,6 +852,7 @@ export class MessagingServicePlugin implements Plugin {
                     soleWriter: this.options.dispatchSoleWriter,
                     logger: ctx.logger,
                     textRenderer,
+                    recipients: service.resolver,
                 });
                 this.dispatcher.start();
                 ctx.logger.info(
@@ -967,6 +980,8 @@ export class MessagingServicePlugin implements Plugin {
             },
             registeredTopics: (locale: string | undefined) =>
                 service.notificationTopics.render(optional<NotificationTopicI18n>('i18n'), locale),
+            flowTopicNames: (steps: readonly NotifyStep[], locale: string | undefined) =>
+                readFlowTopicNames(flowTopicNameSources(optional), steps, locale),
         };
         registerPreferenceOptionsRoutes(http, { ...callerSources, ...optionSources });
         ctx.logger.info(`[messaging] preference options list mounted at GET ${PREFERENCE_OPTIONS_ROUTE}`);
@@ -986,7 +1001,9 @@ export class MessagingServicePlugin implements Plugin {
         });
         ctx.logger.info(`[messaging] in-app message door mounted at POST ${IN_APP_MESSAGE_ROUTE}`);
         registerSlackLinkRoutes(http, {
-            resolveCaller: (req) => resolveMessagingCaller(req, callerSources),
+            resolveCaller: (req, onAdmission) => resolveMessagingCaller(req, callerSources, 'withhold', onAdmission),
+            sessionHolds: (req, userId) =>
+                admittingSessionAsk({ authService: callerSources.getAuth(), headers: webHeadersOf(req), userId }),
             getStore: () => slackLinks,
         });
         ctx.logger.info(`[messaging] Slack link doors mounted at ${SLACK_LINK_ROUTE} and ${SLACK_ACCOUNT_ROUTE}`);

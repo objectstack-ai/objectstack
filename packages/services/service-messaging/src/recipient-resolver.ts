@@ -1,7 +1,9 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { hasPlatformAdminStanding } from '@objectstack/core';
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import { createRecordWallOrganizationResolver, type RecordOrganizationResolver } from '@objectstack/metadata-core';
+import { isObjectAbsentError } from '@objectstack/types';
 import type { Audience, AudienceSpec } from './messaging-service.js';
 import { FAN_OUT_SYSTEM_CONTEXT } from './fan-out-system-context.js';
 
@@ -109,6 +111,20 @@ export interface ResolveContext {
      * produced it.
      */
     organizationId?: string;
+}
+
+/** What {@link RecipientResolver.judgeQueued} reads of a queued delivery. */
+export interface QueuedRecipient {
+    readonly recipientId: string;
+    readonly organizationId?: string;
+}
+
+/** {@link RecipientResolver.judgeQueued}'s answer; a delivery in neither set is sent. */
+export interface QueuedRecipientVerdicts<T> {
+    /** Its recipient is a user who is no current member of its organization. */
+    readonly departed: ReadonlySet<T>;
+    /** Whether its recipient is a member could not be read. */
+    readonly unjudged: ReadonlySet<T>;
 }
 
 /** How many recipients one membership read asks about. */
@@ -306,31 +322,10 @@ export class RecipientResolver {
         // The ids no read has yet shown to be members: what a failed read answers.
         let unconfirmed: readonly string[] = candidates;
         try {
-            const confirmed = new Set<string>();
-            for (let start = 0; start < candidates.length; start += RECIPIENT_MEMBERSHIP_CHUNK) {
-                const chunk = candidates.slice(start, start + RECIPIENT_MEMBERSHIP_CHUNK);
-                const rows = await data.find(
-                    this.memberObject,
-                    { where: { organization_id: organizationId, user_id: { $in: chunk } }, fields: ['user_id'], limit: chunk.length },
-                    { context: FAN_OUT_SYSTEM_CONTEXT },
-                );
-                for (const id of userIds(rowsOf(rows, this.memberObject))) confirmed.add(id);
-            }
-            const rest = candidates.filter((id) => !confirmed.has(id));
+            const members = await this.membershipsAmong(data, candidates, [organizationId]);
+            const rest = candidates.filter((id) => !members.get(organizationId)?.has(id));
             unconfirmed = rest;
-            const outsiders = new Set<string>();
-            for (let start = 0; start < rest.length; start += RECIPIENT_MEMBERSHIP_CHUNK) {
-                const chunk = rest.slice(start, start + RECIPIENT_MEMBERSHIP_CHUNK);
-                const rows = await data.find(
-                    this.userObject,
-                    { where: { id: { $in: chunk } }, fields: ['id'], limit: chunk.length },
-                    { context: FAN_OUT_SYSTEM_CONTEXT },
-                );
-                for (const row of rowsOf(rows, this.userObject)) {
-                    const id = String((row as { id?: unknown })?.id ?? '');
-                    if (id) outsiders.add(id);
-                }
-            }
+            const outsiders = await this.usersAmong(data, rest);
             if (outsiders.size > 0) {
                 this.opts.logger.warn(
                     `[recipients] ${outsiders.size} recipient(s) are not members of the emitting organization `
@@ -346,6 +341,127 @@ export class RecipientResolver {
             );
             return new Set(unconfirmed);
         }
+    }
+
+    /**
+     * The queued deliveries whose recipient may no longer be sent them: asked
+     * by the dispatcher of each batch it claimed, because a delivery can wait
+     * in the outbox (a retry, quiet hours, a digest window) long after the
+     * emit's own filter ({@link outsiders}) judged its recipient. Whose notices
+     * an organization sends is a current member of it ([ADR-0093 D8.1]).
+     *
+     * The rule and the reads are that filter's: a delivery that names an
+     * organization, whose recipient is a `sys_user` holding no `sys_member` row
+     * there, is `departed`. Kept as they are:
+     *
+     *  - a delivery that names no organization, and one whose recipient is no
+     *    user (an address no user holds, a phone number, any recipient of a
+     *    deployment without the `sys_user` object);
+     *  - every delivery of a deployment that keeps no memberships (no
+     *    `sys_member` object, or no row of any organization in it), and of a
+     *    composition with no data engine;
+     *  - one to a person in platform-administrator standing
+     *    (`hasPlatformAdminStanding`): that standing is the deployment's, not a
+     *    membership.
+     *
+     * One membership read for the whole batch, and none for a batch that names
+     * no organization. The user read asks only about the recipients it did not
+     * confirm, the one-row deployment read only when it confirmed nobody, and
+     * the standing only of the people found outside.
+     *
+     * A read that fails, or answers no result set, is not "not a member": each
+     * delivery it leaves unconfirmed is `unjudged`, which the dispatcher
+     * neither sends nor drops. Logged here.
+     */
+    async judgeQueued<T extends QueuedRecipient>(deliveries: readonly T[]): Promise<QueuedRecipientVerdicts<T>> {
+        const data = this.opts.getData();
+        const departed = new Set<T>();
+        let open = deliveries.filter((d) => d.organizationId && d.recipientId);
+        if (!data || open.length === 0) return { departed, unjudged: new Set() };
+        const recipients = () => [...new Set(open.map((d) => d.recipientId))];
+        try {
+            // An object this deployment does not have holds no row; any other failure is a failed read.
+            const held = <R>(read: Promise<R>, object: string, none: R): Promise<R> => read.catch((err) => {
+                if (isObjectAbsentError(err, object)) return none;
+                throw err;
+            });
+            const organizations = [...new Set(open.map((d) => d.organizationId!))];
+            const members = await held(this.membershipsAmong(data, recipients(), organizations), this.memberObject, null);
+            if (!members) return { departed, unjudged: new Set() };
+            open = open.filter((d) => !members.get(d.organizationId!)?.has(d.recipientId));
+            if (open.length === 0) return { departed, unjudged: new Set() };
+            const users = await held(this.usersAmong(data, recipients()), this.userObject, new Set<string>());
+            open = open.filter((d) => users.has(d.recipientId));
+            if (open.length === 0) return { departed, unjudged: new Set() };
+            if (members.size === 0) {
+                const any = await data.find(this.memberObject, { where: {}, fields: ['id'], limit: 1 }, { context: FAN_OUT_SYSTEM_CONTEXT });
+                if (rowsOf(any, this.memberObject).length === 0) return { departed, unjudged: new Set() };
+            }
+            const standing = new Map<string, boolean>();
+            for (const id of recipients()) standing.set(id, await hasPlatformAdminStanding(data, id));
+            for (const d of open) if (!standing.get(d.recipientId)) departed.add(d);
+            return { departed, unjudged: new Set() };
+        } catch (err) {
+            this.opts.logger.warn(
+                `[recipients] whether the recipient(s) of ${open.length} queued notification(s) are still members of `
+                + `their organization could not be read (${msg(err)}); each is held and asked about again`,
+            );
+            return { departed: new Set(), unjudged: new Set(open) };
+        }
+    }
+
+    /**
+     * Which of `users` hold a `sys_member` row in each of `organizations`,
+     * keyed by organization; an organization none of them is a member of has no
+     * entry. The one membership read the emit's filter and the dispatcher's
+     * share. Chunked over the ids; a read that fails, or answers no result set,
+     * throws.
+     */
+    private async membershipsAmong(
+        data: IDataEngine,
+        users: readonly string[],
+        organizations: readonly string[],
+    ): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+        const out = new Map<string, Set<string>>();
+        const single = organizations.length === 1 ? organizations[0] : undefined;
+        for (let start = 0; start < users.length; start += RECIPIENT_MEMBERSHIP_CHUNK) {
+            const chunk = users.slice(start, start + RECIPIENT_MEMBERSHIP_CHUNK);
+            const rows = await data.find(
+                this.memberObject,
+                {
+                    where: { organization_id: single ?? { $in: [...organizations] }, user_id: { $in: chunk } },
+                    fields: single ? ['user_id'] : ['user_id', 'organization_id'],
+                    limit: chunk.length * organizations.length,
+                },
+                { context: FAN_OUT_SYSTEM_CONTEXT },
+            );
+            for (const row of rowsOf(rows, this.memberObject) as Array<Record<string, unknown> | null>) {
+                const user = String(row?.user_id ?? '');
+                const organization = single ?? String(row?.organization_id ?? '');
+                if (!user || !organization) continue;
+                const held = out.get(organization);
+                if (held) held.add(user); else out.set(organization, new Set([user]));
+            }
+        }
+        return out;
+    }
+
+    /** Which of `ids` are `sys_user` ids. Chunked; a read that fails, or answers no result set, throws. */
+    private async usersAmong(data: IDataEngine, ids: readonly string[]): Promise<Set<string>> {
+        const users = new Set<string>();
+        for (let start = 0; start < ids.length; start += RECIPIENT_MEMBERSHIP_CHUNK) {
+            const chunk = ids.slice(start, start + RECIPIENT_MEMBERSHIP_CHUNK);
+            const rows = await data.find(
+                this.userObject,
+                { where: { id: { $in: chunk } }, fields: ['id'], limit: chunk.length },
+                { context: FAN_OUT_SYSTEM_CONTEXT },
+            );
+            for (const row of rowsOf(rows, this.userObject)) {
+                const id = String((row as { id?: unknown })?.id ?? '');
+                if (id) users.add(id);
+            }
+        }
+        return users;
     }
 
     /**

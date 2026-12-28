@@ -25,7 +25,7 @@
 
 import type { BuildProbeReport, RuntimeBuildIssue, StandardErrorCode } from '@objectstack/spec/api';
 import { resolveI18nLabel, type I18nLabel } from '@objectstack/spec/ui';
-import { referenceTargetOf } from '@objectstack/spec/data';
+import { referenceTargetOf, summaryRelationOf } from '@objectstack/spec/data';
 import { collectFlowGraphs } from '@objectstack/spec/automation';
 import { PackageScopedNameRefusedError, describePackageScopedHolder, resolveTenantFieldName, type PackageScopedRefusal } from '@objectstack/core';
 import { buildProbeUserMessage, buildProbeUserTextLocale } from './build-probes.user-text.js';
@@ -448,6 +448,16 @@ function everyMeasureZero(rows: unknown[], measures: readonly string[]): boolean
 }
 
 /**
+ * Every named measure is the balance at the start of the reader's period. The
+ * probe asks with no period, and nothing lies before its start: a zero there is
+ * the right answer, and says nothing about the card.
+ */
+function onlyOpeningBalances(dataset: Rec, measures: readonly string[]): boolean {
+    const declared = asArr(dataset.measures).map(asRec);
+    return measures.every((name) => asRec(declared.find((m) => m?.name === name)?.balance)?.at === 'start');
+}
+
+/**
  * Run the L3 runtime probes over a just-published artifact set:
  *
  *  • per published `seed` — its target object must have rows now
@@ -816,7 +826,7 @@ export async function runBuildProbes(opts: RunBuildProbesOptions): Promise<Build
             try {
                 const fk = typeof ops.relationshipField === 'string' && ops.relationshipField
                     ? ops.relationshipField
-                    : childForeignKey(asRec(await readItem('object', childObject)), p.name);
+                    : summaryRelationOf(asRec(await readItem('object', childObject)), p.name)?.field;
                 if (!fk) continue;
                 const childField = ops.function !== 'count' && typeof ops.field === 'string' ? ops.field : undefined;
                 const organizations = await probeOrganizations(engine, childObject, organizationId ?? null);
@@ -1163,7 +1173,7 @@ export async function runBuildProbes(opts: RunBuildProbesOptions): Promise<Build
                             object: await labelOf('object', objectName),
                         }),
                     });
-                } else if (everyMeasureZero(rows, selection.measures)) {
+                } else if (everyMeasureZero(rows, selection.measures) && !onlyOpeningBalances(dataset, selection.measures)) {
                     // [#35146] The query ran and every measure it answered
                     // reads zero or nothing (a dataset filter matching
                     // nothing, a measure over a column no row fills), so the
@@ -1396,20 +1406,3 @@ export function unresolvedConnectorSteps(
     return steps;
 }
 
-/**
- * The one field on a child object that points back at `parent`, the
- * foreign key a roll-up resolves when it names no `relationshipField`:
- * a `master_detail` or `lookup` whose target is the parent. Two such fields
- * leave the engine to refuse, so the probe judges neither.
- */
-function childForeignKey(child: Rec | undefined, parent: string): string | undefined {
-    const candidates = fieldsOf(child).filter(([, def]) => {
-        if (def.type !== 'master_detail' && def.type !== 'lookup') return false;
-        try {
-            return referenceTargetOf(def) === parent;
-        } catch {
-            return false;
-        }
-    });
-    return candidates.length === 1 ? candidates[0][0] : undefined;
-}

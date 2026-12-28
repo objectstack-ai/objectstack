@@ -49,6 +49,7 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import type { IDataEngine } from '@objectstack/spec/contracts';
+import { storedHookRow } from '@objectstack/core';
 import { isEmailVerifiedUserRow } from '@objectstack/types';
 import type { EmitInput } from './messaging-service.js';
 import type { NotificationTopicDescriptor } from './notification-topic-registry.js';
@@ -224,7 +225,7 @@ export class SlackLinkStore {
      * row records; a token for another workspace than the one installed is
      * refused, since every link names a user of the installed one.
      */
-    async install(organizationId: string, token: string, actor: string): Promise<SlackAccount> {
+    async install(organizationId: string, token: string, actor: string, beforeWrite?: () => Promise<void>): Promise<SlackAccount> {
         const answer = await callWith(this.slack(), token)('auth.test');
         const teamId = str(answer.body.team_id);
         if (!answer.ok || !teamId) {
@@ -244,6 +245,7 @@ export class SlackLinkStore {
                 `This token belongs to another Slack workspace than the one installed (${existing.displayName}). ` +
                 'Remove the install first, which removes every link to it. Nothing was saved.');
         }
+        await beforeWrite?.();
         if (existing) {
             await data.update(CHANNEL_ACCOUNT_OBJECT, values, { where: { id: existing.id }, ...by(actor, organizationId) } as never);
         } else {
@@ -342,7 +344,7 @@ export class SlackLinkStore {
      * `proposed` state and that email's digest, and a write that matches no
      * row is refused the same way.
      */
-    async confirm(organizationId: string, userId: string): Promise<SlackLink> {
+    async confirm(organizationId: string, userId: string, beforeWrite?: () => Promise<void>): Promise<SlackLink> {
         const link = await this.linkOf(organizationId, userId);
         if (!link) {
             throw new SlackLinkError(404, 'RESOURCE_NOT_FOUND',
@@ -358,6 +360,7 @@ export class SlackLinkStore {
         if (!answer.ok && answer.error !== 'users_not_found') throw await this.slackFault(account, answer);
         const found = answer.ok ? await this.linkableUser(account, answer) : undefined;
         if (!found) throw outdated();
+        await beforeWrite?.();
         // A predicate write (`multi: true`), so every `where` key is evaluated
         // and the answer is the count of rows it changed: at most this one.
         const written = await this.data().update(CHANNEL_USER_LINK_OBJECT, {
@@ -535,6 +538,59 @@ export interface SlackTriggerEngine {
 
 const TRIGGER_PACKAGE = 'com.objectstack.service.messaging.slack-links';
 
+type Row = Record<string, unknown>;
+const rowOf = (value: unknown): Row | undefined =>
+    value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Row) : undefined;
+
+/**
+ * A write as the triggers read it: the row as stored before and after it
+ * (`storedHookRow`), whatever an app's hook answers, and the payload, which
+ * speaks only for what no stored side names. `answered` is false for a context
+ * no engine dispatched: nothing was stored behind it.
+ */
+function writeOf(ctx: any) {
+    const stored = storedHookRow(ctx);
+    const previous = rowOf(stored.previous);
+    const result = rowOf(stored.result);
+    return {
+        id: str(previous?.id) ?? str(result?.id) ?? str(ctx?.input?.id),
+        previous, result, data: rowOf(ctx?.input?.data), answered: stored.result !== undefined,
+    };
+}
+
+/** The organization a `sys_member` update took the membership out of, or `undefined` when it stayed or had none. */
+function organizationLeft({ previous, result, data, answered }: ReturnType<typeof writeOf>): string | undefined {
+    const before = str(previous?.organization_id);
+    // A row that was not read back is gone from the writer's scope, so it counts as moved.
+    if (answered && !result) return before;
+    const after = result && 'organization_id' in result ? result : data;
+    return !after || !('organization_id' in after) || before === str(after.organization_id) ? undefined : before;
+}
+
+/** A stored boolean that is on, in any spelling a driver answers. */
+const isOn = (value: unknown): boolean =>
+    value === true || (typeof value === 'number' && value !== 0)
+    || (typeof value === 'string' && ['1', 'true'].includes(value.trim().toLowerCase()));
+
+/** Surely one stored value: strict equality, two dates of one instant, or no value on either side. */
+const sameValue = (a: unknown, b: unknown): boolean =>
+    a === b || (a == null && b == null) || (a instanceof Date && b instanceof Date && a.getTime() === b.getTime());
+
+/**
+ * The person a `sys_user` update banned, or `undefined`. Banned as stored (a
+ * row that was not read back cannot tell, so it counts as banned), and not
+ * surely under that same ban before: a ban whose end moved is a new one
+ * (`banned` stays on past `ban_expires`), and so is one the write sent again.
+ */
+function bannedUserOf({ id, previous, result, data, answered }: ReturnType<typeof writeOf>): string | undefined {
+    if (answered && !result) return id;
+    const after = result && 'banned' in result ? result : data;
+    if (!isOn(after?.banned)) return undefined;
+    const sameBan = data && !('banned' in data) && previous && result && isOn(previous.banned)
+        && ('ban_expires' in previous) === ('ban_expires' in result) && sameValue(previous.ban_expires, result.ban_expires);
+    return sameBan ? undefined : id;
+}
+
 /**
  * Rider 3: remove a person's links when they leave an organization or are
  * banned. Never throws into the write that triggered it: a failure is said at
@@ -560,17 +616,16 @@ export function bindSlackLinkRemovalTriggers(
         }
     };
     register('afterDelete', async (ctx) => {
-        await remove(str(ctx?.previous?.user_id), str(ctx?.previous?.organization_id), str(ctx?.session?.userId), 'left an organization');
+        const { previous } = writeOf(ctx);
+        await remove(str(previous?.user_id), str(previous?.organization_id), str(ctx?.session?.userId), 'left an organization');
     }, { object: MEMBER_OBJECT, packageId: TRIGGER_PACKAGE });
     register('afterUpdate', async (ctx) => {
-        const data = ctx?.input?.data;
-        const before = str(ctx?.previous?.organization_id);
-        if (!data || !('organization_id' in data) || !before || before === str(data.organization_id)) return;
-        await remove(str(ctx?.previous?.user_id), before, str(ctx?.session?.userId), 'left an organization');
+        const write = writeOf(ctx);
+        const left = organizationLeft(write);
+        if (left) await remove(str(write.previous?.user_id), left, str(ctx?.session?.userId), 'left an organization');
     }, { object: MEMBER_OBJECT, packageId: TRIGGER_PACKAGE });
     register('afterUpdate', async (ctx) => {
-        if (ctx?.input?.data?.banned !== true) return;
-        await remove(str(ctx?.input?.id) ?? str(ctx?.previous?.id), undefined, str(ctx?.session?.userId), 'was banned');
+        await remove(bannedUserOf(writeOf(ctx)), undefined, str(ctx?.session?.userId), 'was banned');
     }, { object: USER_OBJECT, packageId: TRIGGER_PACKAGE });
     return true;
 }

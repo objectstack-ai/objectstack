@@ -17,7 +17,7 @@
  *
  * Driven through the real `ObjectGrid` with a readable and a restricted
  * reference in both a lookup and a master_detail column. The control is the
- * plain text column of the same grid, which keeps its value as its tooltip,
+ * plain text column of the same grid, which keeps its text as its tooltip,
  * and a view column that authors `type: 'text'` over the lookup field: it draws
  * the id as its text, so the flag (read from the authored type first, like
  * `chips`) is not set and its tooltip stays.
@@ -25,7 +25,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeAll } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { ObjectGrid } from '../ObjectGrid';
 import { registerAllFields } from '@object-ui/fields';
@@ -56,6 +56,13 @@ function cellsUnder(container: HTMLElement, label: string): HTMLElement[] {
   const cells = Array.from(container.querySelectorAll('tbody tr')).map((tr) => tr.children[index] as HTMLElement);
   expect(cells, `CONTROL: one "${label}" cell per row`).toHaveLength(ROWS.length);
   return cells;
+}
+
+/** The hint of the cell itself, with the mouse on it: it is read then (objectstack#44685). */
+function hintOf(cell: HTMLElement | undefined): string | null {
+  const wrapper = cell!.querySelector('[data-auto-width-key]')!;
+  fireEvent.mouseEnter(wrapper);
+  return wrapper.getAttribute('title');
 }
 
 /** Every `title` attribute inside a cell. */
@@ -111,13 +118,12 @@ describe('objectui#13377 — ObjectGrid: a reference cell draws no tooltip carry
     const { container } = await renderGrid();
     for (const label of ['Source Case', 'Parent Case']) {
       for (const cell of cellsUnder(container, label)) {
+        // The wrapper `data-table` owns, specifically: it carries no tooltip at all.
+        expect(cell.querySelector('[data-auto-width-key]'), `CONTROL: ${label} has the table's cell wrapper`).not.toBeNull();
+        expect(hintOf(cell), `${label}: the wrapper has no title`).toBeNull();
         const titles = titlesIn(cell);
         expect(titles.some((t) => t.includes(RESTRICTED_ID)), `${label}: no tooltip shows the restricted id`).toBe(false);
         expect(titles.some((t) => t.includes(READABLE.id)), `${label}: no tooltip shows the readable id`).toBe(false);
-        // The wrapper `data-table` owns, specifically: it carries no tooltip at all.
-        const wrapper = cell.querySelector('[data-auto-width-key]');
-        expect(wrapper, `CONTROL: ${label} has the table's cell wrapper`).not.toBeNull();
-        expect(wrapper!.hasAttribute('title'), `${label}: the wrapper has no title`).toBe(false);
       }
     }
     // The ids are nowhere in the grid's DOM, text or attribute.
@@ -125,22 +131,22 @@ describe('objectui#13377 — ObjectGrid: a reference cell draws no tooltip carry
     expect(container.innerHTML).not.toContain(READABLE.id);
   });
 
-  it('CONTROL — the plain text column of the same grid keeps its value as its tooltip', async () => {
+  it('CONTROL — the plain text column of the same grid keeps its text as its tooltip', async () => {
     const { container } = await renderGrid();
     const [first, second] = cellsUnder(container, 'Title');
-    expect(first!.querySelector('[data-auto-width-key]')?.getAttribute('title')).toBe('KA-0025');
-    expect(second!.querySelector('[data-auto-width-key]')?.getAttribute('title')).toBe('KA-0026');
+    expect(hintOf(first)).toBe('KA-0025');
+    expect(hintOf(second)).toBe('KA-0026');
   });
 
   it('CONTROL — a view column authoring `type: \'text\'` over the lookup draws the id as text and keeps its tooltip', async () => {
     const { container } = await renderGrid([{ field: 'source_case', label: 'As Text', type: 'text' }]);
     const [first, second] = cellsUnder(container, 'As Text');
     expect(first!.textContent, 'CONTROL: the authored type draws the raw id').toBe(RESTRICTED_ID);
-    expect(first!.querySelector('[data-auto-width-key]')?.getAttribute('title')).toBe(RESTRICTED_ID);
-    expect(second!.querySelector('[data-auto-width-key]')?.getAttribute('title')).toBe(READABLE.id);
+    expect(hintOf(first)).toBe(RESTRICTED_ID);
+    expect(hintOf(second)).toBe(READABLE.id);
     // The lookup-typed column over the same field still carries none.
     for (const cell of cellsUnder(container, 'Source Case')) {
-      expect(cell.querySelector('[data-auto-width-key]')!.hasAttribute('title')).toBe(false);
+      expect(hintOf(cell)).toBeNull();
     }
   });
 });

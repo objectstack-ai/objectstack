@@ -162,7 +162,7 @@ describe('RecordAttachmentsPanel — write affordances follow the sys_attachment
     expect(screen.queryByRole('button', { name: 'Upload' })).not.toBeInTheDocument();
     // Reading is untouched: both rows keep their Download. The own row's
     // Delete and Rename are the uploader's doors, pinned in their own describe.
-    expect(await rowMenuItems('others.pdf')).toEqual(['Download']);
+    expect(await rowMenuItems('others.pdf')).toEqual(['Download', 'Version history']);
   });
 
   it('a create grant renders Upload (and no delete on another user\'s row without the delete grant)', async () => {
@@ -170,7 +170,7 @@ describe('RecordAttachmentsPanel — write affordances follow the sys_attachment
     await rowsLoaded();
 
     expect(screen.getByRole('button', { name: 'Upload' })).toBeInTheDocument();
-    expect(await rowMenuItems('others.pdf')).toEqual(['Download']);
+    expect(await rowMenuItems('others.pdf')).toEqual(['Download', 'Upload new version', 'Version history']);
   });
 
   it('the uploader sees delete on their own file', async () => {
@@ -273,16 +273,16 @@ describe('RecordAttachmentsPanel — Rename follows the rename door\'s two limbs
     renderWithGrant({ allowCreate: true, allowEdit: true });
     await rowsLoaded();
 
-    expect(await rowMenuItems('mine.pdf')).toEqual(['Download', 'Rename', 'Delete attachment']);
-    expect(await rowMenuItems('others.pdf')).toEqual(['Download', 'Rename']);
+    expect(await rowMenuItems('mine.pdf')).toEqual(['Download', 'Rename', 'Upload new version', 'Version history', 'Delete attachment']);
+    expect(await rowMenuItems('others.pdf')).toEqual(['Download', 'Rename', 'Upload new version', 'Version history']);
   });
 
   it('the uploader holding delete but not edit sees Rename on their own row and no Rename on another\'s', async () => {
     renderWithGrant({ allowDelete: true });
     await rowsLoaded();
 
-    expect(await rowMenuItems('mine.pdf')).toEqual(['Download', 'Rename', 'Delete attachment']);
-    expect(await rowMenuItems('others.pdf')).toEqual(['Download', 'Delete attachment']);
+    expect(await rowMenuItems('mine.pdf')).toEqual(['Download', 'Rename', 'Version history', 'Delete attachment']);
+    expect(await rowMenuItems('others.pdf')).toEqual(['Download', 'Version history', 'Delete attachment']);
   });
 
   it('the same holds where the read expanded the uploader into a user row', async () => {
@@ -293,16 +293,16 @@ describe('RecordAttachmentsPanel — Rename follows the rename door\'s two limbs
     renderWithGrant({ allowDelete: true }, makeDataSource({ find }));
     await rowsLoaded();
 
-    expect(await rowMenuItems('mine.pdf')).toEqual(['Download', 'Rename', 'Delete attachment']);
-    expect(await rowMenuItems('others.pdf')).toEqual(['Download', 'Delete attachment']);
+    expect(await rowMenuItems('mine.pdf')).toEqual(['Download', 'Rename', 'Version history', 'Delete attachment']);
+    expect(await rowMenuItems('others.pdf')).toEqual(['Download', 'Version history', 'Delete attachment']);
   });
 
   it('a reader who may delete and edit sees Rename beside Delete on every row', async () => {
     renderWithGrant({ allowDelete: true, allowEdit: true });
     await rowsLoaded();
 
-    expect(await rowMenuItems('mine.pdf')).toEqual(['Download', 'Rename', 'Delete attachment']);
-    expect(await rowMenuItems('others.pdf')).toEqual(['Download', 'Rename', 'Delete attachment']);
+    expect(await rowMenuItems('mine.pdf')).toEqual(['Download', 'Rename', 'Version history', 'Delete attachment']);
+    expect(await rowMenuItems('others.pdf')).toEqual(['Download', 'Rename', 'Version history', 'Delete attachment']);
   });
 });
 
@@ -335,8 +335,8 @@ describe('RecordAttachmentsPanel — the uploader deletes and renames their own 
     renderWithGrant(MEMBER);
     await rowsLoaded();
 
-    expect(await rowMenuItems('mine.pdf')).toEqual(['Download', 'Rename', 'Delete attachment']);
-    expect(await rowMenuItems('others.pdf')).toEqual(['Download']);
+    expect(await rowMenuItems('mine.pdf')).toEqual(['Download', 'Rename', 'Upload new version', 'Version history', 'Delete attachment']);
+    expect(await rowMenuItems('others.pdf')).toEqual(['Download', 'Upload new version', 'Version history']);
   });
 
   it('the same holds where the read expanded the uploader into a user row', async () => {
@@ -347,8 +347,8 @@ describe('RecordAttachmentsPanel — the uploader deletes and renames their own 
     renderWithGrant(MEMBER, makeDataSource({ find }));
     await rowsLoaded();
 
-    expect(await rowMenuItems('mine.pdf')).toEqual(['Download', 'Rename', 'Delete attachment']);
-    expect(await rowMenuItems('others.pdf')).toEqual(['Download']);
+    expect(await rowMenuItems('mine.pdf')).toEqual(['Download', 'Rename', 'Upload new version', 'Version history', 'Delete attachment']);
+    expect(await rowMenuItems('others.pdf')).toEqual(['Download', 'Upload new version', 'Version history']);
   });
 
   it('deleting their own upload goes through the removal door, the row leaves the list, and the data door is not asked', async () => {

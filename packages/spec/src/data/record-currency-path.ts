@@ -36,8 +36,12 @@
  * - {@link dynamicRollupChainDefectOf} and {@link recordCurrencyDynamicRollupChainError}:
  *   (d), a chain of `dynamic` summaries that returns to itself, or whose lower
  *   link reads no amount in the home currency.
+ * - {@link homeAmountRateFromOf}: the `LOOKUP.AMOUNT` a record-mode amount's
+ *   `homeAmount.rateFrom` names, split. {@link homeAmountRateFromLookupError}
+ *   judges the lookup, {@link homeAmountRateFromAmountError} the amount on the
+ *   object it references. The object's own parse reads both as well.
  *
- * Messages, five predicates and one walk: each door decides when a pair is judged.
+ * Messages, predicates and one walk: each door decides when a pair is judged.
  */
 
 import { VALUE_DOMAIN_FIELD_TYPES } from './field.zod';
@@ -449,4 +453,116 @@ export function recordCurrencyDynamicRollupChainError(rollup: RecordCurrencyReco
     + `its chain reaches '${defect.broken}', a \`dynamic\` summary over '${defect.child}', which is not an amount in the `
     + 'home currency, so this total is not known to be in that currency either. Make that link roll up an amount in the '
     + 'home currency first, or delete `currencyConfig` on this summary.';
+}
+
+// ── [ADR-0144 D5] `homeAmount.rateFrom` ───────────────────────────────────
+
+/** A `homeAmount.rateFrom`, split: the lookup of the amount's own object, and the amount on the object it references. */
+export interface HomeAmountRateFrom {
+  readonly via: string;
+  readonly amount: string;
+}
+
+/** Where a `homeAmount.rateFrom` is written, and what it names. */
+export interface HomeAmountRateFromPointer extends HomeAmountRateFrom {
+  /** The object declaring the amount. */
+  readonly object: string;
+  /** The amount field. */
+  readonly field: string;
+}
+
+/** The `homeAmount` of a stored `record`-mode amount, where it names both result fields; `undefined` for any other field. */
+function homeAmountOf(def: unknown): Record<string, unknown> | undefined {
+  const config = currencyConfigOf(def);
+  if (!isRecord(def) || def.type !== 'currency' || config?.currencyMode !== 'record') return undefined;
+  const home = config.homeAmount;
+  return isRecord(home) && typeof home.field === 'string' && typeof home.rateField === 'string' ? home : undefined;
+}
+
+/** The `homeAmount.rateFrom` of a stored `record`-mode amount, split; `undefined` when it declares none or it is no two-segment path. */
+export function homeAmountRateFromOf(def: unknown): HomeAmountRateFrom | undefined {
+  const pointer = homeAmountOf(def)?.rateFrom;
+  const segments = typeof pointer === 'string' ? pointer.split('.') : [];
+  return segments.length === 2 && segments[0] !== '' && segments[1] !== '' ? { via: segments[0]!, amount: segments[1]! } : undefined;
+}
+
+const rateFromHead = ({ object, field, via, amount }: HomeAmountRateFromPointer): string =>
+  `Object '${object}' field '${field}' currencyConfig.homeAmount.rateFrom: '${via}.${amount}'`;
+
+/** Can `def` carry a record to the one whose rate it takes over? */
+const isRateFromLookup = (def: unknown): boolean => isRecord(def) && def.type === 'lookup' && def.multiple !== true
+  && def.deleteBehavior === 'restrict' && typeof def.reference === 'string' && def.reference !== '';
+
+/**
+ * [ADR-0144 D5] The refusal of the first segment of a `homeAmount.rateFrom`,
+ * against the fields of the amount's own object: it is a single-value `lookup`
+ * that declares `deleteBehavior: 'restrict'`. `undefined` when it is one.
+ *
+ * `restrict` is written out because the default clears the lookup when the
+ * named record is deleted, and a cleared lookup converts the amount again, at
+ * the rate of its own document date. A `master_detail` is refused: it is always
+ * filled, and it makes the record part of the one it names, not its reversal.
+ */
+export function homeAmountRateFromLookupError(pointer: HomeAmountRateFromPointer, fields: Record<string, unknown>): string | undefined {
+  const { object, field, via, amount } = pointer;
+  const def = via !== field && hasOwnKey(fields, via) ? fields[via] : undefined;
+  if (isRateFromLookup(def)) return undefined;
+  const names = Object.keys(fields).filter((name) => name !== field && isRateFromLookup(fields[name]));
+  const remedy = `It starts at a single-value \`lookup\` field of '${object}' declaring \`deleteBehavior: 'restrict'\` — `
+    + (names.length > 0
+      ? `candidates: ${names.map((name) => `'${name}.${amount}'`).join(', ')}.`
+      : `it has none; declare one, e.g. \`reverses: Field.lookup('${object}', { deleteBehavior: 'restrict' })\`.`);
+  if (!isRecord(def)) return `${rateFromHead(pointer)} starts at '${via}', which names no other field of '${object}'. ${remedy}`;
+  if (def.type !== 'lookup') {
+    return `${rateFromHead(pointer)} starts at '${via}', a '${String(def.type)}' field of '${object}'`
+      + `${def.type === 'master_detail' ? ', which makes the record part of the one it names' : ''}. ${remedy}`;
+  }
+  if (def.multiple === true) {
+    return `${rateFromHead(pointer)} starts at '${via}', a lookup that holds several records, and an amount takes over one rate. ${remedy}`;
+  }
+  if (typeof def.reference !== 'string' || def.reference === '') {
+    return `${rateFromHead(pointer)} starts at '${via}', a lookup that names no object. Give it a \`reference\`.`;
+  }
+  return `${rateFromHead(pointer)} starts at '${via}', a lookup that does not declare \`deleteBehavior: 'restrict'\`. Deleting the `
+    + `record it names would ${def.deleteBehavior === 'cascade' ? 'delete this one with it' : 'clear it, and the amount would convert again at the rate of its own document date'}. `
+    + `Add \`deleteBehavior: 'restrict'\` to '${via}'.`;
+}
+
+/**
+ * [ADR-0144 D5] The refusal of the second segment of a `homeAmount.rateFrom`,
+ * against the fields of `target`, the object its lookup references: it is a
+ * stored `record`-mode amount that declares its own `homeAmount`, so the named
+ * record stores a rate. Two amounts sharing one rate field take it over from
+ * amounts that share one too. `undefined` when both hold.
+ */
+export function homeAmountRateFromAmountError(
+  pointer: HomeAmountRateFromPointer,
+  fields: Record<string, unknown>,
+  target: string,
+  targetFields: Record<string, unknown>,
+): string | undefined {
+  const { field, via, amount } = pointer;
+  const rateFieldOf = (name: string): unknown => (hasOwnKey(targetFields, name) ? homeAmountOf(targetFields[name])?.rateField : undefined);
+  const rate = rateFieldOf(amount);
+  if (rate === undefined) {
+    const names = Object.keys(targetFields).filter((name) => homeAmountOf(targetFields[name]) !== undefined);
+    return `${rateFromHead(pointer)} takes the rate of '${target}.${amount}', `
+      + (hasOwnKey(targetFields, amount)
+        ? 'which stores none: it is not a `currency` field with `currencyMode: \'record\'` and its own `homeAmount`. '
+        : `and '${target}' declares no field '${amount}'. `)
+      + (names.length > 0
+        ? `Name an amount of '${target}' that stores its rate — candidates: ${names.map((name) => `'${via}.${name}'`).join(', ')}.`
+        : `'${target}' has no amount that stores its rate; declare \`homeAmount\` on the amount, or delete \`rateFrom\`.`);
+  }
+  const own = homeAmountOf(fields[field])?.rateField;
+  for (const [name, def] of Object.entries(fields)) {
+    if (name === field) break;
+    const other = homeAmountOf(def)?.rateField === own ? homeAmountRateFromOf(def) : undefined;
+    if (other?.via !== via || other.amount === amount) continue;
+    const otherRate = rateFieldOf(other.amount);
+    if (otherRate === undefined || otherRate === rate) continue;
+    return `${rateFromHead(pointer)} takes the rate in '${target}.${String(rate)}', and '${name}', which stores its rate in the same field `
+      + `'${String(own)}', takes the one in '${target}.${String(otherRate)}'. One column cannot store both: give '${field}' its own rate field.`;
+  }
+  return undefined;
 }

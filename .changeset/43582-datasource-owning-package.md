@@ -14,4 +14,4 @@ The form now has a required **Owning package** field. It lists the packages you 
 
 If the package list cannot be read, the form still lets you create, and asks for the package in your language when the server needs one.
 
-It adds five text keys to `@object-ui/i18n`: `engine.datasource.package`, `engine.datasource.packageHint`, `engine.datasource.packageNone`, `engine.datasource.packagePick` and `engine.datasource.packageRefused`. No existing key or text changes.
+It adds five text keys to `@object-ui/i18n`, in the group `setupAccess.datasources` of the namespace `@object-ui/i18n/namespaces/setup-access`: `package`, `packageHint`, `packageNone`, `packagePick` and `packageRefused`. No existing key or text changes.

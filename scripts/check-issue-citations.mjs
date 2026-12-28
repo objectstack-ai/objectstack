@@ -154,8 +154,8 @@
  * read there answered HTTP 401 and the gate refused, correctly, with
  * `PREREQUISITE NOT MET` -- while holding, and printing, the very plan that
  * completes the read. `rearmThroughProxy` below now EXECUTES that plan instead
- * of prescribing it, on the shape `scripts/pm/post-stamped.mjs` and
- * `scripts/pm/board-snapshot.mjs` have run daily: re-exec this file under
+ * of prescribing it, on the shape `scripts/pm/post-stamped.mjs` has run daily:
+ * re-exec this file under
  * `--use-env-proxy`, adopt the child's exit code, degrade loudly if the re-exec
  * cannot happen.
  *

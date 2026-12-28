@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const enObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "Attachment Version",
+    pluralLabel: "Attachment Versions",
+    description: "The files an attachment has had, one row per version",
+    fields: {
+      id: {
+        label: "Attachment Version ID"
+      },
+      attachment_id: {
+        label: "Attachment",
+        help: "The attachment this is a version of."
+      },
+      version_number: {
+        label: "Version",
+        help: "Counts up from 1 within one attachment"
+      },
+      file_id: {
+        label: "File",
+        help: "The stored file with the content of this version."
+      },
+      file_name: {
+        label: "File Name"
+      },
+      mime_type: {
+        label: "MIME Type"
+      },
+      size: {
+        label: "Size (bytes)"
+      },
+      uploaded_by: {
+        label: "Uploaded By"
+      },
+      note: {
+        label: "Note",
+        help: "What changed in this version, in the words of the person who uploaded it"
+      },
+      created_at: {
+        label: "Created At"
+      }
+    }
+  },
   sys_file: {
     label: "System File",
     pluralLabel: "System Files",
@@ -105,7 +146,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "Deleted At",
-        help: "Tombstone timestamp — set when the last sys_attachment reference to an attachments-scope file is removed; the lifecycle TTL reaps the row (and its storage bytes, via the sys_file reap guard) after the grace window. Also set on a committed file uploaded through an upload link that named no record, cleared when a record takes it, so the same TTL reclaims an upload no record ever took. NULL for every other live row."
+        help: "When the file was marked for deletion: when its last attachment was removed, when a record's file field stopped using it, or when it was uploaded through a link and has not been added to a record. After a grace period the file and its content are deleted. Cleared when a record starts to use the file."
       }
     }
   },

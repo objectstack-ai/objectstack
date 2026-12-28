@@ -140,7 +140,7 @@
           {"object": "contact", "field": "account.owner", "value": "u_sam"}
         ]
       },
-      {"id": "partner_user", "role": "Partner portal user who may not change accounts", "hidden": {"objects": ["account"]}}
+      {"id": "partner_user", "role": "Partner portal user who adds contacts and may not change accounts", "hidden": {"objects": ["account"]}}
     ],
     "operations": [
       {

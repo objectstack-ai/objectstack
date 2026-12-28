@@ -39,6 +39,7 @@ import {
   withLatestPerDirective, type LatestPerOrder,
 } from './latest-per.js';
 import { withDeclaredOptionOrder } from './option-order.js';
+import { findHeld, holdRecords, recordHoldOf, withRowLock } from './held-read.js';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { completeFilterContext } from './engine-middleware-and-context.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
@@ -48,6 +49,7 @@ import { FindHookResultNotArrayError } from './find-hook-result-shape.js';
 import { FindOneHookResultNotRecordError, isFindOneResultShape } from './verb-hook-result-shape.js';
 import { rejectCredentialEvaluation } from './credential-evaluation-guard.js';
 import { rejectInternalFieldEvaluation } from './internal-field-evaluation-guard.js';
+import { rejectUndeclaredFieldEvaluation } from './undeclared-field-evaluation-guard.js';
 import { atFixedReadLeafDoor } from './fixed-read-leaf-seam.js';
 import { assertProjectionNamesAField, refuseProjectionOfUnknownColumns } from './empty-projection-door.js';
 import { PLATFORM_PROVISIONED_COLUMNS, declaredColumnSet, rowsWithDeclaredColumnsOnly, rowsWithSelectedColumnsAnswered, selectedStoredColumns, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
@@ -484,6 +486,8 @@ export class FindFacet {
     // [#27008] An empty projection is refused, never read as every column.
     assertProjectionNamesAField(object, 'find', query);
     query = atFixedReadLeafDoor(this, () => lowerWhereFilterArray(object, 'find', query, this._registry.getObject(object), this.relatedSchemaOf));
+    const hold = recordHoldOf(options);
+    if (hold === undefined && options?.lockRows != null) return holdRecords.call(this, object, 'find', query, options);
     this.logger.debug('Find operation starting', { object, query });
     const driver = this.getDriver(object);
     // [latest per group] The engine-internal request for one row per group
@@ -521,6 +525,11 @@ export class FindFacet {
     const _latestPerOwnOrderBy = ast.orderBy;
     const _latestPerJudged: LatestPerOrder[] = latestPer !== undefined ? latestPerJudgedSortKeys(latestPer, ast.orderBy) : [];
     if (_latestPerJudged.length > 0) ast.orderBy = [...(ast.orderBy ?? []), ..._latestPerJudged];
+    // [engine-undeclared-field-refusal] A name the object does not declare is
+    // refused BEFORE the field-level guards below, through the same shared
+    // field-set resolver the REST data door uses, so the engine and the data
+    // door decide a name the one way.
+    rejectUndeclaredFieldEvaluation(object, 'find', ast, this._registry.getObject(object), 'find');
     // [ADR-0100] A `secret` / `password` column is never a filter or sort key
     // for a non-system caller — judged on the caller's own `where` / `orderBy`
     // / `expand`, before the search term is expanded into `where` and before
@@ -596,6 +605,7 @@ export class FindFacet {
       ast,
       options: query,
       context: mergeReadContext(query?.context, options?.context),
+      ...(hold && { recordHold: hold }),
     };
     // [ADR-0053 D-D1, amended — #5930] Resolve, then lower (the shared
     // lowering), against the object's declared field types.
@@ -629,7 +639,7 @@ export class FindFacet {
           // nothing else; `input.options` stays the hooks' additive view of the bag.
           // Its explicit tenant keys are bounded by the recorded wall where no
           // enforcement layer installed a check (`recordedVerdictTenantScopeCheck`).
-          driverOptions = this.buildDriverOptions(object, preHookContext, hookContext.input.options as any, {
+          driverOptions = this.buildDriverOptions(object, preHookContext, withRowLock(hookContext.input.options, hold), {
               recordedVerdict: opCtx.tenantLayer0Verdict,
               tenantScopeCheck: opCtx.driverTenantScopeCheck ?? recordedVerdictTenantScopeCheck(opCtx.tenantLayer0Verdict),
           });
@@ -673,7 +683,8 @@ export class FindFacet {
           // boundary composition above still ran, and the hooks below still
           // see the empty page.
           const asksNoRows = driverAst?.limit === 0;
-          let result = deniedByWall || asksNoRows ? [] : await driver.find(object, driverAst!, driverOptions);
+          let result = deniedByWall || asksNoRows ? []
+            : hold ? await findHeld(driver, object, driverAst!, driverOptions, hold) : await driver.find(object, driverAst!, driverOptions);
           // [latest per group] The driver answered the window: the request's
           // carriers read this back, and a read that comes back without it
           // was not served as one row per group.
@@ -884,6 +895,8 @@ export class FindFacet {
     // [#27008] Same refusal as find().
     assertProjectionNamesAField(objectName, 'findOne', query);
     query = atFixedReadLeafDoor(this, () => lowerWhereFilterArray(objectName, 'findOne', query, this._registry.getObject(objectName), this.relatedSchemaOf));
+    const hold = recordHoldOf(options);
+    if (hold === undefined && options?.lockRows != null) return (await holdRecords.call(this, objectName, 'findOne', query, options))[0] ?? null;
     this.logger.debug('FindOne operation', { objectName });
     const driver = this.getDriver(objectName);
     // `object` after the spread for the same reason as find(); `limit: 1`
@@ -893,6 +906,8 @@ export class FindFacet {
     // [commit 74155c735] And the same default-filling as find(), for the same reason.
     const { context: _findOneContext, ...findOneQuery } = query ?? {};
     const ast: QueryAST = { ...this.fillQueryAstDefaults(findOneQuery), object: objectName, limit: 1 };
+    // [engine-undeclared-field-refusal] Same undeclared-name refusal as `find`, before the field-level guards.
+    rejectUndeclaredFieldEvaluation(objectName, 'findOne', ast, this._registry.getObject(objectName), 'find');
     // [ADR-0100] Same internal-field and credential-column refusals as `find`, same position.
     rejectInternalFieldEvaluation(objectName, ast, mergeReadContext(query?.context, options?.context), this.relatedSchemaOf);
     rejectCredentialEvaluation(objectName, 'findOne', ast, mergeReadContext(query?.context, options?.context), this.relatedSchemaOf);
@@ -942,6 +957,7 @@ export class FindFacet {
       ast,
       options: query,
       context: mergeReadContext(query?.context, options?.context),
+      ...(hold && { recordHold: hold }),
     };
     // [ADR-0053 D-D1, amended — #5930] Resolve, then lower.
     await this.resolveWhereTokens(opCtx.ast as QueryAST, opCtx.context, declaredDatetimeLowering(_findOneSchema), 'where', 'findOne');
@@ -972,7 +988,7 @@ export class FindFacet {
       let driverAst: QueryAST | undefined;
       if (!deniedByWall) {
           // The driver is handed `driverOptions` alone, its tenant keys bounded as in `find`.
-          const driverOptions = this.buildDriverOptions(objectName, preHookContext, hookContext.input.options as any, {
+          const driverOptions = this.buildDriverOptions(objectName, preHookContext, withRowLock(hookContext.input.options, hold), {
               recordedVerdict: opCtx.tenantLayer0Verdict,
               tenantScopeCheck: opCtx.driverTenantScopeCheck ?? recordedVerdictTenantScopeCheck(opCtx.tenantLayer0Verdict),
           });
@@ -981,7 +997,8 @@ export class FindFacet {
           const walledAst = withRecordedWallOnUnscopedRead(_findOneSchema, hookContext.input.ast as QueryAST, opCtx.tenantLayer0Verdict);
           const composedAst = await this.composeReadableIdsAtBoundary(objectName, 'findOne', walledAst, readContext(), driverOptions);
           driverAst = withDeclaredOptionOrder(composedAst, _findOneSchema);
-          result = await driver.findOne(objectName, driverAst, driverOptions);
+          result = hold ? (await findHeld(driver, objectName, driverAst, driverOptions, hold))[0] ?? null
+            : await driver.findOne(objectName, driverAst, driverOptions);
       }
 
       // [#21571] Same default projection as `find`, same position: the

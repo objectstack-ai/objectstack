@@ -12,6 +12,7 @@ import {
   PAGE_SECTION_COUNT_NOT_MULTI_VALUE,
   componentSectionCountRefs,
 } from './validate-page-field-bindings.js';
+import { FILTER_FIELD_COMPARISON_REFUSED } from './filter-field-comparison.js';
 import { indexUnprovisionedAnchors } from './system-fields.js';
 import { validateReferenceIntegrity } from './reference-integrity-suite.js';
 import { explainRule } from './rule-explanations.js';
@@ -737,6 +738,20 @@ describe('validatePageFieldBindings — a page block naming a field its object l
     ['record:reference_rail', { entries: [{ objectName: 'crm_lead', relationshipField: G }] }, 'entries[0].relationshipField'],
   ];
 
+  // [#45477] A rule that compares two fields: the second name is judged like the
+  // first, and a pair the query engine cannot compare is its own finding.
+  it('judges the field a filter rule compares with', () => {
+    const filter = (other: string) => [{ field: 'status', operator: 'not_equals', value: { $field: other } }];
+    const verdicts = (row: Row) => run(row).map((f) => [f.rule, f.severity, f.path]);
+    expect(verdicts(['object-grid', lead({ filter: filter('name') }), ''])).toEqual([]);
+    expect(verdicts(['object-grid', lead({ filter: filter(G) }), '']))
+      .toEqual([[PAGE_FIELD_UNKNOWN, 'error', at('properties.filter[0].value.$field')]]);
+    expect(verdicts(['record:related_list', lead({ filter: [{ or: filter('created_at') }] }), '']))
+      .toEqual([[FILTER_FIELD_COMPARISON_REFUSED, 'error', at('properties.filter[0].or[0].value.$field')]]);
+    expect(verdicts(['object-metric', {}, '', { dataSource: { object: 'crm_lead', filter: filter('created_at') } }]))
+      .toEqual([[FILTER_FIELD_COMPARISON_REFUSED, 'error', at('dataSource.filter[0].value.$field')]]);
+  });
+
   it.each(named(REFUSED))('refuses %s', (_label, row) => {
     const findings = run(row);
     expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([[PAGE_FIELD_UNKNOWN, 'error', at(`properties.${row[2]}`)]]);
@@ -831,6 +846,15 @@ describe('validatePageFieldBindings — a page block naming a field its object l
     expect(findings[0].userTextParams).toMatchObject({ page: 'lead_detail', block: row[0], field: G });
   });
 
+  it('[#44219] marks exactly the settings a save writes its lines by, which carry a sentence of their own', () => {
+    const unsaved = WARNED.filter((row) => run(row)[0].userTextParams?.consequence === 'unsaved').map(([type, , path]) => `${type} ${path}`);
+    expect(unsaved).toEqual([
+      'object-master-detail-form details[0].relationshipField',
+      'object-master-detail-form details[0].totalField',
+      'record:line_items totalField',
+    ]);
+  });
+
   it('names the nearest field in the fix', () => {
     const [finding] = run(['object-grid', lead({ columns: ['statsu'] }), '']);
     expect(finding.hint).toBe('Fix the field name, or add "statsu" to crm_lead. Did you mean "status"?');
@@ -875,6 +899,15 @@ describe('validatePageFieldBindings — a page block naming a field its object l
     ['the page sort, which the sort rule judges', ['object-grid', lead({ sort: [{ field: G, order: 'asc' }] }), '']],
   ])('is silent on %s', (_label, row) => {
     expect(run(row)).toEqual([]);
+  });
+
+  // [#45391] `staticData` is what a block shows only where it reads it.
+  it.each<[string, Row]>([
+    ['a grid', ['object-grid', { data: { provider: 'object', object: 'crm_lead' }, staticData: [{ [G]: 1 }], columns: [G] }, 'columns[0]']],
+    ['a map', ['object-map', { data: { provider: 'object', object: 'crm_lead' }, staticData: [{ [G]: 1 }], filter: RULES }, 'filter[0].field']],
+    ['a timeline, whose inline rows are `items`', ['object-timeline', lead({ staticData: [{ [G]: 1 }], filter: RULES }), 'filter[0].field']],
+  ])('judges %s that carries `staticData` it does not read', (_label, row) => {
+    expect(run(row).map((f) => [f.rule, f.severity, f.path])).toEqual([[PAGE_FIELD_UNKNOWN, 'error', at(`properties.${row[2]}`)]]);
   });
 
   it('is silent on an object that declares no field map, whose columns resolve at runtime', () => {
@@ -1269,5 +1302,46 @@ describe('[#22161] one-line fix — the page ids whose `fix:` line slice 21 shor
   it.each(Object.keys(MOVED_FROM_HINT))('`os explain %s` carries what its `fix:` line no longer says', (rule) => {
     const text = explainRule(rule)!.paragraphs.join('\n');
     for (const fact of MOVED_FROM_HINT[rule]!) expect(text, `${rule} explanation names ${fact}`).toContain(fact);
+  });
+});
+
+describe('[#46178] validatePageFieldBindings — a related list\'s recordLink', () => {
+  const stackWith = (properties: Record<string, unknown>, node: Record<string, unknown> = {}) => ({
+    objects: [
+      ...baseStack().objects,
+      {
+        name: 'crm_line',
+        fields: {
+          lead: { type: 'lookup', reference: 'crm_lead' },
+          account: { type: 'lookup', reference: 'crm_account' },
+          accounts: { type: 'lookup', reference: 'crm_account', multiple: true },
+          memo: { type: 'text' },
+        },
+      },
+    ],
+    pages: [pageWith([{ type: 'record:related_list', ...node, properties: { objectName: 'crm_line', relationshipField: 'lead', ...properties } }])],
+  });
+  const findingsOf = (recordId: string) =>
+    validatePageFieldBindings(stackWith({ recordLink: { recordId } })).map((f) => [f.rule, f.severity, f.path, f.message]);
+
+  it('accepts a lookup of the related object that holds one record (control)', () => {
+    expect(findingsOf('account')).toEqual([]);
+    expect(findingsOf('created_by')).toEqual([]);
+  });
+
+  it.each([
+    ['ghost', 'is not a field of \'crm_line\''],
+    ['memo', 'not a reference to a record'],
+    ['accounts', 'holds several records'],
+    ['lead', 'the relationship this list hangs on'],
+  ])('refuses %s', (recordId, part) => {
+    expect(findingsOf(recordId)).toEqual([[
+      PAGE_FIELD_UNKNOWN, 'error', 'pages[0].regions[0].components[0].properties.recordLink.recordId', expect.stringContaining(part),
+    ]]);
+  });
+
+  it('judges it on the object the list reads, when a dataSource names it', () => {
+    const stack = stackWith({ objectName: undefined, recordLink: { recordId: 'memo' } }, { dataSource: { object: 'crm_line' } });
+    expect(validatePageFieldBindings(stack).map((f) => f.path)).toEqual(['pages[0].regions[0].components[0].properties.recordLink.recordId']);
   });
 });

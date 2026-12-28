@@ -56,6 +56,12 @@ import {
 } from '@objectstack/spec/data';
 import { FieldPermissionSchema, objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
 import { hasPlatformObjectPrefix } from '@objectstack/spec/system';
+import {
+  capabilityRefusesOperation,
+  refusedCapabilityClasses,
+  withholdCapabilityRefusals,
+  type CapabilityClass,
+} from './effective-object-capability-gate.js';
 
 /**
  * Does the `'*'` entry carry the super-user READ bypass?
@@ -183,7 +189,8 @@ function foldSuperUserWildcardGrants(
     if (!named || !wild || typeof wild !== 'object') continue;
     // The file's one reading of "is this a super-user wildcard?", asked of the set.
     if (!wildcardGrantsSuperRead(named)) continue;
-    const bits = GRANT_BITS.filter((bit) => objectPermissionGrants(wild as EffectiveObjectPermission, bit));
+    const spread = withoutOwnDelete(wild) as EffectiveObjectPermission;
+    const bits = GRANT_BITS.filter((bit) => objectPermissionGrants(spread, bit));
     superWildcards.push({ named, bits });
   }
   if (superWildcards.length === 0) return;
@@ -292,7 +299,10 @@ export function clampManagedObjectWrites(
     // #7692 widened it to the object form — a bare `ua.create !== true`
     // would clamp away a legitimate `{ enabled: true, visibleWhen: … }`.
     if (!isWriteOptedIn(ua.create)) acc.allowCreate = false;
-    if (!del) acc.allowDelete = false;
+    if (!del) {
+      acc.allowDelete = false;
+      if (acc.allowDeleteOwn === true) acc.allowDeleteOwn = false;
+    }
     if (!edit) acc.allowTransfer = false;
     lowerModifyAllRecords(acc, { allowEdit: edit, allowDelete: del, allowTransfer: edit });
   }
@@ -319,6 +329,11 @@ function lowerModifyAllRecords(
   if (kept.allowEdit) acc.allowEdit = true;
   if (kept.allowDelete) acc.allowDelete = true;
   if (kept.allowTransfer) acc.allowTransfer = true;
+}
+
+/** The capability-gate slice of a registered object schema (ADR-0066 D3/⑤): a list, or a map per operation class. */
+export interface CapabilityGatedSchemaLike {
+  requiredPermissions?: unknown;
 }
 
 /** The API-exposure-relevant slice of a registered object schema. */
@@ -356,13 +371,30 @@ function isPrivatePosture(schema: ObjectAccessPostureLike | null | undefined): b
  * the server reads for `restore` / `purge`. A super-user wildcard therefore
  * carries both onto every object the map holds (Q5 = A: `modifyAllRecords`
  * implies both), so the map the Console reads answers what the server grants.
+ *
+ * `allowDeleteOwn` (ADR-0090 D5, note of 2026-12-24) is one of them, and no
+ * verb resolves to it: the entry states it beside `allowDelete`, which it
+ * never answers.
  */
 const GRANT_BITS = [
-  'allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowTransfer', 'allowExport',
+  'allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowDeleteOwn', 'allowTransfer', 'allowExport',
   'allowRestoreOwnDeleted', 'manageRecycleBin',
 ] as const;
 type GrantBit = (typeof GRANT_BITS)[number];
 const GRANT_BIT_SET: ReadonlySet<string> = new Set(GRANT_BITS);
+
+/**
+ * A set's `'*'` entry as the map reads it: without `allowDeleteOwn`
+ * (ADR-0090 D5, note of 2026-12-24). The schema refuses the key there, and the
+ * evaluator grants nothing by one a stored entry still carries, so the map
+ * must not spread it onto objects either. What `allowDelete` or
+ * `modifyAllRecords` on the same entry implies is untouched.
+ */
+function withoutOwnDelete(wild: Record<string, unknown>): Record<string, unknown> {
+  if (!Object.prototype.hasOwnProperty.call(wild, 'allowDeleteOwn')) return wild;
+  const { allowDeleteOwn: _dropped, ...rest } = wild;
+  return rest;
+}
 
 /** Does the entry grant any verb on its own? (`objectPermissionGrants` over every verb target.) */
 function grantsAnyVerb(entry: Record<string, unknown>): boolean {
@@ -417,8 +449,9 @@ function materializePlainWildcardCoverage(
     const wild = named?.['*'] as Record<string, unknown> | null | undefined;
     if (!named || !wild || typeof wild !== 'object') continue;
     if (wild.viewAllRecords === true || wild.modifyAllRecords === true) continue;
-    if (!GRANT_BITS.some((bit) => wild[bit] === true)) continue;
-    plainWildcards.push({ named, wild });
+    const spread = withoutOwnDelete(wild);
+    if (!GRANT_BITS.some((bit) => spread[bit] === true)) continue;
+    plainWildcards.push({ named, wild: spread });
   }
   if (plainWildcards.length === 0) return;
   for (const schema of allSchemas) {
@@ -565,11 +598,16 @@ export function seedSuperUserRestrictedObjects(
  * refuse there whatever `apiMethods` says. The derivation table is a pure
  * function of `enable` and cannot see the object's name, so the refusal is
  * folded here, the same way the external write gate is.
+ *
+ * With `isCapabilityRefused`, an operation the object's own
+ * `requiredPermissions` refuse this caller is withheld too: the data door
+ * answers it `403 PERMISSION_DENIED` before it reads a grant.
  */
 export function annotateEffectiveApiOperations(
   objects: Record<string, any>,
   schemaOf: (objectName: string) => ApiExposureSchemaLike | undefined,
   isExternalWriteForbidden?: (objectName: string) => boolean,
+  isCapabilityRefused?: (objectName: string, operation: ApiOperation) => boolean,
 ): void {
   for (const [obj, acc] of Object.entries(objects) as Array<[string, any]>) {
     if (obj === '*' || !acc) continue;
@@ -594,14 +632,15 @@ export function annotateEffectiveApiOperations(
     const served = closure.filter((operation) =>
       canServeApiOperation(enable, operation)
       && !(writeForbidden && EXTERNAL_WRITE_GATED_OPERATIONS.has(operation))
-      && !(noRecycleBin && RECYCLE_BIN_OPERATIONS.has(operation)));
+      && !(noRecycleBin && RECYCLE_BIN_OPERATIONS.has(operation))
+      && isCapabilityRefused?.(obj, operation) !== true);
     // Annotate when the object tightens via `apiMethods`, when the export
     // axis removes `export` from an otherwise-open object (so the client
     // hides the Export button), OR when the door serves less than the closure
-    // (an API-disabled object, [#30370] a closed external write gate, or
-    // [#31629] a platform object, which has no recycle bin). An unrestricted
-    // object with every operation still served needs no annotation — the
-    // client keeps its default-allow path.
+    // (an API-disabled object, [#30370] a closed external write gate,
+    // [#31629] a platform object, which has no recycle bin, or a capability
+    // the caller lacks). An unrestricted object with every operation still
+    // served needs no annotation — the client keeps its default-allow path.
     if (eff.mode === 'unrestricted' && userExportAllowed && served.length === closure.length) continue;
     acc.apiOperations = served;
   }
@@ -655,6 +694,7 @@ function clampExternalReadOnlyWrites(objects: Record<string, any>, forbidden: Re
     acc.allowCreate = false;
     acc.allowEdit = false;
     acc.allowDelete = false;
+    if (acc.allowDeleteOwn === true) acc.allowDeleteOwn = false;
     acc.allowTransfer = false;
     lowerModifyAllRecords(acc, { allowEdit: false, allowDelete: false, allowTransfer: false });
   }
@@ -744,7 +784,17 @@ export interface EffectiveObjectPermissionsSchemaSource {
    */
   allSchemas?: () => readonly (ApiExposureSchemaLike & ObjectAccessPostureLike)[] | null | undefined;
   /** One object's schema — read by the managed-write clamp and the `apiOperations` annotation. */
-  schemaOf?: (objectName: string) => (ManagedSchemaLike & ApiExposureSchemaLike) | null | undefined;
+  schemaOf?: (objectName: string) => (ManagedSchemaLike & ApiExposureSchemaLike & CapabilityGatedSchemaLike) | null | undefined;
+  /**
+   * The capabilities the caller holds: the union of `systemPermissions` over
+   * the SAME sets the map is built from. Given, the map withholds what an
+   * object's own `requiredPermissions` refuse that caller, within the limit
+   * `withholdCapabilityRefusals` states. Hand it over only where `sets` are
+   * everything ONE caller holds. A map of one set or one position leaves it
+   * out: there the missing capability may come from another set the same
+   * person holds, so the map states what the sets grant.
+   */
+  heldCapabilities?: ReadonlySet<string>;
   /**
    * [#28877] Whether `objectName` is an object whose OWNING package is
    * disabled — the engine registry's `isObjectPackageDisabled`, the predicate
@@ -837,10 +887,16 @@ export interface EffectiveObjectPermissionsInputSet {
  *     one; the verdict is judged for every entry before anything is clamped,
  *     and a predicate that throws is reported and clamps nothing (guarded
  *     like (2));
- *  7. {@link annotateEffectiveApiOperations} — guarded like (2); [#30370] it
- *     reads the same verdicts, so a closed gate's object is served no write
- *     operation;
- *  8. {@link omitDisabledPackageObjects} — [#28877] an object whose owning
+ *  7. the capability gate (ADR-0066 D3/⑤, `./effective-object-capability-gate.ts`)
+ *     — only where the source hands over the caller's `heldCapabilities`: an
+ *     object whose own `requiredPermissions` the caller does not hold has the
+ *     refused verbs withheld, within the limit `withholdCapabilityRefusals`
+ *     states;
+ *  8. {@link annotateEffectiveApiOperations} — guarded like (2); [#30370] it
+ *     reads the same verdicts as (6) and (7), so a closed gate's object is
+ *     served no write operation, and a refused capability's no operation it
+ *     gates;
+ *  9. {@link omitDisabledPackageObjects} — [#28877] an object whose owning
  *     package is disabled is left out, as the data plane refuses it; guarded
  *     like (2).
  *
@@ -863,14 +919,15 @@ export function buildEffectiveObjectPermissions(
     if (!ps?.objects) continue;
     for (const [obj, perm] of Object.entries(ps.objects)) {
       const acc = objects[obj] ?? {};
-      for (const [k, v] of Object.entries(perm as any)) {
+      const entry = obj === '*' && perm ? withoutOwnDelete(perm as Record<string, unknown>) : perm;
+      for (const [k, v] of Object.entries(entry as any)) {
         if (v === true) acc[k] = true;
         else if (acc[k] === undefined) acc[k] = v;
       }
       objects[obj] = acc;
     }
   }
-  const schemaOf = (name: string): (ManagedSchemaLike & ApiExposureSchemaLike) | undefined => {
+  const schemaOf = (name: string): (ManagedSchemaLike & ApiExposureSchemaLike & CapabilityGatedSchemaLike) | undefined => {
     try { return source.schemaOf?.(name) ?? undefined; } catch { return undefined; }
   };
   const allSchemas = (() => {
@@ -919,11 +976,28 @@ export function buildEffectiveObjectPermissions(
     }
   }
   clampExternalReadOnlyWrites(objects, externalWriteForbidden);
+  // [ADR-0066 D3/⑤] The object's own `requiredPermissions`, which the data door
+  // asks before it reads any grant. After every fold, so no wildcard brings a
+  // refused verb back.
+  const refusedClasses = new Map<string, ReadonlySet<CapabilityClass>>();
+  const held = source.heldCapabilities;
+  if (held) {
+    for (const [name, entry] of Object.entries(objects)) {
+      if (name === '*' || !entry) continue;
+      const refused = refusedCapabilityClasses(schemaOf(name)?.requiredPermissions, held);
+      if (refused.size === 0) continue;
+      refusedClasses.set(name, refused);
+      withholdCapabilityRefusals(entry, refused);
+    }
+  }
   // [#3391] Annotate the per-object effective API operation set. Guarded: on
   // failure `apiOperations` is simply omitted and a client falls back to its
   // default-allow behaviour.
   try {
-    annotateEffectiveApiOperations(objects, schemaOf, (name) => externalWriteForbidden.has(name));
+    annotateEffectiveApiOperations(objects, schemaOf, (name) => externalWriteForbidden.has(name), (name, operation) => {
+      const refused = refusedClasses.get(name);
+      return refused !== undefined && capabilityRefusesOperation(refused, operation);
+    });
   } catch (e: any) {
     source.logger?.warn?.('[effective-permissions] apiOperations annotate failed', { err: e?.message });
   }

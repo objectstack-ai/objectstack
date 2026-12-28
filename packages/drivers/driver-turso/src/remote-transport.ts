@@ -104,7 +104,7 @@ import {
   uniqueIndexesFromFields,
   normalizeDeclaredIndex,
   implicitReferenceIndexes,
-  organizationKeyPartSql,
+  nullSafeKeyPartSql,
   type DeclaredIndexInput,
   type ExpectedIndex,
 } from '@objectstack/driver-sql';
@@ -113,9 +113,12 @@ import {
 // path applies (#29888), shared, never copied. This face compiles every hosted
 // environment's reads, and a flat chain of one parent-record gate branch per
 // registered object passed the hosted libSQL server's depth limit of 100.
-import { joinBalancedGroup, withheldFilterDiagnosticOf } from '@objectstack/driver-sql';
+import { joinBalancedGroup, quoteSqliteIdentifier, withheldFilterDiagnosticOf } from '@objectstack/driver-sql';
 import { nanoid } from 'nanoid';
 import { asSingleStatementError } from './remote-batch-error.js';
+import { isReadStatement } from './remote-statement-kind.js';
+import { isUnitStep, type RemoteUnit, type RemoteUnitStream } from './remote-unit.js';
+import { RemoteWriteGate } from './remote-write-gate.js';
 // Server-Timing `db`: every statement this transport sends is one round trip
 // knex never sees, so it is counted here, into the same ambient collector and
 // under the same mark `SqlDriver.installQueryTiming()` feeds on the local face.
@@ -137,6 +140,42 @@ const DEFAULT_ID_LENGTH = 16;
  * Columns created unconditionally by syncSchema — skip when iterating fields.
  */
 const BUILTIN_COLUMNS = new Set(['id', 'created_at', 'updated_at']);
+
+/** [#44245] The most rows one `bulkCreate` request carries: as many as `driver-sql` puts in one SQLite INSERT. */
+const MAX_ROWS_PER_INSERT_REQUEST = 500;
+
+/**
+ * [#44245] The most row text, in bytes, one `bulkCreate` request carries. A
+ * libSQL server refuses an ANSWER above 10 MB by default (`--max-response-size`,
+ * `RESPONSE_TOO_LARGE`, the transaction rolled back), and the stored rows are
+ * the answer. Measured on sqld 0.24.32: 9 MB of rows pass, 11 MB do not. The
+ * rest of the room is for what an answer adds to a row: column names and types,
+ * and the columns the caller left out.
+ */
+const MAX_BYTES_PER_INSERT_REQUEST = 4 * 1024 * 1024;
+
+/**
+ * [#44245] The requests a batch of rows needs, in order: one, unless it is past
+ * either bound above. A single row larger than the bound goes alone, as
+ * `create` sends it. Each request is stored whole or not at all, and the batch
+ * only as long as it is one request.
+ */
+export function insertRequests<T>(rows: T[]): T[][] {
+  const requests: T[][] = [];
+  let bytes = 0;
+  for (const row of rows) {
+    const size = Buffer.byteLength(JSON.stringify(row, (_key, value) => (typeof value === 'bigint' ? String(value) : value)) ?? '');
+    const open = requests[requests.length - 1];
+    if (open && open.length < MAX_ROWS_PER_INSERT_REQUEST && bytes + size <= MAX_BYTES_PER_INSERT_REQUEST) {
+      open.push(row);
+      bytes += size;
+    } else {
+      requests.push([row]);
+      bytes = size;
+    }
+  }
+  return requests;
+}
 
 /**
  * [#23847] ADR-0113's physical column constraint: does this field declare a
@@ -1628,7 +1667,7 @@ export class RemoteTransport {
       // with an opaque 500 out of `mapDataError`. The reference-versus-name
       // line #13714 and #14113 drew puts this position on the NAME side.
       selectParts.push(
-        outKey === field ? `"${field}"` : `"${field}" AS ${this.aliasIdentifierSql(outKey)}`,
+        outKey === field ? quoteSqliteIdentifier(field) : `${quoteSqliteIdentifier(field)} AS ${this.aliasIdentifierSql(outKey)}`,
       );
     }
 
@@ -1678,7 +1717,7 @@ export class RemoteTransport {
         fieldSql = '*';
       } else {
         this.assertSafeIdentifier(field);
-        fieldSql = `"${field}"`;
+        fieldSql = quoteSqliteIdentifier(field);
       }
       // The default alias spells itself with the function NAME (`count_stage`)
       // while the emitted SQL uses the lowering table's VALUE, so that table is
@@ -1732,7 +1771,7 @@ export class RemoteTransport {
       // only. SQLite would happily group by the output name, which is exactly
       // the mistake that would make an aliased group silently correct here and
       // wrong on a dialect that resolves GROUP BY against the input columns.
-      sql += ` GROUP BY ${groupBy.map((g) => `"${g.field}"`).join(', ')}`;
+      sql += ` GROUP BY ${groupBy.map((g) => quoteSqliteIdentifier(g.field)).join(', ')}`;
     }
 
     // [#20424] The backend's error leaves this method as it was raised. A
@@ -1781,15 +1820,25 @@ export class RemoteTransport {
     return rows;
   }
 
-  async create(object: string, data: Record<string, unknown>, table: string = object): Promise<Record<string, unknown>> {
+  /**
+   * `keyed`: the caller has given the row its key, so one without an `id` is
+   * sent without, and gets the number the database makes (#44882).
+   */
+  async create(object: string, data: Record<string, unknown>, table: string = object, keyed = false): Promise<Record<string, unknown>> {
     await this.ensureConnected();
+    const { toInsert, insert, readBack } = this.insertStatements(data, table, keyed);
+    const rows = this.mapRows(await this.sendRowWrite(insert, readBack));
+    return rows[0] || toInsert;
+  }
 
+  /** One row's INSERT, and the read of the stored row that answers its caller. */
+  private insertStatements(data: Record<string, unknown>, table: string, keyed: boolean): { toInsert: Record<string, unknown>; insert: InStatement; readBack: InStatement } {
     const { _id, ...rest } = data as any;
     const toInsert = { ...rest };
 
     if (_id !== undefined && toInsert.id === undefined) {
       toInsert.id = _id;
-    } else if (toInsert.id === undefined) {
+    } else if (toInsert.id === undefined && !keyed) {
       toInsert.id = nanoid(DEFAULT_ID_LENGTH);
     }
 
@@ -1797,15 +1846,16 @@ export class RemoteTransport {
     const placeholders = columns.map(() => '?').join(', ');
     const values = columns.map((col) => this.serializeValue(toInsert[col]));
 
-    const sql = `INSERT INTO ${this.tableSql(table)} (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
+    const sql = columns.length === 0
+      ? `INSERT INTO ${this.tableSql(table)} DEFAULT VALUES`
+      : `INSERT INTO ${this.tableSql(table)} (${columns.map(quoteSqliteIdentifier).join(', ')}) VALUES (${placeholders})`;
 
-    // Read the inserted row back, to return the complete record.
-    const result = await this.sendRowWrite(
-      { sql, args: values },
-      { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = ?`, args: [toInsert.id] },
-    );
-    const rows = this.mapRows(result);
-    return rows[0] || toInsert;
+    // Read the inserted row back, to return the complete record. The database
+    // makes only a rowid key, so the last rowid of the connection names the row.
+    const readBack = toInsert.id === undefined
+      ? { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = last_insert_rowid()`, args: [] }
+      : { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = ?`, args: [toInsert.id] };
+    return { toInsert, insert: { sql, args: values }, readBack };
   }
 
   /**
@@ -1849,7 +1899,7 @@ export class RemoteTransport {
     await this.ensureConnected();
 
     const columns = Object.keys(data);
-    const setClauses = columns.map((col) => `"${col}" = ?`).join(', ');
+    const setClauses = columns.map((col) => `${quoteSqliteIdentifier(col)} = ?`).join(', ');
     const values = columns.map((col) => this.serializeValue(data[col]));
 
     // [#21226] The key AND, on a scoped call, the tenant scope — on the write
@@ -1865,6 +1915,60 @@ export class RemoteTransport {
     );
     const rows = this.mapRows(result);
     return rows[0] ?? null;
+  }
+
+  /**
+   * [#44246] Change number columns of one row by an amount, with the bounds in
+   * the statement's own WHERE: the remote half of `IDataDriver.incrementById`.
+   * `sums` carries each column's `column + by` as `sqliteIncrementSumSql`
+   * writes it, used in SET and in both bounds, so the number judged is the
+   * number stored. `null` when the statement matched no row.
+   *
+   * The read-back travels in the same batch and goes by `id` alone: whether the
+   * row was written is the statement's own count, and a `set` that moves the
+   * row to another organization takes it out of `scope`.
+   */
+  async incrementById(
+    object: string,
+    id: string | number,
+    sums: ReadonlyArray<{ column: string; sql: string; args: number[]; min?: number; max?: number }>,
+    set: Record<string, unknown>,
+    where: unknown,
+    table: string = object,
+    scope?: RemoteTenantScope,
+  ): Promise<Record<string, unknown> | null> {
+    await this.ensureConnected();
+    const setColumns = Object.keys(set);
+    const assignments = [
+      ...setColumns.map((column) => `${quoteSqliteIdentifier(column)} = ?`),
+      ...sums.map(({ column, sql }) => `${quoteSqliteIdentifier(column)} = ${sql}`),
+    ];
+    const args: any[] = [...setColumns.map((column) => this.serializeValue(set[column])), ...sums.flatMap((sum) => sum.args)];
+    const byId = this.byIdWhereSQL(id, scope);
+    const conditions = [byId.sql];
+    args.push(...byId.args);
+    for (const { column, sql, args: sumArgs, min, max } of sums) {
+      // Without this, SQL writes NULL + 3 as NULL and counts the row as written.
+      conditions.push(`${quoteSqliteIdentifier(column)} IS NOT NULL`);
+      if (min !== undefined) { conditions.push(`${sql} >= ?`); args.push(...sumArgs, min); }
+      if (max !== undefined) { conditions.push(`${sql} <= ?`); args.push(...sumArgs, max); }
+    }
+    const extra = this.buildWhereSQL(object, where);
+    if (extra.whereClauses) { conditions.push(`(${extra.whereClauses})`); args.push(...extra.args); }
+    const target = this.tableSql(table);
+    let answers: ResultSet[];
+    try {
+      answers = await this.sendBatch([
+        { sql: `UPDATE ${target} SET ${assignments.join(', ')} WHERE ${conditions.join(' AND ')}`, args },
+        { sql: `SELECT * FROM ${target} WHERE "id" = ?`, args: [id] },
+      ], 'write');
+    } catch (error) {
+      throw asSingleStatementError(error);
+    }
+    if (answers[0]!.rowsAffected === 0) return null;
+    const row = this.mapRows(answers[1]!)[0];
+    if (!row) throw new Error(`incrementById('${object}'): the row was written but could not be read back. Do not read this as refused.`);
+    return row;
   }
 
   /**
@@ -1908,6 +2012,7 @@ export class RemoteTransport {
     table: string = object,
     insertOnlyColumns: readonly string[] = [],
     fence?: { column: string; value: unknown },
+    keyed = false,
   ): Promise<Record<string, unknown> | null> {
     await this.ensureConnected();
 
@@ -1916,28 +2021,37 @@ export class RemoteTransport {
 
     if (_id !== undefined && toUpsert.id === undefined) {
       toUpsert.id = _id;
-    } else if (toUpsert.id === undefined) {
+    } else if (toUpsert.id === undefined && !keyed) {
       toUpsert.id = nanoid(DEFAULT_ID_LENGTH);
+    }
+
+    const mergeKeys = conflictKeys && conflictKeys.length > 0 ? conflictKeys : ['id'];
+    // [#44882] A row whose key the database makes, and that leaves its conflict
+    // key empty, matches no stored row, so it is a plain INSERT, as on the knex
+    // path (#43023): with a merge clause, a column default that meets a stored
+    // row would overwrite it. A target that nothing backs is still refused.
+    if (toUpsert.id === undefined && mergeKeys.some((k) => toUpsert[k] === undefined || toUpsert[k] === null)) {
+      if (!mergeKeys.includes('id')) await this.assertConflictTargetBacked(object, table, mergeKeys);
+      return this.create(object, toUpsert, table, true);
     }
 
     const columns = Object.keys(toUpsert);
     const placeholders = columns.map(() => '?').join(', ');
     const values = columns.map((col) => this.serializeValue(toUpsert[col]));
-    const mergeKeys = conflictKeys && conflictKeys.length > 0 ? conflictKeys : ['id'];
 
     // Build ON CONFLICT ... DO UPDATE SET
     const updateCols = columns.filter((c) => !mergeKeys.includes(c) && !insertOnlyColumns.includes(c));
-    const updateClauses = updateCols.map((col) => `"${col}" = excluded."${col}"`).join(', ');
+    const updateClauses = updateCols.map((col) => `${quoteSqliteIdentifier(col)} = excluded.${quoteSqliteIdentifier(col)}`).join(', ');
 
-    let sql = `INSERT INTO ${this.tableSql(table)} (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
-    sql += ` ON CONFLICT(${mergeKeys.map((k) => `"${k}"`).join(', ')})`;
+    let sql = `INSERT INTO ${this.tableSql(table)} (${columns.map(quoteSqliteIdentifier).join(', ')}) VALUES (${placeholders})`;
+    sql += ` ON CONFLICT(${mergeKeys.map(quoteSqliteIdentifier).join(', ')})`;
     if (updateClauses) {
       sql += ` DO UPDATE SET ${updateClauses}`;
       // [#21185] The organization fence, inside the statement: the merge leg
       // runs only on a row whose stored tenant column `IS` (NULL-safe) the one
       // this row is written under. The written value is never NULL on a fenced
       // call, so a platform row with no organization is fenced off as well.
-      if (fence) sql += ` WHERE ${this.tableSql(table)}."${fence.column}" IS excluded."${fence.column}"`;
+      if (fence) sql += ` WHERE ${this.tableSql(table)}.${quoteSqliteIdentifier(fence.column)} IS excluded.${quoteSqliteIdentifier(fence.column)}`;
     } else {
       sql += ` DO NOTHING`;
     }
@@ -1960,10 +2074,10 @@ export class RemoteTransport {
     // and a read-back that found another organization's row would hand its
     // columns to the caller. Not found means the predicate above left the row
     // alone.
-    const fenceSql = fence ? ` AND "${fence.column}" = ?` : '';
+    const fenceSql = fence ? ` AND ${quoteSqliteIdentifier(fence.column)} = ?` : '';
     const fenceArgs = fence ? [this.serializeValue(fence.value)] : [];
     const readBack: InStatement = {
-      sql: `SELECT * FROM ${this.tableSql(table)} WHERE ${keyColumns.map((k) => `"${k}" = ?`).join(' AND ')}${fenceSql}`,
+      sql: `SELECT * FROM ${this.tableSql(table)} WHERE ${keyColumns.map((k) => `${quoteSqliteIdentifier(k)} = ?`).join(' AND ')}${fenceSql}`,
       args: [...keyColumns.map((k) => this.serializeValue(toUpsert[k])), ...fenceArgs],
     };
 
@@ -1982,6 +2096,24 @@ export class RemoteTransport {
     const rows = this.mapRows(result);
     if (fence) return rows[0] ?? null;
     return rows[0] || toUpsert;
+  }
+
+  /**
+   * Refuse a conflict target no PRIMARY KEY or UNIQUE index backs, for an
+   * upsert that sends no `ON CONFLICT` clause of its own. SQLite judges the
+   * clause when it compiles, so an INSERT of no rows asks it and writes nothing.
+   */
+  private async assertConflictTargetBacked(object: string, table: string, mergeKeys: string[]): Promise<void> {
+    const target = mergeKeys.map(quoteSqliteIdentifier).join(', ');
+    try {
+      await this.sendStatement({
+        sql: `INSERT INTO ${this.tableSql(table)} (${target}) SELECT ${mergeKeys.map(() => 'NULL').join(', ')} WHERE 0 ON CONFLICT(${target}) DO NOTHING`,
+        args: [],
+      });
+    } catch (e) {
+      if (isUnbackedConflictTargetError(e)) throw refuseUnbackedConflictTarget(object, mergeKeys, e);
+      throw e;
+    }
   }
 
   async delete(
@@ -2049,7 +2181,7 @@ export class RemoteTransport {
     this.assertSafeIdentifier(object);
     this.assertSafeIdentifier(field);
     const { whereClauses, args } = this.buildWhereSQL(object, where);
-    let sql = `SELECT DISTINCT "${field}" FROM ${this.tableSql(table)}`;
+    let sql = `SELECT DISTINCT ${quoteSqliteIdentifier(field)} FROM ${this.tableSql(table)}`;
     if (whereClauses) sql += ` WHERE ${whereClauses}`;
     return { sql, args };
   }
@@ -2058,17 +2190,34 @@ export class RemoteTransport {
   // Bulk Operations
   // ===================================
 
+  /**
+   * [#44245] Store every row, or none, in ONE request: each row's INSERT and
+   * read-back as {@link create} sends them, all in one `'write'` batch, which is
+   * one transaction on the server. The stored rows come back in the order given,
+   * and a refused row's error is the one its INSERT gives when sent alone.
+   *
+   * One INSERT per row and not one for all: a column a row leaves out keeps its
+   * database default, which a shared column list would write as NULL.
+   *
+   * The caller keeps the batch within what one request may carry
+   * ({@link insertRequests}).
+   */
   async bulkCreate(
     object: string,
     dataArray: Record<string, unknown>[],
     table: string = object,
+    keyed = false,
   ): Promise<Record<string, unknown>[]> {
-    const results: Record<string, unknown>[] = [];
-    for (const data of dataArray) {
-      const created = await this.create(object, data, table);
-      results.push(created);
+    if (dataArray.length === 0) return [];
+    await this.ensureConnected();
+    const rows = dataArray.map((data) => this.insertStatements(data, table, keyed));
+    let results: ResultSet[];
+    try {
+      results = await this.sendBatch(rows.flatMap(({ insert, readBack }) => [insert, readBack]), 'write');
+    } catch (error) {
+      throw asSingleStatementError(error);
     }
-    return results;
+    return rows.map(({ toInsert }, i) => this.mapRows(results[2 * i + 1]!)[0] || toInsert);
   }
 
   async bulkUpdate(
@@ -2113,7 +2262,7 @@ export class RemoteTransport {
     await this.ensureConnected();
 
     const columns = Object.keys(data);
-    const setClauses = columns.map((col) => `"${col}" = ?`).join(', ');
+    const setClauses = columns.map((col) => `${quoteSqliteIdentifier(col)} = ?`).join(', ');
     const setValues = columns.map((col) => this.serializeValue(data[col]));
 
     const { whereClauses, args: whereArgs } = this.scopedWhereSQL(object, query?.where, scope);
@@ -2163,9 +2312,54 @@ export class RemoteTransport {
   // `TursoDriver.supports.transactionsUnsupported` is true on this arm, and the
   // engine gates the transactional path on that declaration.
   //
-  // Implementing transactions here is a separate piece of work and a much
-  // larger one: it needs every data method to accept and thread a handle, which
-  // means a libSQL transport that can carry one at all.
+  // [#44244] What a short transaction has instead is a transport of its own:
+  // {@link forUnit} answers a view of this one whose statements go to that
+  // transaction's stream. So the data methods still take no `options`, and
+  // `TursoDriver.transportFor` picks the transport a handle belongs to.
+
+  /**
+   * [#44244] A stream for one short transaction. Opening it sends nothing. Each
+   * request on it is counted into Server-Timing, `COMMIT` and `ROLLBACK`
+   * included, under the text of its first statement behind the unit's own steps.
+   */
+  async openStream(): Promise<RemoteUnitStream> {
+    const client = await this.ensureConnected();
+    const stream = await client.transaction('write');
+    const shape = (statements: InStatement[]) => {
+      const asked = statements.filter((stmt) => !isUnitStep(RemoteTransport.statementShape(stmt)));
+      return asked.length === 1 ? RemoteTransport.statementShape(asked[0]!) : RemoteTransport.batchShape(asked);
+    };
+    return {
+      batch: (statements) => this.timed(() => shape(statements), () => stream.batch(statements)),
+      rollback: () => this.timed(() => 'ROLLBACK', () => stream.rollback()),
+      close: () => stream.close(),
+    };
+  }
+
+  /**
+   * [#44244] This transport, with every statement sent in `unit` for `handle`.
+   * The compilers and the row mapping are shared, so a statement in a short
+   * transaction is the statement outside it.
+   */
+  forUnit(unit: RemoteUnit, handle: object): RemoteTransport {
+    const view = Object.create(this) as RemoteTransport;
+    // The unit opened its stream on a client that was connected; no statement of it reconnects one.
+    view.ensureConnected = async () => this.client as Client;
+    // Counted into Server-Timing by the stream they leave on (see `openStream`).
+    view.sendStatement = (stmt) => unit.execute(handle, stmt);
+    view.sendBatch = (statements) => unit.batch(handle, statements);
+    return view;
+  }
+
+  /**
+   * [#44244] Let at most `limit` plain writes of this process wait at the
+   * database at once, or lift the bound with `null` (the default). See
+   * {@link RemoteWriteGate}. Statements of a short transaction are not counted.
+   */
+  boundWaitingWrites(limit: number | null): void {
+    this.writeGate = limit === null ? null : new RemoteWriteGate(limit);
+  }
+  private writeGate: RemoteWriteGate | null = null;
 
   // ===================================
   // Schema Management
@@ -2217,7 +2411,7 @@ export class RemoteTransport {
           const type = (field as any).type || 'string';
           if (type === 'formula') continue; // Virtual — no column
           this.assertSafeIdentifier(name);
-          addColumns.push(`ALTER TABLE "${tableName}" ADD COLUMN "${name}" ${this.columnDeclarationSQL(field, false, populated)}`);
+          addColumns.push(`ALTER TABLE "${tableName}" ADD COLUMN ${quoteSqliteIdentifier(name)} ${this.columnDeclarationSQL(field, false, populated)}`);
           materialized.add(name);
         }
         // [#37413] The rows of a populated table take the instant a withheld
@@ -2379,7 +2573,7 @@ export class RemoteTransport {
           const type = (field as any).type || 'string';
           if (type === 'formula') continue;
           this.assertSafeIdentifier(name);
-          ddlStatements.push(`ALTER TABLE "${object}" ADD COLUMN "${name}" ${this.columnDeclarationSQL(field, false, populated.has(i))}`);
+          ddlStatements.push(`ALTER TABLE "${object}" ADD COLUMN ${quoteSqliteIdentifier(name)} ${this.columnDeclarationSQL(field, false, populated.has(i))}`);
           materialized.add(name);
         }
         // [#37413] In the same write batch, after this table's ADD COLUMNs.
@@ -2408,7 +2602,7 @@ export class RemoteTransport {
 
   async dropTable(object: string): Promise<void> {
     await this.ensureConnected();
-    await this.sendStatement(`DROP TABLE IF EXISTS "${object}"`);
+    await this.sendStatement(`DROP TABLE IF EXISTS ${this.tableSql(object)}`);
   }
 
   /**
@@ -2448,17 +2642,25 @@ export class RemoteTransport {
    * is kept as its shape: values travel in `args`, which are NEVER recorded.
    */
   private async sendStatement(stmt: InStatement): Promise<ResultSet> {
+    // Taken before any wait at the gate: after a disconnect the client answers for itself.
+    const client = this.client!;
+    const shape = () => RemoteTransport.statementShape(stmt);
+    const send = () => client.execute(stmt);
+    const gate = this.writeGate;
+    return this.timed(shape, gate && !isReadStatement(shape()) ? () => gate.run(send) : send);
+  }
+
+  /** Run one round trip and count it into Server-Timing, any wait before it included (see {@link sendStatement}). */
+  private async timed<T>(shape: () => string, send: () => Promise<T>): Promise<T> {
     const timing = currentPerfTiming();
-    if (!timing) return this.client!.execute(stmt);
+    if (!timing) return send();
     const t0 = perfNow();
     try {
-      return await this.client!.execute(stmt);
+      return await send();
     } finally {
       const dur = perfNow() - t0;
       timing.count('db', dur, 'queries');
-      if (timing.detailEnabled) {
-        timing.recordDetail('db', RemoteTransport.statementShape(stmt), dur);
-      }
+      if (timing.detailEnabled) timing.recordDetail('db', shape(), dur);
     }
   }
 
@@ -2469,19 +2671,10 @@ export class RemoteTransport {
    * `batch(N): <first statement's shape>`, bindings never recorded.
    */
   private async sendBatch(statements: InStatement[], mode: 'read' | 'write'): Promise<ResultSet[]> {
-    const timing = currentPerfTiming();
-    if (!timing) return this.client!.batch(statements, mode);
-    const t0 = perfNow();
-    try {
-      return await this.client!.batch(statements, mode);
-    } finally {
-      const dur = perfNow() - t0;
-      timing.count('db', dur, 'queries');
-      if (timing.detailEnabled) {
-        const first = statements.length > 0 ? RemoteTransport.statementShape(statements[0]!) : '';
-        timing.recordDetail('db', `batch(${statements.length}): ${first}`, dur);
-      }
-    }
+    const client = this.client!;
+    const send = () => client.batch(statements, mode);
+    const gate = this.writeGate;
+    return this.timed(() => RemoteTransport.batchShape(statements), gate && mode === 'write' ? () => gate.run(send) : send);
   }
 
   /**
@@ -2510,6 +2703,11 @@ export class RemoteTransport {
     } catch (error) {
       throw asSingleStatementError(error);
     }
+  }
+
+  /** The label of a batch in a detail sample: its size and its first statement's shape. */
+  private static batchShape(statements: InStatement[]): string {
+    return `batch(${statements.length}): ${statements.length > 0 ? RemoteTransport.statementShape(statements[0]!) : ''}`;
   }
 
   /** A statement's SQL text without its bindings: the shape a detail sample records. */
@@ -2608,13 +2806,17 @@ export class RemoteTransport {
    * `String()` mirrors the sibling face, so a non-string a JS caller put in
    * `alias` is escaped rather than concatenated.
    *
-   * ⛔ NOT for column references — those keep {@link assertSafeIdentifier}.
+   * A column reference is quoted by the same function, `quoteSqliteIdentifier`:
+   * every column name this package writes into a statement goes through it. The
+   * positions that also hold a reference to {@link assertSafeIdentifier} keep
+   * that check. The read and write doors do not: a declared column of a table
+   * this platform does not own may be named outside that shape.
    *
    * [#17609] It also spells a declared index NAME in
    * {@link buildDeclaredIndexDDL}: one name, never a reference.
    */
   private aliasIdentifierSql(alias: string): string {
-    return `"${String(alias).replace(/"/g, '""')}"`;
+    return quoteSqliteIdentifier(alias);
   }
 
   /**
@@ -2660,7 +2862,7 @@ export class RemoteTransport {
         const type = (field as any).type || 'string';
         if (type === 'formula') continue; // Virtual — no column
         this.assertSafeIdentifier(name);
-        sql += `, "${name}" ${this.columnDeclarationSQL(field, name === tenantField)}`;
+        sql += `, ${quoteSqliteIdentifier(name)} ${this.columnDeclarationSQL(field, name === tenantField)}`;
       }
     }
 
@@ -2952,7 +3154,7 @@ export class RemoteTransport {
 
     const nullSafe = new Set(index.nullSafeColumns ?? []);
     const parts = index.columns.map((c) =>
-      nullSafe.has(c) ? organizationKeyPartSql(`"${c}"`) : `"${c}"`,
+      nullSafe.has(c) ? nullSafeKeyPartSql(c, quoteSqliteIdentifier(c)) : quoteSqliteIdentifier(c),
     );
     // `IF NOT EXISTS` is what makes a concurrent creator (two instances
     // booting against one database) a no-op rather than an error — and it is
@@ -3197,7 +3399,7 @@ export class RemoteTransport {
     scope?: RemoteTenantScope,
   ): { sql: string; args: any[] } {
     const fields = query.fields && Array.isArray(query.fields) && query.fields.length > 0
-      ? query.fields.map((f: string) => `"${this.mapSortField(f)}"`).join(', ')
+      ? query.fields.map((f: string) => quoteSqliteIdentifier(this.mapSortField(f))).join(', ')
       : '*';
 
     let sql = `SELECT ${fields} FROM ${this.tableSql(table)}`;
@@ -3216,8 +3418,9 @@ export class RemoteTransport {
       const orderParts = query.orderBy
         .filter((item: any) => item.field)
         .map((item: any) => {
-          const column = `"${this.mapSortField(item.field)}"`;
-          const direction = (item.order || 'asc').toUpperCase();
+          const column = quoteSqliteIdentifier(this.mapSortField(item.field));
+          // One of the two directions `SortNodeSchema` declares.
+          const direction = String(item.order).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
           const codes = optionOrder?.get(item.field);
           if (codes === undefined) return `${column} ${direction}`;
           // Always ascending: `desc` reverses the listed positions, so an
@@ -3709,7 +3912,7 @@ export class RemoteTransport {
         }
       } else if (isOperatorMap(value)) {
         // Field-level operators: { age: { $gt: 18 } }
-        const column = `"${this.mapSortField(key)}"`;
+        const column = quoteSqliteIdentifier(this.mapSortField(key));
         const field = this.comparisonColumn(object, key, column);
         // How many clauses this field's map is required to produce (#1066):
         // a comparand that compiles to NOTHING is the same failure family as
@@ -4037,7 +4240,7 @@ export class RemoteTransport {
         if (jsonClass !== undefined) {
           throw this.jsonColumnOperator(key, '=', true, jsonClass, filters);
         }
-        const column = `"${this.mapSortField(key)}"`;
+        const column = quoteSqliteIdentifier(this.mapSortField(key));
         clauses.push(`${column} IS NULL`);
       } else {
         // Simple equality: { name: 'Alice' }, and every comparand that is a
@@ -4051,7 +4254,7 @@ export class RemoteTransport {
         // implicit-equality position than in explicit `$eq` position, so it
         // takes the same gate (#1058); a plain object was read as an operator
         // map above and a bad one already threw (#1004).
-        const column = `"${this.mapSortField(key)}"`;
+        const column = quoteSqliteIdentifier(this.mapSortField(key));
         const bind = this.serializeComparand(object, key, '$eq', value);
         // [#21178] The bare `{ field: value }` spelling is an implicit `=`, so
         // the column-type gate applies here too — after the comparand gate, the

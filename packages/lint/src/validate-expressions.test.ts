@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest';
 // the root the rule never saw.
 import { SCOPE_ROOTS, buildScope, ExpressionEngine, validateExpression } from '@objectstack/formula';
 import { EVALUATED_EXPRESSION_SOURCE_REQUIRED, ExpressionInputSchema, ObjectStackSchema } from '@objectstack/spec';
-import { FieldSchema, ObjectFieldGroupSchema, ObjectSchema, SelectOptionSchema } from '@objectstack/spec/data';
+import { FieldSchema, InlineGridColumnSchema, ObjectFieldGroupSchema, ObjectSchema, SelectOptionSchema } from '@objectstack/spec/data';
 import { EvalUserSchema } from '@objectstack/spec/identity';
 import { SharingRuleSchema } from '@objectstack/spec/security';
 import { AppLandingEntrySchema, AppSchema, BulkActionDefSchema } from '@objectstack/spec/ui';
@@ -4378,7 +4378,7 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
   {
     receiver: 'hook',
     // [#33246] `events` picks whether the null-guard gate may leave out an
-    // ordering over a platform-stamped timestamp, and [#34194] `priority`
+    // ordering, a `+` or a `-` over a platform-stamped timestamp, and [#34194] `priority`
     // whether a `beforeInsert` hook runs before the stamp (below 10).
     expected: ['condition', 'events', 'name', 'object', 'priority'],
     declaredBy: 'ObjectStackSchema.hooks[]',
@@ -4425,9 +4425,18 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
     // [#26646] One `fieldGroups[]` entry: its section predicate, and its
     // `key` for the location.
     receiver: 'fieldGroup',
-    expected: ['key', 'visibleWhen'],
+    // [#46538] `formColumns`: each line grid column's own predicate.
+    expected: ['formColumns', 'key', 'visibleWhen'],
     declaredBy: 'ObjectFieldGroupSchema',
     keys: () => shapeKeysOf(ObjectFieldGroupSchema),
+  },
+  {
+    // [#46538] One `formColumns[]` entry: whether the column is in the grid,
+    // and its `name` for the location.
+    receiver: 'gridColumn',
+    expected: ['name', 'visibleWhen'],
+    declaredBy: 'InlineGridColumnSchema',
+    keys: () => shapeKeysOf(InlineGridColumnSchema),
   },
   {
     // [#22228] A field's cell formatting rule — the list view's own rule
@@ -4717,6 +4726,8 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       // [#44269] The operands an enclosing `conditional` proves set; its key is
       // a Set method (`has`), never a metadata key.
       'enclosingProofs',
+      // [#44585] The same keys, tested on the optional read: message wording only.
+      'optionalTests',
     ]);
     expect(receivers.filter((r) => !tabled.has(r) && !PLUMBING.has(r))).toEqual([]);
   });
@@ -5227,7 +5238,7 @@ describe('validateStackExpressions — injected system columns (#5378)', () => {
     'has(record.updated_at)',
     'has(record.updated_by)',
     'has(record.organization_id)',
-    'has(record.owning_business_unit_id)',
+    'has(record.owning_company_id)',
     // Driver-provisioned primary key — the same class, and the commonest of all.
     'has(record.id)',
   ])('accepts %s on an injection-only object', (condition) => {

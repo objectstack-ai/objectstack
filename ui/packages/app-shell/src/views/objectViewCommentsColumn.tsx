@@ -98,7 +98,7 @@ export function ObjectViewCommentsColumn({
     if (hadFocus) button?.focus();
   };
   return (
-    <div ref={columnRef} className="relative flex min-h-0 w-[380px] shrink-0 border-l border-border" data-view-comments-column="">
+    <div ref={columnRef} className="relative flex min-h-0 w-[380px] shrink-0 border-s border-border" data-view-comments-column="">
       <ViewCommentsPanel
         threads={read.threads}
         state={read.state}
@@ -195,7 +195,7 @@ function LiveThread({ rootId, t }: { rootId: string; t: TranslateFn }) {
       <>
         {t('detail.viewCommentsLoadFailed')}
         {comments.onRetry && (
-          <Button size="sm" variant="outline" className="ml-2 h-7" onClick={comments.onRetry} data-view-comment-live-retry="">
+          <Button size="sm" variant="outline" className="ms-2 h-7" onClick={comments.onRetry} data-view-comment-live-retry="">
             {t('detail.retryLoadFeed')}
           </Button>
         )}

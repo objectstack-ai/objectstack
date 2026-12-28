@@ -903,7 +903,7 @@ describe('the revert and the publish history promise only what they do (objectst
   const WORDS = {
     'en-US': {
       stays: 'What is already live stays as it is, including changes saved live since the last publish.',
-      note: 'Changes saved live are not listed.',
+      note: 'changes saved live are not listed.',
       done: 'Unpublished changes discarded.',
       nothing: 'There are no unpublished changes.',
     },

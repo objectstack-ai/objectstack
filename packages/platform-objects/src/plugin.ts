@@ -15,6 +15,7 @@ import { SysTrustedKey } from './system/sys-trusted-key.object.js';
 import { SysLifecycleState } from './system/sys-lifecycle-state.object.js';
 import { SysRecycleBin } from './system/sys-recycle-bin.object.js';
 import { SysSeedLandedKey } from './system/sys-seed-landed-key.object.js';
+import { SysWriteReceipt } from './system/sys-write-receipt.object.js';
 import { attestFreshDatastore } from './system/migration-flag.js';
 import { SysTask } from './work/sys-task.object.js';
 import { SysNote } from './work/sys-note.object.js';
@@ -301,7 +302,7 @@ export class PlatformObjectsPlugin {
         version: this.version,
         type: 'plugin',
         scope: 'system',
-        objects: [SysMigration, SysMigrationJournal, SysSecret, SysExchangeRate, SysUnit, SysStandardUnitSetting, SysWorkCalendar, SysWorkCalendarException, SysTrustedKey, SysLifecycleState, SysRecycleBin, SysSeedLandedKey],
+        objects: [SysMigration, SysMigrationJournal, SysSecret, SysExchangeRate, SysUnit, SysStandardUnitSetting, SysWorkCalendar, SysWorkCalendarException, SysTrustedKey, SysLifecycleState, SysRecycleBin, SysSeedLandedKey, SysWriteReceipt],
       });
       ctx?.getService?.('manifest')?.register?.({
         ...ACTIVATION_LEDGER_MANIFEST,
@@ -566,9 +567,20 @@ export class PlatformObjectsPlugin {
   }
 }
 
-/** What the i18n service holds for `locale` now; empty when it cannot say. */
+/**
+ * What the i18n service holds for exactly `locale` now; empty when it cannot
+ * say.
+ *
+ * The empty load comes first because `getTranslations` may answer a locale it
+ * does not hold with a related one's bundle: the in-memory provider answered
+ * zh-Hant with zh-CN, and laid over the platform's zh-Hant bundle that text
+ * replaced it. Once the locale is held, however little is in it, the answer is
+ * its own. ⛔ `getLocales()` cannot decide this: with `i18n.supportedLocales`
+ * declared it answers the declaration, not what is loaded.
+ */
 function readLoaded(i18n: II18nService, locale: string): Record<string, unknown> {
   try {
+    i18n.loadTranslations(locale, {});
     const loaded = i18n.getTranslations(locale);
     return isPlainRecord(loaded) ? loaded : {};
   } catch {

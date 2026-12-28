@@ -29,6 +29,11 @@ import { F, P } from '@objectstack/spec';
  * organization-less row reroutes none (ADR-0131 D1;
  * `ApproverResolver.lookupActiveDelegation`).
  *
+ * A delegation is managed by its delegator. Anyone else who can reach the row
+ * (an organization owner or administrator) may only end it early or delete it:
+ * `bindDelegationWriteGuard` (`lifecycle-hooks.ts`) enforces that, and the
+ * `userActions.edit` predicate and the `end_delegation` action below show it.
+ *
  * Scope note: this is the community-core OOO auto-skip only. Long-term proxy
  * "act-as" access (viewing/acting on another user's full queue under their
  * authority), delegation governance / segregation-of-duties, and org-wide
@@ -46,9 +51,15 @@ export const SysApprovalDelegation = ObjectSchema.create({
   isSystem: true,
   // [ADR-0103, #3355] Admin/user-writable DATA on a platform-defined schema: a
   // user authors their own out-of-office delegation. The bucket default is full
-  // CRUD (matching the full-CRUD apiMethods below), so no `userActions` block is
-  // needed — RLS/permission sets are the authz.
+  // CRUD, matching the full-CRUD apiMethods below — RLS/permission sets are the
+  // authz. One affordance is narrower than the bucket: Edit is drawn on the
+  // caller's own delegation only, because on anyone else's the write guard
+  // takes nothing but an earlier end, which `end_delegation` below offers.
+  // Presentation only, evaluated per record; the guard is the enforcement.
   managedBy: 'system-data',
+  userActions: {
+    edit: { visibleWhen: P`has(record.delegator_id) && record.delegator_id == current_user.id` },
+  },
   // The sentence Setup shows under the "Delegations (OOO)" title. It says
   // "assigned to them personally" because only individually-routed approvers
   // (`user` / `field` / `manager`) are rerouted; team, department, position and
@@ -73,6 +84,34 @@ export const SysApprovalDelegation = ObjectSchema.create({
   displayNameField: 'display_title',
   nameField: 'display_title', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['delegator_id', 'delegate_id', 'valid_from', 'valid_until'],
+
+  actions: [
+    // The one change someone other than the delegator may make to a delegation,
+    // offered in place of Edit (hidden there, above): a new, earlier end. The
+    // request carries `valid_until` alone, and the write guard refuses an end
+    // that is not earlier. Not offered once the delegation has ended.
+    {
+      name: 'end_delegation',
+      label: 'End Delegation',
+      icon: 'calendar-x',
+      variant: 'secondary',
+      mode: 'custom',
+      locations: ['record'],
+      type: 'api',
+      method: 'PATCH',
+      target: '/api/v1/data/sys_approval_delegation/{id}',
+      visible: 'has(record.delegator_id) && record.delegator_id != current_user.id && (!has(record.valid_until) || record.valid_until == null || datetime(record.valid_until) > now())',
+      params: [
+        {
+          field: 'valid_until',
+          required: true,
+          helpText: 'The new end must be earlier than the current one. To remove a delegation that has not started yet, delete it.',
+        },
+      ],
+      successMessage: 'The delegation now ends at the time you set.',
+      refreshAfter: true,
+    },
+  ],
 
   listViews: {
     active: {

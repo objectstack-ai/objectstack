@@ -18,7 +18,6 @@ import {
   UNIT_DIMENSIONS,
   indexImportMappingTargets,
   judgeImportMappingTarget,
-  standardUnitName,
   standardUnitOf,
 } from '@objectstack/spec/data';
 import { isValueDomainMember } from '@objectstack/spec/shared';
@@ -44,6 +43,7 @@ import {
   templateUnitExample,
 } from './import-template.js';
 import {
+  assembleFieldKeyedParts,
   coerceFieldValue,
   parseBooleanCell,
   parseDateCell,
@@ -208,6 +208,31 @@ describe('isTemplateRequired — the `*` mark', () => {
     expect(isTemplateRequired({ required: true, type: 'text', defaultValue: '' })).toBe(true);
     expect(isTemplateRequired({ required: true, type: 'multiselect', defaultValue: [], options: STAGES })).toBe(true);
   });
+  it('marks an address whose default has no filled part, and not one whose default has a filled part', () => {
+    const address = { required: true, type: 'address' };
+    expect(isTemplateRequired(address)).toBe(true);
+    expect(isTemplateRequired({ ...address, defaultValue: {} })).toBe(true);
+    expect(isTemplateRequired({ ...address, defaultValue: { street: '' } })).toBe(true);
+    expect(isTemplateRequired({ ...address, defaultValue: { street: ' ', city: null } })).toBe(true);
+    expect(isTemplateRequired({ ...address, defaultValue: { street: '', country: 'United States' } })).toBe(false);
+  });
+  it('marks an address whose default leaves out a required part, required or not, and no other', () => {
+    const address = { type: 'address', requiredParts: ['city'] };
+    for (const required of [true, false]) {
+      expect(isTemplateRequired({ ...address, required, defaultValue: { street: '1 Main Street' } })).toBe(true);
+      expect(isTemplateRequired({ ...address, required, defaultValue: { city: 'Springfield' } })).toBe(false);
+      expect(isTemplateRequired({ ...address, required, defaultValue: { dialect: 'cel', source: "{'city': 'Springfield'}" } })).toBe(false);
+      expect(isTemplateRequired({ ...address, required, readonly: true, defaultValue: { street: '1 Main Street' } })).toBe(false);
+    }
+    expect(isTemplateRequired({ ...address, required: false })).toBe(false);
+    expect(isTemplateRequired({ ...address, required: false, defaultValue: { street: '' } })).toBe(false);
+  });
+  it('a default that is empty only for another type is a value: `{}` on json, `[]` on json or on a field with no type', () => {
+    expect(isTemplateRequired({ required: true, type: 'json', defaultValue: {} })).toBe(false);
+    expect(isTemplateRequired({ required: true, type: 'json', defaultValue: [] })).toBe(false);
+    expect(isTemplateRequired({ required: true, defaultValue: {} })).toBe(false);
+    expect(isTemplateRequired({ required: true, defaultValue: [] })).toBe(false);
+  });
   it('does not mark a field the insert never runs `required` on: system, readonly, autonumber', () => {
     expect(isTemplateRequired({ required: true, system: true })).toBe(false);
     expect(isTemplateRequired({ required: true, readonly: true })).toBe(false);
@@ -293,6 +318,7 @@ describe('TEMPLATE_READER_CLAIMS — every quoted spelling, through the real rea
 
   it('numbers: the decimal comma is refused, as the text says', () => {
     expect(parseNumberCell(n.decimalCommaRefused)).toBeUndefined();
+    expect(parseNumberCell(n.leadingZeroRefused)).toBeUndefined();
   });
 
   it('dates: the accepted spellings read as claimed, the refused ones are refused', () => {
@@ -347,6 +373,12 @@ describe('TEMPLATE_READER_CLAIMS — every quoted spelling, through the real rea
       expect(AddressValueSchema.safeParse('value' in read ? read.value : undefined).success, cell).toBe(false);
     }
     expect(AddressValueSchema.safeParse(Object.fromEntries(parts)).success).toBe(true);
+    // A column headed by the part, as the sentence says, fills that part.
+    const filled = assembleFieldKeyedParts(
+      [Object.fromEntries([['home', ''], ...parts.map(([part, cell]) => [`home.${part}`, cell])])],
+      { objectSchema: objectWith({ home: { type: 'address' } }) },
+    );
+    expect(filled).toMatchObject({ ok: true, rows: [{ home: Object.fromEntries(parts) }] });
     const index = indexImportMappingTargets(objectWith({ home: { type: 'address' } }))!;
     for (const locale of ['en', 'zh-CN']) {
       const sentence = templateText(locale).address('home');
@@ -358,13 +390,12 @@ describe('TEMPLATE_READER_CLAIMS — every quoted spelling, through the real rea
     }
   });
 
-  it('units: each example is a standard code of its dimension, and carries the name the platform gives it', () => {
-    const zhNames = zhCN.messages as Record<string, string>;
+  it('units: each example is a standard code of its dimension, with the name handed in beside it', () => {
     for (const dimension of [undefined, ...UNIT_DIMENSIONS]) {
       const code = templateUnitExample(dimension);
       expect(standardUnitOf(code)?.dimension).toBe(dimension ?? 'count');
-      expect(templateText('en').unit(code)).toContain(`${code} (${standardUnitName(code)})`);
-      expect(templateText('zh-CN').unit(code)).toContain(`${code}(${zhNames[`standardUnit${code}`]})`);
+      expect(templateText('en').unit(code, 'the name')).toContain(`${code} or the name`);
+      expect(templateText('zh-CN').unit(code, '名称')).toContain(`${code} 或 名称`);
     }
     // The listed codes are the whole table, each under its own dimension.
     expect(UNIT_DIMENSIONS.flatMap(templateUnitCodes).sort()).toEqual(Object.keys(STANDARD_UNITS).sort());
@@ -374,7 +405,7 @@ describe('TEMPLATE_READER_CLAIMS — every quoted spelling, through the real rea
     const entry = SETUP_NAV_CONTRIBUTIONS.flatMap((c) => c.items).find((i) => (i as { objectName?: string }).objectName === 'sys_unit');
     for (const [locale, bundle] of [['en', en], ['zh-CN', zhCN]] as const) {
       const setup = bundle.apps!.setup!;
-      const sentence = templateText(locale).unit('H87');
+      const sentence = templateText(locale).unit('H87', 'piece');
       expect(sentence).toContain(setup.label);
       expect(sentence).toContain(setup.navigation![entry!.id!]!.label);
     }
@@ -385,6 +416,7 @@ describe('TEMPLATE_READER_CLAIMS — every quoted spelling, through the real rea
       const text = templateText(locale);
       for (const [cell] of n.thousands) expect(text.number).toContain(cell);
       expect(text.number).toContain(n.decimalCommaRefused);
+      expect(text.number).toContain(n.leadingZeroRefused);
       expect(text.number).toContain(n.percent[0]);
       expect(text.number).toContain(n.negative[0]);
       const sentence = text.boolean([...IMPORT_BOOLEAN_TRUE_TOKENS].join(' '), [...IMPORT_BOOLEAN_FALSE_TOKENS].join(' '));
@@ -453,10 +485,34 @@ describe('describeTemplateColumns: unit, currency and address columns', () => {
     expect(describeIn('zh-CN').get('weight_unit')?.howToFill).toContain('只接受「质量」类的单位');
   });
 
+  it('a unit column names its unit as the caller\'s import reads it, and asks for a code when that import reads no names', () => {
+    expect(describeIn('en').get('weight_unit')?.howToFill).toContain("A unit code in capital letters, not the unit's name: KGM (kilogram)");
+    expect(describeIn('zh-CN').get('weight_unit')?.howToFill).toContain('计量单位代码,用大写字母填写,不要填单位名称。例如 KGM。');
+    for (const locale of ['en', 'zh-CN']) expect(describeIn(locale).get('base_unit')?.howToFill).not.toMatch(/symbol|符号|names of|和名称/);
+    const [column] = describeTemplateColumns(PART, ['weight_unit'], { locale: 'zh-Hant', unitName: (code) => (code === 'KGM' ? '公斤' : undefined) });
+    expect(column.howToFill).toContain('KGM 或 公斤');
+  });
+
   it('an address has no example cell, and its instructions name its own parts', () => {
     const home = describeIn('en').get('home');
     expect(home?.example).toBeUndefined();
     expect(home?.howToFill).toContain('home.street');
+    expect(home?.howToFill).not.toContain('the row is refused');
+  });
+
+  it('an address that must carry some of its parts names their columns, and the rows that need them', () => {
+    const sentence = (locale: string, extra: object) =>
+      describeIn(locale, { fields: { home: { type: 'address', label: 'Address', requiredParts: ['street', 'postalCode'], ...extra } } }, ['home']).get('home')?.howToFill;
+    expect(sentence('en', {})).toMatch(/Fill home\.street, home\.postalCode on every row that fills any part of the address: without it the row is refused\.$/);
+    expect(sentence('en', { required: true })).toMatch(/Fill home\.street, home\.postalCode on every row: without it the row is refused\.$/);
+    expect(sentence('zh-CN', {})).toMatch(/填写了地址任一部分的行都必须填写 home\.street、home\.postalCode,否则该行会被拒绝。$/);
+    expect(sentence('zh-CN', { required: true })).toMatch(/每一行都必须填写 home\.street、home\.postalCode,否则该行会被拒绝。$/);
+    // A default that leaves a part out is refused on a blank row, so the parts are needed on every row, required or not.
+    for (const required of [true, false]) {
+      const extra = { required, defaultValue: { street: '1 Main Street' } };
+      expect(sentence('en', extra)).toMatch(/Fill home\.street, home\.postalCode on every row: without it the row is refused\.$/);
+      expect(sentence('zh-CN', extra)).toMatch(/每一行都必须填写 home\.street、home\.postalCode,否则该行会被拒绝。$/);
+    }
   });
 
   it('a code column names the value columns that need it, unless a default fills it or the column is not in the template', () => {
@@ -494,6 +550,17 @@ describe('describeTemplateColumns', () => {
     expect(cols.map((c) => c.header)).toEqual([
       'Name *', 'Tier', 'Amount', 'Won', 'Tags', 'Close date', 'Call at', 'Slot', 'Account', 'Watchers',
     ]);
+  });
+
+  it('a required address whose default has no filled part is starred, and its instructions row says required', () => {
+    const [empty, filled] = describeTemplateColumns({
+      fields: {
+        home: { type: 'address', label: 'Home', required: true, defaultValue: { street: '' } },
+        office: { type: 'address', label: 'Office', required: true, defaultValue: { country: 'United States' } },
+      },
+    }, ['home', 'office'], { locale: 'en' });
+    expect([empty?.header, empty?.required]).toEqual(['Home *', true]);
+    expect([filled?.header, filled?.required]).toEqual(['Office', false]);
   });
 
   it('closed single-valued domains carry a dropdown; multi-valued and open ones do not', () => {

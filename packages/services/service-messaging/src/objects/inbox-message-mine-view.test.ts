@@ -25,6 +25,12 @@ const def = InboxMessage as unknown as {
 };
 
 describe('sys_inbox_message `mine` view', () => {
+  // [#42846] A phone draws each row as a card of the object's highlights, and
+  // the reader of a row is always its recipient.
+  it('its cards do not show the recipient, an internal user id', () => {
+    expect((InboxMessage as { highlightFields?: unknown }).highlightFields).toEqual(['title', 'severity', 'created_at']);
+  });
+
   it('projects the title, severity and time, and not the machine topic', () => {
     expect(def.listViews?.mine?.columns).toEqual(['title', 'severity', 'created_at']);
   });

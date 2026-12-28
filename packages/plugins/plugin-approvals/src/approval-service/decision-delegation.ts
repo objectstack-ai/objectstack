@@ -27,6 +27,7 @@
  * Read only off the session-resolved context, never off a caller's input.
  */
 
+import { carryAdmittedSession } from '@objectstack/core';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ApprovalResumeSurface } from './options.js';
 
@@ -115,7 +116,8 @@ export function continuationDelegationOf(
  * execution context, as a recall's is ({@link continuationDelegationOf}). An
  * OAuth-delegated agent's delete wakes the batch bounded as that delegation;
  * an in-person, system or context-less delete carries `{}` and wakes it on
- * the identity it paused with, unchanged.
+ * the identity it paused with, unchanged. The session that admitted the
+ * deleter goes with either.
  *
  * Never throws (the delete has already landed): a delegation that cannot be
  * bound to anyone answers `{ unbindable: true }`, and the batch is left
@@ -129,7 +131,7 @@ export type DeletionWake =
 
 export function deletionDelegationOf(context: ExecutionContext | undefined): DeletionWake {
   try {
-    return continuationDelegationOf(context, 'delete the record an approval request is about');
+    return carryAdmittedSession(context, continuationDelegationOf(context, 'delete the record an approval request is about'));
   } catch {
     return { unbindable: true };
   }

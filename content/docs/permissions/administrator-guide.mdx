@@ -58,6 +58,18 @@ tree works the same regardless. Reorganizing works the same way: **Edit** a
 unit and change its parent. *(Rough edge today: the tree view is a read-only
 presentation — re-parenting happens through the record form, not drag-and-drop.)*
 
+**Several companies.** The community edition allows one company in an
+organization; more need an Enterprise licence. What counts is a unit of kind
+`company`, active or not. The top unit of a group does not count once a company
+is below it, so a group with one subsidiary is within the limit. Departments,
+divisions, offices and cost centers are never counted. Creating a second
+company, changing a unit's kind to `company`, and moving a unit so that one more
+company results are refused with `403 COMPANY_LIMIT_REACHED`, whether the change
+comes from this screen, the API, an import or a package. An organization that
+already has several companies keeps them: they can be renamed, moved, switched
+off and deleted, and only adding one is refused. The same holds after a licence
+has ended.
+
 **Location.** Each unit has an optional **Location** field: the province and
 city where the unit is, such as `浙江省绍兴市`. The AI assistant reads it to
 answer policies that differ by place, such as in-province and
@@ -78,21 +90,133 @@ Company Settings, which could name the wrong province for a subsidiary. Give
 each company unit its own Location. The value is read once per conversation,
 so a change applies from the next conversation.
 
+**Records name their company from the second company on.** The platform records
+on each new record the company it belongs to. As soon as the organization has
+two units of kind `company`, the top one included, the interface shows it as
+**Owning Company**:
+
+- the record header names it;
+- a list of records that have an owner can add it as a column and filter by it,
+  and it stands in no list until someone adds it;
+- a dataset can use it as a dimension, so a report or a dashboard counts per
+  company, with a row of its own for records that have no company.
+
+With one company, or none, nothing changes on any screen, and nothing changes for
+a person who may not read business units, such as an external member. The fields
+of a record page stay as they are, and an object of an external datasource does
+not offer it. An open page shows it after a reload. The company is a record's origin. It
+decides access through the record scope **Own company** of a permission set
+([Step 3](#step-3--assign-positions)), a
+[default visibility that says own company](/docs/permissions/sharing-rules#own-company),
+and a sharing rule or row rule with a condition on the company.
+
+A new record gets the company of its master or of the record it comes from, else
+that of its owner's department. The last field of the form shows it before the
+save. The person may choose another company they belong to, or one that their write
+scope on the object covers: **Own company** at a position held there, or the whole
+organization, or **Modify All**. No other is offered, and naming one over the API or
+in an import is refused. Where none can be told, for somebody who works at the top
+of the group for example, the form asks the person to choose. Somebody who
+belongs to no company is not asked, and the form says that the record has none, unless
+a position they hold covers some companies: then they choose. A record that
+arrives over the API without one is stored without one.
+
+**Move records to another company.** It takes the transfer right and both companies:
+the person belongs to the one the record is in and to the one it goes to, or their
+write scope covers them. A record that has no company goes to any company the person
+could choose. A record of the whole group is moved by somebody who writes in the
+whole organization or stands at the top of the group.
+**Move to Another Company** is in the `⋯` menu of a record's page, and on a list with
+rows selected, for somebody with the transfer right. The dialog shows what would change before anything does: how many
+records move, and how many of the records under them are in the same company. Those
+stay unless you tick them, and what belongs to another company always stays. Records
+that follow their master, such as the lines of an order, go by the write scope on that
+master. A record that stays because the person does not reach its company is named before
+the move. The
+record's history then says who moved it, when, and from which company to which. A
+move changes only the company, and the owner stays. The record scope
+**Own company**, a default visibility that says own company, and a sharing rule or row
+rule with a condition on the company then go by the new company; for everybody else
+nothing changes. Somebody who may edit a record only because its default visibility lets
+own company edit does not move it, not even with the transfer right. Once you choose the company, the dialog names the records that cannot
+go because that company already has their number. A record that cannot move is listed
+with the reason, and the others go on. The top unit of a group is no target.
+
+**Changing the tree asks first.** Another kind or another parent of a unit can
+change which company people belong to. Before you save one in a form, in a list or
+by a bulk edit, a dialog says how many people change company and counts the records
+they own in the old one. **Cancel** saves nothing. Records follow only if you tick
+them, and they move after the unit is saved, by the rules above. When the unit
+itself stops being a company, all of its records are listed. They are already
+ticked for the company above it; where there is none, tick them and pick one. The
+dialog counts what you can read, and a save can still be refused after it.
+
+Creating a unit asks nothing, and neither does the step from one company to
+several. The first company below a unit of kind `company` makes that unit stand
+for the whole group: from then on nobody can choose it, and the records it has keep
+it until you move them.
+
+A record you leave behind keeps the unit it was given, also while that unit is no
+company. The record still shows it as its owning company. Lists and reports still
+filter and group by it, in a row of its own and not in the one for records that
+have no company, but nobody can choose it and no new record gets it. Move such
+records whenever you like. If the unit becomes a company again, they belong to it
+as before. An import, a flow and a save over the API move no records and ask
+nothing:
+[preview it](/docs/api/data-api#post-datasys_business_unitcompany-changepreview)
+first.
+
+**Positions say which companies they cover, from the same second company on.** A
+position held at a business unit covers the company at or above that unit and every
+company below it. Held without a unit, it covers what the person's own units do.
+The interface shows it in two places:
+
+- **Setup → Positions**, on a position's **Members** tab: under each member's
+  department, and in the dialogs that add, change or move a member, for the
+  department chosen there;
+- **Setup → Users**, on a person's **Permission Sets** tab: for each position held
+  now, and once for what the person holds without a position.
+
+A department at the head office, with no company above or below it, reads "Covers
+no company", and so does what a person holds without a business unit while they
+belong to none. What you may not be told stays blank; it never reads as none.
+The interface only shows it and refuses no assignment; which records a person can
+see depends on their permissions. The same answer is served over the API
+([details](/docs/permissions/explain#which-companies-a-post-covers)).
+
 Three similarly-named things, three different jobs — don't mix them up:
 
 | Object | Job |
 |:--|:--|
-| **Business unit** (`sys_business_unit`) | The hierarchy. Drives visibility depth (`unit`, `unit_and_below`; enforced by the enterprise edition, owner-only on the open edition) and delegated-admin boundaries |
+| **Business unit** (`sys_business_unit`) | The hierarchy. Drives visibility depth (`unit`, `unit_and_below`) and delegated-admin boundaries |
 | **Team** (`sys_team`) | Flat collaboration group. Teams *receive* sharing; they never carry capability |
 | **Organization** (`sys_organization`) | The tenant itself — your company's account, not a node inside it |
 
 **Switching a unit off.** A unit with **Active** off gives its own people
 nothing: neither its records nor those of a unit below it, whether they are in it
-by a membership or by a position held there. People above it whose visibility
-depth reaches down still see the records of its members and of the units below it.
-As everywhere, that depth is answered by the enterprise edition's hierarchy
-resolver; on the open edition it stays owner-only. The unit's own **Effective From** and
-**Effective To** say when it existed and decide nothing.
+by a membership or by a position held there. What ends is reach to records through
+the unit. A position held there keeps its permission sets, and its holders can
+still do what those allow until the assignment ends. To end that too, set
+**Valid Until** on the assignment or remove it. People above the unit whose
+visibility depth reaches down still see the records of its members and of the
+units below it.
+A delegated administrator gives
+nothing in it or through it to the units below, and can still remove what was
+given there
+([details](/docs/permissions/delegated-administration#a-unit-that-is-switched-off)).
+The unit's own **Effective From** and **Effective To** say when it existed and
+decide nothing.
+
+Nobody can be added to a unit that is switched off or moved into it: the save is
+refused, and an active unit is chosen instead. The members it already has can
+still be edited or removed.
+
+**Switch a unit off instead of deleting it.** A unit that was in use is not
+deleted while something still names it: its members, the units below it, a
+position held there, an open invitation that places somebody in it, or a record
+that names it as its owning unit. The refusal says what stands in the way. With
+**Active** off, the unit keeps its place in the tree and the records keep the
+unit they belong to.
 
 Keep the tree shallow and honest to your real structure; you'll revisit it
 only on reorgs. Why the tree matters:
@@ -115,13 +239,28 @@ lockout early, at both the password and two-factor stages), **Set Password**
 (also mints one-time temporary passwords),
 and **Impersonate User** (see [Step 4](#step-4--verify)). *(Rough edge today:
 users' own self-service password recovery depends on a configured email or
-SMS delivery service — wiring tracked in cloud#580. Until then, admin **Set
+SMS delivery service. Until one is configured, admin **Set
 Password** is the reliable fallback.)*
 
 Placing a person in the org tree is a separate record: a **Business Unit
 Member** row (`sys_business_unit_member` — user + business unit, one marked
 *primary*). Depth-based visibility and `unit_and_subordinates` sharing resolve
 through this membership, so don't skip it.
+
+#### One primary unit per person
+
+A person can belong to several units and has at most one **primary** one in an
+organization. It is the person's own department and company: it is where their
+own location is looked up, for example.
+
+- The first unit a person joins becomes the primary one, also when **Primary
+  Assignment** is left unticked in the form. So does the next one they join after
+  the primary membership has ended.
+- To change it, turn on **Primary Assignment** on the other membership. It goes
+  off on the old one in the same save.
+- Turning it off, or removing the primary membership, chooses no other one. The
+  person then has no primary unit until you turn it on somewhere.
+- A membership cannot end before it starts.
 
 #### A membership counts within its dates
 
@@ -134,14 +273,26 @@ person's primary unit.
 
 | When a date passes | What follows |
 |:--|:--|
-| Depth-based visibility (answered by the enterprise edition's hierarchy resolver), queues, approvers of a request opened from then on, delegated administration | At once: each reads the dates when it is asked |
-| The records a sharing rule gave through the unit, and the person's primary unit | A background pass follows the date within about five minutes. While the server is down nothing passes; the first pass after a start catches up |
+| Queues, approvers of a request opened from then on, delegated administration | At once: each reads the dates when it is asked |
+| Depth-based visibility (who a person sees through their unit, the units below it or their reports) | Within about a minute |
+| The records a sharing rule shares with the unit, where [the unit gets one grant](/docs/permissions/sharing-rules#a-business-unit-gets-one-grant) (PostgreSQL and SQLite) | At once |
+| Those records on another database, and the person's primary unit | A background pass follows the date within about five minutes. While the server is down nothing passes; the first pass after a start catches up |
 
 Changing a date yourself, for example to one in the past, does not wait for that
 pass: access it ends is taken away before the save returns, as when you remove
 the row. A sharing rule that starts to apply gives its records shortly after the
 save. The pass needs the job service; a server without one says so in its log
 once, and follows the dates at each start only.
+
+When the pass cannot bring somebody's access in step, it tries again every five
+minutes, and you can see it: under **Setup → Audit & Data → Job Runs**, the newest
+run of **Update access after dates pass** is `failed` and its error says for
+how many people a date waits and since when. After three such runs in a row the
+administrators get
+[the message about a job that keeps failing](/docs/automation/jobs#when-a-job-keeps-failing),
+which calls the job by its stored name, `sharing_passed_dates_recompute`.
+The run names nobody; the server log does, with the cause. Once a run is complete,
+the newest one is `success` and nothing waits any more.
 
 The same pass follows **Valid From** and **Valid Until** on a position
 assignment, for the records a sharing rule gave through the position.
@@ -218,20 +369,38 @@ View All / Modify All ignore the unit, and `own_and_reports` follows the
 manager chain. The depth reaches the people of the unit: someone who belongs to
 two units brings the records they own to both managers.
 
-One person holds a position once, so you cannot assign the same position to
-them in a second unit. Set the unit on the assignment, anchor it at a unit above
-both, or assign a second position with the same permission sets
+In a group of companies, choose **Own company** as the record scope of a
+permission set to give its holders all records of one company, whoever owns them.
+Which company follows from the unit the position is assigned in: "finance clerk"
+held in East reaches East, held at the group's top unit it reaches every company.
+Viewing and changing are chosen apart. A position held in a department beside the
+companies, such as a finance department of the group, has no company and reaches
+nothing by this scope; assign it at the top unit if its people work for every
+company. While the organization has fewer than two companies,
+**Own company** is the whole organization
+([details](/docs/permissions/permission-sets#one-company-of-a-group)).
+
+One person can hold the same position in several units, one assignment for each:
+"sales manager of East" and "sales manager of South" are two rows, and the depth
+applies in both units. The same position in the same unit is refused the second
+time, and on a SQL database or MongoDB so is a second assignment of it without a
+unit. An assignment without a unit can stand beside the others: it adds the
+person's own units to them
 ([details](/docs/permissions/positions#record-depth-with-several-positions)).
 
 From **Setup → Access & Sharing → Positions**, open a position and add its
-holders on its **Members** tab. Holders added there carry no business-unit anchor; to
-anchor an assignment to a unit, open the user's record page, go to its
-**Positions** tab and choose **New**: the assignment form there takes the
-position and the business unit.
+holders on its **Members** tab. Choose the department there to anchor the
+assignment to a unit; **Follows each person** leaves it without one. A person who
+holds the position already in the chosen department cannot be picked. To give
+them the position in another department too, choose that department. The user's
+own record page takes the same two answers, on its **Positions** tab under
+**New**.
 
 An app's own positions start with no holders, so after an install some of its
 features stay closed, for you too. Open the app: while one of its positions has
-no holder, a line at the top says how many, and **Assign** lists them there.
+no holder, a line says how many, and **Assign** lists them there. The line lies
+over the lower part of the page you open first, until you press or type in that
+page, and stands at the top of the pages you open after it.
 **Assign to me** gives you a position, and **Choose people** gives it to
 colleagues. After you assign one to yourself, the page reloads when you close the
 window, so that it shows what the position allows; with a form open on the page,
@@ -370,9 +539,13 @@ Content-Type: application/json
 { "sharingModel": "private" }
 ```
 
-- `sharingModel` is `private`, `public_read`, `public_read_write`, or `null`
-  to restore the app's value. A value equal to the app's is not stored.
-- A value wider than the app's needs `"confirmWidening": true` beside it.
+- `sharingModel` is `private`, `company_read`, `company_read_write`,
+  `public_read`, `public_read_company_write`, `public_read_write`, or `null` to
+  restore the app's value. A value equal to the app's is not stored. The three
+  with `company` open records to the people of
+  [the record's own company](/docs/permissions/sharing-rules#own-company), and
+  are refused `400 VALIDATION_FAILED` on an object whose records name none.
+- A value wider than the app's lets more people read, or more people edit. It needs `"confirmWidening": true` beside it.
   Without it the door answers `400 VALIDATION_FAILED` naming
   `confirmWidening`, and nothing is saved.
 - An object that takes no change is refused `400 VALIDATION_ERROR` with the
@@ -469,10 +642,10 @@ the notification settings page lists no Slack channel.
 | I need to… | Do this |
 |:--|:--|
 | Onboard a new employee | Invite/Create the user → Business Unit Member row → assign their position ([2](#step-2--add-people-users)→[3](#step-3--assign-positions)) |
-| Offboard someone | **Ban User** (blocks sign-in, the user's API keys and their OAuth access tokens and token refreshes immediately) — then hand over their records ([below](#handing-over-a-banned-users-work)), and after that end or remove their business unit memberships and remove assignments. **Remove Member** also ends their API keys, calendar links and authorized AI clients of the organization for good; **Ban User** ends none of them, so they work again when the ban is lifted. Neither removes their positions: for someone who has left for good, remove the positions too, or they apply again when the person is back ([details](/docs/permissions/authentication#removing-a-member-and-adding-them-back)) |
+| Offboard someone | **Ban User** (blocks sign-in, the user's API keys and their OAuth access tokens and token refreshes immediately) — then hand over their records ([below](#handing-over-a-banned-users-work)), and after that end or remove their business unit memberships and remove assignments. **Remove Member** also ends their API keys, calendar links and connected apps (OAuth clients, AI clients included) of the organization for good; **Ban User** ends none of them, so they work again when the ban is lifted. Neither removes their positions: for someone who has left for good, remove the positions too, or they apply again when the person is back ([details](/docs/permissions/authentication#removing-a-member-and-adding-them-back)) |
 | "I can't sign in" | User record → is it banned? locked? **Unlock Account** or **Set Password** (temporary, must-change) |
 | "Why can't I see X?" | Studio → a permission set → **Explain access** for that user + object |
-| Someone changed departments | Hand over the records that stay with the old department, then end or remove that Business Unit Member row and add the new one; re-anchor their User Position rows. The records they keep count in the new department |
+| Someone changed departments | Hand over the records that stay with the old department, then add the new Business Unit Member row with **Primary Assignment** on, and end or remove the old one; re-anchor their User Position rows. The records they keep count in the new department |
 | Let a subsidiary manage its own staff | Grant a set carrying a [delegated admin scope](/docs/permissions/delegated-administration) |
 | Give one user one extra capability | Permission set record → **Assigned Users** → add (direct grant) |
 | Make an installed app's object private, or more open, by default | Setup → Access & Sharing → Access Overview → **Change** on the object's row ([above](#change-who-sees-an-apps-records-by-default)) |
@@ -488,7 +661,7 @@ for the **Explain** panel.
 Access arrives when you assign a position (Step 3).
 
 **I just installed an app and its actions are refused?** Nobody holds its
-positions yet. Open the app and use **Assign** in the line at the top (Step 3).
+positions yet. Open the app and use **Assign** in the line that says so (Step 3).
 
 **Department vs. team?** Department = business unit (hierarchy, visibility).
 Team = flat sharing group. If it should affect *what records people see* by

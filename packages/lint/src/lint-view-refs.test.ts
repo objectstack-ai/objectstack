@@ -449,17 +449,70 @@ describe('lintViewRefs — navigation viewName resolution (#14108)', () => {
   });
 });
 
+describe('lintViewRefs — an entry carrying `requiresObject` is judged where the stack gives the object lists (#44982)', () => {
+  /** A stack that gives `object` one list view and opens `viewName` on it, as an entry on another package's object is written. */
+  const foreign = (object: string, viewName: string, extra: Record<string, unknown> = {}) => ({
+    views: [{ object, listViews: { waiting_on_me: navListView(object, 'Waiting on me', 'title') } }],
+    apps: [{ name: 'duly', navigation: [{ id: 'n', type: 'object', objectName: object, viewName, requiresObject: object, label: 'X' }] }],
+    ...extra,
+  });
+
+  it('refuses a misspelt view on a platform object, and names the lists of both owners', () => {
+    const out = navFindings(foreign('sys_approval_request', 'waiting_on_mee'));
+    expect(out.map((f) => f.severity)).toEqual(['error']);
+    expect(out[0].message).toContain('which has no such list view');
+    expect(out[0].message).toContain('List views: all_requests, completed, my_pending (and 2 more)');
+    expect(out[0].hint).toContain('Did you mean "waiting_on_me"?');
+    // The object is not the author's to edit.
+    expect(out[0].hint).toContain("this stack's `views` for the object");
+  });
+
+  it.each(['waiting_on_me', 'sys_approval_request.waiting_on_me', 'my_pending', 'sys_approval_request.my_pending'])(
+    'accepts %s on a platform object: the stack or the platform declares it',
+    (viewName) => {
+      expect(navFindings(foreign('sys_approval_request', viewName))).toEqual([]);
+    },
+  );
+
+  it.each(['crm_account', 'sys_environment'])('warns on %s: its own package may declare the view', (object) => {
+    const out = navFindings(foreign(object, 'waiting_on_mee'));
+    expect(out.map((f) => f.severity)).toEqual(['warning']);
+    expect(out[0].message).toContain("unless the object's own package does");
+    expect(out[0].hint).toContain(`Nothing to change when the package that owns '${object}' declares it.`);
+    expect(navFindings(foreign(object, 'waiting_on_me'))).toEqual([]);
+  });
+
+  it('refuses one on an object the stack declares itself, whatever object the entry waits for', () => {
+    for (const requiresObject of ['duly_task', 'sys_approval_request']) {
+      const out = navFindings(navStack({ id: 'n', type: 'object', objectName: 'duly_task', viewName: 'schedul', requiresObject, label: 'X' }));
+      expect(out.map((f) => f.severity), requiresObject).toEqual(['error']);
+      expect(out[0].hint).toContain("the object's `listViews`");
+    }
+  });
+
+  it('says nothing about an object the stack gives no list view', () => {
+    for (const object of ['sys_approval_request', 'crm_account']) {
+      expect(navFindings(foreign(object, 'waiting_on_mee', { views: [] })), object).toEqual([]);
+    }
+  });
+
+  it('judges a list a sibling package gives a platform object, and stays silent on an unseen package\'s', () => {
+    // The stack in hand gives the object no list; a package of its artifact does.
+    const sibling = (object: string, viewName: string) => {
+      const { views, apps } = foreign(object, viewName);
+      return { apps, packages: [{ manifest: { id: 'com.example.lists', views } }] };
+    };
+    expect(navFindings(sibling('sys_approval_request', 'waiting_on_mee')).map((f) => f.severity)).toEqual(['error']);
+    expect(navFindings(sibling('sys_approval_request', 'waiting_on_me'))).toEqual([]);
+    expect(navFindings(sibling('crm_account', 'waiting_on_mee'))).toEqual([]);
+  });
+});
+
 describe('lintViewRefs — navigation viewName exemptions (false positives stay near zero)', () => {
   const bogus = 'A4_no_such_view';
 
   it('skips an interpolated viewName (resolved at render time)', () => {
     expect(navFindings(navStack({ id: 'n', type: 'object', objectName: 'duly_task', viewName: '${params.view}', label: 'X' }))).toEqual([]);
-  });
-
-  it('skips an entry carrying `requiresObject` — another package provides the object', () => {
-    expect(
-      navFindings(navStack({ id: 'n', type: 'object', objectName: 'duly_task', viewName: bogus, requiresObject: 'duly_task', label: 'X' })),
-    ).toEqual([]);
   });
 
   it('skips when `recordId` is set — the schema documents viewName as ignored there', () => {
@@ -530,6 +583,93 @@ describe('#14108 acceptance — a nav viewName miss gates `validate` AND `build`
   }
 });
 
+/**
+ * [#45158] A stack with `packages[]` resolves a view or form name against every
+ * package of its artifact. `run(...)` is the stack the CLI's per-package run
+ * hands this rule: one body, with the artifact's list beside it.
+ */
+describe('lintViewRefs — a name a sibling package holds (#45158)', () => {
+  const list = (label: string) => navListView('pp_order', label, 'name');
+  const ORDERS = {
+    id: 'com.example.pp.orders',
+    objects: [{ name: 'pp_order', listViews: { open: list('Open') } }],
+    views: [{ object: 'pp_order', listViews: { mine: list('Mine') } }],
+    forms: [{ name: 'pp_order.quick', object: 'pp_order', label: 'Quick', sections: [] }],
+  };
+  const desk = (extra: Record<string, unknown>): Record<string, unknown> => ({
+    id: 'com.example.pp.desk',
+    views: [{ object: 'pp_order', listViews: { extra: list('Extra') } }],
+    ...extra,
+  });
+  const run = (body: Record<string, unknown>, siblings: unknown[] = [ORDERS]) =>
+    lintViewRefs({ ...body, manifest: body, packages: [body, ...siblings].map((manifest) => ({ manifest })) });
+  const opens = (viewName: string) =>
+    desk({ apps: [{ name: 'pp_desk', navigation: [{ id: 'nav', type: 'object', objectName: 'pp_order', viewName, label: 'N' }] }] });
+  const targets = (target: string) => desk({ actions: [{ name: 'go', type: 'form', target }] });
+
+  it('CONTROL: with no sibling to read, the entry is refused with the package\'s own list', () => {
+    const [miss, ...rest] = run(opens('mine'), []);
+    expect(rest).toEqual([]);
+    expect(miss).toMatchObject({ rule: VIEW_REF_NAV_VIEW_MISSING, severity: 'error' });
+    expect(miss!.message).toMatch(/List views: extra$/);
+  });
+
+  it('resolves a list of a sibling\'s container and of a sibling\'s object', () => {
+    for (const viewName of ['mine', 'pp_order.mine', 'open', 'extra']) {
+      expect(run(opens(viewName)), viewName).toEqual([]);
+    }
+  });
+
+  it('a name no package holds is refused, naming the lists of every package', () => {
+    const [miss, ...rest] = run(opens('mnie'));
+    expect(rest).toEqual([]);
+    expect(miss).toMatchObject({ rule: VIEW_REF_NAV_VIEW_MISSING, severity: 'error' });
+    expect(miss!.message).toMatch(/List views: extra, mine, open$/);
+  });
+
+  it('is judged where only a sibling gives the object a list, and stays silent where nobody does', () => {
+    const bare = { ...opens('mnie'), views: [] };
+    expect(run(bare).map((f) => f.rule)).toEqual([VIEW_REF_NAV_VIEW_MISSING]);
+    expect(run(bare, [])).toEqual([]);
+  });
+
+  it('a form target resolves to a sibling\'s form, and a sibling\'s form is still no list', () => {
+    expect(run(targets('pp_order.quick'))).toEqual([]);
+    expect(run(targets('pp_order.quick'), []).map((f) => f.rule)).toEqual([VIEW_REF_FORM_TARGET_MISSING]);
+    const [miss] = run(opens('quick'));
+    expect(miss!.message).toContain('resolves to a FORM');
+  });
+
+  it('a form target no package holds, or that names a sibling\'s list, is still reported', () => {
+    expect(run(targets('pp_order.quikc')).map((f) => [f.rule, f.severity])).toEqual([[VIEW_REF_FORM_TARGET_MISSING, 'warning']]);
+    expect(run(targets('pp_order.mine')).map((f) => [f.rule, f.severity])).toEqual([[VIEW_REF_FORM_TARGET_KIND, 'error']]);
+  });
+
+  it('judges nothing a sibling declares: its collision, its entry and its target are its own run\'s', () => {
+    const faulty = {
+      id: 'com.example.pp.faulty',
+      views: [{ object: 'pp_order', list: list('Default'), listViews: { default: list('Other') } }],
+      apps: opens('nope').apps,
+      actions: targets('pp_order.nope').actions,
+    };
+    expect(run(desk({}), [ORDERS, faulty])).toEqual([]);
+    // Its own run reports all three.
+    expect(run(faulty, [ORDERS]).map((f) => f.rule).sort()).toEqual(
+      [VIEW_KEY_COLLISION, VIEW_REF_FORM_TARGET_MISSING, VIEW_REF_NAV_VIEW_MISSING].sort(),
+    );
+  });
+
+  it('reads the package bodies in the run over the whole stack too, where the top level has `views` of its own', () => {
+    const stack = (viewName: string) => ({
+      views: [{ object: 'pp_order', listViews: { top: list('Top') } }],
+      apps: opens(viewName).apps,
+      packages: [{ manifest: ORDERS }],
+    });
+    expect(lintViewRefs(stack('mine'))).toEqual([]);
+    expect(lintViewRefs(stack('mnie')).map((f) => f.rule)).toEqual([VIEW_REF_NAV_VIEW_MISSING]);
+  });
+});
+
 describe('[#22161] one-line verdicts — view-ref-nav-view-missing, view-key-collision', () => {
   const CONVERTED = [VIEW_REF_NAV_VIEW_MISSING, VIEW_KEY_COLLISION];
 
@@ -552,12 +692,12 @@ describe('[#22161] one-line verdicts — view-ref-nav-view-missing, view-key-col
     );
     expect(miss!.message).toBe(
       "Navigation entry opens view 'A4_no_such_view' on object 'duly_task', which has no such list view, " +
-        'so it silently opens the default view. List views: board, default, schedule',
+        'so it opens the default view. List views: board, default, schedule',
     );
     const [form] = navFindings(navStack({ id: 'n', type: 'object', objectName: 'duly_task', viewName: 'edit', label: 'E' }));
     expect(form!.message).toBe(
       "Navigation entry opens view 'edit' on object 'duly_task', which has no such list view (the name " +
-        'resolves to a FORM), so it silently opens the default view. List views: board, default, ' +
+        'resolves to a FORM), so it opens the default view. List views: board, default, ' +
         'schedule',
     );
     const [collision] = lintViewRefs({
@@ -593,7 +733,8 @@ describe('[#22161] one-line verdicts — view-ref-nav-view-missing, view-key-col
         '`resolveViewId`',
         '`all` is not special-cased',
         'view switcher never offers one',
-        '`requiresObject`',
+        '`requiresObject` says that another package provides the object',
+        'the finding is a warning',
         '`recordId`',
       ],
       [VIEW_KEY_COLLISION]: [

@@ -246,7 +246,9 @@ export const MCP_ISSUED_AT_MS_CLAIM = 'iat_ms';
  * `claims.accessToken`) that writes {@link MCP_ISSUED_AT_MS_CLAIM}: the
  * server's clock, read while the provider mints the token. The provider
  * stamps `iat` first, then derives the claims, then signs, so the value is
- * the mint's own instant, never earlier than the second `iat` names.
+ * the mint's own instant, never earlier than the second `iat` names. It can
+ * lie in a later second: the provider awaits store reads between the two
+ * clock reads ({@link mcpTokenIssuedAtMs} places such a claim).
  *
  * Only at a mint: the provider hands every mint its grant type, and calls
  * the same contributor again with none when it re-derives an opaque token's
@@ -264,23 +266,41 @@ export function issuedAtMsAccessTokenClaim(
  * A verified MCP access token's issue time in milliseconds, for the
  * credential-change rule on a token admitted on a consent row (a token
  * admitted without one is compared on `iat * 1000`, {@link mcpConsentAdmits}):
- * the {@link MCP_ISSUED_AT_MS_CLAIM} the token was signed with, when it is an
- * integer number of milliseconds inside the second the token's own `iat`
- * names; otherwise `iat * 1000`, the start of that second.
+ * the {@link MCP_ISSUED_AT_MS_CLAIM} the token was signed with, held inside
+ * the second the token's own `iat` names. With `S` the start of that second:
+ *
+ *  - a claim inside the second is read as it is;
+ *  - a claim LATER than the second is read as its last millisecond,
+ *    `S + 999`. The provider reads the clock for `iat`, awaits store reads,
+ *    then reads it for the claim, so a mint that crosses a second boundary
+ *    signs such a claim. This is the latest time a token can be read as
+ *    issued;
+ *  - no claim, one that is not an integer number of milliseconds, or one
+ *    EARLIER than the second is read as `S`, the whole-second rule.
+ *
+ * What that admits: the reading is never later than the claim, the instant
+ * the server wrote before it signed. So a token whose claim was written
+ * before a change is refused, in whichever second the change fell. A mint
+ * that was already running when the password changed, and wrote its claim
+ * after the change, is admitted when the change fell in the second of `iat`.
+ * That was already so inside one second; now it also holds when that mint
+ * ends in a later one. A change in any later second than `iat` still refuses
+ * the token.
  *
  * ⛔ The fallback is the whole-second rule, never an admit: a token minted
- * before the claim shipped carries none, and a claim of another shape or
- * outside its `iat` second cannot be placed, so the token is read as issued
- * at the start of its second and is refused in the second of a change, as it
- * was before the claim existed. Both arguments come from the same verified
- * payload; nothing outside the signature reaches this function.
+ * before the claim shipped carries none, and an unreadable or earlier claim
+ * cannot be placed, so the token is read as issued at the start of its second
+ * and is refused in the second of a change, as it was before the claim
+ * existed. ⛔ Never return a later claim as it is: no reading goes past the
+ * second `iat` names. Both arguments come from the same verified payload;
+ * nothing outside the signature reaches this function.
  */
 export function mcpTokenIssuedAtMs(issuedAt: number, issuedAtMsClaim: unknown): number {
-  return typeof issuedAtMsClaim === 'number'
-    && Number.isSafeInteger(issuedAtMsClaim)
-    && Math.floor(issuedAtMsClaim / 1000) === issuedAt
-    ? issuedAtMsClaim
-    : issuedAt * 1000;
+  const secondStartMs = issuedAt * 1000;
+  if (typeof issuedAtMsClaim !== 'number' || !Number.isSafeInteger(issuedAtMsClaim) || issuedAtMsClaim < secondStartMs) {
+    return secondStartMs;
+  }
+  return Math.min(issuedAtMsClaim, secondStartMs + 999);
 }
 
 /**
@@ -310,11 +330,12 @@ export function mcpTokenIssuedAtMs(issuedAt: number, issuedAtMsClaim: unknown): 
  * milliseconds. For a token admitted on a consent row, the issue time is the
  * one {@link mcpTokenIssuedAtMs} reads: the server-written
  * {@link MCP_ISSUED_AT_MS_CLAIM} inside the signed token, so a token minted in
- * the second of the change, after it, is admitted, and one minted in that
- * second before it is refused. A token whose claim is absent (minted before
- * the claim shipped) or unreadable keeps the whole-second rule on its `iat`,
- * which refuses every token minted in the second of the change: an issue time
- * that cannot be placed is never read as after the change. A token admitted
+ * the second of the change, after it, is admitted (also when its mint ended
+ * in a later second), and one minted in that second before it is refused. A
+ * token whose claim is absent (minted before the claim shipped) or cannot be
+ * placed keeps the whole-second rule on its `iat`, which refuses every token
+ * minted in the second of the change: an issue time that cannot be placed is
+ * never read as after the change. A token admitted
  * without a consent row (a server-only `skip_consent` client, below) is
  * compared on its `iat` in whole seconds, whatever claim it carries, so every
  * such token minted in the second of the change is refused. A clock that

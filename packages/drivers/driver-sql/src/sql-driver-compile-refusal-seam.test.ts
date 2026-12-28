@@ -328,6 +328,23 @@ const DOORS: readonly Door[] = [
       } as never);
     },
   },
+  // ── #43754: a field the column map leaves without a remote column ──────────
+  {
+    builder: 'assertFilterFieldHasRemoteColumn',
+    where: () => ({ [KEY_COL]: SECRET }),
+    secrets: [KEY_COL],
+    klass: 'names a field of an external object that has no remote column',
+    // `deal` again, read from an external table whose column of that name is another field's.
+    setup: async (driver) => {
+      await driver.getKnex().raw(`create table deal_ext (id text primary key, stage text, ${KEY_COL} text)`);
+      (driver as unknown as { managedObjectFields: Map<string, unknown> }).managedObjectFields.delete('deal');
+      driver.registerExternalObject({
+        name: 'deal',
+        external: { remoteName: 'deal_ext', columnMap: { [KEY_COL]: 'owner_key' } },
+        fields: { id: { type: 'text' }, stage: { type: 'text' }, [KEY_COL]: { type: 'text' }, owner_key: { type: 'text' } },
+      } as never);
+    },
+  },
   // ── #31327: JSON-array membership on SQL Server, refused rather than guessed ──
   {
     builder: 'jsonMembershipUnsupportedDialectError',

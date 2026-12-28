@@ -340,16 +340,19 @@ describe('settleUntypedFilters (objectstack#43067)', () => {
       expect(settle({ field: 'account.region' }, { facts: related }).def.type).toBe('text');
     });
 
-    it('asks for the paths of these filters only, following filterBindings', () => {
+    // objectstack#44061: only a select without options had the path read, so any other sent the refused `=`.
+    it('asks for the path of every declared select and lookup, and of no other filter, following filterBindings', () => {
       const paths = (filter: Record<string, unknown>, sites = [site('w')]) =>
         relatedOptionPaths(resolveDashboardFilterDefs({ globalFilters: [{ name: 'f', field: 'account.region', ...filter }] }), sites);
       expect(paths({ type: 'select' })).toEqual(['account.region']);
       expect(paths({ type: 'select' }, [site('w', { f: false })])).toEqual([]);
       expect(paths({ type: 'select', field: 'region' }, [site('w1'), site('w2', { f: 'account.region' })])).toEqual(['account.region']);
-      expect(paths({ type: 'select', options: REGIONS })).toEqual([]);
-      expect(paths({ type: 'select', optionsFrom: { object: 'account', valueField: 'region', labelField: 'region' } })).toEqual([]);
-      expect(paths({ type: 'text' })).toEqual([]);
-      expect(paths({})).toEqual([]);
+      const optionsFrom = { object: 'account', valueField: 'region', labelField: 'region' };
+      expect(paths({ type: 'select', options: REGIONS })).toEqual(['account.region']);
+      expect(paths({ type: 'select', optionsFrom })).toEqual(['account.region']);
+      expect(paths({ type: 'lookup', optionsFrom })).toEqual(['account.region']);
+      expect(paths({ type: 'lookup', field: 'region', optionsFrom })).toEqual([]);
+      for (const type of ['text', 'number', 'date', undefined]) expect(paths({ type })).toEqual([]);
     });
   });
 

@@ -72,13 +72,17 @@ export const TRANSACTION_UNSUPPORTED_CODE = 'ERR_TRANSACTION_UNSUPPORTED' as con
  * second kind says so, and this error is what it gets. It is thrown BEFORE the
  * callback runs, so nothing has been written when it surfaces — the fail-closed
  * posture `batchData`'s atomic gate established (ADR-0119 D4).
+ *
+ * [#44854] A write whose hook asks for a transaction no unit can give
+ * (`requireTransaction` on `registerHook`) is refused with it too, under its own
+ * `message` (`hook-write-unit.ts`), and also before anything is written.
  */
 export class TransactionUnsupportedError extends Error {
   readonly code = TRANSACTION_UNSUPPORTED_CODE;
 
-  constructor(public readonly datasource: string) {
+  constructor(public readonly datasource: string, message?: string) {
     super(
-      `transaction({ require: true }) cannot be honoured: driver '${datasource}' has no beginTransaction, ` +
+      message ?? `transaction({ require: true }) cannot be honoured: driver '${datasource}' has no beginTransaction, ` +
         'so the callback would run with NO transaction and NO rollback — every write committing as it ' +
         'executes, and a later throw leaving the earlier ones persisted. Refused before running anything, ' +
         'so nothing has been written. Register a driver that implements beginTransaction for this ' +

@@ -16,6 +16,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fieldsBesideApp } from '@objectstack/core';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { ObjectQL } from './engine.js';
 
@@ -133,11 +134,34 @@ describe.each(DOORS)('[ADR-0168 D2] the customer\'s default visibility stands be
     expect(notRegistered()[0]).toContain('`private`');
   });
 
-  it('CONTROL: a row that sets no default visibility leaves the app\'s', async () => {
-    const { protocol, served, ql } = environment('public_read_write', [{ body: keys }]);
+  it('CONTROL: a row that sets no default visibility leaves the app\'s, and the object is served as with no row', async () => {
+    const without = environment('public_read_write', []).served();
+    const { protocol, served } = environment('public_read_write', [{ body: keys }]);
     await protocol.loadMetaFromDb();
     expect(served().sharingModel).toBe('public_read_write');
-    expect(ql.registry.getObjectContributors(DEAL).filter((c) => c.packageId === PAIR)).toEqual([]);
+    expect(served()).toEqual(without);
+  });
+
+  it('the row counts as not read, at the boot and after a delete resync, until it is corrected or deleted', async () => {
+    for (const seam of ['loadMetaFromDb', 'resyncStoredObjectExtensions'] as const) {
+      const { protocol, store, ql, served } = environment('public_read_write', [{ body: keys }]);
+      const beside = () => fieldsBesideApp(ql.registry as never, BASE)(DEAL);
+      expect([...beside()!.keys()]).toEqual([]);
+      await protocol[seam](DEAL);
+      expect(beside()).toBeUndefined();
+      const refused = store.rows;
+      store.rows = refused.map((row) => ({ ...row, metadata: JSON.stringify({ extend: DEAL, fields: { note__c: text } }) }));
+      await protocol.resyncStoredObjectExtensions(DEAL);
+      expect([...beside()!.keys()]).toEqual(['note__c']);
+      expect(Object.keys(served().fields)).toContain('note__c');
+      store.rows = refused;
+      await protocol.resyncStoredObjectExtensions(DEAL);
+      expect(beside()).toBeUndefined();
+      store.rows = [];
+      await protocol.resyncStoredObjectExtensions(DEAL);
+      expect([...beside()!.keys()]).toEqual([]);
+      expect(ql.registry.getObjectContributors(DEAL).filter((c) => c.packageId === PAIR)).toEqual([]);
+    }
   });
 });
 
@@ -161,6 +185,23 @@ describe('[ADR-0168 D3.1] a write follows the same rule', () => {
     expect(served().sharingModel).toBe('public_read_write');
     await write(protocol, refusedKeys);
     expect(served().sharingModel).toBe('private');
+  });
+
+  it('a refused write over a row that stands leaves the object served as it was, and counts as not read', async () => {
+    const { protocol, served, ql } = environment('public_read_write', []);
+    const beside = () => fieldsBesideApp(ql.registry as never, BASE)(DEAL);
+    await write(protocol, { fields: { note__c: text }, priority: 350 });
+    const before = served();
+    const layer = () => ql.registry.getObjectContributors(DEAL).find((c) => c.packageId === PAIR)!;
+    expect([...beside()!.keys()]).toEqual(['note__c']);
+    for (let i = 0; i < 2; i++) {
+      await write(protocol, refusedKeys);
+      expect(served()).toEqual(before);
+      expect(layer().priority).toBe(350);
+      expect(beside()).toBeUndefined();
+    }
+    await write(protocol, { fields: { note__c: text } });
+    expect([...beside()!.keys()]).toEqual(['note__c']);
   });
 
   it('a corrected row registers whole', async () => {
@@ -203,5 +244,73 @@ describe('CONTROLS: which rows set a default visibility is unchanged', () => {
     expect(served().sharingModel).toBe('private');
     expect(Object.keys(served().fields)).toContain('note__c');
     expect(notRegistered()).toEqual([]);
+  });
+});
+
+describe('[ADR-0168 D4.7] the not-read mark reaches exactly the rule: a customization package the registry refuses', () => {
+  // A refused row that sets no default visibility — the no-key arm, where the mark is left.
+  const noKeyRefused = { ...DOORS[0]!.keys };
+  const markedNotRead = (ql: ReturnType<typeof environment>['ql'], packageId: string) =>
+    ql.registry.getObjectContributors(DEAL).some((c) => c.packageId === packageId && (c.definition as { _unreadableBody?: unknown } | undefined)?._unreadableBody === true);
+
+  it('the gate\'s pass side: a customization package (the app\'s pair) counts the row as not read', async () => {
+    const { protocol, ql } = environment('public_read_write', [{ body: noKeyRefused }]); // PAIR, a `.custom` package
+    await protocol.loadMetaFromDb();
+    expect(fieldsBesideApp(ql.registry as never, BASE)(DEAL)).toBeUndefined();
+    expect(markedNotRead(ql, PAIR)).toBe(true);
+  });
+
+  it('the gate\'s early-return side: a non-customization package leaves no mark', async () => {
+    const { protocol, ql } = environment('public_read_write', [{ body: noKeyRefused, packageId: VENDOR }]); // not a `.custom` package
+    await protocol.loadMetaFromDb();
+    // The vendor row IS refused — so the early return is about a refused row, not an
+    // accepted one: its reach of the gate does not rest on the boot loop alone.
+    expect(notRegistered()).toHaveLength(1);
+    expect(notRegistered()[0]).toContain(`object_extension/${DEAL}`);
+    // `isCustomizationPackage` returns early for a vendor package: no layer of the
+    // object carries the mark, and the app's fields stand beside it (nothing is not read).
+    expect(ql.registry.getObjectContributors(DEAL).some((c) => (c.definition as { _unreadableBody?: unknown } | undefined)?._unreadableBody === true)).toBe(false);
+    expect(fieldsBesideApp(ql.registry as never, BASE)(DEAL)).not.toBeUndefined();
+  });
+
+  // N4 — through the real seam, with an equal-priority peer beside the pair's layer,
+  // so the in-place mark is told apart from a re-registration (which would move the
+  // layer after its peer, changing the fold's tie-winner). The refused door is the
+  // roll-up (DOORS[4]), which the strict write parse refuses whole.
+  it('marks the pair\'s layer where it stands beside an equal-priority peer, not after it', async () => {
+    const { protocol, ql } = environment('public_read_write', []);
+    const write = (packageId: string, body: Body) => protocol.applyRegistryWriteThrough({
+      type: 'object_extension', name: DEAL, item: { extend: DEAL, ...body }, packageId, organizationId: null,
+    });
+    const extendOrder = () => ql.registry.getObjectContributors(DEAL).filter((c) => c.ownership === 'extend').map((c) => c.packageId);
+
+    await write(PAIR, { fields: { note__c: text }, priority: 200 }); // the pair's layer, first
+    await write(VENDOR, { fields: { v__c: text }, priority: 200 }); // a peer of equal priority, second
+    expect(extendOrder()).toEqual([PAIR, VENDOR]); // the tie-winner is the pair (registration order)
+
+    await write(PAIR, DOORS[4]!.keys); // a refused update to the pair's row → the no-key arm marks it
+    expect(markedNotRead(ql, PAIR)).toBe(true); // the pair's standing layer carries the mark
+    expect(extendOrder()).toEqual([PAIR, VENDOR]); // STILL first — a re-registration would have put the pair after the peer
+  });
+
+  // N6 — the delete resync's use of the key fix, driven through the protocol seam in
+  // the two-key arrangement (a name that is itself a key AND an ambiguous short name of
+  // a key registered earlier). The resync passes the raw target name to
+  // `withdrawObjectExtension`, which must read the registration key (`pdeal`), not
+  // `resolveObjectKey`'s first match (`vnd__pdeal`), or the deleted row's layer stays.
+  it('delete resync withdraws the pair\'s layer under the registration key in the two-key arrangement', async () => {
+    const ql = new ObjectQL();
+    ql.registry.logLevel = 'silent';
+    ql.registry.registerObject({ name: 'vnd__pdeal', label: 'V', fields: { name: text } } as never); // short name `pdeal`, FIRST
+    ql.registry.registerObject({ name: 'pdeal', label: 'P', fields: { name: text } } as never); // `pdeal` itself a key, SECOND
+    ql.registry.registerObjectExtension({ extend: 'pdeal', fields: { note__c: text }, _provenance: 'org' } as never, PAIR); // filed under `pdeal`
+    expect((ql.registry as any).resolveObjectKey('pdeal')).toBe('vnd__pdeal'); // resolveObjectKey points at the other key
+    expect(ql.registry.getObjectContributors('pdeal').filter((c) => c.ownership === 'extend' && c.packageId === PAIR)).toHaveLength(1);
+
+    vi.spyOn(ql, 'find').mockImplementation(async () => [] as never); // the store holds no row for pdeal — it was deleted
+    const protocol = new ObjectStackProtocolImplementation(ql as never, () => new Map(), undefined) as any;
+    await protocol.resyncStoredObjectExtensions('pdeal');
+
+    expect(ql.registry.getObjectContributors('pdeal').filter((c) => c.ownership === 'extend')).toEqual([]); // withdrawn under `pdeal`, not missed under `vnd__pdeal`
   });
 });

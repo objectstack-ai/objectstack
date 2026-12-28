@@ -567,7 +567,7 @@ function Branches({
   const branches = decisionBranches(flow, node);
   if (!ctx || branches.length === 0) return null;
   return (
-    <ul data-flow-branches={node.id} className="w-full space-y-1 pl-7 text-xs">
+    <ul data-flow-branches={node.id} className="w-full space-y-1 ps-7 text-xs">
       {branches.map((b) => {
         const target = nodes.find((x) => x?.id === b.target);
         return (
@@ -626,7 +626,7 @@ function FlowView({ name, detail }: ViewerProps) {
                   t('element.metadataViewer.untitledStep', { defaultValue: '(step)' })}
               </span>
               {n?.type && (
-                <span className="ml-auto rounded border bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                <span className="ms-auto rounded border bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                   {n.type}
                 </span>
               )}

@@ -29,10 +29,18 @@ export { FLAT_GROUP_MAX_MEMBERS, joinBalancedGroup } from './sql-driver-balanced
 export { assertExactKeyText, assertExactKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 export type { KeyCatalog, KeyColumnHost, KeyTextFilterHost } from './sql-driver-federated-key-text.js';
 export { integerTextAsRead } from './exact-integer-read.js';
+// [#44882] The key of a new row of an external table, for the same reason.
+export { assignInsertKeys } from './sql-driver-federated-key.js';
+export { databaseMakesKey } from './sql-driver-database-key.js';
+export type { InsertKeyHost } from './sql-driver-federated-key.js';
 // [#37345] Which declared fields get a column DEFAULT, and that DEFAULT's SQLite
 // text. Exported because the Turso remote face writes its DDL as text, and must
 // give a column the DEFAULT the knex path gives it from the same rule.
 export { declaresSqliteNowColumnDefault, emitsDeclaredColumnDefault, quoteSqliteIdentifier, sqliteDeclaredColumnDefaultSql, sqliteNowBackfillSql, sqliteNowColumnDefaultSql } from './sql-driver-schema-sync.js';
+// [#44246] The check of an `incrementById()` change and SQLite's sum. Exported
+// because the Turso remote face writes its own statement, and must refuse the
+// same change and store the same number.
+export { assertIncrementChange, sqliteIncrementSumSql } from './sql-driver-increment.js';
 // [ADR-0155 D2, D4] Where a fixed-read leaf compiles and the predicates of its
 // fixed inner read. Exported because the Turso remote face compiles the leaf
 // with its own compiler, from the same walk and the same predicates.
@@ -161,6 +169,12 @@ export {
   isUniqueScopeDeclared,
   isOrganizationScopedUnique,
   organizationKeyPartSql,
+  // …and the folded company key part (the note of 2026-12-27 under D1)
+  COMPANY_KEY_COLUMN,
+  NO_COMPANY,
+  isCompanyScopedUnique,
+  nullSafeKeyLiteral,
+  nullSafeKeyPartSql,
 } from './schema-drift.js';
 export type {
   DeclaredIndexInput,

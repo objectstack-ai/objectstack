@@ -362,6 +362,32 @@ describe('query_dataset output', () => {
     }
   });
 
+  it('carries `notAnOption` and `ifNotAnOption`: optional, each list never empty', () => {
+    const known = { value: 'Closed Won', storedValue: 'closed_won' };
+    const options = [{ value: 'closed_won', label: 'Closed Won' }];
+    const noted = {
+      ...answer,
+      notAnOption: [{ field: 'stage', values: [known] }, { field: 'account.tier', values: [{ value: 7 }], options, truncated: true }],
+      ifNotAnOption: 'a sentence the executor wrote',
+    };
+    expect(QueryDatasetOutputSchema.parse(noted)).toEqual(noted);
+    for (const key of ['notAnOption', 'ifNotAnOption']) expect(Object.keys(QueryDatasetOutputSchema.parse(answer))).not.toContain(key);
+
+    const refused: ReadonlyArray<[Record<string, unknown>, Array<string | number>]> = [
+      [{ notAnOption: [] }, ['notAnOption']],
+      [{ notAnOption: [{ values: [known] }] }, ['notAnOption', 0, 'field']],
+      [{ notAnOption: [{ field: 'stage', values: [] }] }, ['notAnOption', 0, 'values']],
+      [{ notAnOption: [{ field: 'stage', values: [known], options: [] }] }, ['notAnOption', 0, 'options']],
+      [{ notAnOption: [{ field: 'stage', values: [known], truncated: false }] }, ['notAnOption', 0, 'truncated']],
+      [{ ifNotAnOption: '' }, ['ifNotAnOption']],
+    ];
+    for (const [members, path] of refused) {
+      const parsed = QueryDatasetOutputSchema.safeParse({ ...answer, ...members });
+      expect(parsed.success, JSON.stringify(members)).toBe(false);
+      expect(parsed.error?.issues[0]?.path, JSON.stringify(members)).toEqual(path);
+    }
+  });
+
   it('`sourceLine` is the tool\'s member: the REST door\'s answer does not gain it', () => {
     expect(Object.keys(QueryDatasetOutputSchema.shape)).toContain('sourceLine');
     expect(Object.keys(AnalyticsResultResponseSchema.shape.data.shape)).not.toContain('sourceLine');
@@ -424,6 +450,15 @@ describe('query_dataset output', () => {
     expect(Object.keys(DatasetProvenanceSchema.parse(filtered))).not.toContain('filterFields');
   });
 
+  it('a filter field carries the options the filter compares it with; absent is fine', () => {
+    const stage = { name: 'stage', label: 'Stage', options: [{ value: 'needs_analysis', label: '需求分析' }] };
+    const block = { ...provenance, runtimeFilter: { stage: 'needs_analysis', region: 'emea' }, filterFields: [stage, { name: 'region', label: 'Region' }] };
+    expect(DatasetProvenanceSchema.parse(block)).toEqual(block);
+    // An option value a field did not declare in the authored spelling still parses: the block says what was sent.
+    const external = { ...block, filterFields: [{ ...stage, options: [{ value: 'Closed Won', label: 'Won' }] }] };
+    expect(DatasetProvenanceSchema.parse(external)).toEqual(external);
+  });
+
   it('refuses a null, an empty list, and an entry with no name or no label', () => {
     const refused: Array<[unknown, PropertyKey[]]> = [
       [null, ['filterFields']],
@@ -431,6 +466,9 @@ describe('query_dataset output', () => {
       [{ closed_on: 'Close date' }, ['filterFields']],
       [[{ name: 'closed_on' }], ['filterFields', 0, 'label']],
       [[{ label: 'Close date' }], ['filterFields', 0, 'name']],
+      [[{ name: 'stage', label: 'Stage', options: null }], ['filterFields', 0, 'options']],
+      [[{ name: 'stage', label: 'Stage', options: [] }], ['filterFields', 0, 'options']],
+      [[{ name: 'stage', label: 'Stage', options: [{ value: 'won' }] }], ['filterFields', 0, 'options', 0, 'label']],
     ];
     for (const [filterFields, path] of refused) {
       const parsed = DatasetProvenanceSchema.safeParse({ ...provenance, filterFields });

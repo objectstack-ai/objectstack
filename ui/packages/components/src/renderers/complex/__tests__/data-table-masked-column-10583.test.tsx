@@ -96,6 +96,13 @@ function cellUnder(label: string): HTMLElement {
   return cell!;
 }
 
+/** The hint under the mouse: the cell is entered first, for the hint is read then (objectstack#44685). */
+function hintOf(cell: HTMLElement): string | null {
+  const shown = cell.querySelector('[data-slot="cell-display"]')!;
+  fireEvent.mouseEnter(shown);
+  return shown.getAttribute('title');
+}
+
 const payloads = () => writeText.mock.calls.map((call) => call[0]);
 
 async function exportedCsv(): Promise<string> {
@@ -127,10 +134,10 @@ describe('data-table — `masked: true` withholds the raw value (objectui#10583)
   it('draws no `title` tooltip on a masked cell — the raw value is nowhere in the DOM', () => {
     renderTable(true);
     expect(
-      cellUnder('Name').querySelector('[title]')?.getAttribute('title'),
+      hintOf(cellUnder('Name')),
       'CONTROL: an ordinary cell keeps its tooltip',
     ).toBe(CONTROL);
-    expect(cellUnder('Key').querySelector('[title]'), 'the masked cell carries no tooltip').toBeNull();
+    expect(hintOf(cellUnder('Key')), 'the masked cell carries no tooltip').toBeNull();
     expect(document.body.innerHTML).not.toContain(RAW);
   });
 
@@ -144,11 +151,11 @@ describe('data-table — `masked: true` withholds the raw value (objectui#10583)
 });
 
 describe('data-table — the flag ABSENT behaves exactly as before (objectui#10583 control)', () => {
-  it('Ctrl+C copies the raw value, the tooltip carries it, the export writes it', async () => {
+  it('Ctrl+C copies the raw value, the tooltip carries the drawn text, the export writes the value', async () => {
     renderTable(undefined);
     fireEvent.keyDown(cellUnder('Key'), { key: 'c', ctrlKey: true });
     expect(payloads()).toEqual([RAW]);
-    expect(cellUnder('Key').querySelector('[title]')?.getAttribute('title')).toBe(RAW);
+    expect(hintOf(cellUnder('Key'))).toBe(MASK);
     const csv = await exportedCsv();
     expect(csv.split('\n')[0]).toBe('Name,Key');
     expect(csv).toContain(`"${RAW}"`);

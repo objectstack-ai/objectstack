@@ -19,7 +19,8 @@ import type { BatchTransactionOperation } from '@object-ui/types';
 // `changedFields` is the ONE dirty-field comparison, shared with the edit
 // form's own record diff (objectui#10156) — see `isSameStoredValue` there.
 import { sanitizeFormData, changedFields } from './sanitize';
-import { isUntouchedNewRow } from '@object-ui/fields';
+import { fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
+import { decimalSum, holdsNoInput } from '@object-ui/fields';
 
 export const idOf = (rec: any): string | undefined =>
   rec == null ? undefined : (rec.id ?? rec._id ?? rec.recordId);
@@ -39,9 +40,23 @@ export type ChildSchema = { fields?: Record<string, any> } | null | undefined;
  * inside an update payload). A stored client-computed column
  * (`type: currency` + `expression`, e.g. a line `amount`) is intentionally
  * preserved — only true computed *types* / `readonly` / unknown keys are dropped.
+ *
+ * objectstack#44719 — it also drops the fields this person may not write, by the
+ * header form's own `fieldWriteGate`: the create question for a new line, the
+ * edit question for a stored one. A new line holds every column of its grid,
+ * empty or on its default, and the server refuses the whole save for a field the
+ * person may not write, whatever its value. With no resolved principal the
+ * payload is the one it was.
  */
-const toWritable = (data: Record<string, any>, childSchema: ChildSchema): Record<string, any> =>
-  childSchema ? sanitizeFormData(data, childSchema) : data;
+const toWritable = (
+  data: Record<string, any>,
+  detail: BatchDetailInput,
+  mode: 'create' | 'edit',
+): Record<string, any> => {
+  const canEdit = fieldWriteGate(detail.perms, detail.childObject, mode);
+  const writable = detail.childSchema ? sanitizeFormData(data, detail.childSchema) : data;
+  return canEdit ? Object.fromEntries(Object.entries(writable).filter(([name]) => canEdit(name))) : writable;
+};
 
 /**
  * Refuse the server-owned columns on the PARENT payload too.
@@ -75,6 +90,9 @@ export interface BatchDetailInput {
   /** When supplied, child write payloads are sanitized against it (drops
    *  computed / read-only / unknown fields). Omit to persist rows as-is. */
   childSchema?: ChildSchema;
+  /** Who saves. When resolved, a field this person may not write is left out
+   *  of the line's payload. Omit where there is nobody to ask. */
+  perms?: FieldWritePrincipal | null;
 }
 
 /** Edit-mode detail input: current rows + the loaded snapshot to diff against. */
@@ -90,8 +108,6 @@ export interface BatchEditDetailInput extends BatchDetailInput {
  */
 export type BatchOp = BatchTransactionOperation;
 
-const ID_KEYS = new Set(['id', '_id', 'recordId']);
-
 /**
  * A row that carries no user input — every field is blank once the back-
  * reference FK and id keys are set aside. Computed cells (e.g. amount) read
@@ -103,14 +119,13 @@ const ID_KEYS = new Set(['id', '_id', 'recordId']);
  * edited (`isUntouchedNewRow`) is blank too: it holds only those defaults. A
  * line the user edited is judged by its values alone, so a value typed back to
  * the default still counts as input.
+ *
+ * objectstack#44589 — a computed default the form put in a cell is no input
+ * either, while the cell still holds it, nor is a computed column of that line.
+ * The rule itself is the grid's `holdsNoInput`, which the totals read too.
  */
 export function isBlankRow(row: Record<string, any>, relationshipField?: string): boolean {
-  if (!row) return true;
-  if (isUntouchedNewRow(row)) return true;
-  return Object.entries(row).every(([k, v]) => {
-    if (k === relationshipField || ID_KEYS.has(k)) return true;
-    return v === null || v === undefined || v === '';
-  });
+  return holdsNoInput(row, relationshipField);
 }
 
 /**
@@ -130,7 +145,7 @@ export function buildMasterDetailBatch(
       if (isBlankRow(row, d.relationshipField)) continue; // skip the ghost/empty line
       // Sanitize business fields, then attach the FK (a schema field, so it
       // survives sanitize anyway — attached explicitly for clarity/safety).
-      ops.push({ object: d.childObject, action: 'create', data: { ...toWritable(row, d.childSchema), [d.relationshipField]: { $ref: 0 } } });
+      ops.push({ object: d.childObject, action: 'create', data: { ...toWritable(row, d, 'create'), [d.relationshipField]: { $ref: 0 } } });
     }
   }
   return ops;
@@ -200,7 +215,9 @@ export function buildMasterDetailEditBatch(
       if (isBlankRow(row, d.relationshipField)) continue; // skip the ghost/empty line
       // Strip any client-only id so the server generates one.
       const { id: _omit, _id: _omit2, recordId: _omit3, ...clean } = row as any;
-      ops.push({ object: d.childObject, action: 'create', data: toWritable(clean, d.childSchema) });
+      // The parent link is the save's own, set after the strip: a person who may
+      // not write that field gets the server's answer, never a line without a parent.
+      ops.push({ object: d.childObject, action: 'create', data: { ...toWritable(clean, d, 'create'), [d.relationshipField]: parentId } });
     }
     const originalById = new Map<string, Record<string, any>>();
     for (const r of d.original || []) {
@@ -212,7 +229,7 @@ export function buildMasterDetailEditBatch(
       // any computed columns) from the data payload without losing the target.
       const rowId = idOf(row)!;
       const before = originalById.get(rowId);
-      const writable = toWritable(row, d.childSchema);
+      const writable = toWritable(row, d, 'edit');
       // DIRTY FIELDS ONLY (objectui#10108). Every row of the collection is an
       // "update" — the diff above routes by id, not by whether anything moved —
       // so an untouched row used to be rewritten in full on every save. Against
@@ -259,20 +276,17 @@ export function diffRows(
 }
 
 /**
- * Sum a numeric column across rows (blanks/NaN ignored).
+ * Sum a numeric column across rows (blanks/NaN ignored), exactly
+ * (`decimalSum`): a written `totalField` has no more decimals than the amounts.
  *
- * A line started on its defaults that nobody has edited (`isUntouchedNewRow`,
- * e.g. a seeded `initialRows` line) is skipped, as every save skips it
- * (`isBlankRow`): a non-zero default amount on such a line would otherwise
+ * A line the save skips (`isBlankRow`: a seeded `initialRows` line nobody has
+ * edited, a line that holds only what the form filled) is skipped here too: a
+ * non-zero default amount on such a line would otherwise
  * count in the on-screen subtotal and in a written `totalField` while no
  * child record carries it.
  */
-export function sumRows(rows: Record<string, any>[], field: string): number {
+export function sumRows(rows: Record<string, any>[], field: string, relationshipField?: string): number {
   if (!Array.isArray(rows)) return 0;
-  return rows.reduce((acc, r) => {
-    if (r && isUntouchedNewRow(r)) return acc;
-    const v = Number(r?.[field]);
-    return acc + (Number.isFinite(v) ? v : 0);
-  }, 0);
+  return decimalSum(rows.filter((r) => !isBlankRow(r, relationshipField)).map((r) => Number(r?.[field])));
 }
 

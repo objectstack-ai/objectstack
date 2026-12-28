@@ -11,13 +11,14 @@ import {
 import { SysMailAssociation, SysMailbox, SysMailMessage } from './objects/index.js';
 import { installMailReadVisibility, type MailGateEngine } from './mail-read-visibility.js';
 import { MAILBOX_SERVICE, MailIngestService, type MailIngestEngine } from './ingest/index.js';
+import { MAILBOX_SYNC_JOB } from './mailbox-sync-job.js';
 import { MailboxSyncService, type MailboxAccountResolver, type MailSyncEngine } from './sync/index.js';
+
+export { MAILBOX_SYNC_JOB };
 
 /** The manifest id this plugin registers its objects under. */
 export const MAILBOX_SERVICE_MANIFEST_ID = 'com.objectstack.service.mailbox';
 
-/** The job the IMAP sync runs as, on the composed job service. */
-export const MAILBOX_SYNC_JOB = 'mailbox:imap-sync';
 /** How often every mailbox is polled, by default (ms). */
 export const DEFAULT_MAILBOX_POLL_INTERVAL_MS = 60_000;
 

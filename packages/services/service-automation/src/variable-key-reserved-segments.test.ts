@@ -217,13 +217,12 @@ describe('the resume door refuses a signal key with a reserved segment', () => {
         expect(done.success, JSON.stringify(done)).toBe(true);
     });
 
-    it('control: ordinary output and input keys, dotted included, still resume', async () => {
+    it('control: ordinary output keys, dotted included, still resume', async () => {
         const engine = makeEngine();
         engine.registerFlow('vk_hold', HOLD_FLOW);
         const paused = await engine.execute('vk_hold');
         const done = await engine.resume(paused.runId!, {
-            output: { decision: 'approved', 'detail.constructor_name': 'c' },
-            variables: { prototype_count: 1, 'step.result': 2 },
+            output: { decision: 'approved', 'detail.constructor_name': 'c', prototype_count: 1, 'step.result': 2 },
         });
         expect(done.success, JSON.stringify(done)).toBe(true);
     });
@@ -240,7 +239,7 @@ describe('the resume chokepoint refuses the same keys, whoever calls it', () => 
     it('control: ordinary keys are folded', () => {
         const variables = new Map<string, unknown>();
         expect(applyResumeSignal(variables, { output: { decision: 'ok' }, variables: { 'step.result': 1 } }, 'n1')).toEqual([]);
-        expect([...variables.keys()].sort()).toEqual(['n1.decision', 'step.result']);
+        expect([...variables.keys()].sort()).toEqual(['n1.$answered', 'n1.decision', 'step.result']);
     });
 });
 

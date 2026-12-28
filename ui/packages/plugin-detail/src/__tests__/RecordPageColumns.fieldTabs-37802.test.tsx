@@ -33,7 +33,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, within, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, cleanup, within, fireEvent, waitFor } from '@testing-library/react';
 import { InlineEditProvider, RecordContextProvider, useInlineEdit } from '@object-ui/react';
 // The registry must hold the record renderers and the field widgets before the
 // first render (AGENTS.md 测试纪律).
@@ -290,6 +290,27 @@ describe('RecordPageColumns — field tabs and the page\'s one inline-edit sessi
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     expect(update.mock.calls[0][2]).toMatchObject({ body: 'Rewritten body' });
+  });
+
+  it('a tab whose group the edited status admits is drawn at once, and gone when the status is changed back (objectstack#45513)', () => {
+    const gated = withTabs([{ key: 'review', groups: ['review'] }]);
+    const columns = buildDefaultPageColumns(buildDefaultPageSchema(gated as ObjectDefLike, { related, hideDiscussion: true }))!;
+    let session: NonNullable<ReturnType<typeof useInlineEdit>>;
+    const Session = () => { session = useInlineEdit()!; return null; };
+    render(
+      <InlineEditProvider canEdit>
+        <RecordContextProvider objectName="policy" recordId="p1" data={RECORD} objectSchema={gated}>
+          <Session />
+          <RecordPageColumns tier="wide" columns={columns} fullPage onEnlargeRelated={vi.fn()} />
+        </RecordContextProvider>
+      </InlineEditProvider>,
+    );
+    act(() => session.enter());
+    expect(tabIds()).not.toContain('fields:review');
+    act(() => session.setField('status', 'in_review'));
+    expect(tabIds()).toContain('fields:review');
+    act(() => session.setField('status', 'active'));
+    expect(tabIds()).not.toContain('fields:review');
   });
 
   it('a server refusal naming a field in a tab not open is still listed by the save bar', async () => {

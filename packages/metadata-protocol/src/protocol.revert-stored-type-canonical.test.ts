@@ -369,7 +369,7 @@ describe('[#9174] revertCommit refuses a non-canonical stored type on the restor
             { type: 'fields', name: 'showcase_task.title', existedBefore: true, prevVersion: 1 },
         ]));
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         // The receipt, not merely "it did not restore": the code is what a
         // caller filters on and what makes this door agree with its siblings.
@@ -395,7 +395,7 @@ describe('[#9174] revertCommit refuses a non-canonical stored type on the restor
             { type: 'translations', name: 'legacy_bundle', existedBefore: true, prevVersion: 1 },
         ]));
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         const text = String(res.failed[0].error);
         // The stored spelling AND the canonical one — the operator cannot act
@@ -423,7 +423,7 @@ describe('[#9174] revertCommit refuses a non-canonical stored type on the restor
             { type: 'fields', name: 'showcase_task.title', existedBefore: true, prevVersion: 1 },
         ]));
 
-        await protocol.revertCommit({ commitId: 'c1' });
+        await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         // Refused UP FRONT: the head body is still V2. Pre-fix this was V1 —
         // the write happened and only the registry half was refused.
@@ -443,7 +443,7 @@ describe('[#9174] revertCommit refuses a non-canonical stored type on the restor
         await seedRowVerbatim(protocol, { type: 'fields', name: 'a.b', body: bodyAt('a.b', 'V2') });
         serveCommit(commitRow([{ type: 'fields', name: 'a.b', existedBefore: true, prevVersion: 1 }]));
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         // The refusal must not "helpfully" fold: the item's identity in the
         // receipt is the spelling the row really carries, which is the fact the
@@ -473,7 +473,7 @@ describe('[#9174] the soft-remove limb keeps reverting, and says so', () => {
             { type: 'fields', name: 'legacy_only', existedBefore: false, prevVersion: null },
         ]));
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.failed).toEqual([]);
         expect(res.reverted).toEqual([{ type: 'fields', name: 'legacy_only', action: 'removed' }]);
@@ -498,7 +498,7 @@ describe('[#9174] the pre-flight fires on exactly the at-rest class', () => {
         registeredItems.length = 0;
         serveCommit(commitRow([{ type: 'view', name: 'grid', existedBefore: true, prevVersion: 1 }]));
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.failed).toEqual([]);
         expect(res.success).toBe(true);
@@ -522,7 +522,7 @@ describe('[#9174] the pre-flight fires on exactly the at-rest class', () => {
         registeredItems.length = 0;
         serveCommit(commitRow([{ type: 'views', name: 'legacy_grid', existedBefore: true, prevVersion: 1 }]));
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         // Widening the predicate to the complete `canonicalMetaType(t) !== t`
         // would change a wire-visible `failed[].code` for rows that are NOT
@@ -558,7 +558,7 @@ describe('[#9174] a refused item touches no ledger key and stops no neighbour', 
         await seedRowVerbatim(protocol, { type: 'fields', name: 'a.b', body: bodyAt('a.b', 'V2') });
         serveCommit(commitRow([{ type: 'fields', name: 'a.b', existedBefore: true, prevVersion: 1 }]));
 
-        await protocol.revertCommit({ commitId: 'c1' });
+        await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         // The revert commit is built from `reverted[]`, so a refused item is
         // simply not in it — the ledger never claims an undo that did not
@@ -583,7 +583,7 @@ describe('[#9174] a refused item touches no ledger key and stops no neighbour', 
             { type: 'fields', name: 'a.b', existedBefore: true, prevVersion: 1 },
         ]));
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         // Per ITEM, like every other verdict in this loop: one refusal does not
         // abort the batch (that is the publish door's ADR-0067 D2 posture, and
@@ -596,7 +596,7 @@ describe('[#9174] a refused item touches no ledger key and stops no neighbour', 
         // [#33564] The revert's own plan records the version the restore
         // replaced (V2, version 2), so reverting the revert brings it back.
         expect(JSON.parse(String(commitLedger[0].items))).toEqual([
-            { type: 'view', name: 'grid', existedBefore: true, prevVersion: 2 },
+            { type: 'view', name: 'grid', existedBefore: true, prevVersion: 2, writtenVersion: 3 },
         ]);
     });
 });

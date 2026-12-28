@@ -780,7 +780,9 @@ runProjectCliOverridePreflight({
 //     until a later file moves the cut past it, and then reds the same way.
 const DECLARATION_READER_SLICE = 1;
 export const DECLARATION_READER_FILES = Object.freeze([
+  'src/utils/typecheck-handlers.test.ts',
   'test/create-in-repo-scaffold-typechecks.test.ts',
+  'test/generate-types-app-objects.test.ts',
   'test/published-subpath-console.pin.test.ts',
   'test/published-subpath-hook-body.pin.test.ts',
   'test/scaffold-emission-typechecks.test.ts',

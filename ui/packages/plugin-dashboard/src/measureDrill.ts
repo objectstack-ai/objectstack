@@ -15,7 +15,7 @@
  * own `filter` and the widget filter at once. Only the last is the widget's;
  * the server states the other two per measure as the answer's `drillScopes`
  * (`{}` = nothing beyond the bucket and the widget filter). A measure with no
- * entry (a derived measure, or a scope that names a relationship path) has no
+ * entry (a derived measure, or a scope no list filter can say) has no
  * record list that matches its number and offers no drill, and so does every
  * measure of an answer that carries no `drillScopes` at all.
  *

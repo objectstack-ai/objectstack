@@ -325,6 +325,21 @@ export type FieldWidgetComponentProps<T = any> = {
    */
   onAutofill?: (patch: Record<string, unknown>, options?: { opening?: boolean }) => void;
   /**
+   * Is a target of this lookup's `lookupAutofill` locked by a rule for the pick
+   * being made (objectstack#45719)? The save keeps the stored value of a locked
+   * field, so the pick leaves it alone.
+   *
+   * **Producer**: the form renderer, on an edit form only: a new record is not
+   * judged by `readonlyWhen`.
+   * **Consumer**: `LookupField`. `pick.picked` is the id picked, `pick.values`
+   * what the pick writes, and `pick.definition` the target's field definition,
+   * for a target the form does not draw.
+   */
+  isPickTargetLocked?: (
+    target: string,
+    pick: { picked: unknown; values: Readonly<Record<string, unknown>>; definition?: Readonly<Record<string, unknown>> },
+  ) => boolean;
+  /**
    * The value this field held when a CREATE form opened: a related list's New
    * pre-linking its parent, a URL prefill, a form view default.
    *

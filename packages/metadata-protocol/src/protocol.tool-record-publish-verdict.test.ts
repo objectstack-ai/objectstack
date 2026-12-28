@@ -397,8 +397,10 @@ describe('a tool record saved in an environment is judged at publish (ADR-0109 M
         const TARGET_TYPES = ['action', 'actions', 'flow', 'flows'];
         const other = harness();
         await other.protocol.saveMetaItem({
-            type: 'permission', name: 'pair_reader', packageId: PAIR,
-            item: { name: 'pair_reader', label: 'Pair reader', objects: {} },
+            // A permission-set write lists flows for a reason of its own
+            // (`flow-decider-write-ungranted`), so the other type is a position.
+            type: 'position', name: 'pair_reader', packageId: PAIR,
+            item: { name: 'pair_reader', label: 'Pair reader' },
         });
         expect(other.listings(TARGET_TYPES)).toEqual({ registry: [], stored: [] });
         // The write did reach the gate's read: its objects were listed.

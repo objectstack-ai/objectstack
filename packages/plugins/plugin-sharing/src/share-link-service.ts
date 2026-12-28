@@ -21,6 +21,7 @@ import type {
  */
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { Expression } from '@objectstack/spec';
+import { askedByAWrite } from '@objectstack/core';
 // [#7861] The record-level CEL seam — the same `@objectstack/formula` engine the
 // server-side validation and hook-condition gates evaluate predicates through.
 // See `assertEligible` for why this and not `compileCelToFilter`.
@@ -386,14 +387,16 @@ function assertRecordIdShape(raw: unknown): void {
 
 /**
  * The addresses a mint allows, normalised, or `null` when it names none. A
- * list with content is an array of strings; a single address sent as a string
- * is refused rather than read as a list of one.
+ * list is an array of strings: a single address sent as a string is refused
+ * rather than read as a list of one, and an object, a number or a boolean is
+ * refused rather than dropped, which left an `email` link nobody could open.
  */
 function emailAllowlistShape(raw: unknown): string[] | null {
-  if (!((raw as { length?: unknown } | null | undefined)?.length as number > 0)) return null;
+  if (raw === undefined || raw === null || raw === '') return null;
   if (!Array.isArray(raw) || raw.some((address) => typeof address !== 'string')) {
     throw makeError(400, 'VALIDATION_FAILED', 'emailAllowlist must be an array of email addresses');
   }
+  if (raw.length === 0) return null;
   return raw.map((address: string) => address.trim().toLowerCase()).filter(Boolean);
 }
 
@@ -703,8 +706,11 @@ export class ShareLinkService implements IShareLinkService {
     // A′ is refused with the same envelope after it.
     let record: Record<string, unknown> | undefined;
     let visibilityRefusal: unknown;
+    // A link hands the record on and outlives the visibility it is minted on,
+    // so the read is asked on a write's behalf: a record the caller reads only
+    // while a step waits on them does not count as one they see here.
     try {
-      record = await readRecord(context.isSystem ? SYSTEM_CTX : context);
+      record = await askedByAWrite(() => readRecord(context.isSystem ? SYSTEM_CTX : context));
     } catch (err) {
       visibilityRefusal = err;
     }

@@ -12,6 +12,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AppShell } from '@object-ui/layout';
 import { cn } from '@object-ui/components';
+import { DesignModeActions } from '@object-ui/react';
 import { resolveAffordance } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -28,6 +29,7 @@ import { ConsoleNotificationBanners } from './ConsoleNotificationBanners.js';
 import { UnifiedSidebar } from './UnifiedSidebar.js';
 import { PhoneAppNavBar, isPhoneTabRoute, phoneTabOf } from './PhoneAppNavBar.js';
 import { PhoneAppHomeSlotProvider } from './PhoneAppHome.js';
+import { OpenAppAreasProvider } from './OpenAppAreasContext.js';
 import { PhonePageBarProvider } from './PhonePageBar.js';
 import { SidebarDocsNavSlotProvider } from './sidebarDocsNavSlot.js';
 import { useLastApp } from '../context/LastAppProvider.js';
@@ -42,6 +44,7 @@ import { useHomePath } from '../hooks/useHomePath.js';
 import { AppHeader } from './AppHeader.js';
 import { DesignModeProvider, useDesignModeController } from './designMode.js';
 import { DesignModeBar } from './DesignModeBar.js';
+import { DesignModePageNote, DesignModeUploads } from './DesignModePageHold.js';
 import { DesignModeStagedPinsBridge } from './DesignModeHeaderPins.js';
 import { useDesignModeArrival } from './useDesignModeArrival.js';
 import { useResponsiveSidebar } from '../hooks/useResponsiveSidebar.js';
@@ -143,7 +146,7 @@ function SkipToContentLink({ targetRef }: { targetRef: React.RefObject<HTMLDivEl
         event.preventDefault();
         target.focus();
       }}
-      className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:outline-none focus:ring-2 focus:ring-ring"
+      className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:outline-none focus:ring-2 focus:ring-ring"
     >
       {t('console.skipToContent')}
     </a>
@@ -242,8 +245,8 @@ export function ConsoleLayout({
   // in-flow content: a page taller than an `h-full` route slot overflows the
   // slot, and the scroll ends at the page's bottom, under the bar. So on the
   // bar's home and approvals pages the slot grows with its page (at least the
-  // inset's height, so a short page or an empty state still fills it) and the
-  // padding ends the scroll above the bar. The inbox list keeps the fixed slot:
+  // height the banners leave, so a short page or an empty state still fills it)
+  // and the padding ends the scroll above the bar. The inbox list keeps the fixed slot:
   // it is an object list page, which bounds itself and scrolls its rows in its
   // own box (objectui#12463), and a growing slot would unbound a long one.
   const phoneSlotGrows = phoneNavBar && phoneTabOf(location.pathname) !== 'notifications';
@@ -352,6 +355,8 @@ export function ConsoleLayout({
     {/* objectstack#35881 — the phone app home's slot, shared by the sidebar
         (which draws the menu into it) and the route (which holds it). */}
     <PhoneAppHomeSlotProvider>
+    {/* objectstack#46242 — the open app's areas, from the sidebar to the phone's app switcher. */}
+    <OpenAppAreasProvider>
     {/* objectstack#35883 — a page's own phone top row, drawn by the app bar. */}
     <PhonePageBarProvider>
     {/* objectstack#37150 — the sidebar's place for an app's docs navigation,
@@ -359,6 +364,8 @@ export function ConsoleLayout({
         its column into it). */}
     <SidebarDocsNavSlotProvider>
     <DesignModeProvider value={designMode}>
+    {/* objectstack#46438 — nor does an action change a record under the mode. */}
+    <DesignModeActions active={designMode.active}>
     {/* objectstack#36820 — the row menus of every grid on the shell's pages
         preview a staged header arrangement, as the header does. */}
     <DesignModeStagedPinsBridge changes={designMode.changes}>
@@ -396,14 +403,12 @@ export function ConsoleLayout({
           />
         )
       }
-      // objectui#12463 — from `lg` up the inset is a flex column: the banners
-      // box (`shrink-0`, below) keeps its height and the route slot (below)
-      // gives up the rest. Before, the route content (the console's `h-full`
-      // route fader) was 100% of the inset ON TOP of any banner, so a page
-      // that bounds itself and scrolls in its own box (the object list page)
-      // overflowed the inset by the banner's height: a second scroller over
-      // the table's, the record-count footer below the fold. The phone keeps
-      // block layout.
+      // objectui#12463, objectstack#44972 — at every width the inset is a flex
+      // column: the banners box (`shrink-0`, below) keeps its height and the
+      // route slot (below) takes the rest. A slot that was 100% of the inset ON
+      // TOP of a banner would push the end of a page that bounds itself below
+      // the window by the banner's height: a list's record-count footer, or
+      // Cancel and Save of a record being edited on a phone.
       //
       // objectstack#34594 — while the phone bottom bar is drawn, the inset keeps
       // the bar's height (h-12, its 4 px padding each side, plus the safe
@@ -412,7 +417,7 @@ export function ConsoleLayout({
       // content box is that much shorter), and a taller page scrolls its last
       // row out from under the bar (a scroll container's end padding scrolls).
       className={cn(
-        '!p-0 overflow-y-auto overflow-x-hidden bg-muted/5 lg:flex lg:flex-col',
+        '!p-0 overflow-y-auto overflow-x-hidden bg-muted/5 flex flex-col',
         phoneNavBar && '!pb-[calc(3.5rem+env(safe-area-inset-bottom))]',
       )}
       rightRail={chatDock.rail}
@@ -437,7 +442,7 @@ export function ConsoleLayout({
         {/* ADR-0037: unmistakable watermark while rendering the draft overlay
             (?preview=draft) — with one-click exit and one-click Publish. */}
         {/* objectui#12463 — the banners sit in one non-shrinking box, so in
-            the `lg` flex column above only the route page gives up height. */}
+            the flex column above only the route page gives up height. */}
         <div data-testid="console-banners" className="shrink-0">
         {/* objectstack#36112 — from 768 px up the shell's standing banners
             (impersonation, read rate, storage) and the connection notice sit
@@ -455,6 +460,8 @@ export function ConsoleLayout({
             route content and below the two preview bars — a banner states a
             standing condition, same as its neighbours here. */}
         <ConsoleNotificationBanners />
+        {/* objectstack#46474 — why a page that is code can't be used in the mode. */}
+        <DesignModePageNote />
         </div>
         {/* objectui#12463 — the route slot: the ONE flex item allowed below its
             content height (`min-h-0`). An `h-full` box whose overflow is
@@ -474,19 +481,21 @@ export function ConsoleLayout({
           tabIndex={-1}
           data-testid="console-route"
           className={cn(
-            'h-full lg:min-h-0 focus:outline-none',
-            // objectstack#36792 — a one-track grid: its row stretches to the
-            // `min-h-full` floor, so a page's `h-full` root still resolves
-            // against it, and grows past it with a taller page. The track's
-            // `minmax(0,1fr)` keeps a wide page from widening the slot.
-            phoneSlotGrows && 'grid h-auto min-h-full grid-cols-[minmax(0,1fr)]',
+            'h-full min-h-0 focus:outline-none',
+            // objectstack#36792 — a one-track grid that grows to the height the
+            // banners leave, so a page's `h-full` root still resolves against
+            // it, and past it with a taller page (`shrink-0`: the inset never
+            // squeezes it back). The track's `minmax(0,1fr)` keeps a wide page
+            // from widening the slot.
+            phoneSlotGrows && 'grid h-auto shrink-0 grow grid-cols-[minmax(0,1fr)]',
           )}
         >
         <ShellSidebarExpandFallback />
         {/* objectstack#37858 — a route whose page draws no button group gets
             the assistant's entry at its top-right corner. */}
         <ShellAssistantFallback />
-        {children}
+        {/* objectstack#46474 — no file is uploaded from a page under the mode. */}
+        <DesignModeUploads>{children}</DesignModeUploads>
         </div>
         </ShellPageActionsScope>
       </ConsoleLayoutInner>
@@ -498,9 +507,11 @@ export function ConsoleLayout({
       {chatDock.sheet}
     </AppShell>
     </DesignModeStagedPinsBridge>
+    </DesignModeActions>
     </DesignModeProvider>
     </SidebarDocsNavSlotProvider>
     </PhonePageBarProvider>
+    </OpenAppAreasProvider>
     </PhoneAppHomeSlotProvider>
     </CommandPaletteProvider>
     </ChatDockControlProvider>

@@ -26,7 +26,8 @@
  *   - read-only: each trigger is disabled, wears the primitive's own disabled
  *     look, and does not open;
  *   - a stored value no option carries is what the trigger shows;
- *   - the keyboard alone opens a picker and selects.
+ *   - the keyboard alone opens a picker and selects;
+ *   - every option is worded: none is the raw value it writes (objectstack#42846).
  *
  * DIRECTION, observed against the native control: every pin here is red
  * there, because each one reads the pickers by the test ids the primitive's
@@ -121,8 +122,8 @@ describe('the rule editor pickers are the shared Select (objectui#11865)', () =>
     expect(shown).toEqual({
       'rule-type': 'Format — regex / built-in format',
       'rule-field': 'Code (code)',
-      'rule-format': 'email',
-      'rule-severity': 'warning',
+      'rule-format': 'Email',
+      'rule-severity': 'Warning',
     });
 
     // The names the native controls had, from the same wrapping labels.
@@ -172,13 +173,13 @@ const WRITES: ReadonlyArray<readonly [string, string, string | null, readonly st
   ['rule-field', 'Code (code)', null, []],
   ['rule-field', 'Payload (payload)', '{"validations":[{"type":"format","name":"code_format","message":"Bad code","field":"payload","format":"email","severity":"warning","active":true}]}', []],
   ['rule-format', '— none —', '{"validations":[{"type":"format","name":"code_format","message":"Bad code","field":"code","severity":"warning","active":true}]}', ['format']],
-  ['rule-format', 'url', '{"validations":[{"type":"format","name":"code_format","message":"Bad code","field":"code","format":"url","severity":"warning","active":true}]}', []],
-  ['rule-format', 'email', null, []],
-  ['rule-format', 'phone', '{"validations":[{"type":"format","name":"code_format","message":"Bad code","field":"code","format":"phone","severity":"warning","active":true}]}', []],
-  ['rule-format', 'json', '{"validations":[{"type":"format","name":"code_format","message":"Bad code","field":"code","format":"json","severity":"warning","active":true}]}', []],
+  ['rule-format', 'URL', '{"validations":[{"type":"format","name":"code_format","message":"Bad code","field":"code","format":"url","severity":"warning","active":true}]}', []],
+  ['rule-format', 'Email', null, []],
+  ['rule-format', 'Phone', '{"validations":[{"type":"format","name":"code_format","message":"Bad code","field":"code","format":"phone","severity":"warning","active":true}]}', []],
+  ['rule-format', 'JSON', '{"validations":[{"type":"format","name":"code_format","message":"Bad code","field":"code","format":"json","severity":"warning","active":true}]}', []],
   ['rule-severity', 'Error — the save is rejected', '{"validations":[{"type":"format","name":"code_format","message":"Bad code","field":"code","format":"email","severity":"error","active":true}]}', []],
-  ['rule-severity', 'warning', null, []],
-  ['rule-severity', 'info', '{"validations":[{"type":"format","name":"code_format","message":"Bad code","field":"code","format":"email","severity":"info","active":true}]}', []],
+  ['rule-severity', 'Warning', null, []],
+  ['rule-severity', 'Info', '{"validations":[{"type":"format","name":"code_format","message":"Bad code","field":"code","format":"email","severity":"info","active":true}]}', []],
 ];
 
 describe('every option writes what the native control wrote', () => {
@@ -253,7 +254,7 @@ describe('the keyboard alone picks', () => {
     const { onPatch } = renderPanel();
     fireEvent.keyDown(screen.getByTestId('rule-severity'), { key: 'Enter' });
     const listbox = await screen.findByRole('listbox');
-    fireEvent.keyDown(within(listbox).getByRole('option', { name: 'info' }), { key: 'Enter' });
+    fireEvent.keyDown(within(listbox).getByRole('option', { name: 'Info' }), { key: 'Enter' });
     expect(onPatch).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(onPatch.mock.calls[0][0])).toBe(
       '{"validations":[{"type":"format","name":"code_format","message":"Bad code","field":"code","format":"email","severity":"info","active":true}]}',

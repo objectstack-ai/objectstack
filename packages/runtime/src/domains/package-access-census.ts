@@ -19,7 +19,8 @@
  * cell returns to the app's value. The door lists each adjusted cell with its
  * direction, by THE classification the findings door and the upgrade plan
  * read (`classifyAccessAdjustments`, `@objectstack/core`), against the app as
- * installed now:
+ * installed now, and the fields its objects carry beside it once the pair is
+ * gone (`fieldsBesideApp`):
  *
  *  - `tightening` — the customer's value grants less than the app's
  *    (`in_force_narrower_than_app`): it stops applying, and access WIDENS
@@ -28,7 +29,8 @@
  *
  * Every other class (equal to the app's value, an orphan, an unreadable row)
  * changes nothing in force when the pair goes, and is only counted
- * (`otherAdjustments`). `customFields` counts the fields the pair adds
+ * (`otherAdjustments`). So is a cell on a field the pair itself adds: the
+ * field goes with the pair, and no value of the app's takes its place. `customFields` counts the fields the pair adds
  * through its object extensions.
  *
  * A pair that is already disabled has nothing in force: the registry serves
@@ -71,6 +73,7 @@ import {
     appAccessSideOf,
     classifyAccessAdjustments,
     compareAccessAdjustmentFindings,
+    fieldsBesideApp,
     readAccessAdjustmentRows,
     type AccessAdjustmentFinding,
     type AccessAdjustmentRegistry,
@@ -92,7 +95,6 @@ const labelOf = (item: unknown): string | undefined =>
 
 /** The registry reads the census makes (ObjectQL's `SchemaRegistry` carries them). */
 export type CensusRegistry = AccessAdjustmentRegistry & {
-    getPackage?(id: string): { manifest?: unknown } | undefined;
     getObject?(name: string): unknown;
 };
 
@@ -205,7 +207,8 @@ export function collectPackageAccessCensus(registry: CensusRegistry, id: string)
             answer.packageDisabled = true;
         } else {
             const rows = readAccessAdjustmentRows(registry, [base]).filter((row) => row.pair === id);
-            const side = appAccessSideOf(appManifest);
+            // Judged as the objects stand without the pair: what a cell returns to when it goes.
+            const side = appAccessSideOf(appManifest, fieldsBesideApp(registry, base, new Map([[id, undefined]])));
             const findings = classifyAccessAdjustments(rows, { current: () => side }).sort(compareAccessAdjustmentFindings);
             for (const f of findings) {
                 const direction = DIRECTION[f.class];

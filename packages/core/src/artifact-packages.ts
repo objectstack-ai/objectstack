@@ -302,6 +302,58 @@ export interface ArtifactPackageReadOptions {
   readonly posture: ParsePosture;
 }
 
+/**
+ * [#45931] The `at-rest` verdicts of the entries this process has loaded, by
+ * entry object.
+ *
+ * One boot reads the same in-memory `packages[]` many times: the `manifest`
+ * service, the metadata door, and `AppPlugin` once per collection it collects.
+ * Each read used to repeat the whole parse, about 3 s of processor time for a
+ * boot of a 4.7 MB artifact, for a verdict that had already been given.
+ *
+ * - Only `at-rest`. A `strict` door judges what an author may still be
+ *   changing, so it parses on every call and never reads this map.
+ * - Only a verdict that PASSED. A refused entry is parsed again on every read,
+ *   so repairing the object in place is seen.
+ * - The verdict stands for the entry and the body it was given for: an entry
+ *   whose `manifest` or `source` was replaced since is parsed again. A body
+ *   changed in place after it was loaded is not judged again.
+ *
+ * Weak, so a released artifact takes its verdicts with it.
+ */
+const atRestVerdicts = new WeakMap<object, { manifest: unknown; source: unknown; verdict: EntryPass }>();
+
+/** What the resolver reads off an entry that passed its parse. */
+interface EntryPass {
+  source?: ArtifactPackageSource;
+  findings: readonly AtRestFinding[];
+}
+
+/** The entry parse, answered from {@link atRestVerdicts} where that map may answer. */
+function judgeEntry(
+  entry: unknown,
+  posture: ParsePosture,
+): ({ success: true } & EntryPass) | { success: false; error: { issues: readonly (EntryIssue & { message: string })[] } } {
+  const key = posture === 'at-rest' && typeof entry === 'object' && entry !== null
+    ? entry as { manifest?: unknown; source?: unknown }
+    : undefined;
+  const known = key && atRestVerdicts.get(key);
+  if (known && known.manifest === key.manifest && known.source === key.source) {
+    return { success: true, ...known.verdict };
+  }
+
+  const parsed = parseWithPosture(ArtifactPackageSchema, entry, posture);
+  if (!parsed.success) return { success: false, error: parsed.error };
+  // The parsed clone is not kept: the resolver reads these two facts and
+  // nothing else off it.
+  const verdict: EntryPass = {
+    ...(parsed.data.source !== undefined ? { source: parsed.data.source } : {}),
+    findings: parsed.findings,
+  };
+  if (key) atRestVerdicts.set(key, { manifest: key.manifest, source: key.source, verdict });
+  return { success: true, ...verdict };
+}
+
 /** The ordering-relevant projection of one artifact package. */
 interface ArtifactPackageNode extends OrderablePlugin, ArtifactPackageRegistration {}
 
@@ -393,8 +445,9 @@ export function resolveArtifactPackageEntries(
     // published past the rules of `AT_REST_TOLERATED_RULES` and carries each
     // hit as a finding on its registration, instead of refusing the entry —
     // and with it, all or nothing, the whole artifact. Anything else refuses
-    // exactly as the strict parse does.
-    const verdict = parseWithPosture(ArtifactPackageSchema, entry, options.posture);
+    // exactly as the strict parse does. [#45931] An `at-rest` verdict that
+    // passed is given once per entry object, see `atRestVerdicts`.
+    const verdict = judgeEntry(entry, options.posture);
     if (!verdict.success) {
       // Capped: a body whose whole `objects` array is the wrong shape raises one
       // issue per element, and a refusal nobody can read is a refusal nobody
@@ -465,7 +518,7 @@ export function resolveArtifactPackageEntries(
       manifest,
       // Read off the PARSED entry: the gate above admitted only a declared
       // origin, so this is never an unchecked value. Absent stays absent.
-      ...(verdict.data.source !== undefined ? { source: verdict.data.source } : {}),
+      ...(verdict.source !== undefined ? { source: verdict.source } : {}),
       ...(verdict.findings.length > 0 ? { findings: verdict.findings } : {}),
     });
   });

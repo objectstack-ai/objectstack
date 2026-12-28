@@ -347,7 +347,7 @@ const doors: Array<{
         },
         async write(h) {
             vi.spyOn(console, 'warn').mockImplementation(() => {});
-            const res = await h.protocol.revertCommit({ commitId: 'c1' });
+            const res = await h.protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
             if (res.failed.length === 0) {
                 expect(res.revertedCount).toBe(1);
                 return null;

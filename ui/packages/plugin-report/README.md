@@ -12,7 +12,7 @@ Report components for Object UI — render, view and export reports, with schedu
 - 🧱 **Joined reports** — vertically stacked sub-reports; each block names its own `dataset`, filter and ordering
 - 🎨 **Type-aware cells** — the presentation-layer `ReportViewer` renders `select` → Badge, `lookup` → link, `boolean` → ✓/✗, `email`/`url`/`phone` → links, `image` → thumbnail
 - 🖨️ **Multi-format export** — CSV, JSON, HTML, PDF, Excel; live-data and Excel-formula variants
-- 🛠️ **Report builder** — `ReportBuilder` draws the report live beside five settings (type, data source, measure, grouping, chart); the host owns the document, the dataset catalog and Save
+- 🛠️ **Report builder** — `ReportBuilder` draws the report live beside its settings (type, data source, measure, grouping, chart, and what a reader may filter by); the host owns the document, the dataset catalog and Save
 - 📦 **Auto-registered** — components register with `ComponentRegistry` on import; embed via `{ "type": "report", "report": {...} }`
 
 ## Installation
@@ -139,6 +139,7 @@ const report = defineReport({
 | `columns`       | `string[]`                                     | Dimension **names** across — the matrix pivot axis.               |
 | `values`        | `string[]`                                     | Measure **names** to display.                                     |
 | `runtimeFilter` | filter condition                               | Scope filter, merged with the filter the host passes at render.    |
+| `userFilters`   | `{ dimensions: string[] }`                     | One record picker per named dimension, above the report; not on a `joined` one. |
 | `order`         | `{ by, direction }[]`                          | Result ordering, most significant key first.                      |
 | `drilldown`     | `boolean`                                      | Defaults to `true`.                                               |
 | `chart`         | object                                         | Embedded visualization over the same selection.                   |
@@ -275,6 +276,29 @@ The chart runs its own `xAxis` × `yAxis` dataset query, so it binds the same wa
 on every non-`joined` type. It draws above a `tabular` or `summary` table, and
 below the cross-tab of a `matrix` that declares `columns`; there `xAxis` may name
 a `rows` or a `columns` dimension.
+
+## Leaving out zero rows
+
+`hideZeroRows: true` leaves out the rows whose every number is 0. The renderer
+judges no number: it posts the dimensions that make one drawn row as the
+selection's `hideZeroRowsBy`, and the server leaves the rows out of its answer.
+A flat table names all its `rows`, a cross-tab its down axis (so a listed row
+keeps its zero cells), and the embedded chart its `xAxis`. A `line`, `area`,
+`radar` or `combo` chart sends nothing and keeps every category
+(`chartJoinsGroups`). Totals are requested and drawn as without it, and the
+Export control writes the drawn table, so it lists the same rows. A `joined`
+report sets it per block.
+
+## On a phone
+
+Below 768px, the width where lists draw cards, a `tabular` or `summary` report
+draws each row as a line and nothing scrolls sideways: the first dimension, the
+others under it, and the measure beside them. With more than one measure each
+stands under its own name below the row's names, so none is cut. A `matrix`
+stays a grid whose cells scroll sideways: its row names and its column headers
+stay in place, and its end edge is shaded while more columns remain. The drills
+are the table's own. Print and the Export control still give the table. An
+embedding host sets nothing: the renderer reads the window's width.
 
 ## The Export control
 
@@ -422,8 +446,9 @@ stored old-shape document now.
 
 `ReportBuilder` is the one page a report is built on, new or existing: the
 report drawn live on the left, five settings on the right (report type, data
-source with 「+ Filter」 under it, measure, grouping, chart). There is no
-"Generate" button — every pick rewrites the report document and the preview
+source with 「+ Filter」 under it, measure, grouping, chart), and under them the
+filters the report gives its reader, where the host offers dimensions for it.
+There is no "Generate" button — every pick rewrites the report document and the preview
 draws it again; while a required piece is missing, the preview names it and
 that section's picker opens by itself.
 
@@ -473,6 +498,8 @@ declare const save: () => Promise<unknown>;
 | `members` / `membersLoading` | The bound dataset's `measures` and `dimensions`; `undefined` while not read or nothing is bound. |
 | `catalogError` | A line the host could not read the catalog or the members with. |
 | `filter` | The host's report-filter control under the data source, drawn only while a source is bound. |
+| `readerFilterDimensions` | The bound dataset's dimensions a reader may be given a filter on (`userFilters.dimensions`). Which ones qualify is the host's rule; the builder lists what it is handed, plus what the report already names. Drawn only while a source is bound; absent, no reader filters section is drawn. Picking another source clears the key, and a line under the picker says so. |
+| `readerFilterDimensionsLoading` | The host has not judged every dimension yet. The picker is disabled while it is `true`, so nothing is offered that then goes away. |
 | `emptySource` | `(pickSource) => ReactNode`: a block drawn under the data source picker whenever the prop is passed. The host passes it while the catalog offers no source it can recommend (the console explains datasets there and offers to create one), and leaves it out otherwise. Calling `pickSource(datasetName)` binds a source as a pick in the picker does, onto the report as it stands then. While the block is drawn, a missing source does not open the picker by itself over it. |
 | `onSave` / `onDiscard` / `onClose` | Header buttons; each one absent draws no button (a host that saves elsewhere passes none of the three). `dirty` and `saving` drive their state. |
 | `banner` / `headerEnd` | A host notice above the preview, and host controls at the header's end. |

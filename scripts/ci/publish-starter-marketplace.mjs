@@ -70,8 +70,13 @@
 //
 // ## The listing
 //
-// The README is the listing text, and the icon is the platform's own logo: the
-// marketplace refuses a listing with no README or no icon
+// The listing text is written for the person choosing the app, one Markdown
+// file per language the app ships: `examples/app-starter/listing/LOCALE.md`,
+// LOCALE being a tag of the app's own `i18n.supportedLocales`. The default
+// locale's file is the package's `readme`; every other one is
+// `translations[LOCALE].readme`. The app's README.md is for developers and is
+// never sent. The icon is the platform's own logo. The marketplace refuses a
+// listing with no readme or no icon
 // (content/docs/deployment/marketplace-handbook.mdx).
 //
 // One taxonomy facet is sent, because the marketplace refuses a version whose
@@ -87,9 +92,10 @@
 //
 // The listing's name and one-liner are sent in every language the starter
 // carries them in: `translations` on the package upsert, one entry per locale
-// (`{ displayName, description }`), read from the built artifact's own
-// translation rows for the package (`packages['com.example.starter']`, name and
-// description) and keyed by the locale tag they are written under. The start
+// (`{ displayName, description, readme }`), the first two read from the built
+// artifact's own translation rows for the package
+// (`packages['com.example.starter']`, name and description) and keyed by the
+// locale tag they are written under. The start
 // wizard and the marketplace name the listing from it; with no entry for a
 // reader's language they show the English base columns. English has no row,
 // because those base columns are the English copy.
@@ -99,6 +105,9 @@
 //   - the artifact is missing, does not parse, or carries no objects;
 //   - its manifest id is not `com.example.starter`, the one id the cloud counts;
 //   - package.json carries no version;
+//   - the artifact declares no locales, or a locale it declares has no listing
+//     text (missing or blank), or listing/ holds a text for a locale it does
+//     not declare: a half-translated listing is never sent;
 //   - objectstack.manifest.json is missing, does not parse, declares no
 //     `businessFunctions`, declares a key this publish does not send, or its
 //     `businessFunctions` fails the spec's schema; or that schema cannot be
@@ -134,6 +143,8 @@ export const STARTER_PUBLISHER = 'objectstack';
 export const STARTER_ICON_URL = 'https://raw.githubusercontent.com/objectstack-ai/objectstack/main/apps/docs/public/logo.svg';
 /** The file the starter's marketplace facets are read from, as `os package publish` reads them. */
 export const FACETS_FILE = 'objectstack.manifest.json';
+/** The folder of the listing texts, one `LOCALE.md` per locale the app declares. */
+export const LISTING_DIR = 'listing';
 /** The keys that file may carry: `businessFunctions` is sent, `$schema` is the editor's. */
 const FACETS_FILE_KEYS = Object.freeze(['$schema', 'businessFunctions']);
 const BUILD_HINT = 'pnpm turbo run build --filter=@objectstack/example-starter';
@@ -200,7 +211,7 @@ export function loadBusinessFunctions(appDir) {
   if (unsent.length > 0) {
     throw new RefusalError(
       `${file} declares ${unsent.map((k) => JSON.stringify(k)).join(', ')}, which this publish does not send -- `
-        + 'only "businessFunctions" is read from it; the rest of the listing comes from package.json, README.md and the built artifact',
+        + 'only "businessFunctions" is read from it; the rest of the listing comes from package.json, listing/ and the built artifact',
     );
   }
   if (facets.businessFunctions === undefined) {
@@ -218,8 +229,43 @@ export function loadBusinessFunctions(appDir) {
 }
 
 /**
+ * The listing texts: one per locale the artifact's `i18n` declares, no more and
+ * no fewer. The default locale's text is the base `readme`; the others are
+ * keyed by their tag, in the order the app declares them.
+ * @returns {{ readme: string, readmeTranslations: Record<string, string> }}
+ */
+export function loadListingTexts(appDir, artifact) {
+  const { defaultLocale, supportedLocales } = artifact.i18n ?? {};
+  if (!Array.isArray(supportedLocales) || supportedLocales.length === 0 || !supportedLocales.includes(defaultLocale)) {
+    throw new RefusalError(
+      `the artifact's i18n names no supportedLocales that include its defaultLocale (${JSON.stringify(artifact.i18n)}) -- they decide which listing texts are sent`,
+    );
+  }
+  const dir = path.join(appDir, LISTING_DIR);
+  const found = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -'.md'.length)) : [];
+  const read = (locale) => fs.readFileSync(path.join(dir, `${locale}.md`), 'utf8').trim();
+  const absent = supportedLocales.filter((locale) => !found.includes(locale) || read(locale) === '');
+  if (absent.length > 0) {
+    throw new RefusalError(
+      `no listing text for ${absent.join(', ')} -- the app declares ${absent.length === 1 ? 'that locale' : 'those locales'}, and a half-translated listing is not sent; `
+        + `write ${absent.map((locale) => path.join(dir, `${locale}.md`)).join(', ')}`,
+    );
+  }
+  const undeclared = found.filter((locale) => !supportedLocales.includes(locale)).sort();
+  if (undeclared.length > 0) {
+    throw new RefusalError(
+      `${dir} holds a text for ${undeclared.join(', ')}, which the app's i18n.supportedLocales does not declare -- declare the locale or remove the file`,
+    );
+  }
+  return {
+    readme: read(defaultLocale),
+    readmeTranslations: Object.fromEntries(supportedLocales.filter((locale) => locale !== defaultLocale).map((locale) => [locale, read(locale)])),
+  };
+}
+
+/**
  * Read and check everything the publish sends, before any request.
- * @returns {{ artifact: any, version: string, readme: string | undefined, license: string | undefined, stampedFrom: string | undefined, businessFunctions: string[], specVersion: string }}
+ * @returns {{ artifact: any, version: string, readme: string, readmeTranslations: Record<string, string>, license: string | undefined, stampedFrom: string | undefined, businessFunctions: string[], specVersion: string }}
  */
 export function loadStarter(appDir) {
   const pkgPath = path.join(appDir, 'package.json');
@@ -250,20 +296,19 @@ export function loadStarter(appDir) {
   const version = pkg.version.trim();
   const stampedFrom = artifact.manifest.version === version ? undefined : String(artifact.manifest.version);
   artifact.manifest.version = version;
-  const readmePath = path.join(appDir, 'README.md');
-  const readme = fs.existsSync(readmePath) ? fs.readFileSync(readmePath, 'utf8') : undefined;
+  const { readme, readmeTranslations } = loadListingTexts(appDir, artifact);
   const { businessFunctions, specVersion } = loadBusinessFunctions(appDir);
-  return { artifact, version, readme, license: typeof pkg.license === 'string' ? pkg.license : undefined, stampedFrom, businessFunctions, specVersion };
+  return { artifact, version, readme, readmeTranslations, license: typeof pkg.license === 'string' ? pkg.license : undefined, stampedFrom, businessFunctions, specVersion };
 }
 
 /**
  * The listing's `translations`: the artifact's own translation rows for this
- * package, as the locale map the package upsert takes. `undefined` when the
- * artifact translates neither the name nor the description.
- * @returns {Record<string, { displayName?: string, description?: string }> | undefined}
+ * package and the listing texts beside them, as the locale map the package
+ * upsert takes. `undefined` when there is none of either.
+ * @returns {Record<string, { displayName?: string, description?: string, readme?: string }> | undefined}
  */
-export function listingTranslations(artifact) {
-  /** @type {Record<string, { displayName?: string, description?: string }>} */
+export function listingTranslations(artifact, readmeTranslations) {
+  /** @type {Record<string, { displayName?: string, description?: string, readme?: string }>} */
   const out = {};
   for (const bundle of Array.isArray(artifact.translations) ? artifact.translations : []) {
     for (const [locale, data] of Object.entries(bundle ?? {})) {
@@ -275,11 +320,12 @@ export function listingTranslations(artifact) {
       if (Object.keys(entry).length > 0) out[locale] = { ...out[locale], ...entry };
     }
   }
+  for (const [locale, readme] of Object.entries(readmeTranslations)) out[locale] = { ...out[locale], readme };
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /** The body of `POST /api/v1/cloud/packages`. ⛔ Never an `owner_org_id`: its absence is what makes the row first-party. */
-export function packageBody({ artifact, readme, license, businessFunctions }) {
+export function packageBody({ artifact, readme, readmeTranslations, license, businessFunctions }) {
   /** @type {Record<string, any>} */
   const body = {
     manifest_id: STARTER_MANIFEST_ID,
@@ -291,12 +337,12 @@ export function packageBody({ artifact, readme, license, businessFunctions }) {
     description: artifact.manifest.description,
     icon_url: STARTER_ICON_URL,
     business_functions: [...businessFunctions],
+    readme,
   };
-  const translations = listingTranslations(artifact);
+  const translations = listingTranslations(artifact, readmeTranslations);
   if (translations) body.translations = translations;
   if (artifact.manifest.namespace) body.namespace = artifact.manifest.namespace;
   if (license) body.license = license;
-  if (readme) body.readme = readme;
   return body;
 }
 
@@ -324,9 +370,13 @@ function builtFrom(appDir) {
   return r.status === 0 ? r.stdout.trim() : 'unknown (not a git checkout)';
 }
 
-/** The package body as printed: the README is long, so it is shown by length. */
+/** The package body as printed: each listing text is long, so it is shown by length. */
 function printablePackageBody(body) {
-  return { ...body, ...(body.readme ? { readme: `<${body.readme.length} chars, starts ${JSON.stringify(body.readme.split('\n')[0])}>` } : {}) };
+  const brief = (entry) => (entry.readme ? { ...entry, readme: `<${entry.readme.length} chars, starts ${JSON.stringify(entry.readme.split('\n')[0])}>` } : entry);
+  return {
+    ...brief(body),
+    ...(body.translations ? { translations: Object.fromEntries(Object.entries(body.translations).map(([locale, entry]) => [locale, brief(entry)])) } : {}),
+  };
 }
 
 /**
@@ -416,7 +466,7 @@ export async function publish({
   log(`── ${STARTER_MANIFEST_ID} @ ${version} → ${base || '(no control plane: dry run)'}`);
   if (stampedFrom !== undefined) log(`  artifact manifest.version ${stampedFrom} set to ${version}, the package.json version this publishes`);
   log(`  business functions: ${businessFunctions.join(', ')} (primary ${businessFunctions[0]}; checked by @objectstack/spec ${specVersion})`);
-  log(`  listing translations: ${Object.keys(pkgBody.translations ?? {}).join(', ') || 'none -- every language reads the base name and description'}`);
+  log(`  listing translations: ${Object.keys(pkgBody.translations ?? {}).join(', ') || 'none -- every language reads the base name, description and text'}`);
   log(`  bundle: ${describeBundle(artifact)}`);
   log(`  built from commit ${commit ?? builtFrom(appDir)}`);
   log(`  bundle sha256 ${bundleDigest(artifact)}`);
@@ -521,11 +571,15 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'a businessFunctions the spec schema rejects is refused with the schema\'s own message': 1,
   'a spec that cannot be loaded from the app is refused before any request and names the build command': 1,
   'the starter\'s own objectstack.manifest.json carries only the keys this publish sends': 1,
-  'the listing translations go on the package upsert, one entry per locale the artifact names the package in, zh-Hans included': 1,
-  'an artifact that translates no package name sends no translations, and the run says so': 1,
+  'the listing translations go on the package upsert, one entry per locale the app declares beside English, each with its readme, zh-Hans included': 1,
+  'an app that ships English alone sends its readme and no translations, and the run says so': 1,
+  'a declared locale with no listing text, or a blank one, is refused before any request, naming the file': 1,
+  'a listing text for a locale the app does not declare is refused before any request': 1,
+  'an artifact that declares no locales is refused before any request': 1,
+  'the starter\'s own listing folder holds one text per translation file, none of them blank': 1,
 });
 // Deleting a roster entry silences its floor as surely as zeroing it.
-const SELF_TEST_BATTERY_FLOOR = 29;
+const SELF_TEST_BATTERY_FLOOR = 33;
 
 let selfTestReachedVerdict = false;
 
@@ -545,6 +599,16 @@ const FIXTURE_TRANSLATIONS = [
     ja: { packages: { [STARTER_MANIFEST_ID]: { name: 'スターター' } } },
   },
 ];
+
+/** The artifact's `i18n` as the build writes it. `fr` has no name row for the package, so its entry is the text alone. */
+const FIXTURE_I18N = { defaultLocale: 'en', supportedLocales: ['en', 'zh-Hans', 'fr', 'ja'], fallbackLocale: 'en' };
+/** The listing texts, by file name. */
+const FIXTURE_LISTING = {
+  en: 'Companies and the people at them.\n',
+  'zh-Hans': '公司和公司里的人。\n',
+  fr: 'Les entreprises et leurs contacts.\n',
+  ja: '会社とその担当者。\n',
+};
 
 /**
  * A stand-in `@objectstack/spec` under the fixture's node_modules, so the
@@ -571,10 +635,14 @@ function fixtureDir({
   facets = { $schema: 'https://schemas.objectstack.dev/template-manifest.json', businessFunctions: FIXTURE_FUNCTIONS },
   spec = true,
   translations = FIXTURE_TRANSLATIONS,
+  i18n = FIXTURE_I18N,
+  listing = FIXTURE_LISTING,
 } = {}) {
   const dir = fs.mkdtempSync(path.join(tmpdir(), 'publish-starter-'));
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: '@objectstack/example-starter', version, license: 'Apache-2.0' }));
-  fs.writeFileSync(path.join(dir, 'README.md'), '# Starter\n\nCompanies and contacts.\n');
+  fs.writeFileSync(path.join(dir, 'README.md'), '# Starter\n\nDeveloper notes: `src/objects/`.\n');
+  fs.mkdirSync(path.join(dir, LISTING_DIR));
+  for (const [locale, text] of Object.entries(listing)) fs.writeFileSync(path.join(dir, LISTING_DIR, `${locale}.md`), text);
   if (facets !== null) fs.writeFileSync(path.join(dir, FACETS_FILE), JSON.stringify(facets));
   if (spec) {
     const specDir = path.join(dir, 'node_modules', '@objectstack', 'spec');
@@ -592,6 +660,7 @@ function fixtureDir({
       objects: Array.from({ length: objects }, (_, i) => ({ name: `biz_o${i}` })),
       apps: [{ name: 'starter' }],
       translations,
+      ...(i18n ? { i18n } : {}),
     };
     fs.writeFileSync(path.join(dir, 'dist', 'objectstack.json'), JSON.stringify(artifact));
   }
@@ -632,7 +701,7 @@ const SELF_TEST_CASES = [
       if (body.visibility !== 'marketplace') problems.push(`visibility is ${body.visibility}`);
       if ('owner_org_id' in body) problems.push('owner_org_id is present');
       if (body.manifest_id !== STARTER_MANIFEST_ID) problems.push(`manifest_id is ${body.manifest_id}`);
-      if (!body.readme?.startsWith('# Starter')) problems.push('no readme');
+      if (body.readme !== 'Companies and the people at them.') problems.push(`readme is ${JSON.stringify(body.readme)}, not the English listing text`);
       if (body.icon_url !== STARTER_ICON_URL) problems.push('no icon');
       if (body.publisher !== STARTER_PUBLISHER) problems.push('no publisher');
       if (JSON.stringify(body.business_functions) !== JSON.stringify(FIXTURE_FUNCTIONS)) problems.push(`business_functions is ${JSON.stringify(body.business_functions)}`);
@@ -969,30 +1038,90 @@ const SELF_TEST_CASES = [
     },
   },
   {
-    label: 'the listing translations go on the package upsert, one entry per locale the artifact names the package in, zh-Hans included',
+    label: 'the listing translations go on the package upsert, one entry per locale the app declares beside English, each with its readme, zh-Hans included',
     check: async (dir) => {
       const f = fakeFetch([PKG_OK, VER_OK]);
       const r = await run({ appDir: dir, fetchImpl: f.impl });
       const problems = [];
       if (r.code !== 0) problems.push(`exit ${r.code}: ${r.err}`);
       const sent = f.calls[0]?.body?.translations;
-      const want = { 'zh-Hans': { displayName: '入门示例', description: '公司与联系人。' }, ja: { displayName: 'スターター' } };
+      const want = {
+        'zh-Hans': { displayName: '入门示例', description: '公司与联系人。', readme: '公司和公司里的人。' },
+        ja: { displayName: 'スターター', readme: '会社とその担当者。' },
+        fr: { readme: 'Les entreprises et leurs contacts.' },
+      };
       if (JSON.stringify(sent) !== JSON.stringify(want)) problems.push(`the upsert sent translations ${JSON.stringify(sent)}`);
       if (f.calls[1] && 'translations' in f.calls[1].body) problems.push('the version body carries the listing translations too');
-      if (!r.out.includes('listing translations: zh-Hans, ja\n')) problems.push(`no listing-translations line:\n${r.out}`);
+      if (!r.out.includes('listing translations: zh-Hans, ja, fr\n')) problems.push(`no listing-translations line:\n${r.out}`);
       return problems;
     },
   },
   {
-    label: 'an artifact that translates no package name sends no translations, and the run says so',
-    fixture: { translations: [{ en: { objects: {} } }] },
+    label: 'an app that ships English alone sends its readme and no translations, and the run says so',
+    fixture: { translations: [{ en: { objects: {} } }], i18n: { defaultLocale: 'en', supportedLocales: ['en'] }, listing: { en: FIXTURE_LISTING.en } },
     check: async (dir) => {
       const f = fakeFetch([PKG_OK, VER_OK]);
       const r = await run({ appDir: dir, fetchImpl: f.impl });
       return [
         ...(r.code === 0 ? [] : [`exit ${r.code}: ${r.err}`]),
         ...(f.calls[0] && !('translations' in f.calls[0].body) ? [] : ['the upsert carries translations']),
+        ...(f.calls[0]?.body?.readme === 'Companies and the people at them.' ? [] : ['the upsert lacks the English readme']),
         ...(r.out.includes('listing translations: none') ? [] : [`no line says none were sent:\n${r.out}`]),
+      ];
+    },
+  },
+  {
+    label: 'a declared locale with no listing text, or a blank one, is refused before any request, naming the file',
+    fixture: { listing: { en: FIXTURE_LISTING.en, fr: ' \n', ja: FIXTURE_LISTING.ja } },
+    check: async (dir) => {
+      const f = fakeFetch([]);
+      const dry = await run({ appDir: dir, dryRun: true, fetchImpl: f.impl });
+      const full = await run({ appDir: dir, fetchImpl: f.impl });
+      return [
+        ...(dry.code === 1 && full.code === 1 ? [] : [`exit ${dry.code} (dry) / ${full.code} (full)`]),
+        ...(f.calls.length === 0 ? [] : ['a request was made']),
+        ...(full.err.includes('no listing text for zh-Hans, fr') && full.err.includes(path.join(dir, LISTING_DIR, 'zh-Hans.md')) ? [] : [`no refusal line: ${full.err}`]),
+      ];
+    },
+  },
+  {
+    label: 'a listing text for a locale the app does not declare is refused before any request',
+    fixture: { listing: { ...FIXTURE_LISTING, 'zh-CN': '公司。\n' } },
+    check: async (dir) => {
+      const f = fakeFetch([]);
+      const r = await run({ appDir: dir, fetchImpl: f.impl });
+      return [
+        ...(r.code === 1 ? [] : [`exit ${r.code}`]),
+        ...(f.calls.length === 0 ? [] : ['a request was made']),
+        ...(r.err.includes('holds a text for zh-CN') ? [] : [`no refusal line: ${r.err}`]),
+      ];
+    },
+  },
+  {
+    label: 'an artifact that declares no locales is refused before any request',
+    fixture: { i18n: null },
+    check: async (dir) => {
+      const f = fakeFetch([]);
+      const r = await run({ appDir: dir, fetchImpl: f.impl });
+      return [
+        ...(r.code === 1 ? [] : [`exit ${r.code}`]),
+        ...(f.calls.length === 0 ? [] : ['a request was made']),
+        ...(r.err.includes('supportedLocales') ? [] : [`no refusal line: ${r.err}`]),
+      ];
+    },
+  },
+  {
+    // The translation files stand in for the artifact's `i18n`, which needs a
+    // build; the starter's own test holds those files equal to it.
+    label: 'the starter\'s own listing folder holds one text per translation file, none of them blank',
+    check: async () => {
+      const suffix = '.translation.ts';
+      const locales = fs.readdirSync(path.join(DEFAULT_APP_DIR, 'src', 'translations')).filter((f) => f.endsWith(suffix)).map((f) => f.slice(0, -suffix.length));
+      const { readme, readmeTranslations } = loadListingTexts(DEFAULT_APP_DIR, { i18n: { defaultLocale: 'en', supportedLocales: locales } });
+      const texts = [readme, ...Object.values(readmeTranslations)];
+      return [
+        ...(locales.length > 1 && texts.length === locales.length ? [] : [`${texts.length} text(s) for ${locales.length} locale(s)`]),
+        ...(new Set(texts).size === texts.length ? [] : ['two locales carry the same text']),
       ];
     },
   },

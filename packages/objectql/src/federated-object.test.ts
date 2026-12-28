@@ -7,7 +7,7 @@
  *
  * #21910 introduced the predicate for `organization_id` alone. The business
  * unit and user deletes then failed on the next anchors the same registry pass
- * injects (`owning_business_unit_id`, `owner_id`, `created_by`, `updated_by`),
+ * injects (`owning_company_id`, `owner_id`, `created_by`, `updated_by`),
  * so the predicate now reads the registry's own provenance
  * (`resolveInjectedColumnProvenance`, the #7865 marker) and names no column.
  *
@@ -88,7 +88,7 @@ describe('[#21918] isFederatedUnprovisionedInjectedColumn: every injected column
     // each one unprovisioned. The names are the measurement, not the decision.
     const relations = relationFieldsOf(schema);
     expect(relations).toEqual(
-      expect.arrayContaining(['organization_id', 'owning_business_unit_id', 'owner_id', 'created_by', 'updated_by']),
+      expect.arrayContaining(['organization_id', 'owning_company_id', 'owner_id', 'created_by', 'updated_by']),
     );
 
     for (const column of relations) {
@@ -97,7 +97,7 @@ describe('[#21918] isFederatedUnprovisionedInjectedColumn: every injected column
     }
     // The anchors past the tenant one, named, because they are what #21910's
     // tenant-only predicate missed and the business-unit and user deletes hit.
-    expect(isFederatedUnprovisionedInjectedColumn(schema, 'owning_business_unit_id')).toBe(true);
+    expect(isFederatedUnprovisionedInjectedColumn(schema, 'owning_company_id')).toBe(true);
     expect(isFederatedUnprovisionedInjectedColumn(schema, 'owner_id')).toBe(true);
     expect(isFederatedUnprovisionedInjectedColumn(schema, 'created_by')).toBe(true);
     expect(isFederatedUnprovisionedInjectedColumn(schema, 'updated_by')).toBe(true);
@@ -124,7 +124,7 @@ describe('[#21918] isFederatedUnprovisionedInjectedColumn: every injected column
       expect(isFederatedUnprovisionedInjectedColumn(schema, column), column).toBe(false);
     }
     // The anchors the author did NOT declare are still the registry's, and still unprovisioned.
-    expect(isFederatedUnprovisionedInjectedColumn(schema, 'owning_business_unit_id')).toBe(true);
+    expect(isFederatedUnprovisionedInjectedColumn(schema, 'owning_company_id')).toBe(true);
     expect(isFederatedUnprovisionedInjectedColumn(schema, 'created_by')).toBe(true);
   });
 

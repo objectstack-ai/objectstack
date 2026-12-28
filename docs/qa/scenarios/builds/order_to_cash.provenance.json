@@ -1,6 +1,6 @@
 {
   "card": "order_to_cash",
-  "cardSha256": "59d025785d751605e27290c311a6bf813af5722841ac6102e6ad6b2b6957bce0",
+  "cardSha256": "8911a6709fd6a5b1951d8ad5b58286cb2d51155a3562b5e5825f24c35a633bc2",
   "build": "order_to_cash.json",
   "sha256": "77e72310ab99bdd88b3c1a8017b5a54686fa51492c59257afc874b6dcb911849",
   "runner": "b620c4b2",
@@ -41,6 +41,13 @@
       "from": "c82f06e129382fb4fd5513b3329c9fe08b92a3d3529241e2d8477687c166e0c1",
       "what": "`inlineTitle: \"Order Lines\"` deleted off the `demoorder_order_line.order` relationship. The master's `lines` field group, which places the child and holds no other field, is already labelled \"Order Lines\", so the heading is unchanged.",
       "why": "@objectstack/spec 19.1.0 retires the FK's `inlineTitle` (the parse refuses it): a placed table's heading is the label of the field group that places it. The edit is the one the ADR-0087 conversion `field-title-keys-to-parent` makes (it writes the group label, here the same text). No Build check reads the heading."
+    },
+    {
+      "on": "2026-12-24",
+      "card": "objectstack-ai/objectstack#39713",
+      "cardFrom": "59d025785d751605e27290c311a6bf813af5722841ac6102e6ad6b2b6957bce0",
+      "what": "`cardSha256` re-pinned to the card with the `ar_clerk` persona's `role` line saying that the clerk records payments. Nothing else in the card changed. The build is unchanged (`sha256` as before).",
+      "why": "The operation `overpay_invoice` has the AR clerk create a payment, and neither the prompt nor the persona told the builder who records one. No Build check reads a persona's `role`: the build re-scored against the card before and after the edit reads the same checks with the same verdicts, Build 178/178, no roll-up charge. This build was authored from the earlier text, and its AR clerk set reads and edits payments without creating them."
     }
   ],
   "scored": {

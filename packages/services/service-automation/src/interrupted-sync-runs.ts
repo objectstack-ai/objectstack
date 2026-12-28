@@ -45,7 +45,10 @@ export class InterruptedSyncRuns {
 
     constructor(private readonly engine: SyncRunLedgerEngine, private readonly leases: SyncLeases, private readonly logger: Logger) {}
 
-    /** Judge the rows, or only `runIds`, the ones an earlier call left. Answers how many were closed. */
+    /**
+     * Judge the rows, or only `runIds`, the ones an earlier call left. Answers how many it judged
+     * ended; a run that ends in between keeps its own ending, so fewer rows may be closed.
+     */
     async close(runIds?: readonly string[]): Promise<number> {
         const running = rowsOf(await this.engine.find(SYNC_RUN_OBJECT, {
             where: { status: 'running', ...(runIds ? { id: { $in: [...runIds] } } : {}) },

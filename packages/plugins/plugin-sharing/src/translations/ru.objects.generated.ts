@@ -29,7 +29,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Запись",
-        help: "Первичный ключ общей записи в object_name"
+        help: "ID общей записи. Её объект указан в поле «Объект»."
       },
       recipient_type: {
         label: "Тип получателя",
@@ -38,12 +38,13 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           user: "Пользователь",
           group: "Группа",
           position: "Должность",
-          unit_and_subordinates: "Подразделение и подчинённые"
+          unit_and_subordinates: "Подразделение и подчинённые",
+          business_unit: "Бизнес-подразделение"
         }
       },
       recipient_id: {
         label: "Получатель",
-        help: "ID пользователя, группы или должности, получающих доступ"
+        help: "ID пользователя, группы, должности или бизнес-подразделения, получающих доступ"
       },
       access_level: {
         label: "Уровень доступа",
@@ -154,6 +155,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         label: "Получатель",
         help: "Конкретный пользователь, команда, бизнес-подразделение, должность или очередь, получающие доступ, — или, для типа получателя «Поле», имя поля записи, в котором указан пользователь или пользователи для общего доступа."
       },
+      recipient_expand_as: {
+        label: "Охват бизнес-подразделения",
+        help: "Для правила, которое открывает каждую запись бизнес-подразделению, указанному в одном из её полей: включаются ли нижестоящие подразделения. Пока недоступно."
+      },
       access_level: {
         label: "Уровень доступа",
         help: "Что получатели могут делать с подходящими записями — читать их или читать и редактировать.",
@@ -176,8 +181,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       package_id: {
-        label: "Package",
-        help: "The app a rule that came with an app belongs to. Filled in by the platform; empty for rules created here."
+        label: "Приложение",
+        help: "Приложение, которому принадлежит правило, поставленное вместе с приложением. Заполняется платформой; пусто у правил, созданных здесь."
       },
       customized: {
         label: "Изменено",
@@ -219,11 +224,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Объект",
-        help: "Краткое имя объекта общей записи (например, ai_conversation, contracts_contract)"
+        help: "Объект, к которому относится запись, открытая по ссылке."
       },
       record_id: {
         label: "Запись",
-        help: "Первичный ключ общей записи в object_name"
+        help: "ID общей записи. Её объект указан в поле «Объект»."
       },
       permission: {
         label: "Разрешение",
@@ -340,8 +345,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         help: "Имя очереди, в которую входит этот участник."
       },
       queue_package: {
-        label: "Queue Package",
-        help: "The app the queue comes from. Filled in by the platform; empty for queues created here."
+        label: "Приложение очереди",
+        help: "Приложение, из которого взята очередь. Заполняется платформой; пусто у очередей, созданных здесь."
       },
       recipient_type: {
         label: "Тип участника",
@@ -468,21 +473,56 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_backfill: {
-    label: "Sharing Rule Backfill",
-    pluralLabel: "Sharing Rule Backfills",
-    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    label: "Ретроактивное предоставление по правилу общего доступа",
+    pluralLabel: "Ретроактивные предоставления по правилам общего доступа",
+    description: "Версия каждого объявленного правила общего доступа, доступ по которой предоставлен ретроактивно.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The name of the declared sharing rule."
+        label: "Правило общего доступа",
+        help: "Имя объявленного правила общего доступа."
       },
       version: {
-        label: "Version",
-        help: "The hash of the declaration the backfill completed for."
+        label: "Версия",
+        help: "Хеш объявления, для которого завершено ретроактивное предоставление."
       },
       completed_at: {
-        label: "Completed At",
-        help: "When the backfill for this version completed."
+        label: "Завершено",
+        help: "Когда завершилось ретроактивное предоставление для этой версии."
+      }
+    }
+  },
+  sys_sharing_rule_pass: {
+    label: "Пересчёт правила общего доступа",
+    pluralLabel: "Пересчёты правил общего доступа",
+    description: "Показывает, нужен ли правилу общего доступа полный пересчёт и до какого места дошёл прерванный.",
+    fields: {
+      rule: {
+        label: "Правило общего доступа",
+        help: "ID сохранённого правила общего доступа или имя объявленного."
+      },
+      owed: {
+        label: "Требуется пересчёт",
+        help: "Выполняется ли полный пересчёт правила, прерван он или ожидает запуска."
+      },
+      pass: {
+        label: "Проход",
+        help: "Проход, который может записывать здесь своё место. Каждый новый проход и каждая запись, которой он нужен, заменяют его."
+      },
+      version: {
+        label: "Версия",
+        help: "Хеш правила, для которого достигнуто это место. Место, достигнутое для другой версии, не используется."
+      },
+      settled_through: {
+        label: "Обработано до",
+        help: "ID последней записи, доступы которой обработал проход. Пусто, если он начинается с первой записи."
+      },
+      records_changed: {
+        label: "Изменённые записи",
+        help: "Записи, изменившиеся во время прохода до этого места."
+      },
+      finished_at: {
+        label: "Завершено",
+        help: "Когда завершился последний полный пересчёт правила."
       }
     }
   }

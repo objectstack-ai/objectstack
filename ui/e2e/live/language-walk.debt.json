@@ -1,0 +1,86 @@
+[
+ {
+  "page": "/apps/setup/component/data/recycle-bin",
+  "rule": "english",
+  "text": "Account (Success Overlay)",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/metadata/datasource",
+  "rule": "english",
+  "text": "External Analytics (SQLite)",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/metadata/datasource",
+  "rule": "english",
+  "text": "sqlite",
+  "from": "console"
+ },
+ {
+  "page": "/apps/showcase_app/showcase_account/record/<id>?related=timeline",
+  "rule": "english",
+  "text": "Accounts (Success Overlay)",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/showcase_app/showcase_task/record/<id>",
+  "rule": "english",
+  "text": "Quick actions",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/email_template/new",
+  "rule": "english",
+  "text": "html",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Active",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Administrative notes",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Human-readable label",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Target Object Name",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "The recipient of the shared access: a principal resolved once per rule, or — `type: field` — the user or users named by a field on each matched record",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "The recipient principal: the id or code of the user / team / position / business unit, the machine name of a queue — or, for `type: 'field'`, the snake_case nam…",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Unique rule name (snake_case)",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Value",
+  "from": "platform metadata"
+ }
+]

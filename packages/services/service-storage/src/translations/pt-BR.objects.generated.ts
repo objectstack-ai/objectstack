@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const ptBRObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "Versão do anexo",
+    pluralLabel: "Versões de anexos",
+    description: "Os arquivos que um anexo já teve, uma linha por versão",
+    fields: {
+      id: {
+        label: "ID da versão do anexo"
+      },
+      attachment_id: {
+        label: "Anexo",
+        help: "O anexo do qual esta é uma versão."
+      },
+      version_number: {
+        label: "Versão",
+        help: "Aumenta a partir de 1 dentro de um anexo"
+      },
+      file_id: {
+        label: "Arquivo",
+        help: "O arquivo armazenado com o conteúdo desta versão."
+      },
+      file_name: {
+        label: "Nome do arquivo"
+      },
+      mime_type: {
+        label: "Tipo MIME"
+      },
+      size: {
+        label: "Tamanho (bytes)"
+      },
+      uploaded_by: {
+        label: "Enviado por"
+      },
+      note: {
+        label: "Observação",
+        help: "O que mudou nesta versão, escrito por quem a enviou"
+      },
+      created_at: {
+        label: "Criado em"
+      }
+    }
+  },
   sys_file: {
     label: "Arquivo do sistema",
     pluralLabel: "Arquivos do sistema",
@@ -105,7 +146,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "Excluído em",
-        help: "Carimbo de tombstone — definido quando a última referência sys_attachment a um arquivo do escopo attachments é removida; o TTL do ciclo de vida recolhe a linha (e seus bytes armazenados, pela proteção de recolhimento do sys_file) após o período de carência. NULL para linhas ativas."
+        help: "Quando o arquivo foi marcado para exclusão: ao remover o último anexo dele, quando o campo de arquivo de um registro deixou de usá-lo ou ao ser enviado por um link sem ainda ter sido adicionado a um registro. Após um período de carência, o arquivo e seu conteúdo são excluídos. É limpo quando um registro passa a usar o arquivo."
       }
     }
   },

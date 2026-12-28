@@ -66,21 +66,24 @@ import {
   IMPORT_BOOLEAN_FALSE_TOKENS,
   IMPORT_BOOLEAN_TRUE_TOKENS,
   IMPORT_REFERENCE_TYPES,
+  IMPORT_REQUIRED_HEADER_MARK,
   MULTI_OPTION_TYPES,
   NUMERIC_VALUE_TYPES,
   SINGLE_OPTION_TYPES,
   STANDARD_UNITS,
   UNIT_DIMENSIONS,
   UNIT_DIMENSION_BASE_CODES,
+  isExpressionEnvelopeDefault,
   isMultiValueField,
   standardUnitName,
   type UnitDimension,
+  type ValueShapeFieldDef,
 } from '@objectstack/spec/data';
 import type { ISecurityService, SecurityContext } from '@objectstack/spec/contracts';
 // From core, where they live, not through `./export-format.js`'s re-export:
 // that module reads `templateText` from here (#24945), and the two modules do
 // not import each other.
-import { buildFieldMetaMap, type ExportFieldMeta } from '@objectstack/core';
+import { buildFieldMetaMap, isEmptyForRequired, missingRequiredParts, type ExportFieldMeta } from '@objectstack/core';
 import { loadExcelJs, type Workbook, type Worksheet } from './xlsx-module.js';
 
 // ── the column rule ─────────────────────────────────────────────────
@@ -91,6 +94,8 @@ export interface TemplateFieldDef {
   readonly?: unknown;
   system?: unknown;
   required?: unknown;
+  /** The parts a filled-in address must carry. */
+  requiredParts?: unknown;
   defaultValue?: unknown;
   /** Read for the option marked `default: true` — see {@link templateInsertDefault}. */
   options?: unknown;
@@ -259,23 +264,34 @@ export function templateInsertDefault(def: TemplateFieldDef | undefined): unknow
     marked.push(value);
   }
   if (marked.length === 0) return undefined;
-  const multi = isMultiValueField({
-    type: typeof def.type === 'string' ? def.type : '',
-    multiple: def.multiple === true,
-  });
-  return multi ? marked : marked[0];
+  return isMultiValueField(valueShapeDef(def)) ? marked : marked[0];
+}
+
+/** The two keys the shared value rules read. A `type` that is missing is no type at all, so no type's own rule applies. */
+function valueShapeDef(def: TemplateFieldDef): ValueShapeFieldDef {
+  return { type: typeof def.type === 'string' ? def.type : '', multiple: def.multiple === true };
 }
 
 /**
- * The emptiness `required` refuses: `null`, a blank string, and — on a
- * multi-valued field — an empty array (the engine's `isEmptyForRequired`).
+ * Whether an insert that leaves the field blank still has no value for it, once
+ * its default is applied. What counts as empty is `isEmptyForRequired` of
+ * `@objectstack/core`, the rule the insert itself asks.
  */
-function isEmptyForRequired(def: TemplateFieldDef, value: unknown): boolean {
-  if (value === undefined || value === null) return true;
-  if (typeof value === 'string') return value.trim() === '';
-  return Array.isArray(value)
-    && value.length === 0
-    && isMultiValueField({ type: typeof def.type === 'string' ? def.type : '', multiple: def.multiple === true });
+function isEmptyAfterDefault(def: TemplateFieldDef): boolean {
+  return isEmptyForRequired(valueShapeDef(def), templateInsertDefault(def));
+}
+
+/**
+ * Whether the default an insert fills a blank address with is itself refused,
+ * because it leaves out a part `requiredParts` lists. The parts are judged by
+ * `missingRequiredParts` of `@objectstack/core`, the rule the insert itself
+ * asks. An expression default is evaluated at insert time, so its envelope is
+ * not an address to judge.
+ */
+function defaultMissesRequiredPart(def: TemplateFieldDef): boolean {
+  const value = templateInsertDefault(def);
+  if (!Array.isArray(def.requiredParts) || isExpressionEnvelopeDefault(value)) return false;
+  return missingRequiredParts({ type: valueShapeDef(def).type, requiredParts: def.requiredParts }, value).length > 0;
 }
 
 /**
@@ -285,13 +301,16 @@ function isEmptyForRequired(def: TemplateFieldDef, value: unknown): boolean {
  * `defaultValue`, or the option marked `default: true`), nor when the insert
  * never runs `required` on it (`system`, `readonly` and `autonumber` fields —
  * reachable here only through an explicit `?fields=`). A default the required
- * check itself counts as empty (`''`, or `[]` on a multi-valued field) fills
- * nothing, so its field stays marked.
+ * check itself counts as empty (`''`, `[]` on a multi-valued field, or an address
+ * with no filled part) fills nothing, so its field stays marked.
+ *
+ * An address is also marked when its default leaves out a part `requiredParts`
+ * lists ({@link defaultMissesRequiredPart}). The insert refuses that default
+ * whatever the field's own `required` says, so an optional field is marked too.
  */
 export function isTemplateRequired(def: TemplateFieldDef | undefined): boolean {
-  if (def?.required !== true) return false;
-  if (def.system === true || def.readonly === true || def.type === 'autonumber') return false;
-  return isEmptyForRequired(def, templateInsertDefault(def));
+  if (!def || def.system === true || def.readonly === true || def.type === 'autonumber') return false;
+  return (def.required === true && isEmptyAfterDefault(def)) || defaultMissesRequiredPart(def);
 }
 
 // ── the code columns: units and currencies ──────────────────────────
@@ -384,9 +403,14 @@ export type TemplateModeRead =
  */
 export function readTemplateMode(query: Record<string, unknown>): TemplateModeRead {
   const raw = query.template;
-  if (raw === undefined) return { kind: 'export' };
+  const exported: TemplateModeRead = query.mappingName === undefined ? { kind: 'export' } : {
+    kind: 'refused',
+    message: 'The "mappingName" query parameter names the mapping an import template is for, so it takes template=true beside it. '
+      + 'A data export has no mapping: remove it, or send template=true.',
+  };
+  if (raw === undefined) return exported;
   const value = typeof raw === 'string' ? raw.trim().toLowerCase() : undefined;
-  if (value === 'false') return { kind: 'export' };
+  if (value === 'false') return exported;
   if (value !== 'true') {
     return {
       kind: 'refused',
@@ -413,6 +437,9 @@ export function readTemplateMode(query: Record<string, unknown>): TemplateModeRe
         + 'its dropdowns or its instructions sheet. Omit format, or send format=xlsx.',
     };
   }
+  if (query.mappingName !== undefined && query.fields !== undefined) {
+    return { kind: 'refused', message: 'The mapping named by "mappingName" decides the columns of its template. Remove the "fields" query parameter.' };
+  }
   return { kind: 'template' };
 }
 
@@ -429,6 +456,8 @@ export const TEMPLATE_READER_CLAIMS = Object.freeze({
   number: {
     thousands: [['1,000', 1000], ['12,345.67', 12345.67]] as ReadonlyArray<readonly [string, number]>,
     decimalCommaRefused: '3,14',
+    /** Three digits after the comma, but a group of thousands never begins with 0 (#44691). */
+    leadingZeroRefused: '0,755',
     decimalPoint: ['3.14', 3.14] as readonly [string, number],
     currencySymbols: ['$', '¥', '€', '£', '￥'] as readonly string[],
     percent: ['25%', 25] as readonly [string, number],
@@ -454,8 +483,8 @@ export const TEMPLATE_READER_CLAIMS = Object.freeze({
   },
   /**
    * An address has no one-cell form: its value is an object. Each entry is a
-   * part a saved import mapping can write (`mailing_address.street`), with an
-   * example cell.
+   * part that a column headed `mailing_address.street` fills, with an example
+   * cell.
    */
   address: {
     parts: [
@@ -497,15 +526,30 @@ export interface TemplateText {
   time: string;
   reference: (target: string) => string;
   multiReference: (target: string) => string;
-  /** `example` is a unit code; `dimension` and its `codes` are given for a column bound to one dimension. */
-  unit: (example: string, bound?: { dimension: UnitDimension; codes: readonly string[] }) => string;
+  /**
+   * `example` is a unit code and `name` its unit's, absent for a reader whose
+   * import takes codes only; `dimension` and its `codes` are given for a column
+   * bound to one dimension.
+   */
+  unit: (example: string, name: string | undefined, bound?: { dimension: UnitDimension; codes: readonly string[] }) => string;
   currencyCode: string;
   /** Follows `unit` / `currencyCode` when a value column needs the code beside it. */
   codeNeededBy: (labels: readonly string[]) => string;
   address: (field: string) => string;
+  /** Follows `address` when the field requires parts: on every row, or on a row that fills any part. */
+  addressPartsNeeded: (targets: readonly string[], everyRow: boolean) => string;
   file: string;
   multiFile: string;
   unknownField: string;
+  /** What a named mapping's transform makes of a cell (`import-template-mapping.ts`), and how a file of documents is filled. */
+  mapping: {
+    mapped: (values: string) => string;
+    split: (targets: readonly string[], separator: string) => string;
+    join: (target: string, sources: readonly string[], separator: string) => string;
+    addressPart: string;
+    /** In place of `notes`, for a template of documents with their lines. */
+    documentNotes: (document: string, line: string) => readonly string[];
+  };
 }
 
 const C = TEMPLATE_READER_CLAIMS;
@@ -518,10 +562,6 @@ const addressTargets = (field: string, open: string, close: string, joiner: stri
 
 const UNIT_DIMENSION_WORDS_ZH: Readonly<Record<UnitDimension, string>> = Object.freeze({
   mass: '质量', length: '长度', area: '面积', volume: '体积', time: '时间', count: '计数', package: '包装',
-});
-/** The Chinese name of each code {@link templateUnitExample} answers. */
-const UNIT_EXAMPLE_NAMES_ZH: Readonly<Record<string, string>> = Object.freeze({
-  KGM: '千克', MTR: '米', MTK: '平方米', MTQ: '立方米', SEC: '秒', H87: '件', XBX: '盒',
 });
 
 const EN: TemplateText = {
@@ -545,8 +585,8 @@ const EN: TemplateText = {
   email: 'An email address.',
   url: 'A URL.',
   phone: 'A phone number.',
-  number: `A number. Type it as a number, or as text in which a comma may only group thousands: 1 to 3 digits, then `
-    + `groups of exactly 3, and only before any "." (${THOUSANDS.join(' or ')}). Any other comma is refused, a decimal `
+  number: `A number. Type it as a number, or as text in which a comma may only group thousands: 1 to 3 digits, the first `
+    + `not 0, then groups of exactly 3, and only before any "." (${THOUSANDS.join(' or ')}; ${C.number.leadingZeroRefused} is refused). Any other comma is refused, a decimal `
     + `comma included: write ${C.number.decimalPoint[0]}, not ${C.number.decimalCommaRefused}. Also read: a leading `
     + `currency symbol (${C.number.currencySymbols.join(' ')}), a trailing % (removed, so ${C.number.percent[0]} is read `
     + `as ${C.number.percent[1]}), and parentheses for a negative (${C.number.negative[0]} is read as `
@@ -568,19 +608,34 @@ const EN: TemplateText = {
     + 'as ambiguous (reference_ambiguous).',
   multiReference: (target) => `One or more ${target} record names or ids, separated by ${SEPARATORS_EN}. A value that `
     + 'matches more than one record is refused as ambiguous (reference_ambiguous).',
-  unit: (example, bound) => `A unit code in capital letters, not the unit's name: ${example} (${standardUnitName(example)}), `
-    + 'for example.'
+  unit: (example, name, bound) => (name === undefined
+    ? `A unit code in capital letters, not the unit's name: ${example} (${standardUnitName(example)}), for example.`
+    : `A unit: its code in capital letters, or its name or symbol. For example, ${example} or ${name}. `
+      + 'A name that fits more than one unit is refused: write the code.')
     + (bound ? ` Only units of ${bound.dimension} are accepted; the standard codes are ${bound.codes.join(', ')}.` : '')
-    + ' The codes of your organization\'s own units are in Setup, under Units of Measure.',
+    + ` The codes ${name === undefined ? '' : 'and names '}of your organization's own units are in Setup, under Units of Measure.`,
   currencyCode: `An ISO 4217 currency code, three capital letters: ${C.currency.accepted.join(', ')}, for example. `
     + `Any other spelling is refused (${C.currency.refused.join(', ')}).`,
   codeNeededBy: (labels) => ` Fill it on every row that fills ${labels.join(' or ')}: without it the row is refused.`,
   address: (field) => 'One cell cannot hold an address, so leave this column blank. An address is imported in parts, one '
-    + 'column for each part, through a saved import mapping whose targets are the parts: '
+    + 'column for each part. Add the columns you need with these headings, and the import matches them: '
     + `${addressTargets(field, ' (for example ', ')', ', ')}.`,
+  addressPartsNeeded: (targets, everyRow) => ` Fill ${targets.join(', ')} on every row${everyRow ? '' : ' that fills any part of the address'}: `
+    + 'without it the row is refused.',
   file: 'A file id or URL.',
   multiFile: `One or more file ids or URLs, separated by ${SEPARATORS_EN}.`,
   unknownField: 'Not a field of this object.',
+  mapping: {
+    mapped: (values) => `One of: ${values}. Any other value is taken as it is written.`,
+    split: (targets, separator) => `Fills ${targets.join(', ')}: write them in this order, separated by ${separator === ' ' ? 'a space' : `"${separator}"`}.`,
+    join: (target, sources, separator) => `One part of ${target}: ${sources.join(', ')} are joined in this order with ${separator === ' ' ? 'a space' : `"${separator}"`}.`,
+    addressPart: 'One part of the address.',
+    documentNotes: (document, line) => [
+      `Each row is one line (${line}) of one document (${document}), starting at row 2. Fill the columns of the ${document}, the first group, on its first row; `
+        + 'on the rows below, leave them blank or repeat them. Rows 2 and 3 show one document with two lines: replace or delete them before you import, or they are imported.',
+      `Columns marked * are required: those of the ${document} on its first row, those of the ${line} on every row. A document with one wrong row is not imported at all; the others are.`,
+    ],
+  },
 };
 
 const ZH: TemplateText = {
@@ -602,8 +657,8 @@ const ZH: TemplateText = {
   email: '邮箱地址。',
   url: '网址(URL)。',
   phone: '电话号码。',
-  number: `数字。可以填数值,也可以填文本;文本中的逗号只能作千分位:开头 1 到 3 位数字,之后每组恰好 3 位,且只能出现在「.」之前`
-    + `(${THOUSANDS.join(' 或 ')})。其他任何逗号都会被拒绝,包括小数逗号:请写 ${C.number.decimalPoint[0]},`
+  number: `数字。可以填数值,也可以填文本;文本中的逗号只能作千分位:开头 1 到 3 位数字且首位不为 0,之后每组恰好 3 位,且只能出现在「.」之前`
+    + `(${THOUSANDS.join(' 或 ')};${C.number.leadingZeroRefused} 会被拒绝)。其他任何逗号都会被拒绝,包括小数逗号:请写 ${C.number.decimalPoint[0]},`
     + `不要写 ${C.number.decimalCommaRefused}。另外可以识别:开头的货币符号(${C.number.currencySymbols.join(' ')})、`
     + `结尾的 %(会被去掉,${C.number.percent[0]} 读作 ${C.number.percent[1]})、表示负数的括号`
     + `(${C.number.negative[0]} 读作 ${C.number.negative[1]})。`,
@@ -623,17 +678,33 @@ const ZH: TemplateText = {
   reference: (target) => `填「${target}」记录的名称,或其 ID。匹配到多条记录的值会因有歧义被拒绝(reference_ambiguous)。`,
   multiReference: (target) => `填一个或多个「${target}」记录的名称或 ID,用 ${SEPARATORS_ZH} 分隔。`
     + '匹配到多条记录的值会因有歧义被拒绝(reference_ambiguous)。',
-  unit: (example, bound) => `计量单位代码,用大写字母填写,不要填单位名称。例如 ${example}(${UNIT_EXAMPLE_NAMES_ZH[example]})。`
+  unit: (example, name, bound) => (name === undefined
+    ? `计量单位代码,用大写字母填写,不要填单位名称。例如 ${example}。`
+    : `计量单位:填写大写的单位代码,也可以填单位名称或符号。例如 ${example} 或 ${name}。`
+      + '名称对应多个单位时该行会被拒绝,请改填代码。')
     + (bound ? `只接受「${UNIT_DIMENSION_WORDS_ZH[bound.dimension]}」类的单位,标准代码有 ${bound.codes.join('、')}。` : '')
-    + '本组织自定义单位的代码,请在「系统设置」的「计量单位」中查看。',
+    + `本组织自定义单位的代码${name === undefined ? '' : '和名称'},请在「系统设置」的「计量单位」中查看。`,
   currencyCode: `ISO 4217 货币代码,三个大写字母,例如 ${C.currency.accepted.join('、')}。`
     + `其他写法都会被拒绝(${C.currency.refused.join('、')})。`,
   codeNeededBy: (labels) => `填写了${labels.map((l) => `「${l}」`).join('或')}的行必须同时填写此列,否则该行会被拒绝。`,
-  address: (field) => '一个单元格放不下地址,此列请留空。地址按组成部分导入,每个部分一列,通过已保存的导入映射写入,'
-    + `映射的目标为:${addressTargets(field, '(例如 ', ')', '、')}。`,
+  address: (field) => '一个单元格放不下地址,此列请留空。地址按组成部分导入,每个部分一列。请添加需要的列,'
+    + `列名写成下面的样子,导入时会自动对应:${addressTargets(field, '(例如 ', ')', '、')}。`,
+  addressPartsNeeded: (targets, everyRow) =>
+    `${everyRow ? '每一行' : '填写了地址任一部分的行'}都必须填写 ${targets.join('、')},否则该行会被拒绝。`,
   file: '文件 ID 或 URL。',
   multiFile: `一个或多个文件 ID 或 URL,用 ${SEPARATORS_ZH} 分隔。`,
   unknownField: '不是该对象的字段。',
+  mapping: {
+    mapped: (values) => `填其中一项:${values}。填写其他值时按原样读取。`,
+    split: (targets, separator) => `对应 ${targets.join('、')}:按此顺序填写,用${separator === ' ' ? '空格' : `「${separator}」`}分隔。`,
+    join: (target, sources, separator) => `${target} 的一部分:${sources.join('、')} 按此顺序用${separator === ' ' ? '空格' : `「${separator}」`}连接。`,
+    addressPart: '地址的一个组成部分。',
+    documentNotes: (document, line) => [
+      `从第 2 行开始,每一行是一张「${document}」的一条「${line}」。「${document}」的各列(第一组)在它的第一行填写,下面的行留空或重复填写都可以。`
+        + '第 2、3 行示例是同一张单据的两条明细:导入前请替换或删除,否则会被导入。',
+      `带 * 的列为必填:「${document}」的列在它的第一行填写,「${line}」的列每行都要填写。一张单据只要有一行出错,这张单据就整张不导入,其他单据照常导入。`,
+    ],
+  },
 };
 
 /** The template's language: Chinese for a `zh*` request locale, English otherwise. */
@@ -664,6 +735,11 @@ export interface DescribeTemplateOptions {
   locale?: string;
   /** The display label of each referenced object, by object name. */
   referenceLabels?: ReadonlyMap<string, string>;
+  /**
+   * A standard unit's name in the language the caller's import reads names in.
+   * Absent when that import reads no names: the column then asks for a code.
+   */
+  unitName?: (code: string) => string | undefined;
 }
 
 function optionLabels(meta: ExportFieldMeta | undefined): string[] {
@@ -714,7 +790,7 @@ export function describeTemplateColumns(
   // Only a column of this template is named: a value field the caller may not write stays unnamed.
   const neededBy = (def: TemplateFieldDef, code: TemplateCodeColumn): string => {
     const labels = code.valueFields.filter((f) => fields.includes(f)).map((f) => metaMap.get(f)?.label?.trim() || f);
-    return labels.length > 0 && isEmptyForRequired(def, templateInsertDefault(def)) ? text.codeNeededBy(labels) : '';
+    return labels.length > 0 && isEmptyAfterDefault(def) ? text.codeNeededBy(labels) : '';
   };
   const trueTokens = [...IMPORT_BOOLEAN_TRUE_TOKENS].join(' ');
   const falseTokens = [...IMPORT_BOOLEAN_FALSE_TOKENS].join(' ');
@@ -727,7 +803,7 @@ export function describeTemplateColumns(
     const label = meta?.label?.trim() || field;
     const column: TemplateColumn = {
       field,
-      header: required ? `${label} *` : label,
+      header: required ? `${label}${IMPORT_REQUIRED_HEADER_MARK}` : label,
       type,
       required,
       howToFill: text.text,
@@ -745,13 +821,15 @@ export function describeTemplateColumns(
       column.example = templateUnitExample(code.dimension);
       column.howToFill = text.unit(
         column.example,
+        opts.unitName?.(column.example),
         code.dimension && { dimension: code.dimension, codes: templateUnitCodes(code.dimension) },
       ) + neededBy(def, code);
     } else if (code?.kind === 'currency') {
       column.example = C.currency.accepted[0];
       column.howToFill = text.currencyCode + neededBy(def, code);
     } else if (type === 'address') {
-      column.howToFill = text.address(field);
+      const needed = Array.isArray(def.requiredParts) ? def.requiredParts.map((part) => `${field}.${part}`) : [];
+      column.howToFill = text.address(field) + (needed.length > 0 ? text.addressPartsNeeded(needed, required) : '');
     } else if (NUMERIC_VALUE_TYPES.has(type)) {
       const hasRange = typeof def.min === 'number' || typeof def.max === 'number';
       column.howToFill = text.number + (hasRange
@@ -856,7 +934,16 @@ export interface BuildTemplateOptions {
   locale?: string;
   /** `readable` adds the note that states the soft-fail. */
   projection?: TemplateProjectionSource;
+  /**
+   * [#44963] The columns are those of a document followed, from `firstLineColumn`
+   * (0-based) on, by those of its lines: the two are coloured apart, and the
+   * example is one document with two lines.
+   */
+  document?: { label: string; lineLabel: string; firstLineColumn: number };
 }
+
+/** The header colours of a document's columns and of its lines'. */
+const DOCUMENT_HEADER_COLORS = ['FFDDEBF7', 'FFE2EFDA'] as const;
 
 /**
  * Build the template workbook. The first sheet is the template — the import
@@ -878,8 +965,15 @@ export async function buildImportTemplateWorkbook(
   // Template: header + example row.
   const header = sheet.addRow(columns.map((c) => c.header));
   header.font = { bold: true };
-  const example = sheet.addRow(columns.map((c) => (c.example === undefined ? null : c.example)));
-  example.font = { italic: true, color: { argb: 'FF808080' } };
+  const { document } = opts;
+  const examples = [sheet.addRow(columns.map((c) => c.example ?? null))];
+  if (document) {
+    examples.push(sheet.addRow(columns.map((c, i) => (i < document.firstLineColumn ? null : c.example ?? null))));
+    columns.forEach((_, i) => {
+      header.getCell(i + 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: DOCUMENT_HEADER_COLORS[i < document.firstLineColumn ? 0 : 1] } };
+    });
+  }
+  for (const row of examples) row.font = { italic: true, color: { argb: 'FF808080' } };
   columns.forEach((c, i) => {
     const col = sheet.getColumn(i + 1);
     col.width = Math.min(Math.max(c.header.length + 4, 12), 40);
@@ -887,7 +981,8 @@ export async function buildImportTemplateWorkbook(
   });
 
   // Instructions: notes, then one row per column.
-  const notes = opts.projection === 'readable' ? [...text.notes, text.readProjectionNote] : text.notes;
+  const howTo = document ? text.mapping.documentNotes(document.label, document.lineLabel) : text.notes;
+  const notes = opts.projection === 'readable' ? [...howTo, text.readProjectionNote] : howTo;
   notes.forEach((note, i) => { guide.getCell(i + 1, 1).value = note; });
   const headingRow = guide.getRow(INSTRUCTIONS_TABLE_HEADER_ROW);
   text.headings.forEach((h, i) => { headingRow.getCell(i + 1).value = h; });

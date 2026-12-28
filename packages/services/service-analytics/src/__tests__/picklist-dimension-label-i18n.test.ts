@@ -354,6 +354,20 @@ describe('[#22178] a picklist-bound select dimension renders its labels in the r
         });
       });
 
+      it('#45687: an option the customer renamed renders their name in every language, an untouched one its translation', async () => {
+        const type = { ...ACCOUNT.fields.type, options: [{ label: 'Key account', value: 'customer' }, ACCOUNT.fields.type.options[1]] };
+        engine.registry.registerObject(
+          { ...ACCOUNT, fields: { ...ACCOUNT.fields, type }, _provenance: 'org' } as never, 'com.test.os22178', undefined, 'overlay',
+        );
+        try {
+          expect(await labelsOf(face, 'type', 'zh-CN')).toEqual({ 'Key account': 3, 合作伙伴: 1 });
+          expect(await labelsOf(face, 'type', 'en')).toEqual({ 'Key account': 3, Partner: 1 });
+          expect(await labelsOf(face, 'industry', 'zh-CN')).toEqual(EXPECTED['zh-CN'].industry);
+        } finally {
+          engine.registry.removeObjectOverlay(OBJECT);
+        }
+      });
+
       // [#35707] A translation fault is no failed query: the bundle the option
       // labels translate through is answered as none, so the rows carry the
       // authored labels, and one warn line says why.

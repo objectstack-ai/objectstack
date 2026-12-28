@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { APPROVAL_REVISE_NODE_TYPE, templateSlotSource } from '@objectstack/spec/automation';
 import { APPROVAL_DECIDER_CREDENTIAL } from '@objectstack/spec/contracts';
+import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import {
   ApprovalService, ApproverDirectoryUnreadableError, REMIND_COOLDOWN_MS, ESCALATION_ENABLED_FLIP_CUTOFF_MS, SLA_ACTOR_ID,
   requestVisibilitySourceOf, slotLabelSourceOf,
@@ -1558,9 +1559,9 @@ describe('ApprovalService (node era)', () => {
   it('getRequest: viewer.can_act is true for a pending approver, false for the submitter', async () => {
     const req = await svc.openNodeRequest(openInput(['u9']), CTX); // submitter u1, approver u9
     const asApprover = await svc.getRequest(req.id, { userId: 'u9', tenantId: 't1' } as any);
-    expect(asApprover!.viewer).toEqual({ can_act: true, can_send_back: false, is_submitter: false, can_override: false, can_override_approve: false, reassign_refused_user_id: null, reassign_refused_user_ids: ['u9'], superseded: false });
+    expect(asApprover!.viewer).toEqual({ can_act: true, can_send_back: false, is_submitter: false, can_override: false, can_override_approve: false, reassign_refused_user_id: null, reassign_refused_user_ids: ['u9'], superseded: false, can_recall_as_editor: false });
     const asSubmitter = await svc.getRequest(req.id, { userId: 'u1', tenantId: 't1' } as any);
-    expect(asSubmitter!.viewer).toEqual({ can_act: false, can_send_back: false, is_submitter: true, can_override: false, can_override_approve: false, reassign_refused_user_id: null, reassign_refused_user_ids: ['u9'], superseded: false });
+    expect(asSubmitter!.viewer).toEqual({ can_act: false, can_send_back: false, is_submitter: true, can_override: false, can_override_approve: false, reassign_refused_user_id: null, reassign_refused_user_ids: ['u9'], superseded: false, can_recall_as_editor: false });
     // #3590: a same-tenant stranger participates in nothing, so the request is
     // not readable at all — previously it came back with an all-false viewer
     // block, which meant every authenticated user could read every request.
@@ -4065,8 +4066,9 @@ describe('ApprovalService — out-of-office delegation (#1322)', () => {
 // forge a delegation for someone else (delegator_id = victim) and reroute the
 // victim's approvals. The guard forces delegator_id == acting user for EVERY
 // non-system write — since #4839 there is no admin exemption, only the system
-// context bypasses. Row-ownership on update/delete is the platform's created_by
-// RLS (not exercised here).
+// context bypasses. On an update the STORED row decides: someone who is not its
+// delegator may only end it early. Who may reach a row is the platform's row
+// policy (not exercised here).
 describe('sys_approval_delegation write guard (#1322)', () => {
   const DEL = 'sys_approval_delegation';
   let engine: ReturnType<typeof makeFakeEngine>;
@@ -4078,8 +4080,20 @@ describe('sys_approval_delegation write guard (#1322)', () => {
 
   const fireInsert = (data: any, session: any) =>
     (engine as any).fire('beforeInsert', { object: DEL, input: { data }, session });
-  const fireUpdate = (data: any, session: any) =>
-    (engine as any).fire('beforeUpdate', { object: DEL, input: { id: data?.id ?? 'd1', data }, session });
+  /**
+   * The engine binds the stored row as `previous` on every update it dispatches
+   * (by id, and per matched row of a predicate update). `null` leaves it unbound.
+   */
+  const fireUpdate = (data: any, session: any, stored: any = { delegator_id: session?.userId }) =>
+    (engine as any).fire('beforeUpdate', {
+      object: DEL,
+      input: { id: data?.id ?? 'd1', data },
+      session,
+      ...(stored === null ? {} : { previous: { id: 'd1', delegate_id: 'u2', ...stored } }),
+    });
+  /** What the guard answered: `null` when it let the write through, else its envelope. */
+  const verdictOf = async (run: Promise<unknown>) =>
+    run.then(() => null, (e: any) => ({ code: e.code, statusCode: e.statusCode, userMessage: e.userMessage }));
   const member = (userId?: string) => ({ isSystem: false, roles: [], ...(userId ? { userId } : {}) });
 
   it('allows a member to create their own delegation', async () => {
@@ -4139,6 +4153,89 @@ describe('sys_approval_delegation write guard (#1322)', () => {
 
   it('allows a member update that does not touch delegator_id', async () => {
     await expect(fireUpdate({ id: 'd1', valid_until: '2026-06-01T00:00:00Z' }, member('u1'))).resolves.toBeUndefined();
+  });
+
+  // ── Someone else's row: end it early, and nothing else ────────────
+  const VICTIM = { delegator_id: 'victim' };
+  const END = '2026-06-10T00:00:00.000Z';
+  const REFUSED = {
+    code: 'FORBIDDEN', statusCode: 403, userMessage: BUILTIN_OPERATION_MESSAGES.en.approval_delegation_not_delegator,
+  };
+
+  it.each(ADMIN_SESSIONS)('lets %s only end someone else\'s delegation early', async (_label, session) => {
+    const stored = { ...VICTIM, valid_until: END };
+    expect(await verdictOf(fireUpdate({ delegate_id: 'u3' }, session, stored))).toEqual(REFUSED);
+    expect(await verdictOf(fireUpdate({ valid_until: '2026-06-11T00:00:00Z' }, session, stored))).toEqual(REFUSED);
+    expect(await verdictOf(fireUpdate({ valid_until: '2026-06-09T00:00:00Z' }, session, stored))).toBeNull();
+  });
+
+  it.each([
+    ['an ISO string', END],
+    ['an ISO string with an offset', '2026-06-10T02:00:00+02:00'],
+    ['a Date', new Date(END)],
+    ['epoch milliseconds', Date.parse(END)],
+  ])('compares the new end with an end stored as %s', async (_label, valid_until) => {
+    const stored = { ...VICTIM, valid_until };
+    const at = (ms: number) => new Date(Date.parse(END) + ms);
+    for (const spelled of [(d: Date) => d, (d: Date) => d.toISOString()]) {
+      expect(await verdictOf(fireUpdate({ valid_until: spelled(at(-1)) }, member('u1'), stored))).toBeNull();
+      expect(await verdictOf(fireUpdate({ valid_until: spelled(at(1)) }, member('u1'), stored))).toEqual(REFUSED);
+    }
+  });
+
+  it('refuses an end it cannot compare: an unreadable stored end, an unreadable or empty new one', async () => {
+    for (const valid_until of [END, 'soon']) {
+      expect(await verdictOf(fireUpdate({ valid_until }, member('u1'), { ...VICTIM, valid_until: 'garbage' }))).toEqual(REFUSED);
+    }
+    for (const valid_until of ['soon', '', null, undefined, {}, Number.NaN, new Date(Number.NaN)]) {
+      expect(await verdictOf(fireUpdate({ valid_until }, member('u1'), { ...VICTIM, valid_until: END }))).toEqual(REFUSED);
+    }
+  });
+
+  it('only a window bound is compared as an instant: any other column is compared as written', async () => {
+    const stored = { ...VICTIM, reason: '2026-06-10', valid_from: '2026-06-10', valid_until: null };
+    expect(await verdictOf(fireUpdate({ valid_from: END }, member('u1'), stored))).toBeNull();
+    expect(await verdictOf(fireUpdate({ reason: END }, member('u1'), stored))).toEqual(REFUSED);
+  });
+
+  it('a new end with no zone is read as UTC, as it is stored', async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'Asia/Shanghai'; // UTC+8: read as local time, 00:30 would be the day before
+    try {
+      const stored = { ...VICTIM, valid_until: END };
+      expect(await verdictOf(fireUpdate({ valid_until: '2026-06-10T00:30:00' }, member('u1'), stored))).toEqual(REFUSED);
+      expect(await verdictOf(fireUpdate({ valid_until: '2026-06-09T23:30:00' }, member('u1'), stored))).toBeNull();
+    } finally {
+      if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+    }
+  });
+
+  it('refuses an update whose stored row it was not handed, and lets a system write through', async () => {
+    expect(await verdictOf(fireUpdate({ valid_until: END }, member('u1'), null))).toEqual(REFUSED);
+    expect(await verdictOf(fireUpdate({ delegate_id: 'u3' }, { isSystem: true }, null))).toBeNull();
+  });
+
+  it('a caller with no user id owns no row, one with no delegator included', async () => {
+    expect(await verdictOf(fireUpdate({ delegate_id: 'u3' }, member(), { delegator_id: null }))).toEqual(REFUSED);
+    expect(await verdictOf(fireUpdate({ delegate_id: 'u3' }, member(), { delegator_id: '' }))).toEqual(REFUSED);
+  });
+
+  it('the engine\'s own update stamp and the row\'s id are not changes', async () => {
+    const stamp = { id: 'd1', updated_at: '2026-06-01T00:00:00Z', updated_by: 'u1' };
+    const stored = { ...VICTIM, valid_until: END, updated_at: null, updated_by: 'victim' };
+    expect(await verdictOf(fireUpdate({ ...stamp, valid_until: '2026-06-09T00:00:00Z' }, member('u1'), stored))).toBeNull();
+    expect(await verdictOf(fireUpdate({ ...stamp, reason: 'x' }, member('u1'), stored))).toEqual(REFUSED);
+  });
+
+  it('words the refusal in the writer\'s language, a deployment\'s own wording first', async () => {
+    const zh = { ...member('u1'), locale: 'zh-CN' };
+    expect((await verdictOf(fireUpdate({ reason: 'x' }, zh, VICTIM)))?.userMessage)
+      .toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'].approval_delegation_not_delegator);
+    engine = makeFakeEngine();
+    bindDelegationWriteGuard(engine as any, undefined, () => ({
+      t: (key: string) => (key === 'errors.approval_delegation_not_delegator' ? '本公司的说法' : key),
+    }) as any);
+    expect((await verdictOf(fireUpdate({ reason: 'x' }, zh, VICTIM)))?.userMessage).toBe('本公司的说法');
   });
 
   it('rejects a batch insert if any row names a foreign delegator', async () => {
@@ -5693,9 +5790,10 @@ describe('ApprovalService — authorizeFileRead delegate (ADR-0104 D3 wave 2)', 
   it('denies a caller who cannot see the parent request', async () => {
     const engine = makeFakeEngine();
     const { svc, actionId } = await seedDecision(engine);
-    // getRequest is the single gate this delegates to — when it yields nothing
-    // for this caller, the bytes must be refused too.
-    vi.spyOn(svc as any, 'getRequest').mockResolvedValue(null);
+    // loadRequest is the single gate this delegates to, as listActions does —
+    // when it yields nothing for this caller, the bytes must be refused too.
+    // ⛔ Not getRequest, which also serves the row alone (#46496).
+    vi.spyOn(svc as any, 'loadRequest').mockResolvedValue(null);
 
     expect(await svc.authorizeFileRead(actionId, CTX)).toBe(false);
   });
@@ -5714,6 +5812,17 @@ describe('ApprovalService — authorizeFileRead delegate (ADR-0104 D3 wave 2)', 
     vi.spyOn(engine as any, 'find').mockRejectedValue(new Error('driver down'));
 
     expect(await svc.authorizeFileRead(actionId, SYS)).toBe(false);
+  });
+
+  it('[#46121] names the record under approval, none for an unknown action, and throws on a failed read', async () => {
+    const engine = makeFakeEngine();
+    const { svc, actionId } = await seedDecision(engine);
+    const { object, recordId } = openInput(['u9']);
+    expect(await svc.downloadBasis(actionId)).toEqual({ records: [{ object, recordId }] });
+    expect(await svc.downloadBasis('aact_does_not_exist')).toEqual({ records: [] });
+    expect(await svc.downloadBasis('')).toEqual({ records: [] });
+    vi.spyOn(engine as any, 'find').mockRejectedValue(new Error('driver down'));
+    await expect(svc.downloadBasis(actionId)).rejects.toThrow();
   });
 
   it('sys_approval_action declares the delegate, so the storage gate asks the service', async () => {
@@ -6211,7 +6320,8 @@ describe('ApprovalService — every slot reader takes the acting addresses (#213
   /** `can_act` as `attachViewers` serves it to `ctx` — for a caller the participant gate hides it from too. */
   const servedCanAct = async (svc: ApprovalService, row: any, ctx: any) => {
     const copy = { ...row };
-    (svc as any).attachViewers([copy], ctx, await (svc as any).actors.actingCaller(ctx), [copy], new Set());
+    const caller = await (svc as any).actors.actingCaller(ctx);
+    (svc as any).attachViewers([copy], ctx, caller, [copy], new Set(), await (svc as any).slatesOpenTo([copy], caller));
     return copy.viewer.can_act as boolean;
   };
 
@@ -6463,7 +6573,8 @@ describe('ApprovalService — the `role:` arm retired; the override decides what
   /** `can_act` as `attachViewers` serves it — for a caller the participant gate hides the request from too. */
   const servedCanAct = async (svc: ApprovalService, row: any, ctx: any) => {
     const copy = { ...row };
-    (svc as any).attachViewers([copy], ctx, await (svc as any).actors.actingCaller(ctx), [copy], new Set());
+    const caller = await (svc as any).actors.actingCaller(ctx);
+    (svc as any).attachViewers([copy], ctx, caller, [copy], new Set(), await (svc as any).slatesOpenTo([copy], caller));
     return copy.viewer.can_act as boolean;
   };
 
@@ -7049,7 +7160,9 @@ describe('status mirror identity (#3783)', () => {
     // `status-mirror-envelope.integration.test.ts`.
     await open();
     expect(engine._tables['sys_approval_request'][0].organization_id).toBe('t1');
-    expect(mirrorContext()).toEqual({ isSystem: true, userId: 'u1', tenantId: 't1' });
+    // The string keys are the envelope. The write also says which approval makes
+    // it, under a symbol (`asApprovalWrite`), which is no envelope field.
+    expect(Object.fromEntries(Object.entries(mirrorContext()!))).toEqual({ isSystem: true, userId: 'u1', tenantId: 't1' });
   });
 });
 
@@ -7898,9 +8011,9 @@ describe('ApproverHolders — the service\'s one holders module', () => {
     expect(holderReads.map((f) => f.object)).toEqual(
       expect.arrayContaining(['sys_team', 'sys_team_member', 'sys_member', 'sys_business_unit', 'sys_business_unit_member']),
     );
-    // A read the service still makes itself with its system context: the caller's account email.
+    // A read the service still makes itself with its system context: a record as it stands.
     const before = engine._finds.length;
-    await (svc as any).callerAccountEmail('alice');
+    await (svc as any).readLiveRecord('sys_user', 'alice');
     const own = engine._finds.slice(before).find((f) => f.object === 'sys_user')!.options.context;
     expect(own).toBeDefined();
     for (const read of holderReads) expect(read.options.context).toBe(own);
@@ -7936,7 +8049,7 @@ describe('ApproverHolders — the service\'s one holders module', () => {
       'sys_member',
     ]);
     const before = engine._finds.length;
-    await (svc as any).callerAccountEmail('alice');
+    await (svc as any).readLiveRecord('sys_user', 'alice');
     const own = engine._finds.slice(before).find((f) => f.object === 'sys_user')!.options.context;
     expect(own).toBeDefined();
     for (const read of moved) expect(read.options.context).toBe(own);
@@ -8132,7 +8245,7 @@ describe('ApproverResolver — the service\'s one resolver module', () => {
   it('the delegation read carries the service\'s own system context, the object its own reads and the holders\' reads pass', async () => {
     const { engine, svc, resolver, holders } = build();
     const at = engine._finds.length;
-    await (svc as any).callerAccountEmail('alice');
+    await (svc as any).readLiveRecord('sys_user', 'alice');
     const own = engine._finds.slice(at).find((f) => f.object === 'sys_user')!.options.context;
     expect(own).toBeDefined();
     const before = engine._finds.length;
@@ -8646,9 +8759,9 @@ describe('ApprovalNotifier — the service\'s one notifier (#38665 step 5d)', ()
       expect((svc as any)[name], name).toBeUndefined();
       expect(Object.prototype.hasOwnProperty.call(ApprovalNotifier.prototype, name), name).toBe(true);
     }
-    for (const name of ['attachMessaging', 'actionLinkUrl']) {
-      expect(Object.prototype.hasOwnProperty.call(ApprovalService.prototype, name), name).toBe(true);
-    }
+    expect(Object.prototype.hasOwnProperty.call(ApprovalService.prototype, 'attachMessaging')).toBe(true);
+    // Retired with no caller: nothing builds a link that carries a raw token.
+    expect('actionLinkUrl' in svc).toBe(false);
   });
 
   it('reads the messaging slot when it sends: a surface attached after construction is the one sent through', async () => {
@@ -8956,6 +9069,128 @@ describe('ApprovalService — who decides on a request is a member of its organi
       engine._tables['sys_member'] = [];
       const { approve } = await linkFor('u9');
       expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
+    });
+
+    /** A stored link to `slot`, whatever may be issued now, on a request waiting on `slot`. */
+    const storedLink = async (slot: string) => {
+      const { id, approve } = await linkFor('u9');
+      const request = engine._tables['sys_approval_request'].find((r) => r.id === id)!;
+      request.pending_approvers = String(request.pending_approvers).replace('u9', slot);
+      for (const token of engine._tables['sys_approval_token'].filter((t) => t.request_id === id)) token.approver_id = slot;
+      return { id, approve };
+    };
+
+    it.each(['platform_admin:*', 'position:desk', 'org_membership_level:owner', 'position:u9@example.com'])(
+      'no link is issued or accepted for a slot that names no person (\'%s\'), memberships kept or not', async (slot) => {
+        const { id, approve } = await storedLink(slot);
+        const tokens = engine._tables['sys_approval_token'].length;
+        for (const members of [engine._tables['sys_member'], []]) {
+          engine._tables['sys_member'] = members;
+          expect(await errorOf(svc.issueActionTokens(id, slot))).toMatch(/^FORBIDDEN: /);
+          expect(await svc.peekActionToken(approve)).toEqual({ ok: false, reason: 'not_pending' });
+          expect(await svc.redeemActionToken(approve)).toEqual({ ok: false, reason: 'not_pending' });
+        }
+        expect(engine._tables['sys_approval_token']).toHaveLength(tokens);
+        expect(engine._tables['sys_approval_request'].find((r) => r.id === id)!.status).toBe('pending');
+        expect(consumed().every((at) => at === null)).toBe(true);
+      });
+
+    it('an e-mail slot names the person holding the address, however it is written; one nobody holds decides only where no memberships are kept', async () => {
+      const held = await storedLink('U9@Example.com');
+      expect(await svc.redeemActionToken(held.approve)).toMatchObject({ ok: true });
+      expect(engine._tables['sys_approval_action'].at(-1)).toMatchObject({ actor_id: 'u9', acted_as: 'U9@Example.com' });
+
+      const unheld = await storedLink('partner@elsewhere.test');
+      expect(await errorOf(svc.issueActionTokens(unheld.id, 'partner@elsewhere.test'))).toMatch(/^FORBIDDEN: /);
+      expect(await svc.redeemActionToken(unheld.approve)).toEqual({ ok: false, reason: 'not_pending' });
+      engine._tables['sys_member'] = [];
+      expect(await svc.issueActionTokens(unheld.id, 'partner@elsewhere.test')).toMatchObject({ approve: expect.any(String) });
+      expect(await svc.redeemActionToken(unheld.approve)).toMatchObject({ ok: true });
+    });
+
+    it.each(['u9', 'u9@example.com'])('a banned person\'s link answers as one to a request that is not there, and is not spent (slot \'%s\')', async (slot) => {
+      const { id, approve } = await linkFor(slot);
+      const account = engine._tables['sys_user'].find((u) => u.id === 'u9')!;
+      for (const memberships of ['kept', 'not kept']) {
+        if (memberships === 'not kept') engine._tables['sys_member'] = [];
+        Object.assign(account, { banned: true, ban_expires: null });
+        expect(await svc.peekActionToken(approve), memberships).toEqual({ ok: false, reason: 'not_pending' });
+        expect(await svc.redeemActionToken(approve), memberships).toEqual({ ok: false, reason: 'not_pending' });
+        expect(await errorOf(svc.issueActionTokens(id, slot)), memberships).toMatch(/^FORBIDDEN: /);
+      }
+      expect(consumed().every((at) => at === null)).toBe(true);
+      // A ban that has run out is no ban, and the same link decides.
+      Object.assign(account, { banned: true, ban_expires: '2020-01-01T00:00:00Z' });
+      expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
+    });
+
+    it('a ban that cannot be read admits nobody and spends nothing', async () => {
+      const { approve } = await linkFor('u9');
+      const find = engine.find.bind(engine);
+      (engine as any).find = async (object: string, options: any) => {
+        if (object === 'sys_user') throw new Error('directory down');
+        return find(object, options);
+      };
+      await expect(svc.redeemActionToken(approve)).rejects.toThrow('directory down');
+      expect(consumed().every((at) => at === null)).toBe(true);
+    });
+  });
+
+  describe('the notices of a request', () => {
+    let emitted: Array<{ topic: string; audience: string[] }>;
+    beforeEach(() => {
+      emitted = [];
+      svc.attachMessaging({ async emit(input: any) { emitted.push({ topic: input.topic, audience: input.audience }); } } as any);
+    });
+    const remind = async (id: string) => {
+      emitted.length = 0;
+      // Past the reminder's cool-down, which is not what is asked here.
+      engine._tables['sys_approval_action'] = engine._tables['sys_approval_action'].filter((a) => a.action !== 'remind');
+      const { notified } = await svc.remind(id, { actorId: 'u1' } as any, as('u1', ['t1'], 't1'));
+      expect(notified).toBe(emitted.length);
+      return emitted.flatMap((e) => e.audience).sort();
+    };
+    const leave = (...rows: any[]) => {
+      engine._tables['sys_member'] = [...engine._tables['sys_member'].filter((m) => m.user_id !== 'u9'), ...rows];
+    };
+
+    it('an address a user holds is told while that person is a member of the request\'s organization; the slot stays open', async () => {
+      const id = await openOn(['u9@example.com', 'u_new']);
+      expect(await remind(id)).toEqual(['u9@example.com', 'u_new']);
+      for (const elsewhere of [[], [member('u9', 't2')]]) {
+        leave(...elsewhere);
+        expect(await remind(id)).toEqual(['u_new']);
+      }
+      const admin = as('boss', ['t1'], 't1', { posture: 'TENANT_ADMIN', permissions: ['organization_admin'] });
+      expect((await svc.getRequest(id, admin))!.pending_approvers).toEqual(['u9@example.com', 'u_new']);
+    });
+
+    it('an address no user holds is still mailed, and so is every address where no memberships are kept', async () => {
+      const id = await openOn(['u9@example.com']);
+      // Opening keeps no address nobody holds; a slate stored earlier may.
+      engine._tables['sys_approval_request'].find((r) => r.id === id)!.pending_approvers = 'u9@example.com,partner@elsewhere.test';
+      leave();
+      expect(await remind(id)).toEqual(['partner@elsewhere.test']);
+      engine._tables['sys_member'] = [];
+      expect(await remind(id)).toEqual(['partner@elsewhere.test', 'u9@example.com']);
+    });
+
+    it('one directory read for the notice, and none for a notice to people named by id', async () => {
+      const id = await openOn(['u9']);
+      const at = engine._finds.length;
+      expect(await remind(id)).toEqual(['u9']);
+      expect(engine._finds.slice(at).filter((f) => f.object === 'sys_user' && f.options?.where?.email)).toEqual([]);
+    });
+
+    it('a directory that cannot be read sends nothing to an address, says so, and the rest are told', async () => {
+      const id = await openOn(['u9@example.com', 'u_new']);
+      const find = engine.find.bind(engine);
+      (engine as any).find = async (object: string, options: any) => {
+        if (object === 'sys_user' && options?.where?.email) throw new Error('directory down');
+        return find(object, options);
+      };
+      expect(await remind(id)).toEqual(['u_new']);
+      expect(warnings.some((w) => w.includes('e-mail addresses of a notice'))).toBe(true);
     });
   });
 

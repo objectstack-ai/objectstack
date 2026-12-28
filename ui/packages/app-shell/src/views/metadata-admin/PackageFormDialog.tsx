@@ -26,7 +26,9 @@
  *
  * Create mode opens on the display name (objectui#12512): the id, namespace
  * and version are filled in for the author, each says so until edited, and
- * focusing one selects its whole value so typing replaces it.
+ * focusing one selects its whole value so typing replaces it. The namespace is
+ * the name's initials (objectstack#46286, `newAppNamespace.ts`), or follows an
+ * id the author typed, and carries a number when a package already holds it.
  *
  * The first step asks only for the name (objectstack#27833). The id,
  * namespace, version and type sit behind one collapsed Advanced disclosure,
@@ -47,7 +49,6 @@ import * as React from 'react';
 import { AlertTriangle, ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { ManifestSchema } from '@objectstack/spec/kernel';
-import { deriveNamespaceFromPackageId } from '@objectstack/spec/browser-safe';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { NAMESPACE_RE, isSpecPackageId } from '../studio-design/packages-io.js';
 import { PackageIdInput } from '../studio-design/PackageIdInput.js';
@@ -70,8 +71,9 @@ import { isStudioCatalogueLoaded } from '@object-ui/i18n/namespaces/studio';
 import { SchemaForm, type SchemaFormIssue } from './SchemaForm.js';
 import type { FormFieldSpec, FormViewSpec } from './form-spec.js';
 import { getPackageSchema, getPackageForm } from './package-schema.js';
-import { PackageDependenciesEditor, type DependencyMap } from './PackageDependenciesEditor.js';
+import { PackageDependenciesEditor, hasEmptyRange, type DependencyMap, type InstalledPackages } from './PackageDependenciesEditor.js';
 import { romanizeHan, romanizerPending, useHanRomanizer } from './romanizeHan.js';
+import { freeNamespace, proposeNamespace, proposeNamespaceFromId, readTakenNamespaces } from './newAppNamespace.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import type { NewAppStep } from '../studio-design/newAppDoor.js';
 import { withExpectedAdvisory } from '../../providers/saveAdvisoryToast.js';
@@ -255,8 +257,8 @@ function toIdSegment(raw: string): string {
  * `null` when the name yields no segment at all.
  *
  * A Chinese name derives through its pinyin (`romanizeHan`): `维修中心` gives
- * the segment `weixiu-zhongxin`, so `com.<org>.weixiu-zhongxin`, and the
- * namespace follows that id as it follows any other.
+ * the segment `weixiu-zhongxin`, so `com.<org>.weixiu-zhongxin`. The namespace
+ * is shorter and has its own rule (`proposeNamespace`).
  */
 export function deriveCreatePackageId(name: string, orgSlug: string | null | undefined): string | null {
   const nameSegment = toIdSegment(romanizeHan(name));
@@ -311,14 +313,60 @@ function dependenciesChanged(loaded: unknown, now: unknown): boolean {
   return keys.some((k) => !Object.prototype.hasOwnProperty.call(b, k) || a[k] !== b[k]);
 }
 
+/**
+ * The `dependencies` row the edit dialog opens with: the manifest's own, plus
+ * the one a caller asks to declare. A package already declared keeps its row
+ * and range; a stored value that is no plain map is left to the editor.
+ */
+function withDependency(declared: unknown, dependency: PackageDependencyPrefill): unknown {
+  if (declared === undefined || declared === null) return { [dependency.id]: dependency.range };
+  if (typeof declared !== 'object' || Array.isArray(declared)) return declared;
+  if (Object.prototype.hasOwnProperty.call(declared, dependency.id)) return declared;
+  return { ...declared, [dependency.id]: dependency.range };
+}
+
+const NONE_TAKEN: ReadonlySet<string> = new Set();
+
 /** Which filled-in create fields the author has edited (objectui#12512). */
 type Touched = { id: boolean; namespace: boolean; version: boolean };
 const UNTOUCHED: Touched = { id: false, namespace: false, version: false };
+
+/** The namespace a create draft proposes before any number: from the name, or from an id the author typed. */
+function proposedNamespace(draft: ManifestRecord, touched: Touched): string | null {
+  const id = String(draft.id ?? '');
+  return touched.id ? proposeNamespaceFromId(id) : proposeNamespace(String(draft.name ?? ''), id);
+}
+
+/**
+ * `draft` with the id and namespace the author has not edited filled in: the
+ * id from the display name, the namespace by {@link proposedNamespace}, with a
+ * number when it is in `taken`. The same draft when nothing moves.
+ */
+function withDerivedFields(
+  draft: ManifestRecord,
+  touched: Touched,
+  orgSlug: string | null,
+  taken: ReadonlySet<string>,
+): ManifestRecord {
+  const next = { ...draft };
+  if (!touched.id && draft.name !== undefined) next.id = deriveCreatePackageId(String(draft.name), orgSlug) ?? '';
+  if (!touched.namespace && next.id !== undefined) {
+    const proposed = next.id ? proposedNamespace(next, touched) : null;
+    next.namespace = proposed ? freeNamespace(proposed, taken) : '';
+  }
+  return next.id === draft.id && next.namespace === draft.namespace ? draft : next;
+}
 
 export type PackageFormMode = 'create' | 'edit' | 'view';
 
 /** A package manifest as a loose record (spec `ManifestSchema` shape). */
 export type ManifestRecord = Record<string, unknown>;
+
+/** One dependency the edit dialog fills in for the author: the package and the version range on it. */
+export interface PackageDependencyPrefill {
+  id: string;
+  range: string;
+}
 
 export interface PackageSaveResult {
   id: string;
@@ -371,7 +419,7 @@ function readEnvelopeUserMessage(payload: unknown): string {
  * property at a time so the carrier is legible from both ends: the catch cannot
  * recover either field from the message, and objectui#8051 turns on that.
  */
-export type ApiJsonError = Error & { status: number; userMessage: string };
+export type ApiJsonError = Error & { status: number; userMessage: string; code?: string };
 
 export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await authFetch(path, {
@@ -410,6 +458,11 @@ export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
     // the screen. Empty string when unmarked, which is the overwhelmingly
     // common case and everything the two package doors emit today.
     err.userMessage = readEnvelopeUserMessage(payload);
+    // objectstack#44947 — the envelope's `code` rides too, so a caller can
+    // tell refusals that share a status apart (`422 NAMESPACE_CONFLICT` is a
+    // taken name; another `422` is not), as `packageActions.tsx`'s `request`
+    // already lets its callers do.
+    if (typeof payload?.error?.code === 'string') err.code = payload.error.code;
     throw err;
   }
   return (payload?.data ?? payload) as T;
@@ -430,6 +483,8 @@ export function PackageFormDialog({
   manifest,
   onSaved,
   newApp,
+  dependency,
+  installed,
 }: {
   mode: PackageFormMode;
   open: boolean;
@@ -444,6 +499,14 @@ export function PackageFormDialog({
    * package.
    */
   newApp?: NewAppStep;
+  /**
+   * Edit mode only: a dependency to fill in as the dialog opens
+   * (objectstack#44767). It is part of the draft, so Save writes it; a package
+   * the manifest already declares gets no second row.
+   */
+  dependency?: PackageDependencyPrefill;
+  /** The listed packages, when the caller has read them ({@link PackageDependenciesEditor}). */
+  installed?: InstalledPackages;
 }) {
   const locale = useMetadataLocale();
   const schema = React.useMemo(() => getPackageSchema(), []);
@@ -471,12 +534,14 @@ export function PackageFormDialog({
   // author has since edited. One state, so a keystroke updates both together
   // and the derived marks render from state (objectui#12512):
   //   • id — follows the display name (objectui#11792) until typed into;
-  //   • namespace — follows the id (framework#2694) until typed into;
+  //   • namespace — follows the name, or an id typed by hand, until typed into;
   //   • version — the prefilled default until typed into.
   const [{ draft, touched }, setForm] = React.useState<{ draft: ManifestRecord; touched: Touched }>({
     draft: {},
     touched: UNTOUCHED,
   });
+  // The namespaces installed packages hold, read as create mode opens.
+  const [taken, setTaken] = React.useState<ReadonlySet<string>>(NONE_TAKEN);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   // objectstack#27833 — whether the author opened create mode's Advanced
@@ -490,6 +555,10 @@ export function PackageFormDialog({
   const [alsoApp, setAlsoApp] = React.useState(true);
   const offersApp = mode === 'create' && newApp !== undefined;
 
+  // The filled-in dependency, by value: a caller's fresh object is no change.
+  const dependencyId = dependency?.id;
+  const dependencyRange = dependency?.range ?? '';
+
   React.useEffect(() => {
     if (!open) return;
     if (createMode) {
@@ -502,26 +571,36 @@ export function PackageFormDialog({
       // don't pin a datasource on create.
       setForm({ draft: { version: '0.1.0', type: 'app' }, touched: UNTOUCHED });
     } else {
-      setForm({ draft: { ...(manifest ?? {}) }, touched: UNTOUCHED });
+      const seeded = { ...(manifest ?? {}) };
+      if (mode === 'edit' && dependencyId) {
+        seeded.dependencies = withDependency(seeded.dependencies, { id: dependencyId, range: dependencyRange });
+      }
+      setForm({ draft: seeded, touched: UNTOUCHED });
     }
     setError(null);
     setBusy(false);
     setDependenciesValid(true);
     setAdvancedOpen(false);
     setAlsoApp(true);
-  }, [open, createMode, manifest]);
+  }, [open, createMode, mode, manifest, dependencyId, dependencyRange]);
+
+  // A caller that fills in a dependency opened the dialog for that row: show it, with Save below it.
+  const dependenciesRef = React.useCallback(
+    (el: HTMLElement | null) => {
+      if (el && dependencyId) el.scrollIntoView?.({ block: 'start' });
+    },
+    [dependencyId],
+  );
 
   const handleDependenciesChange = React.useCallback((dependencies: DependencyMap, valid: boolean) => {
     setDependenciesValid(valid);
     setForm((prev) => ({ ...prev, draft: { ...prev.draft, dependencies } }));
   }, []);
 
-  // On create, keep `namespace` in sync with the id (deriveNamespaceFromPackageId)
-  // until the user edits the namespace field themselves — mirroring the old
-  // create form's behaviour (framework#2694). SchemaForm hands us the full next
-  // value, so we diff id/namespace to decide. The id itself follows the display
-  // name the same way until the author edits it (objectui#11792), and a
-  // derived id moves the namespace exactly as a typed one does.
+  // On create, the id follows the display name until the author edits it
+  // (objectui#11792), and the namespace follows the name, or an id typed by
+  // hand, until the author edits that (`withDerivedFields`). SchemaForm hands
+  // us the full next value, so we diff it to see which field was typed into.
   const handleChange = React.useCallback(
     (next: ManifestRecord) => {
       if (!createMode) {
@@ -531,59 +610,62 @@ export function PackageFormDialog({
       setForm(({ draft: prev, touched: was }) => {
         const touchedNow = { ...was };
         if (next.version !== prev.version) touchedNow.version = true;
-        let id = next.id;
-        if (!touchedNow.id && next.name !== prev.name) {
-          id = deriveCreatePackageId(String(next.name ?? ''), orgSlug) ?? '';
-        }
-        let namespace = next.namespace;
-        if (namespace !== prev.namespace) {
-          // Direct edit — stop tracking the id and sanitize to the allowed
+        let draftNow = next;
+        if (next.namespace !== prev.namespace) {
+          // Direct edit — stop following the name and sanitize to the allowed
           // namespace alphabet (lowercase letters, digits, underscore).
           touchedNow.namespace = true;
-          namespace = String(namespace ?? '')
+          const namespace = String(next.namespace ?? '')
             .toLowerCase()
             .replace(/[^a-z0-9_]/g, '');
+          draftNow = { ...next, namespace };
         }
-        if (!touchedNow.namespace && id !== prev.id) {
-          namespace = deriveNamespaceFromPackageId(String(id ?? '')) ?? '';
-        }
-        return { draft: { ...next, id, namespace }, touched: touchedNow };
+        return { draft: withDerivedFields(draftNow, touchedNow, orgSlug, taken), touched: touchedNow };
       });
     },
-    [createMode, orgSlug],
+    [createMode, orgSlug, taken],
   );
 
   // The create-mode id field (PackageIdInput) reports the sanitized id alone.
   // Typing into it ends the name derivation for this opening of the dialog;
-  // the namespace keeps following the id exactly as above.
-  const handleIdChange = React.useCallback((id: string) => {
-    setForm(({ draft: prev, touched: was }) => {
-      const touchedNow = was.id ? was : { ...was, id: true };
-      if (id === prev.id) return { draft: prev, touched: touchedNow };
-      const namespace = touchedNow.namespace ? prev.namespace : (deriveNamespaceFromPackageId(id) ?? '');
-      return { draft: { ...prev, id, namespace }, touched: touchedNow };
-    });
-  }, []);
+  // the namespace then follows the typed id.
+  const handleIdChange = React.useCallback(
+    (id: string) => {
+      setForm(({ draft: prev, touched: was }) => {
+        const touchedNow = was.id ? was : { ...was, id: true };
+        if (id === prev.id) return { draft: prev, touched: touchedNow };
+        return { draft: withDerivedFields({ ...prev, id }, touchedNow, orgSlug, taken), touched: touchedNow };
+      });
+    },
+    [orgSlug, taken],
+  );
 
   // The pinyin dictionary a Chinese name derives through loads on first use;
   // the version it hands back moves when it lands, re-deriving below.
   const romanizerVersion = useHanRomanizer(String(draft.name ?? ''));
 
+  React.useEffect(() => {
+    if (!open || !createMode) return;
+    let current = true;
+    void readTakenNamespaces().then((read) => {
+      if (current && read.size > 0) setTaken(read);
+    });
+    return () => {
+      current = false;
+    };
+  }, [open, createMode]);
+
   // The active organization can arrive after the author has typed the name
   // (the session's organization list loads on its own schedule), and so can
-  // the pinyin dictionary; an id still following the name picks either up then.
+  // the pinyin dictionary and the namespaces already taken; a field still
+  // filled in for the author picks any of them up then.
   React.useEffect(() => {
     if (!open || !createMode) return;
     setForm((prev) => {
-      const { draft: was, touched: t } = prev;
-      const name = String(was.name ?? '');
-      if (t.id || !name.trim()) return prev;
-      const id = deriveCreatePackageId(name, orgSlug) ?? '';
-      if (id === was.id) return prev;
-      const namespace = t.namespace ? was.namespace : (deriveNamespaceFromPackageId(id) ?? '');
-      return { draft: { ...was, id, namespace }, touched: t };
+      const next = withDerivedFields(prev.draft, prev.touched, orgSlug, taken);
+      return next === prev.draft ? prev : { ...prev, draft: next };
     });
-  }, [open, createMode, orgSlug, romanizerVersion]);
+  }, [open, createMode, orgSlug, romanizerVersion, taken]);
 
   // The help line SchemaForm would have shown under the id: the localized row
   // when there is one, else the spec's own `.describe()` (see package-schema).
@@ -609,7 +691,8 @@ export function PackageFormDialog({
   // Namespace is required on create (framework#2694): every object name is
   // prefixed with it. On edit it's immutable and not resubmitted.
   const nsOk = !createMode || NAMESPACE_RE.test(String(draft.namespace ?? '').trim());
-  const canSubmit = !readOnly && nameOk && versionOk && idOk && nsOk && dependenciesValid && !busy;
+  const rangesOk = !hasEmptyRange(draft.dependencies);
+  const canSubmit = !readOnly && nameOk && versionOk && idOk && nsOk && dependenciesValid && rangesOk && !busy;
 
   // objectui#12512 — every field that keeps Create disabled says why under its
   // row. The spec form already does for the name and the version, and the id
@@ -666,8 +749,18 @@ export function PackageFormDialog({
         // No `scope` reaches the install door, even from a draft that holds
         // one: the create form offers none and the server defaults it.
         const { scope: _scope, ...authored } = draft;
+        let namespace = String(draft.namespace ?? '').trim();
+        const proposed = touched.namespace ? null : proposedNamespace(draft, touched);
+        if (proposed) {
+          // Read again: a package created since the dialog opened, or a click
+          // before the first read answered, must not cost the author a refusal.
+          const takenNow = new Set([...taken, ...(await readTakenNamespaces())]);
+          namespace = freeNamespace(proposed, takenNow);
+          setTaken(takenNow);
+        }
         const manifestBody: ManifestRecord = {
           ...authored,
+          namespace,
           id: String(draft.id ?? '').trim(),
           name: String(draft.name ?? '').trim(),
           version: versionStr,
@@ -680,7 +773,7 @@ export function PackageFormDialog({
         const appStep = offersApp && alsoApp ? newApp : undefined;
         let appName: string | null = null;
         if (appStep) {
-          const reserved = await appStep.reserve(String(draft.namespace ?? '').trim());
+          const reserved = await appStep.reserve(namespace);
           if ('taken' in reserved) {
             setError(tFormat('engine.studio.newApp.nameTaken', locale, reserved.taken));
             setAdvancedOpen(true);
@@ -826,13 +919,15 @@ export function PackageFormDialog({
   // help line falls back to the spec's `.describe()` as the form's would.
   const dependenciesRow = findFormField(form, 'dependencies');
   const dependenciesEditor = dependenciesRow ? (
-    <section className="rounded-md border border-border/40 bg-card/30 p-4">
+    <section ref={dependenciesRef} className="rounded-md border border-border/40 bg-card/30 p-4">
       <PackageDependenciesEditor
         label={dependenciesRow.label ?? dependenciesRow.field}
         help={dependenciesRow.helpText ?? ManifestSchema.shape.dependencies.description}
         value={draft.dependencies}
         onChange={handleDependenciesChange}
         readOnly={readOnly}
+        packageId={createMode ? undefined : String(manifest?.id ?? '')}
+        installed={installed}
         locale={locale}
       />
     </section>
@@ -926,7 +1021,7 @@ export function PackageFormDialog({
                 data-testid="package-form-advanced"
               >
                 <CollapsibleTrigger
-                  className="group flex w-full items-center justify-between gap-2 p-4 text-left"
+                  className="group flex w-full items-center justify-between gap-2 p-4 text-start"
                   data-testid="package-form-advanced-toggle"
                 >
                   <span>
@@ -956,7 +1051,7 @@ export function PackageFormDialog({
                   >
                     <Label htmlFor={idInputId} className="text-sm font-medium">
                       {t('engine.packages.create.id', locale)}
-                      <span className="ml-0.5 text-destructive" aria-hidden="true">
+                      <span className="ms-0.5 text-destructive" aria-hidden="true">
                         *
                       </span>
                     </Label>
@@ -990,7 +1085,7 @@ export function PackageFormDialog({
                   </DerivedField>
                   <DerivedField
                     derived={!touched.namespace}
-                    hint={t('engine.packages.nsRule.derived', locale)}
+                    hint={t(touched.id ? 'engine.packages.nsRule.derived' : 'engine.packages.idRule.derived', locale)}
                     testId="package-form-namespace"
                   >
                     <div className={FLUSH_SECTION}>

@@ -285,6 +285,7 @@ export async function resolveCallerPosture(
     tenantAnchorIsPhantom: false,
     externalOrganizationScopeUndeclared: false,
     owdOpensRowWrites: false,
+    unownedBusinessObject: false,
     requiredPermissions: EMPTY_REQUIRED_PERMISSIONS,
     fieldRequiredPermissions: posture.fieldRequiredPermissions,
     fieldMaskingRules: posture.fieldMaskingRules,

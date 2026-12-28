@@ -20,6 +20,7 @@ export const ptBR: TranslationData = {
         nav_workbench_tasks: { label: 'Tarefas' },
         nav_workbench_notes: { label: 'Notas' },
         nav_workbench_approvals: { label: 'Aprovações' },
+        nav_workbench_people: { label: 'Pessoas' },
       },
     },
     account: {
@@ -135,6 +136,8 @@ export const ptBR: TranslationData = {
         nav_search_terms: { label: 'Termos de pesquisa' },
         nav_settings_lifecycle: { label: 'Retenção de dados', keywords: ['Ciclo de vida dos dados'] },
         nav_recycle_bin: { label: 'Lixeira' },
+        nav_job_runs: { label: 'Execuções de tarefas' },
+        nav_settings_failing_jobs: { label: 'Tarefas com falha' },
         nav_public_forms: { label: 'Formulários públicos' },
         nav_notification_preferences: { label: 'Preferências de notificação' },
         nav_notification_templates: { label: 'Modelos de notificação' },
@@ -206,6 +209,11 @@ export const ptBR: TranslationData = {
     'com.objectstack.organization-customization': { name: 'Personalizações da organização' },
   },
 
+  books: {
+    setup_manual: { label: 'Manual de configuração', groups: { all: { label: 'Documentação' } } },
+    studio_manual: { label: 'Manual do App Studio', groups: { all: { label: 'Documentação' } } },
+  },
+
   dashboards: {
     system_overview: {
       label: 'Visão geral do sistema',
@@ -232,6 +240,7 @@ export const ptBR: TranslationData = {
 
   datasets: {
     sys_user_metrics: {
+      label: 'Métricas de usuários',
       measures: {
         user_count: {
           label: 'Número de usuários',
@@ -240,6 +249,7 @@ export const ptBR: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: 'Métricas de organizações',
       measures: {
         org_count: {
           label: 'Número de organizações',
@@ -248,6 +258,7 @@ export const ptBR: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: 'Métricas de sessões',
       measures: {
         session_count: {
           label: 'Número de sessões',
@@ -256,6 +267,7 @@ export const ptBR: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: 'Métricas de instalações de pacotes',
       measures: {
         package_count: {
           label: 'Número de instalações',
@@ -264,6 +276,7 @@ export const ptBR: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: 'Métricas do log de auditoria',
       dimensions: {
         action: {
           label: 'Tipo de ação',

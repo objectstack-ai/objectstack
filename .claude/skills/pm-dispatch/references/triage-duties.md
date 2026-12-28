@@ -41,7 +41,7 @@
 - 三类同欠 `reach:`,分诊只把关不测;观察、休眠、零拉动 ⛔ 不立卡、不进收口卡、无配额。
 - 首触序(唯此一处):⓪ 读 `Paused lines`;① 存在测试,审计答 `If-never-done:`;② 一条路:答 `nothing` ⇒ 关或折为清扫卡一行,余入队;③ 定级。「立卡人的级照旧」⛔ 非存在答案。答 `nothing` 而不关只两种:中 p3 首触标准留条;`area:fleet` 卡说得出落地后车队哪个决策或动作不同(北极星「Instruments serve the fleet」,说不出即不接、照关)。其审计同行接 `kept: 类 — 证据`、照级入队,类闭集 `maintainer-directed`(维护者直派,引原话)·`irreversible`·`deadline`(不可逆、硬时限)·`fleet-decision`;留条余项有值可答,在飞卡不动。
 - 缺 `reach:` 且非例外 ⇒ 定 `priority:p3`,并入收口卡或清扫卡,⛔ 不单独派发;缺 `reach:` 本身非关因,关否照下条。
-- p3 首触标准:仅对已定 p3;`filing-gate.md` 定级判据胜之,⛔ 不及其〈读数判据〉半径外。关条中且留条不中 ⇒ 关 not_planned、写理由,胜本文与该文诸不关条(下条除外);余皆留。关条:无客户/用户影响(仅 pin、jsdoc 措辞、内部重构、测试标题改写)、纯补记的 ADR 文本;读数过时、已取代或已交付;按 `reach:` 两形无一可测的边角(如双持有者边缘、路径段内换行);仅极端巧合或罕见边缘可达、重试一次或简单绕过即好、无错误或重复数据、无安全影响。留条:常规使用即碰的缺陷、已发布文档/技能、安全项、维护者直派、open PR 承载或席位已接、不可逆或有硬时限。
+- p3 首触标准:仅对已定 p3;`filing-gate.md` 定级判据胜之,⛔ 不及其〈读数判据〉半径外。关条中且留条不中 ⇒ 关 not_planned、写理由,胜本文与该文诸不关条(评测条除外);余皆留。关条:无客户/用户影响(仅 pin、jsdoc 措辞、内部重构、测试标题改写)、纯补记的 ADR 文本;读数过时、已取代或已交付;按 `reach:` 两形无一可测的边角(如双持有者边缘、路径段内换行);仅极端巧合或罕见边缘可达、重试一次或简单绕过即好、无错误或重复数据、无安全影响。留条:常规使用即碰的缺陷、已发布文档/技能、安全项、维护者直派、open PR 承载或席位已接、不可逆或有硬时限。
 - 影响评测(场景卡、打分器、`skill-evals`、评测记录)的卡在分诊任一关卡路径 ⛔ 不关 not_planned;并入他卡或清扫卡照行。
 - 与 `main` 矛盾的 ADR 文本成周 ADR 卡一行,新立单条 ADR 修订卡首触移入、照折叠关卡;出货 `skills/**` 文本说错或漏写已落地规则是 `Bug`,照 `filing-gate.md` 出货面条定级,⛔ 不按无影响关。
 - 先修复:正文被 sanitizer 截断的卡不可派发,评论修复指令后跳过。
@@ -61,7 +61,7 @@
 - 每张留一条英文审计评论(`Triage: lands in …; rationale: …`),定级行后接 `· size XS|S|M|L`;审计必带行首 `If-never-done:`,值闭集 `customer-visible`·`wrong-data`·`security`·`eval`·`shipped-text`·`blocks #N`·`nothing`,除 `nothing` 外写证据(入口与所见);p3 带 `pm:queue`/`pm:blocked` 而缺、或答 `nothing` 无 `kept:` 类,`label-write.mjs` 拒收;`fleet-decision` 只认 `area:fleet` 卡;fleet 源 p3 新卡 `issue-create.mjs` 同问。
 - size:XS 一句、常量或标签;S 一文件或一机制连其 pin;M 一模块内多文件,或模块连其测试与文档;L 跨模块或包,或需设计裁定;XS/S 合清扫卡准入(`filing-gate.md`)⇒ 首触与日巡写成清扫卡一行,并入当时照折叠关 `duplicate`;M 留单卡;L 派发前拆分或入专题/决策箱。size 是批次与派发 effort 的参考;认领改须 Container & model 行带 `size-override: <理由>`,⛔ 永不改级。
 - 首触与日巡并入清扫卡一律走 `scripts/pm/fold-card.mjs`:一笔加行、折叠评论、关 `duplicate` 并回读;`--return` 划行重开;清扫卡每 `area:*` 一张常驻,⛔ 不按周换卡;行入修复落地仓的卡;分诊只追加行,⛔ 不改写既有正文。
-- 行并入满 4 周未出货 ⇒ 分诊重判后默认关 not_planned;有客户可见效应 ⇒ 改立单卡 p2;影响评测的行照上文评测条。5 行、7 天、4 周三数落地两周后先复测吞吐,再议调整。
+- 行并入满 4 周未出货 ⇒ 分诊重判后默认关 not_planned;有客户可见效应 ⇒ 改立单卡 p2;影响评测的行照评测条。5 行、7 天、4 周三数落地两周后先复测吞吐,再议调整。
 - 审计评论可另带 `Fold-with: #N` 行提议折叠。
 - 改作者可写面(种类非 `none` 或带 `(narrowing)`)的卡,首触 done-when 写 skills+docs+eval;ADR/技能文本携带注记 ⛔ 不挂实施卡;技能每实施 PR 一 `domain:skills` 卡,ADR 由落地席合并后追加周 ADR 卡。
 - 查重/shadow 检查先按文件/机制查本仓与姊妹仓 open 卡(含 `pm:dispatched`),再跟引用与关键词;首触与每日一遍 `pm:queue`:修复与 open、无认领、未开工的卡同机制或同文件 ⇒ 不分车道成其一行(中继`issue_patch`),本卡关 `duplicate`(`duplicate_of` 承载卡)、关卡行点名本卡诉求;同一发现则证据搬先卡。本文「折叠」除 `Fold-with:` 外皆指此并卡,⛔ 不过派发折叠五门与五卡上限。

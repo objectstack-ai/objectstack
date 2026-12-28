@@ -43,6 +43,7 @@ import {
     ACCESS_IMPACT_DEFAULT_LIMIT,
     type AccessImpactRequestParsed,
 } from '@objectstack/spec/security';
+import { companyDefaultVisibilityRefusal } from '@objectstack/spec/data';
 import { customizationPackageId } from '@objectstack/spec/kernel';
 import type { ISecurityService } from '@objectstack/spec/contracts';
 import { metaWriteCapabilityVerdict, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
@@ -227,6 +228,9 @@ export async function handleAccessImpactRequest(
             if (!entry.adjustable) {
                 return refused(deps, `Object '${object}' takes no default visibility adjustment (${entry.reason}).`, entry.reason ?? 'not_adjustable');
             }
+            // The saving door refuses "own company" where no record names one: no list for a change nobody can save.
+            const refusal = companyDefaultVisibilityRefusal(registry.getObjectOwner?.(object)?.definition ?? registry.getObject(object), sharingModel);
+            if (refusal !== undefined) return refused(deps, refusal, 'records_name_no_company');
             plan = {
                 kind: 'sharing_model', object, ...(entry.package ? { package: entry.package } : {}),
                 from: entry.effective, to: sharingModel ?? entry.appDefault,

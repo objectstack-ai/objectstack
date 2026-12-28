@@ -2,10 +2,9 @@
  * Português (pt-BR) — the lazy `settings-pages` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/pt-BR.ts`, holding only the
- * `linkedAccounts`, `connectorConnections` and `publicFormsSetup` groups, which
- * `./index.ts` deep-merges into an i18next instance when a page that reads them
- * mounts. `./index.ts` says what the namespace is, why it is lazy, and which
- * gates read this file.
+ * groups `SETTINGS_PAGES_NAMESPACE_GROUPS` in `./index.ts` names, which that
+ * file deep-merges into an i18next instance when a page that reads them mounts.
+ * It says what the namespace is, why it is lazy, and which gates read this file.
  *
  * ⛔ Keep the declaration `const pt = { … }` and `export default pt`:
  * the i18n gates under `ui/scripts/` read this file by AST under that name.
@@ -162,6 +161,104 @@ const pt = {
     afterSubmitFlows: "notificado por {{names}}",
     afterSubmitUnreadable: "Após o envio: não foi possível ler",
     afterSubmitHowTo: "Como configurar",
+  },
+  // The account app's Mobile App page (app-shell `MobileAppPage`): the QR code
+  // and link that connect the ObjectOS mobile app to this server.
+  mobileApp: {
+    title: "Aplicativo móvel",
+    subtitle: "Conecte o aplicativo móvel ObjectOS a este servidor",
+    scanHint: "Abra o aplicativo móvel ObjectOS e escaneie este código para conectá-lo a este servidor.",
+    qrAlt: "Código QR que conecta o aplicativo móvel ObjectOS a este servidor",
+    linkLabel: "Link de conexão",
+    copy: "Copiar link",
+    copied: "Link copiado",
+    privacy: "O código contém apenas o endereço deste servidor, nunca a sua conta.",
+    loadFailed: "Não foi possível ler o endereço público deste servidor. Recarregue a página para tentar novamente.",
+    unreachableTitle: "Um celular não consegue acessar o endereço deste servidor",
+    unreachableBody: "O endereço deste servidor é {{address}}, um endereço local ou privado que um celular não consegue abrir, então nenhum código é exibido. Defina {{setting}} no servidor com o endereço público dele, por exemplo {{example}}, e reinicie-o.",
+    insecureTitle: "O endereço deste servidor não usa HTTPS",
+    insecureBody: "O endereço deste servidor é {{address}}. O aplicativo móvel faz login por ele, então ele precisa usar HTTPS, e nenhum código é exibido. Sirva este servidor por HTTPS, defina {{setting}} com o endereço https:// dele, por exemplo {{example}}, e reinicie-o.",
+    unpublishedTitle: "Este servidor não publica seu endereço público",
+    unpublishedBody: "Nenhum código é exibido: este servidor ainda não oferece seu endereço público ao aplicativo móvel. Atualize o servidor para uma versão compatível.",
+  },
+  notificationSettings: {
+    title: "Configurações de notificação",
+    subtitle: "Escolha quais notificações você recebe e por quais canais",
+    loading: "Carregando suas configurações de notificação…",
+    loadFailed: "Não foi possível ler suas configurações de notificação. Recarregue a página para tentar novamente.",
+    saveFailed: "A alteração não foi salva: {{reason}}",
+    readOnly: "Você pode ver estas configurações, mas suas permissões não permitem alterá-las. Um administrador da sua organização pode alterá-las por você.",
+    general: "Geral",
+    generalWarning: "Alterar o resumo ou o horário silencioso salva sua própria configuração geral. A partir daí ela vale para todo tópico e canal que você não configurou, no lugar dos padrões da sua organização.",
+    digest: "Resumo",
+    digestNone: "Sem resumo",
+    digestDaily: "Diário",
+    digestWeekly: "Semanal",
+    quietHours: "Horário silencioso",
+    save: "Salvar",
+    matrix: "Tópicos e canais",
+    topic: "Tópico",
+    allTopics: "Todos os tópicos",
+    alwaysDelivered: "Sempre entregue",
+    notConfigured: "Não configurado",
+    toggleLabel: "{{topic}} por {{channel}}",
+    sourceOwn: "Sua configuração",
+    sourceDefault: "Padrão da organização",
+    sourceBuiltin: "Padrão",
+    sourceMandatory: "Obrigatório",
+    followOrganization: "Seguir a configuração da organização",
+    followOrganizationFor: "{{setting}}: seguir a configuração da organização",
+  },
+  slackLink: {
+    title: "Mensagens diretas do Slack",
+    loading: "Lendo seu vínculo com o Slack…",
+    loadFailed: "Não foi possível ler seu vínculo com o Slack: {{reason}}",
+    notInstalled: "O Slack não está instalado na sua organização. Um administrador da sua organização o instala na Configuração antes que você possa se conectar.",
+    revoked: "O Slack recusou o token de {{workspace}}, então nenhuma notificação chega a você pelo Slack agora. Um administrador da sua organização o define novamente na Configuração.",
+    notLinked: "Conecte seu usuário do Slack em {{workspace}} para receber suas notificações lá como mensagens diretas.",
+    connect: "Conectar o Slack",
+    noMatch: "O Slack não propôs nenhum usuário em {{workspace}}. Um vínculo só é proposto para o seu e-mail verificado, com um usuário do Slack desse workspace com o mesmo e-mail que não esteja vinculado a mais ninguém aqui.",
+    proposed: "O Slack encontrou um usuário em {{workspace}} com o seu e-mail verificado. Confirme para receber suas notificações lá como mensagens diretas; o usuário do Slack é mostrado quando você confirmar.",
+    confirm: "Confirmar",
+    cancel: "Cancelar",
+    proposeAgain: "Solicitar uma nova proposta",
+    linked: "Conectado a {{workspace}} como {{slackUser}}.",
+    linkedAt: "Conectado {{at}}",
+    disconnect: "Desconectar",
+  },
+  slackSetup: {
+    title: "Mensagens diretas do Slack",
+    subtitle: "Instale o aplicativo do Slack da sua organização para que as notificações cheguem às pessoas como mensagens diretas do Slack, e gerencie quem está conectado.",
+    notAllowed: "Gerenciar o Slack exige a capacidade {{capability}} na sua organização atual, que os administradores dela têm.",
+    loading: "Lendo o Slack…",
+    install: "Instalação",
+    workspace: "Instalado em {{workspace}} ({{workspaceId}})",
+    statusActive: "Ativo",
+    statusRevoked: "Token recusado",
+    notInstalled: "O Slack não está instalado nesta organização.",
+    revokedHint: "O Slack recusou o token, então nada é entregue pelo Slack. Defina o token novamente para retomar.",
+    token: "Token do bot",
+    tokenReplace: "Novo token do bot",
+    tokenHint: "O token do bot do seu aplicativo do Slack. O Slack o verifica antes de salvá-lo; ele é armazenado criptografado e nunca mais é exibido.",
+    installAction: "Instalar",
+    saveToken: "Salvar token",
+    installed: "O Slack aceitou o token para {{workspace}}.",
+    uninstall: "Remover o Slack",
+    uninstallTitle: "Remover o Slack desta organização?",
+    uninstallBody: "Todos os vínculos com {{workspace}} são removidos, e cada pessoa vinculada é avisada por mensagem no aplicativo e por e-mail. As notificações deixam de chegar a qualquer pessoa pelo Slack.",
+    uninstalled: "O Slack foi removido desta organização.",
+    links: "Pessoas conectadas",
+    noLinks: "Ninguém está conectado ao Slack.",
+    linksCapped: "O servidor lista no máximo {{cap}} vínculos, então esta lista pode estar incompleta.",
+    colPerson: "Pessoa",
+    colSlackUser: "Usuário do Slack",
+    colLinkedAt: "Conectado",
+    proposedLink: "Proposto, ainda não confirmado",
+    remove: "Remover",
+    removeTitle: "Remover este vínculo com o Slack?",
+    removeBody: "{{person}} é avisado por mensagem no aplicativo e por e-mail, e pode se conectar novamente nas configurações de notificação.",
+    linkRemoved: "O vínculo com o Slack de {{person}} foi removido.",
+    cancel: "Cancelar",
   },
 };
 

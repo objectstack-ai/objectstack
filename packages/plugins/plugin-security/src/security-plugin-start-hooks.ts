@@ -71,8 +71,15 @@ import {
   type DeclaredSharingRuleReader,
 } from './access-upgrade-report.js';
 import { AGENT_CEILING_PLAN_SERVICE, createAgentCeilingPlanService } from './access-upgrade-agent-ceiling.js';
+import { reportExternalGrantsWithoutRowRule, type ExternalRowRuleReportHost } from './external-row-rule-report.js';
 import { reportUpgradeImpact, SETTINGS_SERVICE, type SettingsManifestReader } from './upgrade-impact-report.js';
 import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notification-topics.js';
+import {
+  ADMINISTRATOR_NOTICE_SERVICE,
+  deliverUpgradeReport,
+  type AdministratorNoticeService,
+  type UpgradeReportNotifier,
+} from './upgrade-report-delivery.js';
 import { applyManagedWriteDenies } from './managed-object-write-denies.js';
 import { reportPackagedPermissionSetOverlays } from './packaged-permission-set-overlay-detection.js';
 import { registerObjectPostureGate } from './object-posture-gate.js';
@@ -93,14 +100,14 @@ import {
 
 /**
  * The `SecurityPlugin` members the function below reads or writes — every one
- * of them, and no other; the function's `this` is the `Pick` of them. Each is
- * typed AS the class member (an indexed access on the class), so a change to a
- * member's signature on the class is a change here too, and naming a member the
- * class does not have is a compile error. Fields the run only reads are
+ * of them, and no other, the ones the external row rule report asks included.
+ * Each is typed AS the class member (an indexed access on the class), so a
+ * change to a member's signature on the class is a change here too, and naming
+ * a member the class does not have is a compile error. Fields the run only reads are
  * `readonly` here; `claimTargetAdminUserId`, which it writes, is not. See the
  * module header for which members are getters and which is a get/set pair.
  */
-export interface StartHooksHost {
+export interface StartHooksHost extends ExternalRowRuleReportHost {
   readonly bootstrapPermissionSets: SecurityPlugin['bootstrapPermissionSets'];
   claimTargetAdminUserId: SecurityPlugin['claimTargetAdminUserId'];
   readonly metadata: SecurityPlugin['metadata'];
@@ -112,7 +119,7 @@ export interface StartHooksHost {
 
 /** The registrations `SecurityPlugin#start` makes after the authorization middleware, in that order; the comments inside are their contract. */
 export function registerStartHooks(
-  this: Pick<StartHooksHost, 'bootstrapPermissionSets' | 'claimTargetAdminUserId' | 'declareEveryone' | 'deploymentAcceptance' | 'deploymentOrgScopingEntitlement' | 'metadata' | 'tenancyPosture'>,
+  this: StartHooksHost,
   ctx: PluginContext,
   ql: IObjectQLEngine,
 ): void {
@@ -498,7 +505,7 @@ export function registerStartHooks(
         });
       }
     });
-    // The three reports read and say; no request waits for what they find, so
+    // The four reports read and say; no request waits for what they find, so
     // the boot does not either. After the boot, hence after the carry above.
     afterBoot('security: catalog reference report', async () => {
       try {
@@ -510,6 +517,20 @@ export function registerStartHooks(
         ctx.logger.warn(
           '[security] the catalog reference report did not run — assignments and grants whose names the ' +
             'security catalog does not resolve go unreported for this boot',
+          { error: (e as Error)?.message },
+        );
+      }
+    });
+    afterBoot('security: external row rule report', async () => {
+      // [ADR-0090 D11] The business objects without an owner that an external
+      // member holds read on and no row rule for. It writes and refuses
+      // nothing. See `external-row-rule-report.ts`.
+      try {
+        await reportExternalGrantsWithoutRowRule(ql as any, this, ctx.logger);
+      } catch (e) {
+        ctx.logger.warn(
+          '[security] the external row rule report did not run — an object external members hold read on and read no ' +
+            'record of goes unreported for this boot',
           { error: (e as Error)?.message },
         );
       }
@@ -718,6 +739,25 @@ export function registerStartHooks(
   } else {
     void runOrgAdminBackfill();
   }
+
+  // [#45484] The upgrade reports' delivery as a service, for a package that may
+  // not depend on this one: service-job tells the administrators through it that
+  // a job keeps failing. Messaging and the posture are read at every call.
+  ctx.registerService(ADMINISTRATOR_NOTICE_SERVICE, {
+    deliver: (notice) => {
+      let messaging: Partial<UpgradeReportNotifier> | undefined;
+      try {
+        messaging = ctx.getService<Partial<UpgradeReportNotifier>>('messaging') ?? undefined;
+      } catch {
+        // No messaging service: the delivery says so in the log.
+      }
+      return deliverUpgradeReport(ql as any, {
+        messaging: typeof messaging?.emit === 'function' ? (messaging as UpgradeReportNotifier) : undefined,
+        walled: postureEnforcesWall(this.tenancyPosture),
+        logger: ctx.logger,
+      }, notice);
+    },
+  } satisfies AdministratorNoticeService);
 
   // The two upgrade reports' topics, registered for the topic pickers. On
   // `kernel:ready`, where every service is registered, and feature-detected:

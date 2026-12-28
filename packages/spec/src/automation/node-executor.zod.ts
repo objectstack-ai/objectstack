@@ -67,9 +67,9 @@ export const WaitResumePayloadSchema = lazySchema(() => z.object({
   /** Timestamp of the resume event */
   resumedAt: z.string().datetime().describe('ISO 8601 timestamp of the resume event'),
 
-  /** Additional variables to merge into flow context on resume */
+  /** Variables the paused step asked for. A `wait` asks for none: data that comes with its event is the resume's `output`. */
   variables: z.record(z.string(), z.unknown()).optional()
-    .describe('Variables to merge into flow context upon resume'),
+    .describe('Variables the paused step asked for. A wait step asks for none, and a resume that sends it any is refused: data that comes with the event goes in the resume\'s output, kept under the step id'),
 }).describe('Payload for resuming a paused wait node'));
 
 export type WaitResumePayload = z.input<typeof WaitResumePayloadSchema>;

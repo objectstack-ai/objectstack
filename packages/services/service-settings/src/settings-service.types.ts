@@ -719,7 +719,8 @@ export interface SettingsServiceOptions {
    * service constructed without this flag keeps that reading byte for byte.
    * Only a caller that knows a bind is pending can distinguish the two, so only
    * a caller that knows says so. `SettingsServicePlugin` sets it in `init()`
-   * and clears it on BOTH branches of its `kernel:ready` hook.
+   * and clears it on BOTH branches of its `kernel:ready` hook. It opens READS
+   * earlier, in `start()` (`bindSettingsReads`); writes wait for that hook.
    */
   engineBindPending?: boolean;
   /** Object name backing the K/V store. Defaults to 'sys_setting'. */
@@ -834,9 +835,10 @@ export class SettingsCryptoUnavailableError extends Error {
  *
  * ## Who was in that window
  *
- * `SettingsServicePlugin` binds the engine from a `kernel:ready` hook it
- * registers in `start()`. Every plugin's `init()` runs before any plugin's
- * `start()`, and hooks fire in registration order (`hooks.get(name).push(...)`
+ * `SettingsServicePlugin` opens writes from a `kernel:ready` hook it registers
+ * in `start()`. (It lets reads through to the engine from `start()` on; a write
+ * is refused until that hook all the same.) Every plugin's `init()` runs before
+ * any plugin's `start()`, and hooks fire in registration order (`hooks.get(name).push(...)`
  * in `packages/core/src/kernel-base.ts`, dispatched in array order) — so every
  * `kernel:ready` hook registered from an `init()` runs INSIDE the window. That
  * is an ordinarily-occupied position, not a hypothetical one:
@@ -887,11 +889,11 @@ export class SettingsEngineNotBoundError extends Error {
   ) {
     super(
       `Refusing to write settings ${keys.length === 1 ? 'key' : 'keys'} ` +
-        `${keys.map((k) => `'${namespace}.${k}'`).join(', ')}: the SettingsService data ` +
-        'engine is not bound yet, so the write would resolve successfully while nothing ' +
-        'reached `sys_setting`. SettingsServicePlugin binds the engine from a `kernel:ready` ' +
-        'hook registered in its `start()`, and hooks fire in registration order — so every ' +
-        '`kernel:ready` hook registered from a plugin `init()` runs inside this window. ' +
+        `${keys.map((k) => `'${namespace}.${k}'`).join(', ')}: the settings service accepts ` +
+        'no write until the server is ready. SettingsServicePlugin opens writes from a ' +
+        '`kernel:ready` hook registered in its `start()`, and hooks fire in registration ' +
+        'order — so every plugin `init()` and `start()`, and every ' +
+        '`kernel:ready` hook registered from an `init()`, runs inside this window. ' +
         'Move the write to `kernel:bootstrapped` (or later), which fires strictly after every ' +
         '`kernel:ready` handler has settled. Reads are unaffected.',
     );

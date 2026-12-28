@@ -19,7 +19,10 @@
  *  - two shippers and no package-unbound row: the refusal naming both stands;
  *  - a row bound to a package beside the package-unbound one (a shipper's
  *    own copy or its pair's: the bare save edits that package's row, or
- *    refuses two): the reads stay as they were (contract review M1);
+ *    refuses two): the reads stay as they were (contract review M1). A
+ *    disabled package's row, or its pair's, is none of these: the bare save
+ *    edits the package-unbound row beside it, so the reads serve that row
+ *    ({@link countedRowsOf}; FROM `main` c1ee52aa, `409` naming both shippers);
  *  - a disabled shipper counts for nothing (ruling 7187668758, 「我觉得停用就该
  *    全部消失」): one enabled shipper beside a disabled one is one holder, and
  *    a name only disabled packages hold stays hidden at every door (#37499);
@@ -33,6 +36,7 @@
 
 import type { MetaItemFaceHost } from './protocol-meta-item-face.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
+import { countedRowsOf, rowReadBesideDisabled, servesEnvironmentObjectBesideDisabledRow } from './protocol-read-beside-disabled-rows.js';
 import { ENVIRONMENT_READ_REFUSAL, type EnvironmentReadOutcome } from './protocol-enabled-holders.js';
 import type { PackageScopedNameRefusedError } from '@objectstack/core';
 
@@ -68,9 +72,10 @@ export async function servesEnvironmentRowBesideShippers(
     // active row at `member` the reads serve, whatever its binding, as
     // `packagelessAddress` judges them for the save. A row bound to any
     // package beside the unbound one (a shipper's own copy, its customization
-    // pair's, a disabled package's) makes the save address that package or
-    // refuse, so the read is left as it was there.
-    const served = activeRows.filter((row) => !host.declinesStoredRow(type, name, row as never));
+    // pair's) makes the save address that package or refuse, so the read is
+    // left as it was there. A row hidden with a disabled package does neither.
+    const served = countedRowsOf(host.engine, type, name, member, activeRows)
+        .filter((row) => !host.declinesStoredRow(type, name, row as never));
     const address = await host.packagelessAddress(type, name, member, 'active', served);
     if (!address.unbound || address.candidates.length !== 0) return false;
     // [#34348 contract review S1] The unbound rows at `member` are read at
@@ -79,6 +84,21 @@ export async function servesEnvironmentRowBesideShippers(
     const atMember = await host.packagelessAddress(type, name, member, 'active',
         served.filter((row) => (row as { package_id?: unknown }).package_id === ''));
     return !atMember.unbound;
+}
+
+/**
+ * Whether the read of `(type, name)` naming no package serves the
+ * environment's own row at no package's address:
+ * {@link servesEnvironmentRowBesideShippers}, or [#44158] an object of the
+ * environment's beside a disabled package's stored row of the name
+ * ({@link servesEnvironmentObjectBesideDisabledRow}), or a row of no package
+ * stored before the rows of two or more enabled packages, of a type the
+ * registry does not read by package ({@link rowReadBesideDisabled}).
+ */
+export async function servesEnvironmentRow(host: EnvironmentRowHost, type: string, name: string, member?: string): Promise<boolean> {
+    if (type === 'object') return servesEnvironmentObjectBesideDisabledRow(host, name);
+    return await servesEnvironmentRowBesideShippers(host, type, name, member)
+        || (await rowReadBesideDisabled(host, type, name, member))?.first === null;
 }
 
 /**

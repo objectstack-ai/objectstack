@@ -40,9 +40,7 @@
  *
  * Pins 1 to 5 and 7 run on SQLite. Pin 6 also runs on PostgreSQL where
  * `OS_TEST_POSTGRES_URL` is set, in a schema of its own, and is a named skip
- * otherwise. No CI job provisions that variable for this package, so its
- * PostgreSQL cell is red-capable and un-run in CI; the change that landed it
- * carries its local PostgreSQL run.
+ * otherwise. CI sets it.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';

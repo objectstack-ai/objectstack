@@ -87,6 +87,10 @@ interface Case {
   columns: string[];
   /** Give each row one inline primary action beside the "⋮". */
   inlinePrimary?: boolean;
+  /** Repeat the fixture rows up to this many, so the list scrolls down. */
+  rows?: number;
+  /** The document's reading direction; left to right when absent. */
+  dir?: 'rtl';
 }
 
 const ENTRY = '\0list-narrow-pinned-columns:entry';
@@ -134,14 +138,19 @@ const FIELDS = {
   expected_revenue: { name: 'expected_revenue', label: 'Expected revenue', type: 'currency' },
   close_date: { name: 'close_date', label: 'Expected close date', type: 'date' },
 };
-const ROWS = [
+if (c.dir) document.documentElement.dir = c.dir;
+const FIXTURE = [
   ['Vertex Enterprise Rollout', 'Vertex Analytics', 'Negotiation', 94000, 80],
   ['Wayne Enterprise License', 'Wayne Enterprises', 'Negotiation', 1200000, 80],
   ['Lattice Education Renewal', 'Lattice Education', 'Proposal', 87000, 60],
-].map(([name, account, stage, amount, probability], i) => ({
-  id: 'o' + (i + 1), name, account, stage, amount, probability,
-  expected_revenue: amount * probability / 100, close_date: '2026-12-0' + (i + 1),
-}));
+];
+const ROWS = Array.from({ length: c.rows ?? FIXTURE.length }, (_, i) => {
+  const [name, account, stage, amount, probability] = FIXTURE[i % FIXTURE.length];
+  return {
+    id: 'o' + (i + 1), name, account, stage, amount, probability,
+    expected_revenue: amount * probability / 100, close_date: '2026-12-0' + (i % FIXTURE.length + 1),
+  };
+});
 const dataSource = {
   find: async () => ({ data: ROWS, total: ROWS.length }),
   getObjectSchema: async (name) => ({ name, fields: FIELDS }),
@@ -397,6 +406,36 @@ async function lastColumnCoveredBy(page: Page, key: string): Promise<string | nu
   }, key);
 }
 
+/**
+ * Scrolled down by half a row, and to the far end sideways when asked: the
+ * header cells in view that something else answers for at their middle, with
+ * what answered. A header under a pinned header cell is that cell's to answer,
+ * so only an answer from outside the header row counts.
+ */
+async function headersCoveredBy(page: Page, sideways: boolean): Promise<string[]> {
+  return page.evaluate(async (toEnd) => {
+    const box = document.querySelector<HTMLElement>('[data-table-scroll-box]')!;
+    const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const rtl = getComputedStyle(box).direction === 'rtl';
+    box.scrollTop = box.querySelector('tbody tr')!.getBoundingClientRect().height * 6.5;
+    box.scrollLeft = toEnd ? (rtl ? -box.scrollWidth : box.scrollWidth) : 0;
+    await frames();
+    if (box.scrollTop === 0) return ['the list does not scroll down'];
+    if (toEnd && box.scrollLeft === 0) return ['the list does not scroll sideways'];
+    const view = box.getBoundingClientRect();
+    const head = box.querySelector('thead')!;
+    const covered: string[] = [];
+    for (const th of head.querySelectorAll<HTMLElement>('th[data-column-key]')) {
+      const r = th.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      if (r.width === 0 || x <= view.left || x >= view.right) continue;
+      const at = document.elementFromPoint(x, r.top + r.height / 2);
+      if (!at || !head.contains(at)) covered.push(`${th.dataset.columnKey}: ${at?.closest('td')?.textContent ?? at?.tagName ?? 'nothing'}`);
+    }
+    return covered;
+  }, sideways);
+}
+
 function report(testInfo: import('@playwright/test').TestInfo, c: Case, r: Reading): void {
   testInfo.annotations.push({ type: `list-narrow-pinned-columns@${c.name}`, description: JSON.stringify(r) });
   process.stdout.write(`[list-narrow-pinned-columns ${c.name}] ${JSON.stringify(r)}\n`);
@@ -506,4 +545,13 @@ test.describe('app list in a narrowed main area — no fixed column covers a dat
     expect(r.frozen).toEqual(['name']);
     expect(r.overlap.px).toBeLessThanOrEqual(0.5);
   });
+
+  for (const dir of [undefined, 'rtl'] as const) {
+    test(`scrolled down, no cell covers a header, the pinned column's included${dir ? ', right to left' : ''} (objectstack#44974)`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await mount(page, { name: `scrolledDown${dir ?? ''}`, viewport: 1167, frame: AI_PANEL_MAIN, columns: COLUMNS, rows: 60, dir });
+      expect(await headersCoveredBy(page, false), 'scrolled down').toEqual([]);
+      expect(await headersCoveredBy(page, true), 'scrolled down and sideways').toEqual([]);
+    });
+  }
 });

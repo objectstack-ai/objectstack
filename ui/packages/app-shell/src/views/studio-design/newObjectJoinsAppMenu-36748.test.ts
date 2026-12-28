@@ -10,6 +10,9 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
+import '@objectstack/formula/eval-permissions';
 import { addNewObjectToAppMenu, objectMenuEntry } from './newObjectJoinsAppMenu';
 import type { AppMenuSaveDoors, AppMenuSaveTexts } from '../../layout/designModeMenuSave';
 
@@ -29,6 +32,7 @@ const TEXTS: AppMenuSaveTexts = {
 function fixture({
   apps = [{ name: 'visits', label: 'Visits' }] as Array<Record<string, unknown>> | Error,
   stored = [] as unknown[],
+  areas = undefined as unknown[] | undefined,
   save = vi.fn(async (..._args: unknown[]): Promise<unknown> => ({})),
 } = {}) {
   const calls: string[] = [];
@@ -37,7 +41,7 @@ function fixture({
       if (apps instanceof Error) throw apps;
       return apps;
     }),
-    layered: vi.fn(async () => ({ effective: { name: 'visits', label: 'Visits', navigation: stored }, code: null })),
+    layered: vi.fn(async () => ({ effective: { name: 'visits', label: 'Visits', navigation: stored, ...(areas ? { areas } : {}) }, code: null })),
     save: vi.fn(async (type: string, name: string, body: unknown, options: Record<string, unknown>) => {
       calls.push(`save ${type} ${name} ${String(options.mode)} ${String(options.packageId)}`);
       return save(type, name, body, options);
@@ -105,6 +109,30 @@ describe('a new object joins its package’s one app menu (objectstack#36748)', 
       expect(f.client.save).not.toHaveBeenCalled();
       expect(f.client.publish).not.toHaveBeenCalled();
     }
+  });
+
+  // objectstack#46246 — an app split in areas draws those, never its `navigation`.
+  it('an app with one area: the entry joins that area, after its own', async () => {
+    const home = { id: 'nav_home', type: 'dashboard', dashboardName: 'home' };
+    const { client, doors } = fixture({ areas: [{ id: 'main', label: 'Main', navigation: [home] }] });
+    const join = await addNewObjectToAppMenu(client, { packageId: PKG, objectName: 'visits_visit' }, TEXTS, doors);
+    expect(join).toMatchObject({ kind: 'added' });
+    expect(client.save.mock.calls[0][2]).toMatchObject({
+      navigation: [],
+      areas: [{ id: 'main', label: 'Main', navigation: [home, { id: 'nav_visits_visit', type: 'object', objectName: 'visits_visit' }] }],
+    });
+  });
+
+  it('an app with several areas: which one is the author’s call, so nothing is written', async () => {
+    const areas = [
+      { id: 'a', label: 'A', navigation: [{ id: 'x', type: 'object', objectName: 'o' }] },
+      { id: 'b', label: 'B', navigation: [] },
+    ];
+    const { client, doors } = fixture({ areas });
+    const join = (objectName: string) => addNewObjectToAppMenu(client, { packageId: PKG, objectName }, TEXTS, doors);
+    expect(await join('visits_visit')).toEqual({ kind: 'skipped', why: 'several-areas', app: { name: 'visits', label: 'Visits' } });
+    expect(await join('o')).toEqual({ kind: 'skipped', why: 'already-there' });
+    expect(client.save).not.toHaveBeenCalled();
   });
 
   it('a draft pending on the app is refused, answered as a failure, and nothing is published', async () => {

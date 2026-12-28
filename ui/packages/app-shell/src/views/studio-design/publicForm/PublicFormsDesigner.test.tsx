@@ -749,4 +749,53 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     expect(fresh.onDeleted).toHaveBeenCalledTimes(1);
     expect(client.reset).not.toHaveBeenCalled();
   });
+
+  /** Whether a reload, and with it every leave the shell guards, is held. */
+  const leaveHeld = () => {
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    return unload.defaultPrevented;
+  };
+
+  it('a new form asks before it is left once something is entered, and not before, nor after Save (objectstack#44713)', async () => {
+    const user = userEvent.setup();
+    const { onDeleted } = renderEditor(clientDouble(), { ...OWN, name: null });
+    const title = await screen.findByTestId('public-form-create-title');
+    await waitFor(() => expect(screen.getByTestId('public-form-create-object')).toBeEnabled());
+    expect(leaveHeld()).toBe(false);
+    await user.type(title, 'E');
+    expect(leaveHeld()).toBe(true);
+    // Its own Cancel asks too, and keep editing keeps what was typed.
+    await user.click(screen.getByTestId('public-form-create-cancel'));
+    await waitFor(() => expect(screen.getByTestId('discard-question-lost')).toHaveTextContent(UNSAVED));
+    await user.click(screen.getByTestId('discard-question-keep'));
+    expect(title).toHaveValue('E');
+    expect(onDeleted).not.toHaveBeenCalled();
+    // Typed away again: nothing to lose, and Cancel goes at once.
+    await user.clear(title);
+    expect(leaveHeld()).toBe(false);
+    await user.click(screen.getByTestId('public-form-create-cancel'));
+    expect(onDeleted).toHaveBeenCalledTimes(1);
+
+    await startNew(user, 'Event');
+    await waitFor(() => expect(screen.getByTestId('public-form-create-confirm')).toBeEnabled());
+    await user.click(screen.getByTestId('public-form-create-confirm'));
+    await screen.findByTestId('public-form-title');
+    expect(leaveHeld()).toBe(true);
+    await waitFor(() => expect(screen.getByTestId('public-form-save')).toBeEnabled());
+    await user.click(screen.getByTestId('public-form-save'));
+    await screen.findByTestId('public-form-draft-chip');
+    expect(leaveHeld()).toBe(false);
+  });
+
+  it('an existing form asks once it is edited, and not after Discard (objectstack#44713)', async () => {
+    const user = userEvent.setup();
+    renderEditor(clientDouble({ owner: 'com.acme.sales' }), OWN);
+    const title = await screen.findByTestId('public-form-title');
+    expect(leaveHeld()).toBe(false);
+    await user.type(title, 'Edited');
+    expect(leaveHeld()).toBe(true);
+    await discard(user, 'discard');
+    expect(leaveHeld()).toBe(false);
+  });
 });

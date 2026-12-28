@@ -381,6 +381,7 @@ type Proto = {
   saveMetaItem(req: Row): Promise<unknown>;
   rollbackMetaItem(req: Row): Promise<unknown>;
   writePermissionSetAdjustment(req: Row): Promise<unknown>;
+  judgePermissionSetAdjustment(req: Row): Promise<unknown>;
   getMetaItem(req: Row): Promise<any>;
   installPackage(req: Row): Promise<unknown>;
 };
@@ -505,24 +506,21 @@ describe('[ADR-0151 D3, ADR-0168 D3.3] the permission_extension doors reach the 
     expect(rig.rows()).toEqual([]);
   }, 30_000);
 
-  it('the Setup door\'s judge-only ask (`judgeOnly`) answers the save\'s refusal and writes nothing', async () => {
+  it('the Setup door\'s judgement (`judgePermissionSetAdjustment`) answers the save\'s refusal and writes nothing', async () => {
     const rig = await bootDoors();
-    const judge = (item: Row) => rig.protocol.writePermissionSetAdjustment({
-      name: SET, packageId: PAIR, item, parentVersion: null, judgeOnly: true, userTextLocales: ['zh-CN'],
+    const judge = (item: Row) => rig.protocol.judgePermissionSetAdjustment({
+      name: SET, packageId: PAIR, item, userTextLocales: ['zh-CN'],
     }).then((r) => r, (e: unknown) => e);
     // CONTROL: before any AI account holds the set, the judge admits View All and writes nothing.
-    expect(await judge(viewAll)).toEqual({ published: 'judged' });
+    expect(await judge(viewAll)).toBeUndefined();
     expect(rig.rows()).toEqual([]);
     rig.tables.sys_user!.push(BOT);
     rig.tables.sys_user_permission_set!.push(BOT_GRANT);
     const refused = await judge(viewAll);
     refusedNaming(refused, "'Field Assistant' (usr_bot) directly");
     expect(resolveThrownHttpError(refused).userMessage).toContain('Account的查看全部');
-    // Within the ceiling the judge admits; a deletion (`item: null`) is never judged.
-    expect(await judge(orgWide)).toEqual({ published: 'judged' });
-    expect(await rig.protocol.writePermissionSetAdjustment({
-      name: SET, packageId: PAIR, item: null, parentVersion: null, judgeOnly: true,
-    })).toEqual({ published: 'judged' });
+    // Within the ceiling the judge admits.
+    expect(await judge(orgWide)).toBeUndefined();
     expect(rig.rows()).toEqual([]);
   }, 30_000);
 

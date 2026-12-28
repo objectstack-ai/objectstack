@@ -2,17 +2,19 @@
 
 /**
  * [ADR-0155 D4, Q2 as ruled] The explainer's record pass over a FIXED-READ
- * LEAF (`@objectstack/spec/data`'s `isFixedReadLeaf`: `SharedRecordIds`) in the
- * sharing service's read filter: **the leaf is resolved at the record.**
+ * LEAF (`@objectstack/spec/data`'s `isFixedReadLeaf`: `SharedRecordIds`, or
+ * `UnitSharedRecordIds`, ADR-0170 D3) in the sharing service's read filter:
+ * **the leaf is resolved at the record.**
  *
  * The record pass matches the read filter against the judged record in
  * process and publishes it as the sharing layer's `rowFilter`. A leaf is a
- * set the database holds ("the records of X shared with this user"), so the
- * pass asks it ONE question per explanation: which of the record ids it
- * judges does the leaf's fixed inner read hold? That is one indexed read
- * under the leaf's own fixed predicate (`fixedInnerReadOf`), keyed by those
- * ids, the read `checkEdit` makes for one (`{@link FixedReadLeafRecordResolver}`,
- * wired by the plugin). ⛔ No predicate restated by hand.
+ * set the database holds ("the records of X shared with this user", or with one
+ * of these business units), so the pass asks it ONE question per explanation:
+ * which of the record ids it judges does the leaf's fixed inner read hold? That
+ * is one indexed read under the leaf's own fixed predicate (`fixedInnerReadOf`),
+ * keyed by those ids, the read `checkEdit` makes for one
+ * (`{@link FixedReadLeafRecordResolver}`, wired by the plugin). ⛔ No predicate
+ * restated by hand.
  *
  * Each leaf is then replaced, in a copy of the filter, by what it holds of the
  * judged record: `[recordId]` when a grant admits it, and nothing otherwise.
@@ -31,8 +33,8 @@
  * read form, ③ ruled A), and any leaf where the host wired no resolver.
  */
 
-import { describeFixedReadLeaf, refuseFixedReadLeafOnce, type ReadableIdsRefusalLog } from '@objectstack/core';
-import { isComposedReadableIds, isFixedReadLeaf, type FixedReadLeaf } from '@objectstack/spec/data';
+import { describeFixedReadLeaf, isAskedByAWrite, refuseFixedReadLeafOnce, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { fixedReadLeafNameOf, isComposedReadableIds, isFixedReadLeaf, type FixedReadLeaf } from '@objectstack/spec/data';
 
 /** The evaluator the explainer's refusals name. */
 export const EXPLAIN_FIXED_READ_LEAF_EVALUATOR = 'plugin-security explain';
@@ -148,7 +150,7 @@ function resolvableLeavesOf(filter: unknown, object: string, log: ReadableIdsRef
           throw refusal(
             `${at}.${op}`, comparand, object,
             ' in its WRITE form, which only a predicate update carries (ADR-0155 ③ ruled A). A read filter carries ' +
-              'SharedRecordIds.read(object, recipient).',
+              `the read form, ${fixedReadLeafNameOf(comparand)}.read(…).`,
             log,
           );
         }
@@ -250,13 +252,16 @@ export function resolveFixedReadLeavesAtRecord(
  * leaf reads it once, keyed by every id of the batch, and every later question
  * about that leaf is answered from that read. The batch shares one read filter
  * per (object, context), so its leaves are the same objects for every record.
+ * A leaf asked about on a write's behalf (`askedByAWrite`) is read on its own.
  */
 export function batchedFixedReadLeafResolver(recordIds: readonly string[]): (
   resolve: FixedReadLeafRecordResolver,
 ) => FixedReadLeafRecordResolver {
-  const reads = new Map<FixedReadLeaf, Promise<ReadonlySet<string>>>();
+  const readsOfAWrite = new Map<FixedReadLeaf, Promise<ReadonlySet<string>>>();
+  const plainReads = new Map<FixedReadLeaf, Promise<ReadonlySet<string>>>();
   const batch = [...new Set(recordIds)];
   return (resolve) => (leaf, ids) => {
+    const reads = isAskedByAWrite() ? readsOfAWrite : plainReads;
     let read = reads.get(leaf);
     if (read === undefined) reads.set(leaf, (read = resolve(leaf, [...new Set([...batch, ...ids])])));
     return read;

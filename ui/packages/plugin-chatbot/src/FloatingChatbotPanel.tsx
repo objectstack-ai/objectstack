@@ -129,7 +129,7 @@ export function FloatingChatbotPanel({
       <div className="flex min-h-10 items-center justify-between gap-2 border-b bg-muted/40 px-4 py-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
         {headerExtra ? (
-          <div className="mr-1 flex min-w-0 items-center justify-end" data-testid="floating-chatbot-header-extra">
+          <div className="me-1 flex min-w-0 items-center justify-end" data-testid="floating-chatbot-header-extra">
             {headerExtra}
           </div>
         ) : null}

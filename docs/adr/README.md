@@ -13,12 +13,12 @@
 
 ## Summary
 
-170 records under `docs/adr/` (165 numbers), 11 under `ui/docs/adr/` (listed separately below).
+173 records under `docs/adr/` (168 numbers), 11 under `ui/docs/adr/` (listed separately below).
 
 | Status | Records |
 |---|---|
 | Accepted | 140 |
-| Proposed | 16 |
+| Proposed | 19 |
 | Superseded | 4 |
 | Draft | 3 |
 | Deferred | 2 |
@@ -26,7 +26,7 @@
 | Amended | 1 |
 | Partially implemented | 1 |
 | Revised | 1 |
-| **Total** | **170** |
+| **Total** | **173** |
 
 ## Shared numbers
 
@@ -237,6 +237,9 @@ A bare `ADR-0006` names the decision; its current text is [0006-project-environm
 | [ADR-0167](./0167-page-frame-posture-content-column-title-tabs-tone.md) | The page frame — posture from the page type, one centred content column, one `h1`, `?tab=` on app pages, one… | Proposed — 2026-12-15 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-15 | — | — |
 | [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md) | A customer has full control over the access an installed app ships — the customer's value wins cell by cell,… | Proposed — 2026-12-17 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-17 | *the epic's rulings of 2026-12-14 "posit…* | — |
 | [ADR-0169](./0169-record-relative-sharing-recipient-names-a-unit-team-or-position.md) | A sharing rule's record-relative recipient may name a business unit, team or position held on the record; its… | Proposed — 2026-12-21 — draft, design note only. `docs/adr/` is a Tier H g… | 2026-12-21 | — | — |
+| [ADR-0170](./0170-a-rules-grant-to-a-business-unit-is-one-row-matched-to-the-callers-units-at-read-time.md) | A rule's grant to a business unit is one row, matched to the caller's units at read time | Proposed — 2026-12-24 — draft, design record only. `docs/adr/` is a Tier H… | 2026-12-24 | — | — |
+| [ADR-0171](./0171-syncable-packages-pull-push.md) | A package declares itself syncable; `os pull` and `os push` sync it with its files | Proposed — 2026-12-27. `docs/adr/` is Tier H: the maintainer's approval an… | 2026-12-27 | — | — |
+| [ADR-0172](./0172-a-sharing-rule-reads-a-records-business-unit-from-a-field-the-app-declares-and-one-more-width-reaches-the-units-above.md) | A sharing rule reads a record's business unit from a field the application declares, and one more width share… | Proposed — 2026-12-27 — draft, design record only. `docs/adr/` is a Tier H… | 2026-12-27 | — | — |
 
 ## ObjectUI registry — `ui/docs/adr/` (`ui-` prefix)
 

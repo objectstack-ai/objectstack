@@ -316,13 +316,12 @@ cache compare it on receipt.
 > version-compare invalidation this section once described as the target
 > design — caches storing `{value, version}` and ignoring a notification whose
 > version is not strictly greater than the cached one — went with the retired
-> `MetadataChangedEventPayloadSchema` (§6.2, lane 1; ADR-0049
-> enforce-or-remove, ADR-0087 entry `metadata-changed-event-payload-retired`).
+> `MetadataChangedEventPayloadSchema` (§6.2, lane 1).
 > The shipped lanes are address-only signals whose receiver re-reads its own
 > store, and a re-ordered or duplicated delivery converges to the same state as
 > a single one — which is what removes the "old invalidation evicts a newer
 > value" class of bug without a version to compare. A version-stamped protocol
-> returns only via the ENFORCE route of ADR-0049: the emitter and the reader
+> returns only with its enforcement: the emitter and the reader
 > first, the declaration with them.
 
 ### 6.2 The cluster-invalidation family
@@ -335,10 +334,10 @@ goes stale when a shared record changes on a different node:
 | Lane | Channel | Payload type | Package | Converges |
 |---|---|---|---|---|
 | 1 — metadata service cache | `metadata.changed` | `ClusterMetadataChangedPayload` | `@objectstack/metadata` | `MetadataManager`'s registry/list caches |
-| 2 — ObjectQL object registry | `metadata.mutated` (`METADATA_MUTATION_CLUSTER_CHANNEL`, #13331) | `ClusterMetadataMutationPayload` | `@objectstack/metadata-protocol` | ObjectQL's OBJECT registry, from a `sys_metadata` re-read; then, from the same replay, the automation service's armed flows and its materialized connectors (a `connector` mutation that is not a draft, #28002), each from the replica's own re-read |
-| 3 — ObjectQL driver registry | `datasource.mutated` (`DATASOURCE_MUTATION_CLUSTER_CHANNEL`, #13805) | `ClusterDatasourceMutationPayload` | `@objectstack/service-datasource` | ObjectQL's DRIVER registry, from a shared datasource-record re-read |
-| 4 — declarative connector instances | `connector-credential.mutated` (`CONNECTOR_CREDENTIAL_MUTATION_CLUSTER_CHANNEL`, #27428) | `ClusterConnectorCredentialMutationPayload` (`{ originNode, ref }`) | `@objectstack/service-automation` | the automation service's materialized connectors, from a reconcile that re-reads the shared `sys_connector_credential` rows; published by the credential door (`PUT` / `DELETE /api/v1/automation/connectors/credential-refs/:ref`) after the row is written or cleared |
-| 5 — settings subscribers | `settings.changed` (`SETTINGS_CHANGE_CLUSTER_CHANNEL`, #31597) | `ClusterSettingsChangePayload` (`{ originNode, namespace, key, scope, action, at }`) | `@objectstack/service-settings` | every local `settings:changed` subscriber (auth posture, password / session / MFA policy, organization access policy, mail, SMS, storage, the AI provider), each re-reading the shared settings store; published by `SettingsService` after a row is written or cleared. Attaches only where several replicas are declared over the `redis` driver |
+| 2 — ObjectQL object registry | `metadata.mutated` (`METADATA_MUTATION_CLUSTER_CHANNEL`) | `ClusterMetadataMutationPayload` | `@objectstack/metadata-protocol` | ObjectQL's OBJECT registry, from a `sys_metadata` re-read; then, from the same replay, the automation service's armed flows and its materialized connectors (a `connector` mutation that is not a draft), each from the replica's own re-read |
+| 3 — ObjectQL driver registry | `datasource.mutated` (`DATASOURCE_MUTATION_CLUSTER_CHANNEL`) | `ClusterDatasourceMutationPayload` | `@objectstack/service-datasource` | ObjectQL's DRIVER registry, from a shared datasource-record re-read |
+| 4 — declarative connector instances | `connector-credential.mutated` (`CONNECTOR_CREDENTIAL_MUTATION_CLUSTER_CHANNEL`) | `ClusterConnectorCredentialMutationPayload` (`{ originNode, ref }`) | `@objectstack/service-automation` | the automation service's materialized connectors, from a reconcile that re-reads the shared `sys_connector_credential` rows; published by the credential door (`PUT` / `DELETE /api/v1/automation/connectors/credential-refs/:ref`) after the row is written or cleared |
+| 5 — settings subscribers | `settings.changed` (`SETTINGS_CHANGE_CLUSTER_CHANNEL`) | `ClusterSettingsChangePayload` (`{ originNode, namespace, key, scope, action, at }`) | `@objectstack/service-settings` | every local `settings:changed` subscriber (auth posture, password / session / MFA policy, organization access policy, mail, SMS, storage, the AI provider), each re-reading the shared settings store; published by `SettingsService` after a row is written or cleared. Attaches only where several replicas are declared over the `redis` driver |
 
 Lanes 2 to 5 share one contract, stated once here rather than in each
 channel's own doc comment:
@@ -400,10 +399,10 @@ channel's own doc comment:
 
 Lanes 1 to 4 skip their fan-out on the same condition — the in-process
 `memory` cluster driver, described for lane 1 immediately below, applies
-identically to lanes 2 to 4 (#14021). Lane 5 is narrower: it attaches only
+identically to lanes 2 to 4. Lane 5 is narrower: it attaches only
 where the deployment declares several replicas (`OS_CLUSTER_REPLICAS` greater
 than 1, or `OS_EXPECT_MULTI_NODE=true`) over the `redis` driver
-(`declaresMultiReplicaOnRedis`, cloud#3814 R3), so a single node emits
+(`declaresMultiReplicaOnRedis`), so a single node emits
 exactly the local `settings:changed` events it always did. It binds at
 `kernel:bootstrapped`, one phase after the others, because the settings
 service binds its engine at `kernel:ready` and a peer's change must not reach
@@ -434,7 +433,7 @@ The transport is handed to the manager by `MetadataClusterBridgePlugin`
 `kernel:ready`. `Runtime` registers that bridge automatically alongside the
 cluster service. It skips that call when the resolved driver is in-process
 (`memory`) — such a bus fans out to no peer, so the bridge states that at
-`debug` rather than reporting itself as "bridged" (#14021).
+`debug` rather than reporting itself as "bridged".
 
 On receipt a peer suppresses its own messages by `originNode`, then — **first,
 synchronously** — invalidates its local caches for that type: it drops the
@@ -443,7 +442,7 @@ synchronously** — invalidates its local caches for that type: it drops the
 its local watch hub, deferred by one tick so a slow consumer callback cannot
 back-pressure the pubsub dispatch loop. That order is what lets a woken
 consumer answer by re-reading through `list()` and see the write rather than
-the pre-write set (#5109). The registry entry is **deleted, never pre-filled**
+the pre-write set. The registry entry is **deleted, never pre-filled**
 from the payload — the peer re-reads the shared store, which is the source of
 truth.
 
@@ -453,7 +452,7 @@ loaded, and `unregister()` deletes the origin's copy along with the shared
 row. So its `deleted` event carries `removal` (with the `packageId` the
 removal named, for a type stored per `(package, name)`), and the peer deletes
 its own in-memory copy by the same key before it drops the registry entry;
-the removed item then answers nothing on every node (#32499). The peer never
+the removed item then answers nothing on every node. The peer never
 deletes from the shared store — the origin already has. Every other event,
 a `deleted` event from a file or repository watcher included, carries no
 `removal`, and the peer keeps its in-memory copy, which no loader could
@@ -471,9 +470,8 @@ target shape for this lane — `MetadataChangedEventPayloadSchema` in
 `operation` / `correlationId`), whose docblock said every persistence layer
 MUST emit it and every reader MUST compare `version` on receipt. Nothing ever
 emitted or subscribed to it, and its `bigint` version could not have crossed a
-JSON transport without a codec no driver ships, so it was retired under
-ADR-0049 enforce-or-remove (ADR-0087 entry
-`metadata-changed-event-payload-retired`, `RETIRED_DEFS_BY_MAJOR[18]`,
+JSON transport without a codec no driver ships, so it was retired
+(`metadata-changed-event-payload-retired`, `RETIRED_DEFS_BY_MAJOR[18]`,
 together with the `MetadataChangeOperationSchema` enum that typed its
 `operation` field). The shape above **is** the lane-1 contract, and its
 receipt semantics are the family's: drop the cache entry, re-read the shared
@@ -483,7 +481,7 @@ store, no version comparison.
 
 The metadata **protocol** (`@objectstack/metadata-protocol`) fans out on a
 second, independent channel — `METADATA_MUTATION_CLUSTER_CHANNEL =
-'metadata.mutated'` (#13331) — with payload type
+'metadata.mutated'` — with payload type
 `ClusterMetadataMutationPayload`:
 
 ```ts
@@ -510,7 +508,7 @@ content.
 **The address includes the bundle member and the package.** `member` names the
 bundle member of a type whose identity is a pair (the `zh-CN` locale of an
 `email_template`). `packageId` names the package the row is bound to, `null`
-for a row bound to none (ADR-0150 D4). For a type the metadata service stores
+for a row bound to none. For a type the metadata service stores
 per `(package, name)` (`PACKAGE_SLOTTED_STORE_TYPES`), the peer reads that
 package's row and registers it with that binding; with no row there, it runs
 the writer's own heal for that package. Every other type converges by name. A
@@ -536,10 +534,10 @@ and a tenant member's create was refused until that peer restarted.
 After the write-through, the peer replays the event into its own
 `onMetadataMutation` listeners — locally, never re-published — and
 `AutomationServicePlugin`'s listener acts on two types. A `flow` mutation
-re-arms or disarms that flow from its stored row (#21725). A `connector`
+re-arms or disarms that flow from its stored row. A `connector`
 mutation that is not a draft (saved active, published or deleted) queues the
 soft connector reconcile that `metadata:reloaded` runs, on the reconcile queue
-that also serializes the credential door's writes (#28002). That reconcile re-reads the
+that also serializes the credential door's writes. That reconcile re-reads the
 connector declaration from the replica's own protocol view
 (`getMetaItemsForExecution`, the registry with the `sys_metadata` overlay rows
 over it) and materializes, replaces or tears down instances from that read.
@@ -560,7 +558,7 @@ failed one is logged at `warn` and left to the next reload or restart.
 
 The datasource admin service (`@objectstack/service-datasource`) fans out on
 a third channel — `DATASOURCE_MUTATION_CLUSTER_CHANNEL =
-'datasource.mutated'` (#13805) — with payload type
+'datasource.mutated'` — with payload type
 `ClusterDatasourceMutationPayload`:
 
 ```ts
@@ -949,8 +947,8 @@ operator declares a multi-node topology via `OS_EXPECT_MULTI_NODE=true` or
 `registerClusterDriver(name, factory)`. It used to also accept `postgres` and
 `nats` with no package behind either, so a schema-valid config reached
 `defineCluster()`'s unconditional `Cluster driver "<name>" is not registered`
-throw; both values were removed from the enum (maintainer ruling on cloud#1626,
-2026-08-24 — a schema-valid value must not be an unconditional runtime throw).
+throw; both values were removed from the enum
+(a schema-valid value must not be an unconditional runtime throw).
 Their design sketches — `postgres` as `LISTEN/NOTIFY` + advisory locks + a KV
 table + a sequence, `nats` as subjects + JetStream KV — stay recorded in
 Phase 5 below for whoever builds one.
@@ -1109,8 +1107,8 @@ Redis. NATS deferred until a customer reports throughput needs that
 exceed Redis PUBSUB. A community driver ships under `driver: 'custom'`
 via `registerClusterDriver()` with no protocol change; a first-party
 driver restores its enum value in the same release that ships the
-implementation (the cloud#1626 ruling records that reversal condition —
-the value returns only with an implementation behind it).
+implementation
+(the value returns only with an implementation behind it).
 
 ## 11. Non-goals (v1)
 

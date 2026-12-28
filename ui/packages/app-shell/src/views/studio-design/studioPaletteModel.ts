@@ -30,6 +30,7 @@ import { customizationPackageId } from '@objectstack/spec/browser-safe';
 import { COMMAND_PALETTE_PARAM } from '../../urlParams.js';
 import { confirmUnsavedLeave } from '../../chrome/unsavedEdits.js';
 import { scopeListRows } from '../metadata-admin/metadataListState.js';
+import { isPlatformObjectOfPackage } from './platformObjects.js';
 import { studioMetadataItemAddress } from './studioAddress.js';
 import type { StudioMenuEntry, StudioMenuGroup, StudioMenuGroupModel } from './studioMenuModel.js';
 
@@ -90,6 +91,7 @@ export function studioPaletteItemsOf(
     return item && typeof item === 'object' ? [{ item: item as Record<string, unknown> }] : [];
   });
   const scoped = scopeListRows(rows, {
+    type,
     listFilter: options.listFilter,
     unscoped: false,
     activePackage: options.packageId,
@@ -98,8 +100,11 @@ export function studioPaletteItemsOf(
   const seen = new Set<string>();
   const items: StudioPaletteItem[] = [];
   for (const { item } of scoped) {
-    const packageId = item._packageId as string;
     const name = item[key];
+    // objectstack#44452 — a platform object opens in the package that lists it.
+    const packageId = isPlatformObjectOfPackage(options.packageId, type, name)
+      ? options.packageId
+      : (item._packageId as string);
     if (typeof name !== 'string' || name === '') continue;
     // A package id never holds `|`, so the pair is one key.
     const id = `${packageId}|${name}`;

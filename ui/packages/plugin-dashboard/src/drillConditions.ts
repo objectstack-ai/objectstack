@@ -15,7 +15,7 @@
  * draws the reader's conditions as chips that can be changed and removed, and
  * the view's own filter as locked chips it can only read when it is a rule
  * array. So each condition of the drill that is one field compared with one
- * value becomes a row of the list's filter group (`initialFilters`), drawn as an
+ * value, or with one other field, becomes a row of the list's filter group (`initialFilters`), drawn as an
  * ordinary chip; everything else (a nested relationship condition, an `$or`, an
  * operator the rows have no id for) stays the list's base `filter`, applied
  * as it was. Both are ANDed, so the list matches the drill exactly until the
@@ -40,6 +40,7 @@
 
 import type { FilterBuilderRow, FilterBuilderRowGroup } from '@object-ui/components';
 import { composeDrillFilter, FilterOperatorError } from '@object-ui/core';
+import { VIEW_FILTER_FIELD_COMPARISON_OPERATORS, isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 
 /** The row operator each comparison operator of the filter dialect reads as. */
 const ROW_OPERATOR: Readonly<Record<string, FilterBuilderRow['operator']>> = {
@@ -57,6 +58,11 @@ const ROW_OPERATOR: Readonly<Record<string, FilterBuilderRow['operator']>> = {
 /** A value one chip row compares with: the filter dialect's own scalars. */
 const isScalar = (v: unknown): v is string | number | boolean =>
   typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
+
+/** Another field of the record, under an operator that compares two fields (objectstack#45477). One moved by `addDays` is no row's value. */
+const FIELD_COMPARISON_OPERATORS: ReadonlySet<string> = new Set(VIEW_FILTER_FIELD_COMPARISON_OPERATORS);
+const isComparedField = (operator: string, v: unknown): boolean =>
+  FIELD_COMPARISON_OPERATORS.has(operator) && isViewFilterFieldReference(v) && Object.keys(v).length === 1;
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
@@ -121,7 +127,7 @@ function rowsOf(field: string, condition: unknown): Omit<FilterBuilderRow, 'id'>
     const operator = ROW_OPERATOR[op];
     if (!operator) return null;
     const list = operator === 'in' || operator === 'not_in';
-    if (list ? !Array.isArray(value) || !value.every(isScalar) : !isScalar(value)) return null;
+    if (list ? !Array.isArray(value) || !value.every(isScalar) : !isScalar(value) && !isComparedField(operator, value)) return null;
     rows.push({ field, operator, value: value as FilterBuilderRow['value'] });
   }
   return rows;
@@ -132,6 +138,13 @@ export interface DrillListConditions {
   chips: FilterBuilderRowGroup;
   /** What no chip can say, kept as the list's base `filter`; `undefined` when nothing is left. */
   rest: Record<string, unknown> | unknown[] | undefined;
+  /**
+   * Present when there are any: the counted fields whose 「is not null」 is all
+   * that `rest` says of them.
+   * The list draws the base filter's conditions as locked chips, so the host
+   * names these as drawn by itself (`hostDrawnConditionFields`).
+   */
+  quietFields?: string[];
 }
 
 /**
@@ -148,12 +161,19 @@ const DATE_ROW_OPERATOR: Readonly<Record<string, FilterBuilderRow['operator']>> 
 export interface DrillListConditionOptions {
   /** The fields that hold a date or a date-time (read from the object's definition). */
   dateFields?: ReadonlySet<string>;
+  /**
+   * The fields the drilled number stands for (grouped and measured). That each
+   * of them holds a value is what counting means, not a choice of the author
+   * or the reader, so 「Item is not null」 is no chip: it stays in the base
+   * filter ({@link DrillListConditions.quietFields}), and the list keeps exactly the counted records (objectstack#44995).
+   */
+  countedFields?: ReadonlySet<string>;
 }
 
 /** Split a resolved drill filter into chip rows and the rest (see the file header). */
 export function drillListConditions(
   filter: unknown,
-  { dateFields }: DrillListConditionOptions = {},
+  { dateFields, countedFields }: DrillListConditionOptions = {},
 ): DrillListConditions {
   const conditions: FilterBuilderRow[] = [];
   const lowered = objectFormOf(filter);
@@ -162,9 +182,15 @@ export function drillListConditions(
     return { chips: { logic: 'and', conditions }, rest: filter as Record<string, unknown> | unknown[] };
   }
   const rest: Record<string, unknown>[] = [];
+  const quiet = new Set<string>();
   const seen = new Set<string>();
   for (const part of andParts(lowered ?? {}) as Record<string, unknown>[]) {
     const [field, condition] = Object.entries(part)[0];
+    if (countedFields?.has(field) && holdsAValue(condition)) {
+      rest.push(part);
+      quiet.add(field);
+      continue;
+    }
     const rows = rowsOf(field, condition);
     if (!rows) {
       rest.push(part);
@@ -181,10 +207,60 @@ export function drillListConditions(
       conditions.push({ ...row, id: `drill-${conditions.length}` });
     }
   }
+  const quietFields = [...quiet].filter((field) => rest.every((part) => !(field in part) || holdsAValue(part[field])));
   return {
     chips: { logic: 'and', conditions },
     rest: rest.length === 0 ? undefined : rest.length === 1 ? rest[0] : { $and: rest },
+    ...(quietFields.length > 0 ? { quietFields } : {}),
   };
+}
+
+/** `{ $null: false }` and nothing else: the field holds a value. */
+const holdsAValue = (condition: unknown): boolean =>
+  isPlainObject(condition) && condition.$null === false && Object.keys(condition).length === 1;
+
+/** The key every record has: the console's list never names it as a column. */
+const RECORD_ID_FIELD = 'id';
+
+/**
+ * A drill filter without 「id is not null」, which a count over the record id
+ * states and every record meets (objectstack#44995). Only an ANDed member that
+ * says exactly that goes, so the same records are listed; a filter that does
+ * not say it comes back as it was, and one that says nothing else is no filter.
+ */
+export function withoutRecordIdLeg<T>(filter: T): T | undefined {
+  if (!isPlainObject(filter)) return filter;
+  let changed = false;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(filter)) {
+    if (key === RECORD_ID_FIELD && holdsAValue(value)) {
+      changed = true;
+    } else if (key === '$and' && Array.isArray(value)) {
+      const members = value.map(withoutRecordIdLeg);
+      if (members.every((member, i) => member === value[i])) {
+        out[key] = value;
+        continue;
+      }
+      changed = true;
+      const kept = members.filter((member) => member !== undefined);
+      if (kept.length > 0) out[key] = kept;
+    } else {
+      out[key] = value;
+    }
+  }
+  if (!changed) return filter;
+  return Object.keys(out).length > 0 ? (out as T) : undefined;
+}
+
+/**
+ * The fields of a drilled number a list can draw as a column: never the record
+ * id, and never a field its definition hides (objectstack#44995).
+ */
+export function drillColumnFields(
+  fields: readonly string[],
+  definition: { fields?: Record<string, { hidden?: unknown }> } | null | undefined,
+): string[] {
+  return fields.filter((field) => field !== RECORD_ID_FIELD && definition?.fields?.[field]?.hidden !== true);
 }
 
 /**
@@ -197,6 +273,6 @@ export function measuredFieldsOf(scope: unknown): string[] {
   return andParts(scope)
     .filter(isPlainObject)
     .map((part) => Object.entries(part)[0])
-    .filter(([field, c]) => !field.startsWith('$') && isPlainObject(c) && c.$null === false && Object.keys(c).length === 1)
+    .filter(([field, c]) => !field.startsWith('$') && holdsAValue(c))
     .map(([field]) => field);
 }
