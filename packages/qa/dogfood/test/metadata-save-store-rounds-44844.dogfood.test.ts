@@ -30,9 +30,12 @@
 // The printed table names the round that is new and the function that sent it.
 // Send that read together with one that waits already, or leave it out. Raise a
 // bound only for a wait the save cannot do without, and lower it when a change
-// takes rounds away. The bounds are the numbers read here, with no margin: the
-// clock does not move them, because a round is counted from the order of the
-// waits and not from their length.
+// takes rounds away. The bounds are the numbers read here, with no margin. A
+// slow runner does not move them, because a round is counted from the order of
+// the waits and not from their length. A memory that ends by the clock can: the
+// request that meets its end reads again. The settings service remembers for two
+// seconds that no home currency is recorded, so one draft save here is sent when
+// that has ended, in every run and not by luck, and it is held to the same bound.
 //
 // ## How to read the list
 //
@@ -52,7 +55,7 @@ import { SourceMap } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ObjectKernel, type Plugin, type PluginContext, afterBootSettled } from '@objectstack/core';
 import { TursoDriver } from '@objectstack/driver-turso';
 import { MetadataPlugin } from '@objectstack/metadata';
@@ -80,6 +83,7 @@ import { JobServicePlugin } from '../../../services/service-job/src/index.js';
 import { PackageServicePlugin } from '../../../services/service-package/src/index.js';
 import { QueueServicePlugin } from '../../../services/service-queue/src/index.js';
 import { LocalCryptoProvider, SettingsServicePlugin } from '../../../services/service-settings/src/index.js';
+import { HOME_CURRENCY_RECORD_NAMESPACE, NONE_REMEMBERED_MS } from '../../../services/service-settings/src/localization-currency-record.js';
 
 const ENVIRONMENT_ID = 'env_store_rounds';
 const PACKAGE_ID = 'com.example.rounds';
@@ -460,10 +464,19 @@ describe('the store rounds of a metadata save on a hosted environment', () => {
       const edited = await record(`${name} edit draft`, 'PUT', `${at(name)}&mode=draft&surface=studio`, { ...dashboard, label: 'Store rounds, edited' });
       await record(`${name} edit publish`, 'POST', at(name, '/publish'), { draftVersion: edited.version });
     }
+    // The same draft save, sent when "no home currency is recorded" is no longer remembered.
+    const ended = 'store_rounds_ended new draft';
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + NONE_REMEMBERED_MS + 1);
+    try {
+      await record(ended, 'PUT', `${at('store_rounds_ended')}&mode=draft&surface=studio&createOnly=true`, { name: 'store_rounds_ended', label: 'Store rounds', widgets: [] }, { 'If-None-Match': '*' });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(lists[ended]!.some((r) => r.args.includes(`"${HOME_CURRENCY_RECORD_NAMESPACE}"`)), `${ended}: asks for the record again`).toBe(true);
     // Controls: the save landed, and the recorder saw both reads and writes of it.
     const read = await call('GET', at('store_rounds_second'));
     expect(((await read.json()) as { item?: { label?: string } }).item?.label).toBe('Store rounds, edited');
-    expect(Object.keys(lists)).toHaveLength(8);
+    expect(Object.keys(lists)).toHaveLength(9);
     for (const [name, rows] of Object.entries(lists)) {
       const kind = name.replace(/^\S+ /, '') as keyof typeof MOST_ROUNDS;
       const most = MOST_ROUNDS[name === 'store_rounds_first new draft' ? 'first draft of the kernel' : kind];

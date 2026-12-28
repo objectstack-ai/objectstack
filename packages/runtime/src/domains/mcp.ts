@@ -41,7 +41,7 @@ import {
 // [ADR-0131 D3 · D12 items 7–8 · D11] The walled refusal every door that writes
 // the environment's metadata asks, read through this transport's one posture read.
 import { packageResolutionClosure, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
-import { shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, userTextLocalesOf, resolveCallerIdentity, type CallerIdentity } from '@objectstack/core';
+import { carryAdmittedSession, shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, userTextLocalesOf, resolveCallerIdentity, type CallerIdentity } from '@objectstack/core';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { buildApiError } from '../error-envelope.js';
 import * as actionExec from '../action-execution.js';
@@ -3133,7 +3133,7 @@ async function continueAdmittedRun(
         // The run only needed to be continued, and no step of such a run takes
         // the signal. A step that does was reached since the check above.
         : {
-            ...signal,
+            ...carryAdmittedSession(ec, signal),
             [RESUME_SUPPLIED_ADMISSION]: async (step: ResumeSuppliedStep) => {
                 throw resumeDoorError(
                     deps,

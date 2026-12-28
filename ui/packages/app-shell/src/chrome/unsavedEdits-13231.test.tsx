@@ -274,6 +274,55 @@ describe('a registration names the pages it keeps its edits on (objectstack#3636
     }
   });
 
+  // objectstack#46596 — Studio's permission set page: the open set is only in the query.
+  it('a link that changes only the query asks where the registration says the open item is there', () => {
+    window.history.replaceState(null, '', '/_console/studio/app.a/access-sets?set=a');
+    const link = document.createElement('a');
+    document.body.append(link);
+    const stop = (e: Event) => e.preventDefault();
+    window.addEventListener('click', stop);
+    const asks = (href: string) => {
+      confirmSpy.mockClear();
+      link.setAttribute('href', href);
+      link.click();
+      return confirmSpy.mock.calls.length;
+    };
+    const list = '/_console/studio/app.a/access-sets';
+    try {
+      const plain = registerUnsavedEdits('page question');
+      // A page that names nothing keeps its edits on its own path, as before.
+      expect(asks(list)).toBe(0);
+      expect(asks(`${list}?set=b`)).toBe(0);
+      plain();
+
+      releases.push(registerUnsavedEdits(KEEP, { keeps: (url) => url.searchParams.get('set') === 'a' }));
+      expect(asks(list)).toBe(1);
+      expect(asks(`${list}?set=b`)).toBe(1);
+      expect(asks(`${list}?set=a&tab=system`)).toBe(0);
+      expect(asks(`${list}?set=a#top`)).toBe(0);
+    } finally {
+      window.removeEventListener('click', stop);
+      link.remove();
+    }
+  });
+
+  it('a link to the very address shown asks nothing, whatever the registration keeps', () => {
+    window.history.replaceState(null, '', '/_console/studio/app.a/access-sets?set=a');
+    const link = document.createElement('a');
+    link.setAttribute('href', '/_console/studio/app.a/access-sets?set=a');
+    document.body.append(link);
+    const stop = (e: Event) => e.preventDefault();
+    window.addEventListener('click', stop);
+    releases.push(registerUnsavedEdits(KEEP, { keeps: () => false }));
+    try {
+      link.click();
+      expect(confirmSpy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('click', stop);
+      link.remove();
+    }
+  });
+
   it('a tab close and a shell departure still ask, whatever the registration keeps', () => {
     releases.push(registerUnsavedEdits(KEEP, { keeps: () => true }));
     expect(unloadHeld()).toBe(true);
