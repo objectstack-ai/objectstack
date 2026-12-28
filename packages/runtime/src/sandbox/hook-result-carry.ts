@@ -45,14 +45,19 @@
  * The half that runs in the sandbox is compiled before the body, holds the
  * built-ins it uses, keeps its records in a closure no body code can name, and
  * reads each value once. It runs on its own time budget, so it never spends
- * the body's, and the body's own memory cap is raised by what it needs.
+ * the body's, and the body's own memory cap is raised by what it keeps.
  */
 
 import type { QuickJSContext, QuickJSHandle } from 'quickjs-emscripten';
 
-/** Sandbox memory one shown object and one shown key cost the comparison, rounded up. */
-const BYTES_PER_NODE = 320;
-const BYTES_PER_KEY = 32;
+/**
+ * Sandbox memory the comparison keeps for one shown object and one shown key,
+ * rounded DOWN. The body runs under its own limit plus this, so what is given
+ * here and not used would be the body's. What the comparison takes above it
+ * counts as handed to the body, as `ctx.result` itself does.
+ */
+const BYTES_PER_NODE = 128;
+const BYTES_PER_KEY = 8;
 /** Room to write the difference down, over what the text of the result needs. */
 const CLOSE_HEADROOM_BYTES = 8 * 1024 * 1024;
 
@@ -300,9 +305,12 @@ const SANDBOX_HALF = `(function () {
     ctx.result = root;
   }
 
-  // The copy did not fit. A body that reads it is told; one that does not is not concerned.
+  // The copy did not fit. A body that reads it is told; one that does not is not
+  // concerned. What was taken in of it is let go of, so none of it is the body's.
   function refuse(context, message, faultMark) {
     ctx = context;
+    numbered = new MapClass(); shown = []; snaps = [];
+    if (root !== undefined) root = create(null);
     refusal = function () { throw define(new Error(message), faultMark, { value: true }); };
     define(ctx, 'result', {
       configurable: true, enumerable: true, get: refusal,
@@ -479,7 +487,7 @@ export interface HookResultCarry {
 export interface HookResultCarryHost {
   /** Run the sandbox half on its own time budget, not the body's. It bounds a getter or a proxy the body left in the result. */
   offBodyBudget<T>(run: () => T): T;
-  /** Raise the sandbox's memory cap this far above the body's own. */
+  /** Raise the sandbox's memory cap this far above the body's own. Until the body has settled, by no more than the limit once again. */
   allowExtraMemory(bytes: number): void;
   /** The key that marks an error in the sandbox as the sandbox's own fault. */
   readonly faultMark: string;
@@ -532,6 +540,8 @@ export function openHookResultCarry(
     : call('open', vm.newString(text), vm.newString(JSON.stringify(shown.aliases)), vm.newString(JSON.stringify(shown.unset)));
   if (!opened) {
     call('refuse', vm.newString('ctx.result is too large or too deeply nested to hand to this script'), vm.newString(host.faultMark));
+    // There is nothing to compare with, so the body runs under its own limit alone.
+    host.allowExtraMemory(0);
   }
 
   const readDifference = (): string | undefined => {

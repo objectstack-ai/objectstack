@@ -89,7 +89,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       instance_created_at: {
         label: "베이스 행 생성 시각",
-        help: "복사가 완료되었을 때 패키지 저장소에 있던 베이스 행의 created_at 값입니다. 나중에 같은 ID로 만든 베이스는 값이 다릅니다."
+        help: "베이스 패키지가 만들어진 시각으로, 복사할 때 패키지 저장소에서 읽은 값입니다. 나중에 같은 ID로 만든 베이스는 시각이 다릅니다."
       }
     }
   }

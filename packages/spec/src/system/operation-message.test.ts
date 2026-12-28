@@ -567,6 +567,20 @@ describe('operation message catalog — the queue refusal, a sentence per verb',
   });
 });
 
+/** The refusal of a move to another company, said by plugin-security's `move-owning-company-gate`. */
+describe('operation message catalog — the refusal of a move to another company', () => {
+  it('every locale says it in a sentence of its own, placeholder-free and naming no grant or API name', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      const text = catalog.record_company_change_denied;
+      expect(text, locale).toBeTruthy();
+      expect(text, locale).not.toMatch(/\{\{|allowTransfer|modifyAllRecords|owning_company_id|\[Security\]/);
+      for (const sibling of ['permission_denied', 'record_owner_change_denied', 'record_queue_change_denied'] as const) {
+        expect(text, `${locale} vs ${sibling}`).not.toBe(catalog[sibling]);
+      }
+    }
+  });
+});
+
 /**
  * `field_edit_denied`'s `{{fields}}` is spelled by two list rules that live in
  * this catalog: `field_label_quoted` quotes one label, `field_label_list_separator`

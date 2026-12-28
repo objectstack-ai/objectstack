@@ -19,7 +19,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       oidc_client_secret: {
         label: "OIDC 클라이언트 비밀",
-        help: "IdP가 발급한 OAuth 클라이언트 비밀로, 엔진의 암호화된 자격 증명 채널에 저장됩니다. 저장 시 암호화되어 sys_secret에 기록되며, 읽으면 마스크만 반환되고 비밀 자체는 반환되지 않습니다. better-auth 어댑터 계층(등록 / 공급자 업데이트 / 콜백)만 이 값을 쓰고 다시 읽습니다."
+        help: "ID 공급자가 발급한 OAuth 클라이언트 비밀입니다. 암호화하여 저장하며, 읽으면 비밀이 아니라 마스크만 반환합니다. 공급자를 등록하거나 업데이트할 때와 로그인할 때만 사용합니다."
       }
     }
   }

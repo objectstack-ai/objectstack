@@ -124,6 +124,7 @@ import {
   type ReaderLabels,
 } from './reader-locale-labels.js';
 import type { SlotLabelSource } from './display-label-backfill.js';
+import { asApprovalWrite } from './app-automation-hold.js';
 import { declaresClosedStates, passageRequestsFor, recordsHeldByLockingApproval } from './lifecycle-hooks.js';
 import { WITHHELD, type FieldVisibilitySource, type SnapshotFieldAnswer } from './payload-redaction.js';
 import { APPROVAL_REQUEST_CHILD_OBJECTS, type RequestVisibilitySource } from './request-read-gate.js';
@@ -210,6 +211,7 @@ import {
   ABANDONED_APPROVAL_TOPIC,
   ABANDONED_KEY,
   OUTCOME_HELD_KEY,
+  OUTCOME_REFUSED_KEY,
   OUTCOME_WRITTEN_KEY,
   FLOW_NOT_CONTINUED_TOPIC,
   LATER_STEP_NOT_OPENED_KEY,
@@ -1186,7 +1188,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       );
       // An `expect` compares scalars: a multi-value field is written as before.
       const held = about?.held && !Array.isArray(about.held.value) ? { expect: { [field]: about.held.value as string | null } } : {};
-      await this.engine.update(object, { id: recordId, [field]: structuredClone(value) }, { ...held, context });
+      await this.engine.update(object, { id: recordId, [field]: structuredClone(value) }, {
+        ...held, context: asApprovalWrite(
+          context, about?.request, status === 'pending' ? 'opening' : about?.outcome && 'outcome',
+        ),
+      });
       return undefined;
     } catch (err: any) {
       if (about?.held && err?.code === 'CONCURRENT_UPDATE') {
@@ -1519,7 +1525,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           if (!refused) {
             if (lastStepStopped !== undefined) await this.reportFlowNotContinued(latest, lastStepStopped, false);
             await this.clearMarks(marked);
-          }
+          } else await this.noteOutcomeRefused(latest);
           return 'finished';
         }
         const actor = decided && decided.requestId === String(latest.id)
@@ -1528,7 +1534,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         const refusal = await this.mirrorStatusField(
           latest.object_name, latest.record_id, field!, String(latest.status), actor,
           latest.organization_id ?? null, requestAgentChain(latest), undefined,
-          { request: latest, step: latest.flow_node_id ?? latest.current_step ?? null },
+          { request: latest, step: latest.flow_node_id ?? latest.current_step ?? null, outcome: true },
         );
         // [ruling 3 on #37767] The outcome and the administrators' notice in
         // one stroke. A refused write keeps the marks and sends no notice
@@ -1539,7 +1545,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // One that has ended meanwhile did not open its request since this write.
           if (left.over) await this.noteOn(latest, OUTCOME_WRITTEN_KEY, () => ({ at: this.clock.now().toISOString() }));
           await this.clearMarks(marked);
-        }
+        } else await this.noteOutcomeRefused(latest);
         return 'finished';
       }
       if (!(await this.abandonApproval(latest, marked, field!, why, left))) return 'in_progress';
@@ -2669,6 +2675,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }
     }
     return false;
+  }
+
+  /** Note once that the approval of `latest` is over but for a write of its status field that was refused ({@link OUTCOME_REFUSED_KEY}). */
+  private async noteOutcomeRefused(latest: any): Promise<void> {
+    await this.noteOn(latest, OUTCOME_REFUSED_KEY, (note) => (note ? undefined : { at: this.clock.now().toISOString() }));
   }
 
   /**
@@ -4340,7 +4351,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // first-party path.
       await this.mirrorStatusField(
         input.object, input.recordId, input.config.approvalStatusField, 'pending',
-        row.submitter_id ?? null, requestOrg, requestAgentChain(row),
+        row.submitter_id ?? null, requestOrg, requestAgentChain(row), undefined, { request: row, step: input.nodeId },
       );
     }
 
@@ -5133,10 +5144,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       now: () => this.clock.now().toISOString(),
       actionRow: (request, row) => this.display.actionRow(request, row),
       // The status mirror's attribution: the person as the system, else the system.
-      writeContext: async (object, recordId, actorId, org, live) => withAgentChain(
+      writeContext: async (object, recordId, actorId, org, live) => asApprovalWrite(withAgentChain(
         actorId ? await this.attributedMirrorContext(object, recordId, actorId, org, live) : SYSTEM_CTX,
         agentChain,
-      ),
+      ), at.request),
       closedValuesOf: (object, field) => this.closedValuesOf(object, field),
       // [R4 ▲5] The approval's own flow is its root run's, read as the restore is written.
       flowNameOfRun: async (runId) => {
@@ -10515,6 +10526,28 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     } catch {
       return false;
     }
+  }
+
+  /**
+   * [#46121] `IFileAccessDelegate` — the record a decision attachment's request
+   * is about. Where an organization keeps people who only view a record from
+   * downloading its files, that covers the files filed with its decisions: the
+   * storage service asks who may edit this record. Read as the system, after
+   * {@link authorizeFileRead} admitted the caller. An error propagates, and the
+   * storage service refuses the download on it.
+   */
+  async recordOfFileOwner(actionId: string): Promise<{ object: string; recordId: string } | null> {
+    const requestId = actionId ? await findChildRequestId(this.engine, 'sys_approval_action', actionId) : null;
+    if (!requestId) return null;
+    const [request] = await this.engine.find('sys_approval_request', {
+      where: { id: requestId },
+      fields: ['object_name', 'record_id'],
+      limit: 1,
+      context: SYSTEM_CTX,
+    });
+    return request?.object_name && request.record_id
+      ? { object: String(request.object_name), recordId: String(request.record_id) }
+      : null;
   }
 
   /**

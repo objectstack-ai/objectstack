@@ -541,15 +541,16 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "唯一性範圍（ADR-0120）。未設定：不唯一。已棄用的裸 true（等同於 global）不在選項中；帶有它的索引會保留該值，直到你選擇一個範圍。",
         options: {
           global: "全域 — 整個安裝內僅一筆，恰好依這些欄",
-          organization: "組織 — 每個組織僅一筆（驅動程式會在前面加上組織欄）"
+          organization: "組織 — 每個組織僅一筆（驅動程式會在前面加上組織欄）",
+          company: "公司 — 每家公司僅一筆（依每筆記錄所屬的公司比較）"
         }
       },
       ownership: {
         label: "歸屬模型",
         helpText: "記錄歸屬模型。留空依 user 處理。",
         options: {
-          user: "使用者 — 可改派的 owner_id 加 owning_business_unit_id",
-          business_unit: "業務單位 — 僅 owning_business_unit_id，無 owner_id",
+          user: "使用者 — 可改派的 owner_id 加 owning_company_id",
+          business_unit: "業務單位 — 無 owner_id",
           org: "組織",
           none: "無 — 無逐筆記錄擁有者，兩個錨點都沒有"
         }

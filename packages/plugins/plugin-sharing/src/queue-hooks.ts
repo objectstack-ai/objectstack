@@ -219,9 +219,10 @@ export interface QueueRecipientRuleService {
 /**
  * Rules with a re-grant queued by {@link recomputeRuleRecipients} and not yet
  * started, with what that pass answers for an unreadable ledger. Coalescing
- * keeps the stricter answer: one caller's `'refuse'` holds for the shared pass.
+ * keeps the stricter answer: one caller's `'refuse'` holds for the shared pass,
+ * and so does one caller's failed withdrawal, for what its failure is said to be.
  */
-const pendingQueueRegrants = new Map<string, FailedLedgerReadAnswer | undefined>();
+const pendingQueueRegrants = new Map<string, { onFailedLedgerRead?: FailedLedgerReadAnswer; withdrawalFailed: boolean }>();
 
 /** Test seam: are any coalesced queue re-grants outstanding? */
 export function pendingQueueRecipientRegrants(): number {
@@ -232,7 +233,11 @@ export function pendingQueueRecipientRegrants(): number {
 export interface RecomputeTiming {
   /** The transaction is still open: revoke now, and leave the re-grant to the run after its commit. */
   readonly beforeCommit?: boolean;
-  /** The run after the commit: a revocation that fails is reported at `error`, for no write is left to fail. */
+  /**
+   * The write has committed: the run after its commit, or the one run of a write with no
+   * transaction. A revocation that fails is reported at `error`, for no write is left to
+   * fail. A caller whose write fails with it sets neither.
+   */
   readonly committed?: boolean;
 }
 
@@ -279,6 +284,7 @@ export async function recomputeRuleRecipients(
   // another pass of the rule may be running (`bu-tree-recompute.ts`).
   if (affected.length > 0) await service.oweWholePass?.(affected.map((rule) => String(rule.id)));
   for (const rule of affected) {
+    let withdrawalFailed = false;
     try {
       const retired = await service.revokeRuleGrantsForRetiredRecipients(rule, options);
       if (retired > 0) {
@@ -288,6 +294,7 @@ export async function recomputeRuleRecipients(
       }
     } catch (err: any) {
       failures.push(err);
+      withdrawalFailed = true;
       const at = { rule: rule.name ?? rule.id, ...meta, error: err?.message };
       if (committed) {
         reportError(
@@ -306,19 +313,33 @@ export async function recomputeRuleRecipients(
     }
     if (beforeCommit) continue;
     const ruleId = String(rule.id);
-    const queued = pendingQueueRegrants.has(ruleId);
     const waiting = pendingQueueRegrants.get(ruleId);
-    pendingQueueRegrants.set(ruleId, waiting === 'refuse' ? waiting : options.onFailedLedgerRead ?? waiting);
-    if (queued) continue;
+    if (waiting) {
+      if (waiting.onFailedLedgerRead !== 'refuse') waiting.onFailedLedgerRead = options.onFailedLedgerRead ?? waiting.onFailedLedgerRead;
+      waiting.withdrawalFailed ||= withdrawalFailed;
+      continue;
+    }
+    const pass = { onFailedLedgerRead: options.onFailedLedgerRead, withdrawalFailed };
+    pendingQueueRegrants.set(ruleId, pass);
     ruleRegrantQueue.enqueue(
       async () => {
-        const onFailedLedgerRead = pendingQueueRegrants.get(ruleId);
+        const { onFailedLedgerRead } = pass;
         pendingQueueRegrants.delete(ruleId);
         await service.evaluateRule(ruleId, SYSTEM_CTX as any, ...(onFailedLedgerRead ? [{ onFailedLedgerRead }] : []));
       },
       (err: any) => {
         pendingQueueRegrants.delete(ruleId);
         if (err instanceof RulePassUnconfirmedError) return; // already reported, naming the rule and the remedy
+        if (pass.withdrawalFailed) {
+          reportError(
+            logger,
+            `[sharing-rule] ${cause}: the grants sharing rule '${String(rule.name ?? ruleId)}' no longer gives could not be withdrawn, ` +
+              'and its pass in the background failed too, so people it no longer reaches may keep them ' +
+              `until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+            { rule: rule.name ?? ruleId, error: err?.message },
+          );
+          return;
+        }
         logger?.warn?.(
           `[sharing-rule] ${cause}: the re-grant failed — new recipients stay without the rule's access until the ` +
             'next reconcile (any sharing-rule write, or a restart)',
@@ -353,6 +374,13 @@ export function bindQueueRecipientRecompute(
   if (typeof engine.unregisterHooksByPackage === 'function') {
     engine.unregisterHooksByPackage(QUEUE_RECIPIENT_RECOMPUTE_PACKAGE);
   }
+  /** A recompute that could not start, after its write has committed: which rules it owes is not known. */
+  const reportNotRecomputed = (source: { object: string; event: string }, names: Iterable<string>, err: any): void => reportError(
+    logger,
+    `[sharing-rule] a write to '${source.object}' committed, and the sharing rules naming the queue could not be ` +
+      `recomputed, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
+    { ...source, queues: [...names], error: err?.message },
+  );
   /** Recompute the rules naming `names` in the write, and once more after its commit when a transaction is open. */
   const recompute = async (hookCtx: any, names: ReadonlySet<string>, source: { object: string; event: string }): Promise<void> => {
     if (names.size === 0) return;
@@ -362,26 +390,27 @@ export function bindQueueRecipientRecompute(
         try {
           await recomputeQueueRecipientRules(service, every, logger, source, { committed: true });
         } catch (err: any) {
-          reportError(
-            logger,
-            `[sharing-rule] a write to '${source.object}' committed, and the sharing rules naming the queue could not be ` +
-              `recomputed, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
-            { ...source, queues: [...every], error: err?.message },
-          );
+          reportNotRecomputed(source, every, err);
         }
       });
     }
-    await recomputeQueueRecipientRules(service, names, logger, source, { beforeCommit });
+    await recomputeQueueRecipientRules(service, names, logger, source, { beforeCommit, committed: !beforeCommit });
   };
   for (const object of [QUEUE_OBJECT, QUEUE_MEMBER_OBJECT]) {
     for (const event of ['afterInsert', 'afterUpdate', 'afterDelete']) {
       engine.registerHook(
         event,
         async (hookCtx: any) => {
+          let names = new Set<string>();
           try {
-            await recompute(hookCtx, queueNamesOf(object, hookCtx), { object, event });
+            names = queueNamesOf(object, hookCtx);
+            await recompute(hookCtx, names, { object, event });
           } catch (err: any) {
             // A hook must not fail an operator's write.
+            if (!awaitsCommit(engine)) {
+              reportNotRecomputed({ object, event }, names, err);
+              return;
+            }
             logger?.warn?.('[sharing-rule] queue-recipient recompute failed', { object, event, error: err?.message });
           }
         },

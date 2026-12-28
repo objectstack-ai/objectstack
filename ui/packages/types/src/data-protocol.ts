@@ -750,9 +750,10 @@ export type ConditionalValidation = Omit<
  * replacement has to state a scope rather than a bare boolean:
  *
  * - A unique **index**: an `ObjectSchema.indexes` entry
- *   `{ fields, unique: 'global' | 'organization' }`. `'organization'` is one
- *   holder per organization (the driver prepends the NULL-safe organization
- *   key part); `'global'` is one holder across the installation. On THIS
+ *   `{ fields, unique: 'global' | 'organization' | 'company' }`. `'organization'`
+ *   is one holder per organization (the driver prepends the NULL-safe
+ *   organization key part); `'company'` is one holder per company, by the
+ *   company the record itself names; `'global'` is one holder across the installation. On THIS
  *   surface bare `unique: true` was the positional spelling of `'global'`;
  *   protocol 18 REFUSES it at parse, at `os validate` and at the metadata save
  *   door (objectstack#22103), and the server serves a stored legacy `true` as

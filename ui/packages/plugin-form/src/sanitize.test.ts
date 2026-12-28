@@ -69,6 +69,13 @@ describe('sanitizeFormData', () => {
     expect(out).toEqual({ anything: 1, custom: 'ok' });
   });
 
+  it('sends a field named `owning_business_unit_id`: the platform adds none, so it is the author\'s own', () => {
+    const schema = { fields: { owning_business_unit_id: { type: 'lookup' }, organization_id: { type: 'lookup' } } };
+    const values = { owning_business_unit_id: 'bu1', organization_id: 'org1' };
+    expect(sanitizeFormData(values, schema)).toEqual({ owning_business_unit_id: 'bu1' });
+    expect(sanitizeFormData(values, null)).toEqual({ owning_business_unit_id: 'bu1' });
+  });
+
   it('returns non-object input unchanged', () => {
     expect(sanitizeFormData(undefined as any)).toBeUndefined();
     expect(sanitizeFormData(null as any)).toBeNull();

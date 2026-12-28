@@ -40,6 +40,7 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { usePreviewMode } from '@object-ui/react';
 import { createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
@@ -320,7 +321,15 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
    * record, which this verdict cannot see.
    */
   const perms = usePermissions();
-  const canUpload = resolveAffordance('attachmentUpload', { objectName: 'sys_attachment', perms }).allowed;
+  /**
+   * On a design or preview surface (the Studio page editor) the record is a
+   * sample, and real. An upload, the caller's own delete and every rename go
+   * through the storage routes, past the data source that surface hands down,
+   * so the panel offers none of its writes there, nor a file's comments (a
+   * place to write one): it lists the files.
+   */
+  const previewing = usePreviewMode();
+  const canUpload = !previewing && resolveAffordance('attachmentUpload', { objectName: 'sys_attachment', perms }).allowed;
   const canDelete = resolveAffordance('attachmentDelete', { objectName: 'sys_attachment', perms }).allowed;
   /**
    * Rename follows the rename door's two limbs. The door renames the caller's
@@ -336,8 +345,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   const callerId = user?.id ?? currentUserId ?? null;
   /** Whether the caller uploaded `row`: the comparison both storage doors make on `uploaded_by`. */
   const isOwnUpload = (row: AttachmentRow): boolean => !!callerId && uploaderIdOf(row) === callerId;
-  const canDeleteRow = (row: AttachmentRow): boolean => isOwnUpload(row) || canDelete;
-  const canRename = (row: AttachmentRow): boolean => isOwnUpload(row) || canEditAttachments;
+  const canDeleteRow = (row: AttachmentRow): boolean => !previewing && (isOwnUpload(row) || canDelete);
+  const canRename = (row: AttachmentRow): boolean => !previewing && (isOwnUpload(row) || canEditAttachments);
 
   // Same base-URL convention as RecordDetailView's raw API fetches: the
   // Vite dev console proxies same-origin `/api` unless VITE_SERVER_URL
@@ -379,6 +388,11 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       if (has('ATTACHMENT_DOWNLOAD_DENIED')) {
         return t('detail.attachmentDownloadDenied', {
           defaultValue: "You don't have access to download this attachment.",
+        });
+      }
+      if (has('FILE_DOWNLOAD_NOT_PERMITTED')) {
+        return t('detail.attachmentViewOnly', {
+          defaultValue: 'You can view this attachment, but you do not have permission to download it.',
         });
       }
       if (has('AUTH_REQUIRED')) {
@@ -743,6 +757,31 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     [doorAnswerFor, linkIn],
   );
 
+  // Where the organization restricts downloads (objectstack#46121), the answer
+  // hangs on the right to edit this record and on who uploaded the file, so one
+  // file somebody else uploaded is asked about for the menus of them all, not a
+  // signed link per row. Download waits for a yes. A file another record holds
+  // too may be answered differently: the preview asks for the very file it
+  // shows, and a refused download says why.
+  const restricted = perms.fileDownloadsRestricted === true;
+  const askedRow = restricted ? rows.find((row) => !isOwnUpload(row)) : undefined;
+  const askedFileId = askedRow?.file_id;
+  const [servedFileId, setServedFileId] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!askedRow) return;
+    let live = true;
+    void signedUrlFor(askedRow).then(
+      () => live && setServedFileId(askedRow.file_id),
+      () => live && setServedFileId(null),
+    );
+    return () => {
+      live = false;
+    };
+    // Keyed on the file's id, never on the row object (ui/AGENTS.md #10).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedFileId, signedUrlFor]);
+  const mayDownloadOthers = !askedFileId || servedFileId === askedFileId;
+
   const handleDownload = React.useCallback(
     async (row: AttachmentRow) => {
       setError(null);
@@ -781,7 +820,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     (o) => (o as { name?: unknown } | null)?.name === objectName,
   ) as { enable?: { feeds?: boolean } } | undefined;
   const feedsOn = parentObject?.enable?.feeds !== false;
-  const commentsOffered = feedsOn && !!callerId && !!dataSource && perms.can('sys_comment', 'read');
+  const commentsOffered = !previewing && feedsOn && !!callerId && !!dataSource && perms.can('sys_comment', 'read');
   const { comments: openThreads } = useRecordCounts({
     dataSource,
     objectName: 'sys_attachment',
@@ -1051,6 +1090,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         // that came back — a genuine 200-with-zero-rows.
         // An upload-capable reader gets one dashed line to drop on or pick
         // from, never a large card; a reader who cannot upload, the sentence.
+        // On a design or preview surface that sentence would ask for an upload
+        // nobody can make there, so the count stands in.
         <div
           className="flex min-h-10 flex-wrap items-center justify-center gap-x-1 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground"
           data-attachments-empty=""
@@ -1067,6 +1108,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 {t('detail.attachmentsChooseFile', { defaultValue: 'choose a file' })}
               </button>
             </>
+          ) : previewing ? (
+            t('detail.attachmentCount', { count: 0, defaultValue: '{{count}} attachment' })
           ) : (
             t('detail.noAttachments', { defaultValue: 'No attachments yet. Upload a file to get started.' })
           )}
@@ -1075,6 +1118,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         <ul className="divide-y border-t">
           {rows.map((row, index) => {
             const name = row.file_name || row.file_id;
+            const mayDownload = mayDownloadOthers || isOwnUpload(row);
             const uploader = uploaderOf(row);
             return (
               // One 33 px row: type mark, name, size, uploader, date, ⋮. Size
@@ -1138,6 +1182,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                     corner at full scroll — under the console assistant's
                     button, which no further scroll can move it out from. The
                     marker makes that button step aside while they overlap. */}
+                {(mayDownload || canRename(row) || canDeleteRow(row)) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -1151,10 +1196,12 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => void handleDownload(row)}>
-                      <Download className="me-2 h-4 w-4" />
-                      {t('detail.downloadAttachment', { defaultValue: 'Download' })}
-                    </DropdownMenuItem>
+                    {mayDownload && (
+                      <DropdownMenuItem onSelect={() => void handleDownload(row)}>
+                        <Download className="me-2 h-4 w-4" />
+                        {t('detail.downloadAttachment', { defaultValue: 'Download' })}
+                      </DropdownMenuItem>
+                    )}
                     {canRename(row) && (
                       <DropdownMenuItem
                         onSelect={() => {
@@ -1177,6 +1224,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
+                )}
               </li>
             );
           })}

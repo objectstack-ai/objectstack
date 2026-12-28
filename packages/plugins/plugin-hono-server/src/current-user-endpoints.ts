@@ -60,6 +60,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { MePermissionsAuthenticatedResponse } from '@objectstack/spec/api';
 import { preferredLocaleFromHeader, resolveLocaleAmong } from '@objectstack/spec/system';
 import { postureEnforcesWall } from '@objectstack/spec/security';
+import { FILE_DOWNLOAD_CONTROL_SERVICE, type IFileDownloadControlService } from '@objectstack/spec/contracts';
 import {
     OWNERSHIP_QUEUE_SERVICE,
     type IMetadataService,
@@ -310,6 +311,8 @@ interface MePermissionsGrants {
     objectsUsingQueues: string[];
     /** [#44083] See {@link organizationHasSeveralCompanies}. */
     hasSeveralCompanies: boolean;
+    /** [#46121] See {@link organizationRestrictsFileDownloads}; `false` is no key on the wire. */
+    fileDownloadsRestricted: boolean;
 }
 
 /**
@@ -326,6 +329,7 @@ function closedMePermissionsGrants(): MePermissionsGrants {
     return {
         positions: [], permissionSets: [], objects: {}, fields: {}, systemPermissions: [], tabPermissions: {},
         hasAnyQueue: false, objectsUsingQueues: [], hasSeveralCompanies: false,
+        fileDownloadsRestricted: false,
     };
 }
 
@@ -558,6 +562,30 @@ function readableObjectsUsingQueues(
 }
 
 /**
+ * [#46121] Whether the caller's organization restricts who may download a
+ * file. `false` where no file-download-control service is registered. A failed
+ * read answers `true`: the console then asks each file's own door before it
+ * offers a download, so a fault costs a request and never draws a button that
+ * leads to a refusal. Never throws.
+ */
+async function organizationRestrictsFileDownloads(
+    ctx: CurrentUserEndpointsContext,
+    organizationId: string | null,
+): Promise<boolean> {
+    let control: IFileDownloadControlService | undefined;
+    try { control = ctx.getService<IFileDownloadControlService>(FILE_DOWNLOAD_CONTROL_SERVICE); } catch { return false; }
+    if (!control) return false;
+    try {
+        return await control.isRestricted(organizationId ? { organizationId } : {});
+    } catch (err: any) {
+        ctx.logger?.warn?.('[hono] /auth/me/permissions: fileDownloadsRestricted could not be resolved — answering true', {
+            err: err?.message,
+        });
+        return true;
+    }
+}
+
+/**
  * [#44083] The disclosure bound of `hasSeveralCompanies` on a security-wired
  * body: a caller who may not read units, as an external member may not, is not
  * told that a second company exists. Showing them the column would name no
@@ -599,6 +627,7 @@ function mePermissionsBody(
         hasAnyQueue: grants.hasAnyQueue,
         objectsUsingQueues: grants.objectsUsingQueues,
         hasSeveralCompanies: grants.hasSeveralCompanies,
+        ...(grants.fileDownloadsRestricted ? { fileDownloadsRestricted: true } : {}),
     };
 }
 
@@ -1377,6 +1406,7 @@ export function registerCurrentUserEndpoints(
                 hasAnyQueue,
                 objectsUsingQueues: readableObjectsUsingQueues(objectsUsingQueues, objects as Record<string, { allowRead?: unknown } | undefined>),
                 hasSeveralCompanies: severalCompaniesForReader(hasSeveralCompanies, objects as Record<string, { allowRead?: unknown } | undefined>),
+                fileDownloadsRestricted: await organizationRestrictsFileDownloads(ctx, identity.tenantId),
             }) });
         } catch (err: any) {
             ctx.logger?.warn?.('[hono] /auth/me/permissions failed', { err: err?.message });

@@ -8,6 +8,9 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
+import '@objectstack/formula/eval-permissions';
 
 const emitMetadataRefresh = vi.hoisted(() => vi.fn());
 vi.mock('../../assistant/assistantBus', async (importOriginal) => ({
@@ -109,7 +112,7 @@ describe('a stored read that holds no app refuses the save (objectstack#36538, r
     const layered = vi.fn(async () => NOT_FOUND);
     expect(await readStoredMenu('crm', 'com.acme.crm', { layered })).toBeNull();
     layered.mockResolvedValueOnce({ code: { name: 'crm', label: 'CRM' }, effective: null } as never);
-    expect(await readStoredMenu('crm', 'com.acme.crm', { layered })).toEqual([]);
+    expect(await readStoredMenu('crm', 'com.acme.crm', { layered })).toEqual({ label: 'CRM', navigation: [], areas: [] });
   });
 });
 

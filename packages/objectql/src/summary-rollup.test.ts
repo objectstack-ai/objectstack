@@ -2704,7 +2704,7 @@ describe('[#44748] a roll-up onto an object the platform\'s own columns point at
     ['the first of two lookups to Users', 'sys_user', { person: lookup('sys_user'), reviewer: lookup('sys_user') }, { person: 'ann', reviewer: 'admin' }, 'person'],
     ['a user field declared after a lookup that holds several people', 'sys_user', { watchers: lookup('sys_user', { multiple: true }), person: { type: 'user' } }, { watchers: ['admin', 'ann'], person: 'ann' }, 'person'],
     ['a lookup beside a relabelled organization_id', 'sys_organization', { organization_id: lookup('sys_organization', { label: 'Company' }), client: lookup('sys_organization') }, { organization_id: 'admin', client: 'ann' }, 'client'],
-    ['a lookup to business units', 'sys_business_unit', { unit: lookup('sys_business_unit') }, { unit: 'ann', owning_business_unit_id: 'admin' }, 'unit'],
+    ['a lookup to business units', 'sys_business_unit', { unit: lookup('sys_business_unit') }, { unit: 'ann', owning_company_id: 'admin' }, 'unit'],
     ['a lookup to organizations', 'sys_organization', { client: lookup('sys_organization') }, { client: 'ann', organization_id: 'admin' }, 'client'],
   ])('counts through %s, not through the platform\'s column', async (_what, parent, fields, row, through) => {
     expect(await countOf(parent, fields, row)).toEqual({ through, ann: 1, admin: 0 });

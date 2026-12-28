@@ -1,6 +1,6 @@
 # ADR-0043: Actionable approval links — single-use tokens with a session-less confirm page
 
-**Status**: Accepted — implemented (proposed 2026-06-12 · calibrated 2026-06-12) · **Amended** (2026-10-10, #22631 — open-time notification is the approvals service's own `approval.requested` topic, not a flow-authored `notify` node; see the Issue bullet under Mechanics. One-tap links stay `remind()`-only; the token table and every decision below are unchanged) · **Amended** (2026-12-11, #35844 — absolute links are built under the deployment's one public origin, read from the kernel's `public-origin` resolver; `publicBaseUrl` registers that origin and is no longer a source of its own; see the URLs bullet under Mechanics. Relative-by-default, the token table and every decision below are unchanged)
+**Status**: Accepted — implemented (proposed 2026-06-12 · calibrated 2026-06-12) · **Amended** (2026-10-10, #22631 — open-time notification is the approvals service's own `approval.requested` topic, not a flow-authored `notify` node; see the Issue bullet under Mechanics. One-tap links stay `remind()`-only; the token table and every decision below are unchanged) · **Amended** (2026-12-11, #35844 — absolute links are built under the deployment's one public origin, read from the kernel's `public-origin` resolver; `publicBaseUrl` registers that origin and is no longer a source of its own; see the URLs bullet under Mechanics. Relative-by-default, the token table and every decision below are unchanged) · **Amended** (2026-12-24, [#44328](https://github.com/objectstack-ai/objectstack/pull/44328) and [#44496](https://github.com/objectstack-ai/objectstack/pull/44496) — issue and redemption also ask whether the person the token names may decide: a current member of the request's organization, not banned; see the invalidation row of the TL;DR table and the Note of that date under Non-goals)
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0042](./0042-approval-sla-escalation.md) (reserved system actors, audit-first discipline), thread interactions (#1740), [ADR-0012/0030](./0030-notification-platform-convergence.md) (messaging + outbox)
 **Closes**: [#1743](https://github.com/objectstack-ai/objectstack/issues/1743)
@@ -22,7 +22,7 @@ entire authorization, deliberately weakened on every axis:
 | single-use | `consumed_at` set transactionally before deciding | forwarded email replayed |
 | TTL | 72 h default | months-old mail approving today's request |
 | identity | token binds `approver_id`; the decision is audited as that approver | anonymous decisions |
-| invalidation | redemption re-checks the request is still pending **and** the approver still holds the slot | stale links after reassign / recall / decision |
+| invalidation | redemption re-checks the request is still pending **and** the approver still holds the slot **and** (since 2026-12-24) is a current member of the request's organization and not banned | stale links after reassign / recall / decision |
 | scanner-proof | **GET never executes** — it renders a confirm page whose button POSTs | mail-gateway link prefetchers approving requests |
 
 The last row is the classic production incident: enterprise mail security
@@ -105,6 +105,35 @@ nothing is decided and the token is not consumed, so the approver can type
 a reason and send the same link again. An approve link is unchanged: its
 page has no comment field and the decision records the fixed comment "Via
 action link". The first Non-goals bullet above stands as written for v1.
+
+Note (2026-12-24, PRs [#44328](https://github.com/objectstack-ai/objectstack/pull/44328)
+and [#44496](https://github.com/objectstack-ai/objectstack/pull/44496)):
+a link has no session and decides as the person its token names, so that
+person is asked about too.
+
+- **Who may decide by a link.** A current member of the request's
+  organization ([ADR-0093](./0093-tenancy-mode-and-membership-lifecycle.md)
+  D8.1, as amended 2026-11-11), or of any organization where the request
+  names none, who is not banned. A platform administrator needs no
+  membership. A deployment that keeps no `sys_member` rows is not asked
+  about membership; it is still asked about a ban.
+- **When it is asked.** On GET and POST alike, after the token's own checks
+  (known, not consumed, not expired) and before the request's (still
+  `pending`, slot still held).
+- **What anyone else is answered.** The page of a request that is not
+  there: it shows no request summary, nothing is decided and the token is
+  not consumed. If the member directory cannot be read, nobody is admitted
+  and the link stays live.
+- **Which slots get a link.** `issueActionTokens` makes the same check, so
+  a link is issued only where it would be accepted. An e-mail address
+  stands for the one account that holds it; where no single account does,
+  a link is issued and accepted only in a deployment that keeps no
+  `sys_member` rows. A `type:value` address, such as a position, names no
+  one person: no link is issued for it and none decides on it, and whoever
+  holds it decides signed in.
+
+Enforced by
+`packages/plugins/plugin-approvals/src/approval-service/action-link-slot.ts#linkMayDecideFor`.
 
 ## Consequences
 

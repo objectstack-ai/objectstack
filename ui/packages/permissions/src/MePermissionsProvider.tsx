@@ -584,6 +584,8 @@ export function MePermissionsProvider({
     // [objectstack#44083] The server's one has-several-companies boolean,
     // verbatim; `undefined` with no authenticated answer.
     hasSeveralCompanies: authed?.hasSeveralCompanies,
+    // [objectstack#46121] The server's one boolean, verbatim.
+    fileDownloadsRestricted: authed?.fileDownloadsRestricted,
     // The server's merged app tab map, verbatim — do NOT `?? {}` this:
     // absent means unknown, exactly as for `systemPermissions`.
     tabPermissions: authed?.tabPermissions,

@@ -85,7 +85,7 @@ const UNGROUPED = '__ungrouped__';
  * Kept off the layout canvas, and written back untouched on every commit: a
  * field the host names in `systemFieldNames`, or one the platform injects AND
  * hides (`system: true` + `hidden: true` — `__search`,
- * `owning_business_unit_id`; objectui#11780). One test for all three readers
+ * `owning_company_id`; objectui#11780). One test for all three readers
  * below — the density count, the containers, and the write-back — so a field
  * can never be hidden from the canvas and then dropped by the commit.
  */

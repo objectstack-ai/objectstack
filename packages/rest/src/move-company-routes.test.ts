@@ -68,6 +68,7 @@ const PATHS = {
   move: '/api/v1/data/:object/move-company',
   preview: '/api/v1/data/:object/move-company/preview',
   default: '/api/v1/data/:object/move-company/default',
+  unit: '/api/v1/data/sys_business_unit/company-change/preview',
 } as const;
 
 function buildServer(engine: any, opts: { caller?: any; requireAuth?: boolean; security?: unknown } = {}) {
@@ -124,6 +125,12 @@ describe('[#44086] POST /data/:object/move-company', () => {
     expect(res.body.data).toMatchObject({ updated: 1, failed: 2 });
     expect(res.body.data.failures.map((f: any) => [f.id, f.code])).toEqual([['a1', 'PERMISSION_DENIED'], ['gone', 'RECORD_NOT_FOUND']]);
     expect(engine.tables.account![0]!.owning_company_id).toBe(EAST);
+  });
+
+  it("a refused record says the person's own sentence where the refusal carries one", async () => {
+    const engine = mockEngine((id) => (id === 'a1' ? Object.assign(transferDenied(), { userMessage: 'You may not move this record.' }) : undefined));
+    const res = await buildServer(engine).call('move', 'account', { ids: ['a1', 'a2'], companyId: SOUTH });
+    expect(res.body.data.failures).toEqual([{ id: 'a1', code: 'PERMISSION_DENIED', message: 'You may not move this record.' }]);
   });
 
   it('goes on with the details an earlier call left behind', async () => {
@@ -254,5 +261,52 @@ describe('[#44086] every door', () => {
       expect(at).toBeGreaterThanOrEqual(0);
       expect(crud === -1 || at < crud).toBe(true);
     }
+  });
+});
+
+describe('[#44086] POST /data/sys_business_unit/company-change/preview', () => {
+  const unit = (id: string, kind: string, parent: string | null) => ({ id, name: id, kind, parent_business_unit_id: parent, organization_id: 'org_1' });
+  const withUnits = () => {
+    const engine = mockEngine();
+    Object.assign(engine.tables, {
+      sys_business_unit: [unit('group', 'company', null), unit(EAST, 'company', 'group'), unit(SOUTH, 'company', 'group')],
+      sys_user: [{ id: 'u1', primary_business_unit_id: EAST }],
+    });
+    return engine;
+  };
+
+  it('answers what the change would do, and writes nothing', async () => {
+    const engine = withUnits();
+    const res = await buildServer(engine).call('unit', 'sys_business_unit', { changes: [{ unitId: EAST, kind: 'department' }] });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.groups).toEqual([{
+      reason: 'unit', from: { id: EAST, name: EAST }, to: null, people: 1,
+      objects: [{ object: 'account', label: 'Account', count: 2, along: [] }, { object: 'contract', label: 'Contract', count: 1, along: [] }],
+    }]);
+    expect(res.body.data.companies).toEqual([{ id: SOUTH, name: SOUTH }]);
+    expect(engine.update).not.toHaveBeenCalled();
+    for (const [, query] of [...engine.find.mock.calls, ...engine.count.mock.calls]) expect(query.context).toBe(CALLER);
+  });
+
+  it.each([
+    ['no list', {}],
+    ['an empty list', { changes: [] }],
+    ['a change that is no object', { changes: ['x'] }],
+    ['a change without a unit', { changes: [{ kind: 'company' }] }],
+    ['a unit that does not exist yet', { changes: [{ unitId: null, kind: 'company' }] }],
+    ['an unknown member', { changes: [{ unitId: EAST, name: 'x' }] }],
+    ['a kind that is no text', { changes: [{ unitId: EAST, kind: 3 }] }],
+    ['a parent that is no id', { changes: [{ unitId: EAST, parentId: 3 }] }],
+    ['a unit nobody can see', { changes: [{ unitId: 'gone', kind: 'company' }] }],
+    ['an unknown key', { changes: [{ unitId: EAST, kind: 'company' }], ids: [] }],
+  ])('refuses %s', async (_name, body) => {
+    const res = await buildServer(withUnits()).call('unit', 'sys_business_unit', body);
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('refuses a caller who is not signed in where the deployment asks for one', async () => {
+    const res = await buildServer(withUnits(), { caller: undefined, requireAuth: true }).call('unit', 'sys_business_unit', { changes: [{ unitId: EAST, kind: 'team' }] });
+    expect(res.statusCode).toBe(401);
   });
 });

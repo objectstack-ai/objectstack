@@ -34,7 +34,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       grant: {
         label: "Grant",
-        help: "The OAuth2 grant that produced this connection. Only `authorization_code` keeps a row: a `client_credentials` token is re-derived from the client secret.",
+        help: "The OAuth2 grant that produced this connection. Only the authorization code grant keeps a row: a token of the client credentials grant can be fetched again with the client secret at any time.",
         options: {
           authorization_code: "authorization_code"
         }
@@ -244,7 +244,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       trigger_type: {
         label: "Trigger Type",
-        help: "What fired this run — the runtime trigger event (record-after-update / schedule / api / time_relative / manual / …). Null on rows written before run history recorded its trigger (they were not backfilled), which is NOT the same as \"no trigger\": every run has one."
+        help: "What started this run, such as a record change, a schedule, an API call, a date on a record, or a person. Empty on older entries, which did not store it; that does not mean nothing started the run."
       },
       trigger_object: {
         label: "Trigger Object",
@@ -476,15 +476,15 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "Marked Deleted",
-        help: "Rows this pull marked deleted at the source (`_sync_deleted_at`): gone from a complete full read, or carrying the source's `deletedField` value."
+        help: "Rows this pull marked deleted at the source: gone from a complete full read, or carrying the source's `deletedField` value."
       },
       cleared_deleted_count: {
         label: "Marks Cleared",
-        help: "Rows whose deleted mark (`_sync_deleted_at`) this pull cleared, because it read them again and the source did not say they are deleted."
+        help: "Rows whose deleted mark this pull cleared, because it read them again and the source did not say they are deleted."
       },
       deletes: {
         label: "Deletes",
-        help: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked through the source's deletedField), 'ignored' (deletePolicy: 'ignore'), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared', 'next page marker not found' (the answer held nothing at `paging.nextPath`: the path may be misspelt) or 'rows refused' (and 'pages not followed' on a run recorded before a connector pull read every page). 'unjudged, deletedField not seen' is any pull that declares deletedField and read rows of which none carried it, so they all read as not deleted (a full pull that is unjudged for one of the reasons above records that reason instead): ordinary for a source that sends the flag on deleted rows only, and otherwise a sign that the source dropped the field, most of all when `cleared_deleted_count` is not 0. Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes."
+        help: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked through the source's deletedField), 'ignored' (deletePolicy: 'ignore'), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared', 'next page marker not found' (the answer held nothing at `paging.nextPath`: the path may be misspelt) or 'rows refused' (and 'pages not followed' on a run recorded before a connector pull read every page). 'unjudged, deletedField not seen' is any pull that declares deletedField and read rows of which none carried it, so they all read as not deleted (a full pull that is unjudged for one of the reasons above records that reason instead): ordinary for a source that sends the flag on deleted rows only, and otherwise a sign that the source dropped the field, most of all when “Marks Cleared” is not 0. Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes."
       },
       skipped_null_watermark: {
         label: "Skipped (NULL Watermark)",
@@ -504,7 +504,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "Source Columns Check",
-        help: "Whether the pull judged that the source still has every field its mapping reads: 'judged' (they are all there), or 'unjudged, …' with the reason: 'incremental pull' (a connector pull that read only what changed, from a source that declares no response shape), 'no rows read', or 'columns not readable' (neither a read nor the driver's introspection could say). A pull that can judge the source's columns judges the deletedField one with them. Empty when the pull failed; one that found a field gone fails with the reason source_column_missing."
+        help: "Whether the pull judged that the source still has every field its mapping reads: 'judged' (they are all there), or 'unjudged, …' with the reason: 'incremental pull' (a connector pull that read only what changed, from a source that declares no response shape), 'no rows read', or 'columns not readable' (neither a read nor the driver's introspection could say). A pull that can judge the source's columns judges the deletedField one with them. Empty when the pull failed; one that found a field gone fails, and “Failure Reason” says so."
       },
       watermark_field: {
         label: "Watermark Field",
@@ -528,7 +528,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       failure_reason: {
         label: "Failure Reason",
-        help: "Why a failed run ended: the pull's refusal reason (e.g. 'sync_bounds_not_pushed'), 'interrupted' for a run a stopped server left running, or 'failed'."
+        help: "Why a failed run ended: the code of the refusal if the sync was refused, `interrupted` if the server stopped while it was running, otherwise `failed`."
       },
       failure: {
         label: "Failure",

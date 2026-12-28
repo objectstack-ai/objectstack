@@ -299,7 +299,10 @@ export const SysAutomationRun = ObjectSchema.create({
       label: 'Trigger Type',
       required: false,
       maxLength: 255,
-      description: 'What fired this run — the runtime trigger event (record-after-update / schedule / api / time_relative / manual / …). Null on rows written before run history recorded its trigger (they were not backfilled), which is NOT the same as "no trigger": every run has one.',
+      description:
+        'What started this run, such as a record change, a schedule, an API call, a date on a record, or a ' +
+        'person. Empty on older entries, which did not store it; that does not mean nothing started the ' +
+        'run.',
       group: 'Trigger',
     }),
 

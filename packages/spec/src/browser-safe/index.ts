@@ -288,6 +288,7 @@ export { METADATA_PROTECTION_FIELD_KEYS, OVERRIDE_DECLARATION_FIELD_KEYS } from 
 export { canonicalMetaUrlType } from '../meta-spelling/metadata-url-spelling';
 
 // ── security ────────────────────────────────────────────────────────────────
+export { COMPANY_COVERAGE_MAX_IDS } from '../security/company-coverage-limit';
 export { EXPLAIN_BATCH_MAX_RECORD_IDS } from '../security/explain-batch-limit';
 export { objectPermissionGrants } from '../security/object-permission-grants';
 export {

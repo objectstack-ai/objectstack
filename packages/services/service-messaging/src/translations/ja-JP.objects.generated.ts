@@ -351,7 +351,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "ソース",
-        help: "発生元の領域（例: 'webhook' | 'flow'）。UNIQUE(source, dedup_key)。"
+        help: "リクエストを送ったもの。例: Webhook、フロー。"
       },
       ref_id: {
         label: "参照 ID",
@@ -359,7 +359,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "重複排除キー",
-        help: "キューへの登録を最大 1 回に抑える UNIQUE(source, dedup_key)"
+        help: "同じリクエストがキューに 1 回だけ入るようにするためのキー。同じ「ソース」の中で一意です。"
       },
       label: {
         label: "ラベル",
@@ -401,7 +401,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "パーティション",
-        help: "hash(ref_id) mod partitionCount。WHERE の負荷を抑えるために事前計算されます"
+        help: "この配信が属するキューの区分。各ワーカーが自分の配信をすばやく見つけられるよう、前もって計算しています。"
       },
       status: {
         label: "ステータス",

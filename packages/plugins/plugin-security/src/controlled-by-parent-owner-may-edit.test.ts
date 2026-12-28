@@ -745,3 +745,159 @@ describe('[#33250] ISecurityService.checkControlledByParentWrite answers the opt
       .toMatchObject({ outcome: 'deny' });
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [#45973] A by-id write whose detail is deleted, with its master, while the
+// gate judges it. The gate reads the detail as the system for its master
+// reference and then asks the principal's read of that master. A transaction
+// that deletes both between the two reads leaves the second one empty, and an
+// absent master answers as a hidden one (#7505), so a write of a row that no
+// longer exists was told it lacks access. What tells the two apart is the
+// caller's OWN detail, read once more on the way to that refusal.
+//
+// The interleaving is made deterministic by acting inside the engine's own
+// `findOne`, at the one read that asks the question under test.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Run `act` right before the `nth` by-id read of `object` a CALLER makes (never
+ * a system read), for as long as `run` takes. Answers what `run` answered, and
+ * fails if that read never came: the case would then measure nothing.
+ */
+async function beforeCallerReads<T>(object: string, act: () => Promise<void>, run: () => Promise<T>, nth = 1): Promise<T> {
+  const findOne = engine.findOne.bind(engine);
+  let reads = 0;
+  const spy = vi.spyOn(engine, 'findOne').mockImplementation((async (name: string, query: any) => {
+    if (name === object && !query?.context?.isSystem && ++reads === nth) await act();
+    return findOne(name, query);
+  }) as never);
+  try {
+    const answer = await run();
+    expect(reads, `the caller's read ${nth} of '${object}' was reached`).toBeGreaterThanOrEqual(nth);
+    return answer;
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+/** Remove stored rows straight through the driver, as another session's committed transaction does. */
+const gone = (...rows: Array<[object: string, id: string]>) => async () => {
+  for (const [object, id] of rows) await (engine as any).getDriver(object).delete(object, id);
+};
+
+/** The by-id `404` of the caller's own detail, saying nothing about a master: no object, no id, no question. */
+function expectOwnDetailNotFound(answer: Answer, verb: string, object: string, id: string, masters: string[]): void {
+  expect(answer).toMatchObject({ kind: 'refused', code: 'RECORD_NOT_FOUND', status: 404 });
+  const message = (answer as { message: string }).message;
+  expect(message).toContain(`${verb} on '${object}' targets record '${id}'`);
+  for (const master of [...masters, 'master', 'access']) expect(message).not.toContain(master);
+}
+
+const WRITES = [['update', updateById], ['delete', deleteById]] as const;
+
+describe('[#45973] the detail and its master are deleted between the gate\'s two reads: 404 of the detail', () => {
+  it.each(WRITES)('a by-id %s answers RECORD_NOT_FOUND, naming the detail and no master', async (verb, write) => {
+    const pair = await seed(MILESTONE, { owner: REP });
+    const answer = await beforeCallerReads(CONTRACT, gone([MILESTONE, pair.row], [CONTRACT, pair.contract]), () => write(MILESTONE, pair, STRANGER_CALLER));
+    expectOwnDetailNotFound(answer, verb, MILESTONE, pair.row, [CONTRACT, pair.contract]);
+  });
+
+  it('the row asked again is the caller\'s own detail, two hops below the master that is not readable', async () => {
+    const chain = await seedUnderMilestone(LINE, { owner: REP });
+    const all = gone([LINE, chain.row], [MILESTONE, chain.milestone], [CONTRACT, chain.contract]);
+    const answer = await beforeCallerReads(CONTRACT, all, () => updateById(LINE, chain, STRANGER_CALLER));
+    expectOwnDetailNotFound(answer, 'update', LINE, chain.row, [CONTRACT, chain.contract, MILESTONE, chain.milestone]);
+  });
+
+  it('…and while that detail stands, the masters above it being gone keeps the 403', async () => {
+    const chain = await seedUnderMilestone(LINE, { owner: REP });
+    const masters = gone([MILESTONE, chain.milestone], [CONTRACT, chain.contract]);
+    expectMasterReadRefusal(await beforeCallerReads(CONTRACT, masters, () => updateById(LINE, chain, STRANGER_CALLER)), 'update', LINE);
+  });
+
+  it('a body that re-points the row under a master the caller cannot read answers the same once the row is gone', async () => {
+    const pair = await seed(MILESTONE, { owner: HIDDEN, createdBy: HIDDEN });
+    await engine.update(CONTRACT, { owner_id: HIDDEN, created_by: HIDDEN }, { where: { id: pair.contract }, context: { isSystem: true } } as never);
+    const other = await seed(MILESTONE, { owner: REP });
+    // The first read is of the stored master, which passes; the second is of the master the body names.
+    const answer = await beforeCallerReads(CONTRACT, gone([MILESTONE, pair.row]), () =>
+      updateById(MILESTONE, pair, HIDDEN_CALLER, { name: 'moved', contract: other.contract }), 2);
+    expectOwnDetailNotFound(answer, 'update', MILESTONE, pair.row, [CONTRACT, other.contract]);
+  });
+
+  it.each([['the agent', 1], ['the delegator', 2]] as const)('on behalf of another user, on the pass of %s: the same answer', async (_who, pass) => {
+    const pair = await seed(MILESTONE, { owner: REP, createdBy: STRANGER });
+    const answer = await beforeCallerReads(CONTRACT, gone([MILESTONE, pair.row], [CONTRACT, pair.contract]), () =>
+      updateById(MILESTONE, pair, onBehalfOf(STRANGER_CALLER, DELEGATOR)), pass);
+    expectOwnDetailNotFound(answer, 'update', MILESTONE, pair.row, [CONTRACT, pair.contract]);
+  });
+
+  it('checkControlledByParentWrite reports the record as not found, not as denied', async () => {
+    const pair = await seed(MILESTONE, { owner: REP });
+    const outcome = await beforeCallerReads(CONTRACT, gone([MILESTONE, pair.row], [CONTRACT, pair.contract]), () =>
+      security.checkControlledByParentWrite(MILESTONE, pair.row, { ...STRANGER_CALLER }));
+    expect(outcome).toEqual({ outcome: 'unresolvable', reason: 'record_not_found' });
+  });
+});
+
+describe('[#45973] every other refusal of the read question is unchanged', () => {
+  it.each(WRITES)('a by-id %s while the master becomes HIDDEN: 403, the same sentence, and the row is as seeded', async (verb, write) => {
+    const pair = await seed(MILESTONE, { owner: HIDDEN, createdBy: HIDDEN });
+    const ownedBy = (user: string) =>
+      engine.update(CONTRACT, { owner_id: user, created_by: user }, { where: { id: pair.contract }, context: { isSystem: true } } as never);
+    await ownedBy(HIDDEN);
+    const answer = await beforeCallerReads(CONTRACT, async () => { await ownedBy(REP); }, () => write(MILESTONE, pair, HIDDEN_CALLER));
+    expectMasterReadRefusal(answer, verb, MILESTONE);
+    expect((answer as { message: string }).message).toContain(
+      `(master '${CONTRACT}' not readable by this user (row-level security or record sharing))`,
+    );
+    expect((await stored(MILESTONE, pair.row))?.name).toBe('as seeded');
+  });
+
+  it.each(WRITES)('a by-id %s while the master row alone is gone: 403, and the row is as seeded', async (verb, write) => {
+    const pair = await seed(MILESTONE, { owner: REP });
+    expectMasterReadRefusal(await beforeCallerReads(CONTRACT, gone([CONTRACT, pair.contract]), () => write(MILESTONE, pair, STRANGER_CALLER)), verb, MILESTONE);
+    expect((await stored(MILESTONE, pair.row))?.name).toBe('as seeded');
+  });
+
+  it('an INSERT under a master that does not exist: 403, single and batch', async () => {
+    const absent = { contract: 'contract_absent', row: '' };
+    expectMasterReadRefusal(await insertUnder(MILESTONE, absent, STRANGER_CALLER), 'insert', MILESTONE);
+    expectMasterReadRefusal(
+      await landed(engine.insert(MILESTONE, [{ name: 'batch', contract: absent.contract }], { context: { ...STRANGER_CALLER } } as never)),
+      'insert',
+      MILESTONE,
+    );
+    expect(await rowsUnder(MILESTONE, absent.contract)).toBe(0);
+  });
+
+  it('a REFUSED read (no read grant on the master) stays object_permission, the detail gone or not', async () => {
+    const pair = await seed(MILESTONE, { owner: BLIND });
+    const outcome = await beforeCallerReads(CONTRACT, gone([MILESTONE, pair.row], [CONTRACT, pair.contract]), () =>
+      security.checkControlledByParentWrite(MILESTONE, pair.row, { ...BLIND_CALLER }));
+    expect(outcome).toEqual({ outcome: 'deny', leg: 'object_permission' });
+  });
+
+  it('a store fault on the second read of the detail is raised as it is, never answered as "gone" or as a refusal', async () => {
+    const fault = Object.assign(new Error('the store is away'), { code: 'ERR_DATASOURCE_UNAVAILABLE', status: 503 });
+    let away = false;
+    const findOne = engine.findOne.bind(engine);
+    const spy = vi.spyOn(engine, 'findOne').mockImplementation((async (name: string, query: any) => {
+      if (name === MILESTONE && away) throw fault;
+      const readOfTheMaster = name === CONTRACT && !query?.context?.isSystem;
+      const row = await findOne(name, readOfTheMaster ? { ...query, where: { id: 'contract_absent' } } : query);
+      if (readOfTheMaster) away = true;
+      return row;
+    }) as never);
+    try {
+      const pair = await seed(MILESTONE, { owner: REP });
+      expect(await updateById(MILESTONE, pair, STRANGER_CALLER)).toMatchObject({ kind: 'refused', code: 'ERR_DATASOURCE_UNAVAILABLE', status: 503 });
+      expect(away, 'the write reached the read of the master').toBe(true);
+      away = false;
+      await expect(security.checkControlledByParentWrite(MILESTONE, pair.row, { ...STRANGER_CALLER })).rejects.toBe(fault);
+      expect(away, 'the member reached the read of the master').toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

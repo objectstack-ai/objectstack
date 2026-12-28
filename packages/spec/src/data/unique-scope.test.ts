@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import { FieldSchema, isGlobalUnique, isOrganizationUnique, isUniqueDeclared } from './field.zod';
+import { FieldSchema, isCompanyUnique, isGlobalUnique, isOrganizationUnique, isUniqueDeclared } from './field.zod';
 import { IndexSchema } from './object.zod';
 
 /**
@@ -9,8 +9,8 @@ import { IndexSchema } from './object.zod';
  *
  * The scope of a unique constraint is said, never inferred from position:
  * `'organization'` = one holder per organization (field-level `true` is its
- * positional synonym, valid indefinitely), `'global'` = one holder across the
- * whole installation. The vocabulary lives here so the SQL driver and the
+ * positional synonym, valid indefinitely), `'company'` = one holder per company
+ * the record names, `'global'` = one holder across the whole installation. The vocabulary lives here so the SQL driver and the
  * Mongo driver read the same declaration the same way rather than each
  * re-deriving it (the drift that let three DDL paths disagree in the first
  * place). Rejected words carry the fix: `'tenant'`/`'org'` name
@@ -18,8 +18,8 @@ import { IndexSchema } from './object.zod';
  */
 describe('UniqueScope (ADR-0120) — bare `true` on a field is unique per organization; global uniqueness must be said', () => {
   describe('FieldSchema.unique', () => {
-    it("accepts true / false / 'global' / 'organization'", () => {
-      for (const unique of [true, false, 'global', 'organization'] as const) {
+    it("accepts true / false / 'global' / 'organization' / 'company'", () => {
+      for (const unique of [true, false, 'global', 'organization', 'company'] as const) {
         const parsed = FieldSchema.parse({ type: 'text', unique });
         expect(parsed.unique).toBe(unique);
       }
@@ -59,13 +59,14 @@ describe('UniqueScope (ADR-0120) — bare `true` on a field is unique per organi
         const message = JSON.stringify((e as { issues?: unknown }).issues ?? String(e));
         expect(message).toContain("'global'");
         expect(message).toContain("'organization'");
+        expect(message).toContain("'company'");
       }
     });
   });
 
   describe('IndexSchema.unique', () => {
-    it("accepts false / 'global' / 'organization'", () => {
-      for (const unique of [false, 'global', 'organization'] as const) {
+    it("accepts false / 'global' / 'organization' / 'company'", () => {
+      for (const unique of [false, 'global', 'organization', 'company'] as const) {
         expect(IndexSchema.parse({ fields: ['a'], unique }).unique).toBe(unique);
       }
     });
@@ -93,10 +94,11 @@ describe('UniqueScope (ADR-0120) — bare `true` on a field is unique per organi
   });
 
   describe('predicates', () => {
-    it("isUniqueDeclared is true for true, 'global' and 'organization' — the new word must never be declarable-but-inert (ADR-0078)", () => {
+    it("isUniqueDeclared is true for true, 'global', 'organization' and 'company' — a word must never be declarable-but-inert (ADR-0078)", () => {
       expect(isUniqueDeclared(true)).toBe(true);
       expect(isUniqueDeclared('global')).toBe(true);
       expect(isUniqueDeclared('organization')).toBe(true);
+      expect(isUniqueDeclared('company')).toBe(true);
       expect(isUniqueDeclared(false)).toBe(false);
       expect(isUniqueDeclared(undefined)).toBe(false);
     });
@@ -106,10 +108,17 @@ describe('UniqueScope (ADR-0120) — bare `true` on a field is unique per organi
       expect(isGlobalUnique(true)).toBe(false);
       expect(isGlobalUnique(false)).toBe(false);
       expect(isGlobalUnique('organization')).toBe(false);
+      expect(isGlobalUnique('company')).toBe(false);
       expect(isGlobalUnique(undefined)).toBe(false);
     });
 
-    it("isOrganizationUnique detects the explicit word only — field-level bare true stays the drivers' isUniqueDeclared && !isGlobalUnique path", () => {
+    it("isCompanyUnique singles out the per-company word, which no other predicate reads as its own", () => {
+      expect(isCompanyUnique('company')).toBe(true);
+      for (const other of [true, false, 'global', 'organization', undefined]) expect(isCompanyUnique(other)).toBe(false);
+      expect(isOrganizationUnique('company')).toBe(false);
+    });
+
+    it("isOrganizationUnique detects the explicit word only — field-level bare true is a synonym it does not name", () => {
       expect(isOrganizationUnique('organization')).toBe(true);
       expect(isOrganizationUnique(true)).toBe(false);
       expect(isOrganizationUnique('global')).toBe(false);

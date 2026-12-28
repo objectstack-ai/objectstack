@@ -13,6 +13,7 @@ import {
 import { SysSharingRuleBackfill } from './objects/index.js';
 import { bindRuleObjectEnforcementGuard } from './rule-hooks.js';
 import { RulePassProgress } from './rule-pass-progress.js';
+import { decideUnitRowStorage, readUnitRowFacts } from './unit-row-storage.js';
 import {
   reportUnservedUnitRules, scheduleUnitRowUpkeep, UNIT_ROW_UPKEEP_INTERVAL_MS, UNIT_ROW_UPKEEP_JOB_NAME,
   UnitRowUpkeep, unitRowUpkeepOutcome, type UnitRowUpkeepDeps,
@@ -41,7 +42,7 @@ interface Plan {
   readonly Plans?: readonly Plan[];
 }
 
-for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql')) {
+for (const database of DATABASES.filter(({ url }) => url)) {
   describe(`[${database.id}]`, () => {
     let t: UnitDatabase;
     afterEach(async () => { vi.restoreAllMocks(); await t?.close(); });
@@ -87,6 +88,11 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
       access_level: 'read', source: 'rule', source_id: source, organization_id: ORG, ...over,
     });
 
+    it('is a database the storage is on for, by what its connected driver declares', async () => {
+      t = await bootUnitDatabase(database);
+      expect(decideUnitRowStorage(readUnitRowFacts(t.one.ql as never))).toEqual({ storage: 'unit rows', unmet: [] });
+    });
+
     describe('the move', () => {
       it('is made by one run, and the next finds nothing to do and reads no record', async () => {
         await before();
@@ -127,6 +133,14 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
           const held = plans.map((plan) => /SEARCH sys_record_share USING COVERING INDEX \w+ \((.*?)\)"/.exec(plan)?.[1] ?? plan);
           const rule = ['source=? AND source_id=?', 'source=? AND source_id=? AND recipient_type>?', 'source=? AND source_id>?'];
           expect(held).toEqual(['source=?', ...rule, ...rule]);
+          return;
+        }
+        if (database.id === 'mysql') {
+          // Answered from the ends of an index while the plan is made, a question with no answer too.
+          for (const { sql, bindings } of asked) {
+            const [[plan]] = await knex.raw(`explain ${sql}`, bindings) as [[{ Extra: string }]];
+            expect(plan.Extra, sql).toMatch(/^(Select tables optimized away|No matching min\/max row)$/);
+          }
           return;
         }
         // Without its statistics, and on a table this small, PostgreSQL may well read all of it.

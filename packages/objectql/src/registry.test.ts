@@ -912,122 +912,33 @@ describe('applySystemFields', () => {
         expect(out.fields.owner_id.readonly).toBe(true);
     });
 
-    // ── ADR-0117 D1 — owning_business_unit_id + the wantOwner allow-list ──
+    // ── ADR-0117 — the wantOwner allow-list, and no owning_business_unit_id ──
     //
-    // The flip under test: `wantOwner` used to be a DENY-list
-    // (`ownership !== 'org' && ownership !== 'none' && …`), so any value
-    // outside those two — including D1's new `business_unit` tier — fell into
-    // the default branch and got stamped with `owner_id`, the exact INVERSE of
-    // D1's table. It is now an allow-list (`undefined | 'user'`), and a second
-    // anchor covers the union of the owner tiers with `business_unit`:
-    //
-    //   ownership        owner_id   owning_business_unit_id
-    //   undefined/user      ✅              ✅
-    //   business_unit       ❌              ✅
-    //   org                 ❌              ❌
-    //   none                ❌              ❌
-    //
-    // `ownership: 'business_unit'` is a legal ObjectSchema value as of #5678,
-    // which landed strictly AFTER #5677 — that ordering is #5677's whole point:
-    // the engine must honour the tier before the schema can emit it, or the
-    // tier's first appearance gets the inverse result. These fixtures used to
-    // duck-type the schema through `as any` for exactly that gap; the casts are
-    // gone now that `ServiceObject` (`z.input<typeof ObjectSchemaBase>`) admits
-    // the value, and not one assertion below changed when they were removed.
-    describe('[ADR-0117 D1] owning_business_unit_id injection', () => {
-        it("does NOT inject owner_id for ownership: 'business_unit' — but DOES inject owning_business_unit_id", () => {
-            // THE regression this issue exists to prevent. Under the old
-            // deny-list this object was stamped `owner_id` (a person) even
-            // though the tier's entire meaning is "owned by a unit, not a
-            // person" — see #4611's one-shot probe.
-            const unitOwned: ServiceObject = { ...baseLead, name: 'inventory_item', ownership: 'business_unit' };
-            const out = applySystemFields(unitOwned, { multiTenant: false });
-
-            expect(out.fields.owner_id).toBeUndefined();
-            expect(out.fields.owning_business_unit_id).toMatchObject({
-                type: 'lookup',
-                reference: 'sys_business_unit',
-                system: true,
-            });
+    // `wantOwner` used to be a DENY-list (`ownership !== 'org' && ownership !==
+    // 'none' && …`), so any value outside those two, `'business_unit'` included,
+    // was stamped with `owner_id`: a person, on a record no person owns. And the
+    // platform adds `owning_business_unit_id` to no object (the 2026-12-25
+    // ruling under D1).
+    describe('[ADR-0117] owning_business_unit_id is never injected', () => {
+        it.each([undefined, 'user', 'business_unit', 'org', 'none'] as const)('ownership: %s', (ownership) => {
+            const out = applySystemFields({ ...baseLead, ownership }, { multiTenant: true });
+            expect(out.fields).not.toHaveProperty('owning_business_unit_id');
+            const user = ownership === undefined || ownership === 'user';
+            expect('owner_id' in out.fields).toBe(user);
             // Tenant + audit columns are orthogonal to the ownership axis.
             expect(out.fields.organization_id).toBeDefined();
             expect(out.fields.created_at).toBeDefined();
         });
 
-        it("injects BOTH anchors on the default tier and on an explicit ownership: 'user'", () => {
-            for (const schema of [baseLead, { ...baseLead, ownership: 'user' } satisfies ServiceObject]) {
-                const out = applySystemFields(schema, { multiTenant: false });
-                expect(out.fields.owner_id).toBeDefined();
-                expect(out.fields.owning_business_unit_id).toBeDefined();
-            }
-        });
-
-        it("injects NEITHER anchor for ownership: 'org' / 'none'", () => {
-            // The BU column follows `owner_id` out the door on the opt-out
-            // tiers: a catalog/junction table has no per-record owner of
-            // EITHER kind. (The pre-existing owner_id half of this is pinned
-            // separately above — that test is what proves the allow-list flip
-            // left the three existing values untouched.)
-            for (const ownership of ['org', 'none'] as const) {
-                const opted: any = { ...baseLead, ownership };
-                const out = applySystemFields(opted, { multiTenant: false });
-                expect(out.fields.owner_id).toBeUndefined();
-                expect(out.fields.owning_business_unit_id).toBeUndefined();
-            }
-        });
-
-        it('does NOT inject owning_business_unit_id for managedBy / sys_* tables', () => {
-            const platform: any = { name: 'proj_thing', managedBy: 'platform', fields: { msg: { type: 'text' } } };
-            expect(applySystemFields(platform, { multiTenant: false }).fields.owning_business_unit_id).toBeUndefined();
-
-            const sysish: any = { name: 'sys_widget', fields: { msg: { type: 'text' } } };
-            expect(applySystemFields(sysish, { multiTenant: false }).fields.owning_business_unit_id).toBeUndefined();
-
-            // …and the skip is not a side effect of the ownership tier: even
-            // the tier that WANTS the column doesn't get it on a managed table.
-            const managedUnitOwned: any = {
-                name: 'proj_thing', managedBy: 'platform', ownership: 'business_unit', fields: { msg: { type: 'text' } },
-            };
-            expect(applySystemFields(managedUnitOwned, { multiTenant: false }).fields.owning_business_unit_id).toBeUndefined();
-        });
-
-        it('is shaped like organization_id (server-stamped anchor), not like owner_id (assignable field)', () => {
-            // The distinction is load-bearing, not cosmetic: D3 requires the
-            // value to be derived and validated server-side and D4 makes
-            // reassignment a transfer-class operation — neither guard has
-            // landed, so no client write path may reach the column. `readonly`
-            // + `hidden` grant no capability, which is what keeps every
-            // undecided D2 policy (pinned / follow_owner / transferable)
-            // reachable from here.
-            const out = applySystemFields(baseLead, { multiTenant: true });
-            const bu = out.fields.owning_business_unit_id;
-
-            expect(bu.readonly).toBe(true); // ≠ owner_id, which is reassignable
-            expect(out.fields.owner_id.readonly).toBe(false);
-            expect(bu.hidden).toBe(true);
-            expect(bu.system).toBe(true);
-            expect(bu.required).toBe(false); // nullable — nothing stamps it yet
-            // No index: the hierarchical predicate that would use one ships
-            // with the enterprise scope resolver (D6). Unlike organization_id,
-            // it is not gated on multiTenant — it is simply absent.
-            expect(bu.indexed).toBeUndefined();
-        });
-
-        it('does NOT overwrite an author-declared owning_business_unit_id', () => {
-            // Same precedence rule as every other injected column: `additions`
-            // lose to `schema.fields`.
-            const declared: any = {
-                name: 'lead',
-                fields: { owning_business_unit_id: { type: 'lookup', reference: 'sys_business_unit', label: 'Dept', readonly: false } },
-            };
-            const out = applySystemFields(declared, { multiTenant: false });
-            expect(out.fields.owning_business_unit_id.label).toBe('Dept');
-            expect(out.fields.owning_business_unit_id.readonly).toBe(false);
+        it('is left to the author, exactly as declared', () => {
+            const own = { type: 'lookup', reference: 'sys_business_unit', label: 'Dept', readonly: false };
+            const declared: any = { name: 'lead', fields: { owning_business_unit_id: own } };
+            expect(applySystemFields(declared, { multiTenant: false }).fields.owning_business_unit_id).toEqual(own);
         });
     });
 
     describe('[ADR-0117] owning_company_id injection', () => {
-        it('is added beside owning_business_unit_id on a user-owned object, and nowhere else', () => {
+        it('is added on a user-owned object, and nowhere else', () => {
             for (const ownership of [undefined, 'user', 'business_unit', 'org', 'none'] as const) {
                 const out = applySystemFields({ ...baseLead, ownership }, { multiTenant: false });
                 const wanted = ownership === undefined || ownership === 'user';
@@ -1036,13 +947,6 @@ describe('applySystemFields', () => {
             }
             const managed: any = { name: 'proj_thing', managedBy: 'platform', fields: { msg: { type: 'text' } } };
             expect(applySystemFields(managed, { multiTenant: false }).fields.owning_company_id).toBeUndefined();
-        });
-
-        it('leaves an author-declared owning_business_unit_id to the author', () => {
-            const declared: any = { ...baseLead, fields: { owning_business_unit_id: { type: 'text', label: 'Mine' } } };
-            const out = applySystemFields(declared, { multiTenant: false });
-            expect(out.fields.owning_business_unit_id).toEqual({ type: 'text', label: 'Mine' });
-            expect(out.fields.owning_company_id).toEqual(OWNING_COMPANY_FIELD_DEF);
         });
     });
 

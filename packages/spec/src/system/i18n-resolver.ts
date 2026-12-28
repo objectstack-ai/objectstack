@@ -2210,6 +2210,11 @@ function packagedNavNodes(base: Record<string, unknown> | undefined): (id: strin
  * area's `id` in that one `apps.<app>.navigation` map. An area has no
  * `keywords`, so it takes none.
  *
+ * One exception: an area whose `label` equals the app's own. In a language that
+ * does not translate the area, it takes the app's translated `label`. Splitting
+ * an app's one menu makes such an area (objectstack#46246), and it reads as the
+ * app does in every language without a second translation.
+ *
  * Translation keys are addressed by the stable navigation-node `id`
  * (e.g. `group_overview`, `nav_users`) — the same flat keyspace used by the
  * `apps.<app>.navigation` map, regardless of tree depth.
@@ -2226,7 +2231,8 @@ function packagedNavNodes(base: Record<string, unknown> | undefined): (id: strin
  * ({@link packagedNavNodes}). A string the override changed reads only the
  * pair's translations and otherwise keeps its own text; a string it left alone
  * takes the pair's translation, then the base's. No base supplied: the catalog
- * applies to every string, as before.
+ * applies to every string, as before. An area that bears the app's name (above)
+ * reads the app's `label` too, in the catalog that string is judged to have.
  *
  * ## A navigation node's `keywords` — the add rule
  *
@@ -2283,9 +2289,33 @@ export function translateApp<T extends AppLike>(
     ? doc.navigation.map(translateNav)
     : doc.navigation;
 
+  /**
+   * The label of an area that bears the app's name: in each language of the
+   * chain its own translation, then the app's, so a copy of the authored text
+   * in a fallback language never comes before the app's name in the reader's.
+   */
+  const areaNamedAsApp = (id: unknown, ownLabel: string): string | undefined => {
+    const own = typeof id === 'string' ? catalogFor(catalogs, valueOverridesPackagedBase(packagedNode(id), 'label', ownLabel)) : undefined;
+    const app = catalogFor(catalogs, valueOverridesPackagedBase(base, 'label', doc.label));
+    for (const code of localeChain(opts)) {
+      for (const candidate of [
+        typeof id === 'string' && own ? pickData(own, code)?.apps?.[appName]?.navigation?.[id]?.label : undefined,
+        app ? pickData(app, code)?.apps?.[appName]?.label : undefined,
+      ]) {
+        if (typeof candidate === 'string' && candidate.length > 0) return candidate;
+      }
+    }
+    return undefined;
+  };
+
   const translateArea = (area: NavNodeLike): NavNodeLike => {
     if (!area || typeof area !== 'object') return area;
-    const translated = typeof area.id === 'string' ? navLabel(area.id, area.label) : undefined;
+    const translated =
+      typeof area.label === 'string' && area.label === doc.label
+        ? areaNamedAsApp(area.id, area.label)
+        : typeof area.id === 'string'
+          ? navLabel(area.id, area.label)
+          : undefined;
     return {
       ...area,
       ...(translated ? { label: translated } : {}),
@@ -5010,7 +5040,7 @@ function lookupObjectFieldOption(
  * `injectedSystemColumnDefs` (`../data/injected-system-column-provenance`)
  * spreads onto every eligible object with English labels: the tenant scope
  * anchor `organization_id`, the audit family `created_*` / `updated_*`,
- * `owner_id`, `owning_business_unit_id`, `owning_company_id` and the ownership
+ * `owner_id`, `owning_company_id` and the ownership
  * `queue` (ADR-0142 D3). Custom objects carry no
  * per-object translation entries for these, so without a fallback every
  * localized surface — list headers, export files, import templates, the
@@ -5030,12 +5060,10 @@ function lookupObjectFieldOption(
  *
  * Wording matches the generated platform bundles (`*.objects.generated.ts`)
  * so a system field reads the same on custom and platform objects.
- * `owning_business_unit_id` has no bundle leaf of its own (injected, hidden,
- * declared by no platform object), so its wording composes the bundles'
- * `sys_business_unit` label with the ownership qualifier their
- * `sys_user.primary_business_unit_id` leaves use. `owning_company_id` has none
- * either: its wording composes that qualifier with their `sys_business_unit`
- * kind option `company`.
+ * `owning_company_id` has no bundle leaf of its own (injected, hidden,
+ * declared by no platform object), so its wording composes the ownership
+ * qualifier the bundles' `sys_user.primary_business_unit_id` leaves use with
+ * their `sys_business_unit` kind option `company`.
  */
 const SYSTEM_FIELD_LABELS: Record<string, Record<string, string>> = {
   organization_id: { en: 'Organization', 'zh-CN': '组织', 'ja-JP': '組織', 'es-ES': 'Organización' },
@@ -5044,12 +5072,6 @@ const SYSTEM_FIELD_LABELS: Record<string, Record<string, string>> = {
   created_by: { en: 'Created By', 'zh-CN': '创建人', 'ja-JP': '作成者', 'es-ES': 'Creado por' },
   updated_at: { en: 'Last Modified At', 'zh-CN': '更新时间', 'ja-JP': '更新日時', 'es-ES': 'Actualizado el' },
   updated_by: { en: 'Last Modified By', 'zh-CN': '更新人', 'ja-JP': '更新者', 'es-ES': 'Actualizado por' },
-  owning_business_unit_id: {
-    en: 'Owning Business Unit',
-    'zh-CN': '所属业务单元',
-    'ja-JP': '所属ビジネスユニット',
-    'es-ES': 'Unidad de negocio propietaria',
-  },
   owning_company_id: { en: 'Owning Company', 'zh-CN': '归属公司', 'ja-JP': '所属会社', 'es-ES': 'Empresa propietaria' },
   queue: { en: 'Queue', 'zh-CN': '队列', 'ja-JP': 'キュー', 'es-ES': 'Cola' },
 };

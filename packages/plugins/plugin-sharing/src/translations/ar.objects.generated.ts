@@ -220,7 +220,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "الكائن",
-        help: "الاسم المختصر لكائن السجل المُشارَك (مثل ai_conversation و contracts_contract)"
+        help: "الكائن الذي ينتمي إليه السجل المشترك."
       },
       record_id: {
         label: "السجل",

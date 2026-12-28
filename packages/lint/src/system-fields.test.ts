@@ -2,7 +2,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { FIELD_GROUP_SYSTEM_FIELDS, unprovisionedInjectedColumns } from '@objectstack/spec/data';
-import { SystemFieldName } from '@objectstack/spec/system';
+import { PLATFORM_SYSTEM_FIELD_NAMES, SystemFieldName } from '@objectstack/spec/system';
+import { validateObjectFieldRefs } from './validate-object-field-refs.js';
 import { SYSTEM_FIELDS, unprovisionedInjectedColumnsFor } from './system-fields.js';
 
 describe('SYSTEM_FIELDS (#4330)', () => {
@@ -10,7 +11,7 @@ describe('SYSTEM_FIELDS (#4330)', () => {
     for (const f of FIELD_GROUP_SYSTEM_FIELDS) {
       expect(SYSTEM_FIELDS.has(f), f).toBe(true);
     }
-    for (const f of Object.values(SystemFieldName)) {
+    for (const f of PLATFORM_SYSTEM_FIELD_NAMES) {
       expect(SYSTEM_FIELDS.has(f), f).toBe(true);
     }
   });
@@ -18,11 +19,23 @@ describe('SYSTEM_FIELDS (#4330)', () => {
   it('contains nothing BEYOND the two spec declarations — additions go to the spec, not here', () => {
     const declared = new Set<string>([
       ...FIELD_GROUP_SYSTEM_FIELDS,
-      ...Object.values(SystemFieldName),
+      ...PLATFORM_SYSTEM_FIELD_NAMES,
     ]);
     for (const f of SYSTEM_FIELDS) {
       expect(declared.has(f), f).toBe(true);
     }
+  });
+
+  it('leaves out `owning_business_unit_id`, a name the spec keeps and a column the platform adds to no object', () => {
+    // Exempting it would silence the dangling-reference rules on a sort or a
+    // highlight that names a column no object has.
+    expect(SYSTEM_FIELDS.has(SystemFieldName.OWNING_BUSINESS_UNIT_ID)).toBe(false);
+    expect(validateObjectFieldRefs({
+      objects: [{ name: 'crm_contact', fields: { name: {} }, highlightFields: ['name', 'owning_business_unit_id'] }],
+    })).toHaveLength(1);
+    expect(validateObjectFieldRefs({
+      objects: [{ name: 'crm_contact', fields: { name: {}, owning_business_unit_id: { type: 'lookup' } }, highlightFields: ['name', 'owning_business_unit_id'] }],
+    })).toEqual([]);
   });
 
   it('excludes the rule-local exemptions — they are decisions, not system columns', () => {

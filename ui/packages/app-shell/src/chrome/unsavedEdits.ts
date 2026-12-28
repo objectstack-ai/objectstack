@@ -225,12 +225,16 @@ export function hasUnsavedEdits(): boolean {
  * edits, and otherwise only after the user confirms the registered question.
  * On Cancel `go` never runs, so the URL, the organization and the edits stay.
  *
+ * `href` is the page `go` opens, as a link to it would carry it (the router's
+ * basename included), where the caller knows it: edits kept on that page
+ * ({@link UnsavedEditsOptions.keeps}) are then not asked about, as on a link.
+ *
  * A `go` that returns a promise (one that ends in a document load, such as an
  * organization switch) keeps the `beforeunload` prompt quiet until it settles:
  * the user has answered once already.
  */
-export function confirmUnsavedLeave(go: () => unknown): void {
-  const message = latestMessage();
+export function confirmUnsavedLeave(go: () => unknown, href?: string): void {
+  const message = latestMessage(href === undefined ? undefined : new URL(href, window.location.origin));
   if (message === undefined) {
     go();
     return;

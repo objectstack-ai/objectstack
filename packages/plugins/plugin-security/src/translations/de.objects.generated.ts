@@ -132,7 +132,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       delegated_from: {
         label: "Delegiert von",
-        help: "Der Delegierende, dessen Befugnis diese Zeile trägt (职务代理). Eine Zeile mit gesetztem delegated_from ist selbst weder delegierbar noch selbst verlängerbar — Ketten werden in beide Richtungen abgeschnitten."
+        help: "Die Person, deren Befugnisse diese Zuweisung trägt, während jemand sie vertritt. Die Vertretung kann sie weder weiter delegieren noch selbst verlängern."
       },
       last_certified_at: {
         label: "Zuletzt zertifiziert am",
@@ -195,7 +195,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       deployment_decision: {
         label: "Entscheidung für die Bereitstellung",
-        help: "True, wenn jemand mit manage_metadata den Vorschlag für die gesamte Bereitstellung angenommen oder ausgeblendet hat. Nur eine angenommene Zeile mit dieser Markierung erweitert die Position „Alle“; eine erledigte Zeile ohne sie wurde vom System vorgefunden oder von einem Mandantenadministrator entschieden, bevor die Annahme für die ganze Bereitstellung galt, und wird wieder geöffnet, sofern die Grundausstattung den Satz nicht schon enthält."
+        help: "True, wenn jemand, der Metadaten verwalten darf, den Vorschlag für die gesamte Bereitstellung angenommen oder ausgeblendet hat. Nur eine angenommene Zeile mit dieser Markierung erweitert die Position „Alle“; eine erledigte Zeile ohne sie wurde vom System vorgefunden oder von einem Mandantenadministrator entschieden, bevor die Annahme für die ganze Bereitstellung galt, und wird wieder geöffnet, sofern die Grundausstattung den Satz nicht schon enthält."
       },
       resolved_by: {
         label: "Entschieden von",

@@ -436,7 +436,9 @@ see [the hold](#hold).
 locked record (an expense claim's lines, an opportunity's products) refuse insert,
 update and delete with the same `409 RECORD_LOCKED`, and so does moving a row into
 or out of the record. The record lock's exemptions carry over: system writes and
-the run that opened the request still write the lines. Children joined by a plain
+the run that opened the request still write the lines. On an object that declares
+`closedStates`, app automation that writes as the system is refused from a
+decision until its outcome: see [the hold](#hold). Children joined by a plain
 `lookup` are not locked.
 
 **Deleting the record while it is pending** is not refused: the delete lands and
@@ -2065,9 +2067,10 @@ that ended with no decision not counted; a pending one always writes its own.
 
 An outcome that is held back until its approval is over (below) does not change
 a record that a newer approval has closed. It waits until every newer approval on
-the record is over, and the record stays locked until then, in the revise window
-of the newer one too: its submitter submits it again as it is, or recalls it.
-No timer ends the wait. Where the submitter has left, or does neither, a
+the record is over, but for one that only waits to write its own outcome on
+another status field after that write was refused. The record stays locked until
+then, in the revise window of the newer one too: its submitter submits it again as
+it is, or recalls it. No timer ends the wait. Where the submitter has left, or does neither, a
 platform administrator cancels the newer one's flow run
 (`POST /api/v1/automation/:name/runs/:runId/cancel`), and the next sweep closes
 the request. Where nothing goes on with the newer one after its send-back or its
@@ -2316,8 +2319,57 @@ it once that request is decided. A caller's edit in a passage is refused
 and the outcome the approval writes. That caller includes an automation that
 runs as a user outside the approval's own flow: a record-change flow with
 `runAs: 'user'` that a decision sets off starts a run tree of its own, and its
-write to the document is refused the same way. Run such a flow with
-`runAs: 'system'`, or make the write from the approval's own flow.
+write to the document is refused the same way. Running such a flow with
+`runAs: 'system'` does not get it past the hold: make the write from the
+approval's own flow, or start the automation from the outcome, as below.
+
+App automation outside the approval is held as well when it writes as the system:
+a flow with `runAs: 'system'`, a hook, an action body, a job and its connector
+pull. From an approver's decision until the outcome is on the record, its write to
+the record or its lines is refused `409 RECORD_LOCKED` at the write, with a message
+that says to try again after the approval's outcome has taken effect. The person
+who pressed an action's button reads that message; the button's own answer is a
+`400` with the same code. A flow step or a job fails with it, and the run is in
+its history: a schedule runs again at its next time, and administrators are told
+about a job that [keeps failing](/docs/automation/jobs#when-a-job-keeps-failing).
+
+A pull goes on without the refused row and lists it on its run. The next pull
+writes it where it reads the row again. An incremental pull whose read position has
+passed the row does not: the row stays on the list of
+[refused rows](/docs/automation/jobs#pulling-a-mapping) until it changes at the source
+or a full pull reads it.
+
+The outcome's own write ends this hold: a hook or a record-change flow that it
+starts writes the document. A decision between two steps is not an outcome, so
+automation that must write after a decision belongs in the approval's own flow,
+or starts from the outcome: a record-change flow on the status field.
+
+The hold on app automation is over once the status field reads `approved`,
+`rejected` or a value the object closes on, and that can be the outcome of a newer
+approval on the record. So on an object that closes on another field than the status
+field, automation is not held after the decision, which is on the status field as
+it is made, unless the field cannot show it: where the approval names no status
+field, or the field does not declare the value, the hold lasts for the whole passage.
+
+A hook on a write that puts the record back after a newer approval was recalled
+writes the record, but not its lines while the outcome of an older approval is
+due. Where the hook does not catch that refusal, the recall still stands: the
+status field keeps its value until the older outcome lands, and the request's
+timeline and a notice to the administrators say why.
+
+A hook on the outcome of a newer approval writes the lines as well, where both
+approvals name the same status field. Where they name different ones, or where the
+hook runs on a step's decision, it writes the record but not its lines while the
+older outcome is due. A newer outcome whose write is refused for that is tried
+again once the older one is on the record. A decision on a status field the object
+does not close on is not: a write of it that the hook fails is only in the server
+log, and the field keeps its value.
+
+A hook that writes a line on the outcome of both, on two status fields, and does
+not catch the refusal keeps both off the record: each is refused while the other is
+due. The administrators get a notice for each approval. Change the hook so that it
+leaves the lines alone while another approval is due, or write them from the
+approval's own flow; the next sweep then writes both outcomes.
 
 What passes the hold:
 
@@ -2332,8 +2384,11 @@ What passes the hold:
   write to its lines is held against them as against any other caller, so a step
   that writes a line as a user fails while an older outcome waits. Submit the
   record to the newer approval once the outcome of the older one is on it.
-- **A system context**, the approval status mirror among them.
-- **A write that carries only the mirror field.**
+- **The platform's own system writes**, the approval status mirror and the
+  recompute of a roll-up among them. A system write by app automation is held in
+  a passage, as above, and passes while a request is still pending, as on any
+  object.
+- **A caller's write that carries only the mirror field.**
 - **The revise window** of a returned request, as on any object.
 - **The record's own delete.** It lands and ends the approval: the approval is
   marked abandoned on its latest request, its marks are cleared, and nothing is

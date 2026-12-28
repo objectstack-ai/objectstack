@@ -541,15 +541,16 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Ámbito de unicidad (ADR-0120). Sin definir: no es único. El true desnudo obsoleto (significa global) no se ofrece; un índice que lo lleve lo conserva hasta que elijas un ámbito.",
         options: {
           global: "Global — un solo titular en toda la instalación, sobre exactamente estas columnas",
-          organization: "Organización — un titular por organización (el controlador antepone la columna de organización)"
+          organization: "Organización — un titular por organización (el controlador antepone la columna de organización)",
+          company: "Empresa — un titular por empresa, según la empresa que indica cada registro"
         }
       },
       ownership: {
         label: "Propiedad",
         helpText: "Modelo de propiedad del registro. Si se omite, se resuelve como user.",
         options: {
-          user: "Usuario — owner_id reasignable más owning_business_unit_id",
-          business_unit: "Unidad de negocio — solo owning_business_unit_id, sin owner_id",
+          user: "Usuario — owner_id reasignable más owning_company_id",
+          business_unit: "Unidad de negocio — sin owner_id",
           org: "Organización",
           none: "Ninguno — sin propietario por registro, ninguno de los dos anclajes"
         }

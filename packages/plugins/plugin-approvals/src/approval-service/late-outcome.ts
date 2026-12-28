@@ -21,7 +21,7 @@ import { carriedPriorValues, sameHeldValue, storedHeldReadings } from './held-re
 import { HELD_READINGS_COLUMN } from '../payload-redaction-middleware.js';
 import { abandonedAmong, approvalKeyOf, hasOpenRequest, isOfAnotherApproval, overlappingApprovals, type OverlapHost } from './overlapping-approvals.js';
 import { parseJson } from './parse-json.js';
-import { ABANDONED_KEY } from './status-mirror.js';
+import { ABANDONED_KEY, OUTCOME_REFUSED_KEY } from './status-mirror.js';
 import { fieldTypesOf, sameFieldValue } from './stored-value-equality.js';
 import { heldBeforeSave, heldOncePutBack, inputsOf, unitGroupsOf } from './values-before-save.js';
 
@@ -41,7 +41,9 @@ export interface LeftToOthers {
   /**
    * A request of an approval that opened after this request and is not over:
    * open, decided and not judged yet, or ended with no decision and its
-   * changes not put back yet. A held-back outcome waits for it.
+   * changes not put back yet. A held-back outcome waits for it. One that is
+   * over but for a refused write of another status field is not waited for: the
+   * hold of the waiting one may be what refuses it.
    */
   undecided?: string;
   /** The status fields the newer approvals mirror onto, each with the newest request that does: not this request's to write. */
@@ -163,8 +165,10 @@ export async function leftToOthers(host: OverlapHost, request: Row): Promise<Lef
     .filter((a) => !a.endedWithNoDecision || a.putBackDue)
     .flatMap((a) => a.requests.filter((r) => timeOf(r.created_at) > openedAt).map((r) => ({ a, r })))
     .sort((x, y) => timeOf(y.r.created_at) - timeOf(x.r.created_at));
+  const onlyRefusedElsewhere = ({ newest }: Beside) => statusFieldOf(newest) !== statusFieldOf(request)
+    && parseJson<Row>(newest.node_config_json, {})[OUTCOME_REFUSED_KEY] !== undefined;
   for (const { a, r } of newer) {
-    if (left.undecided === undefined && (a.open || a.putBackDue || a.requests.some(isMarked))) left.undecided = String(r.id);
+    if (left.undecided === undefined && (a.open || a.putBackDue || (a.requests.some(isMarked) && !onlyRefusedElsewhere(a)))) left.undecided = String(r.id);
     if (a.endedWithNoDecision) continue;
     const field = statusFieldOf(r);
     if (field && !left.statusFields.has(field)) left.statusFields.set(field, String(r.id));

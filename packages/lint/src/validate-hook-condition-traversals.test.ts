@@ -100,7 +100,7 @@ describe("a wildcard hook (`object: '*'`) is judged against the injected referen
     ['created_by', "record.created_by.email == 'a@b.c'"],
     ['updated_by', "has(record.updated_by.name)"],
     ['organization_id', "record.organization_id.?name == optional.of('Acme')"],
-    ['owning_business_unit_id', "record.owning_business_unit_id['name'] == 'EMEA'"],
+    ['owning_company_id', "record.owning_company_id['name'] == 'EMEA'"],
   ];
   for (const [column, condition] of injected) {
     for (const served of [false, true]) {

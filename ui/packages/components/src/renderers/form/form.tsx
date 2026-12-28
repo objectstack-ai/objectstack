@@ -40,6 +40,7 @@ import { FullscreenEditor } from '../../custom/fullscreen-editor';
 // the same direction, as `FullscreenEditor` above (objectui#3398 / PR #4193):
 // `fields` depends on `components`, never the reverse.
 import { CharacterCount } from '../../custom/character-count';
+import { CREDENTIAL_FIELD_TYPES } from '../../custom/credentialFieldTypes';
 import { textareaEndRoom } from './textareaEndRoom';
 import { cn } from '../../lib/utils';
 import React from 'react';
@@ -48,6 +49,7 @@ import { createSafeTranslation } from '@object-ui/i18n';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
 import { currencyCodeFieldNames, useUsedCurrencyCodes, withForeignCurrencyOnly, withUsedCurrencyCodes } from './usedCurrencyCodes';
 import { usePatchingUpdateActions } from './actionRequirements';
+import { pickTargetLocked } from './pickLock';
 import { declaresFieldRule, useObjectFormulaPlan, withoutUnservableVisibleWhen } from './objectFormulas';
 import { SuggestedFieldChangesContext, SuggestedFieldsContext } from './suggested-fields-context';
 import { hasOwn, isEmptyish, valuesEqualForDirty } from './formValueEquality';
@@ -1454,6 +1456,7 @@ function stripRegisteredFieldProps(type: string, props: RenderFieldProps): Rende
     emptyHint,
     onInvalidInputChange,
     onAutofill,
+    isPickTargetLocked,
     openingValue,
     // Renderer-only, and deliberately NOT a new key in the widget contract
     // (objectui#3393). The call site started forwarding `label` for the
@@ -1506,6 +1509,8 @@ function stripRegisteredFieldProps(type: string, props: RenderFieldProps): Rende
     (CREATE_AUTOFILL_WIDGET_TYPES.has(normalizedType) && onAutofill)
       ? { onAutofill }
       : {}),
+    // As does the answer to which of its targets a rule locks (objectstack#45719).
+    ...(LOOKUP_AUTOFILL_WIDGET_TYPES.has(normalizedType) && isPickTargetLocked ? { isPickTargetLocked } : {}),
     // The opening value rides with the lookup's writer: only a lookup fills
     // from the value a create form opened with (objectstack#35050).
     ...(LOOKUP_AUTOFILL_WIDGET_TYPES.has(normalizedType) && openingValue !== undefined ? { openingValue } : {}),
@@ -2269,7 +2274,8 @@ ComponentRegistry.register('form',
     // position among this component's hooks moved, which React does not constrain.
     const predicateScope = usePredicateScope();
 
-    const ruleRecord = React.useMemo(() => {
+    // The record the field rules read, over `live`, the form's values.
+    const ruleRecordOver = (live: Record<string, unknown>): Record<string, unknown> => {
       // Seed every declared field to `null` so a predicate referencing a field
       // that's absent / not-yet-registered evaluates against a present-null
       // value. The canonical CEL engine throws "No such key" on a *missing*
@@ -2286,15 +2292,17 @@ ComponentRegistry.register('form',
       if (previousRecord) {
         for (const k of Object.keys(previousRecord)) out[k] = previousRecord[k];
       }
-      for (const k of Object.keys(watched)) if (watched[k] !== undefined) out[k] = watched[k];
+      for (const k of Object.keys(live)) if (live[k] !== undefined) out[k] = live[k];
       for (const name of twoStateFieldNames) if (out[name] === null) out[name] = false;
       // The object's formulas over that record, each after the formulas it
       // reads (objectstack#35033): a rule reading one is judged on the value
       // the written record would serve, not the one last read. Rules only —
       // the submit payload is built from the form values, never from here.
       return formulaPlan ? formulaPlan.compute(out) : out;
+    };
+    const ruleRecord = React.useMemo(() => ruleRecordOver(watched),
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fields, previousRecord, formulaPlan, twoStateFieldNames, JSON.stringify(watched)]);
+      [fields, previousRecord, formulaPlan, twoStateFieldNames, JSON.stringify(watched)]);
 
     // The record the WIDGETS read. A `false` that only the rules read is nobody's
     // value, and neither is one a pick wrote for want of an answer, so a lookup
@@ -4788,6 +4796,17 @@ ComponentRegistry.register('form',
                             openingFillInFlightRef.current = outerFill;
                           }
                         },
+                  // A pick fills no target its rule locks, judged on the record
+                  // with the pick applied; a create locks nothing (objectstack#45719).
+                  isPickTargetLocked: previousRecord && ((target: string, pick: { picked: unknown; values: Readonly<Record<string, unknown>>; definition?: Readonly<Record<string, unknown>> }) =>
+                    pickTargetLocked({
+                      target,
+                      drawn: (fields as any[]).find((f) => f?.name === target),
+                      definition: pick.definition,
+                      after: ruleRecordOver({ ...watched, ...pick.values, [name]: pick.picked }),
+                      stored: previousRecord,
+                      scope: predicateScope,
+                    })),
                   // The value a create form opened with, for a lookup to fill
                   // its declared targets from (objectstack#35050). An edit
                   // form's value is the stored record's and fills nothing.
@@ -5514,7 +5533,7 @@ const NATIVE_INPUT_FIELD_TYPES: Record<string, string> = {
  * here would be a dead entry. `ui:password` is therefore handled by
  * `NATIVE_INPUT_FIELD_TYPES` alone, and not listed here.
  */
-const SECRET_FIELD_TYPES = new Set(['password', 'secret']);
+const SECRET_FIELD_TYPES = CREDENTIAL_FIELD_TYPES;
 
 /**
  * `field:<type>` ids already reported missing, keyed by widget id + field name.

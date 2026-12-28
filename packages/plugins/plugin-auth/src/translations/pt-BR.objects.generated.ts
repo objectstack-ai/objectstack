@@ -19,7 +19,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       oidc_client_secret: {
         label: "Segredo do cliente OIDC",
-        help: "Segredo do cliente OAuth emitido pelo IdP, mantido no canal criptografado de credenciais do mecanismo. Criptografado em repouso em sys_secret; a leitura retorna uma máscara, nunca o segredo. Gravado e lido de volta somente pela camada de adaptação do better-auth (registro / atualização do provedor / callback)."
+        help: "Segredo de cliente OAuth emitido pelo provedor de identidade. É guardado criptografado, e a leitura devolve uma máscara, nunca o segredo. Só é usado ao registrar ou atualizar o provedor e no login."
       }
     }
   }

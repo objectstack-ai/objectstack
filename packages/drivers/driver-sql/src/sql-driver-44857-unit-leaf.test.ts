@@ -176,13 +176,15 @@ function declareUnitLeaf(cell: DialectCell): void {
 
     describe('the statement', () => {
       const plain = (sql: string) => sql.replace(/[`"]/g, '').replace(/\$\d+/g, '?');
+      // PostgreSQL spells `<> ''` its own way, for its planner (#45995).
+      const notBlank = cell.id === 'pg' ? 'NULLIF(record_id, ?) = record_id' : 'record_id <> ?';
 
       it('the read form: one subquery, every value bound, the tenant scope outside it only', async () => {
         const seen = await statementsOf(knex, () => driver.find(DOC, { where: seamed({ id: { $in: read() } }) }, { tenantId: 'org_a' }));
         expect(seen).toHaveLength(1);
         expect(plain(seen[0].sql)).toContain(
           `id in (select record_id from ${GRANTS} where object_name = ? and recipient_type = ? and source = ? and organization_id = ? `
-          + 'and recipient_id in (?, ?) and record_id is not null and record_id <> ?)',
+          + `and recipient_id in (?, ?) and record_id is not null and ${notBlank})`,
         );
         // The wall's one, and the inner read's own; the person is no column of the read.
         expect(seen[0].sql.match(/organization_id/g)).toHaveLength(2);
@@ -198,7 +200,7 @@ function declareUnitLeaf(cell: DialectCell): void {
         });
         expect(seen).toHaveLength(2);
         for (const { sql } of seen) {
-          expect(plain(sql)).toContain('and recipient_id in (?, ?) and access_level in (?, ?) and record_id is not null and record_id <> ?)');
+          expect(plain(sql)).toContain(`and recipient_id in (?, ?) and access_level in (?, ?) and record_id is not null and ${notBlank})`);
         }
         await seedDocs();
       });

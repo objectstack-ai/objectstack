@@ -3062,7 +3062,7 @@ function FieldsSubTable({
   }
   // objectstack#27404 — the rows OFFER the object's own fields. A column the
   // platform injects and hides (the `__search` companion,
-  // `owning_business_unit_id`, `organization_id`) is left out, judged by the
+  // `owning_company_id`, `organization_id`) is left out, judged by the
   // Data rail's own predicate (`isStudioHiddenSystemField`, objectui#11780).
   // One the set already carries an entry for, in the draft or in the last
   // loaded/saved set, still draws as written (the objectui#13152 CONTROL), so

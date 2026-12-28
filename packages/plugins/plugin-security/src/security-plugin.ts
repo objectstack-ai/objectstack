@@ -243,6 +243,8 @@ import {
   describeEffectiveAccess,
   type EffectiveAccessHost,
 } from './security-plugin-effective-access.js';
+// [ADR-0117 D6] Which companies the posts of the organization cover, for the screens that assign them.
+import { describeCompanyCoverage } from './security-plugin-company-coverage.js';
 // [#41279, #41282 ruling ①] What a position grants, per object — one
 // computation for the position page and the access overview.
 import {
@@ -347,7 +349,9 @@ import {
   type ExplainAccessRequest,
   type ExplainOperationsRequest,
   type EffectiveAccess,
+  type CompanyCoverageAnswer,
 } from '@objectstack/spec/contracts';
+import type { CompanyCoverageRequest } from '@objectstack/spec/security';
 import {
   type MatchesFilterOptions,
 } from '@objectstack/formula';
@@ -2435,7 +2439,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readTenancyPosture = () => this.tenancyPosture;
       const readEpoch = () => this.epoch;
-      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
         acceptedDefaultPermissionSets: this.acceptedDefaultPermissionSets,
         baselinePermissionSets: this.baselinePermissionSets,
         bootstrapPermissionSets: this.bootstrapPermissionSets,
@@ -2447,6 +2451,7 @@ export class SecurityPlugin implements Plugin {
         declareEveryone: (...a) => this.declareEveryone(...a),
         get delegatedAdminGate() { return readDelegatedAdminGate(); },
         describeEffectiveAccess: (...a) => this.describeEffectiveAccess(...a),
+        describeCompanyCoverage: (...a) => this.describeCompanyCoverage(...a),
         describePositionGrants: (...a) => this.describePositionGrants(...a),
         describeAccessOverview: (...a) => this.describeAccessOverview(...a),
         describeObjectAccess: (...a) => this.describeObjectAccess(...a),
@@ -2829,6 +2834,21 @@ export class SecurityPlugin implements Plugin {
       resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
     };
     return describeEffectiveAccess.call(host, userId, callerContext);
+  }
+
+  /**
+   * [ADR-0117 D6] `ISecurityService.describeCompanyCoverage`: which companies
+   * the posts of the caller's organization cover, by unit and by person. The
+   * spec member's docblock is the contract.
+   */
+  describeCompanyCoverage(request: CompanyCoverageRequest, callerContext?: any): Promise<CompanyCoverageAnswer> {
+    // The body lives in `security-plugin-company-coverage.ts` (see `CompanyCoverageHost`).
+    return describeCompanyCoverage.call({
+      delegatedAdminGate: this.delegatedAdminGate,
+      permissionEvaluator: this.permissionEvaluator,
+      ql: this.ql,
+      resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
+    }, request, callerContext);
   }
 
   /**

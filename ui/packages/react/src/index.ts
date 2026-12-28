@@ -177,6 +177,7 @@ export { NonGridRowCeilingNote } from './utils/nonGridRowCeiling.js';
 export {
   slugify,
   romanizeHan,
+  romanizeHanByCharacter,
   romanizerPending,
   loadHanRomanizer,
   useHanRomanizer,

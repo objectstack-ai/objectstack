@@ -541,15 +541,16 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "一意性のスコープ（ADR-0120）。未設定の場合は一意ではありません。非推奨の裸の true（global を意味します）は選択肢にありません。true を持つインデックスは、スコープを選ぶまでその値を保持します。",
         options: {
           global: "グローバル — インストール全体で 1 件、ちょうどこれらの列に対して",
-          organization: "組織 — 組織ごとに 1 件（ドライバーが組織列を先頭に追加）"
+          organization: "組織 — 組織ごとに 1 件（ドライバーが組織列を先頭に追加）",
+          company: "会社 — 会社ごとに 1 件（各レコードが示す会社で判定）"
         }
       },
       ownership: {
         label: "所有権モデル",
         helpText: "レコードの所有権モデル。未設定の場合は user として解決されます。",
         options: {
-          user: "ユーザー — 再割り当て可能な owner_id と owning_business_unit_id",
-          business_unit: "事業部門 — owning_business_unit_id のみ、owner_id なし",
+          user: "ユーザー — 再割り当て可能な owner_id と owning_company_id",
+          business_unit: "事業部門 — owner_id なし",
           org: "組織",
           none: "なし — レコードごとの所有者なし、どちらのアンカーもなし"
         }

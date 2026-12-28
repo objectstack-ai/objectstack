@@ -34,7 +34,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       grant: {
         label: "Art der Berechtigung",
-        help: "Das OAuth2-Verfahren, aus dem diese Verbindung entstanden ist. Nur beim Autorisierungscode bleibt ein Datensatz erhalten; ein Token aus `client_credentials` lässt sich mit dem Client-Geheimnis jederzeit neu abrufen.",
+        help: "Das OAuth2-Verfahren, aus dem diese Verbindung entstanden ist. Nur beim Autorisierungscode bleibt ein Datensatz erhalten; ein Token aus Client-Anmeldedaten lässt sich mit dem Client-Geheimnis jederzeit neu abrufen.",
         options: {
           authorization_code: "Autorisierungscode"
         }
@@ -244,7 +244,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       trigger_type: {
         label: "Auslöser",
-        help: "Das Ereignis, das den Lauf ausgelöst hat, zum Beispiel `record-after-update` (nach dem Ändern eines Datensatzes), `schedule` (Zeitplan), `api`, `time_relative` (Datum eines Datensatzes) oder `manual` (von Hand). Leer bei älteren Einträgen, für die der Auslöser noch nicht erfasst wurde. Das heißt nicht, dass es keinen gab."
+        help: "Was diesen Lauf gestartet hat, zum Beispiel eine Datensatzänderung, ein Zeitplan, ein API-Aufruf, ein Datum an einem Datensatz oder eine Person. Bei älteren Einträgen leer, weil es damals nicht gespeichert wurde; das heißt nicht, dass nichts den Lauf gestartet hat."
       },
       trigger_object: {
         label: "Auslösendes Objekt",
@@ -476,11 +476,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "Als gelöscht markiert",
-        help: "Zeilen, die diese Synchronisierung als in der Quelle gelöscht markiert hat (`_sync_deleted_at`): Sie fehlten beim vollständigen Lesen der ganzen Quelle oder trugen den Wert aus `deletedField` der Quelle."
+        help: "Zeilen, die diese Synchronisierung als in der Quelle gelöscht markiert hat: Sie fehlten beim vollständigen Lesen der ganzen Quelle oder trugen den Wert aus `deletedField` der Quelle."
       },
       cleared_deleted_count: {
         label: "Markierungen aufgehoben",
-        help: "Zeilen, bei denen diese Synchronisierung die Löschmarkierung (`_sync_deleted_at`) aufgehoben hat, weil sie wieder gelesen wurden und die Quelle sie nicht als gelöscht meldete."
+        help: "Zeilen, bei denen diese Synchronisierung die Löschmarkierung aufgehoben hat, weil sie wieder gelesen wurden und die Quelle sie nicht als gelöscht meldete."
       },
       deletes: {
         label: "Umgang mit Löschungen",
@@ -504,7 +504,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "Prüfung der Quellfelder",
-        help: "Ob geprüft wurde, dass die Quelle noch alle Felder hat, die die Zuordnung liest. `judged`: Alle sind da. `unjudged, …`: nicht beurteilt, gefolgt vom Grund: `incremental pull` (ein Konnektor hat nur Geändertes gelesen, und die Quelle gibt keine Antwortstruktur an), `no rows read` (keine Zeilen gelesen) oder `columns not readable` (weder das Lesen noch die Strukturabfrage des Treibers gab Auskunft). Lassen sich die Felder der Quelle beurteilen, gilt das auch für das Feld aus `deletedField`. Leer, wenn die Synchronisierung fehlgeschlagen ist; fehlt ein Feld, schlägt sie mit der Ursache `source_column_missing` fehl."
+        help: "Ob geprüft wurde, dass die Quelle noch alle Felder hat, die die Zuordnung liest. `judged`: Alle sind da. `unjudged, …`: nicht beurteilt, gefolgt vom Grund: `incremental pull` (ein Konnektor hat nur Geändertes gelesen, und die Quelle gibt keine Antwortstruktur an), `no rows read` (keine Zeilen gelesen) oder `columns not readable` (weder das Lesen noch die Strukturabfrage des Treibers gab Auskunft). Lassen sich die Felder der Quelle beurteilen, gilt das auch für das Feld aus `deletedField`. Leer, wenn die Synchronisierung fehlgeschlagen ist; fehlt ein Feld, schlägt sie fehl, und „Fehlerursache“ nennt das."
       },
       watermark_field: {
         label: "Positionsfeld",
@@ -528,7 +528,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       failure_reason: {
         label: "Fehlerursache",
-        help: "Warum ein fehlgeschlagener Lauf endete: der Grund, aus dem die Synchronisierung abgelehnt wurde (z. B. `sync_bounds_not_pushed`), `interrupted`, wenn der Server anhielt und der Lauf offen blieb, oder `failed`."
+        help: "Warum ein fehlgeschlagener Lauf endete: der Code der Ablehnung, wenn die Synchronisierung abgelehnt wurde, `interrupted`, wenn der Server während des Laufs stoppte, sonst `failed`."
       },
       failure: {
         label: "Fehlerbeschreibung",

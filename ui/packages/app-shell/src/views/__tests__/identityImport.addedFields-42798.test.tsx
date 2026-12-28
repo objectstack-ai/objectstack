@@ -114,11 +114,32 @@ describe('IdentityImportResultExtra: what the import did not save', () => {
     expect(text(2)).toContain('Business Unit: Nowhere (not found)');
     expect(text(3)).toContain('Business Unit: the cell could not be read');
     expect(text(4)).toContain('Business Unit: E (you may not change it)');
-    expect(text(5)).toContain('Positions: buyer (already held in another business unit: South), clerk (already held, with no business unit)');
+    // Refused by a database that still has the key of one per person (objectstack#45334): what to run, then where it is held.
+    expect(text(5)).toMatch(/Positions: buyer \(not added: [^()]*os migrate apply[^()]*: South\), clerk \(already held, with no business unit\)/);
     expect(text(5)).not.toContain('sales');
     expect(text(6)).toContain('Business Unit: OLD (the business unit is switched off)');
     expect(text(9)).toContain('Business Unit: E (the user was in it before and that membership has ended;');
     expect([text(7), text(8)]).toEqual([undefined, undefined]);
+  });
+
+  it('says of a position that its assignment has ended, starts later, or was stored before a later step failed (objectstack#46339)', () => {
+    const dated = merge([batch([
+      { row: 1, ...created, positions: [{ position: 'sales', outcome: 'refused', cause: 'position_assignment_ended', businessUnit: { id: 'bu-1' } }] },
+      { row: 2, ...created, positions: [
+        { position: 'sales', outcome: 'already_assigned', cause: 'position_assignment_not_started' },
+        { position: 'buyer', outcome: 'assigned', cause: 'later_step_failed', code: 'DUPLICATE_RECORD' },
+      ] },
+      { row: 3, ...created, positions: [{ position: 'sales', outcome: 'already_assigned' }] },
+      { row: 4, ...created, positions: [{ position: 'sales', outcome: 'held_elsewhere' }] },
+    ])]);
+    render(<IdentityImportResultExtra serverResult={dated} />);
+    const text = (row: number) => screen.queryByTestId(`identity-import-not-saved-row-${row}`)?.textContent;
+    expect(text(1)).toContain('Positions: sales (the user held it before and that assignment has ended; change its Valid Until date to give it again)');
+    expect(text(2)).toContain('Positions: sales (already assigned, but it only starts on its Valid From date), '
+      + 'buyer (the user holds it, but a later step failed after it was saved)');
+    expect(text(3)).toBeUndefined();
+    expect(text(4)).toMatch(/sales \(not added: .*os migrate apply.*with no business unit, has ended\)/);
+    expect(text(4)).not.toContain('another');
   });
 
   it('names each column nothing took, with its rows, by its label where the object serves one', () => {

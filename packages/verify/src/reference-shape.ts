@@ -46,7 +46,7 @@
 // can accept; when that base record could not be created, the update probes do
 // not run and say why.
 
-import { REFERENCE_VALUE_TYPES, isMultiValueField, referenceTargetOf, valueSchemaFor } from '@objectstack/spec/data';
+import { REFERENCE_VALUE_TYPES, isMultiValueField, isUniqueDeclared, referenceTargetOf, valueSchemaFor } from '@objectstack/spec/data';
 import { declaredCollection } from './artifact-collections.js';
 import { createdIdsFor, deriveCrudCases, fillRelationalRefs, fixtureUnitCodes, requiredWhenNote, type CrudCase } from './derive.js';
 import type { VerifyStack } from './harness.js';
@@ -217,7 +217,7 @@ interface BaseRecord {
 const clip = (s: unknown, n = 200): string => String(s ?? '').slice(0, n);
 
 /**
- * A variant of the base body whose `unique: true` values differ from every
+ * A variant of the base body whose values declared unique, at any scope, differ from every
  * other variant's, so an admitted probe insert is not then refused by the
  * uniqueness index for colliding with the base record — a refusal that would
  * read as `unattributed` and hide the hole. A unit code moves to another code
@@ -228,7 +228,7 @@ function distinctBody(body: Record<string, unknown>, objectDef: any, n: number):
   const fields: Record<string, any> = objectDef?.fields ?? {};
   const unitCodes = fixtureUnitCodes(body, objectDef, n, true);
   for (const [name, value] of Object.entries(body)) {
-    if (fields[name]?.unique !== true) continue;
+    if (!isUniqueDeclared(fields[name]?.unique)) continue;
     if (unitCodes.has(name)) out[name] = unitCodes.get(name);
     else if (typeof value === 'number') out[name] = value + n;
     else if (typeof value === 'string') {

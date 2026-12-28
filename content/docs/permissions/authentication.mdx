@@ -1691,9 +1691,25 @@ every row through better-auth so the accounts are login-capable:
   `unresolved` or `refused`), and `summary.positions` counts them. A `refused`
   entry carries the refusal's `code`, or no `code` and
   `cause: 'business_unit_not_assigned'` when the row's business unit was not
-  assigned (next item). `held_elsewhere` means the user already holds the
-  position in another business unit than the row's; it stays there and counts
-  under `alreadyAssigned`. A cell that
+  assigned (next item). An assignment that has ended is reported and never
+  renewed: the entry is `refused` with `cause: 'position_assignment_ended'` and
+  no `code`. Change its end date (**Valid Until**) to give the position again.
+  One that starts later is `already_assigned` with
+  `cause: 'position_assignment_not_started'`, and nothing is added. An
+  `assigned` entry with `cause: 'later_step_failed'` means the user holds the
+  position, but a step that ran after it was stored (a record hook) failed;
+  `code` is that failure's. A user can hold a position once in each business unit,
+  so one they hold only in other units is `assigned` in the row's unit too, and
+  the assignments they have stay as they are. An assignment that ended in
+  another unit, or with no unit, does not stop that. On a row that names no unit, held
+  in any unit is `already_assigned`: an assignment without a unit would widen
+  their access. A position they hold with no unit is `already_assigned` as well,
+  and the row says so. `held_elsewhere` means the position was not added in the
+  row's unit because the database still allows one assignment of it per person;
+  it counts under `refused`, carries no `businessUnit` when the one they have names
+  no unit and has ended, and
+  [Positions](/docs/permissions/positions#record-depth-with-several-positions)
+  says how to update the database. A cell that
   is not a list of names (a number or an object on a JSON row) assigns
   nothing, and that row's `rows[].positions` is the **string**
   `'unreadable'`, not an array — check for it before reading the entries. It
@@ -1707,7 +1723,9 @@ every row through better-auth so the accounts are login-capable:
   are held in that unit. A unit that is not found, that several units match, or
   that is refused costs the row its unit and its new positions, never the user:
   `rows[].businessUnit` says what happened and `summary.businessUnits` counts
-  it. Nobody can be added to a unit that is switched off: the row is `refused`
+  it. One import gives a person one unit: the same person twice in one file is
+  refused, so two units take two imports, the second with `mode: 'upsert'`.
+  Nobody can be added to a unit that is switched off: the row is `refused`
   with `cause: 'business_unit_switched_off'`. A person who already belongs to
   the unit is `already_assigned`, also when the unit was switched off since, or
   when the membership only begins later. One whose membership of it has ended is

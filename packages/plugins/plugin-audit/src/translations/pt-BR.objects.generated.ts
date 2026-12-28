@@ -25,7 +25,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       action: {
         label: "Ação",
-        help: "Tipo de ação (snake_case)",
+        help: "O que foi feito, por exemplo “Criação”, “Atualização” ou “Acesso”.",
         options: {
           create: "Criação",
           read: "Leitura",
@@ -63,7 +63,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objeto",
-        help: "Objeto de destino (ex.: sys_user, project_task)"
+        help: "O objeto a que o evento se refere."
       },
       record_id: {
         label: "Registro",
@@ -168,7 +168,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objeto",
-        help: "Nome curto do objeto de destino (ex.: account, sys_user)"
+        help: "O objeto a que esta atividade se refere."
       },
       record_id: {
         label: "Registro"
@@ -179,11 +179,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       source_object: {
         label: "Objeto de origem",
-        help: "Nome do objeto da entidade de origem rica da qual esta atividade foi derivada (ex.: \"sys_email\"). Null quando a atividade é sobre o próprio registro de destino."
+        help: "O objeto do registro que deu origem a esta atividade, por exemplo um e-mail. Vazio quando a atividade trata do próprio registro de destino."
       },
       source_id: {
         label: "ID de origem",
-        help: "ID do registro da entidade de origem rica (pareado com source_object) — permite que a linha do tempo abra o registro completo de e-mail/chamada/reunião."
+        help: "ID do registro que deu origem a esta atividade. O objeto dele é o indicado em “Objeto de origem”. A linha do tempo o usa para abrir o e-mail, a ligação ou a reunião completos."
       },
       url: {
         label: "URL",
@@ -199,11 +199,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "Código de origem",
-        help: "O código do aplicativo que adicionou esta entrada pela via de registro de atividades, no formato \"<package>/<kind>:<name>\" (por exemplo, \"com.acme.crm/action:send_email\"). Vazio em uma entrada que não foi gravada por essa via."
+        help: "O código do app que adicionou esta entrada: o pacote, o tipo de código e o nome. Vazio quando a plataforma adicionou a entrada ou quando o código do app a gravou diretamente."
       },
       changed_fields: {
         label: "Campos alterados",
-        help: "O conjunto de chaves da alteração registrada: em uma atualização, todos os campos citados pelos valores antigos/novos registrados; vazio para as demais linhas. Gravado pela plataforma no momento da escrita; servido restrito aos campos que o leitor pode ver. NULL significa que a linha ainda não foi marcada (execute `os migrate activity-changed-fields`)."
+        help: "Os campos que mudaram. Só uma atualização os tem; nos demais casos fica vazio. A plataforma os preenche, e você vê apenas os campos que pode ler. Uma entrada sem nenhum valor ainda não foi preenchida: execute `os migrate activity-changed-fields`."
       },
       milestone_key: {
         label: "Chave do marco",
@@ -233,15 +233,15 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "Conversa",
-        help: "Identificador da conversa — por convenção `{object}:{record_id}` (ex.: `account:9001`)"
+        help: "A conversa à qual este comentário pertence, normalmente um objeto e um ID de registro unidos por dois-pontos, como `account:9001`."
       },
       object_name: {
         label: "Objeto pai",
-        help: "O objeto do registro indicado por `thread_id` — gravado pela plataforma, nunca pelos autores"
+        help: "O objeto do registro para o qual “Conversa” aponta. Preenchido pela plataforma; os autores não podem."
       },
       record_id: {
         label: "Registro pai",
-        help: "O ID do registro indicado por `thread_id` — gravado pela plataforma, nunca pelos autores"
+        help: "ID do registro para o qual “Conversa” aponta. Preenchido pela plataforma; os autores não podem."
       },
       parent_id: {
         label: "Comentário pai",
@@ -400,7 +400,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_handle: {
         label: "Identificador da semente",
-        help: "A linha de sys_secret que guarda a semente selada usada para adicionar sal às colunas de valores deste ponto de verificação"
+        help: "Aponta para o segredo que guarda a semente usada para aplicar sal às colunas de valores deste ponto de verificação."
       },
       fencing_token: {
         label: "Token de isolamento"
@@ -447,7 +447,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       private_handle: {
         label: "Identificador da chave privada",
-        help: "A linha de sys_secret que guarda a parte privada envolvida"
+        help: "Aponta para o segredo que guarda a chave privada criptografada."
       }
     }
   },

@@ -351,7 +351,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Quelle",
-        help: "Herkunftsdomäne, z. B. 'webhook' | 'flow'. UNIQUE(source, dedup_key)."
+        help: "Was die Anfrage gesendet hat, zum Beispiel ein Webhook oder ein Flow."
       },
       ref_id: {
         label: "Referenz-ID",
@@ -359,7 +359,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "Deduplizierungsschlüssel",
-        help: "UNIQUE(source, dedup_key) für höchstens einmaliges Einreihen"
+        help: "Sorgt dafür, dass dieselbe Anfrage nur einmal in die Warteschlange kommt. Eindeutig je „Quelle“."
       },
       label: {
         label: "Bezeichnung",
@@ -401,7 +401,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "Partition",
-        help: "hash(ref_id) mod partitionCount — vorberechnet für ein günstiges WHERE"
+        help: "Der Teil der Warteschlange, zu dem diese Zustellung gehört. Er wird vorab berechnet, damit jeder Worker seine Zustellungen schnell findet."
       },
       status: {
         label: "Status",

@@ -488,6 +488,19 @@ const ko = {
       },
     },
 
+    companies: {
+      title: "담당 회사",
+      hint: "배정이 어느 회사까지 미치는지는 해당 부서에 따라 정해집니다. 여기서는 보여 주기만 하며, 이 사람이 볼 수 있는 레코드는 해당 권한에 따라 정해집니다.",
+      covers: "담당 회사: {{companies}}",
+      none: "담당하는 회사 없음",
+      unnamed: "이름을 볼 수 없는 회사",
+      showAll: "모든 회사 표시",
+      followEach: "어느 회사까지 미치는지는 각 사람의 소속 부서에 따라 정해집니다.",
+      failed: "담당 회사를 불러오지 못했습니다.",
+      withoutPosition: "직위 없이 부여된 권한",
+      sep: ", ",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "이 페이지를 열려면 {{capability}} 권한이 필요합니다. App Studio에 들어갈 때 필요한 권한과 같습니다.",

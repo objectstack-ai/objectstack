@@ -541,15 +541,16 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "고유성 범위(ADR-0120)입니다. 설정하지 않으면 고유하지 않습니다. 사용 중단된 단순 true(전역을 의미)는 제공되지 않으며, 이를 가진 색인은 범위를 고를 때까지 그 값을 유지합니다.",
         options: {
           global: "전역 — 설치 전체에서 하나의 보유자, 정확히 이 열들에 대해",
-          organization: "조직 — 조직당 하나의 보유자(드라이버가 조직 열을 앞에 추가)"
+          organization: "조직 — 조직당 하나의 보유자(드라이버가 조직 열을 앞에 추가)",
+          company: "회사 — 회사당 하나의 보유자(각 레코드가 지정한 회사 기준)"
         }
       },
       ownership: {
         label: "소유권",
         helpText: "레코드 소유권 모델입니다. 없으면 user로 해석됩니다.",
         options: {
-          user: "사용자 — 재할당 가능한 owner_id와 owning_business_unit_id",
-          business_unit: "사업 단위 — owning_business_unit_id만, owner_id 없음",
+          user: "사용자 — 재할당 가능한 owner_id와 owning_company_id",
+          business_unit: "사업 단위 — owner_id 없음",
           org: "조직",
           none: "없음 — 레코드별 소유자 없음, 두 기준 모두 없음"
         }

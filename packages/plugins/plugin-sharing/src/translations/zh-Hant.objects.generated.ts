@@ -220,7 +220,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "物件",
-        help: "被共用記錄的物件短名稱（例如 ai_conversation、contracts_contract）"
+        help: "被共用記錄所屬的物件。"
       },
       record_id: {
         label: "記錄",

@@ -193,7 +193,7 @@ body: {
   source: "/* function body */",
   capabilities: ['api.read', 'api.write', 'log'],  // default: []
   timeoutMs: 250,  // optional, ≤ 30000 (hook default 250ms, action 5000ms)
-  memoryMb: 32,  // optional, ≤ 256 (best-effort under QuickJS)
+  memoryMb: 32,  // optional, ≤ 256 (all the body keeps counts)
 }
 ```
 

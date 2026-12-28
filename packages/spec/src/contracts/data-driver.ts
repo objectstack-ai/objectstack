@@ -669,8 +669,9 @@ export interface IDataDriver {
    * budget, so registration has to be pure in-memory bookkeeping. Idempotent —
    * the engine re-drives it after every metadata reload.
    *
-   * Optional: drivers whose encoding does not depend on declared field types
-   * (memory, mongodb) simply omit it, and the engine skips them.
+   * Optional: a driver that needs nothing from the declaration on such a start
+   * (memory) simply omits it, and the engine skips it. `driver-mongodb` takes
+   * only the objects it does not serve from it (`unique: 'company'`).
    */
   registerObjectMetadata?(schemas: unknown[]): void | Promise<void>;
 

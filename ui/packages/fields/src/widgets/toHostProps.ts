@@ -80,7 +80,7 @@ import type { FieldWidgetComponentProps } from './types.js';
  *    `field?.dependsOn ?? dependsOnProp` in all four option widgets.
  *  - `emptyHint`: the host's value wins when supplied (objectui#3231).
  *  - `onCreateNew`: the prop wins over `field.onCreateNew`; `onSelectRecord`,
- *    `onAutofill` and `openingValue` have no metadata carrier at all, so the
+ *    `onAutofill`, `isPickTargetLocked` and `openingValue` have no metadata carrier at all, so the
  *    prop is their ONLY one.
  *
  * Resolving any of that HERE would give each key a second author — the
@@ -122,6 +122,7 @@ const HOST_PLUMBING_KEYS = [
   'emptyHint',
   'onSelectRecord',
   'onAutofill',
+  'isPickTargetLocked',
   'openingValue',
   'onCreateNew',
   // objectstack#35688 — the grid cell editor's face and its commit.
