@@ -270,6 +270,7 @@ describe('what a rule write does to its unit rows is judged by the stored rule, 
     await server.driver.create(object, { organization_id: ORG, ...row } as never);
     const heard: unknown[] = [];
     bindUnitRuleWriteOrder(server.ql as never, {
+      holdRule: async (id) => await server.ql.findOne(object, { where: { id }, context: SYSTEM } as never) as never,
       followRuleWrite: async (previous, current, id) => { heard.push([id, Boolean(previous?.active), current && Boolean(current.active)]); },
       followRuleCreation: async () => {},
     });

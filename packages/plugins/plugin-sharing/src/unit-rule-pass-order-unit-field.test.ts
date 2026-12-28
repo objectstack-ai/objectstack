@@ -154,6 +154,34 @@ for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
       }, 60_000);
     });
 
+    /** Two writes of the rule: what it is before both, each write, and the unit of the row a save stores between them. */
+    const TWO_WRITES: Record<string, { before?: Record<string, unknown>; first: Record<string, unknown>; second: Record<string, unknown>; unit: string }> = {
+      'on, then off': { before: { active: false }, first: { active: true }, second: { active: false }, unit: EAST },
+      'to another field, then back': { first: { recipient_id: 'second_unit_id' }, second: { recipient_id: 'unit_id' }, unit: 'bu_west' },
+      'to another condition, then back': {
+        before: { criteria_json: '{"stage":"closed"}' }, first: { criteria_json: '{"stage":"open"}' }, second: { criteria_json: '{"stage":"closed"}' }, unit: EAST,
+      },
+    };
+    it.each(Object.keys(TWO_WRITES))('two writes of the rule, %s: the second withdraws what a save stored in between', async (what) => {
+      const { before, first, second, unit } = TWO_WRITES[what]!;
+      await boot();
+      await t.unitFieldRule(before);
+      const open = await openWith(t.other, async () => {
+        await writeRule(t.other, first);
+        await t.byOther.insert(NEW);
+        expect(await t.other.ql.find('sys_record_share', { where: { source_id: RULE }, context: SYSTEM } as never))
+          .toMatchObject([{ record_id: NEW.id, recipient_id: unit }]);
+      });
+      // It reads the rule as it was before the first write, and waits for that one with its own.
+      const two = watched(t.sent(() => writeRule(t.one, { ...second, label: 'Second' })));
+      await pause(REACHES_THE_LOCK_MS);
+      expect(two.state.ended).toBe(false);
+      await open.commit();
+      await two.done;
+      expect(await t.read('sys_sharing_rule', { id: RULE })).toMatchObject([{ ...second, label: 'Second' }]);
+      expect(await t.shared()).toEqual([]);
+    }, 60_000);
+
     /** Answer every request for an object's lock on both servers with `answer`. */
     const lockAnswers = (answer: (server: UnitServer) => unknown) => {
       for (const server of [t.one, t.other]) (server.driver as any).objectLockFor = () => async () => answer(server);

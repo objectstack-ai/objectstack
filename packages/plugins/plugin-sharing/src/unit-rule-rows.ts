@@ -228,8 +228,22 @@ export class UnitRuleRows {
   }
 
   /**
+   * The rule stored under `id`, or `null`, with its row held until the open transaction
+   * ends. ⛔ A failure is thrown: a write of the rule is judged by this row or not made.
+   */
+  async holdRule(id: string): Promise<Record<string, unknown> | null> {
+    const { engine } = this.host;
+    return engine.transaction(async (context) => {
+      const query = { object: RULE_TABLE, where: { id } } as never;
+      const [row] = await unitRuleDriver(engine, RULE_TABLE).find(RULE_TABLE, query, { ...inTransaction(context), lockRows: true });
+      return row ?? null;
+    }, SYSTEM_CTX, { require: true });
+  }
+
+  /**
    * A stored rule's row was updated or deleted, in this transaction, which holds
-   * it. Rows that no longer say what the rule gives go, or are lowered, now.
+   * it. `previous` and `current` are what {@link holdRule} read before and after.
+   * Rows that no longer say what the rule gives go, or are lowered, now.
    * ⛔ A failure is thrown: the rule write and this are stored together or not at all.
    *
    * Rows that name people are left to the pass after the commit, as without unit
@@ -655,6 +669,10 @@ export const RULE_WRITE_OBJECTS: readonly string[] = [RULE_TABLE, METADATA_ACTIV
  * Bind {@link UnitRuleRows.followRuleWrite} to the writes of `sys_sharing_rule`,
  * each in a transaction the engine opens when the caller has none.
  *
+ * What a write changes is told from the stored rule, read under the lock on its row just
+ * before the write and again after it. ⛔ Not from `ctx.previous`: the engine reads that
+ * without a lock, and another write of the rule may be stored between that read and this write.
+ *
  * [ADR-0172 D2] Where rules that take their unit from the record are served
  * (`recordUnits`), the creation of a rule is followed as well, and inside a caller's
  * transaction each write has a savepoint of its own: one that fails there leaves the rule
@@ -665,28 +683,46 @@ export function bindUnitRuleWriteOrder(
     registerHook(event: string, handler: (ctx: any) => any, options?: Record<string, any>): void;
     unregisterHooksByPackage?(packageId: string): number;
   },
-  rows: Pick<UnitRuleRows, 'followRuleWrite' | 'followRuleCreation'>,
+  rows: Pick<UnitRuleRows, 'holdRule' | 'followRuleWrite' | 'followRuleCreation'>,
   { recordUnits = false }: { recordUnits?: boolean } = {},
 ): void {
   engine.unregisterHooksByPackage?.(UNIT_RULE_ORDER_PACKAGE);
-  const handler = (wrote: 'added' | 'updated' | 'deleted') => async (ctx: any) => {
-    // The rule as stored, before and after the write; the payload speaks only where no row was read back.
-    const stored = storedHookRow(ctx) as { previous: any; result: any };
-    const previous = stored.previous && typeof stored.previous === 'object' ? stored.previous as Record<string, unknown> : null;
-    const written = stored.result && typeof stored.result === 'object' ? stored.result : ctx?.input?.data ?? {};
-    const id = String(previous?.id ?? written.id ?? ctx?.input?.id ?? '');
-    if (!id) throw new Error('[sharing-rule] a write of a sharing rule names no rule, so the rows it shares cannot follow it');
-    if (wrote === 'added') await rows.followRuleCreation(written, id);
-    else await rows.followRuleWrite(previous, wrote === 'deleted' ? null : { ...previous, ...written }, id, { userId: ctx?.session?.userId });
+  /** The rules each write found stored, by the `scope` its `before*` and `after*` contexts share. */
+  const found = new WeakMap<object, Map<string, Record<string, unknown> | null>>();
+  const hold = async (ctx: any) => {
+    const id = String(ctx?.input?.id ?? '');
+    const write = ctx?.dispatch?.scope;
+    if (!id || !write) throw new Error('[sharing-rule] a write of a sharing rule names no rule, so the rows it shares cannot follow it');
+    const rules = found.get(write) ?? new Map<string, Record<string, unknown> | null>();
+    found.set(write, rules.set(id, await rows.holdRule(id)));
   };
-  for (const [event, wrote] of [
-    ...(recordUnits ? [['afterInsert', 'added'] as const] : []), ['afterUpdate', 'updated'], ['afterDelete', 'deleted'],
+  const follow = (wrote: 'added' | 'updated' | 'deleted') => async (ctx: any) => {
+    // The rule as stored; the payload speaks only where no row was read back.
+    const stored = storedHookRow(ctx) as { previous: any; result: any };
+    const written = stored.result && typeof stored.result === 'object' ? stored.result : ctx?.input?.data ?? {};
+    const id = String(stored.previous?.id ?? written.id ?? ctx?.input?.id ?? '');
+    if (!id) throw new Error('[sharing-rule] a write of a sharing rule names no rule, so the rows it shares cannot follow it');
+    if (wrote === 'added') {
+      await rows.followRuleCreation(written, id);
+      return;
+    }
+    const previous = found.get(ctx?.dispatch?.scope ?? found)?.get(id);
+    if (previous === undefined) {
+      throw new Error(`[sharing-rule] the sharing rule '${id}' was not read before it was written, so the rows it shares cannot follow it`);
+    }
+    await rows.followRuleWrite(previous, wrote === 'deleted' ? null : await rows.holdRule(id), id, { userId: ctx?.session?.userId });
+  };
+  for (const [event, handler, priority] of [
+    // After the hooks that may refuse the write, so that a refused one waits for nobody.
+    ['beforeUpdate', hold, 900], ['beforeDelete', hold, 900],
+    // Before the hook that recomputes the rule (200), which must find the rows gone.
+    ...(recordUnits ? [['afterInsert', follow('added'), 150] as const] : []),
+    ['afterUpdate', follow('updated'), 150], ['afterDelete', follow('deleted'), 150],
   ] as const) {
-    engine.registerHook(event, handler(wrote), {
+    engine.registerHook(event, handler, {
       object: RULE_TABLE,
       packageId: UNIT_RULE_ORDER_PACKAGE,
-      // Before the hook that recomputes the rule (200), which must find the rows gone.
-      priority: 150,
+      priority,
       requireTransaction: recordUnits ? 'savepoint' : true,
     });
   }
