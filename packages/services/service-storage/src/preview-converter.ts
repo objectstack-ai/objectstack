@@ -337,8 +337,9 @@ export function previewableTypeOf(file: { mime_type?: string | null; name?: stri
  *                           whether it is the file's own);
  *  - `limit_reached`      — a 402: whoever runs the converter counts
  *                           conversions, and this deployment has used up its
- *                           allowance for the month. A Gotenberg itself never
- *                           answers it;
+ *                           allowance for the month. Every 402 on the
+ *                           converter's address reads so, a gateway's
+ *                           included; a Gotenberg itself never answers it;
  *  - `unreachable`        — no answer about the document at all: the request
  *                           never arrived, or the converter or a proxy in front
  *                           of it answered a status that is not the document's
