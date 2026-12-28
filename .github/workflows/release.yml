@@ -2780,15 +2780,20 @@ jobs:
             exit 1
           fi
           if [ "${PUBLISH_MODE}" = 'automatic' ]; then
-            # Somebody's own act (a re-run, the switch turned off): red, and the
-            # `refusal` output keeps it off the card, whose last text may name a
-            # version that is half on npm.
-            if [ "${EVENT_NAME}" != 'schedule' ] || [ "${RUN_ATTEMPT}" != '1' ] || [ "${AUTOPUBLISH_SWITCH}" != 'true' ]; then
+            # Somebody's own act, a re-run: red, and the `refusal` output keeps it
+            # off the card, whose last text may name a version that is half on npm.
+            if [ "${EVENT_NAME}" != 'schedule' ] || [ "${RUN_ATTEMPT}" != '1' ]; then
               echo "refusal=automatic-withheld" >> "$GITHUB_OUTPUT"
-              echo "::error::an automatic snapshot is the first attempt of a scheduled run with the switch OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED on (event ${EVENT_NAME}, attempt ${RUN_ATTEMPT}, switch '${AUTOPUBLISH_SWITCH}'). Refusing; nothing was built or published by this attempt. To publish now, dispatch with snapshot_next and have it approved."
+              echo "::error::an automatic snapshot is the first attempt of a scheduled run (event ${EVENT_NAME}, attempt ${RUN_ATTEMPT}). Refusing; nothing was built or published by this attempt. To publish now, dispatch with snapshot_next and have it approved."
               exit 1
             fi
-            # A setting that does not hold: the card files.
+            # A setting that does not hold: the card files. The preflight read the
+            # repository's switch; a variable of that name in npm-next wins here,
+            # and would otherwise end every day red with nobody told.
+            if [ "${AUTOPUBLISH_SWITCH}" != 'true' ]; then
+              echo "::error::OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED reads '${AUTOPUBLISH_SWITCH}' in this job and the preflight read 'true': the switch was turned off while this run waited, or a variable of that name exists in the npm-next environment, where it wins over the repository's (delete it there). Refusing; nothing was built or published."
+              exit 1
+            fi
             if [ "${NEXT_TOKEN_SET}" != 'true' ]; then
               echo "::error::the secret NPM_NEXT_TOKEN is not set in the npm-next environment. Refusing: this lane never falls back to the stable token."
               exit 1
@@ -3026,9 +3031,12 @@ jobs:
   #     complete snapshot with a new timestamp — and what never does: a
   #     republish into the half-published version, or a touch of `latest`. In
   #     the automatic mode the same case reads "the automatic publish failed".
-  #     An automatic run the guard step withheld (a re-run, the switch turned
-  #     off) is no case: it published nothing, and rewriting the card would wipe
-  #     what the first attempt left there.
+  #     An automatic re-run the guard step withheld is no case: it published
+  #     nothing, and rewriting the card would wipe what the first attempt left.
+  #   - a snapshot job CANCELLED after its version step ran: a person stopped it,
+  #     or it met its own `timeout-minutes`, which GitHub also calls cancelled.
+  #     Part of the group may be on npm. Cancelled before that step (a snapshot
+  #     nobody approved, one replaced in the queue), it files nothing.
   # A success files nothing; a quiet skip files nothing.
   #
   # The step reads the step module out of the checkout, so the filer is the
@@ -3036,7 +3044,7 @@ jobs:
   # find it; `contents: read` the checkout. No `actions:` grant: it cancels
   # nothing, and nothing here publishes, tags, pushes or moves a dist-tag.
   snapshot-next-card:
-    name: File or refresh the next snapshot lane's card (unexpected refusal, publish failure)
+    name: File or refresh the next snapshot lane's card (unexpected refusal, publish failure, publish cancelled)
     needs: [snapshot-next-preflight, snapshot-next]
     if: >-
       always() &&
@@ -3046,7 +3054,9 @@ jobs:
       ((needs.snapshot-next-preflight.result == 'failure' &&
         needs.snapshot-next-preflight.outputs.refusal == '') ||
        (needs.snapshot-next.result == 'failure' &&
-        needs.snapshot-next.outputs.refusal == ''))
+        needs.snapshot-next.outputs.refusal == '') ||
+       (needs.snapshot-next.result == 'cancelled' &&
+        needs.snapshot-next.outputs.version != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
