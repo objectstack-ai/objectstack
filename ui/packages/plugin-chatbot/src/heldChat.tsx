@@ -15,7 +15,7 @@
  * nothing.
  */
 import * as React from 'react';
-import { useDesignModeHeld, usePreviewMode } from '@object-ui/react';
+import { useAppDesignMode, usePreviewMode } from '@object-ui/react';
 import { useChatWordsTranslation } from './chatWords';
 import { useObjectChat, type UseObjectChatOptions, type UseObjectChatReturn } from './useObjectChat';
 
@@ -24,7 +24,7 @@ const nothing = () => {};
 /** Where the chat is held, a preview before Design mode; `null` where it sends. */
 function useChatHold(): 'preview' | 'design-mode' | null {
   const previewing = usePreviewMode();
-  const designing = useDesignModeHeld();
+  const designing = useAppDesignMode();
   return previewing ? 'preview' : designing ? 'design-mode' : null;
 }
 

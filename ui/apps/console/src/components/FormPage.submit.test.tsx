@@ -32,6 +32,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { createI18n } from '@object-ui/i18n';
+import { DesignModeActions } from '@object-ui/react';
 import { FormPage } from './FormPage';
 // Before a public form shows its thank-you panel, it reads the submit answer
 // with a schema module it loads with `import()` (`readThankYouAnswerFields`).
@@ -114,14 +115,18 @@ function LocationProbe() {
 const recordPath = (objectName: string, recordId: string) =>
   `/apps/ai.objectstack.showcase/${objectName}/record/${recordId}`;
 
-function renderInternal() {
+function renderInternal(designing = false) {
   return render(
     <MemoryRouter initialEntries={['/forms/showcase_task.edit']}>
       <LocationProbe />
       <Routes>
         <Route
           path="/forms/:name"
-          element={<FormPage mode="internal" recordPath={recordPath} />}
+          element={
+            <DesignModeActions active={designing}>
+              <FormPage mode="internal" recordPath={recordPath} />
+            </DesignModeActions>
+          }
         />
         <Route
           path="/apps/:appName/:objectName/record/:recordId"
@@ -207,6 +212,28 @@ describe('internal submit — default behaviour (ruling point 2)', () => {
     await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
 
     expect(await screen.findByText('Your submission has been received successfully.')).toBeInTheDocument();
+    expect(screen.getByTestId('location').textContent).toBe('/forms/showcase_task.edit');
+  });
+});
+
+describe('internal submit in an app that is in Design mode (objectstack#46474)', () => {
+  it('writes nothing, keeps what was typed and says why', async () => {
+    vi.stubGlobal(
+      'fetch',
+      stubFetch({
+        '/meta/form/': formItem(),
+        '/meta/object/': OBJECT_SCHEMA,
+        '/data/showcase_task': CREATE_RESPONSE,
+      }),
+    );
+    renderInternal(true);
+
+    await userEvent.type(await screen.findByLabelText(/Title/), 'Write the report');
+    await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
+
+    expect(await screen.findByText('Records can’t be changed in Design mode.')).toBeInTheDocument();
+    expect(submits).toEqual([]);
+    expect(screen.getByLabelText(/Title/)).toHaveValue('Write the report');
     expect(screen.getByTestId('location').textContent).toBe('/forms/showcase_task.edit');
   });
 });

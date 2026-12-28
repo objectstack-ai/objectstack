@@ -153,6 +153,13 @@ describe('a page that is code (objectstack#46474)', () => {
     ['/apps/crm/page/component', false],
     ['/apps/crm/inbox/approvals', false],
     ['/apps/crm/crm_lead/record/component', false],
+    // An object may be named `component`; the router gives it these pages.
+    ['/apps/crm/component', false],
+    ['/apps/crm/component/new', false],
+    ['/apps/crm/component/data', false],
+    ['/apps/crm/component/view/all', false],
+    ['/apps/crm/component/record/r1', false],
+    ['/apps/crm/component/record/r1/edit', false],
   ])('%s: %s', (path, code) => {
     expect(isCodePagePath(path)).toBe(code);
   });

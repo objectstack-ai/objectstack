@@ -46,7 +46,11 @@ export function isAppAskPagePath(pathname: string): boolean {
  * component page (`/apps/APP/component/NS/NAME`) or one of the approvals pages
  * the inbox opens (`/apps/APP/system/approvals`, `.../ai-approvals`)? In
  * Design mode such a page is held whole (objectstack#46474).
+ *
+ * As the router ranks them, `/apps/APP/component/view/ID` and
+ * `.../component/record/ID` are the pages of an object named `component`, so
+ * neither they nor its one-segment pages (`/new`, `/data`) are code.
  */
 export function isCodePagePath(pathname: string): boolean {
-  return /^\/apps\/[^/]+\/(?:component\/|system\/(?:ai-)?approvals\/?$)/.test(pathname);
+  return /^\/apps\/[^/]+\/(?:component\/(?!(?:view|record)\/)[^/]+\/[^/]|system\/(?:ai-)?approvals\/?$)/.test(pathname);
 }
