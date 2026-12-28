@@ -129,6 +129,11 @@ for (const { label, concurrent, config } of CELLS) {
         /** A row written as another process writes it: no hook of this one runs. */
         elsewhere: (table: string, row: Record<string, unknown>) =>
           (driver as unknown as { knex: (table: string) => { insert(row: Record<string, unknown>): Promise<unknown> } }).knex(table).insert(row),
+        /** Rows deleted as by hand: no hook of this process runs. */
+        erase: (table: string, where: Record<string, unknown>) =>
+          (driver as unknown as { knex: (table: string) => { where(where: Record<string, unknown>): { del(): Promise<unknown> } } }).knex(table).where(where).del(),
+        /** The keys that have a lock row. */
+        holds: async () => (await engine.find('sys_platform_setting', { where: { namespace: 'internal:home-currency-hold' }, context: { isSystem: true } } as never) as Array<{ key: string }>).map((r) => r.key),
         /** The statements `work` sends: each one's first word, and whether any names the record. */
         statements: async (work: () => Promise<unknown>) => {
           sent.length = 0;
@@ -405,6 +410,41 @@ for (const { label, concurrent, config } of CELLS) {
       expect((await t.settings.get('localization', 'timezone', { tenantId: ORG })).value).toBe('UTC');
       expect(await t.currency()).toMatchObject({ value: 'CNY', locked: true });
       expect(await t.records()).toEqual(['CNY']);
+    }, 120_000);
+
+    it('a lock row that is not there is made by the unit that needs it, and holds as any other', async () => {
+      const t = await fresh();
+      await t.save('CNY');
+      // Deleted by hand after the boot made them, as on a database restored without them.
+      await t.erase('sys_platform_setting', { namespace: 'internal:home-currency-hold' });
+      if (!concurrent) {
+        await t.engine.insert(BILL, bill('one'), SYS);
+        expect(await t.records()).toEqual(['CNY']);
+        expect(await t.holds()).toContain(`organization:${ORG}`);
+        return;
+      }
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      let inserted!: () => void;
+      const firstIn = new Promise<void>((resolve) => { inserted = resolve; });
+      const writer = t.engine.transaction(async (trx: unknown) => {
+        await t.engine.insert(BILL, bill('one'), { context: { ...(trx as object), tenantId: ORG } } as never);
+        inserted();
+        await held;
+      });
+      await firstIn;
+      let answered = false;
+      const save = t.save('USD').then(() => 'saved', (error: unknown) => error).finally(() => { answered = true; });
+      const second = t.engine.insert(BILL, bill('two'), SYS).then(() => 'stored', (error: unknown) => String(error));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(answered ? await save : 'no answer yet').toBe('no answer yet');
+      release();
+      await writer;
+      expect(await save).toBeInstanceOf(SettingsValidationError);
+      expect(await second).toBe('stored');
+      expect(await t.records()).toEqual(['CNY']);
+      expect((await t.holds()).filter((key) => key === `organization:${ORG}`)).toHaveLength(1);
+      expect((await t.bills()).map((r) => Number(r.amount_home))).toEqual([100, 100]);
     }, 120_000);
 
     it.skipIf(!concurrent)('an app that arrives after the boot: the first row of its object holds the currency against a save', async () => {

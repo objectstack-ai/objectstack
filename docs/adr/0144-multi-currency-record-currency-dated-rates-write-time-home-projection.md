@@ -304,9 +304,15 @@ a parent's code field, while the finding answers a metadata save that changes wh
 >   be read (`constraint.lockedBy: 'unread'`, the same `SETTINGS_VALIDATION` error).
 > - The first row and the record are one unit of work where the driver has transactions: the row is converted into
 >   the code that is recorded with it, and a record is written only with a stored row, so none is ever taken back.
->   A save of the currency and a first writer exclude each other on a lock row of the organization's key
->   (`internal:home-currency-hold`, beside the record's own namespace). A save that meets a first writer's open unit
->   waits, and is refused whole once that unit has committed: no setting named in that save is stored.
+>   A save that meets a first writer's open unit waits, and is refused whole once that unit has committed: no
+>   setting named in that save is stored.
+> - **The lock row.** A save and a first writer exclude each other on one row per organization, and one for the
+>   deployment, in `sys_platform_setting` under the internal namespace `internal:home-currency-hold` (key as the
+>   record's, value `"hold"`). It is the row a unit of work locks; it records nothing and decides nothing. A boot
+>   and a new organization make it, a unit that finds none makes its own, and it is never deleted, a deleted
+>   organization's included, as that organization's record is not. Deleting one by hand loses nothing: the next unit
+>   makes it again. No settings page or settings API lists it (the namespace has no manifest); the diagnostic grid
+>   over `sys_platform_setting` shows it beside the record's row.
 > - **Known limit, accepted by the zone.** Where no unit can cover the write (a driver without transactions, as the
 >   remote Turso transport, or an object on another datasource), the record is written after the row as before, and
 >   a save of the currency made at the very moment of the first amount is not held apart: the row keeps the code it
