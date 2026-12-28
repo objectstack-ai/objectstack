@@ -163,6 +163,9 @@ export const VALUE_DOMAIN_ROWS: Readonly<Record<ValueDomain, { readonly builds: 
   iso_3166_alpha2: { builds: 'a free-text or picklist country', example: '`CN`' },
 });
 
+/** Tokens `requires` accepts and no boot mounts anything for (ADR-0057: record sharing applies the depths itself). */
+const MOUNTS_NOTHING: ReadonlySet<string> = new Set(['hierarchy-security']);
+
 /** One line per `requires` token: what the switch mounts. The test pins this exhaustive over `PLATFORM_CAPABILITY_TOKENS`. */
 export const CAPABILITY_ROWS: Readonly<Record<string, string>> = Object.freeze({
   ai: 'agents, tools and the AI runtime',
@@ -195,7 +198,7 @@ export const CAPABILITY_ROWS: Readonly<Record<string, string>> = Object.freeze({
   'record-context': 'get_record_context over MCP',
   knowledge: 'knowledge search and its vector store',
   print: 'record print to PDF',
-  'hierarchy-security': 'not needed: `sharing` applies it',
+  'hierarchy-security': 'nothing: `sharing` applies the depths',
   'ai-seat': 'the AI-seat tier',
   governance: 'the governance tier',
   'audit-compliance': 'the audit-compliance tier',
@@ -426,7 +429,9 @@ export function renderPlatformCatalog(): string {
       ? 'every boot'
       : provider?.mountedBy
         ? `on \`requires\`, or a shipped \`${provider.mountedBy.collection}\` item`
-        : 'on `requires`';
+        : MOUNTS_NOTHING.has(token)
+          ? 'never'
+          : 'on `requires`';
     lines.push(`| \`${token}\` | ${CAPABILITY_ROWS[token]} | ${provider?.edition ?? 'unknown'} | ${boot} |`);
   }
   lines.push('');

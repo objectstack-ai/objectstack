@@ -95,7 +95,9 @@ export const PLATFORM_CAPABILITY_TOKENS: readonly string[] = Object.freeze([
   'print',
   // The record depths `unit`, `unit_and_below` and `own_and_reports`
   // (ADR-0057). Record sharing applies them, so nothing has to declare this
-  // token and declaring it mounts what `sharing` mounts. Accepted so that a stack which declares it keeps building.
+  // token, and declaring it mounts nothing. Accepted for one protocol major, so
+  // that a stack which declares it keeps building; then retired with an
+  // ADR-0087 conversion.
   'hierarchy-security',
   // Cloud-runtime capabilities (no open-edition provider: `ai-seat` /
   // `governance` / `audit-compliance` / `access-policy-console` are resolved by
@@ -266,8 +268,9 @@ export const PLATFORM_CAPABILITY_PROVIDERS: Readonly<Record<string, PlatformCapa
     // The driver library (`playwright-core`) only, loaded on the first browser
     // open; no browser ships with the package or the official image.
     print: { package: '@objectstack/service-print', edition: 'open' },
-    // The SAME package as `sharing` above, as a fact about the distribution:
-    // record sharing applies the ADR-0057 record depths itself.
+    // Names the package that applies the ADR-0057 record depths, which is the
+    // one behind `sharing` above. It has no row in `CAPABILITY_PROVIDERS`
+    // (`@objectstack/core`): the token itself mounts nothing.
     'hierarchy-security': { package: '@objectstack/plugin-sharing', edition: 'open' },
     // ── Cloud-runtime capabilities ─────────────────────────────────────────
     'ai-seat': { package: null, edition: 'cloud', note: 'cloud AI-seat tier' },

@@ -144,8 +144,6 @@ const EXPECTED_PROVIDER_NAME: Record<string, string> = {
   sms: 'com.objectstack.service.sms',
   push: 'com.objectstack.service.push',
   sharing: 'com.objectstack.service.sharing',
-  // Same provider as `sharing`, which applies the record depths itself.
-  'hierarchy-security': 'com.objectstack.service.sharing',
   'pinyin-search': 'com.objectstack.plugin.pinyin-search',
   approvals: 'com.objectstack.service.approvals',
   settings: 'com.objectstack.service.settings',

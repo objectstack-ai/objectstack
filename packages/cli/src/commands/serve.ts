@@ -5759,8 +5759,9 @@ export default class Serve extends Command {
           // No provider in this runtime. Tier-gated tokens (ai/ai-studio/i18n/
           // ui/auth) are handled by their dedicated blocks above; other KNOWN
           // vocabulary tokens are provided elsewhere (`ai-seat`/`governance`
-          // by cloud's objectos-runtime) — this loop stays quiet for those; the
-          // start-up line above names any that nothing provides. An UNKNOWN
+          // by cloud's objectos-runtime), and `hierarchy-security` mounts nothing
+          // (record sharing applies the depths) — this loop stays quiet for
+          // those; the start-up line above names any that nothing provides. An UNKNOWN
           // declared token is a typo that was previously ignored SILENTLY
           // (#3265) — warn loudly. Warn-first: intended to become a hard error
           // once the vocabulary proves complete (Prime Directive #12).

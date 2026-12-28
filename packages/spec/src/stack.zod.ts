@@ -4728,8 +4728,8 @@ class StackTriggerCapabilityRequiredError extends StackRefusalError {
 /**
  * [ADR-0112 · ruling A on #24910] A webhook is declared while `requires` omits
  * `webhooks`, `realtime`, or both — the pair that dispatches it —
- * {@link validateWebhookCapability}, the third declared-capability refusal and,
- * like its trigger sibling, of the class that fails SILENT. One code for every
+ * {@link validateWebhookCapability}, a declared-capability refusal and, like its
+ * trigger sibling, of the class that fails SILENT. One code for every
  * arm: which token is missing is in the finding, not in the code. Same
  * `_REQUIRED` spelling as its trigger sibling.
  */
@@ -7335,10 +7335,9 @@ function mergeActionsIntoObjects(config: ObjectStackDefinition): ObjectStackDefi
  * engine's boot audit names the missing `triggers` after deploy (`declares a
  * '…' trigger but is NOT bound`); the missing `automation` is named only by
  * the trigger plugin's warn and the CLI banner's `the automation engine is
- * not enabled — they will never run`, and nothing before that. That is the
- * fail-SILENT half of the pair: a hierarchy scope without its capability fails
- * closed (a user notices the missing rows); an autolaunched flow without its
- * trigger fails silent (the automation simply does not happen). Refuse it
+ * not enabled — they will never run`, and nothing before that. An autolaunched
+ * flow without its trigger fails SILENT: the automation simply does not happen,
+ * and no user sees missing rows. Refuse it
  * here, at authoring, in the boot audit's own words — one vocabulary, moved
  * from post-deploy to author time. ⛔ `triggers` never IMPLIES `automation`
  * here either: that would switch on a service the author did not name.
@@ -7407,9 +7406,8 @@ function validateTriggerCapability(data: unknown): string[] {
 }
 
 /**
- * Declared webhooks are the THIRD declared-capability class (ruling A on
- * #24910), beside the hierarchy scopes and the auto-launched flows above, and
- * of the fail-SILENT kind, like the flows. A declared webhook is dispatched by
+ * Declared webhooks are a declared-capability class (ruling A on #24910)
+ * beside the auto-launched flows above, and of the fail-SILENT kind, like them. A declared webhook is dispatched by
  * the PAIR `requires: ['webhooks', 'realtime']`:
  *
  *   · `webhooks` mounts `@objectstack/plugin-webhooks`

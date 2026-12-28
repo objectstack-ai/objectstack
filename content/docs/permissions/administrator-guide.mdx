@@ -245,7 +245,8 @@ person's primary unit.
 
 | When a date passes | What follows |
 |:--|:--|
-| Depth-based visibility, queues, approvers of a request opened from then on, delegated administration | At once: each reads the dates when it is asked |
+| Queues, approvers of a request opened from then on, delegated administration | At once: each reads the dates when it is asked |
+| Depth-based visibility (who a person sees through their unit, the units below it or their reports) | Within about a minute |
 | The records a sharing rule shares with the unit, where [the unit gets one grant](/docs/permissions/sharing-rules#a-business-unit-gets-one-grant) (PostgreSQL and SQLite) | At once |
 | Those records on another database, and the person's primary unit | A background pass follows the date within about five minutes. While the server is down nothing passes; the first pass after a start catches up |
 

@@ -212,14 +212,6 @@ export const CAPABILITY_PROVIDERS: Readonly<Record<string, CapabilitySpec>> = {
     export: 'SharingServicePlugin',
     identities: ['com.objectstack.service.sharing', 'SharingServicePlugin'],
   },
-  // Same provider as `sharing`: record sharing applies the record depths itself
-  // (ADR-0057). Declaring the token mounts nothing beside it — the resolver
-  // skips a provider it already mounted.
-  'hierarchy-security': {
-    pkg: '@objectstack/plugin-sharing',
-    export: 'SharingServicePlugin',
-    identities: ['com.objectstack.service.sharing', 'SharingServicePlugin'],
-  },
   // #2486 — auto-required above when resolveSearchPinyinEnabled()
   // (explicit env, else any configured zh-* locale) says on.
   'pinyin-search': {

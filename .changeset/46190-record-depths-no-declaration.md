@@ -24,14 +24,14 @@ Clause-②: yes (narrowing)
 Metadata-protocol: added
 Skills-docs: follow-up #46190
 
-<!-- adr-0087: not-required (no-migration-prescription) no stored metadata changes shape and nothing an author wrote stops loading -->
+<!-- adr-0087: registered stack-hierarchy-scope-capability-code-retired -->
 
 Every edition enforces these depths, so a stack declares nothing to use them.
 
 The hierarchy resolver belongs to the community edition now: `@objectstack/plugin-sharing` brings it. This replaces what the entry for `capabilities.hierarchyScopes` in the same release says, that the enterprise `hierarchy-security` capability registers it. What `hierarchyScopes` answers follows the same rule as before: `true` when a resolver is mounted.
 
 - `defineStack` accepts a grant with `readScope` or `writeScope` set to one of the three. Before, it refused the stack unless `requires` named `hierarchy-security`.
-- A stack that still declares `requires: ['hierarchy-security']` builds as before. The token names record sharing now (`@objectstack/plugin-sharing`), which every start mounts except one with `--preset minimal`; there it mounts record sharing, as `sharing` does. `os validate`, `os verify` and `os serve` no longer advise on it. You can delete it.
+- A stack that still declares `requires: ['hierarchy-security']` builds as before. The token mounts nothing: record sharing (`@objectstack/plugin-sharing`) applies the depths, and every start mounts it except one with `--preset minimal`. Such a stack declares `sharing` to use them. `os validate`, `os verify` and `os serve` no longer advise on it. You can delete it.
 - The lint hint on a private object that is read without a depth offers every scope.
 - In Studio and Setup the depths no longer carry the note that they need the enterprise edition. The Business Unit page, the Setup manual and the documentation say the same.
 - On a kernel composed without record sharing nothing changes: the depths behave as `own`, publishing a permission set that uses one is refused, and discovery answers `hierarchyScopes: false`. The refusal names the package that brings the depths.

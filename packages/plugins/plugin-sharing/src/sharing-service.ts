@@ -551,8 +551,10 @@ const HIERARCHY_SECURITY_PROVIDER =
  * while no `hierarchy-scope-resolver` service is registered — the moment
  * {@link SharingService.resolveOwnerScopeIds} falls back to owner-only. A
  * functional degradation (the scope is narrower, nothing is lost), hence WARN.
- * `SharingServicePlugin` always hands the service a resolver, so this is the
- * line of a host that builds the service itself without one.
+ * `SharingServicePlugin` hands the service its own resolver, or the one a
+ * distribution registers. So this is the line of a host that builds the service
+ * itself without one, and of a distribution's resolver that could not be built:
+ * the error `hierarchy-wiring.ts` logs before it names that cause.
  */
 export const HIERARCHY_RESOLVER_ABSENT_NOTICE =
   '[sharing] hierarchy scope NOT widened: this service was given no hierarchy resolver, ' +

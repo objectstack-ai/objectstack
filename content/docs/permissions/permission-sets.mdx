@@ -244,7 +244,7 @@ objects: {
 > resolver that comes with record sharing (`@objectstack/plugin-sharing`), and a
 > stack declares nothing to use them. Up to 19.0 they needed the enterprise
 > edition and `requires: ['hierarchy-security']`; a stack that still declares the
-> token builds as before, and the token mounts what `sharing` mounts. Without
+> token builds as before, and the token mounts nothing. Without
 > record sharing they **fail closed to `own`** (never fail-open), and
 > publishing a permission set that uses one is refused. When several servers
 > share one database, a change of a unit or a membership reaches the other

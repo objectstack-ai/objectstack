@@ -148,7 +148,7 @@ describe('classifyRequiredCapability — preflight for an installable provider i
     expect(classifyRequiredCapability('governance', allInstalled).status).toBe('unavailable');
   });
 
-  it('`hierarchy-security` names record sharing: an open row on the package behind `sharing`', () => {
+  it('`hierarchy-security` names record sharing: an open row on the package that applies the depths', () => {
     expect(PLATFORM_CAPABILITY_PROVIDERS['hierarchy-security']).toEqual(PLATFORM_CAPABILITY_PROVIDERS.sharing);
     expect(classifyRequiredCapability('hierarchy-security', allInstalled).status).toBe('ok');
   });
