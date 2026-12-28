@@ -10,7 +10,8 @@
  * objectstack#46431 — an object's list page whose lookup column names records
  * the reader may not open reads them in one request, not one per row, and draws
  * no raw id on the way: the table on a computer, the cards on a phone, the
- * gallery, and a grid that stands without a list page.
+ * gallery, the two short faces a list takes in a page region, and a grid or a
+ * gallery that stands without a list page.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
@@ -18,6 +19,7 @@ import { registerAllFields } from '@object-ui/fields';
 import { ObjectGrid } from '@object-ui/plugin-grid';
 import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
 import { ListView } from '../ListView';
+import { ObjectGallery } from '../ObjectGallery';
 import '../index';
 
 registerAllFields();
@@ -36,14 +38,15 @@ const SCHEMAS: Record<string, unknown> = {
   bill: { name: 'bill', label: 'Bill', nameField: 'number', fields: { number: { type: 'text', label: 'Number' } } },
 };
 const RESTRICTED = 'Restricted record';
-type Face = 'table' | 'phone cards' | 'gallery' | 'grid alone';
+const FACES = ['table', 'phone cards', 'gallery', 'compact rows', 'capped rows', 'grid alone', 'grid alone on a phone', 'gallery alone'] as const;
+type Face = typeof FACES[number];
 type NameRead = (ids: any[]) => Promise<unknown>;
 const page = (data: unknown[], more: Record<string, unknown> = {}) => ({ data, total: data.length, hasMore: false, ...more });
 let run = 0;
 
 /** Ten lines of ten bills. Each case has bills of its own: a cell keeps what it read for the whole page. */
 function mount(face: Face, { names, own, numbered = false }: { names: NameRead; own?: (id: string) => unknown; numbered?: boolean }) {
-  setWidth(face === 'phone cards' ? 390 : 1280);
+  setWidth(face.includes('phone') ? 390 : 1280);
   run += 1;
   const bills = Array.from({ length: 10 }, (_, i) => `bill_${run}_${i}`);
   const rows = bills.map((bill, i) => ({ id: `l${i}`, product: `Part ${i}`, bill: numbered ? run * 1000 + i : bill }));
@@ -60,14 +63,19 @@ function mount(face: Face, { names, own, numbered = false }: { names: NameRead; 
   render(
     <ActionProvider>
       <SchemaRendererProvider dataSource={dataSource}>
-        {face === 'grid alone'
+        {face.startsWith('grid alone')
           ? <ObjectGrid schema={{ type: 'object-grid', objectName: 'bill_line', columns } as any} dataSource={dataSource} />
+          : face === 'gallery alone'
+          ? <ObjectGallery schema={{ type: 'object-gallery', objectName: 'bill_line', gallery: { titleField: 'product', visibleFields: ['bill'] } } as any} dataSource={dataSource} />
           : (
             <ListView
               dataSource={dataSource}
+              compact={face === 'compact rows'}
+              capped={face === 'capped rows'}
               schema={{
                 type: 'list-view', objectName: 'bill_line', fields: ['product', 'bill'], columns,
                 viewType: face === 'gallery' ? 'gallery' : 'grid',
+                ...(face === 'capped rows' ? { pagination: { pageSize: 10 } } : {}),
                 ...(face === 'gallery' ? { gallery: { titleField: 'product', visibleFields: ['bill'] } } : {}),
               } as any}
             />
@@ -88,13 +96,14 @@ const refusal = (httpStatus: number, code?: string) => Object.assign(new Error('
 /** Runs every effect the last render left behind: a cell's own read starts in one. */
 const flush = () => act(async () => {});
 
-describe.each<Face>(['table', 'phone cards', 'gallery', 'grid alone'])('[#46431] %s', (face) => {
+describe.each(FACES)('[#46431] %s', (face) => {
   it('ten bills the reader may not open cost one read, and no raw id is drawn on the way', async () => {
     const list = mount(face, { names: async () => page([]) });
     await waitFor(() => expect(screen.getAllByText(RESTRICTED)).toHaveLength(10));
     await flush();
     expect(list.reads()).toEqual({ names: 1, own: 0 });
     expect(list.rawIdsSeen()).toEqual([]);
+    if (face.endsWith('rows')) expect(screen.getAllByTestId(`list-${face.replace(' rows', '')}-row`)).toHaveLength(10);
   });
 
   it('an object the reader may not read at all costs one refused read', async () => {

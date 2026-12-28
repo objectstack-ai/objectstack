@@ -48,8 +48,11 @@ export function batchReferenceReads(
         const record = found.get(id);
         for (const displayField of displayFields) {
           const key = referenceRecordKey(objectName, id, displayField);
-          if (record) referenceRecordCache.set(key, { state: 'ok', record, schema });
-          else if (answer.state === 'complete') referenceRecordCache.set(key, { state: 'ok', record: null, schema });
+          // A definition that could not be read takes away none that was held.
+          const held = referenceRecordCache.get(key);
+          const known = schema ?? (held?.state === 'ok' ? held.schema : undefined);
+          if (record) referenceRecordCache.set(key, { state: 'ok', record, schema: known });
+          else if (answer.state === 'complete') referenceRecordCache.set(key, { state: 'ok', record: null, schema: known });
           else if (answer.state === 'refused') referenceRecordCache.set(key, { state: 'refused' });
         }
         settled.add(referenceRecordKey(objectName, id));

@@ -9822,7 +9822,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           />
         ) : null}
         {/* objectstack#44673 — the view, unless a panel stands in its place. A
-            grid whose bulk action dialog is open stays beside the panel. */}
+            grid whose bulk action dialog is open stays beside the panel.
+            objectstack#46431 — `ReferenceReads`: one read of the records the
+            cells name, not one per row, whichever posture draws them. */}
+        <ReferenceReads>
         {drawsPanel && !bulkDialogOpen ? null : compactPosture ? (
           // objectui#12703 — the compact posture's rows, in place of the grid:
           // no row-number column, no header row, no pager.
@@ -9847,8 +9850,6 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             onRowClick={navigation.handleClick}
           />
         ) : (
-          // objectstack#46431 — one read of the records the cells name, not one per row.
-          <ReferenceReads>
           <GridFieldAuthoringProvider value={gridAuthoring}>
           <SchemaRenderer
             schema={viewComponentSchema}
@@ -10050,8 +10051,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               : {})}
           />
           </GridFieldAuthoringProvider>
-          </ReferenceReads>
         )}
+        </ReferenceReads>
       </div>
 
       {/* objectui#12081 — the hosted calendar's window stopped at the platform

@@ -5506,7 +5506,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         {groupingDraftOnlyNote}
         {groupsPartialNote}
         <div className="space-y-2 p-2">
-          {data.map(renderMobileCard)}
+          {/* objectstack#46431 — one read of the records the cards name, as for the rows below. */}
+          <ReferenceReads>{data.map(renderMobileCard)}</ReferenceReads>
         </div>
         {cardPager}
         </div>

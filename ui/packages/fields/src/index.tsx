@@ -280,8 +280,10 @@ export function isLikelyOpaqueId(v: unknown): boolean {
  *   for any other reason (network, 5xx, 401: it may pass on a retry, so it
  *   says nothing about the record), or a record came back that no display
  *   field could name.
- * - `pending` — the list the cell stands in is reading the names of all its
- *   references, this one among them, so the cell asks nothing (objectstack#46374).
+ * - `pending` — the list the cell stands in reads the names of its references
+ *   in one request, and has not settled this one yet: it is on its way, or the
+ *   cell has still to name it to the list (`ask`). The cell sends no read of
+ *   its own (objectstack#46374, objectstack#46431).
  *
  * `absent` is also the list's own answer: its one read came back complete and
  * without this record.
