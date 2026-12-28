@@ -44,7 +44,7 @@ const OBJECT_REFERENCE_MISS_COST =
   'and loads none of its records. A flow node: when no installed package defines the object either, ' +
   'the step asks the engine for an object that is not there and fails the run every time it executes. ' +
   'A standalone action: it registers against no object, so no list or record page carries it. ' +
-  'A `recordLink`: the value draws as plain text for every reader, as it does for one who may not open ' +
+  'An action answer\'s `recordLink`: the value draws as plain text for every reader, as it does for one who may not open ' +
   'the record.';
 
 export const OBJECT_REFERENCE_UNKNOWN_EXPLANATION: RuleExplanation = {
@@ -63,7 +63,7 @@ export const OBJECT_REFERENCE_UNKNOWN_EXPLANATION: RuleExplanation = {
       'runtime save door it is an error: a write into a package is judged against that package\'s ' +
       'closure, and a write that names no package against every object the deployment serves, so a ' +
       'name outside either exists nowhere the run can reach. A stack that defines no object at all is ' +
-      'not judged at the seed, flow-node, action and `recordLink` sites, nor is a door write when the host hands ' +
+      'not judged at the seed, flow-node, action and action-answer `recordLink` sites, nor is a door write when the host hands ' +
       'over no objects.',
     OBJECT_REFERENCE_MISS_COST,
     'To fix it, point the reference at an object this stack or its artifact defines, or at a platform ' +

@@ -2437,9 +2437,11 @@ const actionObject = () => strictObject({
    * the link SHOULD NOT lose the dialog: the console keeps it as a small panel
    * beside the record, from which it opens again in full, until the reader
    * closes it, or the person signed in or the organization changes. The reader
-   * stays at the record: once a link has opened one in this window, the
+   * is not taken off the record: once a link has opened one in this window, the
    * renderer leaves out the action's `onSuccess.navigate`, whatever its
-   * `openIn`, and runs the rest of the action. A press that asks for a new tab (Ctrl, Cmd or the middle button)
+   * `openIn`. A page that still stands, as from one record to another, finishes
+   * the rest of its action; where the link took that page away, the action
+   * stops there. A press that asks for a new tab (Ctrl, Cmd or the middle button)
    * leaves the dialog as it is. A record opens in a new tab wherever the values
    * could not stay beside it: from a `preflight` panel, whose dialog holds what
    * the user typed, and from a dialog that also shows a `secret`, a `qrcode` or
@@ -2837,8 +2839,8 @@ const actionObject = () => strictObject({
    * later (`action-on-success-executor.ts` holds the set): its hop follows a
    * run that COMPLETES, never one that pauses at a screen or ends refused.
    * For every type, there is no hop once a `recordLink` of the action's result
-   * has opened a record in this window (see `resultDialog`): the reader stays
-   * at that record.
+   * has opened a record in this window (see `resultDialog`): the reader is
+   * not taken off it.
    *
    * **`navigate`** is a route/URL template. Its interpolation scope is the
    * CONTRACT recorded here; the interpolation ENGINE is the renderer's
