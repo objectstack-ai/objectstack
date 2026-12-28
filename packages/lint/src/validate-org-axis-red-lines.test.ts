@@ -1009,12 +1009,12 @@ describe('[#22161] one-line verdicts — org-axis-cross-org-bu-grant', () => {
     const [narrow] = validateOrgAxisRedLines(stackFor('business_unit'));
     expect(narrow.where).toBe('sharing rule "catalog_to_plant" on object "material_catalog"');
     expect(narrow.message).toBe(
-      'Recipient `business_unit` (a business unit) on an object that opted out of tenancy spans EVERY '
+      'Recipient `business_unit` (a unit) on an object that opted out of tenancy spans EVERY '
         + 'organization: a cross-org business-unit grant ADR-0105 D6 forbids',
     );
     const [wide] = validateOrgAxisRedLines(stackFor('unit_and_subordinates'));
     expect(wide.message).toBe(
-      'Recipient `unit_and_subordinates` (a business unit AND every descendant unit) on an object that opted '
+      'Recipient `unit_and_subordinates` (a unit AND every descendant unit) on an object that opted '
         + 'out of tenancy spans EVERY organization: a cross-org business-unit grant ADR-0105 D6 forbids',
     );
   });
