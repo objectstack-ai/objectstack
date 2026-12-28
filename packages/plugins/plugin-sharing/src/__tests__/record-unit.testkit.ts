@@ -88,6 +88,8 @@ export async function bootRecordUnits(database: Database, options: UnitDatabaseO
     /** `record unit` for each row of the rule. */
     shared: async (rule = RULE) => (await t.rowsOf(rule)).map((row) => `${row.record_id} ${row.recipient_id}`),
     record: async (id: string) => (await t.read(DEAL, { id }))[0],
+    /** Every rule a save of the first server owes a pass is marked. */
+    marked: (): Promise<void> => (t.one.rules as any).unitRules.owing.whenMarked(),
     owed: async (rule = RULE) => Boolean((await t.read('sys_sharing_rule_pass', { rule }))[0]?.owed),
   };
 }
