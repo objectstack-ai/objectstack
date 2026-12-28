@@ -113,10 +113,10 @@ function BillPage() {
 }
 
 /** As in the console, the metadata and what reads it stand inside the shell, under the dialog's host. */
-function console_(fields: unknown, from = '/apps/buying/receipt'): ReactElement {
+function console_(fields: unknown, ...from: string[]): ReactElement {
   return (
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
-      <MemoryRouter initialEntries={[from]}>
+      <MemoryRouter initialEntries={from.length > 0 ? from : ['/apps/buying/receipt']}>
         <ConsoleShell>
           <MetadataCtx.Provider value={METADATA}>
             <Routes>
@@ -224,6 +224,31 @@ describe('a linked value of a result opens its record (objectstack#46181)', () =
     await waitFor(() => expect(settled).toHaveBeenCalledWith(expect.objectContaining({ success: true })));
     expect(screen.getByRole('heading', { name: 'Bill b1' })).toBeInTheDocument();
   });
+
+  it.each([['before', true], ['after', false]])(
+    'leaves the reader where they are when they went Back %s they opened the record',
+    async (_when, backFirst) => {
+      answers({ bills: FIVE });
+      render(console_([TABLE], '/apps/buying/bill/record/b8', '/apps/buying/bill/record/b9'));
+      await heading('Bill b9');
+      fireEvent.click(await screen.findByRole('button', { name: 'Split' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Bills made' });
+      const back = screen.getByText('Back');
+      if (backFirst) {
+        fireEvent.click(back);
+        await heading('Bill b8');
+      }
+      fireEvent.click(await within(dialog).findByRole('link', { name: 'BILL-1' }));
+      await heading('Bill b1');
+      if (!backFirst) {
+        fireEvent.click(back);
+        await heading('Bill b9');
+      }
+      fireEvent.click(within(await panel()).getByRole('button', { name: 'Dismiss Bills made' }));
+      await waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+      expect(screen.getByRole('heading', { name: backFirst ? 'Bill b1' : 'Bill b9' })).toBeInTheDocument();
+    },
+  );
 
   it.each([
     ['fields that are no list', { path: 'note' }, /All good/],

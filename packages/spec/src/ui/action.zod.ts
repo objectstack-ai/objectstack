@@ -2436,7 +2436,10 @@ const actionObject = () => strictObject({
    * one at a time, and when the row's value does not fit its format. Following
    * the link SHOULD NOT lose the dialog: the console keeps it as a small panel
    * beside the record, from which it opens again in full, until the reader
-   * closes it. A press that asks for a new tab (Ctrl, Cmd or the middle button)
+   * closes it, or the person signed in or the organization changes. The reader
+   * stays at the record: once a link has opened one in this window, the
+   * renderer leaves out the action's `onSuccess.navigate`, whatever its
+   * `openIn`, and runs the rest of the action. A press that asks for a new tab (Ctrl, Cmd or the middle button)
    * leaves the dialog as it is. A record opens in a new tab wherever the values
    * could not stay beside it: from a `preflight` panel, whose dialog holds what
    * the user typed, and from a dialog that also shows a `secret`, a `qrcode` or
@@ -2833,6 +2836,9 @@ const actionObject = () => strictObject({
    * is the ADR-0078 silently-inert shape). `flow` joined `api` and `script`
    * later (`action-on-success-executor.ts` holds the set): its hop follows a
    * run that COMPLETES, never one that pauses at a screen or ends refused.
+   * For every type, there is no hop once a `recordLink` of the action's result
+   * has opened a record in this window (see `resultDialog`): the reader stays
+   * at that record.
    *
    * **`navigate`** is a route/URL template. Its interpolation scope is the
    * CONTRACT recorded here; the interpolation ENGINE is the renderer's
@@ -2911,7 +2917,8 @@ const actionObject = () => strictObject({
    * with the `${param.*}`, `${ctx.*}` and `${result.*}` scopes and hands the
    * URL to the console's router. A `flow` run that pauses at a screen or ends
    * refused hands off instead (the console's launch judge marks the success
-   * `handedOff`) and gets no hop. It opens a new tab only on `openIn: 'newTab'`. The liveness ledger's two
+   * `handedOff`) and gets no hop, and neither does an action whose reader
+   * followed a `recordLink` of its result in this window. It opens a new tab only on `openIn: 'newTab'`. The liveness ledger's two
    * `onSuccess` rows are `live` and cite this reader.
    *
    * **The doubled channel is refused where the schema can see it** (#11519,
@@ -2951,7 +2958,7 @@ const actionObject = () => strictObject({
           + "to the top-level `openIn` key for `type:'url'` actions. Write `openIn: 'newTab'`."
         : undefined),
     }).default('self').describe("Where to perform the post-success navigation: 'self' (default — in-place SPA navigation, immune to popup blocking) or 'newTab'. Closed enum — no general navigation DSL."),
-  }).superRefine(refuseUnopenableOnSuccessNavigate).optional().describe("Post-success navigation for type:'api', type:'script' and type:'flow' actions. `navigate` is a route/URL template interpolating ${param.*}, ${ctx.*} and ${result.*} (the server response; for a flow, the completed run's answer); `openIn` defaults 'self'. A flow run that pauses at a screen or ends refused performs no navigation. The handler-return convention ({ redirectUrl } without openIn) keeps its 17.0.0 new-tab behavior."),
+  }).superRefine(refuseUnopenableOnSuccessNavigate).optional().describe("Post-success navigation for type:'api', type:'script' and type:'flow' actions. `navigate` is a route/URL template interpolating ${param.*}, ${ctx.*} and ${result.*} (the server response; for a flow, the completed run's answer); `openIn` defaults 'self'. A flow run that pauses at a screen or ends refused performs no navigation, and neither does an action whose user opened a record in this window from a `recordLink` of its result. The handler-return convention ({ redirectUrl } without openIn) keeps its 17.0.0 new-tab behavior."),
 
   // `aria` REMOVED (ADR-0049 enforce-or-remove; the triage record on the card,
   // comment 5860351140 on #20323, follows the `ChartConfig.aria` retirement

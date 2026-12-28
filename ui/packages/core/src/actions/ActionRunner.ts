@@ -930,9 +930,9 @@ export interface ResultDialogSpec {
 /** What the reader did while an action's result was shown. */
 export interface ResultDialogOutcome {
   /**
-   * They opened a record from the result (`recordLink`). The runner then leaves
-   * out `onSuccess.navigate`, which would take them off that record; every
-   * other step of the action still runs (objectstack#46181).
+   * They opened a record from the result in this window (`recordLink`) and stay
+   * there: the runner then leaves out `onSuccess.navigate`, also one that would
+   * open a new tab, and runs every other step of the action (objectstack#46181).
    */
   openedRecord?: boolean;
 }
