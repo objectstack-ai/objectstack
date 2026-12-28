@@ -753,6 +753,30 @@ describe('the row', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  it('ensure adds the missing rows in one write, and one by one when another process added one of them', async () => {
+    const rows: Record<string, unknown>[] = [];
+    const writes: number[] = [];
+    const engine = {
+      find: async (_object: string, { where }: { where: { rule?: string } }) => rows.filter((row) => row.rule === where.rule),
+      insert: async (_object: string, data: Record<string, unknown> | Record<string, unknown>[]) => {
+        const added = Array.isArray(data) ? data : [data];
+        writes.push(added.length);
+        if (added.some((row) => rows.some((stored) => stored.rule === row.rule))) throw new Error('unique violation');
+        rows.push(...added);
+        return data;
+      },
+      update: async () => 0,
+      delete: async () => 0,
+    };
+    const passes = new RulePassProgress(engine);
+    await passes.ensure(['a', 'b', 'c'], new Map());
+    expect(writes).toEqual([3]);
+    writes.length = 0;
+    await passes.ensure(['c', 'd', 'e'], new Map());
+    expect(writes).toEqual([3, 1, 1, 1]);
+    expect(rows.map((row) => row.rule).sort()).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
   it('orders a boot: owed first, then never finished, then finished longest ago', () => {
     const row = (rule: string, owed: boolean, finishedAt: number | null) => [rule, { rule, owed, finishedAt }] as const;
     const rows = new Map([row('new', false, 30), row('old', false, 10), row('owed', true, 40)]);

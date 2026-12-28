@@ -34,6 +34,13 @@
  *    the declaration no longer warrants (or corrects their access level). It
  *    creates no grant, and it is bounded by the grants the rule already holds.
  *
+ * A rule that holds no grant has nothing to revoke, so step 2 is skipped for it
+ * and its whole pass runs after listening. One read tells which rules hold any
+ * ({@link DeclaredRuleBackfillRules.declaredRulesHoldingGrants}). That is every
+ * rule of an app just installed or switched on, and it matters most where the
+ * paged pass does not apply (a rule served deployment-wide): the revoke half is
+ * then the whole pass, read of the matched records included.
+ *
  * Then, after listening ({@link runDeclaredRuleBackfill}), the GRANT half
  * writes what the rule's matched records are owed. The version is recorded
  * only when both halves completed in every organization the rule is served in,
@@ -174,6 +181,11 @@ export interface DeclaredRuleBackfillRules {
     name: string,
     options: { half?: DeclaredRuleReconcileHalf; organization?: string; shouldStop?: () => boolean; resume?: boolean },
   ): Promise<DeclaredRulePassResult | null>;
+  /**
+   * Which of `names` hold any grant, in any organization. `null` when that is
+   * not known: every rule is then taken to hold some. Absent: not known.
+   */
+  declaredRulesHoldingGrants?(names: readonly string[]): Promise<ReadonlySet<string> | null>;
   declaredRuleRecipientChecks(
     names: ReadonlySet<string>,
   ): Promise<(name: string, options?: { shouldStop?: () => boolean }) => Promise<number>>;
@@ -210,8 +222,11 @@ export interface DeclaredRuleBackfillPlan {
     name: string;
     version: string;
     revokeComplete: boolean;
-    /** Both halves run after listening: the rule's recipients could not be checked before. */
-    whole?: boolean;
+    /**
+     * Both halves run after listening: the rule's recipients could not be
+     * checked before (`unchecked`), or it held no grant to revoke (`no-grants`).
+     */
+    whole?: 'unchecked' | 'no-grants';
   }>;
   report: DeclaredRuleBackfillReport;
 }
@@ -245,6 +260,26 @@ export async function recordedDeclaredRuleVersions(engine: Pick<DeclaredRuleBack
 
 async function deleteMarker(engine: DeclaredRuleBackfillEngine, id: string): Promise<void> {
   await engine.delete(DECLARED_RULE_BACKFILL_OBJECT, { where: { id }, multi: true, context: SYSTEM_CTX });
+}
+
+/** Remove the markers of rules no longer declared, a set at a time. Never throws. */
+async function deleteMarkers(
+  engine: DeclaredRuleBackfillEngine,
+  markers: readonly MarkerRow[],
+  logger?: DeclaredRuleBackfillLogger,
+): Promise<void> {
+  for (let i = 0; i < markers.length; i += ID_CHUNK) {
+    const chunk = markers.slice(i, i + ID_CHUNK);
+    try {
+      await engine.delete(DECLARED_RULE_BACKFILL_OBJECT, {
+        where: { id: { $in: chunk.map((marker) => marker.id) } }, multi: true, context: SYSTEM_CTX,
+      });
+    } catch (err: any) {
+      logger?.warn?.('SharingServicePlugin: could not remove the backfill markers of rules no longer declared', {
+        rules: chunk.map((marker) => marker.rule), error: err?.message,
+      });
+    }
+  }
 }
 
 /**
@@ -299,22 +334,10 @@ export async function prepareDeclaredRuleBackfill(deps: {
     readMarkers(engine),
     passes?.rows().then((rows) => ({ rows }), (error: unknown) => ({ error })),
   ]);
-  const recorded = new Map<string, MarkerRow>();
-  for (const marker of markers) {
-    if (names.has(marker.rule)) {
-      recorded.set(marker.rule, marker);
-      continue;
-    }
-    // A rule no longer declared: its grants go in the orphaned-grant sweep, and
-    // its marker goes here, so a release that declares it again runs its pass.
-    try {
-      await deleteMarker(engine, marker.id);
-    } catch (err: any) {
-      logger?.warn?.('SharingServicePlugin: could not remove the backfill marker of a rule no longer declared', {
-        rule: marker.rule, error: err?.message,
-      });
-    }
-  }
+  const recorded = new Map(markers.filter((marker) => names.has(marker.rule)).map((marker) => [marker.rule, marker]));
+  // A rule no longer declared: its grants go in the orphaned-grant sweep, and
+  // its marker goes here, so a release that declares it again runs its pass.
+  await deleteMarkers(engine, markers.filter((marker) => !names.has(marker.rule)), logger);
 
   const standing = passes && passRows ? await standingPasses(engine, passes, passRows, names, logger) : new Map<string, RulePassRow>();
 
@@ -329,6 +352,9 @@ export async function prepareDeclaredRuleBackfill(deps: {
   const checkRecipients = await rules.declaredRuleRecipientChecks(
     new Set(shouldStop?.() ? [] : judged.filter((j) => j.current).map((j) => j.rule.name)),
   );
+
+  const owedPass = judged.filter((j) => !j.current).map((j) => j.rule.name);
+  const holding = owedPass.length > 0 && !shouldStop?.() ? await rulesHoldingGrants(rules, owedPass, logger) : null;
 
   for (const { rule, version, marker, current } of judged) {
     if (current) {
@@ -346,7 +372,7 @@ export async function prepareDeclaredRuleBackfill(deps: {
         // The rule's whole pass withdraws the same grants. Its version goes, as before any pass, so the
         // next boot runs one if this boot's does not complete. Where it cannot go, that boot checks again.
         if (marker) await deleteMarker(engine, marker.id).catch(() => undefined);
-        plan.pending.push({ name: rule.name, version, revokeComplete: true, whole: true });
+        plan.pending.push({ name: rule.name, version, revokeComplete: true, whole: 'unchecked' });
         reportError(
           logger,
           `SharingServicePlugin: the recipient check of declared sharing rule '${rule.name}' failed, so recipients the rule no ` +
@@ -361,6 +387,10 @@ export async function prepareDeclaredRuleBackfill(deps: {
       // starts writing: it goes first, and the new one is recorded only when
       // the pass completes.
       if (marker && marker.version !== version) await deleteMarker(engine, marker.id);
+      if (holding && !holding.has(rule.name)) {
+        plan.pending.push({ name: rule.name, version, revokeComplete: true, whole: 'no-grants' });
+        continue;
+      }
       const pass = await rules.reconcileDeclaredRule(rule.name, { half: 'revoke', shouldStop, resume: true });
       if (!pass) {
         report.unserved.push(rule.name);
@@ -380,6 +410,24 @@ export async function prepareDeclaredRuleBackfill(deps: {
   }
   report.preListenMs = Date.now() - start;
   return plan;
+}
+
+/** {@link DeclaredRuleBackfillRules.declaredRulesHoldingGrants}; `null` when it cannot be read. */
+async function rulesHoldingGrants(
+  rules: DeclaredRuleBackfillRules,
+  names: readonly string[],
+  logger?: DeclaredRuleBackfillLogger,
+): Promise<ReadonlySet<string> | null> {
+  try {
+    return (await rules.declaredRulesHoldingGrants?.(names)) ?? null;
+  } catch (err: any) {
+    logger?.warn?.(
+      'SharingServicePlugin: could not read which declared sharing rules hold grants, so each one that is owed a pass ' +
+        'has its grants walked before the server listens; the start takes longer',
+      { error: err?.message },
+    );
+    return null;
+  }
 }
 
 /**
@@ -421,7 +469,7 @@ async function standingPasses(
 
 /**
  * After the server listens: the grant half of every rule {@link prepareDeclaredRuleBackfill}
- * left pending, and both halves of one whose recipient check failed, from the place a stopped pass reached. Records a rule's version
+ * left pending, and both halves of one whose recipient check failed or that held no grant, from the place a stopped pass reached. Records a rule's version
  * when both halves completed with no record changing under them. Never throws. `shouldStop` is asked between
  * rules, pages and organizations; a stopped pass records nothing.
  */
@@ -462,7 +510,7 @@ export async function runDeclaredRuleBackfill(deps: {
       report.completed.push(name);
     } catch (err: any) {
       report.failed.push(name);
-      if (whole) {
+      if (whole === 'unchecked') {
         reportError(
           logger,
           `SharingServicePlugin: the recipients of declared sharing rule '${name}' could not be checked, and its pass in the ` +
