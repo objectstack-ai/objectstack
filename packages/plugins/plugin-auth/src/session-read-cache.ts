@@ -61,7 +61,8 @@
  *    `last_activity_at` write (`enforceSessionControls`) is recognised by its
  *    shape — an update of one session by id writing that column alone — and
  *    patches the cached row instead; evicting on it would miss every active
- *    session once a minute.
+ *    session once a minute. The row that write answers is the stored one, so a
+ *    session another process ended is dropped there ([#46461]).
  *
  * Served values are clones: better-auth and `customSession` decorate what
  * they are handed, and two readers must never alias one object.
@@ -70,7 +71,8 @@
  *
  * A write this process's engine never carries — another instance, the old
  * and new containers of a deploy roll, a control plane or a script writing
- * the store directly — is seen up to the TTL late. A host that writes those
+ * the store directly — is seen up to the TTL late. The end of a session in use
+ * is seen at its next heartbeat, about a minute. A host that writes those
  * tables out of process calls {@link SessionReadCache.evict} (exposed as
  * `AuthManager#evictSessionReads`) after its write. The TTL is logged once
  * when the cache is built.
@@ -412,11 +414,24 @@ export class SessionReadCache {
       }
       const heartbeat = object === SESSION_OBJECT ? heartbeatOf(ctx) : undefined;
       if (heartbeat) {
-        await next();
+        try {
+          await next();
+        } catch (error) {
+          // [#46461] The engine's word for a row that is gone. Any other
+          // failure says nothing about the session, and the entry stays.
+          if ((error as { code?: unknown } | undefined)?.code === 'RECORD_NOT_FOUND') {
+            this.mark({ kind: 'session', id: heartbeat.sessionId });
+            this.drop({ kind: 'session', id: heartbeat.sessionId });
+          }
+          throw error;
+        }
         // Landed: entries of that session carry the new instant, and a read
         // that overlapped the write is not stored with the old one.
         this.mark({ kind: 'session', id: heartbeat.sessionId });
-        this.refresh(heartbeat.sessionId, heartbeat.value);
+        // [#46461] The write answers the row as it is stored: one that another
+        // process ended is not held any longer.
+        if (this.endedElsewhere(heartbeat.sessionId, ctx.result)) this.drop({ kind: 'session', id: heartbeat.sessionId });
+        else this.refresh(heartbeat.sessionId, heartbeat.value);
         return;
       }
       const target = targetOf(object, ctx);
@@ -547,6 +562,25 @@ export class SessionReadCache {
     for (const [write, pending] of this.pendingSettle) {
       if (pending.until !== undefined && now >= pending.until) this.release(write, pending.target);
     }
+  }
+
+  /**
+   * Does the row a heartbeat answered say that the session it was written for
+   * no longer holds: revoked, expired, or another user's? An answer that is not
+   * a row says nothing, and the entry stays.
+   */
+  private endedElsewhere(sessionId: string, answered: unknown): boolean {
+    if (typeof answered !== 'object' || answered === null || Array.isArray(answered)) return false;
+    const row = answered as Record<string, unknown>;
+    if (rowField(row, 'revoked_at', 'revokedAt')) return true;
+    const expiresAt = timeOf(rowField(row, 'expires_at', 'expiresAt'));
+    if (expiresAt !== undefined && expiresAt <= this.now()) return true;
+    const userId = scalarId(rowField(row, 'user_id', 'userId'));
+    if (userId === undefined) return false;
+    for (const entry of this.entries.values()) {
+      if (entry.sessionId === sessionId && entry.userId !== userId) return true;
+    }
+    return false;
   }
 
   private expired(entry: Entry, now: number): boolean {

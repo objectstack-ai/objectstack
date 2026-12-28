@@ -652,36 +652,37 @@ describe('the steps pending when the second company starts to count', () => {
     for (const [id, , , slate] of steps) expect(await rig.stored(id), id).toMatchObject({ slate, cfg: { __approversByCompany: true } });
   });
 
-  it('⭐ a position nobody holds for the record keeps its slot, whoever approved before the second company', async () => {
-    const mgr = (group: string) => POSITION('mgr', group);
-    const named = [{ type: 'user', value: 'm_b', group: 'legal' }];
-    const cases: Array<[behavior: string, first: any[], group: string, minApprovals?: number]> = [
-      ['unanimous', mgr('line'), 'finance'], ['per_group', mgr('line'), 'finance'], ['quorum', mgr('line'), 'finance', 3],
-      // In one group both have to sign, and so does the position beside an entry that names a person.
-      ['unanimous', mgr('line'), 'line'], ['per_group', mgr('line'), 'line', 2], ['unanimous', named, 'finance'],
-    ];
-    for (const [behavior, first, group, minApprovals] of cases) {
-      const rig = await withHook(ONE, { ...both, fin: [['f_a', 'deptA']] });
-      const open = async (id: string) => (await rig.open(id, 'coB', [...first, ...POSITION('fin', group)], {
-        behavior, ...(minApprovals ? { minApprovals } : {}),
-      })).id as string;
-      const approve = async (id: string, by: any) => (await rig.svc.decide(id, { decision: 'approve' } as any, by)).request.status;
-      const before = await open('before');
-      const after = await open('after');
-      expect(await approve(before, as('m_b'))).toBe('pending');
-      rig.emits.length = 0;
-      await makeSecond(rig);
-      // Nobody is asked again, and the step says so to nobody.
-      expect(rig.emits.filter((e) => e.topic === 'approval.requested')).toEqual([]);
-      const reference = await open('reference');
-      for (const id of [after, reference]) expect(await approve(id, as('m_b'))).toBe('pending');
-      await rig.post('fin', 'f_b', 'coB');
-      for (const id of [before, after, reference]) {
-        const now = await rig.stored(id);
-        expect([now.status, now.slate, now.cfg.__approverGroups['position:fin']], `${behavior} ${group} ${id}`)
-          .toEqual(['pending', ['position:fin'], [group]]);
-        expect(await approve(id, as('f_b', ['fin']))).toBe('approved');
-      }
+  // Each row builds an engine of its own, so each has a time limit of its own.
+  const ofGroup = (group: string) => POSITION('mgr', group);
+  it.each<[behavior: string, group: string, beside: string, first: any[], minApprovals?: number]>([
+    ['unanimous', 'finance', 'a position of another group', ofGroup('line')],
+    ['per_group', 'finance', 'a position of another group', ofGroup('line')],
+    ['quorum', 'finance', 'a position of another group, three approvals', ofGroup('line'), 3],
+    // In one group both have to sign, and so does the position beside an entry that names a person.
+    ['unanimous', 'line', 'a position of the same group', ofGroup('line')],
+    ['per_group', 'line', 'a position of the same group, two approvals', ofGroup('line'), 2],
+    ['unanimous', 'finance', 'an entry that names a person', [{ type: 'user', value: 'm_b', group: 'legal' }]],
+  ])('⭐ a position nobody holds for the record keeps its slot, whoever approved before the second company (%s, group %s, beside %s)', async (behavior, group, _beside, first, minApprovals) => {
+    const rig = await withHook(ONE, { ...both, fin: [['f_a', 'deptA']] });
+    const open = async (id: string) => (await rig.open(id, 'coB', [...first, ...POSITION('fin', group)], {
+      behavior, ...(minApprovals ? { minApprovals } : {}),
+    })).id as string;
+    const approve = async (id: string, by: any) => (await rig.svc.decide(id, { decision: 'approve' } as any, by)).request.status;
+    const before = await open('before');
+    const after = await open('after');
+    expect(await approve(before, as('m_b'))).toBe('pending');
+    rig.emits.length = 0;
+    await makeSecond(rig);
+    // Nobody is asked again, and the step says so to nobody.
+    expect(rig.emits.filter((e) => e.topic === 'approval.requested')).toEqual([]);
+    const reference = await open('reference');
+    for (const id of [after, reference]) expect(await approve(id, as('m_b'))).toBe('pending');
+    await rig.post('fin', 'f_b', 'coB');
+    for (const id of [before, after, reference]) {
+      const now = await rig.stored(id);
+      expect([now.status, now.slate, now.cfg.__approverGroups['position:fin']], `${behavior} ${group} ${id}`)
+        .toEqual(['pending', ['position:fin'], [group]]);
+      expect(await approve(id, as('f_b', ['fin']))).toBe('approved');
     }
   });
 
@@ -743,28 +744,31 @@ describe('the steps pending when the second company starts to count', () => {
     expect((await rig.stored(request.id)).cfg.__approverGroups).toEqual({ 'position:only': ['g1', 'g2'], u_named: ['g3'] });
   });
 
-  it('⭐ a slot still open is not taken for approved: who approved before an escalation decides it as well', async () => {
+  it.each<[behavior: string, group: string, again: string, minApprovals?: number]>([
+    ['unanimous', 'legal', 'another group than the one approved for'],
+    ['unanimous', 'line', 'the group approved for'],
+    ['unanimous', 'none', 'a request that stores no groups'],
+    ['quorum', 'legal', 'another group than the one approved for'],
+    ['quorum', 'line', 'the group approved for'],
+    ['per_group', 'legal', 'another group than the one approved for, three approvals', 3],
+    ['per_group', 'line', 'the group approved for, three approvals', 3],
+  ])('⭐ a slot still open is not taken for approved: who approved before an escalation decides it as well (%s, group %s, asked again: %s)', async (behavior, group, _again, minApprovals) => {
     const escalation = { action: 'reassign', escalateTo: 'vp', timeoutHours: 1 };
-    for (const [behavior, minApprovals] of [['unanimous'], ['quorum'], ['per_group', 3]] as const) {
-      // Asked again for another group than the one they approved for, for the same one, and on a request that stores none.
-      for (const group of ['legal', 'line', ...(behavior === 'unanimous' ? ['none'] : [])]) {
-        const rig = await withHook(ONE, { ...both, vp: [['v_a', 'deptA'], ['v_b', 'coB'], ['v_c', 'coB']] });
-        const { id } = await rig.open('d1', 'coB', [...POSITION('mgr', 'line'), { type: 'user', value: 'v_b', group }], {
-          behavior, escalation, ...(minApprovals ? { minApprovals } : {}),
-        });
-        const approve = async (user: string) => (await rig.svc.decide(id, { decision: 'approve' } as any, as(user))).request.status;
-        const about = `${behavior}, ${group}`;
-        expect(await approve('v_b'), about).toBe('pending');
-        await (rig.svc as any).escalateRequest(await rig.stored(id), escalation);
-        expect((await rig.stored(id)).slate, about).toEqual(['v_a', 'v_b', 'v_c']);
-        if (group === 'none') await rig.without(id, '__approverGroups');
-        await makeSecond(rig);
-        expect((await rig.stored(id)).slate, about).toEqual(['v_b', 'v_c']);
-        if (group === 'none') continue;
-        expect(await approve('v_c'), about).toBe('pending');
-        expect(await approve('v_b'), about).toBe('approved');
-      }
-    }
+    const rig = await withHook(ONE, { ...both, vp: [['v_a', 'deptA'], ['v_b', 'coB'], ['v_c', 'coB']] });
+    const { id } = await rig.open('d1', 'coB', [...POSITION('mgr', 'line'), { type: 'user', value: 'v_b', group }], {
+      behavior, escalation, ...(minApprovals ? { minApprovals } : {}),
+    });
+    const approve = async (user: string) => (await rig.svc.decide(id, { decision: 'approve' } as any, as(user))).request.status;
+    const about = `${behavior}, ${group}`;
+    expect(await approve('v_b'), about).toBe('pending');
+    await (rig.svc as any).escalateRequest(await rig.stored(id), escalation);
+    expect((await rig.stored(id)).slate, about).toEqual(['v_a', 'v_b', 'v_c']);
+    if (group === 'none') await rig.without(id, '__approverGroups');
+    await makeSecond(rig);
+    expect((await rig.stored(id)).slate, about).toEqual(['v_b', 'v_c']);
+    if (group === 'none') return;
+    expect(await approve('v_c'), about).toBe('pending');
+    expect(await approve('v_b'), about).toBe('approved');
   });
 
   it('⭐ the group a slot counts for says which list the step opened on, and which other entry asked its person', async () => {
