@@ -86,6 +86,8 @@ export interface CurrencyUsageEngine {
   registry?: {
     getAllObjects?(): ReadonlyArray<unknown>;
     getObject?(name: string): unknown;
+    /** Be told that a package body was registered (`SchemaRegistry#onPackageInstalled`); answers the unsubscribe. */
+    onPackageInstalled?(listener: (packageId: string) => void): () => void;
   };
 }
 
@@ -723,11 +725,13 @@ export interface CurrencyLockOptions {
    */
   recorded?(organizationId: string | null): Promise<string | undefined>;
   /**
-   * Told of each change this lock lets through, with the caller's language:
-   * the record holds that save against a first writer's open unit, and
-   * answers a refusal there in that language (`localization-currency-record.ts`).
+   * Asked for each change this lock is about to let through, with the
+   * caller's language. The record waits here for a first writer whose unit is
+   * open, and answers the code that writer recorded: the change is then
+   * refused as any recorded currency is, before a key of its batch is
+   * written. `undefined` lets it through (`localization-currency-record.ts`).
    */
-  admitted?(organizationId: string | null, locale: string | undefined): void;
+  admitted?(organizationId: string | null, locale: string | undefined): Promise<string | undefined> | string | undefined | void;
 }
 
 /**
@@ -745,14 +749,17 @@ export function localizationCurrencyWritePredicate(
     if (isUnset(current)) return undefined;
     const organization = organizationId ?? null;
     const copy = currencyLockCopy(locale);
-    const recorded = await options.recorded?.(organization);
-    if (recorded !== undefined) {
+    const refusedByRecord = async (recorded: string) => {
       const usage = await readCurrencyUsage(engine, organization);
       if (!isCurrencyUsed(usage)) return { message: copy.recorded(recorded), constraint: { lockedBy: 'recorded' } };
       return {
         message: copy.refusal(String(current), describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale)), liftsFor(copy, usage)),
         constraint: usageConstraint(usage),
       };
+    };
+    const recorded = await options.recorded?.(organization);
+    if (recorded !== undefined) {
+      return refusedByRecord(recorded);
     }
     const hold = await readCurrencyHold(engine, organization);
     if (hold.unread.length > 0) {
@@ -763,8 +770,8 @@ export function localizationCurrencyWritePredicate(
       };
     }
     if (!holdsCurrency(hold)) {
-      options.admitted?.(organization, locale);
-      return undefined;
+      const since = await options.admitted?.(organization, locale);
+      return typeof since === 'string' ? refusedByRecord(since) : undefined;
     }
     return {
       message: copy.refusal(String(current), describeCurrencyUsage(copy, inLocale(hold, objectLabel, locale)), liftsStoredFor(copy, hold)),

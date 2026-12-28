@@ -303,10 +303,15 @@ a parent's code field, while the finding answers a metadata save that changes wh
 > - A table that cannot be read is not "no rows": the change is refused, and the refusal says which objects could not
 >   be read (`constraint.lockedBy: 'unread'`, the same `SETTINGS_VALIDATION` error).
 > - The first row and the record are one unit of work where the driver has transactions: the row is converted into
->   the code that is recorded with it, and a save of the currency and a first writer exclude each other on the
->   record's key. A save that meets a first writer's open unit waits, and is refused once that unit has committed.
->   Where no unit can cover the write, the record is written after the row as before, and a save that races that one
->   write is not held apart (a known limit, stated in the header of `localization-currency-record.ts`).
+>   the code that is recorded with it, and a record is written only with a stored row, so none is ever taken back.
+>   A save of the currency and a first writer exclude each other on a lock row of the organization's key
+>   (`internal:home-currency-hold`, beside the record's own namespace). A save that meets a first writer's open unit
+>   waits, and is refused whole once that unit has committed: no setting named in that save is stored.
+> - **Known limit, accepted by the zone.** Where no unit can cover the write (a driver without transactions, as the
+>   remote Turso transport, or an object on another datasource), the record is written after the row as before, and
+>   a save of the currency made at the very moment of the first amount is not held apart: the row keeps the code it
+>   was converted into, and the record may name the saved one. Before this amendment that save was refused, because
+>   the declaration alone locked.
 >
 > Unchanged, by the condition in
 > [`8142698182`](https://github.com/objectstack-ai/objectstack/issues/46460#issuecomment-8142698182): while a record

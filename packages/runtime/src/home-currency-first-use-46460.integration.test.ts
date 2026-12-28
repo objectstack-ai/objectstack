@@ -35,6 +35,8 @@ import { AppPlugin } from './app-plugin.js';
 import { DriverPlugin } from './driver-plugin.js';
 
 const BILL = 'fbill46460';
+/** The object of an app registered after the boot. */
+const LATE = 'flate46460';
 const APP = {
   manifest: { id: 'com.pin.firstuse46460', name: 'First use', version: '1.0.0' },
   objects: [{
@@ -82,15 +84,24 @@ for (const { label, concurrent, config } of CELLS) {
       if (label === 'sqlite') return;
       const driver = new SqlDriver(made as never);
       await driver.connect();
-      for (const table of [BILL, 'sys_exchange_rate', 'sys_platform_setting', 'sys_setting', 'sys_organization']) {
+      for (const table of [BILL, LATE, 'sys_exchange_rate', 'sys_platform_setting', 'sys_setting', 'sys_organization']) {
         await driver.execute(`delete from ${table}`).catch(() => undefined);
       }
       await driver.disconnect();
     };
 
+    const opened: SqlDriver[] = [];
+    /** Stop the kernel and give its connections back: a server has a limit, and this file boots many kernels. */
+    const down = async () => {
+      await kernel?.shutdown();
+      kernel = undefined;
+      for (const driver of opened.splice(0)) await driver.disconnect().catch(() => undefined);
+    };
+
     const boot = async () => {
       kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
       const driver = new SqlDriver(made as never);
+      opened.push(driver);
       await kernel.use(new DriverPlugin(driver as never));
       await kernel.use(new ObjectQLPlugin());
       await kernel.use(new AppPlugin(APP));
@@ -115,12 +126,17 @@ for (const { label, concurrent, config } of CELLS) {
       return {
         engine,
         settings,
+        /** A row written as another process writes it: no hook of this one runs. */
+        elsewhere: (table: string, row: Record<string, unknown>) =>
+          (driver as unknown as { knex: (table: string) => { insert(row: Record<string, unknown>): Promise<unknown> } }).knex(table).insert(row),
         /** The statements `work` sends: each one's first word, and whether any names the record. */
         statements: async (work: () => Promise<unknown>) => {
           sent.length = 0;
           await work();
           return {
             verbs: sent.map(({ sql }) => sql.trim().split(/[\s;]+/)[0].toUpperCase()),
+            /** Each statement with its values, in the order sent. */
+            sent: sent.map(({ sql, bindings }) => `${sql} ${JSON.stringify(bindings ?? null)}`),
             aboutTheRecord: sent.filter(({ sql, bindings }) => `${sql} ${JSON.stringify(bindings ?? null)}`.includes('internal:home-currency')).length,
           };
         },
@@ -138,14 +154,13 @@ for (const { label, concurrent, config } of CELLS) {
       return t;
     };
     const restart = async () => {
-      await kernel!.shutdown();
+      await down();
       return boot();
     };
     const bill = (name: string, amount: number | null = 100) => ({ name, code: 'CNY', day: '2026-03-01', amount });
 
     afterEach(async () => {
-      await kernel?.shutdown();
-      kernel = undefined;
+      await down();
     }, 60_000);
 
     it('a currency no amount is stored in changes freely, and a restart records nothing', async () => {
@@ -177,6 +192,8 @@ for (const { label, concurrent, config } of CELLS) {
       await t.save('CNY');
       await expect(t.engine.transaction(async (trx: unknown) => {
         await t.engine.insert(BILL, bill('undone'), { context: { ...(trx as object), tenantId: ORG } } as never);
+        // The unit reads its own record, which goes with it: nothing of it is remembered.
+        expect(await t.currency()).toMatchObject({ value: 'CNY', locked: true });
         throw new Error('the caller gives up');
       })).rejects.toThrow('the caller gives up');
       expect(await t.bills()).toEqual([]);
@@ -225,6 +242,47 @@ for (const { label, concurrent, config } of CELLS) {
       expect(later.verbs.filter((verb) => verb !== 'INSERT' && verb !== 'SELECT')).toEqual([]);
       expect(later.aboutTheRecord).toBe(0);
       expect(await t.records()).toEqual(['CNY']);
+    }, 120_000);
+
+    it('a key that can be a first use again gets its unit back: a new organization, an organization added elsewhere', async () => {
+      const t = await fresh();
+      await t.save('CNY');
+      let n = 0;
+      /** One more rate of the first organization: a write that is no first use once its record stands. */
+      const rate = () => ({ currency: 'USD', effective_date: new Date(Date.UTC(2020, 0, 1) + (++n) * 86_400_000).toISOString().slice(0, 10), rate: 0.5, source: 'manual' });
+      const unitOf = async (work: () => Promise<unknown>) => (await t.statements(work)).verbs.includes('BEGIN');
+      const aside = () => expect.poll(() => unitOf(() => t.engine.insert('sys_exchange_rate', rate(), SYS)), { timeout: 10_000 }).toBe(false);
+      await t.engine.insert('sys_exchange_rate', rate(), SYS);
+      expect(await t.records()).toEqual(['CNY']);
+      await aside();
+      // A new organization: its first row is written in a unit again, with its record.
+      await t.engine.insert('sys_organization', { id: 'org_2', name: 'Two', slug: 'two' }, { context: { isSystem: true } } as never);
+      const two = { context: { isSystem: true, tenantId: 'org_2' } } as never;
+      await t.settings.set('localization', 'currency', 'EUR', { tenantId: 'org_2' });
+      expect(await unitOf(() => t.engine.insert(BILL, { ...bill('two'), code: 'EUR' }, two))).toBe(true);
+      expect((await t.records()).sort()).toEqual(['CNY', 'EUR']);
+      await aside();
+      // Two organizations another process added: the first row of one has no unit, the first row of the next has.
+      await t.elsewhere('sys_organization', { id: 'org_3', name: 'Three', slug: 'three' });
+      await t.elsewhere('sys_organization', { id: 'org_4', name: 'Four', slug: 'four' });
+      for (const id of ['org_3', 'org_4']) await t.settings.set('localization', 'currency', 'EUR', { tenantId: id });
+      expect(await unitOf(() => t.engine.insert(BILL, { ...bill('three'), code: 'EUR' }, { context: { isSystem: true, tenantId: 'org_3' } } as never))).toBe(false);
+      expect(await unitOf(() => t.engine.insert(BILL, { ...bill('four'), code: 'EUR' }, { context: { isSystem: true, tenantId: 'org_4' } } as never))).toBe(true);
+      await expect.poll(async () => (await t.records()).sort(), { timeout: 10_000 }).toEqual(['CNY', 'EUR', 'EUR', 'EUR']);
+    }, 180_000);
+
+    it('a writer that names no organization, whose row gets one from a hook, holds that organization’s key before its row is written', async () => {
+      const t = await fresh();
+      await t.save('CNY');
+      (t.engine as unknown as { registerHook(event: string, handler: (ctx: { input: { data: Record<string, unknown> } }) => void, options: object): void })
+        .registerHook('beforeInsert', (ctx) => { ctx.input.data.organization_id = ORG; }, { object: BILL, packageId: 'com.pin.firstuse46460' });
+      const { sent } = await t.statements(() => t.engine.insert(BILL, bill('assigned'), { context: { isSystem: true } } as never));
+      const held = sent.findIndex((q) => q.includes('internal:home-currency-hold') && q.includes(`organization:${ORG}`));
+      const stored = sent.findIndex((q) => /^insert into .?fbill46460/i.test(q));
+      expect(held).toBeGreaterThanOrEqual(0);
+      expect(stored).toBeGreaterThan(held);
+      expect(await t.records()).toEqual(['CNY']);
+      expect((await t.bills()).map((r) => Number(r.amount_home))).toEqual([100]);
     }, 120_000);
 
     it('a read of the currency in a unit whose insert was refused leaves no record, and the currency still changes', async () => {
@@ -281,8 +339,7 @@ for (const { label, concurrent, config } of CELLS) {
         expect(await two, end).toBe('committed');
         expect((await t.bills()).map((r) => r.name), end).toEqual(end === 'commit' ? ['one', 'two', 'two-b'] : ['two', 'two-b']);
         expect(await t.records(), end).toEqual(['CNY']);
-        await kernel!.shutdown();
-        kernel = undefined;
+        await down();
       }
     }, 240_000);
 
@@ -311,7 +368,8 @@ for (const { label, concurrent, config } of CELLS) {
         const answer = await save;
         if (end === 'commit') {
           expect(answer, end).toBeInstanceOf(SettingsValidationError);
-          expect((answer as SettingsValidationError).fields[0].constraint).toEqual({ lockedBy: 'recorded' });
+          // Refused as any currency a stored amount uses, before a key was written.
+          expect((answer as SettingsValidationError).fields[0].constraint).toMatchObject({ lockedBy: 'in_use', objects: [BILL] });
           expect(await t.currency(), end).toMatchObject({ value: 'CNY', locked: true });
           expect(await t.records(), end).toEqual(['CNY']);
           expect((await t.bills()).map((r) => Number(r.amount_home)), end).toEqual([100]);
@@ -320,10 +378,70 @@ for (const { label, concurrent, config } of CELLS) {
           expect(await t.currency(), end).toMatchObject({ value: 'USD', locked: false });
           expect(await t.records(), end).toEqual([]);
         }
-        await kernel!.shutdown();
-        kernel = undefined;
+        await down();
       }
     }, 240_000);
+
+    it.skipIf(!concurrent)('a save of several keys that meets a first writer is refused whole: no key of it is stored', async () => {
+      const t = await fresh();
+      await t.save('CNY');
+      await t.settings.set('localization', 'timezone', 'UTC', { tenantId: ORG });
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      let inserted!: () => void;
+      const firstIn = new Promise<void>((resolve) => { inserted = resolve; });
+      const writer = t.engine.transaction(async (trx: unknown) => {
+        await t.engine.insert(BILL, bill('one'), { context: { ...(trx as object), tenantId: ORG } } as never);
+        inserted();
+        await held;
+      });
+      await firstIn;
+      const save = t.settings.setMany('localization', { timezone: 'Asia/Tokyo', currency: 'USD' }, { tenantId: ORG })
+        .then(() => 'saved', (error: unknown) => error);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      release();
+      await writer;
+      expect(await save).toBeInstanceOf(SettingsValidationError);
+      expect((await t.settings.get('localization', 'timezone', { tenantId: ORG })).value).toBe('UTC');
+      expect(await t.currency()).toMatchObject({ value: 'CNY', locked: true });
+      expect(await t.records()).toEqual(['CNY']);
+    }, 120_000);
+
+    it.skipIf(!concurrent)('an app that arrives after the boot: the first row of its object holds the currency against a save', async () => {
+      const t = await fresh();
+      await t.save('CNY');
+      (t.engine as unknown as { registerApp(body: unknown): void }).registerApp({
+        manifest: { id: 'com.pin.late46460', name: 'Late', version: '1.0.0' },
+        objects: [(() => {
+          const first = (APP as unknown as { objects: Array<{ fields: Record<string, unknown> }> }).objects[0];
+          // A package registered at run time is held to the declared value domain of its currency field.
+          return { ...first, name: LATE, label: 'Late bill', fields: { ...first.fields, code: { type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency' } } };
+        })()],
+      });
+      await (t.engine as unknown as { syncSchemas(): Promise<void> }).syncSchemas();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      let inserted!: () => void;
+      const firstIn = new Promise<void>((resolve) => { inserted = resolve; });
+      const writer = t.engine.transaction(async (trx: unknown) => {
+        await t.engine.insert(LATE, bill('late'), { context: { ...(trx as object), tenantId: ORG } } as never);
+        inserted();
+        await held;
+      });
+      await firstIn;
+      let answered = false;
+      const save = t.save('USD').then(() => 'saved', (error: unknown) => error).finally(() => { answered = true; });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      // No answer while the writer's unit is open.
+      expect(answered ? await save : 'no answer yet').toBe('no answer yet');
+      release();
+      await writer;
+      expect(await save).toBeInstanceOf(SettingsValidationError);
+      expect(await t.records()).toEqual(['CNY']);
+      expect(await t.currency()).toMatchObject({ value: 'CNY', locked: true });
+      const rows = await t.engine.find(LATE, { context: { isSystem: true } } as never) as Array<Record<string, unknown>>;
+      expect(rows.map((r) => Number(r.amount_home))).toEqual([100]);
+    }, 120_000);
 
     // A first writer that arrives during a save waits for it on the record's key,
     // then reads the currency again and records what the save left. The engine
@@ -347,11 +465,64 @@ for (const { label, concurrent, config } of CELLS) {
       await new Promise((resolve) => setTimeout(resolve, 500));
       release();
       await save;
-      const row = await writer;
+      const row: Record<string, unknown> = await writer;
       expect(row.error).toBeUndefined();
       expect(Number(row.amount_home)).toBe(100);
       expect(await t.records()).toEqual(['USD']);
       expect(await t.currency()).toMatchObject({ value: 'USD', locked: true });
     }, 120_000);
+
+    // A unit that reads the currency and stores nothing, a first writer behind
+    // it, and a save of another currency in between. Both wait for the reader.
+    // Then either the save goes first and the writer is converted into (here:
+    // refused for a missing rate into) the saved currency, or the writer goes
+    // first and the save is refused. Never: a save answered a success beside a
+    // record of the old currency, or a stored row with no record.
+    it.skipIf(!concurrent)('a unit that reads and stores nothing leaves nothing under a first writer and a save that wait for it', async () => {
+      for (let round = 0; round < 3; round += 1) {
+        const t = await fresh();
+        await t.save('CNY');
+        t.engine.registerHook('beforeInsert', async (context: unknown) => {
+          if ((context as { input?: { data?: { name?: unknown } } }).input?.data?.name === 'refused') throw new Error('refused by the app');
+        }, { object: BILL, packageId: 'test.refusal' } as never);
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        let read!: () => void;
+        const hasRead = new Promise<void>((resolve) => { read = resolve; });
+        const reader = t.engine.transaction(async (trx: unknown) => {
+          await expect(t.engine.insert(BILL, bill('refused'), { context: { ...(trx as object), tenantId: ORG } } as never)).rejects.toThrow('refused by the app');
+          expect((await t.currency()).value).toBe('CNY');
+          read();
+          await held;
+        });
+        await hasRead;
+        const settled = { writer: false, save: false };
+        const writer = t.engine.insert(BILL, bill('one'), SYS).then(() => 'stored', (error: unknown) => String(error)).finally(() => { settled.writer = true; });
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        const save = t.save('USD').then(() => 'saved', (error: unknown) => error).finally(() => { settled.save = true; });
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        expect(settled, `round ${round}`).toEqual({ writer: false, save: false });
+        release();
+        await reader;
+        const [wrote, saved] = [await writer, await save];
+        const records = await t.records();
+        const rows = await t.bills();
+        if (saved === 'saved') {
+          // The save went first: the writer met USD, and a CNY bill has no rate into it.
+          expect(wrote, `round ${round}`).toContain('ExchangeRateMissingError');
+          expect(rows, `round ${round}`).toEqual([]);
+          expect(records, `round ${round}`).toEqual([]);
+          expect(await t.currency(), `round ${round}`).toMatchObject({ value: 'USD', locked: false });
+        } else {
+          expect(saved, `round ${round}`).toBeInstanceOf(SettingsValidationError);
+          expect((saved as SettingsValidationError).fields[0].constraint).toMatchObject({ lockedBy: 'in_use', objects: [BILL] });
+          expect(wrote, `round ${round}`).toBe('stored');
+          expect(rows.map((r) => Number(r.amount_home)), `round ${round}`).toEqual([100]);
+          expect(records, `round ${round}`).toEqual(['CNY']);
+          expect(await t.currency(), `round ${round}`).toMatchObject({ value: 'CNY', locked: true });
+        }
+        await down();
+      }
+    }, 360_000);
   });
 }
