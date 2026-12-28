@@ -144,7 +144,16 @@ describe('resolveLandingPath — 6. /home, the no-apps page', () => {
   it('only built-ins and no workbench: /home, never Setup\'s audit dashboard (objectui#4048)', () => {
     expect(resolveLandingPath([SETUP])).toBe('/home');
     expect(resolveLandingPath([SETUP, STUDIO], null)).toBe('/home');
-    expect(resolveLandingPath([{ ...WORKBENCH, hidden: true }, SETUP])).toBe('/home');
+  });
+
+  it('nobody with a workbench reads the no-apps page: hidden by a set or by its record, it is still the home (objectstack#46560)', () => {
+    const home = '/apps/com.objectstack.workbench';
+    expect(resolveLandingPath([SETUP], null, null, null, [SETUP, WORKBENCH])).toBe(home);
+    expect(resolveLandingPath([], null, null, null, [WORKBENCH])).toBe(home);
+    expect(resolveLandingPath([{ ...WORKBENCH, hidden: true }, SETUP])).toBe(home);
+    // An app they can open, and the app they had last, still come first.
+    expect(resolveLandingPath([SETUP, { name: 'crm' }], null, null, null, [SETUP, { name: 'crm' }, WORKBENCH])).toBe('/apps/crm');
+    expect(resolveLandingPath([SETUP], 'setup', null, null, [SETUP, WORKBENCH])).toBe('/apps/com.objectstack.setup');
   });
 
   it('no apps at all', () => {

@@ -4451,6 +4451,8 @@ const zhHant = {
       allApps: '全部應用',
       empty: '管理員還沒有為你開通應用',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: '自訂首頁',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: '你想先用來做什麼？',

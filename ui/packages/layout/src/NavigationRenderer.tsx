@@ -314,6 +314,15 @@ export type NavTargetIconResolver = (target: NavIconTarget) => string | undefine
 export type NavTargetColorResolver = (target: NavIconTarget) => string | undefined;
 
 /**
+ * The palette colour an entry that is not an object's is drawn on, by entry id
+ * (objectstack#46560). The host's own word about entries it supplies itself:
+ * the console's home menu, whose few fixed entries stand among object and app
+ * tiles. An entry it does not name keeps the neutral tile. Keep one identity
+ * across renders: the rows are memoised on it.
+ */
+export type NavEntryTileColors = Readonly<Record<string, string>>;
+
+/**
  * The icon name a navigation entry draws: its own `icon` when it names one,
  * else, for an `object` entry, the icon its object declares
  * ({@link NavTargetIconResolver}), else `undefined`, which
@@ -487,6 +496,13 @@ export interface NavigationRendererProps {
    */
   favoritesPlacement?: 'start' | 'end';
 
+  /**
+   * What the host draws right after the menu's own entries, above a Favorites
+   * section placed at the `end` (objectstack#46560): the console's home lists
+   * the person's apps there. Omitted, nothing is between the two.
+   */
+  afterEntries?: React.ReactNode;
+
   // RETIRED (objectui#12059): `enableReorder` / `onReorder`, drag-to-reorder of
   // the app's menu. A menu's order is authored in Studio and every user sees
   // that order (maintainer ruling on objectui#12059, reversing objectui#11626).
@@ -561,6 +577,8 @@ export interface NavigationRendererProps {
    * {@link NavTargetColorResolver}.
    */
   resolveTargetColor?: NavTargetColorResolver;
+  /** {@link NavEntryTileColors} */
+  entryTileColors?: NavEntryTileColors;
 
   // RETIRED (`9c60144b5`): `resolveGroupLabel` / `resolveItemLabel`, the two
   // id-keyed label resolvers. They were unreachable by construction: they sat
@@ -1811,6 +1829,8 @@ interface NavRowProps {
   resolveTargetLabel?: NavTargetLabelResolver;
   resolveTargetIcon?: NavTargetIconResolver;
   resolveTargetColor?: NavTargetColorResolver;
+  /** {@link NavEntryTileColors} */
+  entryTileColors?: NavEntryTileColors;
   locale?: string;
   t?: NavigationRendererProps['t'];
   templateContext?: NavTemplateContext;
@@ -2109,6 +2129,8 @@ interface NavItemRendererProps {
   resolveTargetLabel?: NavTargetLabelResolver;
   resolveTargetIcon?: NavTargetIconResolver;
   resolveTargetColor?: NavTargetColorResolver;
+  /** {@link NavEntryTileColors} */
+  entryTileColors?: NavEntryTileColors;
   locale?: string;
   t?: (key: string, options?: any) => string;
   templateContext?: NavTemplateContext;
@@ -2131,6 +2153,7 @@ function NavigationItemRow({
   resolveTargetLabel,
   resolveTargetIcon,
   resolveTargetColor,
+  entryTileColors,
   locale,
   t: tProp,
   templateContext,
@@ -2215,6 +2238,7 @@ function NavigationItemRow({
       resolveTargetLabel,
       resolveTargetIcon,
       resolveTargetColor,
+      entryTileColors,
       locale,
       t: tProp,
       templateContext,
@@ -2321,6 +2345,7 @@ function NavigationItemRow({
   const objectTarget: NavIconTarget | null =
     item.type === 'object' && item.objectName ? { kind: 'object', objectName: item.objectName } : null;
   const iconName = objectTarget ? resolveNavItemIcon(item, resolveTargetIcon) : resolveNavKindIcon(item) ?? resolveNavItemIcon(item);
+  const entryColor = entryTileColors?.[item.id];
   const Icon = resolveIcon(iconName);
   const { href, external } = resolveHref(item, basePath, templateContext);
   const isActive = activeNavId !== null && item.id === activeNavId;
@@ -2328,11 +2353,11 @@ function NavigationItemRow({
 
   const content = (
     <>
-      {objectTarget ? (
+      {objectTarget || entryColor ? (
         <ObjectIconTile
           icon={iconName}
           glyph={Icon}
-          color={resolveTargetColor?.(objectTarget)}
+          color={objectTarget ? resolveTargetColor?.(objectTarget) : entryColor}
           size={isMobile ? 'md' : 'sm'}
           className="-mx-0.5"
         />
@@ -2506,11 +2531,13 @@ export function NavigationRenderer({
   favoritesCollapsed = false,
   onFavoritesCollapsedChange,
   favoritesPlacement = 'start',
+  afterEntries,
   pinnedOrder,
   onPinnedReorder,
   resolveTargetLabel,
   resolveTargetIcon,
   resolveTargetColor,
+  entryTileColors,
   locale,
   t: tProp,
   templateContext,
@@ -2576,6 +2603,7 @@ export function NavigationRenderer({
     resolveTargetLabel,
     resolveTargetIcon,
     resolveTargetColor,
+    entryTileColors,
     locale,
     t: tProp,
     templateContext,
@@ -2690,6 +2718,7 @@ export function NavigationRenderer({
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+          {afterEntries}
           {favoritesBelow}
         </ActiveNavIdContext.Provider>
       </NavMobileSource>
@@ -2757,6 +2786,7 @@ export function NavigationRenderer({
         >
           {fragments}
         </PhoneFirstFrame>
+        {afterEntries}
         {favoritesBelow}
       </ActiveNavIdContext.Provider>
     </NavMobileSource>

@@ -138,8 +138,9 @@ describe('resolveHomePath', () => {
     expect(resolveHomePath([{ ...WORKBENCH, active: false }, CRM], null)).toBe('/apps/com.acme.crm');
   });
 
-  it('the workbench is a platform built-in, never "the first product app"', () => {
-    expect(resolveHomePath([{ ...WORKBENCH, hidden: true }, SETUP], null)).toBe(HOME_LAUNCHER_PATH);
+  it('a hidden workbench is the last landing, behind every product app (objectstack#46560)', () => {
+    expect(resolveHomePath([{ ...WORKBENCH, hidden: true }, SETUP, CRM], null)).toBe('/apps/com.acme.crm');
+    expect(resolveHomePath([{ ...WORKBENCH, hidden: true }, SETUP], null)).toBe('/apps/com.objectstack.workbench');
   });
 
   it('is matched by package id: an app merely NAMED workbench is a product app', () => {
@@ -167,6 +168,11 @@ describe('resolveHomePath', () => {
     expect(resolveHomePath(apps, 'gone')).toBe('/apps/com.objectstack.workbench');
     expect(resolveHomePath(apps, 'h')).toBe('/apps/com.objectstack.workbench');
     expect(resolveHomePath(apps, 'off')).toBe('/apps/com.objectstack.workbench');
+  });
+
+  it('a workbench the member\'s sets hide is still the home of who can open no app (objectstack#46560)', () => {
+    expect(resolveHomePath([SETUP], null, null, null, [SETUP, WORKBENCH])).toBe('/apps/com.objectstack.workbench');
+    expect(resolveHomePath([SETUP, CRM], null, null, null, [SETUP, CRM, WORKBENCH])).toBe('/apps/com.acme.crm');
   });
 
   it('no workbench and no product app: the no-apps page at the launcher path', () => {

@@ -3,9 +3,10 @@
 /**
  * The workbench home (`workbench:home`): the component the built-in workbench
  * app's Home menu entry mounts. Pins the section order the design fixes —
- * greeting, ask-AI slot, the app Dock, today's three columns (approvals, tasks,
- * notifications), recents on a phone only (from 768 px up the sidebar lists
- * them, objectstack#39948), the empty environment's 「Add app」 doors — the
+ * greeting, ask-AI slot, the app Dock (below 1024 px: a desktop lists the apps
+ * in the home's left menu, objectstack#46560), today's columns (approvals,
+ * notifications), recents on a phone and beside the activity feed on a desktop (between
+ * the two the sidebar lists them, objectstack#39948, objectstack#46560), the empty environment's 「Add app」 doors — the
  * Dock itself (product apps only, in the switcher's order, as many as fit, then
  * 「All apps」), that no right rail is drawn, and what an administrator and a
  * member read on an environment with no product app.
@@ -47,7 +48,7 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
 let agentsFixture: { name: string }[] = [{ name: 'ask' }];
 // Whether the runtime serves an agent that may build (the `build` agent).
 let buildCapable = false;
-const viewer = { isAdmin: true, canAuthor: true, approvalsReadable: true, notificationsReadable: true };
+const viewer = { isAdmin: true, canAuthor: true, approvalsReadable: true, notificationsReadable: true, activityReadable: false };
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -105,6 +106,21 @@ const WORKBENCH_HOME_PAGE = {
     },
   ],
 };
+/** An override that adds the tasks block after today (the default page has none, objectstack#46560). */
+const HOME_WITH_TASKS = {
+  ...WORKBENCH_HOME_PAGE,
+  regions: WORKBENCH_HOME_PAGE.regions.map((region) => ({
+    ...region,
+    components: region.components.flatMap((c) =>
+      c.type === 'workbench:today' ? [c, { type: 'workbench:tasks', properties: {} }] : [c],
+    ),
+  })),
+};
+let studioEntry: { path: string; posture: 'edit' | 'view' } | null = null;
+vi.mock('../../../hooks/useStudioDesignGate', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useStudioEntryGate: () => studioEntry,
+}));
 // The `page` list the provider serves (a hand-rolled context: always ready).
 let pagesFixture: any[] = [WORKBENCH_HOME_PAGE];
 vi.mock('../../../providers/MetadataProvider', () => ({
@@ -125,7 +141,7 @@ vi.mock('../../../hooks/useHomeInbox', () => ({
     unreadTopicCount: 0,
     notificationsStatus: 'ready',
     notificationsReadable: viewer.notificationsReadable,
-    activity: { value: [], status: 'ready', readable: false },
+    activity: { value: [], status: 'ready', readable: viewer.activityReadable },
   }),
 }));
 vi.mock('../../../hooks/useAiSurface', () => ({
@@ -174,6 +190,7 @@ import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/metadata-core';
 import { PredicateScopeProvider } from '@object-ui/react';
+import { __resetHeldAnswers } from '../../../hooks/useHeldAnswer';
 import { WorkbenchHomePage } from '../WorkbenchHomePage';
 import { WorkbenchAskSlot } from '../WorkbenchAskSlot';
 import { WORKBENCH_HOME_BLOCK_TYPES, workbenchHomeBlock, workbenchHomeLayout } from '../workbenchHomeBlocks';
@@ -201,10 +218,14 @@ const SALES_DASHBOARD = {
 };
 
 beforeEach(() => {
+  __resetHeldAnswers();
+  setViewportWidth(DOCK_WIDTH);
   viewer.isAdmin = true;
   viewer.canAuthor = true;
   viewer.approvalsReadable = true;
   viewer.notificationsReadable = true;
+  viewer.activityReadable = false;
+  studioEntry = null;
   appsFixture = [SETUP, WORKBENCH, CRM];
   metadataLoading = false;
   pagesFixture = [WORKBENCH_HOME_PAGE];
@@ -225,7 +246,10 @@ afterEach(() => {
   setViewportWidth(1024);
 });
 
-/** The window's width; the test DOM starts at 1024 px, a desktop. */
+/** A window that is neither a phone nor wide enough for the apps to move into the menu. */
+const DOCK_WIDTH = 1000;
+
+/** The window's width. */
 function setViewportWidth(width: number) {
   (window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }).happyDOM.setViewport({
     width,
@@ -269,6 +293,76 @@ describe('WorkbenchHomePage', () => {
     expect(within(screen.getByTestId('workbench-ask-slot')).getByTestId('workbench-ask-box')).toBeInTheDocument();
   });
 
+  it('from 1024 px up draws no apps: the home\'s left menu lists them, whatever the page\'s layout says (objectstack#46560)', () => {
+    setViewportWidth(1024);
+    render(<WorkbenchHomePage />);
+    expect(sectionOrder()).toEqual([
+      'home-work-summary',
+      'workbench-ask-slot',
+      'workbench-today',
+      'workbench-start-wizard',
+      'home-recent',
+    ]);
+    expect(screen.queryByTestId('workbench-dock-all-apps')).not.toBeInTheDocument();
+  });
+
+  it('from 1024 px up the recent rows sit on the right of the activity feed, and nothing is drawn before the first one (objectstack#46560)', () => {
+    setViewportWidth(1024);
+    viewer.activityReadable = true;
+    const { unmount } = render(<WorkbenchHomePage />);
+    const line = screen.getByTestId('workbench-activity-line');
+    expect(Array.from(line.children).map((n) => n.getAttribute('data-testid'))).toEqual(['home-activity', 'home-recent']);
+    unmount();
+
+    recentFixture = [];
+    render(<WorkbenchHomePage />);
+    expect(Array.from(screen.getByTestId('workbench-activity-line').children).map((n) => n.getAttribute('data-testid'))).toEqual([
+      'home-activity',
+    ]);
+  });
+
+  it('Customize home ends the greeting line on a desktop, only for who may save a customization (objectstack#46560)', () => {
+    setViewportWidth(1024);
+    const { unmount } = render(<WorkbenchHomePage />);
+    expect(screen.queryByTestId('workbench-customize-home')).not.toBeInTheDocument();
+    unmount();
+
+    studioEntry = { path: '/studio/com.objectstack.workbench', posture: 'view' };
+    const second = render(<WorkbenchHomePage />);
+    const button = screen.getByTestId('workbench-customize-home');
+    expect(button.parentElement).toContainElement(screen.getByTestId('home-work-summary'));
+    second.unmount();
+
+    setViewportWidth(DOCK_WIDTH);
+    render(<WorkbenchHomePage />);
+    expect(screen.queryByTestId('workbench-customize-home')).not.toBeInTheDocument();
+  });
+
+  it('a page without the greeting keeps Customize home, on a line of its own (objectstack#46560)', () => {
+    setViewportWidth(1024);
+    studioEntry = { path: '/studio/com.objectstack.workbench', posture: 'view' };
+    pagesFixture = [{ ...WORKBENCH_HOME_PAGE, regions: WORKBENCH_HOME_PAGE.regions.slice(1) }];
+    render(<WorkbenchHomePage />);
+    expect(screen.getAllByTestId('workbench-customize-home')).toHaveLength(1);
+  });
+
+  it('a return draws the tasks of the last visit at once, with no loading line, and reads them again (objectstack#46560)', async () => {
+    pagesFixture = [HOME_WITH_TASKS];
+    taskFind.mockResolvedValue({ data: [{ id: 't1', title: 'Call Acme' }], total: 1 });
+    const first = render(<WorkbenchHomePage />);
+    expect(await screen.findByText('Call Acme')).toBeInTheDocument();
+    first.unmount();
+
+    let answer!: (value: unknown) => void;
+    taskFind.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<WorkbenchHomePage />);
+    expect(screen.getByText('Call Acme')).toBeInTheDocument();
+    expect(taskFind).toHaveBeenCalledTimes(2);
+    answer({ data: [{ id: 't2', title: 'Write to Globex' }], total: 1 });
+    expect(await screen.findByText('Write to Globex')).toBeInTheDocument();
+    expect(screen.queryByText('Call Acme')).not.toBeInTheDocument();
+  });
+
   it('a phone keeps the recents block, after today (objectstack#39948)', () => {
     setViewportWidth(767);
     render(<WorkbenchHomePage />);
@@ -289,19 +383,21 @@ describe('WorkbenchHomePage', () => {
     expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
   });
 
-  it("draws today's three columns: approvals, tasks, notifications", () => {
+  it("draws today's two columns, approvals and notifications; tasks are not on the default home and are not read (objectstack#46560)", () => {
     render(<WorkbenchHomePage />);
     const today = screen.getByTestId('workbench-today');
     const columns = Array.from(today.querySelectorAll('[data-testid="workbench-tasks"], [data-testid="home-my-work-approvals"], [data-testid="home-my-work-notifications"]'));
     expect(columns.map((c) => c.getAttribute('data-testid'))).toEqual([
       'home-my-work-approvals',
-      'workbench-tasks',
       'home-my-work-notifications',
     ]);
+    expect(screen.queryByTestId('workbench-tasks')).not.toBeInTheDocument();
+    expect(taskFind).not.toHaveBeenCalled();
     expect(screen.getByTestId('home-my-work-approvals-count')).toHaveTextContent('2');
   });
 
-  it('the task column lists the tasks assigned to the person and opens their list in this app', async () => {
+  it('a page that names the tasks block lists the tasks assigned to the person and opens their list in this app', async () => {
+    pagesFixture = [HOME_WITH_TASKS];
     taskFind.mockResolvedValue({ data: [{ id: 't1', title: 'Send quote', due_at: null }], total: 1 });
     render(<WorkbenchHomePage />);
     expect(await within(screen.getByTestId('workbench-tasks')).findByTestId('workbench-task-row')).toHaveTextContent(
@@ -316,7 +412,6 @@ describe('WorkbenchHomePage', () => {
     viewer.approvalsReadable = false;
     render(<WorkbenchHomePage />);
     expect(screen.queryByTestId('home-my-work-approvals')).not.toBeInTheDocument();
-    expect(screen.getByTestId('workbench-tasks')).toBeInTheDocument();
     expect(screen.getByTestId('home-my-work-notifications')).toBeInTheDocument();
   });
 
@@ -341,7 +436,6 @@ describe('WorkbenchHomePage', () => {
     appsFixture = [SETUP, { ...WORKBENCH, navigation: SERVED_MENU.slice(0, 1) }, CRM];
     render(<WorkbenchHomePage />);
     expect(screen.queryByTestId('home-my-work-approvals')).not.toBeInTheDocument();
-    expect(screen.getByTestId('workbench-tasks')).toBeInTheDocument();
     expect(screen.getByTestId('home-my-work-notifications')).toBeInTheDocument();
     // Two approvals wait in the feed, yet the greeting states only the rest.
     await vi.waitFor(() => expect(screen.getByTestId('home-work-summary')).toHaveTextContent('«home.summary.none»'));
@@ -428,7 +522,8 @@ describe('WorkbenchHomePage: draws the served workbench_home page through its bl
   it('registers a block for every type the default page names', () => {
     const named = WORKBENCH_HOME_PAGE.regions.flatMap((r) => r.components.map((c) => c.type));
     expect(named.filter((type) => !workbenchHomeBlock(type))).toEqual([]);
-    expect([...WORKBENCH_HOME_BLOCK_TYPES].sort()).toEqual([...named].sort());
+    // The tasks block is there for an override to name.
+    expect([...WORKBENCH_HOME_BLOCK_TYPES].sort()).toEqual([...named, 'workbench:tasks'].sort());
   });
 
   it('draws the blocks in the order the served page writes them', () => {
@@ -1090,6 +1185,9 @@ describe('WorkbenchAskSlot: files attached in the box go with the question (obje
 describe('WorkbenchHomePage: one task read feeds the column, the ask slot and the greeting (objectstack#39873)', () => {
   const OVERDUE = { id: 't1', title: 'Send quote', due_at: '2020-01-01T09:00:00Z' };
   const LATER = { id: 't2', title: 'Plan offsite', due_at: '2999-01-01T09:00:00Z' };
+  beforeEach(() => {
+    pagesFixture = [HOME_WITH_TASKS];
+  });
 
   it('asks sys_task once on mount, with the ask slot drawn beside the column', async () => {
     taskFind.mockResolvedValue({ data: [OVERDUE, LATER], total: 2 });

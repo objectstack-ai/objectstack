@@ -9,8 +9,9 @@
  * runtime) declares its landing in source rather than forking the Console.
  * One order at every width ({@link resolveLandingPath}, objectstack#39872):
  * the declared default, a held permission set's `default_on` app, the last
- * app, the workbench, the first product app — and only a viewer with none of
- * those is left on `/home`, which then draws the no-apps empty state.
+ * app, the workbench, the first product app, the workbench even where a
+ * permission set hides it — and only a viewer of a server that ships no
+ * workbench is left on `/home`, which then draws the no-apps empty state.
  *
  * Whether the app list is known at all is a separate question, answered
  * before the policy runs — see {@link isAppListConclusive} (objectui#4233).
@@ -154,14 +155,19 @@ function isVisible(app: LandingApp): boolean {
  *      permission sets hide the workbench lands, and anyone on a server that
  *      ships no workbench; never a platform built-in: a viewer whose only
  *      apps are Setup or Studio has no product app yet (objectui#4048);
- *   6. else `/home`, which draws only the no-apps empty state.
+ *   6. else the workbench again, out of `everyApp`: a permission set that hides
+ *      it takes entries out of its menu, never the home itself, so a member who
+ *      can open no app starts there (objectstack#46560);
+ *   7. else, on a server that ships no workbench, `/home`, which draws only the
+ *      no-apps empty state.
  *
  * A deep link is not part of this order because it never reaches `/`:
  * `LoginRedirect` captures it into `?redirect=` and sign-in returns there.
  *
  * `apps` is the list the member's permission sets show (`/me/apps`, applied
  * by `useServedApps`), so a set-hidden app — the workbench included — is not
- * in it at all.
+ * in it at all; `everyApp` is the list before that narrowing, and only step 6
+ * reads it.
  *
  * The console chrome asks the same question for its Home affordances
  * (app-shell's `resolveHomePath`, read by `useHomePath`), and
@@ -176,6 +182,7 @@ export function resolveLandingPath(
   lastApp?: string | null,
   tabPermissions?: Readonly<Record<string, string>> | null,
   landing?: LandingPreference | null,
+  everyApp: readonly LandingApp[] | null | undefined = apps,
 ): string {
   const all = apps ?? [];
   const list = all.filter((a): a is LandingApp & { name: string } => Boolean(a?.name));
@@ -198,7 +205,11 @@ export function resolveLandingPath(
   }
   const first = list.find((a) => isVisible(a) && isProductApp(a));
   if (first) return to(first);
-  return '/home';
+  const served = everyApp ?? [];
+  const home = served.find(
+    (a): a is LandingApp & { name: string } => a?._packageId === WORKBENCH_PACKAGE_ID && Boolean(a.name) && a.active !== false,
+  );
+  return home ? `/apps/${landingSegment(served, home)}` : '/home';
 }
 
 /**
@@ -380,11 +391,17 @@ export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
   // overlays (`?palette=1`, `?recordId=`) live in the query, and the landing is
   // a bare `/apps/<segment>` or `/home`, so there is nothing to merge with. The
   // app root it lands on carries them on to the app's own landing in turn.
-  const landing = resolveLandingPath(servedApps, lastApp, tabPermissions, landingChoice);
+  const landing = resolveLandingPath(
+    servedApps,
+    lastApp,
+    tabPermissions,
+    landingChoice,
+    apps as LandingApp[] | undefined,
+  );
   if (home !== undefined && landing === '/home') return <>{home}</>;
   // objectstack#40049 — on a phone an app's root draws its menu
   // (objectstack#35881), so opening the environment there goes on to the
   // workbench HOME, where the desktop's app root already ends.
-  const target = phone ? phoneWorkbenchHome(servedApps, landing) ?? landing : landing;
+  const target = phone ? phoneWorkbenchHome((apps ?? []) as LandingApp[], landing) ?? landing : landing;
   return <RedirectWithSplash to={`${target}${location.search}${location.hash}`} replace state={location.state} />;
 }

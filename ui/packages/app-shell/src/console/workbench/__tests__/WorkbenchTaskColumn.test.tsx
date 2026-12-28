@@ -64,11 +64,13 @@ import {
   orderWorkbenchTasks,
   isWorkbenchTaskOverdue,
 } from '../WorkbenchTaskColumn';
+import { __resetHeldAnswers } from '../../../hooks/useHeldAnswer';
 
 const DAY = 24 * 60 * 60 * 1000;
 const iso = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
 
 beforeEach(() => {
+  __resetHeldAnswers();
   grant.loaded = true;
   grant.read = true;
   grant.create = true;

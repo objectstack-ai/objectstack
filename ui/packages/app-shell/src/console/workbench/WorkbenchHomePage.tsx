@@ -10,17 +10,19 @@
  * the home's blocks by type, in order, and this component draws them through
  * the workbench's block registry (`workbenchHomeBlocks.tsx`). The default
  * page draws, top to bottom: the greeting and the line summing up what is
- * waiting; the ask-AI slot; the app Dock (one untitled row of product apps,
- * then 「All apps」; on a phone a four-by-two grid right under the greeting,
- * objectstack#39886); then one column, the full width of the page: 「Today」
- * (approvals, my tasks, notifications), 「Recent」 on a phone only
+ * waiting; the ask-AI slot; the app Dock below the desktop-home width (one
+ * untitled row of product apps, then 「All apps」; on a phone a four-by-two grid
+ * right under the greeting, objectstack#39886; a desktop lists the apps in the
+ * home's left menu, objectstack#46560); then one column, the full width of the page: 「Today」
+ * (approvals, notifications), 「Recent」 on a phone
  * (objectstack#39948), the 「Add app」 start wizard (objectstack#39874), the
- * builder's pending drafts, the activity feed and the connect-an-AI-assistant
- * card.
+ * builder's pending drafts, the activity feed, on a desktop with 「Recent」 on
+ * its right (objectstack#46560), and the connect-an-AI-assistant card.
  *
  * The blocks share one reading, taken here: what the retired home read, and
- * the open tasks assigned to the person (`sys_task`, `useWorkbenchTasks`)
- * once, which fills the task column, the ask slot's overdue chip and the
+ * for a page that names `workbench:tasks` (the default does not), the open
+ * tasks assigned to the person (`sys_task`, `useWorkbenchTasks`) once, which
+ * fills the task card, the ask slot's overdue chip and the
  * greeting's task count (objectstack#39873).
  *
  * Each block may carry the page component's `visibleWhen`; the home draws it
@@ -36,7 +38,7 @@
  * @module
  */
 
-import { Fragment } from 'react';
+import { Fragment, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Empty, EmptyDescription, EmptyTitle } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -50,6 +52,10 @@ import { useLauncherApps } from '../../hooks/useLauncherApps.js';
 import { readItemPreferLocal, useReadItemsByName } from '../../hooks/useObjectPresence.js';
 import { useLastApp } from '../../context/LastAppProvider.js';
 import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
+import { useDesktopHome } from '../../hooks/useDesktopHome.js';
+import { useApprovalsServed } from '../../hooks/useApprovalsServed.js';
+import { useHeldAnswer } from '../../hooks/useHeldAnswer.js';
+import { useListScrollRestore } from '../../views/metadata-admin/useListScrollRestore.js';
 import { filterActiveApps, resolveHostAppSegment } from '../../utils/index.js';
 import { resolveApprovalsHostSegment } from '../../utils/appRoute.js';
 import { isProductApp } from '../../utils/homePath.js';
@@ -60,12 +66,15 @@ import { homeWorkSummary, type HomeWorkSummaryTasks } from '../home/HomeGreeting
 import { useHomeRecentRows } from '../home/useHomeRecentRows.js';
 import { usePendingDraftsRow } from '../home/HomePage.js';
 import { WORKBENCH_APP_PACKAGE_ID } from '../workbenchApp.js';
-import { workbenchServesApprovals } from './workbenchApp.js';
 import { useWorkbenchTasks, type WorkbenchTasksReading } from './WorkbenchTaskColumn.js';
 import { overdueTaskCount } from './workbenchAskSuggestions.js';
+import { CustomizeHomeButton } from './CustomizeHomeButton.js';
 import {
   workbenchHomeBlock,
+  workbenchHomeHasTasks,
   workbenchHomeLayout,
+  workbenchHomeLines,
+  workbenchHomeOpensWithGreeting,
   type WorkbenchHomeBlockEntry,
   type WorkbenchHomeData,
 } from './workbenchHomeBlocks.js';
@@ -95,11 +104,9 @@ export function WorkbenchHomePage() {
   const { markRead: markNotificationRead } = useInboxBell();
   const draftsRow = usePendingDraftsRow(t, language);
   const recents = useHomeRecentRows(activeApps);
-  // objectstack#39948 — from 768 px up the sidebar lists the recent rows.
+  // objectstack#39948 — between a phone and the desktop home the sidebar lists
+  // the recent rows.
   const phone = usePhoneViewport();
-  // objectstack#39873 — the one `sys_task` read of the page, handed to every
-  // reader of it below.
-  const tasks = useWorkbenchTasks();
   // The arrangement: the workbench package's `workbench_home`, by name, not
   // the `/meta/page` list (objectstack#29416).
   const readItemsByName = useReadItemsByName(metadata);
@@ -119,16 +126,33 @@ export function WorkbenchHomePage() {
   const approvalsHostSegment = resolveApprovalsHostSegment(activeApps, appName, lastApp);
   const approvalsInboxPath = `/apps/${approvalsHostSegment}/system/approvals`;
 
+  // Coming back draws the arrangement the last visit drew while the page is
+  // read again (objectstack#46560). Its texts are served per language.
+  const heldPage = useHeldAnswer<unknown>(`workbench-home-page:${language}`);
+  const page = pageRead.settled ? pageRead.item : heldPage.get();
+  // objectstack#39873 — the one `sys_task` read of the page, handed to every
+  // reader of it below, and made only for a page that shows the tasks.
+  const tasksOnHome = workbenchHomeHasTasks(page);
+  const tasks = useWorkbenchTasks({ read: tasksOnHome });
+  const drawable = !loading && isAdminResolved && !launcher.pending && (pageRead.settled || page !== undefined);
+  useEffect(() => {
+    if (pageRead.settled) heldPage.set(pageRead.item ?? undefined);
+  });
+  const desktop = useDesktopHome();
+  const approvalsServed = useApprovalsServed(apps);
+  // The reader comes back to where they were on the page, not to its top.
+  const scrollAnchor = useListScrollRestore<HTMLDivElement>(`workbench-home:${appName ?? ''}`, drawable && Boolean(page));
+
   // Held until the admin verdict, the first `/me/apps` read and the page read
   // land, as the retired home was, so no admin-gated door or hidden app is
   // drawn and then taken away. While held it draws the home skeleton the route
   // slot and the module loader drew before it (objectstack#39927), so the home
   // lands from one shape, not through a line of text.
-  if (loading || !isAdminResolved || launcher.pending || !pageRead.settled) {
+  if (!drawable) {
     return <RouteMetadataSkeleton kind="workbench-home" testId="workbench-home-loading" />;
   }
 
-  if (!pageRead.item) {
+  if (!page) {
     return (
       <div className="h-full flex items-center justify-center p-8" data-testid="workbench-home-page-missing">
         <Empty>
@@ -143,21 +167,28 @@ export function WorkbenchHomePage() {
   }
 
   // objectstack#40264 — the 待审批 column, and the approvals clause of the
-  // greeting, only where the workbench menu serves 审批: a stack without the
-  // approvals service gets neither, as its menu gets no entry.
-  const approvalsShown = inbox.pendingApprovalsReadable && workbenchServesApprovals(apps);
+  // greeting, only where the deployment serves approvals: a stack without the
+  // service gets neither, as its menu gets no entry.
+  const approvalsShown = inbox.pendingApprovalsReadable && approvalsServed;
+
+  const customize = desktop ? (
+    <CustomizeHomeButton workbench={(apps ?? []).find((app: any) => app?._packageId === WORKBENCH_APP_PACKAGE_ID)} />
+  ) : undefined;
+  const customizeInGreeting = workbenchHomeOpensWithGreeting(page);
 
   const data: WorkbenchHomeData = {
     t,
     navigate,
     phone,
+    appsInMenu: desktop,
     summary: homeWorkSummary(
       t,
       approvalsShown ? inbox.pendingApprovalsStatus : 'ready',
       approvalsShown ? inbox.pendingApprovalsCount : 0,
-      summaryTasks(tasks),
+      tasksOnHome ? summaryTasks(tasks) : undefined,
     ),
     tasks,
+    customize: customizeInGreeting ? customize : undefined,
     launcherApps: launcher.apps,
     routeApps: apps ?? [],
     inbox,
@@ -173,15 +204,32 @@ export function WorkbenchHomePage() {
   };
 
   const drawBlocks = (blocks: WorkbenchHomeBlockEntry[]) =>
-    blocks.map((entry, index) => <WorkbenchHomeBlockSlot key={`${entry.type}:${index}`} entry={entry} data={data} />);
+    workbenchHomeLines(blocks, desktop).map((line, index) =>
+      line.length === 1 ? (
+        <WorkbenchHomeBlockSlot key={`${line[0].type}:${index}`} entry={line[0]} data={data} />
+      ) : (
+        // A block that draws nothing leaves the other the whole line, and two
+        // that draw nothing leave no gap.
+        <div
+          key={`${line[0].type}:${index}`}
+          className="grid grid-cols-1 gap-3 empty:hidden @[40rem]:grid-cols-2 [&>*]:min-w-0 [&>*:only-child]:col-span-full"
+          data-testid="workbench-activity-line"
+        >
+          {line.map((entry) => (
+            <WorkbenchHomeBlockSlot key={entry.type} entry={entry} data={data} />
+          ))}
+        </div>
+      ),
+    );
 
   return (
-    <div className="relative min-h-full bg-background" data-testid="workbench-home">
+    <div ref={scrollAnchor} className="relative min-h-full bg-background" data-testid="workbench-home">
       <DeploymentNotice placement="home" />
       <RecoveryPasswordReminder t={t} />
       <div className="px-4 pt-7 pb-16 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
-          {workbenchHomeLayout(pageRead.item, phone).map((region, index) =>
+          {!customizeInGreeting && customize && <div className="flex justify-end empty:hidden">{customize}</div>}
+          {workbenchHomeLayout(page, phone).map((region, index) =>
             region.name === MAIN_REGION ? (
               <div
                 key={`${region.name}:${index}`}

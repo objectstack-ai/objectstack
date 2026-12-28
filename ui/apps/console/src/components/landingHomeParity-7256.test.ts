@@ -134,6 +134,11 @@ describe('objectstack#39872 — the landing and the Home are one answer', () => 
       for (const tabs of TABS) {
         for (const landing of CHOICES) {
           expect(resolveHomePath(apps, lastApp, tabs, landing)).toBe(resolveLandingPath(apps, lastApp, tabs, landing));
+          // A permission set hides the workbench: it is in the whole list only (objectstack#46560).
+          const every = [...apps, WORKBENCH];
+          expect(resolveHomePath(apps, lastApp, tabs, landing, every)).toBe(
+            resolveLandingPath(apps, lastApp, tabs, landing, every),
+          );
         }
       }
     }

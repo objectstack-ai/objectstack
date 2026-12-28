@@ -1,0 +1,143 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * What the home's left menu holds above the apps (objectstack#46560).
+ *
+ * 首页, 通知 and 审批 are the console's own: first, in that order, whatever an
+ * environment's override of the workbench app says. An override replaces the
+ * app's whole menu, so an entry that lived there could be missing under one,
+ * and nobody may be without a way to their notifications. Everything else the
+ * served app carries follows them, in the app's order, and is an
+ * administrator's to hide, reorder or add to.
+ *
+ * @module
+ */
+
+import type { NavigationArea, NavigationItem } from '@object-ui/types';
+import type { NavEntryTileColors } from '@object-ui/layout';
+import { WORKBENCH_HOME_COMPONENT_REF } from '../console/workbench/workbenchApp.js';
+import { INBOX_PAGE_SEGMENT, inboxPagePath } from '../views/inbox/inboxPageModel.js';
+
+/** The component an Approvals menu entry mounts. */
+const APPROVALS_COMPONENT_REF = 'approvals:inbox';
+
+/** The ids the platform's own workbench app gives the two entries, so what a person kept under them (a pin) holds. */
+export const HOME_ENTRY_ID = 'nav_workbench_home';
+export const APPROVALS_ENTRY_ID = 'nav_workbench_approvals';
+export const NOTIFICATIONS_ENTRY_ID = 'nav_workbench_notifications';
+
+/** The id of the workbench app's own 通讯录 entry. */
+const PEOPLE_ENTRY_ID = 'nav_workbench_people';
+
+/**
+ * The tiles of the home menu's entries that open no object, in the object
+ * palette: beside coloured task, note and app tiles a neutral one reads as
+ * switched off.
+ */
+export const HOME_ENTRY_TILE_COLORS: NavEntryTileColors = Object.freeze({
+  [HOME_ENTRY_ID]: 'purple',
+  [NOTIFICATIONS_ENTRY_ID]: 'pink',
+  [APPROVALS_ENTRY_ID]: 'green',
+  [PEOPLE_ENTRY_ID]: 'teal',
+});
+
+/** The highest number a count shows in the menu. */
+const COUNT_CAP = 99;
+
+/** A count as its badge draws it: nothing for zero, `99+` past the cap. */
+export function menuCount(count: number): string | undefined {
+  if (!Number.isFinite(count) || count <= 0) return undefined;
+  return count > COUNT_CAP ? `${COUNT_CAP}+` : String(count);
+}
+
+export interface FixedEntriesInput {
+  /** The workbench's address segment. */
+  segment: string;
+  labels: { home: string; notifications: string; approvals: string };
+  /** Unread notification topics, the number the bell's Notifications tab shows. */
+  unread: number;
+  /** Approval requests waiting for this person; `null` where approvals are not served, which draws no entry. */
+  approvals: number | null;
+}
+
+/**
+ * The fixed entries. The renderer sorts by `order`, so they carry the lowest
+ * there are.
+ */
+export function fixedHomeEntries({ segment, labels, unread, approvals }: FixedEntriesInput): NavigationItem[] {
+  const first = Number.MIN_SAFE_INTEGER;
+  const entries: Array<Record<string, unknown>> = [
+    {
+      id: HOME_ENTRY_ID,
+      type: 'component',
+      label: labels.home,
+      componentRef: WORKBENCH_HOME_COMPONENT_REF,
+      icon: 'home',
+      order: first,
+    },
+    {
+      id: NOTIFICATIONS_ENTRY_ID,
+      type: 'url',
+      label: labels.notifications,
+      url: inboxPagePath(segment),
+      icon: 'bell',
+      order: first + 1,
+      badge: menuCount(unread),
+      badgeVariant: 'secondary',
+    },
+  ];
+  if (approvals !== null) {
+    entries.push({
+      id: APPROVALS_ENTRY_ID,
+      type: 'component',
+      label: labels.approvals,
+      componentRef: APPROVALS_COMPONENT_REF,
+      icon: 'check-circle',
+      order: first + 2,
+      badge: menuCount(approvals),
+      badgeVariant: 'destructive',
+    });
+  }
+  return entries as NavigationItem[];
+}
+
+/** Whether a served entry opens what a fixed entry opens already. */
+function repeatsFixedEntry(item: NavigationItem): boolean {
+  if (item.id === HOME_ENTRY_ID || item.id === APPROVALS_ENTRY_ID || item.id === NOTIFICATIONS_ENTRY_ID) return true;
+  if (item.type === 'component') {
+    return item.componentRef === WORKBENCH_HOME_COMPONENT_REF || item.componentRef === APPROVALS_COMPONENT_REF;
+  }
+  return (
+    item.type === 'url' &&
+    typeof item.url === 'string' &&
+    new RegExp(`^/apps/[^/]+/${INBOX_PAGE_SEGMENT}/?$`).test(item.url)
+  );
+}
+
+function withoutFixedEntries(items: readonly NavigationItem[]): NavigationItem[] {
+  return items.flatMap((item): NavigationItem[] => {
+    if (repeatsFixedEntry(item)) return [];
+    if (!item.children?.length) return [item];
+    const children = withoutFixedEntries(item.children);
+    if (item.type === 'group' && children.length === 0) return [];
+    return [{ ...item, children }];
+  });
+}
+
+/**
+ * The entries the workbench app serves beside the fixed ones. The home draws no
+ * app menu that lists areas, so an override with areas shows each as a group.
+ */
+export function configurableHomeEntries(
+  navigation: readonly NavigationItem[],
+  areas: readonly NavigationArea[],
+): NavigationItem[] {
+  if (areas.length === 0) return withoutFixedEntries(navigation);
+  return withoutFixedEntries(
+    areas.flatMap((area): NavigationItem[] =>
+      areas.length === 1
+        ? (area.navigation ?? [])
+        : [{ id: area.id, type: 'group', label: area.label, children: area.navigation ?? [] } as NavigationItem],
+    ),
+  );
+}
