@@ -106,6 +106,8 @@ const PIN_APP: any = {
     { name: 'pin_account', label: 'Account', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } },
     { name: 'pin_opportunity', label: 'Opportunity', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } },
     { name: 'pin_lead', label: 'Lead', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } },
+    ...['company_read', 'company_read_write', 'public_read_company_write'].map((sharingModel) => (
+      { name: `pin_${sharingModel}`, label: sharingModel, sharingModel, fields: { name: { type: 'text', label: 'Name' } } })),
     { name: 'pin_contact', label: 'Contact', sharingModel: 'private', fields: { stage: { type: 'text', label: 'Stage' } } },
     {
       name: 'pin_project', label: 'Project', sharingModel: 'private',
@@ -369,6 +371,21 @@ describe('[ADR-0168] the access-impact door over HTTP', () => {
     // An external member meets the owner-only floor whatever the default.
     expect(personOf(res.body.data, 'usr_li_na')?.changed ?? false).toBe(false);
   });
+
+  // "Own company" depends on the company each record is marked with, which the answer has no word for.
+  for (const value of ['company_read', 'company_read_write', 'public_read_company_write']) {
+    it(`a default visibility of ${value} is refused with its reason, not answered with wrong numbers`, async () => {
+      const proposed = await impact({ sharingModel: { object: 'pin_account', sharingModel: value } });
+      expect(proposed.status, JSON.stringify(proposed.body)).toBe(400);
+      expect(proposed.body.error).toMatchObject({ code: 'VALIDATION_ERROR', details: { reason: 'company_not_previewed' } });
+      // The value it has now, changed to one of today's, too; and back to the app's.
+      for (const to of ['private', 'public_read', null]) {
+        const leaving = await impact({ sharingModel: { object: `pin_${value}`, sharingModel: to } });
+        expect(leaving.status, JSON.stringify(leaving.body)).toBe(400);
+        expect(leaving.body.error).toMatchObject({ details: { reason: 'company_not_previewed' } });
+      }
+    });
+  }
 
   it('pages: the first page names the total and says it is truncated', async () => {
     const res = await impact({ positionExtension: { extend: 'pin_finance_approver', removeSets: ['pin_sales_user'] }, limit: 1 });

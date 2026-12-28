@@ -13,8 +13,9 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { ObjectStackDefinitionInput } from '@objectstack/spec';
 import {
-  PACKAGE_INDEX_FILE, SYNCED_FOLDERS, SYNCED_TYPES_IN_WORDS, SourceFileReader, type Finding, type ReadValue, type SourceReader, type SyncedType,
+  PACKAGE_INDEX_FILE, SourceFileReader, type Finding, type ReadValue, type SourceReader,
 } from './source-file.js';
+import { SYNCED_TYPES, SYNCED_TYPES_IN_WORDS, rowOf, type SyncedType } from './synced-types.js';
 
 export type { Finding } from './source-file.js';
 
@@ -68,13 +69,13 @@ export function readPackageSource(reader: SourceReader, id: string, files: Folde
   const empty: ReadValue = { value: {}, lineOf: () => 1 };
   const found = (r: SourceFileReader): void => void findings.push(...r.findings);
 
-  const isKnown = (rel: string): boolean => rel === PACKAGE_INDEX_FILE || SYNCED_FOLDERS.some(({ folder, ending }) => {
+  const isKnown = (rel: string): boolean => rel === PACKAGE_INDEX_FILE || SYNCED_TYPES.some(({ folder, ending }) => {
     const [dir, name, more] = rel.split('/');
     return dir === folder && more === undefined && name !== undefined && (name === PACKAGE_INDEX_FILE || (name.endsWith(ending) && name !== ending));
   });
   for (const rel of files.keys()) {
     if (!isKnown(rel)) {
-      findings.push({ file: rel, message: `This file cannot be synced: a syncable package holds ${SYNCED_TYPES_IN_WORDS} only, in ${SYNCED_FOLDERS.map((f) => `\`${f.folder}/NAME${f.ending}\``).join(', ')}.` });
+      findings.push({ file: rel, message: `This file cannot be synced: a syncable package holds ${SYNCED_TYPES_IN_WORDS} only, in ${SYNCED_TYPES.map((f) => `\`${f.folder}/NAME${f.ending}\``).join(', ')}.` });
     }
   }
 
@@ -84,7 +85,7 @@ export function readPackageSource(reader: SourceReader, id: string, files: Folde
   const index = indexReader?.index();
   if (indexReader) found(indexReader);
 
-  for (const { folder, type, ending } of SYNCED_FOLDERS) {
+  for (const { folder, type, ending } of SYNCED_TYPES) {
     const names = [...files.keys()].filter((rel) => rel.startsWith(`${folder}/`) && isKnown(rel));
     if (names.length === 0) {
       if (index?.folders.has(folder)) findings.push({ file: PACKAGE_INDEX_FILE, message: `It reads \`${folder}/index.js\`, and there is no such file.` });
@@ -130,7 +131,7 @@ export function readPackageSource(reader: SourceReader, id: string, files: Folde
 
 /** `the list views of 'ticket'`: a document in a sentence. */
 export function describeDocument(doc: Pick<Document, 'type' | 'name'>): string {
-  return { object: `object '${doc.name}'`, view: `the list views of '${doc.name}'`, app: `app '${doc.name}'`, translation: `the '${doc.name}' translations` }[doc.type];
+  return rowOf(doc.type).describe(doc.name);
 }
 
 function asDocument(type: SyncedType, stem: string, read: ReadValue & { exportName: string }, file: string, findings: Finding[]): SourceDocument | undefined {
@@ -166,10 +167,9 @@ function manifestFindings(id: string, manifest: ReadValue): Finding[] {
 export function stackOf(manifest: Record<string, unknown>, docs: Iterable<Document>): Record<string, unknown> {
   const { syncable: _syncable, ...rest } = manifest;
   const stack: Record<string, unknown> & Record<string, unknown[]> = { manifest: rest } as never;
-  for (const { folder } of SYNCED_FOLDERS) stack[folder] = [];
+  for (const { folder } of SYNCED_TYPES) stack[folder] = [];
   for (const doc of docs) {
-    const { folder } = SYNCED_FOLDERS.find((f) => f.type === doc.type)!;
-    stack[folder]!.push(doc.type === 'translation' ? { [doc.name]: doc.value } : doc.value);
+    stack[rowOf(doc.type).folder]!.push(doc.type === 'translation' ? { [doc.name]: doc.value } : doc.value);
   }
   return stack;
 }
@@ -193,7 +193,7 @@ export async function checkDocuments(manifest: Record<string, unknown>, docs: re
   if (out.length > 0) return out;
 
   const { defineStack } = await import('@objectstack/spec');
-  const ordered = SYNCED_FOLDERS.flatMap(({ type, folder }) => docs.filter((d) => d.type === type).map((doc, index) => ({ doc, folder, index })));
+  const ordered = SYNCED_TYPES.flatMap(({ type, folder }) => docs.filter((d) => d.type === type).map((doc, index) => ({ doc, folder, index })));
   try {
     defineStack(stackOf(manifest, ordered.map((o) => o.doc)) as unknown as ObjectStackDefinitionInput);
   } catch (error) {

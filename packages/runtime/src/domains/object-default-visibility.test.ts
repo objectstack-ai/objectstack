@@ -276,6 +276,32 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
         expect(tightened.response?.status).toBe(200);
     }, 60_000);
 
+    it('[#46270] an "own company" value saves; a wider one says who may do more: see, or see and change', async () => {
+        const rig = await boot();
+        const narrower = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'public_read_company_write' });
+        expect(narrower.response?.status, JSON.stringify(narrower.response?.body)).toBe(200);
+        expect(rig.served(OPPORTUNITY)).toBe('public_read_company_write');
+
+        for (const [sharingModel, words] of [['company_read', 'see its records'], ['company_read_write', 'see and change its records']] as const) {
+            const refused = await rig.call('PUT', '/crm_case', { sharingModel });
+            expect(refused.response?.status).toBe(400);
+            expect(refused.response?.body?.error?.message).toContain(`more members will ${words}`);
+        }
+        expect(rig.served('crm_case')).toBe('private');
+        const confirmed = await rig.call('PUT', '/crm_case', { sharingModel: 'company_read', confirmWidening: true, changeNote: 'the company reads its cases' });
+        expect(confirmed.response?.status, JSON.stringify(confirmed.response?.body)).toBe(200);
+        expect(rig.served('crm_case')).toBe('company_read');
+    }, 60_000);
+
+    it('[#46270] an object whose records name no company takes no "own company" value, and an unknown value is refused', async () => {
+        const rig = await boot();
+        for (const [object, sharingModel] of [['crm_region', 'public_read_company_write'], [LINE, 'company_read'], ['crm_case', 'company_write'], ['crm_case', true]] as const) {
+            const res = await rig.call('PUT', `/${object}`, { sharingModel, confirmWidening: true, changeNote: 'x' });
+            expect(res.response?.status, `${object} ${sharingModel}`).toBe(400);
+        }
+        expect(await rig.rows()).toEqual([]);
+    }, 60_000);
+
     it('acceptance 8: a value equal to the app\'s is not stored, and an emptied row is deleted', async () => {
         const rig = await boot();
         const equal = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'public_read_write' });

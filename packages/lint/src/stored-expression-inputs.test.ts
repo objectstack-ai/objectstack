@@ -23,6 +23,7 @@ import { ObjectStackSchema } from '@objectstack/spec';
 
 import { runStackExpressionPasses, validateStackExpressions } from './validate-expressions.js';
 import { STORED_EXPRESSION_CROSS_RECORD_INPUT, STORED_EXPRESSION_VOLATILE_INPUT } from './stored-expression-inputs.js';
+import { explainRule } from './rule-explanations.js';
 
 const MANIFEST = { id: 'com.example.stored-inputs', name: 'stored_inputs', version: '1.0.0', type: 'app' } as const;
 
@@ -83,6 +84,18 @@ describe('a stored expression reading another record is warned (#32529)', () => 
     expect(warned[0]!.message).toContain('--object hr_leave_request --field probe --changed --apply');
     // A warning only: the build does not fail on it.
     expect(found.filter((i) => (i.severity ?? 'error') === 'error')).toEqual([]);
+  });
+
+  it('[#46116] the finding and its explanation say whose rights read the value, and how to keep it from a reader', () => {
+    const [warned] = ofRule(STORED_EXPRESSION_CROSS_RECORD_INPUT, { type: 'number', expression: 'record.days * record.employee.daily_hours' });
+    const explained = explainRule(STORED_EXPRESSION_CROSS_RECORD_INPUT)!.paragraphs.join(' ');
+    for (const text of [warned!.message, explained]) {
+      // Read with the platform's rights, whoever saves (ADR-0079, addendum of 2026-12-27).
+      expect(text).toContain("with the platform's rights");
+      expect(text).not.toContain('as the writer');
+      // The control is named: field-level security on the stored field.
+      expect(text).toContain('permission set that must not see it');
+    }
   });
 
   it('warns a read through a `user` field too (the type fixes its target)', () => {

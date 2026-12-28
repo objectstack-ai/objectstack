@@ -86,6 +86,8 @@ const fr = {
     changedAt: "Pendant votre téléversement, la version {{version}} a été ajoutée ({{time}}). Votre fichier est téléversé, mais pas encore utilisé.",
     view: "Voir la version {{version}}",
     uploadAs: "Téléverser comme version {{version}}",
+    notLatest: "Vous consultez la version {{version}}, qui n’est pas la plus récente.",
+    viewLatest: "Voir la plus récente",
     keepBoth: "Conserver les deux",
     keepBothHint: "Enregistré comme pièce jointe distincte",
     asVersion: "Téléverser comme nouvelle version",

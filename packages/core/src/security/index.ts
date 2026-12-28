@@ -1001,6 +1001,9 @@ export {
   recordsNameAnOrganization,
   unitedCompanyReach,
 } from './company-reach.js';
+export {
+  OWN_COMPANY_DEFAULT_WITHHELD_KEY, ownCompanyDefaultWithheld, withOwnCompanyDefaultWithheld, withOwnCompanyDefaultWithheldFromTransfer,
+} from './own-company-default.js';
 
 // [#11968] Authorization caching SUBSTRATE, TTL-bounded and invalidated over a
 // best-effort cross-node channel — the channel contract and the boot-time
