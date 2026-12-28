@@ -2083,6 +2083,9 @@ const ru = {
     leaveConfirm: 'Уйти без сохранения? Несохранённые изменения будут потеряны.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "Не суммируется: разные единицы измерения",
+    notAddedCurrency: "Не суммируется: разные валюты",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;

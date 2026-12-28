@@ -204,6 +204,13 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
         .describe('The dimension subset this marginal was grouped by (empty array = grand total)'),
       rows: z.array(z.record(z.string(), z.unknown()))
         .describe('The grouping\'s dimension columns plus the same measure columns as the main rows'),
+      notAdded: z.record(z.string(), z.enum(['unit', 'currency'])).optional().describe(
+        'The selected measures this total has no number for, by name, each with the reason: their cells are `null` in '
+        + 'every row of the entry, the comparison included. `unit`: a quantity whose unit is each record\'s own '
+        + '(`unitMode: \'record\'`), in a total that does not group by the unit. `currency`: the same for an amount '
+        + '(`currencyMode: \'record\'`). A derived measure over such a measure is named too. It follows from the '
+        + 'declaration, not from the records. Absent when every measure has its number.',
+      ),
     })).optional().describe(
       'Marginal aggregates - one entry per requested totals grouping, in '
       + 'request order, each computed with the measure\'s true aggregate over '

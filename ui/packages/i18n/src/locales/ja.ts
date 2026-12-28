@@ -1971,6 +1971,9 @@ const ja = {
     leaveConfirm: '保存せずに移動しますか？保存していない変更は失われます。',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "単位が異なるため合計していません",
+    notAddedCurrency: "通貨が異なるため合計していません",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;

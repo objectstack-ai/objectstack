@@ -2023,6 +2023,9 @@ const fr = {
     leaveConfirm: 'Quitter sans enregistrer ? Les modifications non enregistrées seront perdues.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "Non additionné : unités différentes",
+    notAddedCurrency: "Non additionné : devises différentes",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;

@@ -23,8 +23,10 @@
  * augmented and declared cubes), and in the ADR-0037 draft-preview branch of
  * `queryDataset`: each place that asks the record-currency door asks this one
  * next. A dataset selection reaches it through `DatasetExecutor`, so its
- * primary grid, every `totals` grouping (the grand total `[]` included) and
- * the `compareTo` pass are judged one by one.
+ * primary grid and the `compareTo` pass are judged one by one. A `totals`
+ * grouping (the grand total `[]` included) is judged by the same rule before
+ * its query is built: a measure it finds is left out of that query and answered
+ * `null`, named in the entry's `notAdded` (#46447).
  *
  * ## What it judges
  *
@@ -60,10 +62,19 @@ import { invalidMemberError } from './dataset-refusal.js';
 /** The aggregates that read the quantity itself (ADR-0158 Open item 12, mirroring ADR-0144 Open item 10). */
 export const QUANTITY_AGGREGATES: ReadonlySet<string> = new Set(['sum', 'avg', 'min', 'max']);
 
+/** A measure over a record-mode quantity whose query does not group by its unit field. */
+export interface UngroupedRecordUnit {
+  member: string;
+  aggregate: string;
+  target: MeasureColumn;
+  unitField: string;
+}
+
 /**
- * Refuse the first `measures` entry of `query` that aggregates a record-mode
- * quantity without grouping by its unit field: `INVALID_FIELD` / 400. See the
- * module header.
+ * The first `measures` entry of `query` that aggregates a record-mode quantity
+ * without grouping by its unit field, or `undefined`. The one judge of the
+ * rule: {@link assertRecordUnitAggregatesGrouped} refuses what it finds, and a
+ * dataset total leaves it empty (#46447, `totals-not-added.ts`).
  *
  * @param measureOf - The cube measure a `measures` entry resolves to, as the
  *   record-currency door reads it.
@@ -72,17 +83,14 @@ export const QUANTITY_AGGREGATES: ReadonlySet<string> = new Set(['sum', 'avg', '
  * @param recordUnitFieldOf - For a column declared `unitMode: 'record'`, its
  *   `unitConfig.unitField` on the same object; `undefined` for any other.
  */
-export function assertRecordUnitAggregatesGrouped(
-  query: AnalyticsQuery,
-  cubeName: string,
+export function ungroupedRecordUnit(
+  query: Pick<AnalyticsQuery, 'measures' | 'dimensions'>,
   measureOf: (member: string) => { type: unknown; column: MeasureColumn | null } | undefined,
   dimensionColumnOf: (member: string) => MeasureColumn | null,
   recordUnitFieldOf: (object: string, field: string) => string | undefined,
-): void {
-  const measures = query.measures ?? [];
-  if (measures.length === 0) return;
+): UngroupedRecordUnit | undefined {
   let grouped: Array<MeasureColumn | null> | undefined;
-  for (const member of measures) {
+  for (const member of query.measures ?? []) {
     const measure = measureOf(member);
     if (!measure?.column || typeof measure.type !== 'string' || !QUANTITY_AGGREGATES.has(measure.type)) continue;
     const target = measure.column;
@@ -90,20 +98,38 @@ export function assertRecordUnitAggregatesGrouped(
     if (unitField === undefined) continue;
     grouped ??= (query.dimensions ?? []).map(dimensionColumnOf);
     if (grouped.some((d) => d?.object === target.object && d.column === unitField)) continue;
-
-    const prefix = target.path === target.column ? '' : target.path.slice(0, target.path.lastIndexOf('.') + 1);
-    const unitPath = `${prefix}${unitField}`;
-    const err = invalidMemberError(
-      `Measure '${member}' on cube '${cubeName}' takes the ${measure.type} of field '${target.path}', `
-      + `a quantity whose unit is each record's '${unitField}' (unitMode: 'record'), but the query does not group `
-      + `by '${unitPath}', so the query was NOT run. Without the grouping the ${measure.type} would combine `
-      + `quantities in different units into one number (10 KGM and 10 LBR summed to 20). Add the dimension over `
-      + `'${unitPath}' to the query, which answers one row per unit.`,
-      { member, param: 'measures', cube: cubeName },
-    ) as Error & { field?: string; object?: string; unitField?: string };
-    err.field = target.path;
-    err.object = target.object;
-    err.unitField = unitField;
-    throw err;
+    return { member, aggregate: measure.type, target, unitField };
   }
+  return undefined;
+}
+
+/**
+ * Refuse the first `measures` entry of `query` that aggregates a record-mode
+ * quantity without grouping by its unit field: `INVALID_FIELD` / 400. See the
+ * module header; the parameters are {@link ungroupedRecordUnit}'s.
+ */
+export function assertRecordUnitAggregatesGrouped(
+  query: AnalyticsQuery,
+  cubeName: string,
+  measureOf: (member: string) => { type: unknown; column: MeasureColumn | null } | undefined,
+  dimensionColumnOf: (member: string) => MeasureColumn | null,
+  recordUnitFieldOf: (object: string, field: string) => string | undefined,
+): void {
+  const found = ungroupedRecordUnit(query, measureOf, dimensionColumnOf, recordUnitFieldOf);
+  if (!found) return;
+  const { member, aggregate, target, unitField } = found;
+  const prefix = target.path === target.column ? '' : target.path.slice(0, target.path.lastIndexOf('.') + 1);
+  const unitPath = `${prefix}${unitField}`;
+  const err = invalidMemberError(
+    `Measure '${member}' on cube '${cubeName}' takes the ${aggregate} of field '${target.path}', `
+    + `a quantity whose unit is each record's '${unitField}' (unitMode: 'record'), but the query does not group `
+    + `by '${unitPath}', so the query was NOT run. Without the grouping the ${aggregate} would combine `
+    + `quantities in different units into one number (10 KGM and 10 LBR summed to 20). Add the dimension over `
+    + `'${unitPath}' to the query, which answers one row per unit.`,
+    { member, param: 'measures', cube: cubeName },
+  ) as Error & { field?: string; object?: string; unitField?: string };
+  err.field = target.path;
+  err.object = target.object;
+  err.unitField = unitField;
+  throw err;
 }

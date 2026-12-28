@@ -25,10 +25,11 @@
  * `query()` and `generateSql()` alike. The ADR-0037 draft-preview branch of
  * `queryDataset` evaluates in memory and never reaches `ensureCube`, so its
  * per-query gate calls the same judgment. A dataset
- * selection reaches it through `DatasetExecutor`, so its primary grid, every
- * `totals` grouping (the grand total `[]` included) and the `compareTo` pass
- * are judged one by one: a grouping that drops the code is a sum across
- * currencies like any other.
+ * selection reaches it through `DatasetExecutor`, so its primary grid and the
+ * `compareTo` pass are judged one by one. A `totals` grouping (the grand total
+ * `[]` included) that drops the code is a sum across currencies like any other;
+ * it is judged by the same rule before its query is built, and the measure is
+ * left out of that query and answered `null` (#46447).
  *
  * ## What it judges
  *
@@ -74,10 +75,20 @@ import { invalidMemberError } from './dataset-refusal.js';
 /** The aggregates that read the amount itself (ADR-0144 open item 10). */
 export const AMOUNT_AGGREGATES: ReadonlySet<string> = new Set(['sum', 'avg', 'min', 'max']);
 
+/** A measure over a record-mode amount whose query does not group by its code field. */
+export interface UngroupedRecordCurrency {
+  member: string;
+  aggregate: string;
+  target: MeasureColumn;
+  codeField: string;
+  homeField?: string;
+}
+
 /**
- * Refuse the first `measures` entry of `query` that aggregates a record-mode
- * amount without grouping by its code field — `INVALID_FIELD` / 400. See the
- * module header.
+ * The first `measures` entry of `query` that aggregates a record-mode amount
+ * without grouping by its code field, or `undefined`. The one judge of the
+ * rule: {@link assertRecordCurrencyAggregatesGrouped} refuses what it finds, and
+ * a dataset total leaves it empty (#46447, `totals-not-added.ts`).
  *
  * @param measureOf - The cube measure a `measures` entry resolves to: its
  *   `type`, and the column it aggregates (`null` when its `sql` is not a column
@@ -89,6 +100,31 @@ export const AMOUNT_AGGREGATES: ReadonlySet<string> = new Set(['sum', 'avg', 'mi
  *   home field (`homeAmount.field`) on the same object; `undefined` for any
  *   other column.
  */
+export function ungroupedRecordCurrency(
+  query: Pick<AnalyticsQuery, 'measures' | 'dimensions'>,
+  measureOf: (member: string) => { type: unknown; column: MeasureColumn | null } | undefined,
+  dimensionColumnOf: (member: string) => MeasureColumn | null,
+  recordCurrencyOf: (object: string, field: string) => { codeField: string; homeField?: string } | undefined,
+): UngroupedRecordCurrency | undefined {
+  let grouped: Array<MeasureColumn | null> | undefined;
+  for (const member of query.measures ?? []) {
+    const measure = measureOf(member);
+    if (!measure?.column || typeof measure.type !== 'string' || !AMOUNT_AGGREGATES.has(measure.type)) continue;
+    const target = measure.column;
+    const declared = recordCurrencyOf(target.object, target.column);
+    if (declared === undefined) continue;
+    grouped ??= (query.dimensions ?? []).map(dimensionColumnOf);
+    if (grouped.some((d) => d?.object === target.object && d.column === declared.codeField)) continue;
+    return { member, aggregate: measure.type, target, ...declared };
+  }
+  return undefined;
+}
+
+/**
+ * Refuse the first `measures` entry of `query` that aggregates a record-mode
+ * amount without grouping by its code field — `INVALID_FIELD` / 400. See the
+ * module header; the parameters are {@link ungroupedRecordCurrency}'s.
+ */
 export function assertRecordCurrencyAggregatesGrouped(
   query: AnalyticsQuery,
   cubeName: string,
@@ -96,42 +132,31 @@ export function assertRecordCurrencyAggregatesGrouped(
   dimensionColumnOf: (member: string) => MeasureColumn | null,
   recordCurrencyOf: (object: string, field: string) => { codeField: string; homeField?: string } | undefined,
 ): void {
-  const measures = query.measures ?? [];
-  if (measures.length === 0) return;
-  let grouped: Array<MeasureColumn | null> | undefined;
-  for (const member of measures) {
-    const measure = measureOf(member);
-    if (!measure?.column || typeof measure.type !== 'string' || !AMOUNT_AGGREGATES.has(measure.type)) continue;
-    const target = measure.column;
-    const declared = recordCurrencyOf(target.object, target.column);
-    if (declared === undefined) continue;
-    const { codeField, homeField } = declared;
-    grouped ??= (query.dimensions ?? []).map(dimensionColumnOf);
-    if (grouped.some((d) => d?.object === target.object && d.column === codeField)) continue;
-
-    const prefix = target.path === target.column ? '' : target.path.slice(0, target.path.lastIndexOf('.') + 1);
-    const codePath = `${prefix}${codeField}`;
-    const homeRemedy = homeField !== undefined
-      ? `point the measure at '${prefix}${homeField}', the home-currency amount object '${target.object}' `
-        + `declares for '${target.column}' (\`homeAmount.field\`), for one total in the home currency`
-      : `for one total in the home currency, point the measure at the home field of '${target.column}' `
-        + `(the field its \`currencyConfig.homeAmount.field\` names on object '${target.object}'; declare `
-        + '`homeAmount` there first if it has none)';
-    // A `MASTER_DETAIL.CODE` pointer: no grouping remedy (module header, the envelope).
-    const verdict = codeField.includes('.')
-      ? `so the query was NOT run: no grouping makes it one currency (a dimension over '${codePath}' groups `
-        + `by the parent's column, not by a code this record stores), and the ${measure.type} would combine `
-        + `amounts in different currencies into one number. Instead, ${homeRemedy}.`
-      : `but the query does not group by '${codePath}', so the query was NOT run. Without the grouping the `
-        + `${measure.type} would combine amounts in different currencies into one number. Either `
-        + `${homeRemedy}; or add the dimension over '${codePath}' to the query, which answers one row per currency.`;
-    const err = invalidMemberError(
-      `Measure '${member}' on cube '${cubeName}' takes the ${measure.type} of field '${target.path}', `
-      + `a record-currency amount whose currency is each record's '${codeField}', ${verdict}`,
-      { member, param: 'measures', cube: cubeName },
-    ) as Error & { field?: string; object?: string };
-    err.field = target.path;
-    err.object = target.object;
-    throw err;
-  }
+  const found = ungroupedRecordCurrency(query, measureOf, dimensionColumnOf, recordCurrencyOf);
+  if (!found) return;
+  const { member, aggregate, target, codeField, homeField } = found;
+  const prefix = target.path === target.column ? '' : target.path.slice(0, target.path.lastIndexOf('.') + 1);
+  const codePath = `${prefix}${codeField}`;
+  const homeRemedy = homeField !== undefined
+    ? `point the measure at '${prefix}${homeField}', the home-currency amount object '${target.object}' `
+      + `declares for '${target.column}' (\`homeAmount.field\`), for one total in the home currency`
+    : `for one total in the home currency, point the measure at the home field of '${target.column}' `
+      + `(the field its \`currencyConfig.homeAmount.field\` names on object '${target.object}'; declare `
+      + '`homeAmount` there first if it has none)';
+  // A `MASTER_DETAIL.CODE` pointer: no grouping remedy (module header, the envelope).
+  const verdict = codeField.includes('.')
+    ? `so the query was NOT run: no grouping makes it one currency (a dimension over '${codePath}' groups `
+      + `by the parent's column, not by a code this record stores), and the ${aggregate} would combine `
+      + `amounts in different currencies into one number. Instead, ${homeRemedy}.`
+    : `but the query does not group by '${codePath}', so the query was NOT run. Without the grouping the `
+      + `${aggregate} would combine amounts in different currencies into one number. Either `
+      + `${homeRemedy}; or add the dimension over '${codePath}' to the query, which answers one row per currency.`;
+  const err = invalidMemberError(
+    `Measure '${member}' on cube '${cubeName}' takes the ${aggregate} of field '${target.path}', `
+    + `a record-currency amount whose currency is each record's '${codeField}', ${verdict}`,
+    { member, param: 'measures', cube: cubeName },
+  ) as Error & { field?: string; object?: string };
+  err.field = target.path;
+  err.object = target.object;
+  throw err;
 }
