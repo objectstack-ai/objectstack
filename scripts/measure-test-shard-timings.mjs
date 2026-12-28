@@ -112,8 +112,12 @@
 //     --refreshed <dataset> [--captures <dir>] [--out <path>]
 //       the refresh PR's regression section (#22949 ruling E): see
 //       "The refresh diff" below
+//   node scripts/measure-test-shard-timings.mjs --check-budgets
+//       every tracked test file's `test-budget` header, read the way the
+//       refresh diff reads it (#46483); exit 1 naming each one it refuses
 //   node scripts/measure-test-shard-timings.mjs --self-test
 
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1387,6 +1391,60 @@ export function readTestBudget(text, label) {
   return found;
 }
 
+// -- Every declaration in the tree, on the change that writes it (#46483) ----
+//
+// The refresh diff asks a file for its declaration only once the window reads
+// it over FILE_BUDGET_SECONDS, once a week and after the merge. So a header it
+// refuses landed green, sat unseen while its file was fast, and then ended the
+// whole weekly diff: on the data of 2026-12-28 eleven files carried one, and
+// the diff named only the first it met. `--check-budgets` reads every test
+// file git tracks with the same readTestBudget(), whatever the file's speed,
+// and names every refusal in one run. lint.yml runs it on every pull request.
+//
+// It judges the header alone: whether SECONDS still covers the file is the
+// refresh diff's reading, and no runner's load can turn this check red.
+//
+// ⛔ A population it cannot read is refused, never read as a clean tree: a
+// failed `git ls-files`, a tracked test file that is not on disk, and a tree
+// with no test file or no declaration in it at all.
+const TRACKED_TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+
+// The declarations in `files` (repo-relative paths), read through `readText`:
+// { files, declared, problems }, one problem per file readTestBudget() refuses.
+export function testBudgetHeaders(files, readText) {
+  const tests = files.filter((f) => TRACKED_TEST_FILE.test(f));
+  let declared = 0;
+  const problems = [];
+  for (const file of tests) {
+    const text = readText(file);
+    try {
+      if (readTestBudget(text, file) !== null) declared += 1;
+    } catch (err) {
+      problems.push(String(err?.message ?? err));
+    }
+  }
+  return { files: tests.length, declared, problems };
+}
+
+export function checkBudgetsMain({ root = REPO_ROOT, log = console.log, error = console.error } = {}) {
+  const listed = spawnSync('git', ['ls-files', '-z', '--cached'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (listed.error || listed.status !== 0) {
+    throw new Error(`--check-budgets: git ls-files failed in ${root}: ${listed.error?.message ?? String(listed.stderr).trim()}`);
+  }
+  const read = testBudgetHeaders(listed.stdout.split('\0').filter(Boolean), (file) => readFileSync(path.join(root, file), 'utf8'));
+  if (read.problems.length > 0) {
+    error(`measure-test-shard-timings --check-budgets: ${read.problems.length} of ${read.files} tracked test file(s) carry a test-budget line that cannot be read:`);
+    for (const p of read.problems) error(`  - ${p}`);
+    error('A file at or under the line needs no declaration: delete the line. A comment that only opens with the words is re-wrapped.');
+    return 1;
+  }
+  if (read.declared === 0) {
+    throw new Error(`--check-budgets: ${read.files} tracked test file(s) under ${root} and no test-budget declaration among them, so nothing was checked`);
+  }
+  log(`measure-test-shard-timings --check-budgets: OK (${read.declared} declaration(s) in ${read.files} tracked test files)`);
+  return 0;
+}
+
 // One captured file row's declaration, read from this checkout. A row names
 // its package and the path vitest printed, relative to that package's own
 // directory (vitest's root), so the file is the package's directory plus that
@@ -1755,11 +1813,13 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // nothing reads yet -- apart, slice-summed per run, cache-refused, carried,
   // and the golden row that pins every existing field.
   'per-task durations (ruling 7528888514)': 17,
+  // #46483: `--check-budgets`, the reader over every tracked test file.
+  'every tracked declaration (#46483)': 6,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 7;
+const SELF_TEST_BATTERY_FLOOR = 8;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -3532,6 +3592,84 @@ function selfTest() {
     }
   });
 
+  // -- `--check-budgets` over a tree (#46483) -------------------------------
+  battery('every tracked declaration (#46483)');
+  {
+    const good = fileWith(declare(30));
+    const tree = {
+      'a/good.test.ts': good,
+      'a/none.test.ts': fileWith('// nothing declared'),
+      'a/class.test.ts': fileWith(declare(30, 'one boot for the whole file')),
+      'b/grid.spec.tsx': fileWith(declare(45)),
+      'b/notes.md': declare(45),
+      'b/helper.ts': fileWith(declare(45)),
+    };
+    const readTree = (names) => testBudgetHeaders(names, (f) => tree[f]);
+    check(() => {
+      // Every refusal is named, not the first alone, and only test files are asked.
+      const r = readTree(Object.keys(tree));
+      if (r.files !== 4 || r.declared !== 1 || r.problems.length !== 2) throw new Error(`check-budgets: the tree read ${JSON.stringify(r)}`);
+      if (!r.problems[0].startsWith('a/class.test.ts:3: the class "one boot for the whole file"') || !r.problems[1].startsWith('b/grid.spec.tsx:3: ')) {
+        throw new Error(`check-budgets: the refusals read ${JSON.stringify(r.problems)}`);
+      }
+    });
+    // The mode end to end, over a real index: `write` is on disk, `track` in it.
+    const inRepo = (write, track, fn) => {
+      const root = mkdtempSync(path.join(tmpdir(), 'check-budgets-'));
+      const git = (...args) => {
+        const r = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+        if (r.status !== 0) throw new Error(`check-budgets fixture: git ${args.join(' ')} failed: ${r.stderr}`);
+      };
+      try {
+        for (const f of write) {
+          mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+          writeFileSync(path.join(root, f), tree[f]);
+        }
+        git('init', '-q');
+        if (track.length > 0) git('add', '-f', ...track);
+        return fn(root);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+    const run = (root) => {
+      const lines = [];
+      const say = (l) => lines.push(l);
+      return { code: checkBudgetsMain({ root, log: say, error: say }), text: lines.join('\n') };
+    };
+    check(() => {
+      const r = inRepo(Object.keys(tree), Object.keys(tree), run);
+      if (r.code !== 1 || !r.text.includes('a/class.test.ts:3: ') || !r.text.includes('b/grid.spec.tsx:3: ')) {
+        throw new Error(`check-budgets: two bad headers exited ${r.code}: ${r.text}`);
+      }
+    });
+    check(() => {
+      // The control: the same tree with the two bad files out of the index is green.
+      const r = inRepo(Object.keys(tree), ['a/good.test.ts', 'a/none.test.ts', 'b/notes.md', 'b/helper.ts'], run);
+      if (r.code !== 0 || !r.text.includes('1 declaration(s) in 2 tracked test files')) throw new Error(`check-budgets: a clean index exited ${r.code}: ${r.text}`);
+    });
+    check(() => {
+      // No declaration anywhere, and no test file at all, are refusals.
+      for (const track of [['a/none.test.ts'], ['b/notes.md']]) {
+        const msg = inRepo(track, track, (root) => refusalOf(() => run(root)));
+        if (!msg?.includes('nothing was checked')) throw new Error(`check-budgets: an index of ${track} read as ${msg}`);
+      }
+    });
+    check(() => {
+      // A tracked test file that is not on disk is a refusal, never a skip.
+      const msg = inRepo(['a/good.test.ts', 'a/none.test.ts'], ['a/good.test.ts', 'a/none.test.ts'], (root) => {
+        rmSync(path.join(root, 'a/none.test.ts'));
+        return refusalOf(() => run(root));
+      });
+      if (!msg?.includes('ENOENT')) throw new Error(`check-budgets: a missing tracked file read as ${msg}`);
+    });
+    check(() => {
+      // A directory git cannot list is a refusal.
+      const msg = refusalOf(() => run(path.join(tmpdir(), 'check-budgets-no-such-directory')));
+      if (!msg?.includes('git ls-files failed')) throw new Error(`check-budgets: an unlistable root read as ${msg}`);
+    });
+  }
+
   // -- The floor: every declared battery RAN, and ran its cases (#13489) ----
   //
   // Evaluated after every battery has had its chance and BEFORE the verdict, so
@@ -3744,6 +3882,11 @@ function main() {
   }
   if (argv.includes('--diff')) {
     process.exitCode = diffMain(argv);
+    return;
+  }
+  if (argv.includes('--check-budgets')) {
+    if (argv.length > 1) throw new Error(`--check-budgets takes no other argument: ${argv.join(' ')}`);
+    process.exitCode = checkBudgetsMain();
     return;
   }
   let out = DEFAULT_OUT;

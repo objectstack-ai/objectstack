@@ -1,5 +1,4 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 60 — four in-process boots over a SQLite file, each composing what `os serve` mounts around a host config (plugin-auth among it, imported cold on the first)
 
 /**
  * A host plugin whose `dependencies` name the sign-in plugin, on the boot the
