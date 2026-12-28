@@ -961,7 +961,7 @@ function creditDerivedInlineGrid(
  * [#32256] Credit an inline grid's line-position field, on the child object.
  *
  * `deriveInlineGridSortField` (`@objectstack/spec/data`) is the renderer's
- * rule: the first child field, in field-map order, whose name is a
+ * rule: the first `number` child field, in field-map order, whose name is a
  * sort-position name. The grid writes each line's position into it on
  * drag-reorder and orders the child rows by it when it loads them, so the
  * field is read wherever the grid is drawn — a behaviour site, as a view's

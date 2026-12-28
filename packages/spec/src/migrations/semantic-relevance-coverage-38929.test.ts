@@ -435,6 +435,7 @@ const FIELD = [
   'master-detail-related-list-tab-by-default',
   'body-table-currency-total-needs-sum-roll-up',
   'stored-expression-reads-a-left-out-field-as-null',
+  'line-position-field-is-a-number',
   'transfer-cascade-never-offered-refused',
   'transfer-cascade-publish-door-refused',
   'publish-refuses-data-model-fields-that-save-and-do-not-work',
