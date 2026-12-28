@@ -224,6 +224,6 @@ export async function companyNamingVerdict(
   if (!verdicts?.includes(false)) return null;
   const refusal = companyNamingRefusal(ctx, write, 'record_company_assign_denied');
   return verdicts.map((admitted) => (admitted ? null : {
-    admitted: false, field: COMPANY_FIELD, code: refusal.code, message: refusal.userMessage ?? refusal.message,
+    admitted: false, field: refusal.field, code: refusal.code, message: refusal.userMessage ?? refusal.message,
   }));
 }

@@ -542,19 +542,20 @@ export function companyNamingRefusal(
   ctx: PluginContext,
   write: { object: string; operation: string; context?: any },
   messageKey: 'record_company_assign_denied' | 'record_company_unreached',
-): PermissionDeniedError & { userMessage?: string } {
+): PermissionDeniedError & { userMessage?: string; field: string } {
   const { object, operation, context } = write;
   const reached = "a caller reaches the companies of the business units they are a member of and those of a position " +
     "whose write scope on the object is 'company', and every company with the write scope 'org' or modifyAllRecords";
-  return withUserMessage(
+  // `field` names the cell in an import's report, as a finding of the engine's does.
+  return Object.assign(withUserMessage(
     new PermissionDeniedError(
       `[Security] Access denied: 'owning_company_id' on '${object}' — ` + (messageKey === 'record_company_assign_denied'
         ? `a create may name only a company its caller reaches: ${reached}. Leave it out to let the platform fill it in`
         : `a move needs both companies in reach, the one the record is in and the one it goes to: ${reached}`),
-      { operation, object, positions: context?.positions ?? [], permissionSets: context?.permissions ?? [], field: SystemFieldName.OWNING_COMPANY_ID },
+      { operation, object, positions: context?.positions ?? [], permissionSets: context?.permissions ?? [] },
     ),
     userFacingDenialMessage(ctx, messageKey, denialLocalesOf(context)),
-  );
+  ), { field: SystemFieldName.OWNING_COMPANY_ID });
 }
 
 /**

@@ -143,7 +143,8 @@ describe('[#44086] a business unit gets another kind or another parent', () => {
     expect(await companyOf(ACCOUNT, account)).toBe('ucc_east');
     expect(await companyOf(ACCOUNT, await create(ACCOUNT, {}))).toBe('ucc_south');
 
-    const report = await call(zhang, 'POST', `${ACCOUNT}/move-company`, { ids: [account], companyId: 'ucc_south', details: [CONTACT] });
+    // As the Console does it: by the administrator who saved the unit, whatever company they belong to.
+    const report = await call(admin, 'POST', `${ACCOUNT}/move-company`, { ids: [account], companyId: 'ucc_south', details: [CONTACT] });
     expect(report).toMatchObject({ updated: 1, failed: 0 });
     expect(await companyOf(CONTACT, contact)).toBe('ucc_south');
   });
