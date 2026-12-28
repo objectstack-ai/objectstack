@@ -29,7 +29,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Datensatz",
-        help: "Primärschlüssel des geteilten Datensatzes in object_name"
+        help: "ID des geteilten Datensatzes. Sein Objekt steht unter „Objekt“."
       },
       recipient_type: {
         label: "Empfängertyp",
@@ -220,11 +220,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objekt",
-        help: "Kurzer Objektname des geteilten Datensatzes (z. B. ai_conversation, contracts_contract)"
+        help: "Das Objekt, zu dem der freigegebene Datensatz gehört."
       },
       record_id: {
         label: "Datensatz",
-        help: "Primärschlüssel des geteilten Datensatzes in object_name"
+        help: "ID des geteilten Datensatzes. Sein Objekt steht unter „Objekt“."
       },
       permission: {
         label: "Berechtigung",

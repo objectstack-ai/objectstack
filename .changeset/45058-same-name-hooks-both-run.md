@@ -16,7 +16,7 @@ Before, only one of them ran, and nothing said so:
 
 **Check on upgrade.** A saved hook that did not run for this reason starts to run. List the hooks with `GET /api/v1/meta/hook` and look for a name that two packages hold, for example a package and its duplicate: a duplicated package's hook usually keeps its name. If you do not want one, delete it: `DELETE /api/v1/meta/hook/NAME?package=PACKAGE`.
 
-The list leaves out the hooks of a package that is switched off, and such a hook starts to run too, because switching a package off does not stop its hooks (#45495). `GET /api/v1/packages` shows which packages are off; switch one on to see its hooks.
+The list leaves out the hooks of a package that is switched off. Such a hook does not run while its package is off (#45495), and starts to run when the package is switched on. `GET /api/v1/packages` shows which packages are off; switch one on to see its hooks.
 
 **Order on one object.** `priority` decides, lower first, whichever package holds the hook. Between a saved hook and a hook of an installed package at the same priority the order is not fixed, and it was not before: it can change with a restart. Set `priority` where the order matters.
 

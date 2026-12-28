@@ -204,6 +204,17 @@ const invoice = {
   },
 };
 
+/** A number each company's own system issues: unique per company (ADR-0120, note of 2026-12-27). */
+const bill = {
+  name: 'bill',
+  label: 'Bill',
+  fields: {
+    id: text('id'),
+    erp_ref: { name: 'erp_ref', type: 'text' as const, unique: 'company' as const },
+    organization_id: text('organization_id'),
+  },
+};
+
 /** A hierarchy: deleting an area clears the parent of the areas under it. */
 const area = {
   name: 'area',
@@ -239,7 +250,7 @@ async function makeEngine(options: { withBin?: boolean } = {}) {
   const driver = makeDriver();
   engine.registerDriver(driver, true);
   await engine.init();
-  const objects: any[] = [account, contact, task, customer, order, line, deal, invoice, area, branch, section];
+  const objects: any[] = [account, contact, task, customer, order, line, deal, invoice, bill, area, branch, section];
   if (options.withBin !== false) objects.push(bin);
   for (const o of objects) engine.registry.registerObject(o as any, '__test__');
   const dispatches: Dispatch[] = [];
@@ -474,6 +485,17 @@ describe("restoring another caller's entry (#30237 PR 4, Q5 = A)", () => {
     expect(entriesOf(driver)).toHaveLength(1);
   });
 
+  it('reads what the permission sets grant for an entry someone else deleted: the object gate asks `requiredPermissions`', async () => {
+    const { engine, driver } = await makeEngine();
+    const entryId = await deleteAcme(engine, driver);
+    const resolver = vi.fn(async (_context: unknown, options?: { readonly grantsOnly?: boolean }) =>
+      ({ account: { allowRead: options?.grantsOnly === true, manageRecycleBin: true } }));
+    engine.registerEffectiveObjectPermissionsResolver(resolver);
+
+    await expect(engine.restore(entryId, ORG1_OTHER)).resolves.toMatchObject({ recordId: 'acc1' });
+    expect(resolver.mock.calls.map(([, options]) => options)).toEqual([{ grantsOnly: true }]);
+  });
+
   it('restores the deleter\'s own entry with no resolver and no grant asked', async () => {
     const { engine, driver } = await makeEngine();
     const entryId = await deleteAcme(engine, driver);
@@ -565,6 +587,74 @@ describe('re-linking the references the delete cleared (ADR-0148 D2)', () => {
     ['multi, member held', { type: 'lookup', multiple: true }, ['a', 'b'], 'a', undefined],
   ])('relinkedValue: %s', (_label, field, current, value, expected) => {
     expect(relinkedValue(field, current, value)).toEqual(expected);
+  });
+});
+
+/** A link a restore puts back on another record follows the rule every write of a reference follows. */
+describe('re-linking a reference to a record the restorer can, or cannot, read', () => {
+  /** One object that points at itself both ways, so the two answers differ in nothing but the field. */
+  const zone = {
+    name: 'zone',
+    label: 'Zone',
+    fields: {
+      id: text('id'),
+      name: text('name'),
+      parent: { name: 'parent', type: 'tree' as const, deleteBehavior: 'set_null' },
+      related: { name: 'related', type: 'lookup' as const, reference: 'zone', deleteBehavior: 'set_null' },
+      organization_id: text('organization_id'),
+    },
+  };
+
+  /** `z1` sits under `top` and is deleted while `child` points at it by `field`; the restorer reads all but `hidden`. */
+  async function deleteReferenced(field: 'parent' | 'related', hidden: string[]) {
+    const made = await makeEngine();
+    const { engine, driver } = made;
+    engine.registry.registerObject(zone as any, '__test__');
+    driver.seed('zone', { id: 'top', name: 'Top', parent: null, related: null, organization_id: 'org_1' });
+    driver.seed('zone', { id: 'z1', name: 'One', parent: 'top', related: null, organization_id: 'org_1' });
+    driver.seed('zone', { id: 'child', name: 'Child', parent: null, related: null, [field]: 'z1', organization_id: 'org_1' });
+    await engine.delete('zone', { where: { id: 'z1' }, ...ORG1_USER });
+    expect(driver.rowOf('zone', 'child')[field]).toBeNull();
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      await next();
+      if (opCtx.object === 'zone' && opCtx.operation === 'find' && opCtx.context?.isSystem !== true) {
+        opCtx.result = opCtx.result.filter((r: Row) => !hidden.includes(String(r.id)));
+      }
+    });
+    return { ...made, entryId: entryOf(driver, 'z1').id as string };
+  }
+
+  it('a restorer who cannot read it: a `tree` and a `lookup` answer alike, the entry stays whole and nothing is written', async () => {
+    const answers: unknown[] = [];
+    for (const field of ['parent', 'related'] as const) {
+      const { engine, driver, published, entryId } = await deleteReferenced(field, ['z1']);
+      const before = structuredClone([driver.rowsOf('zone'), entriesOf(driver)]);
+      published.length = 0;
+
+      const error: any = await engine.restore(entryId, ORG1_USER).then(() => undefined, (e: unknown) => e);
+
+      expect(error).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field, code: 'reference_not_found' }] });
+      expect([driver.rowsOf('zone'), entriesOf(driver)]).toEqual(before);
+      expect(published.filter((e) => e.type === RECORD_RESTORED_EVENT)).toEqual([]);
+      answers.push(JSON.parse(JSON.stringify({ name: error.name, status: error.status, code: error.code, message: error.message, fields: error.fields })
+        .replaceAll(`"${field}"`, '"<field>"').replaceAll(`${field}:`, '<field>:')));
+    }
+    expect(answers[0]).toEqual(answers[1]);
+  });
+
+  it.each(['parent', 'related'] as const)('a restorer who can read it: `%s` is re-linked', async (field) => {
+    const { engine, driver, entryId } = await deleteReferenced(field, []);
+    await expect(engine.restore(entryId, ORG1_USER)).resolves.toMatchObject({ relinked: 1 });
+    expect(driver.rowOf('zone', 'child')).toMatchObject({ [field]: 'z1' });
+    expect(entriesOf(driver)).toEqual([]);
+  });
+
+  it('a restored record keeps the parent it had, whether the restorer can read that parent or not', async () => {
+    for (const hidden of [[], ['top']]) {
+      const { engine, driver, entryId } = await deleteReferenced('parent', hidden);
+      await engine.restore(entryId, ORG1_USER);
+      expect(driver.rowOf('zone', 'z1')).toMatchObject({ parent: 'top' });
+    }
   });
 });
 
@@ -804,6 +894,23 @@ describe('the refusals (409, ADR-0148 D2): nothing is written and the entry stay
     const entryId = await deleteAcme(engine, driver);
     driver.seed('account', { id: 'acc9', name: 'Elsewhere', code: 'ACME', organization_id: 'org_2' });
     await expect(engine.restore(entryId, SYSTEM)).resolves.toMatchObject({ recordId: 'acc1' });
+  });
+
+  it.each([
+    ['the same company', 'bu_a', 'bu_a', true],
+    ['another company', 'bu_a', 'bu_b', false],
+    ['no company, as the deleted one', null, null, true],
+    ['no company, the deleted one having one', 'bu_a', null, false],
+    ['a company, the deleted one having none', null, 'bu_a', false],
+  ])('RESTORE_UNIQUE_VALUE_TAKEN: a value unique per company, held in %s', async (_where, deleted, live, refused) => {
+    const { engine, driver } = await makeEngine();
+    driver.seed('bill', { id: 'b1', erp_ref: 'INV-001', owning_company_id: deleted, organization_id: 'org_1' });
+    await engine.delete('bill', { where: { id: 'b1' }, ...ORG1_USER });
+    const entryId = entryOf(driver, 'b1').id as string;
+    driver.seed('bill', { id: 'b2', erp_ref: 'INV-001', owning_company_id: live, organization_id: 'org_1' });
+    const restored = engine.restore(entryId, ORG1_USER);
+    if (refused) await expect(restored).rejects.toMatchObject({ code: 'RESTORE_UNIQUE_VALUE_TAKEN', object: 'bill', recordId: 'b1', field: 'erp_ref' });
+    else await expect(restored).resolves.toMatchObject({ recordId: 'b1' });
   });
 
   it('RESTORE_UNIQUE_VALUE_TAKEN: a live row holds the id', async () => {

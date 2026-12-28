@@ -493,8 +493,8 @@ export interface RecordFileAccessDeps {
     attachFileAs(input: AttachFileInput, context: ExecutionContext): Promise<AttachedFile>;
     assertMayAttach(parentObject: string, parentId: string, context: ExecutionContext): Promise<void>;
   };
-  /** The download door's verdict on one file for one resolved caller (`judgeFileRead`). */
-  judgeFileRead(file: FileRecord, context: ExecutionContext): Promise<'allow' | 'deny'>;
+  /** The download door's verdict on one file for one resolved caller (`judgeFileAccess`); `'view'`: read it, take no copy. */
+  judgeFileRead(file: FileRecord, context: ExecutionContext): Promise<'allow' | 'view' | 'deny'>;
   /** The download doors' servability rule (committed, or a tombstone something still holds). */
   isServable(file: FileRecord): Promise<boolean>;
   /**
@@ -956,7 +956,8 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
       refuse('FILE_NOT_FOUND', 404, 'File not found or not downloadable');
     }
     // The download door's verdict, for the same caller.
-    if (file.acl !== 'public_read' && (await this.deps.judgeFileRead(file, caller)) !== 'allow') {
+    const verdict = file.acl === 'public_read' ? 'allow' : await this.deps.judgeFileRead(file, caller);
+    if (verdict === 'deny') {
       if (located.attachmentId !== undefined) {
         refuse('ATTACHMENT_DOWNLOAD_DENIED', 403, 'You do not have access to a record this file is attached to');
       }
@@ -972,7 +973,9 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
       if (read.byteLength <= maxBytes) bytes = read;
     }
     const ttl = this.deps.getDownloadTtl();
-    const url = await mintDownloadUrl(storage, file, ttl);
+    // [#46121] A caller who may view the file and not download it is given its
+    // content to read and no link to the file.
+    const url = verdict === 'allow' ? await mintDownloadUrl(storage, file, ttl) : null;
     return {
       ...entry,
       maxBytes,

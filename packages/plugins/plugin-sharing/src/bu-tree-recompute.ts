@@ -101,7 +101,9 @@
  * left it.
  */
 
+import { storedHookRow } from '@objectstack/core';
 import type { SharingRuleRow, SharingRuleRecipientType } from '@objectstack/spec/contracts';
+import { canHaveChanged } from './stored-change.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
@@ -145,7 +147,7 @@ export const BU_GRAPH_OBJECTS = ['sys_business_unit', 'sys_business_unit_member'
  * filter that stops descent and blanks an inactive seed) and
  * `organization_id` (the tenant scope every BU query is predicated on).
  *
- * A patch touching none of them — a rename, a new `manager_user_id`, an icon —
+ * An update that changed none of them — a rename, a new `manager_user_id`, an icon —
  * cannot change who the rule expands to, so it is skipped. Anything this
  * cannot read confidently is treated as "might have" and recomputed.
  */
@@ -205,7 +207,7 @@ export interface BuTreeRecomputeRuleService {
  * a fresh pass rather than being swallowed by the one that is already past
  * reading the tree.
  */
-const pendingRegrants = new Set<string>();
+const pendingRegrants = new Map<string, { withdrawalFailed: boolean }>();
 
 /** Test seam: are any coalesced re-grants outstanding? */
 export function pendingBuTreeRegrants(): number {
@@ -215,17 +217,16 @@ export function pendingBuTreeRegrants(): number {
 /**
  * Could this write have changed a BU-tree recipient expansion?
  *
- * Inserts and deletes always could. An update is judged on the columns its
- * patch carries, and anything unreadable (a non-object payload, an absent one)
- * answers `true` — "we cannot tell" must never collapse into "nothing
- * changed", which is the direction that silently skips the revocation.
+ * Inserts and deletes always could. An update is judged on its stored row
+ * before and after ({@link canHaveChanged}), whatever an app's hook answered,
+ * and anything unreadable answers `true` — "we cannot tell" must never collapse
+ * into "nothing changed", which is the direction that silently skips the
+ * revocation.
  */
 export function writeCanChangeExpansion(objectName: string, event: string, hookCtx: any): boolean {
   if (event !== 'afterUpdate') return true;
-  const data = hookCtx?.input?.data;
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return true;
   const fields = objectName === 'sys_business_unit' ? BU_EXPANSION_FIELDS : MEMBER_EXPANSION_FIELDS;
-  return fields.some((f) => Object.prototype.hasOwnProperty.call(data, f));
+  return canHaveChanged(storedHookRow(hookCtx), hookCtx?.input?.data, fields);
 }
 
 /**
@@ -268,10 +269,15 @@ export function bindBusinessUnitTreeRecompute(
    * (matched records × recipients), and a write path must not carry it. Inside
    * a transaction it is called after the commit.
    */
-  const queueRegrant = (rule: SharingRuleRow): void => {
+  const queueRegrant = (rule: SharingRuleRow, withdrawalFailed: boolean): void => {
     const ruleId = String(rule.id);
-    if (pendingRegrants.has(ruleId)) return;
-    pendingRegrants.add(ruleId);
+    const waiting = pendingRegrants.get(ruleId);
+    if (waiting) {
+      waiting.withdrawalFailed ||= withdrawalFailed;
+      return;
+    }
+    const pass = { withdrawalFailed };
+    pendingRegrants.set(ruleId, pass);
     ruleRegrantQueue.enqueue(
       async () => {
         // Released first: a BU write landing during this pass must be able to
@@ -282,6 +288,16 @@ export function bindBusinessUnitTreeRecompute(
       (err: any) => {
         pendingRegrants.delete(ruleId);
         if (err instanceof RulePassUnconfirmedError) return; // already reported, naming the rule and the remedy
+        if (pass.withdrawalFailed) {
+          reportError(
+            logger,
+            `[sharing-rule] the grants sharing rule '${String(rule.name ?? ruleId)}' no longer gives after a business-unit write could not ` +
+              'be withdrawn, and its pass in the background failed too, so people it no longer reaches may keep them ' +
+              `until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+            { rule: rule.name ?? ruleId, error: err?.message },
+          );
+          return;
+        }
         logger?.warn?.(
           '[sharing-rule] business-unit re-grant failed — recipients who moved INTO a shared subtree stay '
             + 'without access until the next reconcile (any sharing-rule write, or a restart); grants that '
@@ -293,8 +309,8 @@ export function bindBusinessUnitTreeRecompute(
   };
 
   /**
-   * Withdraw one rule's grants from the recipients it no longer reaches.
-   * Never throws: one rule failing must not stop the next, or the remaining
+   * Withdraw one rule's grants from the recipients it no longer reaches;
+   * `false` when that failed. Never throws: one rule failing must not stop the next, or the remaining
    * rules' stale grants would stay in place, which is the direction this whole
    * module exists to prevent.
    */
@@ -303,7 +319,7 @@ export function bindBusinessUnitTreeRecompute(
     objectName: string,
     event: string,
     committed: boolean,
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     try {
       const retired = await service.revokeRuleGrantsForRetiredRecipients(rule);
       if (retired > 0) {
@@ -313,6 +329,7 @@ export function bindBusinessUnitTreeRecompute(
           { rule: rule.name ?? rule.id, object: objectName, event, recipientsRetired: retired },
         );
       }
+      return true;
     } catch (err: any) {
       if (committed) {
         reportError(
@@ -321,17 +338,21 @@ export function bindBusinessUnitTreeRecompute(
             `no longer gives failed, so its grants may not match the rule until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
           { rule: rule.name ?? rule.id, object: objectName, event, error: err?.message },
         );
-        return;
+        return false;
       }
       logger?.warn?.(
-        '[sharing-rule] business-unit revocation failed — this rule may still grant access to '
-          + 'recipients it no longer reaches until the next reconcile',
+        '[sharing-rule] business-unit revocation failed inside a transaction — this rule may still grant access to '
+          + 'recipients it no longer reaches until the run after the commit, or the next reconcile',
         { rule: rule.name ?? rule.id, object: objectName, error: err?.message },
       );
+      return false;
     }
   };
 
-  /** Which halves one recompute runs, and whether the write it follows has already committed. */
+  /**
+   * Which halves one recompute runs, and whether the write it follows has already
+   * committed: in the run after a commit, and in the one run of a write with no transaction.
+   */
   interface Halves { readonly revoke: boolean; readonly regrant: boolean; readonly committed: boolean }
 
   const recompute = async (objectName: string, event: string, halves: Halves): Promise<void> => {
@@ -355,33 +376,40 @@ export function bindBusinessUnitTreeRecompute(
     await service.oweWholePass?.(affected.map((rule) => String(rule.id)));
     for (const rule of affected) {
       // Safety half — synchronous and complete.
-      if (halves.revoke) await withdrawRetired(rule, objectName, event, halves.committed);
+      const withdrawn = !halves.revoke || await withdrawRetired(rule, objectName, event, halves.committed);
       // Restoration half — queued, coalesced, never awaited.
-      if (halves.regrant) queueRegrant(rule);
+      if (halves.regrant) queueRegrant(rule, !withdrawn);
     }
   };
 
+  /** A recompute that could not start, after its write has committed: which rules it owes is not known. */
+  const reportNotRecomputed = (objectName: string, event: string, err: any): void => reportError(
+    logger,
+    `[sharing-rule] a write to '${objectName}' committed, and the sharing rules reading the business-unit tree ` +
+      `could not be recomputed, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
+    { object: objectName, event, error: err?.message },
+  );
+
   const onGraphWrite = (objectName: string, event: string) => async (hookCtx: any): Promise<void> => {
+    const open = awaitsCommit(engine);
     try {
       if (!writeCanChangeExpansion(objectName, event, hookCtx)) return;
-      const open = awaitsCommit(engine);
       if (open) {
         await repeatAfterCommit(engine, hookCtx, `bu-tree:${objectName}`, [], async () => {
           try {
             await recompute(objectName, event, { revoke: event !== 'afterInsert', regrant: true, committed: true });
           } catch (err: any) {
-            reportError(
-              logger,
-              `[sharing-rule] a write to '${objectName}' committed, and the sharing rules reading the business-unit tree ` +
-                `could not be recomputed, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
-              { object: objectName, event, error: err?.message },
-            );
+            reportNotRecomputed(objectName, event, err);
           }
         });
       }
-      await recompute(objectName, event, { revoke: true, regrant: !open, committed: false });
+      await recompute(objectName, event, { revoke: true, regrant: !open, committed: !open });
     } catch (err: any) {
       // A hook must not fail an operator's write.
+      if (!open) {
+        reportNotRecomputed(objectName, event, err);
+        return;
+      }
       logger?.warn?.('[sharing-rule] business-unit recompute failed', {
         object: objectName,
         event,

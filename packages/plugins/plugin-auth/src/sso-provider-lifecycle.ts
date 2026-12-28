@@ -132,6 +132,7 @@ import {
   SSO_MAPPING_SOURCE_KIND,
   ssoGroupProjectionReason,
 } from './scim-group-projection.js';
+import { settleTogether } from './settle-together.js';
 import { SSO_PROVIDER_OBJECT } from './sso-client-secret.js';
 import { SESSION_PROVIDER_RECORDED_FIELD, SESSION_SSO_PROVIDER_FIELD } from './sso-session-provider.js';
 import { revokeSessionsAndApiKeys, SSO_PROVIDER_DELETED_REVOKE_REASON } from './forced-reset-revocation.js';
@@ -1141,17 +1142,20 @@ export async function sweepDeletedSsoProviderAccess(
     return (providerId: string | undefined) => !!providerId && !before.has(providerId) && !after.has(providerId);
   };
 
-  let removedGrants = 0;
-  if (registered(engine, GRANT_OBJECT)) {
+  const sweepGrants = async (): Promise<number> => {
+    let removedGrants = 0;
+    if (!registered(engine, GRANT_OBJECT)) return removedGrants;
     const markers = [...before].map(ssoGroupProjectionReason);
     const where = { reason: { $startsWith: SSO_GRANT_REASON_HEAD, ...(markers.length > 0 ? { $nin: markers } : {}) } };
     await eachPage(reader, GRANT_OBJECT, where, ['id', 'organization_id', 'reason'], async (page) => {
       const gone = await goneNow();
       removedGrants += await deleteGrants(engine, page.filter((row) => gone(markerProvider(row.reason))));
     });
-  }
-  let revokedSessions = 0;
-  if (registered(engine, SESSION_OBJECT)) {
+    return removedGrants;
+  };
+  const sweepSessions = async (): Promise<number> => {
+    let revokedSessions = 0;
+    if (!registered(engine, SESSION_OBJECT)) return revokedSessions;
     const where = {
       [SESSION_SSO_PROVIDER_FIELD]: { $null: false, ...(before.size > 0 ? { $nin: [...before] } : {}) },
       revoked_at: { $null: true },
@@ -1160,7 +1164,10 @@ export async function sweepDeletedSsoProviderAccess(
       const gone = await goneNow();
       revokedSessions += await revokeSessions(engine, page.filter((row) => gone(text(row[SESSION_SSO_PROVIDER_FIELD]))), now);
     });
-  }
+    return revokedSessions;
+  };
+  // Two tables, side by side: a start waits for this, and for both to end even when one fails.
+  const [removedGrants, revokedSessions] = await settleTogether([sweepGrants(), sweepSessions()]);
   return { removedGrants, revokedSessions };
 }
 

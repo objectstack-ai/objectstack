@@ -35,8 +35,9 @@ import { isForOneSave, receiptOfSave, type EngineTransactionInfo, type EngineTra
 import { rollbackFailedRefusal, rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
 import { beginUnit } from './begin-unit.js';
+import { warmContextTimezone } from './context-timezone.js';
 import { beginShortUnit, endedEarly, opensShortUnit } from './short-unit.js';
-import { drainAwaitedRuns, drainBeforeCommit, isDetachedUnitHandle, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
+import { drainAwaitedRuns, drainBeforeCommit, isDetachedUnitHandle, isStoodInFor, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
 import { isClosedTrioHandle } from './engine-execute-transactions.js';
 import type { TransactionScope } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
@@ -52,6 +53,8 @@ export interface TransactionsSectionHost {
   datasourceNameOf: ObjectQL['datasourceNameOf'];
   readonly defaultDriver: ObjectQL['defaultDriver'];
   readonly drivers: ObjectQL['drivers'];
+  /** The engine itself: a moved body reads `this.facade` where the method read a bare `this` (#30020). */
+  readonly facade: ObjectQL;
   newTransactionScope: ObjectQL['newTransactionScope'];
   readonly openedUnits: ObjectQL['openedUnits'];
   runOpenedUnit: ObjectQL['runOpenedUnit'];
@@ -66,7 +69,7 @@ export class TransactionsSectionFacet {
    * [#44542] Called for one save (`saveUnitOf`, `@objectstack/core`), a driver that has
    * only short transactions opens one.
    */
-  static async transaction<T>(this: Pick<TransactionsSectionHost, 'defaultDriver' | 'drivers' | 'runOpenedUnit' | 'txStore' | 'warnTransactionUnsupported'>, callback: (trxCtx: any, info: EngineTransactionInfo) => Promise<T>, baseContext?: any, opts?: EngineTransactionOptions): Promise<T> {
+  static async transaction<T>(this: Pick<TransactionsSectionHost, 'defaultDriver' | 'drivers' | 'facade' | 'runOpenedUnit' | 'txStore' | 'warnTransactionUnsupported'>, callback: (trxCtx: any, info: EngineTransactionInfo) => Promise<T>, baseContext?: any, opts?: EngineTransactionOptions): Promise<T> {
     // ADR-0067 D2 — JOIN an already-open ambient transaction instead of
     // opening a nested driver transaction. A nested begin would acquire a
     // second connection (a deadlock on single-connection pools like the
@@ -109,6 +112,8 @@ export class TransactionsSectionFacet {
       // rollback the callback may promise on the strength of it.
       return callback(baseContext, { owned: false });
     }
+    // [#46215] Read before the lock is held, not under it.
+    if (shortUnit) await warmContextTimezone(this.facade, baseContext);
     const trx = shortUnit ? await beginShortUnit(drv, receiptOfSave(opts)) : await beginUnit(drv);
     const trxCtx = { ...(baseContext ?? {}), transaction: trx };
     // [#33760] The `async` after-hooks dispatched in this unit wait here for its outcome.
@@ -204,9 +209,12 @@ export class TransactionsSectionFacet {
    * dispatch (`unit-detach.ts`), primitive handles included. [#35149] Or one
    * `ScopedContext`'s discrete trio opened and has since committed or rolled
    * back (`isClosedTrioHandle`), so the two kinds of handle close alike.
+   * [ADR-0172 D2] Or the one a write named, inside the savepoint that write
+   * runs in (`isStoodInFor`): its transaction is open, and the ambient
+   * savepoint is to be used in its place.
    */
-  static isClosedUnitHandle(this: Pick<TransactionsSectionHost, 'openedUnits'>, handle: unknown): boolean {
-    if (isDetachedUnitHandle(handle)) return true;
+  static isClosedUnitHandle(this: Pick<TransactionsSectionHost, 'openedUnits' | 'txStore'>, handle: unknown): boolean {
+    if (isDetachedUnitHandle(handle) || isStoodInFor(this.txStore, handle)) return true;
     if (handle === null || (typeof handle !== 'object' && typeof handle !== 'function')) return false;
     const entry = this.openedUnits.get(handle);
     return entry !== undefined ? entry.transaction === undefined : isClosedTrioHandle(handle);

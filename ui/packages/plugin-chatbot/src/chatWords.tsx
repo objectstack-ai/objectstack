@@ -30,6 +30,7 @@ const CHAT_WORDS_DEFAULTS: Record<string, string> = {
   'chatWords.sourcesUsed_one': 'Used {{count}} source',
   'chatWords.sourcesUsed_other': 'Used {{count}} sources',
   'chatWords.parameters': 'Parameters',
+  'chatWords.notSentInPreview': 'Messages are sent only on the real page, not in this preview.',
   'chatWords.decision.submitting': 'Submitting decision…',
   'chatWords.decision.approving': 'Approving…',
   'chatWords.decision.rejecting': 'Rejecting…',

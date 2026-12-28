@@ -12,11 +12,23 @@
  */
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { CreatePackageDialog } from './PackagesPage';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
-afterEach(cleanup);
+// The dialog reads which namespaces are taken as it opens (objectstack#46286): none here.
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"success":true,"data":{"packages":[]}}')));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 function open() {
   render(<CreatePackageDialog open onOpenChange={vi.fn()} onCreated={vi.fn()} />);

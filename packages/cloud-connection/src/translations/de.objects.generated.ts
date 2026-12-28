@@ -89,7 +89,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       instance_created_at: {
         label: "Basiszeile erstellt am",
-        help: "Der created_at-Wert der Zeile der Basis im Paketspeicher, als die Kopie fertig war; eine spätere Basis mit derselben ID hat einen anderen."
+        help: "Wann das Basispaket erstellt wurde, beim Kopieren aus dem Paketspeicher gelesen. Eine später unter derselben ID erstellte Basis hat einen anderen Zeitpunkt."
       }
     }
   }

@@ -305,6 +305,11 @@ product's `list_price`.
   permission `editable: false`): the save would leave the value out, so the field
   stays as it was. The other targets of the same pick still fill. In a line-item grid
   the same holds for each line.
+- **Lock rule.** On a saved record, a pick fills no `target` whose `readonlyWhen` is true,
+  because the save would leave the value out. The rule is judged on the stored record and
+  on the record with the pick applied, the picked reference and the other filled values
+  included. A new record is not judged, so there the pick fills as usual. In a line-item
+  grid the same holds for each saved line.
 - **Client-side only.** The fill edits the form, and the filled value is saved as an
   ordinary write. Nothing on the write path reads the key: an import or an API
   write that sets the lookup fills nothing.
@@ -334,8 +339,8 @@ The key's full contract is in the [Field reference](/docs/references/data/field)
 `lookup` / `master_detail` to an id with no matching row in the target object is
 rejected with `400 VALIDATION_FAILED` and a `fields[]` entry whose `code` is
 `reference_not_found` (see the [error catalog](/docs/api/error-catalog)). A
-write that is not a system write may name, in a `lookup`, `master_detail` or
-`user` field, only a record its caller can read: one the caller cannot read is
+write that is not a system write may name, in a `lookup`, `master_detail`,
+`user` or `tree` field, only a record its caller can read: one the caller cannot read is
 rejected the same way, before the record's validation rules run. The
 same check runs on bulk updates. An update judges only the references it adds: a
 value the row already stores, carried back unchanged, is not judged again, so a

@@ -485,6 +485,19 @@ const zhHant = {
       },
     },
 
+    companies: {
+      title: "管到的公司",
+      hint: "每條職位分配管到哪些公司，由它的部門決定。這裡只是顯示出來；此人能看到哪些記錄，由其權限決定。",
+      covers: "管到{{companies}}",
+      none: "沒有管到任何公司",
+      unnamed: "你無權檢視名稱的公司",
+      showAll: "顯示全部公司",
+      followEach: "管到哪些公司，由每個人自己所在的部門決定。",
+      failed: "沒有讀到這些分配管到哪些公司。",
+      withoutPosition: "不經職位得到的權限",
+      sep: "、",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "開啟此頁需要 {{capability}} 權限，即進入應用搭建所需的權限。",
@@ -630,6 +643,7 @@ const zhHant = {
           own_and_reports: "本人及下屬負責的，加上預設可見的",
           unit: "本部門負責的，加上預設可見的",
           unit_and_below: "本部門及下級負責的，加上預設可見的",
+          company: "本公司的全部記錄，加上預設可見的",
           org: "全組織負責的，加上預設可見的",
           default: "按預設：{{owd}}",
           rowRule: "只有權限集{{sets}}的行級規則放行的記錄",
@@ -918,6 +932,7 @@ const zhHant = {
         system: "系統功能", viewModifyAll: "「{{obj}}」的檢視全部或修改全部", viewAllFields: "「{{obj}}」的全部欄位",
         deleteTransfer: "「{{obj}}」的刪除、管理回收站或轉移", export: "「{{obj}}」的匯出", guestWildcard: "全部物件的權限",
         guestEdit: "「{{obj}}」的編輯", guestDeleteOwn: "「{{obj}}」裡刪除自己負責的記錄",
+        guestCompanyScope: "「{{obj}}」的記錄範圍「本公司」",
       },
       adj: {
         adjust: "調整", done: "結束調整", intro: "在 {{app}} 預設之上調整了 {{n}} 項", header: "已調整 {{count}} 處",

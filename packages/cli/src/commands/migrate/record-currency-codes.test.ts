@@ -26,6 +26,22 @@ import { probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { isExitSignal } from '../../utils/format.js';
 import { JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import { backfillRecordCurrencyCodes } from '@objectstack/objectql';
+// Pay the first transform of these dist-resolved workspace deps at MODULE LOAD: the
+// source under test reaches them through dynamic `import()`s (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-automation';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/service-storage';
+import '@objectstack/spec/migrations';
 
 vi.mock('../../utils/schema-migrate.js', () => ({ bootSchemaStack: vi.fn() }));
 vi.mock('../../utils/migrate-occupancy-gate.js', () => ({
@@ -56,6 +72,8 @@ vi.mock('@objectstack/objectql', async (importOriginal) => {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
+/** What the boot composed: no host config, and no install door to read installed apps through. */
+const NO_COMPOSITION = { plugins: [], hostConfigPath: null, hostConfigLoaded: false, hostConfigError: null, notes: [] };
 /** oclif builds its whole command table on the first `run()` in a process. */
 const RUN_TIMEOUT = 60_000;
 
@@ -83,6 +101,8 @@ const boot = (config?: Record<string, unknown>) => vi.mocked(bootSchemaStack).mo
   kernel: { getService: () => engine },
   dbLabel: 'test database',
   shutdown: vi.fn(async () => {}),
+  composition: NO_COMPOSITION,
+  flushSchemaDdl: vi.fn(async () => []),
 } as any);
 beforeEach(() => {
   vi.mocked(probeMigrationTarget).mockResolvedValue({ status: 'free' } as any);
@@ -330,11 +350,65 @@ describe('os migrate record-currency-codes', () => {
     expect(text).not.toContain('nothing to backfill');
   }, RUN_TIMEOUT);
 
+  it('--apply on a transport that cannot hold DDL back says, in both faces, that schema sync was skipped', async () => {
+    // `rewritingBoot(true)` asks for `skip-schema-sync`: on the Turso REMOTE transport the boot creates no
+    // table or column, so neither face may read as if it had.
+    const skipped = () => vi.mocked(bootSchemaStack).mockResolvedValue({
+      kernel: { getService: () => engine },
+      dbLabel: 'libsql://app.turso.io',
+      schemaSync: 'skipped',
+      shutdown: vi.fn(async () => {}),
+      composition: NO_COMPOSITION,
+      flushSchemaDdl: vi.fn(async () => []),
+    } as any);
+    skipped();
+    await MigrateRecordCurrencyCodes.run(['--json', '--apply', '--yes', ...NAMING], { root: CLI_ROOT });
+    const payload = JSON.parse(stdout.mock.calls.map((c: unknown[]) => String(c[0])).join(''));
+    expect(payload).toMatchObject({ apply: true, schemaSync: 'skipped' });
+
+    skipped();
+    await MigrateRecordCurrencyCodes.run(['--apply', '--yes', ...NAMING], { root: CLI_ROOT });
+    expect(printedLines().join('\n')).toContain('Schema sync was SKIPPED');
+
+    // The control: a boot that ran its sync carries no such key and no such line.
+    log.mockClear();
+    stdout.mockClear();
+    boot();
+    await MigrateRecordCurrencyCodes.run(['--json', '--apply', '--yes', ...NAMING], { root: CLI_ROOT });
+    expect(JSON.parse(stdout.mock.calls.map((c: unknown[]) => String(c[0])).join(''))).not.toHaveProperty('schemaSync');
+  }, RUN_TIMEOUT);
+
   it('on PostgreSQL the dry-run line names no switch', async () => {
     boot(POSTGRES_CONFIG);
     await MigrateRecordCurrencyCodes.run(NAMING, { root: CLI_ROOT });
     const lines = printedLines();
     expect(lines.find((line) => line.startsWith('Dry run —'))).toBe(DRY_RUN_LINE);
     expect(lines.join('\n')).not.toContain(JOURNAL_MODE_SWITCH_NOTE);
+  }, RUN_TIMEOUT);
+
+  const SKIPPED_SYNC_ROWS: [string, boolean][] = [['its walk throws', true]]; // the walk that returns: the case above
+  // [S2] The run a skipped sync breaks is the one whose walk then fails (a column this release declares and
+  // the remote lacks, read by name), so the note is printed before any work and the error document carries
+  // the key too. Both faces, on a walk that returns and on one that throws.
+  it.each(SKIPPED_SYNC_ROWS)('--apply on a transport that cannot hold DDL back says, in both faces, that schema sync was skipped when %s', async (_when, throws) => {
+    for (const asJson of [true, false]) {
+      stdout.mockClear();
+      log.mockClear();
+      vi.mocked(bootSchemaStack).mockResolvedValue({
+        kernel: { getService: () => engine },
+        dbLabel: 'libsql://app.turso.io',
+        schemaSync: 'skipped',
+        shutdown: vi.fn(async () => {}),
+        composition: NO_COMPOSITION,
+        flushSchemaDdl: vi.fn(async () => []),
+      } as any);
+      if (throws) vi.mocked(backfillRecordCurrencyCodes).mockRejectedValueOnce(new Error('no such column: opportunity.amount_currency'));
+      await MigrateRecordCurrencyCodes.run([...(asJson ? ['--json'] : []), '--apply', '--yes', ...NAMING], { root: CLI_ROOT }).catch(() => undefined);
+      if (asJson) {
+        expect((() => JSON.parse(stdout.mock.calls.map((c: unknown[]) => String(c[0])).join('')))()).toMatchObject({ schemaSync: 'skipped', ...(throws ? { error: 'no such column: opportunity.amount_currency' } : { apply: true }) });
+      } else {
+        expect((() => printedLines().join('\n'))()).toContain('Schema sync was SKIPPED');
+      }
+    }
   }, RUN_TIMEOUT);
 });

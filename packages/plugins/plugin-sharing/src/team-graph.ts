@@ -396,6 +396,49 @@ export async function holdsRole(
   return (rows ?? []).some((r) => String(r?.user_id ?? '') === userId && holdsRoleRow(r, roleName));
 }
 
+/**
+ * [#46325] One person's holding of several positions, teams or units, asked
+ * about one value at a time. Throws for a value whose answer was behind a read
+ * that failed, so it never says "not held" for one nobody could read.
+ */
+export type HeldBy = (value: string) => boolean;
+
+/**
+ * {@link teamHasMember} for several teams in one read: the same table, the same
+ * predicate and the same refusal of a failed read.
+ *
+ * ⛔ Not exported from the package index.
+ */
+export async function teamsHoldingUser(engine: SharingEngine, teamIds: readonly string[], userId: string): Promise<HeldBy> {
+  const rows = await readMembershipToCompletion(engine, {
+    object: 'sys_team_member',
+    where: { team_id: { $in: [...teamIds] }, user_id: userId },
+    fields: ['user_id', 'team_id'],
+    subject: `which of ${teamIds.length} teams user '${userId}' is a member of`,
+    kind: 'check',
+  });
+  const held = new Set((rows ?? []).filter((r) => String(r?.user_id ?? '') === userId).map((r) => String(r?.team_id ?? '')));
+  return (teamId) => held.has(teamId);
+}
+
+/**
+ * {@link holdsRole} for every role at once: the person's memberships in one
+ * read, each row's list read the same way.
+ *
+ * ⛔ Not exported from the package index.
+ */
+export async function rolesHeldBy(engine: SharingEngine, userId: string, organizationId?: string | null): Promise<HeldBy> {
+  const rows = await readMembershipToCompletion(engine, {
+    object: 'sys_member',
+    where: { ...(organizationId ? { organization_id: organizationId } : {}), user_id: userId },
+    fields: ['user_id', 'role'],
+    subject: `the roles of user '${userId}'${organizationId ? ` in organization '${organizationId}'` : ''}`,
+    kind: 'check',
+  });
+  const held = new Set((rows ?? []).filter((r) => String(r?.user_id ?? '') === userId).flatMap((r) => membershipRolesOf(r?.role)));
+  return (role) => held.has(role);
+}
+
 export class TeamGraphService implements ITeamGraphService {
   private readonly engine: SharingEngine;
   private readonly organizationId: string | null;

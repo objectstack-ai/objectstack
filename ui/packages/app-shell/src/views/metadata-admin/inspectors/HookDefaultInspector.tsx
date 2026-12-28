@@ -91,6 +91,7 @@ const WRITE_EVENTS = [
   'beforeInsert', 'afterInsert',
   'beforeUpdate', 'afterUpdate',
   'beforeDelete', 'afterDelete',
+  'beforeRestore', 'afterRestore',
   'beforeUpdateMany', 'afterUpdateMany',
   'beforeDeleteMany', 'afterDeleteMany',
 ];
@@ -330,6 +331,9 @@ export function HookDefaultInspector({
   // A single object → give ConditionBuilder its fields; '*' / multi → raw mode.
   const conditionObject = !allObjects && objectNames.length === 1 ? objectNames[0] : undefined;
   const language = typeof body.language === 'string' ? (body.language as string) : 'expression';
+  // A hook this reader cannot edit, whose stored body carries no `source` key:
+  // the body as a reader who is no author is served it.
+  const servedWithoutSource = !!readOnly && !!draft.body && typeof draft.body === 'object' && !('source' in body);
   const fallbackSchema = serverSchema as Record<string, unknown> | undefined;
   // objectstack#36725 — the served rows of SERVED_ROW_FIELDS, for the keys the
   // served schema declares, as a one-section form over the same schema.
@@ -503,6 +507,15 @@ export function HookDefaultInspector({
         />
         <div className="space-y-1">
           <Label className="text-xs text-muted-foreground">{tr('engine.inspector.hook.handlerBody')}</Label>
+          {servedWithoutSource ? (
+            // Handler source is served to authors: any other reader is served
+            // the body without its `source`, and the hook still has a handler.
+            // The action preview's own sentence, never an empty box, which
+            // reads as a hook without code.
+            <div data-testid="hook-body-without-source" className="text-xs font-mono text-muted-foreground">
+              {tr('engine.actionPreview.handler.scriptBody')}
+            </div>
+          ) : (
           <Textarea
             data-testid="hook-body-source"
             value={typeof body.source === 'string' ? (body.source as string) : ''}
@@ -513,6 +526,7 @@ export function HookDefaultInspector({
             placeholder={language === 'expression' ? 'record.amount >= 0' : '// (ctx) => { ... }\nreturn;'}
             className="text-xs font-mono"
           />
+          )}
           <div className="text-[11px] text-muted-foreground/70">
             {language === 'expression'
               ? tr('engine.inspector.hook.bodyHint.expression')

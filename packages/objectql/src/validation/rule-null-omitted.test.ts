@@ -85,4 +85,21 @@ describe('validation: a `conditional` whose `when` tests an own nullable field (
     expect(verdict('record.a != null', { then: quiet, otherwise: over }, {})).toBe('unevaluable');
     expect(verdict('!isBlank(record.?a)', { then: over }, {})).toBe('unevaluable');
   });
+
+  it('[#44585] in one predicate, a test of the optional read still reaches the operator with null; a plain one does not', () => {
+    const inOne = (test: string) => ({ then: { name: 'one', type: 'script', condition: `${test} && record.a < 1`, message: 'A must be at least 1' } });
+    for (const data of [{}, { a: null }]) {
+      expect(verdict('true', inOne('!isBlank(record.?a)'), data)).toBe('unevaluable');
+      expect(verdict('true', inOne('record.?a != null'), data)).toBe('unevaluable');
+      expect(verdict('true', inOne('!isBlank(record.a)'), data)).toBe('saved');
+    }
+    // `!= null` has no overload for the optional, so that spelling faults on a filled field too.
+    expect(verdict('true', inOne('record.?a != null'), { a: 5 })).toBe('unevaluable');
+  });
+
+  it('[#44585] a hop through a reference the `when` tests on the optional read is refused while it is empty', () => {
+    const hop = { then: { name: 'hop', type: 'script', condition: "record.a.n == 'x'", message: 'never' } };
+    expect(verdict('!isBlank(record.?a)', hop, {})).toBe('unevaluable');
+    expect(verdict('!isBlank(record.a)', hop, {})).toBe('saved');
+  });
 });

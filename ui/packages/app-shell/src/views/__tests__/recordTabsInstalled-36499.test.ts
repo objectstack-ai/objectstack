@@ -114,6 +114,15 @@ describe('what a save writes into the pair', () => {
     expect(entries).toContain('sys_attachment');
   });
 
+  it('a rename keeps where the stored entry\'s rows lead, the pair\'s own or the owner\'s (objectstack#46178)', () => {
+    const recordLink = { recordId: 'company' };
+    const draft = editRecordTabsDraft(initial, { kind: 'rename', id: 'contact.lead', label: 'People' });
+    const stored = [{ list: 'contact', label: 'Contacts', recordLink }];
+    const renamed = { list: 'contact', label: 'People', recordLink };
+    expect(installedTabsEntries(draft, catalog, { extension: stored, owner: OWNER_STORED }, initial)).toContainEqual(renamed);
+    expect(installedTabsEntries(draft, catalog, { extension: undefined, owner: stored }, initial)).toContainEqual(renamed);
+  });
+
   it('a stored entry naming no list the editor offers is kept as it was', () => {
     const entries = installedTabsEntries(initial, catalog, { extension: ['ghost', { list: 'phantom', hidden: true }], owner: OWNER_STORED }, initial);
     expect(entries).toContain('ghost');

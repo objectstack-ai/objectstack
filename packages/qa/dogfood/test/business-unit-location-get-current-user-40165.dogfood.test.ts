@@ -60,7 +60,7 @@ describe('[#40165] get_current_user answers the asker\'s location and its source
   };
 
   beforeAll(async () => {
-    stack = await bootShowcase({ extraPlugins: [new MCPServerPlugin()] });
+    stack = await bootShowcase({ companies: 'any-number', extraPlugins: [new MCPServerPlugin()] });
     await stack.signIn();
     ql = await stack.kernel.getServiceAsync('objectql');
     settings = await stack.kernel.getServiceAsync('settings');

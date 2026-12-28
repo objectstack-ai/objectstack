@@ -452,6 +452,13 @@ or photo per row without opening the row form (objectui#2360). Columns accept
 exported as `FileCell`). Auto-derived subform columns map `file`/`image`/
 `avatar` fields to file columns instead of dropping them.
 
+### The buttons of a line in line-item grids
+
+Open row, Duplicate row and Remove row stand at the grid's end edge. While the
+grid is wider than its box they stay there and the columns scroll beneath them;
+while columns remain past that edge a rule and a shadow mark it. A cell reached
+with Tab is scrolled clear of them.
+
 ### Cell panels in line-item grids
 
 `GridField` stays a typing-first grid: a text, number, currency, time or date

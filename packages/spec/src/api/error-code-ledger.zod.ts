@@ -643,6 +643,7 @@ export const ERROR_CODE_LEDGER = {
     // declaration. Provenance, not identity (see above).
     'FILES_DISABLED',
     'FILE_DOWNLOAD_DENIED',
+    'FILE_DOWNLOAD_NOT_PERMITTED',   // 403: the caller may read the file and not take a copy: the organization restricts downloads and they only view the record that holds it (#46121)
     'FILE_FIELD_BULK_WRITE_REFUSED', // a multi/predicate update wrote a file id into a file-class field (#7102)
     'FILE_NOT_FOUND',
     'INTERNAL',
@@ -666,6 +667,7 @@ export const ERROR_CODE_LEDGER = {
     'PREVIEW_CONVERTER_TIMEOUT',     // 504: no answer within OS_STORAGE_PREVIEW_TIMEOUT_SECONDS (default 25 s, below the converter's own 30 s so this deadline fires first), counted from sending, queue wait included; recorded only on the file's second timeout in a row (same converter version, counted in process memory) where no other conversion from this process overlapped it; beside another conversion, or the first time, answered and not recorded. Limit: other processes sharing the converter are invisible, so two alone timeouts that both waited behind their work are still recorded
     'PREVIEW_CONVERTER_UNREACHABLE', // 502: no answer about the document: the request never arrived, or the converter or a proxy answered a status that is not the document's (401, 403, 404, 502, 504, …); not recorded
     'PREVIEW_GENERATING',            // 409: the redirecting route only (objectstack#42570): the copy is being made, so there is no link yet; carries Retry-After. `…/preview/url` answers the same state as a 202 success
+    'PREVIEW_LIMIT_REACHED',         // 403: the converter answered 402, whoever runs it counts conversions and this deployment's allowance for the month is used up; stored copies still open; not recorded. Not the standard QUOTA_EXCEEDED: that 429 sends the reader to try later, and here the next step is the download
     'PREVIEW_NOT_CONFIGURED',        // 404: no converter configured (or one that cannot be read) — Office files are download-only; no byte is read
     'PREVIEW_PASSWORD_PROTECTED',    // 422: the converter needs a password to open the document; recorded
     'PREVIEW_SOURCE_TOO_LARGE',      // 413: sys_file.size over OS_STORAGE_PREVIEW_MAX_SOURCE_MB, or unrecorded, judged before a byte is read; judged again on the bytes read
@@ -764,6 +766,7 @@ export const ERROR_CODE_LEDGER = {
   ],
   '@objectstack/plugin-sharing': [
     'AUDIENCE_NOT_ALLOWED',
+    'COMPANY_LIMIT_REACHED',      // [ADR-0117 D9] 403: the write would leave the organization with more companies than it may have (`company-limit-guard.ts`)
     'ELIGIBILITY_UNEVALUABLE',    // [#7861] publicSharing.eligibility would not compile / faulted on the record — refused, never issued past an unanswered policy
     'EXPIRED_OR_REVOKED',
     'EXPIRY_IN_PAST',
@@ -994,6 +997,11 @@ export const ERROR_CODE_LEDGER = {
     // message names the currency and the date. No 1:1 rate, later rate or empty
     // home amount is stored in its place. Fixed by adding a rate row.
     'ERR_EXCHANGE_RATE_MISSING',
+    // [#45882] A `beforeRestore` hook changed the record a recycle-bin restore
+    // writes back as it was deleted (`restoredRowChangedRefusal`,
+    // `recycle-bin/restore-hooks.ts`). Nothing is restored. The hook needs the
+    // fix, not the caller, so it has no status of its own.
+    'ERR_HOOK_CHANGED_RESTORED_ROW',
     // [#8846] a `before*` hook moved or cleared the id the engine resolved a
     // by-id (or per-row predicate) write against — refused rather than
     // silently writing a different record (`HOOK_TARGET_REBIND_ERROR_CODE`,

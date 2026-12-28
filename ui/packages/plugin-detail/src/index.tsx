@@ -852,6 +852,7 @@ ComponentRegistry.register('related_list', RecordRelatedListRenderer, {
     // (what draws) and the console's `related-list-columns-optional-11613.test.ts`
     // (what compiles).
     { name: 'columns', type: 'array', of: 'string', description: 'Fields to display in the related list. Optional: without it, a `dataSource` binding that names a view supplies that view\'s columns, and with neither the list derives its columns from the related object (its `highlightFields`, otherwise its listable fields). Authored columns win over both.' },
+    { name: 'recordLink', type: 'object', description: 'Which record a row opens, in place of its own: `{ recordId }`, the name of a field of the related object that holds one record (`lookup`, `master_detail`, `user`, `tree`), such as `{ recordId: "purchase_bill" }` on a list of bill lines. The first column, a press on the row and the whole card on a phone open that record, and the card is titled by it. A row whose field is empty, or names a record the reader may not open, opens itself. Every row menu then offers Open, the row itself. The target object is not written: the field names it. Without this key, a row opens itself.' },
     { name: 'sort', type: 'array' },
     { name: 'limit', type: 'number', description: 'Records to display initially' },
     // `type: 'array'` matches the spec (`RecordRelatedListProps.filter` is

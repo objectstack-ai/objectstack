@@ -4,23 +4,25 @@
 // finding; the reasoning they used to carry is each id's `os explain` entry.
 // Their behaviour is pinned in `packages/cli/test/data-model-rules.test.ts` and
 // their `where` slot in `data-model-rule-where-slot.test.ts`; this file pins the
-// verdict SHAPE over every arm the three rules have — each spelling, a named
-// and an unnamed index, a declared tenant column, and all four scope quadrants
+// verdict SHAPE over every arm the rules have — each spelling, a named
+// and an unnamed index, a declared tenant column, and every pair of scopes
 // of the double declaration — and the explanation that took the rest.
 
 import { describe, expect, it } from 'vitest';
 
 import {
+  lintCompanyUniqueScope,
   lintLegacyOrganizationComposites,
   lintUniqueDeclarations,
   lintUnscopedDeclaredIndexes,
+  UNIQUE_COMPANY_WITHOUT_COMPANY,
   UNIQUE_DOUBLE_DECLARATION,
   UNIQUE_LEGACY_ORGANIZATION_COMPOSITE,
   UNIQUE_UNSCOPED_DECLARED_INDEX,
 } from './data-model-rules.js';
 import { explainRule } from './rule-explanations.js';
 
-const CONVERTED = [UNIQUE_UNSCOPED_DECLARED_INDEX, UNIQUE_DOUBLE_DECLARATION, UNIQUE_LEGACY_ORGANIZATION_COMPOSITE];
+const CONVERTED = [UNIQUE_UNSCOPED_DECLARED_INDEX, UNIQUE_DOUBLE_DECLARATION, UNIQUE_LEGACY_ORGANIZATION_COMPOSITE, UNIQUE_COMPANY_WITHOUT_COMPANY];
 
 const fired: Array<{ rule: string; message: string }> = [];
 const record = <T extends { rule: string; message: string }>(issues: T[]): T[] => {
@@ -109,6 +111,44 @@ describe('[#22161] one-line verdicts — the ADR-0120 uniqueness rules', () => {
     );
   });
 
+  it.each([
+    ['company', 'organization', 'per-organization', 'per-company'],
+    ['company', 'global', 'installation-wide', 'per-company'],
+    [true, 'company', 'per-organization', 'per-company'],
+    ['global', 'company', 'installation-wide', 'per-company'],
+  ])('unique/double-declaration: field %s beside index %s is a contradiction the wider one wins', (field, index, wider, narrower) => {
+    const [issue] = record(lintUniqueDeclarations(twice(field, index)));
+    expect(issue!.message).toContain(`CONTRADICT: the ${wider} one wins, so the ${narrower} intent is silently dead`);
+    expect(issue!.fix).toContain(`drop the ${narrower} side, or set \`unique: 'company'\` and drop the ${wider} one`);
+  });
+
+  it('unique/double-declaration: company on both sides is one index twice', () => {
+    const [issue] = record(lintUniqueDeclarations(twice('company', 'company')));
+    expect(issue!.message).toContain('both ask for per-company uniqueness: the same index declared twice');
+    expect(issue!.fix).toContain("`unique: 'company'` on 'sku' (preferred)");
+  });
+
+  it('unique/legacy-organization-composite: a company index that lists the organization column is not one', () => {
+    expect(lintLegacyOrganizationComposites([
+      { name: 'crm_invoice', fields: {}, indexes: [{ fields: ['organization_id', 'erp_ref'], unique: 'company' }] },
+    ])).toEqual([]);
+  });
+
+  it('unique/company-without-company: the field, the index and the extension, on an object without a company only', () => {
+    const body = { fields: { erp_ref: { type: 'text', unique: 'company' } }, indexes: [{ fields: ['a', 'b'], unique: 'company' }] };
+    const shared = { name: 'crm_rate', ownership: 'org', fields: {} };
+    expect(lintCompanyUniqueScope([{ name: 'crm_invoice', ...body }], [{ target: { name: 'crm_invoice', fields: {} }, path: 'objectExtensions[0]', body }])).toEqual([]);
+    const issues = record(lintCompanyUniqueScope([{ ...shared, ...body }], [{ target: shared, path: 'packages[1].manifest.objectExtensions[0]', body }]));
+    expect(issues.map((i) => i.path)).toEqual([
+      'objects[0].fields.erp_ref.unique', 'objects[0].indexes[0].unique',
+      'packages[1].manifest.objectExtensions[0].fields.erp_ref.unique', 'packages[1].manifest.objectExtensions[0].indexes[0].unique',
+    ]);
+    expect(issues.map((i) => i.severity)).toEqual(['error', 'error', 'error', 'error']);
+    expect(issues[0]!.message).toBe("Object `crm_rate` declares `unique: 'company'` on field `erp_ref`, but the platform writes no company on that object's records.");
+    expect(issues[2]!.message).toContain('The extension of object `crm_rate` declares');
+    expect(issues[0]!.fix).toBe("Declare `unique: 'organization'` (one holder per organization), or make the records user-owned.");
+  });
+
   it('every verdict the cases above fired is one line of at most 200 characters', () => {
     // The coverage control first: all three ids fired, so the shape assertion
     // below cannot pass over an empty or partial record.
@@ -134,6 +174,12 @@ describe('[#22161] one-line verdicts — the ADR-0120 uniqueness rules', () => {
         'physically stricter and wins',
         'REDUNDANT',
         '`unique/legacy-organization-composite`',
+      ],
+      [UNIQUE_COMPANY_WITHOUT_COMPANY]: [
+        '`owning_company_id`',
+        'never narrowed to another scope',
+        "`unique: 'organization'` keeps one holder per organization",
+        'the registry judges it at the merge',
       ],
       [UNIQUE_LEGACY_ORGANIZATION_COMPOSITE]: [
         'ADR-0120 S6',

@@ -35,7 +35,7 @@ import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
-import { PENDING_APPROVER_READ_KEPT_MS } from './pending-approver-read-grant.js';
+import { PENDING_APPROVER_READ_KEPT_MS, PENDING_APPROVER_READ_TOGETHER } from './pending-approver-read-grant.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { SysApprovalAction } from './sys-approval-action.object.js';
 import { SysApprovalApprover } from './sys-approval-approver.object.js';
@@ -420,11 +420,50 @@ describe('pendingApproverReadGrants — a held answer stands until something it 
     expect(rig.finds, 'read inside, so not served outside').toEqual([...ASKED.override, ...ASKED.override]);
   });
 
+  it('[#46215] one read in a transaction answers for every object, and for none of another transaction', async () => {
+    const rig = await boot();
+    const one = await open(rig, OBJECT, 'c_1', [{ type: 'user', value: BY_ID }]);
+    const two = await open(rig, OTHER, 'm_1', [{ type: 'user', value: BY_ID }]);
+    await open(rig, OBJECT, 'c_other', [{ type: 'user', value: BY_ID }], OTHER_ORG);
+    const all = async (ctx: any) => [await grantsOf(rig, OBJECT, ctx), await grantsOf(rig, OTHER, ctx), await grantsOf(rig, 'nothing_pending', ctx)];
+    for (const [ctx, asked] of [[member(BY_ID), ASKED.slate], [admin(), ASKED.override]] as const) {
+      for (let i = 0; i < 2; i++) {
+        rig.finds.length = 0;
+        expect(await rig.engine.transaction(() => all(ctx))).toEqual([{ c_1: [one] }, { m_1: [two] }, {}]);
+        expect(rig.finds).toEqual(asked);
+      }
+    }
+    // A request decided inside is met there, by the object nobody had asked about too.
+    await rig.engine.transaction(async () => {
+      expect(await grantsOf(rig, OBJECT, admin())).toEqual({ c_1: [one] });
+      await rig.svc.decideNode(two, { decision: 'approve', actorId: BY_ID }, member(BY_ID));
+      expect(await grantsOf(rig, OTHER, admin())).toEqual({});
+    });
+  });
+
+  it('[#46215] more pending requests than the window are asked for per object, and none is lost', async () => {
+    const rig = await boot();
+    const request = await open(rig, OBJECT, 'c_1', [{ type: 'user', value: BY_ID }]);
+    const requests = rig.engine.getDriverForObject('sys_approval_request')!;
+    await requests.bulkCreate!('sys_approval_request', Array.from({ length: PENDING_APPROVER_READ_TOGETHER }, (_, i) => ({
+      id: `r_${i}`, process_name: 'flow:review', object_name: OTHER, record_id: `m_${i}`, status: 'pending', organization_id: DEFAULT_ORGANIZATION_ID,
+    })));
+    const ctx = admin();
+    rig.finds.length = 0;
+    await rig.engine.transaction(async () => {
+      expect(await grantsOf(rig, OBJECT, ctx)).toEqual({ c_1: [request] });
+      expect(Object.keys(await grantsOf(rig, OTHER, ctx))).toHaveLength(PENDING_APPROVER_READ_TOGETHER);
+      await grantsOf(rig, OBJECT, ctx);
+    });
+    expect(rig.finds, 'once for all, then once per object').toEqual(Array(3).fill('sys_approval_request'));
+  });
+
   it('an epoch bump that is no write retires it, and so does its age', async () => {
     const rig = await boot();
     const request = await open(rig, OBJECT, 'c_1', [{ type: 'user', value: BY_ID }]);
     const ctx = admin();
-    let clock = performance.now();
+    // A whole number: a fraction plus the limit can round to just under it.
+    let clock = Math.ceil(performance.now());
     vi.spyOn(performance, 'now').mockImplementation(() => clock);
     await grantsOf(rig, OBJECT, ctx);
     // Another process decides it: this engine sees no write.

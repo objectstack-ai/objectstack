@@ -39,7 +39,7 @@ import {
 type Row = Record<string, any>;
 
 /**
- * Equality, `$in`, `$gt`, `$empty`, `$or` and `$and` — every predicate shape the queue
+ * Equality, `$ne`, `$in`, `$gt`, `$contains`, `$empty`, `$or` and `$and` — every predicate shape the queue
  * reads send (`$gt` is the keyset cursor of a paged read, #29604). Any other
  * combinator or operator is refused rather than misread.
  */
@@ -60,6 +60,14 @@ function matches(row: Row, filter: any): boolean {
       const ops = Object.keys(v as object);
       if (ops.length === 1 && ops[0] === '$empty') {
         if ((rv == null || rv === '') !== Boolean((v as any).$empty)) return false;
+        continue;
+      }
+      if (ops.length === 1 && ops[0] === '$ne') {
+        if (rv === (v as any).$ne) return false;
+        continue;
+      }
+      if (ops.length === 1 && ops[0] === '$contains') {
+        if (!String(rv ?? '').includes(String((v as any).$contains))) return false;
         continue;
       }
       if (ops.length === 1 && ops[0] === '$gt') {
@@ -293,6 +301,92 @@ describe('[ADR-0142 D2] OwnershipQueueService — the one expander', () => {
     }
     // Both answers occur, so the agreement is not vacuous.
     expect([...answers].sort()).toEqual([false, true]);
+  });
+
+  describe('[#46325] queuesOf asks in sets', () => {
+    /** Every kind of member, a unit under a unit, and a row that has run out. */
+    const EVERY_KIND = (): Record<string, Row[]> => {
+      const tables = BASE_TABLES();
+      const org = { organization_id: 'org_a' };
+      const queue = (name: string, type: string, value: string) => {
+        tables.sys_queue.push({ id: `q_${name}`, name, label: name, ...org });
+        tables.sys_queue_member.push({ id: `qm_${name}`, queue: name, recipient_type: type, recipient_id: value, ...org });
+      };
+      queue('by_unit', 'business_unit', 'bu_top');
+      queue('by_subtree', 'unit_and_subordinates', 'bu_top');
+      queue('by_team', 'team', 't_night');
+      queue('by_role', 'position', 'clerk');
+      queue('by_lapsed', 'position', 'temp');
+      queue('by_person', 'user', 'u_e');
+      tables.sys_business_unit = [
+        { id: 'bu_top', active: true, parent_business_unit_id: null, ...org },
+        { id: 'bu_low', active: true, parent_business_unit_id: 'bu_top', ...org },
+      ];
+      tables.sys_business_unit_member = [
+        { id: 'bm_1', business_unit_id: 'bu_low', user_id: 'u_a', ...org },
+        { id: 'bm_2', business_unit_id: 'bu_top', user_id: 'u_c', ...org },
+      ];
+      tables.sys_member = [
+        { id: 'm_1', user_id: 'u_d', role: 'member, clerk', ...org },
+        { id: 'm_2', user_id: 'u_e', role: 'head_clerk', ...org },
+        { id: 'm_3', user_id: 'u_b', role: 'support_agent', ...org },
+      ];
+      tables.sys_user_position.push({ id: 'up_9', position: 'temp', user_id: 'u_a', valid_until: '2020-01-01T00:00:00.000Z', ...org });
+      return tables;
+    };
+    const USERS = ['u_a', 'u_b', 'u_c', 'u_d', 'u_e', 'u_nobody'];
+    const QUEUES = ['support_tier1', 'billing', 'by_unit', 'by_subtree', 'by_team', 'by_role', 'by_lapsed', 'by_person'];
+
+    it.each([
+      [], ['sys_queue'], ['sys_queue_member'], [METADATA_ACTIVATION_TABLE], ['sys_user_position'], ['sys_member'],
+      ['sys_team_member'], ['sys_business_unit_member'], ['sys_business_unit'],
+    ].map((failOn) => ({ failOn })))('and answers what isMember does for each kind of member, with these reads failing: $failOn', async ({ failOn }) => {
+      const engine = () => service(makeEngine({ declared: SUPPORT_DECLARED, tables: EVERY_KIND(), failOn }));
+      const [asked, single] = [engine(), engine()];
+      const members: string[] = [];
+      for (const user of USERS) {
+        const expected: string[] = [];
+        for (const queue of QUEUES) if (await single.isMember(user, queue, 'org_a')) expected.push(queue);
+        expect({ user, queues: await asked.queuesOf(user, 'org_a') }).toEqual({ user, queues: expected.sort() });
+        members.push(...expected);
+      }
+      if (failOn.length === 0) expect(new Set(members)).toEqual(new Set(QUEUES.filter((name) => name !== 'by_lapsed')));
+    });
+
+    it('a specification that could not be read is named in the log once, and a failed read is not remembered', async () => {
+      const failOn = ['sys_team_member'];
+      const warn = vi.fn();
+      const svc = service(makeEngine({ declared: SUPPORT_DECLARED, tables: BASE_TABLES(), failOn }), { warn });
+      expect(await svc.queuesOf('u_d', 'org_a')).toEqual([]);
+      expect(await svc.queuesOf('u_d', 'org_a')).toEqual([]);
+      expect(warn.mock.calls).toEqual([[expect.stringMatching(/could not be read for a holder check/), expect.objectContaining({ type: 'team', value: 't_night' })]]);
+      failOn.length = 0;
+      expect(await svc.queuesOf('u_d', 'org_a')).toEqual(['support_tier1']);
+    });
+
+    it('in three waits and six reads, however many queues and positions there are', async () => {
+      for (const queues of [2, 30]) {
+        const tables = BASE_TABLES();
+        for (let i = 0; i < queues; i += 1) tables.sys_queue_member.push({ id: `qm_x${i}`, queue: `d_${i}`, recipient_type: 'position', recipient_id: `extra_${i}`, organization_id: 'org_a' });
+        const engine = makeEngine({ declared: Array.from({ length: queues }, (_, i) => ({ name: `d_${i}`, label: `D ${i}`, members: [{ type: 'position', value: `p_${i}` }] })), tables });
+        const waits: string[][] = [];
+        let open: string[] | undefined;
+        const { find } = engine;
+        engine.find = async (object: string, options?: any) => {
+          if (!open) {
+            waits.push(open = []);
+            setImmediate(() => { open = undefined; });
+          }
+          open.push(object);
+          await new Promise((resolve) => setImmediate(resolve));
+          return find(object, options);
+        };
+        await service(engine).queuesOf('u_a', 'org_a');
+        expect(waits.map((reads) => reads.sort())).toEqual([
+          [METADATA_ACTIVATION_TABLE, 'sys_queue'], ['sys_queue_member'], ['sys_member', METADATA_ACTIVATION_TABLE, 'sys_user_position'],
+        ]);
+      }
+    });
   });
 
   it('queuesNaming looks through from a position or a team to the queues it staffs', async () => {

@@ -12,7 +12,7 @@
  * - **the predicate update's two statements**, each evaluating the write form
  *   for itself, and each reading the grants as they stand when it runs;
  * - **the statement**: one, every value bound, no tenant scope inside;
- * - **the unit list**: one, many, and one longer than the dialect can bind;
+ * - **the unit list**: one, many, and one longer than the values a statement may bind;
  * - **the refusal** of a leaf anywhere but as a field's `$in` comparand;
  * - **MySQL's plan** (`fixed-read-leaf-mysql-plan.ts`): a count over many
  *   records reads the grants once, not once per record.
@@ -176,13 +176,15 @@ function declareUnitLeaf(cell: DialectCell): void {
 
     describe('the statement', () => {
       const plain = (sql: string) => sql.replace(/[`"]/g, '').replace(/\$\d+/g, '?');
+      // PostgreSQL spells `<> ''` its own way, for its planner (#45995).
+      const notBlank = cell.id === 'pg' ? 'NULLIF(record_id, ?) = record_id' : 'record_id <> ?';
 
       it('the read form: one subquery, every value bound, the tenant scope outside it only', async () => {
         const seen = await statementsOf(knex, () => driver.find(DOC, { where: seamed({ id: { $in: read() } }) }, { tenantId: 'org_a' }));
         expect(seen).toHaveLength(1);
         expect(plain(seen[0].sql)).toContain(
           `id in (select record_id from ${GRANTS} where object_name = ? and recipient_type = ? and source = ? and organization_id = ? `
-          + 'and recipient_id in (?, ?) and record_id is not null and record_id <> ?)',
+          + `and recipient_id in (?, ?) and record_id is not null and ${notBlank})`,
         );
         // The wall's one, and the inner read's own; the person is no column of the read.
         expect(seen[0].sql.match(/organization_id/g)).toHaveLength(2);
@@ -198,7 +200,7 @@ function declareUnitLeaf(cell: DialectCell): void {
         });
         expect(seen).toHaveLength(2);
         for (const { sql } of seen) {
-          expect(plain(sql)).toContain('and recipient_id in (?, ?) and access_level in (?, ?) and record_id is not null and record_id <> ?)');
+          expect(plain(sql)).toContain(`and recipient_id in (?, ?) and access_level in (?, ?) and record_id is not null and ${notBlank})`);
         }
         await seedDocs();
       });
@@ -220,12 +222,12 @@ function declareUnitLeaf(cell: DialectCell): void {
 
       // What one statement may bind: 32,766 values on SQLite and 65,535 on
       // PostgreSQL; none on MySQL, whose client writes the values into the text.
-      it('longer than the dialect can bind is refused by the database, never answered in part', async () => {
+      // [ADR-0172 D3] A long set is one bound value on the first two.
+      it('longer than the values one statement may bind is answered in full', async () => {
         const units = (n: number) => [...Array.from({ length: n }, (_, i) => `bu_none_${i}`), 'bu_east', 'bu_west'];
         const count = (n: number) => driver.count(DOC, { where: seamed({ id: { $in: read(units(n)) } }) });
         expect(await count(30_000)).toBe(3);
-        if (cell.id === 'mysql') expect(await count(66_000)).toBe(3);
-        else await expect(count(66_000)).rejects.toMatchObject({ code: 'DATABASE_ERROR', status: 500 });
+        expect(await count(70_000)).toBe(3);
       });
     });
 

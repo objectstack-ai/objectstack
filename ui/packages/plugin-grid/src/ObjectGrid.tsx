@@ -24,7 +24,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import type { ObjectGridSchema, DataSource, ViewData, TableSortItem, DataTableSchema, ListViewExportFormat, ListViewExportOptions, RecordNavigateAction } from '@object-ui/types';
 import { isSystemManagedField, detectStatusField } from '@object-ui/types';
-import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites, useActionTextLocalizer } from '@object-ui/react';
+import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites, useActionTextLocalizer, type RowRecordLinkOf } from '@object-ui/react';
 // objectui#8920 — the grid reaches a cell renderer through THIS module and
 // nowhere else. `getCellRenderer` / `resolveCellRendererType` are deliberately
 // NOT imported here: six sites spelling the resolve three different ways is
@@ -152,7 +152,7 @@ import { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns'
 import { resolveObjectGridActionsColumn, resolveObjectGridRowActionOffer } from './objectGridActionsColumn';
 import { useInlineRowActionFold } from './objectGridInlineActionFold';
 import { BULK_SELECT_ALL_MATCHING_CAP } from './bulkSelectAllMatchingCap';
-import { CHANGE_OWNER_BULK_ACTION } from './components/BulkActionBar';
+import { CHANGE_OWNER_BULK_ACTION, MOVE_COMPANY_BULK_ACTION } from './components/BulkActionBar';
 import { useIsListPageGrid, useListSelectionRequest, usePublishListSelectable, usePublishListSelecting } from './listPageScope';
 import { useInfiniteRowLoad } from './objectGridInfiniteLoad';
 export type { RetiredListColumnKey, ObjectGridColumnHolds, ObjectGridColumnDraft, ObjectGridColumn } from './objectGridColumns';
@@ -327,6 +327,15 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    * ignored. Only the card reads it. A HOST prop, never authored metadata.
    */
   cardTitleField?: string;
+  /**
+   * [objectstack#46178] The record each row leads to instead of its own: a
+   * related list whose entry carries `recordLink`. A row it answers for opens
+   * that record from its first column, from a press on the row and from its
+   * phone card, which is titled by that record's name; `null` leaves the row
+   * its own. Whenever the prop is given, every row's "⋮" offers Open, the
+   * row's own record. A HOST prop, never authored metadata.
+   */
+  rowRecordLink?: RowRecordLinkOf;
   /**
    * [objectstack#41200] The card's subtitle draws EVERY field of its body
    * (`cardFields`, else the grid's own columns, else `highlightFields`) but the
@@ -508,6 +517,16 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    */
   rowOpensRecord?: boolean;
   /**
+   * The host draws this list as a preview and turned editing off itself, on a
+   * view that allows it. A cell then says it is a preview; without this it
+   * would say the view turned editing off, which its author never did.
+   * `'designMode'` when it is the running app in Design mode, no preview
+   * (objectstack#46419): the cell names that mode instead.
+   *
+   * A HOST prop, never a schema key.
+   */
+  editingHeld?: boolean | 'designMode';
+  /**
    * [objectstack#35684] The select-first cell model, as the HOST that owns
    * the page asks for it (the list page does). `true` ⇒ a click selects a
    * cell and never edits it or opens the record; double-click, Enter, F2 or
@@ -621,6 +640,13 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    * the entry is drawn wherever `onBulkChangeOwner` is wired.
    */
   bulkChangeOwnerOffered?: boolean;
+  /**
+   * objectstack#44086 — the built-in bulk Move to Another Company, wired by the
+   * host, handed the selected rows and held back by {@link bulkMoveCompanyOffered}
+   * exactly as {@link onBulkChangeOwner} is by its own.
+   */
+  onBulkMoveCompany?: (records: any[]) => void;
+  bulkMoveCompanyOffered?: boolean;
   onCellChange?: (rowIndex: number, columnKey: string, newValue: any, row: any) => void;
   onRowSave?: (rowIndex: number, changes: Record<string, any>, row: any, startedOn?: any) => void | Promise<void>;
   onRowSelect?: (selectedRows: any[]) => void;
@@ -1051,6 +1077,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   hostCells,
   rowTint,
   rowOpensRecord,
+  editingHeld,
   cellSelection: cellSelectionProp,
   headerMenu: hostHeaderMenu,
   onColumnHide: hostOnColumnHide,
@@ -1059,6 +1086,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   onBulkDelete,
   onBulkChangeOwner,
   bulkChangeOwnerOffered,
+  onBulkMoveCompany,
+  bulkMoveCompanyOffered,
   onRowSelect,
   onRowClick,
   onNavigate,
@@ -1093,6 +1122,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   cardFace: hostCardFace,
   cardFields: hostCardFields,
   cardTitleField: hostCardTitleField,
+  rowRecordLink,
   cardShowsEveryField,
   rowActionsPlacement: hostRowActionsPlacement,
   summaryRowLead,
@@ -1125,7 +1155,18 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // The CONTEXT VALUE is closed over, never a snapshot of its `objects`
   // getter, which reads the live cache at call time.
   const metadata = useMetadata();
-  const [objectSchema, setObjectSchema] = useState<any>(null);
+  // Starts from the definition the data source already holds, so rows a list
+  // hands down paint once: without it a phone card drew its status a frame
+  // later and grew, moving the cards below it (objectstack#39768).
+  // A grid turned to another object starts over the same way, and never draws
+  // its rows by the last object's definition.
+  const heldDefinition = () => (schema.objectName ? dataSource?.peekObjectSchema?.(schema.objectName) : undefined) ?? null;
+  const [objectSchema, setObjectSchema] = useState<any>(heldDefinition);
+  const [definitionOf, setDefinitionOf] = useState(schema.objectName);
+  if (definitionOf !== schema.objectName) {
+    setDefinitionOf(schema.objectName);
+    setObjectSchema(heldDefinition());
+  }
   // The inline-data schema read failed (the non-inline load says so through
   // `error`). Read only by the undeclared-name warning's readiness below, so a
   // failed read reports the names instead of dropping them silently.
@@ -1737,6 +1778,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             scope: cellLockScope,
             fieldWritable: !objectName || resolveFieldAffordance('listInlineEdit', perms, objectName, columnKey),
             gridEditable,
+            editingHeld,
             objectEditable: objectInlineEditable,
             canUpdate: resolveAffordanceGrant('listInlineEdit', {
               objectSchema: objectSchema as SchemaLike | null | undefined,
@@ -1820,7 +1862,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       }
     : null), [
     hostCellSelection, opensReferencedRecords, savesRanges, objectFields, objectSchema, objectName, perms,
-    gridEditable, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, tRange, leaveHeldRows, cellLockScope,
+    gridEditable, editingHeld, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, tRange, leaveHeldRows, cellLockScope,
   ]);
   /** A state-machine field's value as the reader sees it. */
   function stateValueLabel(columnKey: string, value: unknown): string {
@@ -2122,6 +2164,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     (a: unknown) => String(a).toLowerCase() === 'delete',
   );
   const changeOwnerDrawn = !!onBulkChangeOwner && bulkChangeOwnerOffered !== false;
+  const moveCompanyDrawn = !!onBulkMoveCompany && bulkMoveCompanyOffered !== false;
   // [objectstack#36496] The implicit Delete answers to what THIS grid
   // declares (a block's own list, its authored defs), never to the object's
   // selection actions: those are drawn on every grid of the object, and the
@@ -2146,6 +2189,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // host wires it and has not held it back (the host judges the object and
     // the grant).
     ...(changeOwnerDrawn ? [CHANGE_OWNER_BULK_ACTION] : []),
+    // objectstack#44086 — and Move to Another Company, by the same rule.
+    ...(moveCompanyDrawn ? [MOVE_COMPANY_BULK_ACTION] : []),
   ];
   const hasBulkActions = effectiveBulkActions.length > 0 || bulkActionDefs.length > 0;
   /**
@@ -2245,7 +2290,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   } else if (schema.selectable !== undefined) {
     // Legacy support — read only when `selection` is absent.
     selectionMode = schema.selectable;
-  } else if (hasBulkActions || onBulkChangeOwner) {
+  } else if (hasBulkActions || onBulkChangeOwner || onBulkMoveCompany) {
     // Auto-enable multi-select when bulk actions exist — and where the host
     // wires the bulk Change Owner whose grant it reads only once a selection
     // is open (objectstack#35403): without the selection it never gets asked.
@@ -2432,7 +2477,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const { generateColumns, synthesizeFieldColumn } = useObjectGridGenerateColumns({
     schema, dataSource, data, dataConfig, hasInlineData, objectName, objectSchema, objectFields,
     objectTypesPending, schemaFields, schemaColumns, perms, navigation, executeAction, predicateScope,
-    resolveFieldLabel, translateOptions, uiLanguage, recordLinkAdornment, rowOpensRecord, relatedColumn,
+    resolveFieldLabel, translateOptions, uiLanguage, recordLinkAdornment, rowOpensRecord, rowRecordLink, relatedColumn,
   });
 
   // Formats this grid can actually deliver (objectui#2942): the server stream
@@ -2885,6 +2930,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     schema, data, objectName, objectSchema, persistedColumns, operations, resolvedRowActionDefs,
     wantEditAction, wantDeleteAction, mayInvokeRowAction, rowOperations, canEdit, canDelete,
     recordVerdict, approvalLocks, demandRowActions, predicateScope, onEdit, onDelete, editPredicates,
+    onOpen: rowRecordLink ? (row: any) => navigation.handleClick(row) : undefined,
     deletePredicates, executeAction, setRefreshKey, t, foldInlineRowActions: inlineActionFold.folded,
     drawRowControls: !listPageGrid || selectionAuthoredOff,
     rowActionsPlacement: hostRowActionsPlacement === 'overlay' || inlineActionFold.actionsOverlay ? 'overlay' : 'column',
@@ -3209,6 +3255,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         // objectstack#35403 — the host's dialog takes the rows; the server
         // judges each one and reports every row it did not move.
         onBulkChangeOwner(expanded);
+        resetSelection();
+        return;
+      }
+      if (action === MOVE_COMPANY_BULK_ACTION && onBulkMoveCompany) {
+        onBulkMoveCompany(expanded);
         resetSelection();
         return;
       }
@@ -4084,6 +4135,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     />
   ) : null;
 
+  /** What a press on a row opens: the record it leads to (`rowRecordLink`), else its own. */
+  const openRow = (row: any, event?: any): void => {
+    const lead = rowRecordLink?.(row);
+    if (lead) lead.open(event);
+    else navigation.handleClick(row, event);
+  };
+
   /**
    * objectstack#28434 — what a right-click (or the context-menu key) on a row
    * opens; `data-table` owns the menu and calls this for its items.
@@ -4162,7 +4220,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       schema.objectName && recordId != null && recordId !== '' && recordLinkHost?.recordHref
         ? recordLinkHost.recordHref(schema.objectName, recordId)
         : null;
-    // Open is what a click on the row does: a host's `onRowClick` owns it
+    // Open is what a click on the row does (on a list whose rows lead to
+    // another record, the row's own record, objectstack#46178): a host's `onRowClick` owns it
     // outright, otherwise the navigation config does, and `none` opens nothing.
     // A host that says its row click opens nothing (`rowOpensRecord: false`,
     // objectstack#33317) gets neither Open nor Open in new tab.
@@ -4174,7 +4233,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     if (!opens && !openHref && !onFieldHistory && !cellWrites && !rowOffersAction(row)) return null;
     return (
       <RowContextMenuItems
-        menu={rowActionMenuProps(row)}
+        // This menu's own Open is the row's record, so the "⋮" item of it is left out.
+        menu={{ ...rowActionMenuProps(row), onOpen: undefined }}
         onOpen={opens ? () => navigation.handleClick(row) : undefined}
         newTabHref={openHref}
         onFieldHistory={onFieldHistory}
@@ -4196,7 +4256,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const selectionBar = selecting ? (
     <BulkActionBar
       selectedRows={selectedRows}
-      singleRowMenu={listPageGrid && selectedRows.length === 1 ? rowActionMenuProps(selectedRows[0]) : undefined}
+      singleRowMenu={listPageGrid && selectedRows.length === 1 ? { ...rowActionMenuProps(selectedRows[0]), onOpen: undefined } : undefined}
       actions={drawnBulkActions}
       actionDefs={drawnBulkDefs}
       pinned={selectionBarOrder.pinned}
@@ -4502,7 +4562,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       onRowSelect?.(rows);
     },
     selectionResetKey,
-    onRowClick: navigation.handleClick,
+    onRowClick: openRow,
+    ...(rowRecordLink ? { onRowOpen: (row: any) => navigation.handleClick(row) } : {}),
     renderRowContextMenu,
     onCellChange: onCellChange,
     // Install a dataSource-backed default only when the consumer did NOT wire
@@ -4975,21 +5036,24 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           .filter((n): n is string => typeof n === 'string' && !!objectFields?.[n]))]
       : [];
     const followsHighlights = highlightNames.length > 0;
-    const listCardColumns = followsHighlights && hostCardFields === undefined
-      ? phoneCardListColumns(schema, bodyColumns, columnState.order)
-      : undefined;
     const cardColMap = new Map(colMap);
-    const highlightColumns = listCardColumns ? [] : highlightNames
-      .filter((n) => n !== titleKey)
-      .map((n) => {
-        const shown = colMap.get(n);
-        if (shown) return shown;
-        const drafted = synthesizeFieldColumn(n);
-        if (drafted) cardColMap.set(n, drafted);
-        return drafted;
-      })
-      .filter((c): c is ObjectGridColumnDraft => c !== null && c !== undefined);
-    const cardBodyColumns = listCardColumns ?? (followsHighlights ? highlightColumns : bodyColumns);
+    const cardBodyOf = (shownColumns: readonly ObjectGridColumnDraft[], titledBy: string | undefined): readonly ObjectGridColumnDraft[] => {
+      const listed = followsHighlights && hostCardFields === undefined
+        ? phoneCardListColumns(schema, shownColumns, columnState.order)
+        : undefined;
+      if (listed || !followsHighlights) return listed ?? shownColumns;
+      return highlightNames
+        .filter((n) => n !== titledBy)
+        .map((n) => {
+          const shown = colMap.get(n);
+          if (shown) return shown;
+          const drafted = synthesizeFieldColumn(n);
+          if (drafted) cardColMap.set(n, drafted);
+          return drafted;
+        })
+        .filter((c): c is ObjectGridColumnDraft => c !== null && c !== undefined);
+    };
+    const cardBodyColumns = cardBodyOf(bodyColumns, titleKey);
 
     const isMaskedCardColumn = (key: string) => cardColMap.get(key)?.masked === true
       || isMaskedGridColumn(cardColMap.get(key)?.type, objectFields?.[key]?.type, objectTypesPending);
@@ -5044,9 +5108,16 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // gets the whole body, uncut.
     const subtitleCandidates = cardBodyColumns
       .filter((c) => c.accessorKey !== statusKey && c !== amountCol && !titleReads.has(c.accessorKey));
-    const subtitleColumns = cardShowsEveryField
-      ? subtitleCandidates
-      : subtitleCandidates.slice(0, followsHighlights ? 3 : 2);
+    // objectstack#46178 — a card titled by the record it leads to shows its own
+    // title nowhere, so the column that would have titled it, or that its
+    // title's formula reads, joins the line below.
+    const leadCandidates = rowRecordLink
+      ? cardBodyOf(cardColumns, undefined).filter((c) => (c.accessorKey !== statusKey || c === titleCol) && c.accessorKey !== amountCol?.accessorKey)
+      : [];
+    const subtitleColumnsOf = (titledBy: string | undefined) => {
+      const rest = titledBy === undefined ? subtitleCandidates : leadCandidates.filter((c) => c.accessorKey !== titledBy);
+      return cardShowsEveryField ? rest : rest.slice(0, followsHighlights ? 3 : 2);
+    };
     const cardColumnLabel = (c: ObjectGridColumnDraft): string | undefined =>
       typeof c.header === 'string' && c.header !== '' ? c.header : undefined;
     const labelsSubtitlePart = (c: ObjectGridColumnDraft): boolean => {
@@ -5098,7 +5169,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // objectstack#39024 — a card that follows highlightFields keeps an empty
       // value as a slot (a grey dash in its wide column), so stacked cards
       // keep one column count.
-      const subtitle = subtitleColumns.filter(
+      const lead = rowRecordLink?.(row) ?? null;
+      const subtitle = subtitleColumnsOf(lead?.field).filter(
         (col) => !isMaskedCardColumn(col.accessorKey) && (followsHighlights || !isEmptyCardColumn(col, row)),
       );
       const showStatus = statusCol !== undefined && !isEmptyCardColumn(statusCol, row);
@@ -5132,6 +5204,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           className={cn(
             'flex min-w-0 items-center gap-3 rounded-lg border bg-card px-3 py-2 transition-colors touch-manipulation select-none',
             followsHighlights && '@container',
+            // The copy button a phone or email cell shows on hover: a finger
+            // never sees it, yet it takes room and the tap (objectstack#39768).
+            // A card drawn on a wide screen has none either: a card is one target.
+            '[&_[data-cell-copy]]:hidden',
             (rowOpensRecord !== false || cardSelecting) && 'cursor-pointer hover:bg-accent/50',
             tint.className,
             cardSelected && 'border-primary bg-primary/5',
@@ -5209,7 +5285,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               return;
             }
             if (cardSelecting) toggleCardRow(row);
-            else navigation.handleClick(row);
+            else openRow(row);
           }}
           onKeyDown={(event) => {
             // Only the card's own key: a link or button inside keeps its own.
@@ -5217,7 +5293,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             if (event.key !== 'Enter' && event.key !== ' ') return;
             event.preventDefault();
             if (cardSelecting) toggleCardRow(row);
-            else navigation.handleClick(row);
+            else openRow(row);
           }}
         >
           {cardSelecting && (
@@ -5233,9 +5309,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             </span>
           )}
           <div className="min-w-0 flex-1">
-            {titleKey !== undefined && (
+            {titleKey !== undefined || lead ? (
               <div data-testid="grid-card-title" className="truncate text-sm font-semibold">
-                {titleCol && hostCellOf(titleKey)
+                {lead
+                  // objectstack#46178 — the card opens this record, so it is titled by it.
+                  ? lead.label
+                  : titleKey === undefined ? null : titleCol && hostCellOf(titleKey)
                   // objectstack#40579 — a title column the host draws is drawn
                   // through the host's cell, as its table cell is.
                   ? titleCol.cell?.(row[titleKey], row)
@@ -5259,7 +5338,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                 {/* objectui#13330 — the host's node beside the title. */}
                 {rowAdornment ? <span className="ms-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}
               </div>
-            )}
+            ) : null}
             {/* objectstack#40193 — the parts wrap; a number is never cut.
                 objectstack#39024 — a percent part is plain text, and a card
                 that follows highlightFields spreads into columns when wide. */}

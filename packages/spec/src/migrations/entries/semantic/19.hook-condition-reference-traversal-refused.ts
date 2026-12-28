@@ -20,7 +20,9 @@ export const entry: SemanticMigration = {
     + '(`record.parent == \'acc_1\'`, `record.parent != null`) is not judged, nor is a hook on read events '
     + 'only. A hook on `object: \'*\'` (alone or listed beside named targets) is judged against the injected '
     + 'reference columns every object carries (located `hook \'H\' (*) condition`); its read through a reference '
-    + 'only some object declares is not judged',
+    + 'only some object declares is not judged. The publish gate also refuses the `object` write that makes a '
+    + 'field a reference while a live hook of the same package reads through it, with this finding located on '
+    + 'the hook (`hooks.H.condition`)',
   replacement:
     'Gate on a column the hook\'s object declares (copy the related value onto it), or compare the reference '
     + 'itself (`record.parent == \'acc_1\'`, it holds the id). To decide on the related record, drop the '
@@ -37,7 +39,9 @@ export const entry: SemanticMigration = {
     + '`os validate` and both publish doors accepted the hook. Hydrating hook conditions would be a capability '
     + 'of its own and is not done here. ⚠️ No D2 conversion: whether the decision moves into a stored column, '
     + 'the handler or a validation rule depends on what the author meant. Stored metadata is not rewritten or '
-    + 'refused at boot; the next publish of a hook carrying such a condition is refused with the fix named.',
+    + 'refused at boot; the next publish of a hook carrying such a condition is refused with the fix named. An '
+    + '`object` write is refused only for a hook it newly breaks: a hook already broken before it stays its own '
+    + 'to fix, and a hook repaired in the same package publish is judged as repaired.',
   acceptanceCriteria:
     'os validate reports no expression-invalid error naming `a hook condition never reads the related record`; '
     + 'a publish of every hook the package carries succeeds; a write that sets the reference runs the hook '

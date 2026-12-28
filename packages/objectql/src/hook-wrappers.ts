@@ -25,7 +25,7 @@ import { noopHookMetricsRecorder, type HookMetricsRecorder, type HookMetricOutco
 import { materializeDeclaredFields } from './declared-fields.js';
 import { describeCelFault, type CelFault } from './cel-fault.js';
 import { nullPreviousReadDetail, ruleScope, type PreviousBinding } from './validation/rule-validator.js';
-import { hookRunAs, deriveHookApi, deriveAppAuthoredHookApi, seedHookUserGrants, seedHookUnreadMembership, type HookRunAs } from './hook-run-as.js';
+import { hookRunAs, deriveHookApi, deriveAppAuthoredHookApi, recordFiringHook, seedHookUserGrants, seedHookUnreadMembership, type HookRunAs } from './hook-run-as.js';
 import { batchHookRows, keepBatchRows, openBatchContext, reportBatchRefusal } from './batch-hooks.js';
 import { markHookTimeLimit } from './hook-time-limit.js';
 import { runDetachedHook, UNIT_ROLLED_BACK, waitsForUnitCommit } from './unit-detach.js';
@@ -298,6 +298,12 @@ function isResultNotCarried(err: unknown, ctx: HookContext): boolean {
  * after its hook's `timeoutMs` reads `over` and changes neither `ctx.input` nor
  * `ctx.result`. Read by `packages/runtime/src/sandbox/body-runner.ts`, which
  * spells the same registered symbol.
+ *
+ * A run that has refused already, and only looks up the names its sentence
+ * prints, puts the refusal on the object: `refusal` answers the error to leave
+ * with. The time-out then ends the hook with that error, not with its own. Only
+ * this makes sure of it: a shorter limit inside the run can still end second,
+ * when the process stands still and both are due at once.
  */
 const HOOK_RUN_WAIT = Symbol.for('objectstack.hookRunWait');
 
@@ -442,7 +448,7 @@ export function wrapDeclarativeHook(
     let timer: ReturnType<typeof setTimeout> | undefined;
     // One per attempt. Set in the timer itself, so a handler that finishes in
     // the same tick already reads it, and again however else the wait ends.
-    const wait = { over: false };
+    const wait: { over: boolean; refusal?: () => unknown } = { over: false };
     const start = () => {
       Reflect.defineProperty(ctx, HOOK_RUN_WAIT, { value: wait, configurable: true });
       try {
@@ -457,7 +463,9 @@ export function wrapDeclarativeHook(
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             wait.over = true;
-            reject(markHookTimeLimit(new Error(`Hook '${meta.name}' timed out after ${timeoutMs}ms`)));
+            reject(wait.refusal
+              ? wait.refusal()
+              : markHookTimeLimit(new Error(`Hook '${meta.name}' timed out after ${timeoutMs}ms`)));
           }, timeoutMs);
         }),
       ]);
@@ -663,7 +671,7 @@ function installRunAsApi(
   // [#25653] App-authored: derive the api that carries the hook's provenance
   // BEFORE the `runAs` derivation, which keeps it. Synchronous, and the only
   // step an `'inherit'` hook takes.
-  const base = appAuthored ? deriveAppAuthoredHookApi(original, owner) : original;
+  const base = appAuthored ? deriveAppAuthoredHookApi(original, owner, recordFiringHook(ctx)) : original;
   const install = (api: unknown) => {
     if (api === original) return noRestore;
     ctx.api = api as HookContext['api'];
@@ -1095,9 +1103,10 @@ function installFlatInput(ctx: HookContext): () => void {
 }
 
 /** Hook events whose write has no prior state at all — absence of a key on the
- *  payload genuinely means "no value", never "unchanged". */
+ *  payload genuinely means "no value", never "unchanged". [#45882] A restore's
+ *  too: the record was deleted, and the hook gets the whole row. */
 function isInsertEvent(event: unknown): boolean {
-  return event === 'beforeInsert' || event === 'afterInsert';
+  return event === 'beforeInsert' || event === 'afterInsert' || event === 'beforeRestore' || event === 'afterRestore';
 }
 
 /**
@@ -1360,7 +1369,8 @@ function pickRecordPayload(ctx: HookContext): any {
  * `rule-validator.ts` decides the binding once per evaluation
  * (`previousBinding`) and both surfaces build their scope with the same
  * `ruleScope` (#23910). Same rule here:
- *   - **insert** (`beforeInsert` / `afterInsert`) — `null`. There is no prior
+ *   - **insert** (`beforeInsert` / `afterInsert`, and a restore's
+ *     `beforeRestore` / `afterRestore`) — `null`. There is no prior
  *     row, and that is a FACT a condition may read: `previous == null` is how
  *     a condition says "this write creates the row", the binding a flow's
  *     create leg and a validation rule's insert already get. A COLUMN read off

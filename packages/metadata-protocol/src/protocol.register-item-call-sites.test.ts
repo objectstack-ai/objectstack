@@ -158,6 +158,15 @@ const SITES: ReadonlyArray<Site & {
             + 'slot no longer holds it; it binds to no package and wears the envelope it wore before the refused install',
     },
     {
+        file: 'protocol-awaited-override-base.ts', member: 'layUnderArrivedBases',
+        args: '\'action\', mergeArtifactProtection(\'action\', registered, artifact), \'name\', undefined, { storedRowPackage: rowPackage }',
+        disposition: 'no',
+        path: '[ADR-0146 D2/D9] the registry\'s install notice (onPackageInstalled), for a declared override of an action the hydrator registered before the package it customizes was installed',
+        why: 'the same stored row the hydrator registered, built again under its base\'s envelope as the hydrator lays it with the '
+            + 'base already there: it lands in the row\'s own package\'s overlay slot (the fifth argument), never under the bare '
+            + 'name, and only while that slot still holds it',
+    },
+    {
         file: 'protocol-leftover-doc-heal.ts', member: 'healLeftoverDocRows', args: 'type, entry, \'name\'', disposition: 'no',
         path: '[#40387, #40496] the put-back the heal records for a registration run (recordRestoreOnRefusal), run only when a later member of an artifact run is refused after an announcement (install, enable, disable or uninstall) took the entry down',
         why: 'the same package-less doc row entry (or [#40496] one of a sealed sibling type: app, page, dataset, book, mapping) the '

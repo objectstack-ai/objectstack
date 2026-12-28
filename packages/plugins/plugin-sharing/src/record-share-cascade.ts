@@ -103,6 +103,7 @@ import {
   readAffectedRows,
   RuleRegrantQueue,
 } from './bulk-recompute.js';
+import { awaitsCommit, repeatAfterCommit } from './after-commit-repeat.js';
 import { effectiveSharingModel, type SharingService } from './sharing-service.js';
 
 export const RECORD_SHARE_CASCADE_PACKAGE = 'plugin-sharing:record-share-cascade';
@@ -306,22 +307,54 @@ export function bindRecordShareCascade(
    * `warn`, not `error`: the consequence is a stale row that no live record
    * matches, and the `kernel:bootstrapped` sweep repairs it on the next boot —
    * a functional degradation with a named repair path, not silent durability
-   * loss.
+   * loss. `repair` runs then, for a half that need not wait for the boot; one
+   * that fails leaves the boot sweep, and the line says so.
    */
   const attempt = async (
     objectName: string,
     what: string,
     run: () => Promise<unknown>,
+    repair?: () => Promise<void>,
   ): Promise<void> => {
     try {
       await run();
     } catch (err: any) {
+      const queued = repair !== undefined && await repair().then(() => true, () => false);
       logger?.warn?.(
-        `[sharing] could not revoke the ${what} of a deleted record — the rows stay until the next ` +
-          'boot-time orphan sweep reclaims them',
+        `[sharing] could not revoke the ${what} of a deleted record — the rows stay until ` +
+          (queued ? 'the orphan sweep queued for the object, or the next ' : 'the next ') + 'boot-time orphan sweep, reclaims them',
         { object: objectName, error: err?.message },
       );
     }
+  };
+
+  /** The objects with a share sweep queued and not yet started: one sweep covers every delete before it. */
+  const pendingShareSweeps = new Set<string>();
+
+  /**
+   * Queue one sweep of `objectName`'s orphaned shares. It asks which records
+   * still exist, so inside a transaction it is queued after the commit.
+   */
+  const queueShareSweep = async (ctx: any, objectName: string): Promise<void> => {
+    const queue = async (): Promise<void> => {
+      if (pendingShareSweeps.has(objectName)) return;
+      orphanShareSweepQueue.enqueue(
+        async () => {
+          // Released first: a delete landing during this sweep queues its own.
+          pendingShareSweeps.delete(objectName);
+          await sharing.sweepOrphanedRecordShares({ object: objectName });
+        },
+        (err: any) => logger?.warn?.(
+          '[sharing] background orphan share sweep failed — share rows for the deleted records stay ' +
+            'until the next sweep (any bulk delete on this object, or a restart)',
+          { object: objectName, error: err?.message },
+        ),
+      );
+      // Marked once it is queued; it starts no earlier than the next microtask.
+      pendingShareSweeps.add(objectName);
+    };
+    if (awaitsCommit(engine)) await repeatAfterCommit(engine, ctx, `record-share-cascade:sweep:${objectName}`, [], queue);
+    else await queue();
   };
 
   engine.registerHook('beforeDelete', async (ctx: any) => {
@@ -364,7 +397,9 @@ export function bindRecordShareCascade(
       if (affected.ids.length === 0) return;
       if (t.shares) {
         await attempt(objectName, 'shares', () =>
-          sharing.revokeSharesForDeletedRecords(objectName, affected.ids));
+          sharing.revokeSharesForDeletedRecords(objectName, affected.ids),
+        // Not left to the boot: a record made later under the same id would inherit the rows.
+        () => queueShareSweep(ctx, objectName));
       }
       if (t.links) {
         const linkService = readLinkService(links, objectName, logger);
@@ -394,14 +429,15 @@ export function bindRecordShareCascade(
       { object: objectName, reason: affected.reason },
     );
     if (t.shares) {
-      orphanShareSweepQueue.enqueue(
-        () => sharing.sweepOrphanedRecordShares({ object: objectName }).then(() => undefined),
-        (err: any) => logger?.warn?.(
-          '[sharing] background orphan share sweep failed — share rows for the deleted records stay ' +
+      try {
+        await queueShareSweep(ctx, objectName);
+      } catch (err: any) {
+        logger?.warn?.(
+          '[sharing] could not queue the orphan share sweep of a bulk delete — the shares of the deleted records stay ' +
             'until the next sweep (any bulk delete on this object, or a restart)',
           { object: objectName, error: err?.message },
-        ),
-      );
+        );
+      }
     }
     if (t.links) {
       const linkService = readLinkService(links, objectName, logger);

@@ -84,8 +84,8 @@ describe('the cut', () => {
   });
 
   it('nor does the bound split a surrogate pair', () => {
-    // Long runs of stars leave so few words that the notice reaches the end of what it reads.
-    const marked = `${'*'.repeat(104)}a${'*'.repeat(104)} `.repeat(19);
+    // Runs of stars leave so few words that the notice reaches the end of what it reads.
+    const marked = `${'*'.repeat(41)} `.repeat(95);
     const lead = 'b'.repeat(COMMENT_NOTICE_SOURCE_LENGTH - marked.length - 1);
     const notice = commentNoticePreview(`${marked}${lead}\u{1F600} tail`);
     expect(notice.length).toBeLessThan(COMMENT_NOTICE_PREVIEW_LENGTH);

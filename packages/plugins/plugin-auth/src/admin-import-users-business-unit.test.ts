@@ -18,6 +18,12 @@ const ACTOR = { id: 'admin-1', email: 'admin@example.com' };
 const ACTOR_CTX = { userId: 'admin-1', positions: [], permissions: [] };
 const refusal = (code: string, status: number, message = code) => Object.assign(new Error(message), { code, status });
 
+/** The engine's duplicate envelope, with the driver's error as its cause (`DuplicateRecordError`). */
+const DUPLICATE = (object = 'sys_user_position') => Object.assign(new Error('A record with these values already exists'), {
+  name: 'DuplicateRecordError', code: 'DUPLICATE_RECORD', status: 409, object,
+  cause: Object.assign(new Error('UNIQUE constraint failed'), { code: 'SQLITE_CONSTRAINT_UNIQUE' }),
+});
+
 type Row = Record<string, any>;
 
 /** One field's condition: a bare value, `$in` or `$ne`. Anything else is not implemented. */
@@ -39,6 +45,8 @@ function makeDeps(opts: {
   /** Thrown by the read of the units / the write of a membership. */
   readFails?: Error;
   writeFails?: Error;
+  /** The database refuses a position a person already holds: `per-unit` once in each unit, `per-person` once at all. */
+  positionKey?: 'per-unit' | 'per-person';
   /** Names of the `sys_user` fields an installed package adds. */
   added?: string[];
 } = {}) {
@@ -60,6 +68,13 @@ function makeDeps(opts: {
     if (object === 'sys_business_unit_member') {
       if (opts.writeFails) throw opts.writeFails;
       tables[object].push({ id: `m-${tables[object].length + 1}`, ...data });
+    }
+    if (object === 'sys_user_position' && opts.positionKey) {
+      const unit = (r: Row) => r.business_unit_id ?? null;
+      const taken = tables[object].some((r) => r.user_id === data.user_id && r.position === data.position
+        && (opts.positionKey === 'per-person' || unit(r) === unit(data)));
+      if (taken) throw DUPLICATE();
+      tables[object].push({ id: `p-new-${tables[object].length + 1}`, ...data });
     }
     return {};
   });
@@ -311,17 +326,20 @@ describe('import-users: the business unit column', () => {
     expect(m.placements()).toEqual([]);
   });
 
-  it('reads the memberships of a batch once, and names a unit positions are held in once', async () => {
+  it('reads the memberships of a batch once and a row\'s positions once, and names a unit positions are held in once', async () => {
     const people = ['a', 'b', 'c'].map((n) => ({ id: n, email: `${n}@x.co` }));
     const m = makeDeps({
       units: [EAST, FIN],
       users: people,
       positions: people.map((p) => ({ id: `p-${p.id}`, user_id: p.id, position: 'buyer', business_unit_id: 'bu-fin' })),
+      positionKey: 'per-person',
     });
-    await m.run({ mode: 'upsert', rows: people.map((p) => ({ email: p.email, business_unit: 'E-S', positions: 'buyer' })) });
+    await m.run({ mode: 'upsert', rows: people.map((p) => ({ email: p.email, business_unit: 'E-S' })) });
+    await m.run({ mode: 'upsert', rows: people.map((p) => ({ email: p.email, positions: 'buyer;clerk;driver' })) });
     const reads = (object: string) => m.find.mock.calls.filter(([o]) => o === object);
     expect(m.placements()).toHaveLength(3);
     expect(reads('sys_business_unit_member')).toHaveLength(1);
+    expect(reads('sys_user_position')).toHaveLength(people.length);
     expect(reads('sys_business_unit').filter(([, q]) => q.where.id)).toHaveLength(1);
   });
 
@@ -390,42 +408,231 @@ describe('import-users: the business unit column', () => {
     expect(data.summary.positions).toMatchObject({ assigned: 0, refused: 1 });
   });
 
-  it('a position the person already holds stays as it is, whatever unit the row names', async () => {
-    const m = makeDeps({
-      units: [EAST, FIN],
-      users: [{ id: 'old', email: 'old@x.co' }],
-      positions: [
-        { id: 'p-1', user_id: 'old', position: 'here', business_unit_id: 'bu-east' },
-        { id: 'p-2', user_id: 'old', position: 'there', business_unit_id: 'bu-fin' },
-        { id: 'p-3', user_id: 'old', position: 'nowhere', business_unit_id: null },
-        { id: 'p-4', user_id: 'old', position: 'unread', business_unit_id: 'bu-hidden' },
-      ],
-    });
+  describe('a position the person already holds (#45334)', () => {
     const [east, fin] = [{ id: 'bu-east', code: 'E-S', name: 'Sales' }, { id: 'bu-fin', name: 'Finance' }];
-    const positions = 'here;there;nowhere;unread';
-    const run = async (business_unit?: string) =>
-      (await m.run({ mode: 'upsert', rows: [{ email: 'old@x.co', business_unit, positions }] }));
+    const old = { id: 'old', email: 'old@x.co' };
+    const hold = (id: string, position: string, business_unit_id: string | null): Row => ({ id, user_id: 'old', position, business_unit_id });
+    const setup = (positions: Row[], positionKey: 'per-unit' | 'per-person' = 'per-unit') =>
+      makeDeps({ units: [EAST, FIN], users: [{ ...old }], positions, positionKey });
+    const importOld = async (m: ReturnType<typeof makeDeps>, positions: string, business_unit?: string) => {
+      const { rows, summary } = await m.run({ mode: 'upsert', rows: [{ email: old.email, business_unit, positions }] });
+      return { positions: rows[0].positions, error: rows[0].error, counts: summary.positions };
+    };
+    const untouched = (m: ReturnType<typeof makeDeps>) =>
+      expect(m.update.mock.calls.filter(([o]) => o === 'sys_user_position')).toEqual([]);
 
-    const named = await run('E-S');
-    expect(named.rows[0].positions).toEqual([
-      { position: 'here', outcome: 'already_assigned', businessUnit: east },
-      { position: 'there', outcome: 'held_elsewhere', businessUnit: fin },
-      { position: 'nowhere', outcome: 'already_assigned' },
-      { position: 'unread', outcome: 'held_elsewhere', businessUnit: { id: 'bu-hidden' } },
-    ]);
-    expect(named.rows[0].error).toMatch(/^there, nowhere, unread: already held, but not in the business unit/);
-    expect(named.summary.positions).toEqual({ assigned: 0, alreadyAssigned: 4, unresolved: 0, refused: 0 });
+    it('in another unit only is added in the row\'s unit, and the assignment they have stays; again adds nothing', async () => {
+      const m = setup([hold('p-1', 'buyer', 'bu-fin'), hold('p-2', 'seller', 'bu-hidden')]);
+      expect(await importOld(m, 'buyer;seller', 'E-S')).toEqual({
+        positions: [
+          { position: 'buyer', outcome: 'assigned', businessUnit: east },
+          { position: 'seller', outcome: 'assigned', businessUnit: east },
+        ],
+        error: undefined, counts: { assigned: 2, alreadyAssigned: 0, unresolved: 0, refused: 0 },
+      });
+      const writes = [
+        { user_id: 'old', position: 'buyer', business_unit_id: 'bu-east' },
+        { user_id: 'old', position: 'seller', business_unit_id: 'bu-east' },
+      ];
+      expect(m.positionWrites()).toEqual(writes);
+      expect(m.insert.mock.calls.filter(([o]) => o === 'sys_user_position').map(([, , options]) => options))
+        .toEqual([{ context: ACTOR_CTX }, { context: ACTOR_CTX }]);
 
-    // With no unit to compare against, or none that was assigned, each is simply held, and says where.
-    for (const business_unit of [undefined, 'Nowhere']) {
-      expect((await run(business_unit)).rows[0].positions).toEqual([
-        { position: 'here', outcome: 'already_assigned', businessUnit: { ...east } },
-        { position: 'there', outcome: 'already_assigned', businessUnit: fin },
-        { position: 'nowhere', outcome: 'already_assigned' },
-        { position: 'unread', outcome: 'already_assigned', businessUnit: { id: 'bu-hidden' } },
-      ]);
-    }
-    expect(m.positionWrites()).toEqual([]);
-    expect(m.update.mock.calls.filter(([o]) => o === 'sys_user_position')).toEqual([]);
+      expect(await importOld(m, 'buyer;seller', 'E-S')).toMatchObject({
+        positions: [
+          { position: 'buyer', outcome: 'already_assigned', businessUnit: east },
+          { position: 'seller', outcome: 'already_assigned', businessUnit: east },
+        ],
+        error: undefined, counts: { assigned: 0, alreadyAssigned: 2 },
+      });
+      expect(m.positionWrites()).toEqual(writes);
+      expect(m.tables.sys_user_position.slice(0, 2)).toEqual([hold('p-1', 'buyer', 'bu-fin'), hold('p-2', 'seller', 'bu-hidden')]);
+      untouched(m);
+    });
+
+    it('in the row\'s unit and in others is already assigned there, in whatever order the rows are read', async () => {
+      const holds = [hold('p-1', 'buyer', 'bu-fin'), hold('p-2', 'buyer', 'bu-east'), hold('p-3', 'buyer', null)];
+      for (const rows of [holds, [...holds].reverse()]) {
+        const m = setup(rows);
+        expect(await importOld(m, 'buyer', 'E-S')).toMatchObject({
+          positions: [{ position: 'buyer', outcome: 'already_assigned', businessUnit: east }], error: undefined,
+        });
+        expect(m.positionWrites()).toEqual([]);
+      }
+    });
+
+    it('with no unit is not added in the row\'s unit, also beside one in another unit, and the row says so', async () => {
+      for (const more of [[], [hold('p-1', 'buyer', 'bu-fin')]]) {
+        const m = setup([...more, hold('p-2', 'buyer', null)]);
+        const answer = await importOld(m, 'buyer', 'E-S');
+        expect(answer).toMatchObject({ positions: [{ position: 'buyer', outcome: 'already_assigned' }], counts: { alreadyAssigned: 1 } });
+        expect(answer.positions[0]).not.toHaveProperty('businessUnit');
+        expect(answer.error).toMatch(/^buyer: already held, with no business unit/);
+        expect(m.positionWrites()).toEqual([]);
+      }
+    });
+
+    it('is held in any unit where the row names none, or names one that was not assigned: nothing is written', async () => {
+      // With several, the assignment without a unit is named first, and then the one with the lowest id.
+      const holds = [
+        hold('p-4', 'several', 'bu-east'), hold('p-3', 'several', 'bu-fin'),
+        hold('p-1', 'both', 'bu-east'), hold('p-5', 'both', null),
+        hold('p-6', 'unread', 'bu-hidden'),
+      ];
+      for (const rows of [holds, [...holds].reverse()]) {
+        for (const business_unit of [undefined, 'Nowhere']) {
+          const m = setup(rows);
+          expect(await importOld(m, 'several;both;unread', business_unit)).toMatchObject({
+            positions: [
+              { position: 'several', outcome: 'already_assigned', businessUnit: fin },
+              { position: 'both', outcome: 'already_assigned' },
+              { position: 'unread', outcome: 'already_assigned', businessUnit: { id: 'bu-hidden' } },
+            ],
+            counts: { assigned: 0, alreadyAssigned: 3, refused: 0 },
+          });
+          expect(m.positionWrites()).toEqual([]);
+          untouched(m);
+        }
+      }
+    });
+
+    it('in another unit, where the database still allows one assignment per person: not added, and the row says what to run', async () => {
+      const m = setup([hold('p-1', 'buyer', 'bu-fin')], 'per-person');
+      const answer = await importOld(m, 'buyer;seller', 'E-S');
+      expect(answer).toMatchObject({
+        positions: [{ position: 'buyer', outcome: 'held_elsewhere', businessUnit: fin }, { position: 'seller', outcome: 'assigned', businessUnit: east }],
+        counts: { assigned: 1, alreadyAssigned: 0, unresolved: 0, refused: 1 },
+      });
+      expect(answer.error).toMatch(/^buyer: not added in the business unit this row names/);
+      expect(answer.error).toContain('os migrate apply');
+      expect(m.tables.sys_user_position.filter((r) => r.position === 'buyer')).toEqual([hold('p-1', 'buyer', 'bu-fin')]);
+    });
+
+    it('since another request assigned it in the same unit at the same moment: already assigned, not the old key', async () => {
+      for (const existing of [[], [hold('p-1', 'buyer', 'bu-fin')]]) {
+        const m = setup([...existing]);
+        const write = m.insert.getMockImplementation()!;
+        m.insert.mockImplementation(async (object, data, options) => {
+          if (object === 'sys_user_position') m.tables[object].push(hold('p-0', 'buyer', 'bu-east'));
+          return write(object, data, options);
+        });
+        expect(await importOld(m, 'buyer', 'E-S')).toMatchObject({
+          positions: [{ position: 'buyer', outcome: 'already_assigned', businessUnit: east }],
+          error: undefined, counts: { assigned: 0, alreadyAssigned: 1, refused: 0 },
+        });
+      }
+    });
+
+    it.each([
+      ['a permission refusal', refusal('PERMISSION_DENIED', 403), 'PERMISSION_DENIED'],
+      ['a delegated administrator outside their units', refusal('DELEGATION_SCOPE_VIOLATION', 403), 'DELEGATION_SCOPE_VIOLATION'],
+    ])('in another unit, %s keeps its own code', async (_what, error, code) => {
+      const m = setup([hold('p-1', 'buyer', 'bu-fin')]);
+      const write = m.insert.getMockImplementation()!;
+      m.insert.mockImplementation(async (object, data, options) => {
+        if (object === 'sys_user_position') throw error;
+        return write(object, data, options);
+      });
+      expect(await importOld(m, 'buyer', 'E-S')).toMatchObject({
+        positions: [{ position: 'buyer', outcome: 'refused', code }], counts: { assigned: 0, alreadyAssigned: 0, refused: 1 },
+      });
+    });
+
+    it('in another unit, a duplicate that a hook of the write met on another object keeps its own code, without the advice', async () => {
+      const m = setup([hold('p-1', 'buyer', 'bu-fin')]);
+      const write = m.insert.getMockImplementation()!;
+      m.insert.mockImplementation(async (object, data, options) => {
+        if (object === 'sys_user_position') throw DUPLICATE('crm_badge');
+        return write(object, data, options);
+      });
+      const answer = await importOld(m, 'buyer', 'E-S');
+      expect(answer).toMatchObject({
+        positions: [{ position: 'buyer', outcome: 'refused', code: 'DUPLICATE_RECORD' }], counts: { assigned: 0, alreadyAssigned: 0, refused: 1 },
+      });
+      expect(answer.error).not.toContain('os migrate apply');
+    });
+
+    it('a duplicate refusal that no assignment of theirs explains keeps its own code, also when the read of them fails', async () => {
+      for (const readFails of [false, true]) {
+        const m = setup([]);
+        m.insert.mockImplementation(async (object) => { if (object === 'sys_user_position') throw DUPLICATE(); return {}; });
+        const read = m.find.getMockImplementation()!;
+        let reads = 0;
+        m.find.mockImplementation(async (object, q) => {
+          if (readFails && object === 'sys_user_position' && ++reads > 1) throw new Error('connection lost');
+          return read(object, q);
+        });
+        expect(await importOld(m, 'buyer', 'E-S')).toMatchObject({
+          positions: [{ position: 'buyer', outcome: 'refused', code: 'DUPLICATE_RECORD' }], counts: { refused: 1 },
+        });
+      }
+    });
+
+    it('[#46339] one in force answers before one that starts later, and that before one that has ended', async () => {
+      const ended = { valid_until: '2020-01-01T00:00:00.000Z' };
+      const later = { valid_from: '2999-01-01T00:00:00.000Z' };
+      const start = { cause: 'position_assignment_not_started' };
+      const end = { outcome: 'refused', cause: 'position_assignment_ended', businessUnit: east };
+      const inEast = { ...hold('p-1', 'buyer', 'bu-east'), ...ended };
+      const cases: Array<[Row[], string | undefined, Row]> = [
+        [[inEast, hold('p-2', 'buyer', null)], 'E-S', { outcome: 'already_assigned' }],
+        [[inEast, { ...hold('p-2', 'buyer', null), ...later }], 'E-S', { outcome: 'already_assigned', ...start }],
+        [[inEast, hold('p-2', 'buyer', 'bu-fin')], 'E-S', end],
+        [[inEast, hold('p-2', 'buyer', 'bu-fin')], undefined, { outcome: 'already_assigned', businessUnit: fin }],
+        [[inEast], undefined, end],
+        [[inEast], 'Nowhere', { outcome: 'refused', cause: 'business_unit_not_assigned' }],
+      ];
+      for (const [rows, business_unit, answer] of cases) {
+        const m = setup(rows);
+        expect((await importOld(m, 'buyer', business_unit)).positions).toEqual([{ position: 'buyer', ...answer }]);
+        expect(m.positionWrites()).toEqual([]);
+      }
+    });
+
+    it('[#46339] a failure is `assigned` only when the row\'s own assignment is there afterwards', async () => {
+      const failed = { outcome: 'assigned', cause: 'later_step_failed', code: 'PERMISSION_DENIED', businessUnit: east };
+      const denied = { outcome: 'refused', code: 'PERMISSION_DENIED' };
+      for (const [stored, answer] of [['bu-east', failed], [null, denied], [undefined, denied]] as const) {
+        const m = setup([hold('p-1', 'buyer', 'bu-fin')]);
+        const write = m.insert.getMockImplementation()!;
+        m.insert.mockImplementation(async (object, data, options) => {
+          if (object !== 'sys_user_position') return write(object, data, options);
+          if (stored !== undefined) m.tables.sys_user_position.push(hold('p-2', 'buyer', stored));
+          throw refusal('PERMISSION_DENIED', 403);
+        });
+        expect((await importOld(m, 'buyer', 'E-S')).positions).toEqual([{ position: 'buyer', ...answer }]);
+      }
+    });
+
+    it('[#46339] refused by the old key for one that ended with no unit names no other unit', async () => {
+      const m = setup([{ ...hold('p-1', 'buyer', null), valid_until: '2020-01-01T00:00:00.000Z' }], 'per-person');
+      const answer = await importOld(m, 'buyer', 'E-S');
+      expect(answer).toMatchObject({ positions: [{ position: 'buyer', outcome: 'held_elsewhere' }], counts: { refused: 1 } });
+      expect(answer.positions[0]).not.toHaveProperty('businessUnit');
+      expect(answer.error).toContain('with no business unit, which has ended');
+      expect(answer.error).toContain('os migrate apply');
+      expect(answer.error).not.toContain('another one');
+    });
+
+    it('[#46339] a failed read of what a user holds costs the row its positions, never the users or their passwords', async () => {
+      const m = setup([]);
+      const read = m.find.getMockImplementation()!;
+      m.find.mockImplementation(async (object, q) => {
+        if (object === 'sys_user_position') throw new Error('connect ECONNREFUSED 10.0.0.7');
+        return read(object, q);
+      });
+      const { rows, summary } = await m.run({
+        mode: 'upsert', passwordPolicy: 'temporary',
+        rows: [{ email: 'new@x.co', positions: 'buyer' }, { email: old.email, positions: 'buyer;clerk' }],
+      });
+      expect(rows[0]).toMatchObject({ ok: true, action: 'created', temporaryPassword: expect.any(String) });
+      expect(rows[1]).toMatchObject({ ok: true, action: 'updated' });
+      const refused = (position: string) => ({ position, outcome: 'refused', code: 'INTERNAL_ERROR' });
+      expect(rows.map((r: any) => r.positions)).toEqual([[refused('buyer')], [refused('buyer'), refused('clerk')]]);
+      expect(rows[1].error).not.toContain('ECONNREFUSED');
+      expect(summary).toMatchObject({ created: 1, updated: 1, errors: 0, positions: { assigned: 0, refused: 3 } });
+      expect(m.positionWrites()).toEqual([]);
+      expect(m.warn).toHaveBeenCalledWith(expect.stringContaining('ECONNREFUSED'));
+    });
   });
 });

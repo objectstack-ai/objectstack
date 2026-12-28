@@ -74,7 +74,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       highlightFields: {
         label: "Highlight Fields",
-        helpText: "Field names of this object, most important first — the first entry wins where only one fits (ADR-0085). Drives the default list and related-list columns, cards, child-record previews, the record hover card and the record picker. A name that is not a field of this object is refused at publish."
+        helpText: "Field names of this object, most important first — the first entry wins where only one fits (ADR-0085). Drives the default list and related-list columns, the phone cards of a list that declares no columns and of a related list that names none, the cards of a board that names neither card fields nor columns, child-record previews, the record hover card and the record picker. A name that is not a field of this object is refused at publish."
       },
       relatedLists: {
         label: "Related Lists",
@@ -82,7 +82,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       pinOverview: {
         label: "Pin Overview",
-        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. On, also when nothing is set: it pins wherever the page is wide enough and has other tabs. Off: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
       },
       fieldTabs: {
         label: "Field Tabs",
@@ -541,22 +541,23 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Uniqueness scope (ADR-0120). Unset: not unique. The deprecated bare true (it means global) is not offered; an index that carries it keeps it until you pick a scope.",
         options: {
           global: "Global — one holder across the installation, over exactly these columns",
-          organization: "Organization — one holder per organization (the driver prepends the organization column)"
+          organization: "Organization — one holder per organization (the driver prepends the organization column)",
+          company: "Company — one holder per company, by the company each record names"
         }
       },
       ownership: {
         label: "Ownership",
         helpText: "Record-ownership model. Absent resolves to user.",
         options: {
-          user: "User — reassignable owner_id plus owning_business_unit_id",
-          business_unit: "Business unit — owning_business_unit_id only, no owner_id",
+          user: "User — reassignable owner_id plus owning_company_id",
+          business_unit: "Business unit — no owner_id",
           org: "Organization",
           none: "None — no per-record owner, neither anchor"
         }
       },
       owningCompany: {
         label: "Owning Company",
-        helpText: "Which related records give a new record its company, e.g. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: these lookups of this object are asked in order, and the first one that is filled and whose record has a company answers; else the company of the owner is taken. Unset: a detail takes the company of its master, any other record that of its owner. Read once, when the record is created."
+        helpText: "Which related records give a new record its company, e.g. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: these lookups of this object are asked in order, and the first one that is filled and whose record has a company answers; else the company of the owner is taken. Unset: a detail takes the company of its master, any other record that of its owner. A record that a flow or hook creates as the system takes the company of the record that set it off before that of its owner. Read once, when the record is created."
       },
       "owningCompany.inheritFrom": {
         label: "Lookup fields",
@@ -649,7 +650,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       userActions: {
         label: "User Actions",
-        helpText: "Which generic entries (New, Import, Edit, Delete, Export) UI clients offer on this object's records, overriding the managedBy default one entry at a time. An unset entry keeps that default: platform offers all five; config and system-data all but Import; engine-owned, append-only and better-auth only Export. An untouched switch writes nothing, so it reads off even where the default offers the entry. On an engine-owned or append-only object, turning an entry on also lets users make that write through the data API. Users still need the matching permission. Change Owner is not part of that matrix: its default follows the sharing model (see its entry)."
+        helpText: "Which generic entries (New, Import, Edit, Delete, Export) UI clients offer on this object's records, overriding the managedBy default one entry at a time. An unset entry keeps that default: platform offers all five; config and system-data all but Import; engine-owned, append-only, synced and better-auth only Export. An untouched switch writes nothing: Export reads on, since every default offers it, and the others read off even where the default offers the entry. On an engine-owned or append-only object, turning an entry on also lets users make that write through the data API. Users still need the matching permission. Change Owner is not part of that matrix: its default follows the sharing model (see its entry)."
       },
       "userActions.create": {
         label: "Create",
@@ -3268,6 +3269,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "params.reference": {
         label: "Reference Object",
         helpText: "The object a lookup param picks its record from."
+      },
+      "params.checkAsCaller": {
+        label: "The person must be able to see the record",
+        helpText: "On: the action is refused when the person running it cannot see the record picked here. Off: any record is accepted, and the action's own code must check it."
       },
       "params.defaultFromRow": {
         label: "Default From Row",

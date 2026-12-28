@@ -52,7 +52,7 @@ export const SalesUser = definePermissionSet({
 | `allowCreate` / `allowRead` / `allowEdit` / `allowDelete` | CRUD on records the user can see |
 | `allowDeleteOwn` | Delete the records the person owns, one at a time, into the recycle bin, see below. Pair it with `allowRestoreOwnDeleted` |
 | `allowExport` | Bulk data egress — an opt-in grant on top of read, see below |
-| `allowTransfer` | Lifecycle class: change record ownership — enforced today via the `owner_id` guard. The former `allowRestore` / `allowPurge` keys were retired (the operations they claimed to gate did not exist then) and do not return: the recycle bin's `restore` / `purge` are granted by `allowRestoreOwnDeleted` and `manageRecycleBin` |
+| `allowTransfer` | Lifecycle class: change record ownership, enforced today via the `owner_id` guard, and [move a record to another company](/docs/api/data-api#post-dataobjectmove-company). The former `allowRestore` / `allowPurge` keys were retired (the operations they claimed to gate did not exist then) and do not return: the recycle bin's `restore` / `purge` are granted by `allowRestoreOwnDeleted` and `manageRecycleBin` |
 | `viewAllRecords` | Read ALL records regardless of ownership (super-user read) |
 | `modifyAllRecords` | Edit and delete ALL records regardless of ownership (super-user write); `allowDelete: false` beside it is refused |
 
@@ -185,6 +185,7 @@ own / my reports / my unit / my unit and below / the whole org" axis:
 | `own_and_reports` | the caller + their `sys_user.manager_id` report chain |
 | `unit` | owners who belong to the caller's business unit today |
 | `unit_and_below` | owners who belong to the caller's BU or a descendant BU today |
+| `company` | no owner-match: every record of the companies the position covers, [below](#one-company-of-a-group) |
 | `org` | the whole tenant (≈ `viewAllRecords` / `modifyAllRecords`) |
 
 Who belongs to a unit goes by the dates of the membership, and a unit that is
@@ -193,8 +194,8 @@ switched off gives its own people nothing
 The enterprise edition's hierarchy resolver answers the `unit` depths and applies
 both.
 
-It resolves to an `owner_id IN (…)` set at request time (no
-subqueries, no recursion) and composes with the object's
+The other scopes resolve to an `owner_id IN (…)` set at request time (no
+subqueries, no recursion), and every scope composes with the object's
 [OWD baseline](/docs/permissions/sharing-rules); sharing rules still widen on
 top. When a user's position assignments carry a
 [BU anchor](/docs/permissions/positions#assignments--and-the-business-unit-anchor),
@@ -207,7 +208,40 @@ A `readScope` has no such condition: a permission set that declares one and
 grants no `allowRead` still brings its depth, and the read grant may come from
 any other position or grant the user holds. Alone, it lets nobody read.
 
-> **Open-core boundary.** `own` and `org` are open-source. The
+### One company of a group
+
+`company` is for an organization that holds several companies: business units of
+the kind company, with the group's own unit above them. It goes by the company a
+record belongs to (`owning_company_id`), not by who owns the record.
+
+- **Which companies.** A position held in a unit covers the company of that unit
+  and the companies below it. One held at the group's top unit covers every
+  company, and the records that name no company. A grant without a unit counts
+  for the units the person belongs to. The group's own records are reached from
+  every company of the group. A department beside the companies, such as a
+  finance department of the group, has no company: hold the position at the top
+  unit instead, or use `org`.
+- **Reading and writing are set apart.** `readScope: 'company'` with
+  `writeScope: 'own'` lets a person read their company's records and change their
+  own. A write reaches records that have an owner; one without is for a queue, a
+  share or Modify All.
+- **It adds, and takes nothing away.** The person's own records, their other
+  scopes and what is shared with them stay, in any company. `org`,
+  `viewAllRecords` and `modifyAllRecords` reach the whole group. An object whose
+  [OWD baseline](/docs/permissions/sharing-rules) lets everybody read stays
+  readable by everybody.
+- **With fewer than two companies it is `org`.** A permission set may declare it
+  before the second company exists. The group's top unit is not counted.
+- **An object whose records name no company** gets nothing from it: one without
+  an owner, or one held in another system.
+
+```typescript
+objects: {
+  crm_order: { allowRead: true, allowEdit: true, readScope: 'company', writeScope: 'own' },
+}
+```
+
+> **Open-core boundary.** `own`, `company` and `org` are open-source. The
 > hierarchy-relative scopes (`own_and_reports` / `unit` / `unit_and_below`)
 > require the enterprise hierarchy resolver; without it they **fail closed to
 > `own`** (never fail-open). Only the enterprise edition enforces them: the stack

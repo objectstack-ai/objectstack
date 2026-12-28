@@ -419,7 +419,7 @@ const result = AutomationApiErrorCode.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +418 more>` | ✅ | The inner refusal's code in its WIRE spelling - the ADR-0112 member a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`); the closed set `ApiErrorSchema.code` parses against |
+| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +422 more>` | ✅ | The inner refusal's code in its WIRE spelling - the ADR-0112 member a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`); the closed set `ApiErrorSchema.code` parses against |
 | **message** | `string` | ✅ | The inner refusal's own diagnostic text, verbatim, without the node and operation prefixes the run's failure text adds |
 
 ### Allowed Values: `FlowInnerRefusal.code`
@@ -519,6 +519,7 @@ const result = AutomationApiErrorCode.parse(data);
 * `CLOUD_UNCONFIGURED`
 * `COMMIT_NOT_FOUND`
 * `COMMIT_REVERT_CONFIRMATION_REQUIRED`
+* `COMPANY_LIMIT_REACHED`
 * `CONCURRENT_UPDATE`
 * `CONFLICT`
 * `CONFLICTING_MAPPING`
@@ -571,6 +572,7 @@ const result = AutomationApiErrorCode.parse(data);
 * `ERR_FILE_CONSTRAINT`
 * `ERR_FILE_REFERENCE_COPY`
 * `ERR_HOME_CURRENCY_UNSET`
+* `ERR_HOOK_CHANGED_RESTORED_ROW`
 * `ERR_HOOK_MOVED_INCREMENT`
 * `ERR_HOOK_TARGET_REBIND`
 * `ERR_IDEMPOTENCY_KEY_REUSED`
@@ -609,6 +611,7 @@ const result = AutomationApiErrorCode.parse(data);
 * `FIELD_VISIBILITY_UNRESOLVED`
 * `FILES_DISABLED`
 * `FILE_DOWNLOAD_DENIED`
+* `FILE_DOWNLOAD_NOT_PERMITTED`
 * `FILE_FIELD_BULK_WRITE_REFUSED`
 * `FILE_NOT_FOUND`
 * `FILTER_TOKEN_UNKNOWN`
@@ -737,6 +740,7 @@ const result = AutomationApiErrorCode.parse(data);
 * `PREVIEW_CONVERTER_TIMEOUT`
 * `PREVIEW_CONVERTER_UNREACHABLE`
 * `PREVIEW_GENERATING`
+* `PREVIEW_LIMIT_REACHED`
 * `PREVIEW_NOT_CONFIGURED`
 * `PREVIEW_PASSWORD_PROTECTED`
 * `PREVIEW_SOURCE_TOO_LARGE`

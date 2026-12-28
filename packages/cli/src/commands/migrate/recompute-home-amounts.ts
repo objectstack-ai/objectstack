@@ -15,12 +15,27 @@ import {
   isExitSignal,
   errorCodeFields,
 } from '../../utils/format.js';
-import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { sealerStoppedFlag } from '../../utils/audit-seal-lock.js';
+import { printSealedRows, sealedRowsFail } from '../../utils/blank-sealed-objects.js';
+import { bootSchemaStack, type SchemaStack } from '../../utils/schema-migrate.js';
+import { OwnBoot, QUIET, runWithSealedObjects, SEALED_ROWS_LEFT } from '../../utils/sealed-object-run.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import { describeDriverSqliteFile } from '../../utils/connection-display.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
-import { refuseUndeclaredObjects } from '../../utils/migrate-object-scope.js';
+import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import {
+  flushBeforeWriting,
+  installedPackagesOf,
+  printInstalledPackages,
+  refuseObjectOutOfReach,
+  refuseWithoutAppObjects,
+  rewritingBoot,
+  REWRITE_SKIPPED_SCHEMA_SYNC_NOTE,
+  skippedSchemaSyncField,
+  verifiedRunIncomplete,
+  withoutCleanAnswer,
+} from '../../utils/installed-packages-reading.js';
 // Type-only: the engine package is imported dynamically inside run(), first for the `--since`
 // check (before the probe, the prompt and the boot), never at module load, so `os --help` and
 // every other command pay nothing for it.
@@ -68,6 +83,17 @@ async function confirm(question: string): Promise<boolean> {
  * to `recomputeHomeAmounts` as its organization filter. Without it the run
  * covers every organization, each in its own home currency, and is never
  * refused for it: a recompute writes no value the operator chose.
+ *
+ * The apps installed on the deployment (`os package install`, Setup) are
+ * composed as the served boot registers them, so `--object` takes an
+ * installed app's object. A name the boot does not declare is refused before
+ * any row is read, and while an installed app could not be read, or the host
+ * config could not be loaded, the refusal says that the object may be one of
+ * theirs; an installed app's object kept in a datasource this boot cannot
+ * connect is refused too (`refuseObjectOutOfReach`). While one could not be
+ * read the run never answers that there is nothing to do
+ * (`verifiedRunIncomplete`); `--json` carries `installedPackages` and
+ * `incomplete`.
  */
 export default class MigrateRecomputeHomeAmounts extends Command {
   static override description =
@@ -115,9 +141,18 @@ export default class MigrateRecomputeHomeAmounts extends Command {
       description: 'Safety bound on rows read — exceeding it truncates the walk',
     }),
     json: Flags.boolean({ description: 'Output as JSON (implies non-interactive; requires --yes to apply)' }),
+    'sealer-stopped': sealerStoppedFlag,
   };
 
+  /** This command's own boot, and the process exit when a sealed object made it load the host. */
+  private readonly own = new OwnBoot();
+
   async run(): Promise<void> {
+    await this.migrate();
+    await this.own.leave();
+  }
+
+  private async migrate(): Promise<void> {
     const { flags } = await this.parse(MigrateRecomputeHomeAmounts);
     const timer = createTimer();
     const apply = flags.apply;
@@ -195,22 +230,33 @@ export default class MigrateRecomputeHomeAmounts extends Command {
       printStep(apply ? 'Booting data stack (APPLY mode)…' : 'Booting data stack (dry run)…');
     }
 
-    let stack;
+    let stack: SchemaStack;
     try {
-      // The dry run boots read-only, as `record-currency-codes` does; `--apply`
-      // keeps the plain boot, because the tables must exist before it writes.
-      stack = await bootSchemaStack({
+      // The deployment's composition with the apps installed on it, whose
+      // datasources are connected as `os serve` connects them, so `--object`
+      // takes an installed app's object. The dry run boots read-only; `--apply`
+      // holds its DDL back and runs it before it writes, since the tables must
+      // exist then and an installed app's objects are bound to their driver
+      // only so (`rewritingBoot`).
+      stack = await this.own.start(async () => flushBeforeWriting(await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
+        composeHostStack: true,
+        composeInstalledPackages: true,
+        composeDeclaredDatasources: true,
         extraPlugins: await buildDataMigrationPlugins({ settings: true, audit: true }),
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
-      });
+        ...rewritingBoot(apply),
+      }), apply));
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
       this.exit(1);
       return;
     }
+
+    // Before any work: the run a skipped sync breaks (a declared column the remote lacks, read by name)
+    // fails in its walk, so the note is printed now, not with the answer (`os migrate apply` alike).
+    if (!flags.json && stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
 
     try {
       const engine: HomeAmountRecomputeEngine & { getConfigs?(): Record<string, unknown> } =
@@ -222,13 +268,12 @@ export default class MigrateRecomputeHomeAmounts extends Command {
       // for a real object: say what is missing instead.
       const loadedObjects: string[] =
         typeof engine.getConfigs === 'function' ? Object.keys(engine.getConfigs()) : [];
-      if (!loadedObjects.some((name) => !name.startsWith('sys_'))) {
-        throw new Error(
-          'No app objects are loaded, so the walk would examine nothing. ' +
-            'Run "os build" in your project root first (the migration reads dist/objectstack.json), then re-run.',
-        );
-      }
-      refuseUndeclaredObjects([flags.object], loadedObjects);
+      refuseWithoutAppObjects(stack.composition, loadedObjects, 'walk');
+      // What this boot could not read: an installed app, or the host config that says which apps there are.
+      const unloadable = describeUnloadableHostConfig(stack.composition);
+      // [#21644] A name this boot does not declare, or an installed app's object it cannot reach, is refused
+      // before any row is read, with why (an app that could not be read may declare it).
+      refuseObjectOutOfReach(stack.kernel, stack.composition, unloadable, flags.object, loadedObjects);
 
       const { recomputeHomeAmounts, formatHomeAmountRecomputeReport } = await import('@objectstack/objectql');
 
@@ -237,30 +282,56 @@ export default class MigrateRecomputeHomeAmounts extends Command {
         ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
         : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
 
-      const report = await recomputeHomeAmounts(engine, logger, {
-        object: flags.object,
-        field: flags.field,
-        since: flags.since,
-        organizationId: flags.org,
+      const report = await runWithSealedObjects({
+        command: 'os migrate recompute-home-amounts',
+        own: this.own,
+        candidates: [flags.object],
         apply,
-        maxRecords: flags['max-records'],
-        source: 'os migrate recompute-home-amounts',
+        sealerStopped: flags['sealer-stopped'],
+        jsonOutput: flags.json,
+        databaseUrl: flags['database-url'],
+        plugins: { audit: true },
+        warn: (line) => logger.warn(line),
+        walk: ({ engine, apply, rehearsal }) => recomputeHomeAmounts(engine, rehearsal ? QUIET : logger, {
+          object: flags.object,
+          field: flags.field,
+          since: flags.since,
+          organizationId: flags.org,
+          apply,
+          maxRecords: flags['max-records'],
+          source: 'os migrate recompute-home-amounts',
+        }),
       });
+      stack = this.own.stack;
       // [ADR-0144 Open item 8] A listed-and-skipped row is a gap a total over
       // the home field silently leaves out, so the run is not done while one
       // remains: exit 1, on a dry run as on an apply run. A walk `--max-records`
       // cut short has not looked at every row, so it is not done either.
       // Nor is a run that leaves amounts of another object at the rate these had before it.
       const behind = report.followers.filter((f) => f.behind > 0);
-      const gap = report.failures.length > 0 || report.skippedTotal > 0 || report.truncated || behind.length > 0;
+      const gap = report.failures.length > 0 || sealedRowsFail(report) || report.skippedTotal > 0 || report.truncated || behind.length > 0;
+      // While an installed app could not be read, or the host config could not be loaded, what that app
+      // declares is missing from this answer, so it never says there is nothing to do (`verifiedRunIncomplete`).
+      const incomplete = verifiedRunIncomplete(stack.composition, `No stored home amount of ${report.object} to recompute was found`, unloadable);
 
       if (flags.json) {
-        await emitJson({ database: stack.dbLabel, apply, report, duration: timer.elapsed() });
+        await emitJson({
+          database: stack.dbLabel,
+          installedPackages: installedPackagesOf(stack.composition),
+          // On a transport that cannot hold DDL back, `--apply` created no table or column.
+          ...skippedSchemaSyncField(stack),
+          // Why the answer does not cover the whole deployment, or `null`.
+          incomplete: incomplete?.error ?? null,
+          apply,
+          report,
+          duration: timer.elapsed(),
+        });
         if (gap) this.exit(1);
         return;
       }
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printInstalledPackages(stack.composition, 'Its objects were not read.');
       console.log('');
       // The report's dry-run line claims no row or table; on a SQLite file the
       // read-only boot's connect may still have switched the journal mode (its
@@ -269,11 +340,14 @@ export default class MigrateRecomputeHomeAmounts extends Command {
         && describeDriverSqliteFile(stack.driver?.config) !== undefined
         ? ` ${JOURNAL_MODE_SWITCH_NOTE}`
         : '';
-      console.log(`${formatHomeAmountRecomputeReport(report).join('\n')}${journalNote}`);
+      console.log(`${withoutCleanAnswer(formatHomeAmountRecomputeReport(report), incomplete).join('\n')}${journalNote}`);
       console.log('');
 
+      printSealedRows(report);
       if (report.failures.length > 0) {
         printError(`${report.failures.length} row(s) could not be written — re-run to finish them.`);
+      } else if (sealedRowsFail(report)) {
+        printWarning(SEALED_ROWS_LEFT);
       } else if (report.skippedTotal > 0) {
         printError(
           `${report.skippedTotal} amount(s) could not be converted and were left as stored — totals over the home ` +
@@ -293,6 +367,8 @@ export default class MigrateRecomputeHomeAmounts extends Command {
         printSuccess(`Recomputed ${report.written} row(s). Re-run any time — it only rewrites rows that still differ.`);
       } else if (!apply && report.changed > 0) {
         printInfo(`Dry run only — ${report.changed} amount(s) would be recomputed. Re-run with --apply.`);
+      } else if (incomplete !== null) {
+        printWarning(incomplete.answer);
       } else {
         printSuccess(`Nothing to recompute — every stored home amount of ${report.object} is current.`);
       }
@@ -301,7 +377,7 @@ export default class MigrateRecomputeHomeAmounts extends Command {
       if (gap) this.exit(1);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
-      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
+      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error), ...skippedSchemaSyncField(stack) }, 0, { compact: true }); this.exit(1); }
       // `INVALID_FIELD` is the run refusing the object or field before its walk
       // ("Refused before the walk read or wrote any row."). The boot above ran
       // first, so on a SQLite file the note naming a journal-mode switch follows.
@@ -312,7 +388,7 @@ export default class MigrateRecomputeHomeAmounts extends Command {
       printError(`${error.message || String(error)}${journalNote}`);
       this.exit(1);
     } finally {
-      await stack.shutdown();
+      await this.own.stop();
     }
   }
 }

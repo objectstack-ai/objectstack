@@ -86,6 +86,42 @@ export interface PickWrite {
 }
 
 /**
+ * Does the author's rule lock `target` for a pick that writes `values`? Asked
+ * with the pick's other writes, so a rule that reads one is judged on the
+ * record as the save would store it.
+ */
+export type PickTargetLock = (target: string, values: Readonly<Values>) => boolean;
+
+/**
+ * `writes` without the ones whose target a rule locks (objectstack#45719): the
+ * save keeps the stored value of a locked field, so a pick that filled it
+ * would show a value nobody stores.
+ *
+ * A value a lock takes out must not decide another lock, so each target is
+ * judged with its own value and the writes that stand, until the answer
+ * repeats. Rules that read each other in a cycle may never settle; then every
+ * target that was locked in some round is left alone.
+ */
+export function writesPastLocks(writes: readonly PickWrite[], isLocked: PickTargetLock | undefined): readonly PickWrite[] {
+  if (!isLocked || writes.length === 0) return writes;
+  const everLocked = new Set<string>();
+  let locked = new Set<string>();
+  for (let round = 0; round <= writes.length; round++) {
+    const next = new Set<string>();
+    for (const { target } of writes) {
+      const standing = writes.filter((w) => w.target === target || !locked.has(w.target));
+      if (isLocked(target, Object.fromEntries(standing.map((w) => [w.target, w.value])))) next.add(target);
+    }
+    if (next.size === locked.size && [...next].every((target) => locked.has(target))) {
+      return next.size === 0 ? writes : writes.filter((w) => !next.has(w.target));
+    }
+    for (const target of next) everLocked.add(target);
+    locked = next;
+  }
+  return writes.filter((w) => !everLocked.has(w.target));
+}
+
+/**
  * The cross-currency judgement of every value one pick would write. Each is
  * judged against the record with all of this pick's writes applied (the
  * `writes` `currency.targetCurrency` is handed), so the code a pick writes

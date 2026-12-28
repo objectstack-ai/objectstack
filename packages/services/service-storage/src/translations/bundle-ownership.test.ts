@@ -17,6 +17,7 @@ import { enObjects } from './en.objects.generated.js';
 // Objects the extract config (scripts/i18n-extract.config.ts) imports —
 // keep the two lists in sync when adding/moving objects.
 const OWNED_OBJECTS = new Set([
+  'sys_attachment_version',
   'sys_file',
   'sys_upload_session',
 ]);

@@ -163,6 +163,13 @@ function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated
             })
           : tFormat('engine.studio.data.appMenu.failedNoApp', locale, { object: label, reason }),
       );
+    } else if (join.kind === 'skipped' && join.why === 'several-areas') {
+      toast.info(
+        tFormat('engine.studio.data.appMenu.severalAreas', locale, {
+          object: label,
+          app: navItemLabelText(join.app.label, locale) || join.app.name,
+        }),
+      );
     }
   };
 

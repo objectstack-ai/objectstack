@@ -13,6 +13,7 @@ import { AUTHZ_GRANTS_CACHE_TTL_ENV, resolveUserAuthzGrants } from '@objectstack
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import type { RecordDepth } from '@objectstack/spec/contracts';
 import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
+import { NO_COMPANY_DEPTH } from './company-depth.js';
 import { PermissionEvaluator } from './permission-evaluator.js';
 import { depthByPost, describeDepthUnits, holdingsAt, recordDepthOver, resolveRecordDepth, type HeldPost, type RecordDepthHost } from './record-depth.js';
 import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
@@ -180,13 +181,13 @@ describe('a post\'s write depth counts with a write granted on the object by the
       });
     });
 
-    it('one answer per post: its position, unit, sets and depth', () => {
+    it('one answer per post: its position, unit, sets, depth and whether it brings `company`', () => {
       const [viewer, extra, lead] = [claim[0], silent, set('lead', 'unit')];
       const held = [{ set: viewer, posts: [at('viewer', 'west')] }, { set: extra, posts: [at(null, null)] }, { set: lead, posts: [at('lead', 'east'), at('viewer', 'west')] }];
       expect(depthByPost(evaluator, 'write', OBJ, held)).toEqual([
-        { position: 'viewer', unit: 'west', sets: [viewer, lead], depth: 'unit_and_below' },
-        { position: null, unit: null, sets: [extra], depth: 'own' },
-        { position: 'lead', unit: 'east', sets: [lead], depth: 'unit' },
+        { position: 'viewer', unit: 'west', sets: [viewer, lead], depth: 'unit_and_below', company: false },
+        { position: null, unit: null, sets: [extra], depth: 'own', company: false },
+        { position: 'lead', unit: 'east', sets: [lead], depth: 'unit', company: false },
       ]);
     });
   });
@@ -259,7 +260,7 @@ function store(posts: Array<{ position: string; business_unit_id: string | null 
 }
 
 const LEAD = set('lead', 'unit_and_below');
-const host = (ql: unknown, warn = vi.fn()): RecordDepthHost => ({ permissionEvaluator: evaluator, ql, logger: { warn } });
+const host = (ql: unknown, warn = vi.fn()): RecordDepthHost => ({ permissionEvaluator: evaluator, ql, logger: { warn }, companyDepth: NO_COMPANY_DEPTH });
 const context = (more: Record<string, unknown> = {}): Record<string, unknown> =>
   ({ userId: 'u1', tenantId: ORG, permissions: ['lead'], ...more });
 const positionReads = (ql: ReturnType<typeof store>) => ql.find.mock.calls.filter(([object]) => object === 'sys_user_position').length;

@@ -35,7 +35,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       role: {
         label: "Rôle de plateforme",
-        help: "Valeur de rôle héritée de better-auth (admin, user, …). ObjectStack ne l’écrit plus. Pour accorder le statut d’administrateur de la plateforme, ajoutez l’e-mail vérifié de l’utilisateur à `OS_PLATFORM_OWNER_EMAIL` ; avec le mode de location `single`, une attribution `admin_full_access` sans portée dans `sys_user_permission_set` le confère également."
+        help: "Le texte de rôle d’une version antérieure. ObjectStack ne l’écrit plus. Pour faire d’un utilisateur un administrateur de la plateforme, ajoutez son e-mail vérifié à `OS_PLATFORM_OWNER_EMAIL`. En mode à locataire unique, lui attribuer sans portée l’ensemble d’autorisations « Administrateur — Accès complet » a le même effet."
       },
       banned: {
         label: "Banni",
@@ -69,7 +69,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       password_changed_at: {
         label: "Mot de passe modifié le",
-        help: "Horodatage du dernier changement de mot de passe. Sert de base à password_expiry_days ; géré par le système."
+        help: "Date du dernier changement de mot de passe. Le paramètre « Expiration du mot de passe (jours) » compte à partir de cette date. Géré par le système."
       },
       phone_number: {
         label: "Numéro de téléphone",
@@ -89,7 +89,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       mfa_required_at: {
         label: "MFA exigée le",
-        help: "Date à laquelle la MFA obligatoire s’est appliquée pour la première fois à cet utilisateur (point de départ du délai de grâce). Sert de base à mfa_required ; géré par le système."
+        help: "Date à laquelle le paramètre « Exiger l’authentification multifacteur » s’est appliqué pour la première fois à cet utilisateur. Le délai de grâce compte à partir de cette date. Géré par le système."
       },
       last_login_at: {
         label: "Dernière connexion le",
@@ -101,7 +101,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       ai_access: {
         label: "Accès IA",
-        help: "Indique si cet utilisateur dispose d’un siège IA. Un siège accorde la capacité `ai_seat`, qui ouvre les assistants IA dans l’application (créer et demander). Le nombre d’utilisateurs pouvant en détenir un est limité par les sièges inclus dans votre licence."
+        help: "Indique si cet utilisateur dispose d’un siège IA. Un siège accorde la capacité qui ouvre les assistants IA de l’application, pour créer et pour poser des questions. Le nombre d’utilisateurs pouvant en détenir un est limité par les sièges inclus dans votre licence."
       },
       principal_kind: {
         label: "Type de principal",
@@ -128,11 +128,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       primary_business_unit_id: {
         label: "Unité commerciale principale",
-        help: "L’unité commerciale principale de l’utilisateur — une projection dénormalisée de sys_business_unit_member.is_primary, maintenue par plugin-sharing. Permet à un filtre de recherche d’utilisateurs de filtrer les candidats par unité commerciale sans parcourir la table de jonction des appartenances. Ne pas modifier directement ; définissez-la via l’appartenance à une unité commerciale."
+        help: "L’unité commerciale principale de l’utilisateur, reprise de l’appartenance marquée « Affectation principale », pour filtrer les personnes par unité commerciale. Ne la modifiez pas ici ; définissez-la dans l’appartenance."
       },
       source: {
         label: "Source de l’identité",
-        help: "Comment cette identité a été créée — idp_provisioned (JIT par SSO fédéré) ou env_native (inscription locale / utilisateur final de l’application). Géré par le système ; ne pas modifier.",
+        help: "Comment cette identité a été créée : « Provisionné par l’IdP » (JIT par SSO fédéré ou annuaire SCIM), « Compte local » (inscription locale, mot de passe local ou utilisateur final de l’application) ou « En attente de la première connexion SSO » (ajoutée dans un environnement géré, en attente de la première connexion via le fournisseur d’identité de l’organisation hôte). Géré par le système ; ne pas modifier.",
         options: {
           idp_provisioned: "Provisionné par l’IdP",
           env_native: "Compte local",
@@ -573,7 +573,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motif de la révocation",
-        help: "Pourquoi la session a été révoquée (idle_timeout, absolute_max, concurrent_cap, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
+        help: "Pourquoi la session a pris fin plus tôt : inactivité trop longue (`idle_timeout`), durée maximale atteinte (`absolute_max`), trop de sessions (`concurrent_cap`), adresse non autorisée (`ip_not_allowed`), fin décidée par l’utilisateur (`user_revoked`) ou par un administrateur (`admin`), fin de l’appartenance à l’organisation (`organization_membership_ended`), mot de passe réinitialisé par l’utilisateur (`password_reset`) ou par un administrateur (`admin_password_reset`), mot de passe de développement retiré (`dev_seed_retired`), fournisseur d’authentification unique supprimé (`sso_provider_deleted`) ou nouvelle connexion nécessaire car la session n’a pas enregistré son mode de connexion (`sso_sign_in_renewal`)."
       },
       sso_provider_id: {
         label: "Fournisseur SSO",
@@ -698,7 +698,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       previous_password_hashes: {
         label: "Empreintes des mots de passe précédents",
-        help: "Tableau JSON des empreintes de mots de passe antérieurs (limité par password_history_count) ; sert uniquement à empêcher leur réutilisation. Géré par le système."
+        help: "Empreintes des anciens mots de passe, au format JSON. Elles servent uniquement à empêcher leur réutilisation ; le paramètre « Historique des mots de passe (pas de réutilisation) » limite le nombre conservé. Géré par le système."
       }
     },
     _views: {
@@ -1739,7 +1739,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Clé",
-        help: "Clé de préférence (par ex. theme, locale, plugin.ai.auto_save)"
+        help: "De quelle préférence il s’agit, par exemple le thème ou la langue."
       },
       value: {
         label: "Valeur",
@@ -1913,7 +1913,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       client_discovery_id: {
         label: "ID de découverte du client",
-        help: "Identifiant opaque utilisé par le fournisseur pour retrouver ce client sur le chemin de découverte, distinct du `client_id` public"
+        help: "Identifiant qui permet au fournisseur de retrouver ce client lors de la découverte. Ce n’est pas l’« ID client » public."
       },
       client_secret: {
         label: "Secret client",
@@ -1943,7 +1943,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       token_endpoint_auth_method: {
         label: "Méthode d’authentification au point de terminaison de jeton",
-        help: "par ex. client_secret_basic, client_secret_post, none"
+        help: "Comment le client prouve son identité lorsqu’il demande un jeton, par exemple avec son secret dans l’en-tête de la requête (`client_secret_basic`), avec son secret dans le corps (`client_secret_post`) ou sans preuve (`none`)."
       },
       grant_types: {
         label: "Types d’octroi",
@@ -1959,7 +1959,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       client_credentials_scopes: {
         label: "Portées client_credentials",
-        help: "Liste sérialisée en JSON des portées que le client peut demander avec l’octroi client_credentials, où aucun utilisateur ne donne son consentement — distincte de `scopes`, qui régit les octrois délégués par l’utilisateur"
+        help: "Portées que le client peut demander lorsqu’il se connecte en son propre nom, sans utilisateur pour consentir, sous forme de liste JSON. Celles qu’il peut demander au nom d’un utilisateur figurent dans « Portées autorisées »."
       },
       subject_type: {
         label: "Type de sujet",
@@ -1967,11 +1967,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       jwks: {
         label: "JWKS",
-        help: "Jeu de clés web JSON (JWKS) du client (pour private_key_jwt / la vérification des requêtes signées)"
+        help: "Les clés publiques du client (JWKS), qui servent à vérifier ce que le client signe : ses requêtes et sa preuve d’identité."
       },
       jwks_uri: {
         label: "JWKS URI",
-        help: "URL du jeu de clés web JSON (JWKS) du client"
+        help: "Adresse web où le client publie ses clés publiques (JWKS)."
       },
       dpop_bound_access_tokens: {
         label: "Jetons d’accès liés à DPoP",
@@ -2471,7 +2471,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       skip_user_info: {
         label: "Lire les revendications uniquement depuis le jeton d’ID",
-        help: "OIDC uniquement. Lit l’e-mail, le nom et les groupes depuis le jeton d’ID vérifié du fournisseur d’identité, sans appeler son point de terminaison userinfo. À activer pour Microsoft Entra ID, dont la réponse userinfo ne contient ni groupes ni preferred_username. Désactivé par défaut : un fournisseur doté d’un point de terminaison userinfo lit ses revendications dans cette réponse. Modifiez-le avec « Modifier les options de connexion »."
+        help: "OIDC uniquement. Lit l’e-mail, le nom et les groupes depuis le jeton d’ID vérifié du fournisseur d’identité, sans appeler son point de terminaison userinfo. À activer pour Microsoft Entra ID, dont la réponse userinfo ne contient ni groupes ni nom d’utilisateur. Désactivé par défaut : un fournisseur doté d’un point de terminaison userinfo lit ses revendications dans cette réponse. Modifiez-le avec « Modifier les options de connexion »."
       },
       sign_out_of_idp: {
         label: "Fermer aussi la session d’entreprise",
@@ -3190,7 +3190,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       profile_source_id: {
         label: "Source du profil",
-        help: "La projection sys_scim_user qui alimente actuellement le profil de cet utilisateur"
+        help: "L’utilisateur SCIM dont provient actuellement le profil de cet utilisateur."
       },
       revision: {
         label: "Révision",
@@ -3450,7 +3450,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       suppressed_channels: {
         label: "Canaux supprimés",
-        help: "Canaux ignorés lors de la diffusion parce qu’ils ne sont pas disponibles pour ce locataire, sous la forme [{channel, reason}] ; reason appartient à l’ensemble fermé : transport_not_configured"
+        help: "Canaux par lesquels cette notification n’a pas été envoyée, au format JSON, chacun avec son motif. Il n’existe aujourd’hui qu’un motif : l’envoi par ce canal n’est pas configuré."
       },
       dedup_key: {
         label: "Clé de dédoublonnage",
@@ -3462,7 +3462,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "Enregistrement source",
-        help: "ID de l’enregistrement dans source_object"
+        help: "ID de l’enregistrement associé. Son objet est celui indiqué dans « Objet source »."
       },
       actor_id: {
         label: "Auteur de l’action",
@@ -3531,17 +3531,21 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "Fichier",
-        help: "L’entrée de stockage sys_file jointe"
+        help: "Le fichier stocké vers lequel pointe cette pièce jointe."
       },
       file_name: {
         label: "Nom du fichier",
-        help: "Copie dénormalisée de sys_file.name pour un affichage rapide des listes"
+        help: "Le nom du fichier stocké, recopié ici pour que les listes se chargent vite."
       },
       mime_type: {
         label: "Type MIME"
       },
       size: {
         label: "Taille (octets)"
+      },
+      version_number: {
+        label: "Version",
+        help: "Numéro de version du fichier actuel. Vide tant qu’une deuxième version n’a pas été envoyée."
       },
       uploaded_by: {
         label: "Téléversé par"
@@ -3600,7 +3604,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "Pièces jointes (JSON)",
-        help: "Pièces jointes sous forme de tableau JSON de { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. Un contenu jusqu’au budget de plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 Kio bruts au total — environ 350 Ko de base64 au pire) est encodé en base64 dans `inline` ; un contenu plus volumineux est confié à la capacité de stockage de fichiers et l’élément porte `storageKey` à la place, de sorte que la ligne reste bornée dans les deux cas. filename/contentType/size/hash sont des preuves d’audit PERMANENTES ; le contenu hors ligne est un artefact d’envoi, supprimé après un délai de grâce une fois que la ligne a atteint un état final, moment auquel `storageKey` est remplacé par `contentReclaimedAt`."
+        help: "Les pièces jointes, au format JSON : nom, type, taille et empreinte de chacune, ainsi que son contenu ou l’endroit où il est stocké. Jusqu’à 256 Ko au total sont conservés ici ; un contenu plus volumineux va dans le stockage de fichiers et est supprimé quelque temps après la fin de l’envoi. Le nom, le type, la taille et l’empreinte sont conservés comme preuve d’audit."
       },
       status: {
         label: "Statut",
@@ -3630,7 +3634,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "Enregistrement associé",
-        help: "ID de l’enregistrement dans related_object"
+        help: "ID de l’enregistrement associé. Son objet est celui indiqué dans « Objet associé »."
       },
       sent_by: {
         label: "Envoyé par"
@@ -3686,7 +3690,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "Pièces jointes (JSON)",
-        help: "Pièces jointes sous forme de tableau JSON de { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. Un contenu jusqu’au budget de plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 Kio bruts au total — environ 350 Ko de base64 au pire) est encodé en base64 dans `inline` ; un contenu plus volumineux est confié à la capacité de stockage de fichiers et l’élément porte `storageKey` à la place, de sorte que la ligne reste bornée dans les deux cas. filename/contentType/size/hash sont des preuves d’audit PERMANENTES ; le contenu hors ligne est un artefact d’envoi, supprimé après un délai de grâce une fois que la ligne a atteint un état final, moment auquel `storageKey` est remplacé par `contentReclaimedAt`."
+        help: "Les pièces jointes, au format JSON : nom, type, taille et empreinte de chacune, ainsi que son contenu ou l’endroit où il est stocké. Jusqu’à 256 Ko au total sont conservés ici ; un contenu plus volumineux va dans le stockage de fichiers et est supprimé quelque temps après la fin de l’envoi. Le nom, le type, la taille et l’empreinte sont conservés comme preuve d’audit."
       },
       status: {
         label: "Statut",
@@ -3716,7 +3720,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "Enregistrement associé",
-        help: "ID de l’enregistrement dans related_object"
+        help: "ID de l’enregistrement associé. Son objet est celui indiqué dans « Objet associé »."
       },
       sent_by: {
         label: "Envoyé par"
@@ -3739,7 +3743,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Nom",
-        help: "Identifiant snake_case à points (par ex. auth.password_reset)"
+        help: "Le nom utilisé pour envoyer ce modèle : des mots en minuscules reliés par des points et des traits de soulignement, comme `auth.password_reset`."
       },
       package_id: {
         label: "Paquet",
@@ -3796,11 +3800,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       variables_json: {
         label: "Variables (JSON)",
-        help: "Tableau JSON de {name,type,required,description}"
+        help: "Les variables utilisées par le modèle, sous forme de liste JSON : nom, type et description de chacune, et si elle est obligatoire."
       },
       managed_by: {
         label: "Géré par",
-        help: "Provenance de l’enregistrement : platform = intégré au framework / package = déclaré par une application ou un package (amorcé au démarrage à partir des métadonnées email_template déclarées) / admin = créé dans App Studio.",
+        help: "Provenance du modèle : « plateforme » est intégré, « package » est déclaré par une application ou un package et ajouté au démarrage du serveur, « administrateur » est créé dans App Studio.",
         options: {
           platform: "plateforme",
           package: "package",
@@ -3829,7 +3833,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Nom de la tâche",
-        help: "Identifiant unique de la tâche (snake_case), unique sur l’ensemble de l’installation — le catalogue des tâches est une propriété du déploiement, et non d’une organisation"
+        help: "Le nom de la tâche, unique dans toute l’installation. Les tâches appartiennent au déploiement, pas à une organisation."
       },
       schedule_type: {
         label: "Type de planification",
@@ -3975,7 +3979,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       queue: {
         label: "File d’attente",
-        help: "Nom logique de la file (snake_case)"
+        help: "La file dans laquelle se trouve ce message."
       },
       idempotency_key: {
         label: "Clé d’idempotence",
@@ -3987,7 +3991,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_json: {
         label: "Métadonnées (JSON)",
-        help: "Ensemble de métadonnées sérialisé (tenant_id, source_record, ...)"
+        help: "Informations complémentaires sur le message, au format JSON, comme son organisation et l’enregistrement dont il provient."
       },
       status: {
         label: "Statut",
@@ -4162,7 +4166,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "ID du package",
-        help: "Chaîne d’ID de manifeste de package héritée. Utilisez package_version_id pour les nouveaux enregistrements."
+        help: "ID du package auquel appartient cet élément. Vide s’il n’appartient à aucun package."
       },
       package_version_id: {
         label: "Version du package",
@@ -4424,7 +4428,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "Éléments",
-        help: "JSON : [{ type, name, existedBefore, prevVersion }] — le plan d’annulation."
+        help: "Ce que ce commit a modifié, au format JSON : type et nom de chaque élément, s’il existait déjà et sa version précédente. Sert à annuler le commit."
       },
       item_count: {
         label: "Nombre d’éléments"
@@ -4454,7 +4458,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Clé",
-        help: "Clé de spécification au sein de l’espace de noms (snake_case)."
+        help: "Le nom du paramètre dans son espace de noms."
       },
       scope: {
         label: "Portée",
@@ -4470,11 +4474,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       value: {
         label: "Valeur",
-        help: "Valeur encodée en JSON. Null lorsque encrypted=true (voir value_enc)."
+        help: "La valeur du paramètre, au format JSON. Vide si « Chiffré » est activé ; la valeur se trouve alors dans « Valeur chiffrée »."
       },
       encrypted: {
         label: "Chiffré",
-        help: "Si true, la valeur est stockée chiffrée au repos dans value_enc ; la colonne value est null."
+        help: "Si cette option est activée, la valeur est stockée chiffrée dans « Valeur chiffrée » et « Valeur » reste vide."
       },
       locked: {
         label: "Verrouillé",
@@ -4528,15 +4532,15 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Clé",
-        help: "Clé de spécification au sein de l’espace de noms (snake_case)."
+        help: "Le nom du paramètre dans son espace de noms."
       },
       value: {
         label: "Valeur",
-        help: "Valeur encodée en JSON. Null lorsque encrypted=true (voir value_enc)."
+        help: "La valeur du paramètre, au format JSON. Vide si « Chiffré » est activé ; la valeur se trouve alors dans « Valeur chiffrée »."
       },
       encrypted: {
         label: "Chiffré",
-        help: "Si true, la valeur est stockée chiffrée au repos dans value_enc ; la colonne value est null."
+        help: "Si cette option est activée, la valeur est stockée chiffrée dans « Valeur chiffrée » et « Valeur » reste vide."
       },
       locked: {
         label: "Verrouillé",
@@ -4548,7 +4552,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       value_enc: {
         label: "Valeur chiffrée",
-        help: "Référence de la ligne sys_secret qui contient le texte chiffré. Renseignée uniquement lorsque encrypted=true."
+        help: "Pointe vers le secret qui contient la valeur chiffrée. Renseigné uniquement si « Chiffré » est activé."
       },
       updated_by: {
         label: "Mis à jour par",
@@ -4563,7 +4567,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Référence opaque. La référence se trouve dans la colonne détentrice propre au producteur qui écrit — `sys_setting.value_enc`, une référence `secret:` sur une ligne métier, ou le `credentialsRef` d’une source de données — de sorte qu’une ligne non référencée par `sys_setting` n’est pas pour autant non référencée."
+        help: "Identifiant du secret. Ce qui utilise le secret conserve cet identifiant : un paramètre, un enregistrement métier, une source de données ou les sceaux du journal d’audit. Un secret vers lequel aucun paramètre ne pointe peut donc rester utilisé."
       },
       created_at: {
         label: "Créé le",
@@ -4674,7 +4678,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "ID de la requête",
-        help: "Corrélé avec sys_audit_log / le traçage."
+        help: "ID de la requête à l’origine de la modification. Vide si aucun n’a été enregistré."
       }
     },
     _views: {
@@ -4796,15 +4800,15 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "Écart observé le",
-        help: "Moment où ce déploiement a ADMIS pour la dernière fois une valeur que son propre contrat vérifié rejette, via une échappatoire OS_ALLOW_LAX_*. N’efface délibérément PAS verified_at : cela retire uniquement la moitié irréversible de ce qu’autorise le certificat — la suppression des octets s’arrête, la validation et la mise en pierre tombale continuent. Effacé par la prochaine exécution en mode application."
+        help: "Date à laquelle ce déploiement a accepté pour la première fois, depuis la dernière exécution qui a écrit des modifications, une valeur que ses propres règles vérifiées refusent, parce qu’une dérogation (`OS_ALLOW_LAX_*`) était active. Depuis, le contenu des fichiers n’est plus supprimé définitivement ; les contrôles et les marques de suppression continuent, et « Vérifié le » est conservé. Effacé par la prochaine exécution qui écrit des modifications."
       },
       deviation_detail: {
         label: "Détail de l’écart (JSON)",
-        help: "Premier contre-exemple encodé en JSON à l’origine de deviation_observed_at (objet, champ, type, problème d’analyse), afin qu’un opérateur puisse retrouver la valeur qui a fermé le verrou irréversible."
+        help: "La première valeur à l’origine de « Écart observé le », au format JSON : son objet, son champ, son type et ce qui n’allait pas. Permet de retrouver la valeur qui a arrêté la suppression définitive."
       },
       columns_moved_at: {
         label: "Colonnes déplacées le",
-        help: "Moment où ce déploiement a terminé pour la dernière fois le DÉPLACEMENT DE COLONNES de cette migration — l’étape qui change le type des colonnes migrées et réécrit les valeurs qu’elles contiennent dans le nouvel encodage. Preuve distincte de applied_at et verified_at, qui n’attestent que le remplissage rétroactif et son autovérification : un déploiement peut porter les deux et stocker encore l’ancien encodage. Null signifie exactement cela, et constitue un état stable attendu plutôt qu’une erreur — c’est ce que doit supposer un consommateur qui ne peut pas lire ce champ."
+        help: "Date à laquelle ce déploiement a terminé pour la dernière fois le déplacement des colonnes de cette migration : leur donner leur nouveau type et réécrire leurs valeurs dans le nouveau format. « Appliqué le » et « Vérifié le » ne couvrent pas cette étape ; les deux peuvent être renseignés alors que les valeurs sont encore dans l’ancien format. Vide signifie exactement cela. C’est un état normal, pas une erreur."
       },
       created_at: {
         label: "Créé le"
@@ -4824,11 +4828,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       run_id: {
         label: "ID de l’exécution",
-        help: "Identifie une exécution d’un plan. Chaque ligne est unique par (run_id, seq)."
+        help: "Identifie une exécution d’un plan. « N° d’ordre » numérote les entrées au sein de l’exécution."
       },
       seq: {
         label: "N° d’ordre",
-        help: "Numéro croissant au sein d’une exécution, à partir de 0. C’est lui qui fait foi pour l’ordre : created_at peut être identique si l’horloge est peu précise et peut dériver, la reprise ne trie donc jamais selon cette valeur."
+        help: "Le numéro de l’entrée dans son exécution, à partir de 0. C’est ce numéro qui fixe l’ordre, et non « Créé le » : deux entrées peuvent avoir la même heure et les horloges peuvent se décaler."
       },
       kind: {
         label: "Type",
@@ -4844,7 +4848,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       migration_id: {
         label: "ID de la migration",
-        help: "La migration nommée à laquelle appartient cette exécution, le cas échéant ; renvoie à sys_migration.id."
+        help: "La migration nommée à laquelle appartient cette exécution, le cas échéant."
       },
       plan_hash: {
         label: "Empreinte du plan",
@@ -4883,7 +4887,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_type: {
         label: "Type de métadonnées",
-        help: "Type de registre de l’élément ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+        help: "Le type d’élément que cette ligne active ou désactive, par exemple un flux, une action, un ensemble d’autorisations ou un webhook."
       },
       name: {
         label: "Nom",
@@ -4921,7 +4925,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Source",
-        help: "Provenance de la clé. `local` : ajoutée sur cet hôte avec `os plugin trust add`. `platform` et `cloud` sont réservés aux clés mises en cache depuis la chaîne de signature du marketplace ; rien ne les écrit pour l’instant.",
+        help: "Origine de la clé. « Locale » : ajoutée sur cet hôte avec `os plugin trust add`. « Plateforme » et « Nuage » sont réservés aux clés des signatures de la marketplace ; aucune clé ne les utilise encore.",
         options: {
           local: "Locale",
           platform: "Plateforme",
@@ -4938,7 +4942,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       added_by: {
         label: "Ajoutée par",
-        help: "Qui a ajouté la clé : pour une clé `local`, le compte du système d’exploitation qui a exécuté `os plugin trust add`."
+        help: "Qui a ajouté la clé. Si son origine est « Locale », c’est le compte du système d’exploitation qui a exécuté `os plugin trust add`."
       },
       added_at: {
         label: "Ajoutée le",
@@ -4964,11 +4968,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID de l’horloge",
-        help: "ID d’horloge convenu. `lifecycle` est le nettoyage du cycle de vie d’ObjectQL, `sharing_passed_dates` le traitement qui applique les dates des appartenances aux unités et des affectations de poste lorsqu’elles sont passées. Une ligne par horloge."
+        help: "L’horloge que conserve cette ligne : celle du nettoyage des anciennes données, ou celle du traitement qui applique les dates des appartenances aux unités commerciales et des affectations de poste à mesure qu’elles passent. Une ligne par horloge."
       },
       last_swept_at: {
         label: "Dernier nettoyage",
-        help: "`lifecycle` : date à laquelle le nettoyage s’est terminé pour la dernière fois sans erreur de stratégie sur ce magasin de données ; pour un magasin que le processus a créé vide, le moment où il a été trouvé vide, car aucune ligne ne peut y être plus ancienne. `sharing_passed_dates` : l’instant jusqu’auquel toute date passée a été appliquée."
+        help: "Pour le nettoyage des anciennes données : sa dernière fin sans erreur de stratégie sur ce magasin de données ou, si le serveur a créé le magasin à partir de rien, le moment où il a été constaté vide. Pour les dates d’appartenance et d’affectation : le moment jusqu’auquel toutes les dates passées ont été appliquées."
       },
       created_at: {
         label: "Créé le"
@@ -5001,7 +5005,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       snapshot: {
         label: "Instantané",
-        help: "L’ensemble en cascade tel qu’il était lors de la suppression : d’abord l’enregistrement principal, puis ses détails dans l’ordre de la cascade, plus les références set_null que la suppression a vidées. Les références du canal des secrets sont omises."
+        help: "Les enregistrements supprimés, tels qu’ils étaient à la suppression : d’abord l’enregistrement principal, puis ses enregistrements de détail, puis les liens vers eux que la suppression a vidés. Les secrets ne sont pas inclus."
       },
       deleted_by: {
         label: "Supprimé par",
@@ -5017,7 +5021,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "Purger après le",
-        help: "L’échéance de purge, fixée lors de la suppression à deleted_at plus retention_days. Aucune entrée n’est purgée avant."
+        help: "Date à partir de laquelle l’entrée peut être retirée définitivement : « Supprimé le » plus « Conservation (jours) », fixée à la suppression. Elle n’est pas retirée automatiquement avant ; une personne qui gère la corbeille peut la retirer plus tôt."
       },
       organization_id: {
         label: "Organisation",

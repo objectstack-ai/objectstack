@@ -217,6 +217,9 @@ function trailingOpenTagAt(tail: string): number {
   return -1;
 }
 
+/** The deepest level a nested list's items are indented to; a deeper item keeps this indent. */
+const MAX_LIST_INDENT_LEVELS = 16;
+
 /** Whitespace that is not a line break. */
 const INLINE_SPACE = /[^\S\n]/;
 
@@ -310,7 +313,7 @@ export function htmlToPlainText(html: string): string {
     }
     if (name === 'li' && !closing) {
       const list = lists[lists.length - 1];
-      const indent = '  '.repeat(Math.max(0, lists.length - 1));
+      const indent = '  '.repeat(Math.min(MAX_LIST_INDENT_LEVELS, Math.max(0, lists.length - 1)));
       bareMarkerAt = parts.length;
       parts.push(list?.ordered ? `${indent}${list.next++}. ` : `${indent}• `);
       atLineStart = true;
@@ -324,8 +327,12 @@ export function htmlToPlainText(html: string): string {
   return openTagAt >= 0 && html.endsWith(ELLIPSIS) && !text.endsWith(ELLIPSIS) ? `${text}${ELLIPSIS}` : text;
 }
 
-/** A fenced code block's opening or closing fence. */
-const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
+/**
+ * A fenced code block's opening or closing fence. A line that holds a backtick
+ * after its run of backticks is no fence but text that starts with a code span
+ * (CommonMark: the info string of a backtick fence holds no backtick).
+ */
+const FENCE = /^\s{0,3}(`{3,}(?=[^`]*$)|~{3,})/;
 
 /** The plain text of a markdown value: one line per block, inline syntax out, entities decoded. */
 export function markdownToPlainText(markdown: string): string {
@@ -348,12 +355,15 @@ export function markdownToPlainText(markdown: string): string {
   return tidyLines(lines.join('\n'));
 }
 
+/** A table rule (`|---|:--:|`), read on a trimmed line. */
+const TABLE_RULE = /^\|?\s*:?-{3,}:?(?:\s*\|\s*:?-{3,}:?)*\s*\|?$/;
+
 /** One markdown line with its block syntax read, or `null` when the line draws nothing. */
 function markdownBlockLine(line: string): string | null {
   // A thematic break, a setext underline, a link reference definition, a table rule.
   if (/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line) || /^\s{0,3}=+\s*$/.test(line)) return null;
   if (/^\s{0,3}\[[^\]]+\]:\s*\S/.test(line)) return null;
-  if (/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line) && line.includes('-')) return null;
+  if (TABLE_RULE.test(line.trim())) return null;
   let rest = line.replace(/^\s{0,3}(?:>\s?)+/, '');
   const heading = /^\s{0,3}#{1,6}(?:\s+|$)/.exec(rest);
   if (heading) rest = withoutClosingHashes(rest.slice(heading[0].length));
@@ -407,15 +417,57 @@ const WORD_CHAR = '[\\p{L}\\p{N}_]';
 /** One line's inline markdown read: code, images, links, emphasis and tags taken out. */
 function markdownInline(line: string): string {
   // Code spans keep their content verbatim; only the text between them is read.
-  return line
-    .split(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/)
-    .map((part, index) => {
-      const slot = index % 3;
-      if (slot === 1) return '';
-      if (slot === 2) return part.trim() === '' ? part : part.replace(/^ (.*) $/, '$1');
-      return markdownProse(part);
-    })
-    .join('');
+  const parts: string[] = [];
+  let at = 0;
+  for (const span of codeSpans(line)) {
+    parts.push(markdownProse(line.slice(at, span.start)));
+    const code = line.slice(span.start + span.ticks, span.end - span.ticks);
+    parts.push(code.trim() === '' ? code : code.replace(/^ (.*) $/, '$1'));
+    at = span.end;
+  }
+  parts.push(markdownProse(line.slice(at)));
+  return parts.join('');
+}
+
+interface CodeSpan {
+  start: number;
+  end: number;
+  /** The length of its opening run of backticks, and of its closing one. */
+  ticks: number;
+}
+
+/**
+ * The code spans of a line, in order, as
+ * ``/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g`` matches them: a run of backticks
+ * closes at the next run of its own length; when there is none, its longest
+ * tail that has one opens instead, and the backticks before the tail are text.
+ * Each run is resolved once, from the last to the first, in time linear in the
+ * line's length.
+ */
+function codeSpans(line: string): CodeSpan[] {
+  const runs = Array.from(line.matchAll(/`+/g), (run) => ({ start: run.index, length: run[0].length }));
+  // For each run, the span it opens; `nextOfLength` holds the nearest later run of each length.
+  const opened: Array<CodeSpan | undefined> = new Array(runs.length);
+  const nextOfLength = new Map<number, number>();
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const { start, length } = runs[i];
+    for (let ticks = length; ticks > 0; ticks--) {
+      const closer = nextOfLength.get(ticks);
+      if (closer === undefined) continue;
+      opened[i] = { start: start + length - ticks, end: closer + ticks, ticks };
+      break;
+    }
+    nextOfLength.set(length, start);
+  }
+  const spans: CodeSpan[] = [];
+  let at = 0;
+  runs.forEach((run, i) => {
+    const span = opened[i];
+    if (!span || run.start < at) return;
+    spans.push(span);
+    at = span.end;
+  });
+  return spans;
 }
 
 function markdownProse(text: string): string {

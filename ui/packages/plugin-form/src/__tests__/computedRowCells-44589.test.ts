@@ -66,8 +66,11 @@ describe('settleRows', () => {
     // Emptied after that, it stays empty; so does a cell of a line made with the defaults at hand.
     expect(settle({ ...started, days: null }, known).days).toBeNull();
     expect(settle({ name: 'Nuts', days: null }, known).days).toBeNull();
+    // Unless this is the first look since they are known: it was made without them (objectstack#46101).
+    expect(settle({ name: 'Nuts', days: null }, { ...known, addedBefore: true })).toMatchObject({ name: 'Nuts', days: 7 });
     // A line stored meanwhile is the server's.
     expect(settle({ ...waiting, id: 'l1' }, known).days).toBeNull();
+    expect(settle({ id: 'l1', days: null }, { ...known, addedBefore: true }).days).toBeNull();
   });
 
   it('never touches a stored line', () => {

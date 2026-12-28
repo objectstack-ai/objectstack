@@ -10,7 +10,7 @@
  * the security plugin refuses an external member.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectQL, bindHooksToEngine } from '@objectstack/objectql';
 import { createMemoryI18n } from '@objectstack/core';
@@ -285,6 +285,47 @@ describe('a declared refusal names its units', () => {
       const startedAt = performance.now();
       expect(await refuse('own')).toEqual(BY_CODE);
       expect(performance.now() - startedAt).toBeLessThan(UNIT_LABEL_READ_LIMIT_MS);
+      release();
+      await Promise.all(ended);
+    });
+
+    it('answers the refusal, not the time-out, when the process stands still past both limits', async () => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const { refuse, ended, warnings } = await boot(path, { timeoutMs: 400, readUnits: () => held });
+      // Node runs the due timers of one duration together, from the oldest: one
+      // that is due before the wait for the labels takes the hook's own with it.
+      setTimeout(() => {}, 400);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      const startedAt = performance.now();
+      setTimeout(() => { while (performance.now() - startedAt < 450); }, 330);
+      expect(await refuse('own')).toEqual(BY_CODE);
+      expect(performance.now() - startedAt).toBeGreaterThanOrEqual(450);
+      expect(warnings).toHaveLength(1);
+      release();
+      await Promise.all(ended);
+    });
+
+    it.each(['hookAnswerBy', 'withUnitNames'])('answers the refusal, not the time-out, after a stall in %s, as the limits are set', async (where) => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const { refuse, ended } = await boot(path, { timeoutMs: 400, readUnits: () => held });
+      const now = performance.now.bind(performance);
+      let stalls = 0;
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => {
+        if (!new Error().stack!.includes(` ${where} `)) return now();
+        stalls += 1;
+        const read = now();
+        while (now() - read < 30);
+        // `withUnitNames` has read the clock before the stall, `hookAnswerBy` after it.
+        return where === 'withUnitNames' ? read : now();
+      });
+      try {
+        expect(await refuse('own')).toEqual(BY_CODE);
+      } finally {
+        clock.mockRestore();
+      }
+      expect(stalls).toBe(1);
       release();
       await Promise.all(ended);
     });

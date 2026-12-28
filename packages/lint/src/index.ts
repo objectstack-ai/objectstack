@@ -507,6 +507,7 @@ export {
   SECURITY_ROLE_WORD,
   SECURITY_BOOK_AUDIENCE_UNKNOWN_SET,
   SECURITY_PRIVATE_NO_READSCOPE,
+  SECURITY_COMPANY_SCOPE_NO_COMPANY,
   SECURITY_MASTER_DETAIL_UNGRANTED,
   SECURITY_FLS_UNQUALIFIED_KEY,
   SECURITY_FLS_UNKNOWN_FIELD,
@@ -521,6 +522,12 @@ export {
   holdsSuperuserBypass,
 } from './validate-security-posture.js';
 export type { SecurityFinding, SecuritySeverity } from './validate-security-posture.js';
+// [#46075] A permission set hides a field that an action its holders can run
+// names: in its handler (warning), or where it withholds the action (note).
+export {
+  SECURITY_ACTION_HANDLER_READS_HIDDEN_FIELD,
+  SECURITY_ACTION_WITHHELD_BY_HIDDEN_FIELD,
+} from './validate-security-action-hidden-field.js';
 
 // A roll-up summary a permission set reads over child data the same set cannot
 // read: the roll-up aggregates the whole child collection and answers only to
@@ -535,6 +542,11 @@ export type {
   RollupSourceVisibilityFinding,
   RollupSourceVisibilitySeverity,
 } from './validate-rollup-source-visibility.js';
+
+// A document total the form adds up from amounts some people may not read: the
+// form leaves it out of their save, so the author is told to use a roll-up.
+export { validateFormTotalVisibility, FORM_TOTAL_AMOUNT_UNREADABLE } from './validate-form-total-visibility.js';
+export type { FormTotalVisibilityFinding } from './validate-form-total-visibility.js';
 
 export {
   validateOrgAxisRedLines,
@@ -1385,6 +1397,17 @@ export type {
   FlowWriteNodeDeferral,
 } from './validate-flow-node-writes.js';
 
+// A flow `get_record` node's `sort`, against the fields of the object it reads:
+// the engine refuses a sort by a name the object lacks, so the save refuses it
+// before the step fails on it.
+export {
+  validateFlowReadSorts,
+  FLOW_READ_SORT_FIELD_UNKNOWN,
+  FLOW_READ_SORT_FIELD_UNSORTABLE,
+  FLOW_READ_SORT_FIELD_UNPROVISIONED,
+} from './validate-flow-read-sorts.js';
+export type { FlowReadSortFinding, FlowReadSortSeverity } from './validate-flow-read-sorts.js';
+
 // A `notify` node's email-field recipient (`{ emailField }`) against the
 // trigger object's declared fields: the field must exist and be `email`-typed.
 export {
@@ -1568,12 +1591,14 @@ export {
 export {
   lintUniqueDeclarations,
   lintUnscopedDeclaredIndexes,
+  lintCompanyUniqueScope,
   lintLegacyOrganizationComposites,
   lintSummaryRollups,
   lintInlineEditBulk,
   lintDataModel,
   UNIQUE_DOUBLE_DECLARATION,
   UNIQUE_UNSCOPED_DECLARED_INDEX,
+  UNIQUE_COMPANY_WITHOUT_COMPANY,
   UNIQUE_LEGACY_ORGANIZATION_COMPOSITE,
   // [#22161] Three `lintDataModel` ids that had no constant, published so a
   // `RULE_EXPLANATIONS` key can be held to one (`rule-explanations.test.ts`)

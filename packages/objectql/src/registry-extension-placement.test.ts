@@ -224,6 +224,21 @@ describe('#41412 — where the owner names the list, its entry wins and a key it
     ]);
   });
 
+  it('[#46178] a placement\'s recordLink fills an entry that writes none, and the entry\'s own wins', () => {
+    const link = { recordId: 'owner_id' };
+    const withLink = (relatedLists: unknown[]) => {
+      const reg = withVendor(vendorAccount({ relatedLists }));
+      reg.registerObject(child('acme_contract', 'Contract') as any, EXT_PKG, undefined, 'own');
+      extend(reg, [{ list: 'acme_contract', after: 'crm_contact', recordLink: link }]);
+      return served(reg).relatedLists;
+    };
+    expect(withLink(['acme_contract', 'crm_contact'])).toEqual([{ list: 'acme_contract', recordLink: link }, 'crm_contact']);
+    const own = { list: 'acme_contract', recordLink: { recordId: 'other_id' } };
+    expect(withLink([own, 'crm_contact'])).toEqual([own, 'crm_contact']);
+    // Not named by the owner: the placed entry carries it.
+    expect(withLink(['crm_contact'])).toEqual(['crm_contact', { list: 'acme_contract', recordLink: link }]);
+  });
+
   it('a placement with no label / columns leaves A\'s entry as written (control)', () => {
     const reg = withVendor(vendorAccount({ relatedLists: ['acme_contract', 'crm_contact'] }));
     reg.registerObject(child('acme_contract', 'Contract') as any, EXT_PKG, undefined, 'own');
@@ -274,6 +289,15 @@ describe('#41412 — an entry that only covers the placed list keeps its own dis
     extend(reg, [{ list: 'acme_contract', label: 'Contracts', columns: ['b'] }]);
     expect(served(reg).relatedLists).toEqual(own);
     expect(lines(warn)).toContain(coverNote('acme_contract', "'acme_contract.a', 'acme_contract.b'"));
+  });
+
+  it('[#46178] a covering entry\'s recordLink is not taken from the placement, and the note names it', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const reg = withVendor(vendorAccount({ relatedLists: ['acme_contract', 'crm_contact'] }));
+    reg.registerObject(twoLookups as any, EXT_PKG, undefined, 'own');
+    extend(reg, [{ list: 'acme_contract.a', recordLink: { recordId: 'b' } }]);
+    expect(served(reg).relatedLists).toEqual(['acme_contract', 'crm_contact']);
+    expect(lines(warn)).toContain(coverNote('acme_contract.a', "'acme_contract'").replace('`label` / `columns`', '`label` / `columns` / `recordLink`'));
   });
 
   it('a covering entry and a placement with no label / columns: untouched and not named (control)', () => {

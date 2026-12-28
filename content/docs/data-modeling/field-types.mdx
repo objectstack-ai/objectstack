@@ -677,7 +677,9 @@ which is the grid) the parent's form edits the children as rows of a table:
   added, removed, duplicated or dragged, so the order is saved with the rows.
 - **Total.** The group's `amountField` names the numeric child field summed into the footer. It need not
   be one of `formColumns`: the total then stands across the table with the field's label beside it, and a
-  formula amount is still worked out as the lines are edited.
+  formula amount is still worked out as the lines are edited. An amount that reads more than its line
+  (`record.product.list_price`, `today()`) is known only after the save: until then such a line has no
+  amount, and the footer says it is added when you save.
 
 Without the group's `inlineEdit` the form factor is the grid, whatever the child's fields: it is never picked
 from the child's shape, so adding a long-text or JSON field to the child does not turn its rows
@@ -802,7 +804,7 @@ Roll-up summary from child records.
 | `summaryOperations.filter` | `FilterCondition` | — | Only child rows matching this `where` predicate are aggregated |
 
 The platform gives a business object lookups of its own: `created_by`, `updated_by` and
-`owner_id` to Users, `owning_business_unit_id` and `owning_company_id` to business units, `organization_id` to
+`owner_id` to Users, `owning_company_id` to business units, `organization_id` to
 organizations. To roll up through one of them, name it: `relationshipField: 'created_by'`
 on a Users field counts the records that person created. When such a column is the child's
 only link to the parent, an unnamed roll-up uses it and the publish check warns
@@ -1127,7 +1129,7 @@ These properties are available on **all** field types:
 | `description` | `string` | — | Field description / help text |
 | `type` | `FieldType` | **required** | One of the supported field types |
 | `required` | `boolean` | `false` | Whether the field is required |
-| `unique` | `boolean \| 'global' \| 'organization'` | `false` (`'organization'` on `autonumber`) | Unique constraint **and its scope**. `'organization'` = one holder per organization; `true` = that same per-organization scope (positional synonym — prefer the explicit spelling in new code); `'global'` = one holder across the whole installation; `false` = no constraint. Omitted ⇒ `false`, except on an `autonumber` field, where omitted ⇒ `'organization'` — an auto-number is a business identifier, so the platform makes it unique per organization by default; write `unique: false` explicitly to opt out. `'tenant'`/`'org'` are rejected — the word is `'organization'`. Full rule in the `unique` doc block in [`FieldSchema`](/docs/references/data/field) |
+| `unique` | `boolean \| 'global' \| 'organization' \| 'company'` | `false` (`'organization'` on `autonumber`) | Unique constraint **and its scope**. `'organization'` = one holder per organization; `true` = that same per-organization scope (positional synonym — prefer the explicit spelling in new code); `'company'` = one holder per company of the organization, on an object whose records have a company ([Indexing](/docs/data-modeling/indexing#one-holder-per-company)); `'global'` = one holder across the whole installation; `false` = no constraint. Omitted ⇒ `false`, except on an `autonumber` field, where omitted ⇒ `'organization'` — an auto-number is a business identifier, so the platform makes it unique per organization by default; write `unique: false` explicitly to opt out. `'tenant'`/`'org'` are rejected — the word is `'organization'`. Full rule in the `unique` doc block in [`FieldSchema`](/docs/references/data/field) |
 | `multiple` | `boolean` | `false` | Allow array of values (multi-record lookup, multi-select, multi-file). An emptied optional multi-value field is stored as `null`, the same as one never set (`[]` and `""` written to it store `null`); a row stored before that rule can still hold `[]`, and `is_empty` matches both — the `multiple` doc block in [`FieldSchema`](/docs/references/data/field) |
 | `searchable` | `boolean` | `false` | Search this field when the object declares no `searchableFields` — any type but `secret` / `password` / `vector`; a declared `searchableFields` is the whole set |
 | `sortable` | `boolean` | `true` | Allow sorting by this field |

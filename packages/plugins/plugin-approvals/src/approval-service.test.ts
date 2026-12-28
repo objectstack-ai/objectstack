@@ -5813,6 +5813,17 @@ describe('ApprovalService — authorizeFileRead delegate (ADR-0104 D3 wave 2)', 
     expect(await svc.authorizeFileRead(actionId, SYS)).toBe(false);
   });
 
+  it('[#46121] names the record under approval, null for an unknown action, and throws on a failed read', async () => {
+    const engine = makeFakeEngine();
+    const { svc, actionId } = await seedDecision(engine);
+    const { object, recordId } = openInput(['u9']);
+    expect(await svc.recordOfFileOwner(actionId)).toEqual({ object, recordId });
+    expect(await svc.recordOfFileOwner('aact_does_not_exist')).toBeNull();
+    expect(await svc.recordOfFileOwner('')).toBeNull();
+    vi.spyOn(engine as any, 'find').mockRejectedValue(new Error('driver down'));
+    await expect(svc.recordOfFileOwner(actionId)).rejects.toThrow();
+  });
+
   it('sys_approval_action declares the delegate, so the storage gate asks the service', async () => {
     const { SysApprovalAction } = await import('./sys-approval-action.object.js');
     expect((SysApprovalAction as any).fileAccessDelegate).toBe('approvals');
@@ -7146,7 +7157,9 @@ describe('status mirror identity (#3783)', () => {
     // `status-mirror-envelope.integration.test.ts`.
     await open();
     expect(engine._tables['sys_approval_request'][0].organization_id).toBe('t1');
-    expect(mirrorContext()).toEqual({ isSystem: true, userId: 'u1', tenantId: 't1' });
+    // The string keys are the envelope. The write also says which approval makes
+    // it, under a symbol (`asApprovalWrite`), which is no envelope field.
+    expect(Object.fromEntries(Object.entries(mirrorContext()!))).toEqual({ isSystem: true, userId: 'u1', tenantId: 't1' });
   });
 });
 

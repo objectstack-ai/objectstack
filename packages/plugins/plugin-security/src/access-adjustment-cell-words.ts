@@ -78,6 +78,7 @@ const SCOPE: Readonly<Record<string, AccessVocabularyMessageId>> = {
   own_and_reports: 'securityAccessValueScopeOwnAndReports',
   unit: 'securityAccessValueScopeUnit',
   unit_and_below: 'securityAccessValueScopeUnitAndBelow',
+  company: 'securityAccessValueScopeCompany',
   org: 'securityAccessValueScopeOrg',
 };
 

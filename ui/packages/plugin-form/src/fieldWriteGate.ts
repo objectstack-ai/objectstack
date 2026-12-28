@@ -77,6 +77,7 @@
 
 import {
   formFieldsAffordance,
+  fieldStaticallyReadOnlyByHand,
   isExpressionComputedField,
   resolveAffordance,
   resolveFieldAffordance,
@@ -341,8 +342,10 @@ function withoutRefusedPairs<T extends Record<string, any>>(face: T, mayWrite: F
  * out, so a pick that filled it would show a value nobody stores.
  *
  * - Only the person's permission is asked: `mayWrite`, the predicate the save
- *   strips by. A field only the author locked (`readonly` in the layout,
- *   `readonlyWhen`) keeps its pair, and a pick still fills it.
+ *   strips by. A field only the author locked keeps its pair: a pick fills one
+ *   that is `readonly` in the layout, and leaves one that `readonlyWhen` locks
+ *   alone, which the form renderer judges at the pick (`pickTargetLocked`,
+ *   objectstack#45719) since the rule reads live values.
  * - The pair is dropped before the lookup is stamped, so every reader of the
  *   declaration agrees: a pick, the fill of a create form's opening value and
  *   the currency judgement of the other targets. A refused target the form
@@ -442,8 +445,10 @@ export function gateFormFields<T extends Record<string, any>>(
 /**
  * The same answer for the LINES under a record: what the save writes for this
  * person, as the grid and the hosts' own totals ask it (`LineFieldAccess`,
- * `@object-ui/fields`). `undefined` with no resolved principal, as for
- * {@link fieldWriteGate}, whose two questions it holds: a new line is saved as a
+ * `@object-ui/fields`). A `readonly` or `uiReadonly` field is one the save
+ * leaves out for everyone (`sanitizeFormData`), so nobody may write it, with a
+ * resolved principal or without (objectstack#46429). `undefined` when neither
+ * says anything. It holds the two questions of {@link fieldWriteGate}: a new line is saved as a
  * create and a stored one as an edit (`toWritable` in `masterDetailTx.ts`), so a
  * grid that holds both locks and fills each line by its own.
  *
@@ -458,10 +463,12 @@ export function lineFieldAccess(
 ): LineFieldAccess | undefined {
   const mayCreate = fieldWriteGate(perms, childObject, 'create');
   const mayEdit = fieldWriteGate(perms, childObject, 'edit');
-  if (!mayCreate || !mayEdit) return undefined;
   const fields = childSchema?.fields as Record<string, unknown> | undefined;
+  const lockedForAll = (fieldName: string) => fieldStaticallyReadOnlyByHand(fields?.[fieldName] as never);
+  if ((!mayCreate || !mayEdit) && !Object.keys(fields ?? {}).some(lockedForAll)) return undefined;
   return {
-    mayWrite: (fieldName, line) => (line === 'new' ? mayCreate : mayEdit)(fieldName),
+    mayWrite: (fieldName, line) => !lockedForAll(fieldName) && ((line === 'new' ? mayCreate : mayEdit)?.(fieldName) ?? true),
     serverComputes: (fieldName) => isExpressionComputedField(fields?.[fieldName]),
+    lockedForAll,
   };
 }

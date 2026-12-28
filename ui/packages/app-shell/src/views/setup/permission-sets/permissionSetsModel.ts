@@ -192,9 +192,9 @@ export type ObjectFlag = (typeof OBJECT_FLAG_COLUMNS)[number] | (typeof OBJECT_E
 
 /**
  * The record depths a set may name (`ObjectAccessScopeSchema`), after "the
- * object's default" (the key left out): 本人 / 本人及下属 / 本部门 / 本部门及下级 / 全组织.
+ * object's default" (the key left out): 本人 / 本人及下属 / 本部门 / 本部门及下级 / 本公司 / 全组织.
  */
-export const RECORD_SCOPES = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'] as const;
+export const RECORD_SCOPES = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org'] as const;
 export type RecordScope = (typeof RECORD_SCOPES)[number];
 
 /** The editor's working copy of a set's definition (decorations stripped). */

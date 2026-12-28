@@ -74,7 +74,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       highlightFields: {
         label: "Campos em destaque",
-        helpText: "Nomes de campos deste objeto, os mais importantes primeiro — a primeira entrada vence onde só cabe uma (ADR-0085). Define as colunas padrão das listas e das listas relacionadas, os cartões, as pré-visualizações de registros filhos, o cartão flutuante do registro e o seletor de registros. Um nome que não seja um campo deste objeto é recusado na publicação."
+        helpText: "Nomes de campos deste objeto, os mais importantes primeiro — a primeira entrada vence onde só cabe uma (ADR-0085). Define as colunas padrão das listas e das listas relacionadas, os cartões no celular de uma lista que não declara colunas e de uma lista relacionada que não indica nenhuma, os cartões de um quadro que não indica campos de cartão nem colunas, as pré-visualizações de registros filhos, o cartão flutuante do registro e o seletor de registros. Um nome que não seja um campo deste objeto é recusado na publicação."
       },
       relatedLists: {
         label: "Abas da página do registro",
@@ -82,7 +82,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       pinOverview: {
         label: "Fixar visão geral",
-        helpText: "Define se a página de registro larga, no computador, fixa a visão geral (os campos do próprio registro) em uma coluna à esquerda, ao lado das outras abas. Sem definição: ela é fixada como antes sempre que a página é larga o bastante e tem outras abas; um interruptor não tocado não grava nada, então aparece desligado enquanto a página continua fixando. Depois de desligado: a página inteira no computador não fixa em nenhuma largura, e a visão geral é a primeira aba, aberta por padrão, com os campos em até três colunas conforme a largura, mesmo quando ela contém uma tabela relacionada. A prévia lateral e o celular ficam iguais nos dois casos."
+        helpText: "Define se a página de registro larga, no computador, fixa a visão geral (os campos do próprio registro) em uma coluna à esquerda, ao lado das outras abas. Ligado, também sem definição: ela é fixada sempre que a página é larga o bastante e tem outras abas. Desligado: a página inteira no computador não fixa em nenhuma largura, e a visão geral é a primeira aba, aberta por padrão, com os campos em até três colunas conforme a largura, mesmo quando ela contém uma tabela relacionada. A prévia lateral e o celular ficam iguais nos dois casos."
       },
       fieldTabs: {
         label: "Abas de campos",
@@ -541,22 +541,23 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Escopo de unicidade (ADR-0120). Não definido: não é único. O true simples obsoleto (que significa global) não é oferecido; um índice que o tenha o mantém até você escolher um escopo.",
         options: {
           global: "Global — um único detentor em toda a instalação, exatamente sobre estas colunas",
-          organization: "Organização — um detentor por organização (o driver antepõe a coluna de organização)"
+          organization: "Organização — um detentor por organização (o driver antepõe a coluna de organização)",
+          company: "Empresa — um detentor por empresa, conforme a empresa indicada em cada registro"
         }
       },
       ownership: {
         label: "Propriedade",
         helpText: "Modelo de propriedade dos registros. Ausente equivale a user.",
         options: {
-          user: "Usuário — owner_id reatribuível mais owning_business_unit_id",
-          business_unit: "Unidade de negócio — apenas owning_business_unit_id, sem owner_id",
+          user: "Usuário — owner_id reatribuível mais owning_company_id",
+          business_unit: "Unidade de negócio — sem owner_id",
           org: "Organização",
           none: "Nenhum — sem proprietário por registro, nenhuma das duas âncoras"
         }
       },
       owningCompany: {
         label: "Origem da empresa",
-        helpText: "Quais registros relacionados dão a empresa a um registro novo, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estes campos de busca do objeto são consultados em ordem, e responde o primeiro que está preenchido e cujo registro tem empresa; caso contrário, vale a empresa do proprietário. Sem definição, um detalhe recebe a empresa do registro mestre, e qualquer outro registro a do proprietário. Lido uma única vez, na criação do registro."
+        helpText: "Quais registros relacionados dão a empresa a um registro novo, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estes campos de busca do objeto são consultados em ordem, e responde o primeiro que está preenchido e cujo registro tem empresa; caso contrário, vale a empresa do proprietário. Sem definição, um detalhe recebe a empresa do registro mestre, e qualquer outro registro a do proprietário. Um registro que um fluxo ou hook cria como sistema recebe a empresa do registro que o disparou antes da do proprietário. Lido uma única vez, na criação do registro."
       },
       "owningCompany.inheritFrom": {
         label: "Campos de busca",
@@ -649,7 +650,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       userActions: {
         label: "Ações do usuário",
-        helpText: "Quais entradas genéricas (Novo, Importar, Editar, Excluir, Exportar) os clientes de interface oferecem nos registros deste objeto, substituindo o padrão do managedBy uma entrada por vez. Uma entrada não definida mantém esse padrão: platform oferece as cinco; config e system-data todas menos Importar; engine-owned, append-only e better-auth apenas Exportar. Um interruptor não tocado não grava nada, portanto aparece desativado mesmo onde o padrão oferece a entrada. Em um objeto engine-owned ou append-only, ativar uma entrada também permite que os usuários façam essa gravação pela API de dados. Os usuários ainda precisam da permissão correspondente. Alterar proprietário não faz parte dessa matriz: seu padrão segue o modelo de compartilhamento (veja sua entrada)."
+        helpText: "Quais entradas genéricas (Novo, Importar, Editar, Excluir, Exportar) os clientes de interface oferecem nos registros deste objeto, substituindo o padrão do managedBy uma entrada por vez. Uma entrada não definida mantém esse padrão: platform oferece as cinco; config e system-data todas menos Importar; engine-owned, append-only, synced e better-auth apenas Exportar. Um interruptor não tocado não grava nada: Exportar aparece ativado, pois todos os padrões o oferecem; os demais aparecem desativados mesmo onde o padrão oferece a entrada. Em um objeto engine-owned ou append-only, ativar uma entrada também permite que os usuários façam essa gravação pela API de dados. Os usuários ainda precisam da permissão correspondente. Alterar proprietário não faz parte dessa matriz: seu padrão segue o modelo de compartilhamento (veja sua entrada)."
       },
       "userActions.create": {
         label: "Criar",
@@ -3268,6 +3269,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "params.reference": {
         label: "Objeto de referência",
         helpText: "O objeto do qual um parâmetro de pesquisa escolhe o registro."
+      },
+      "params.checkAsCaller": {
+        label: "A pessoa precisa poder ver o registro",
+        helpText: "Ligado: a ação é recusada quando a pessoa que a executa não pode ver o registro escolhido aqui. Desligado: qualquer registro é aceito, e o próprio código da ação precisa verificá-lo."
       },
       "params.defaultFromRow": {
         label: "Padrão a partir da linha",

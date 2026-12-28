@@ -13,6 +13,7 @@ import {
 import { SysSharingRuleBackfill } from './objects/index.js';
 import { bindRuleObjectEnforcementGuard } from './rule-hooks.js';
 import { RulePassProgress } from './rule-pass-progress.js';
+import { decideUnitRowStorage, readUnitRowFacts } from './unit-row-storage.js';
 import {
   reportUnservedUnitRules, scheduleUnitRowUpkeep, UNIT_ROW_UPKEEP_INTERVAL_MS, UNIT_ROW_UPKEEP_JOB_NAME,
   UnitRowUpkeep, unitRowUpkeepOutcome, type UnitRowUpkeepDeps,
@@ -41,7 +42,7 @@ interface Plan {
   readonly Plans?: readonly Plan[];
 }
 
-for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql')) {
+for (const database of DATABASES.filter(({ url }) => url)) {
   describe(`[${database.id}]`, () => {
     let t: UnitDatabase;
     afterEach(async () => { vi.restoreAllMocks(); await t?.close(); });
@@ -87,6 +88,11 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
       access_level: 'read', source: 'rule', source_id: source, organization_id: ORG, ...over,
     });
 
+    it('is a database the storage is on for, by what its connected driver declares', async () => {
+      t = await bootUnitDatabase(database);
+      expect(decideUnitRowStorage(readUnitRowFacts(t.one.ql as never))).toEqual({ storage: 'unit rows', unmet: [] });
+    });
+
     describe('the move', () => {
       it('is made by one run, and the next finds nothing to do and reads no record', async () => {
         await before();
@@ -105,13 +111,13 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
 
       it('a run with nothing to do asks an index three short questions for each rule that has rows, and reads one row for each', async () => {
         await before();
-        await t.deals(400);
+        await t.deals(20);
         await t.rule();
         await t.rule({ id: 'srule_person', name: 'for_one', recipient_type: 'user', recipient_id: `${UNIT}_u0` });
         const later = await boot({ unitRows: true });
         await t.evaluate(later);
         await later.rules.evaluateRule('srule_person', SYSTEM);
-        expect(await kinds('srule_person')).toEqual({ user: 400 });
+        expect(await kinds('srule_person')).toEqual({ user: 20 });
         await t.create('sys_record_share', {
           id: 'shr_by_hand', grant_key: 'by_hand', object_name: DEAL, record_id: 'd00000', recipient_type: 'user', recipient_id: 'u_one',
           access_level: 'read', source: 'manual', source_id: 'by_hand', organization_id: ORG,
@@ -127,6 +133,14 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
           const held = plans.map((plan) => /SEARCH sys_record_share USING COVERING INDEX \w+ \((.*?)\)"/.exec(plan)?.[1] ?? plan);
           const rule = ['source=? AND source_id=?', 'source=? AND source_id=? AND recipient_type>?', 'source=? AND source_id>?'];
           expect(held).toEqual(['source=?', ...rule, ...rule]);
+          return;
+        }
+        if (database.id === 'mysql') {
+          // Answered from the ends of an index while the plan is made, a question with no answer too.
+          for (const { sql, bindings } of asked) {
+            const [[plan]] = await knex.raw(`explain ${sql}`, bindings) as [[{ Extra: string }]];
+            expect(plan.Extra, sql).toMatch(/^(Select tables optimized away|No matching min\/max row)$/);
+          }
           return;
         }
         // Without its statistics, and on a table this small, PostgreSQL may well read all of it.
@@ -148,7 +162,8 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
 
       it('a member reads every shared record at each step of a pass of several pages', async () => {
         await before();
-        const ids = await t.deals(2_200);
+        // Two pages of records read, six of them settled, four of rows of people removed.
+        const ids = await t.deals(1_100);
         await t.rule();
         await t.evaluate();
         const later = await boot({ unitRows: true });

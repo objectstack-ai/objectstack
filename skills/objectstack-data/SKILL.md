@@ -28,7 +28,7 @@ metadata:
    no second status field, owner field or look-alike object.
 3. **Read the type's contract.** [references/_index.md](./references/_index.md)
    points at each type's Zod source in `node_modules/@objectstack/spec/src/`.
-   `Read` it for exact keys, defaults and enum members, never from memory. A running environment serves the parsed shape as JSON Schema
+   `Read` it for exact keys, defaults and enum members. A running environment serves the parsed shape as JSON Schema
    (`GET /api/v1/meta/types`, `entries[].schema`): a defaulted key reads as
    required and a bare-string predicate as `{}`.
 4. **Verify before reporting done.** `os validate` (`npm run validate` in a
@@ -42,8 +42,7 @@ definition as code.
 
 1. **A changed field does not reach a database that already has rows.** The
    sync only adds: a column is never altered or dropped, and the column wins
-   at write time. Rename with `renamedFrom: ['old_key']`; `required` is the
-   write contract, never `NOT NULL`
+   at write time. Rename with `renamedFrom: ['old_key']`
    ([Field Types](./rules/field-types.md#changing-a-field-that-has-data)).
 2. **Search reads only this object's own stored columns.** To search by a
    related record's title, mirror it into a stored text field in
@@ -66,7 +65,7 @@ definition as code.
 | `lookup` or `master_detail`, junctions, delete behaviour, roll-ups, line items | [Relationships](./rules/relationships.md) |
 | Validation rules, state machines, closing a record (`closedStates`) | [Validation](./rules/validation.md) |
 | `indexes`, unique scope | [Indexing](./rules/indexing.md) |
-| Record hooks: the sandboxed `body`, `ctx.api`, refusals, transactions | [data-hooks.md](./references/data-hooks.md) |
+| Record hooks: the sandboxed `body`, `ctx.api`, refusals; one run for all lines of a document | [data-hooks.md](./references/data-hooks.md), [batch-hooks.md](./references/batch-hooks.md) |
 | Permission sets, RLS, field permissions, `secret`, tenancy, ownership queues | [Security](./rules/security.md) |
 | Retention, append-only and audit objects, the save notice | [Lifecycle](./rules/lifecycle.md) |
 | Seed/demo data: `defineSeed()` modes, `externalId`, references, CEL; import mappings (`defineMapping`) | [seeds.md](./references/seeds.md) |
@@ -146,8 +145,7 @@ The rest, and a handler named apart from the owner:
 
 ### Validation Patterns
 
-**⚠️ Script validation is inverted:** it **fails** when the expression is
-`true`.
+**⚠️ Script validation is inverted:** it **fails** on `true`.
 
 A `state_machine` rule that runs on insert declares `initialStates`, or
 publish refuses it. **There is NO `unique` validation type**:
@@ -156,8 +154,9 @@ uniqueness is a unique index with its scope
 
 ### Access depth (scope-depth) — the ERP "see my unit / my unit and below" axis
 
-Set grants take `readScope` (`private` reads), `writeScope` (`private`,
+Grants take `readScope` (`private` reads), `writeScope` (`private`,
 `public_read` writes; `public_read_write` deletes): `own` (default),
-`own_and_reports`, `unit`, `unit_and_below`, `org`. The middle three need
+`own_and_reports`, `unit`, `unit_and_below`, `company` (the post's),
+`org`. The three after `own` need
 paid `@objectstack/security-enterprise` (or **fail closed to `own`**)
-and stack `requires: ['hierarchy-security']`: [Security](./rules/security.md).
+and `requires: ['hierarchy-security']`: [Security](./rules/security.md).

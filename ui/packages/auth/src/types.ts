@@ -135,6 +135,13 @@ export interface AuthClientSession {
    * before.
    */
   activeOrganizationId?: string | null;
+  /**
+   * What the console draws over every signed-in page, set by the server on
+   * the `GET /auth/get-session` answer while the organization has the screen
+   * watermark on. Absent everywhere else, and always in the open edition. In
+   * an impersonation session it names the administrator who started it.
+   */
+  screenWatermark?: { name?: string; account: string };
 }
 
 /** Authentication state */

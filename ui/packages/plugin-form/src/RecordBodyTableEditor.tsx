@@ -52,7 +52,7 @@ import {
 import { buildMasterDetailEditBatch, closesRecord, idOf, isBlankRow, type ChildSchema, type MasterDetailEditOptions } from './masterDetailTx';
 import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
-import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
+import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, offGridDependentColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
@@ -302,7 +302,11 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
         columns,
         amountField,
         // objectstack#45096 — the total's column, worked out though the group leaves it out.
-        offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchema as any), served),
+        // objectstack#46040 — and the fields an edit of another cell may empty.
+        offGridColumns: servedColumns([
+          ...offGridAmountColumns(columns, amountField, childSchema as any),
+          ...offGridDependentColumns(columns, childSchema as any, detail.relationshipField),
+        ], served),
         fieldAccess: lineFieldAccess(perms, objectName, childSchema),
       };
     } catch {
@@ -332,6 +336,13 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
       .catch(() => { if (!cancelled) setLoadFailed(true); });
     return () => { cancelled = true; };
   }, [dataSource, parentId, derived, objectName, relationshipField]);
+
+  // Apart from `derived`, which the read above follows: an amount withheld for a
+  // field of a linked record shows only in the lines it answered (objectstack#45942).
+  const amountField = useMemo(
+    () => derived ? servedAmountField(derived.amountField, { objectName, objectSchema: childSchema, perms }, original) : undefined,
+    [derived, objectName, childSchema, perms, original],
+  );
 
   // objectstack#35816 — a new line starts on the child object's static
   // defaults, the values a create form seeds (`schemaDefaultValues`), so a
@@ -486,6 +497,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
       ) : (
         <LineItemsField
           value={rows}
+          storedRows={original}
           onChange={onChange}
           disabled={session.saving}
           contextRecord={record?.data as Record<string, unknown> | undefined}
@@ -508,7 +520,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
             ),
             // The placing group's declared `amountField`, never a derived
             // column: no declaration, no totals line (ruling 7720512413).
-            totalField: derived.amountField,
+            totalField: amountField,
             sortField: derived.sortField,
             // The record's hand lock withholds add (and Duplicate), remove and
             // reorder (objectstack#38521).

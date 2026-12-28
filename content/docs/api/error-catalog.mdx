@@ -335,7 +335,7 @@ object is rejected with `400 VALIDATION_FAILED`, and the specifics ride in
 ```
 
 The check covers create, update and bulk update. A write that is not a system
-write may name, in a `lookup`, `master_detail` or `user` field, only a record
+write may name, in a `lookup`, `master_detail`, `user` or `tree` field, only a record
 the caller can read: a record the caller cannot read is answered exactly as one
 that exists nowhere, before the record's validation rules run, and so is one
 whose read by the caller fails. Four cases are deliberately *not* rejections: an
@@ -412,9 +412,12 @@ rows, and an analytics answer has no `hasMore` to say it was cut.
 
 ### `QUERY_ROW_BUDGET_EXCEEDED`
 **Cause:** The deployment sets `OS_DATA_QUERY_ROW_BUDGET` and the read's
-`offset` plus its rows would walk more than that budget. The message names the
-budget.  
-**Fix:** Narrow the read with a filter, or use a smaller `offset` and `limit`.
+`offset` plus its rows would walk more than that budget. It is also refused when
+a chart or report has to be grouped by the server and more records match its
+filter than the budget. The message names the budget.  
+**Fix:** Narrow the read with a filter, or use a smaller `offset` and `limit`. A
+chart or report has no page to make smaller: narrow its filter, or have the
+operator raise the budget.
 See [Read limits a deployment may set](/docs/api/data-api#read-limits-a-deployment-may-set).  
 **Retry:** `no_retry`
 

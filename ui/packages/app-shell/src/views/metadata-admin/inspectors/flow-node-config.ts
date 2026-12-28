@@ -854,6 +854,15 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     cfg('filter', 'Filter', 'keyValue', {
       help: 'Field/value pairs to match (e.g. status \u2192 active). Each value is a literal, or a CEL expression. Operator values like {"$ne": null} are preserved.',
     }),
+    // The query's own sort entries, first row first. The direction is left
+    // unset by a new row and read as ascending (`SortNodeSchema`).
+    cfg('sort', 'Sort', 'objectList', {
+      help: 'The order the records are read in, applied before the limit; each later row decides the ties before it. Leave it out for no particular order.',
+      columns: [
+        { key: 'field', label: 'Field', kind: 'reference', ref: { kind: 'object-field', objectSource: 'objectName' } },
+        { key: 'order', label: 'Direction', kind: 'select', options: enumOptions(['asc', 'desc']) },
+      ],
+    }),
     cfg('limit', 'Limit', 'number', { placeholder: '100' }),
     cfg('outputVariable', 'Output variable', 'text', { placeholder: 'records' }),
   ],

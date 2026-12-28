@@ -74,7 +74,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       highlightFields: {
         label: "重点字段",
-        helpText: "本对象的字段名，按重要性从高到低排列——只能放下一个时取第一项（ADR-0085）。决定默认列表列和相关列表列、卡片、子记录预览、记录悬停卡片和记录选择器。不是本对象字段的名称会在发布时被拒绝。"
+        helpText: "本对象的字段名，按重要性从高到低排列——只能放下一个时取第一项（ADR-0085）。决定默认列表列和相关列表列、未声明列的列表和未指定列的相关列表在手机上的卡片、既未指定卡片字段也未指定列的看板的卡片、子记录预览、记录悬停卡片和记录选择器。不是本对象字段的名称会在发布时被拒绝。"
       },
       relatedLists: {
         label: "记录页页签",
@@ -82,7 +82,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       pinOverview: {
         label: "固定概览",
-        helpText: "桌面宽屏记录页是否把概览（记录自己的字段）固定在左栏、其他页签排在旁边。未设置：只要页面够宽且有其他页签，就照旧固定；没动过的开关不写任何值，所以它显示为关闭，页面却仍然固定。设置为关闭后：桌面整页在任何宽度下都不再固定，概览是第一个页签并默认打开，字段按页面宽度最多排三列，概览里有子表时也一样。侧边预览和手机无论设不设都一样。"
+        helpText: "桌面宽屏记录页是否把概览（记录自己的字段）固定在左栏、其他页签排在旁边。打开时（未设置时也是打开）：只要页面够宽且有其他页签，就固定。关闭时：桌面整页在任何宽度下都不再固定，概览是第一个页签并默认打开，字段按页面宽度最多排三列，概览里有子表时也一样。侧边预览和手机无论设不设都一样。"
       },
       fieldTabs: {
         label: "字段页签",
@@ -541,22 +541,23 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "唯一性范围（ADR-0120）。未设置：不唯一。已弃用的裸 true（等同于 global）不在选项中；带有它的索引会保留该值，直到你选择一个范围。",
         options: {
           global: "全局 — 整个安装内仅一条，恰好按这些列",
-          organization: "组织 — 每个组织仅一条（驱动会在前面加上组织列）"
+          organization: "组织 — 每个组织仅一条（驱动会在前面加上组织列）",
+          company: "公司 — 每家公司仅一条（按每条记录所属的公司比较）"
         }
       },
       ownership: {
         label: "归属模型",
         helpText: "记录归属模型。留空按 user 处理。",
         options: {
-          user: "用户 — 可改派的 owner_id 加 owning_business_unit_id",
-          business_unit: "业务单元 — 仅 owning_business_unit_id，无 owner_id",
+          user: "用户 — 可改派的 owner_id 加 owning_company_id",
+          business_unit: "业务单元 — 无 owner_id",
           org: "组织",
           none: "无 — 无逐条记录所有者，两个锚点都没有"
         }
       },
       owningCompany: {
         label: "归属公司来源",
-        helpText: "新记录的公司取自哪些相关记录，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：按顺序查看本对象的这些查找字段，取第一个已填写且其记录有公司的；都没有时取负责人的公司。不设置时，明细取主记录的公司，其他记录取负责人的公司。只在创建记录时读取一次。"
+        helpText: "新记录的公司取自哪些相关记录，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：按顺序查看本对象的这些查找字段，取第一个已填写且其记录有公司的；都没有时取负责人的公司。不设置时，明细取主记录的公司，其他记录取负责人的公司。由流程或钩子以系统身份创建的记录，先取触发它的那条记录的公司，再取负责人的公司。只在创建记录时读取一次。"
       },
       "owningCompany.inheritFrom": {
         label: "查找字段",
@@ -649,7 +650,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       userActions: {
         label: "用户操作",
-        helpText: "UI 客户端在本对象的记录上提供哪些通用入口（新建、导入、编辑、删除、导出），逐项覆盖 managedBy 的默认值。未设置的入口保持该默认值：platform 提供全部五项；config 和 system-data 提供除导入外的全部；engine-owned、append-only 和 better-auth 只提供导出。未改动过的开关不写入任何值，所以即使默认提供该入口，它也显示为关闭。在 engine-owned 或 append-only 对象上，打开某个入口还会允许用户通过数据 API 执行该写入。用户仍需要相应的权限。更改负责人不属于该矩阵：其默认值取决于共享模型（见其条目）。"
+        helpText: "UI 客户端在本对象的记录上提供哪些通用入口（新建、导入、编辑、删除、导出），逐项覆盖 managedBy 的默认值。未设置的入口保持该默认值：platform 提供全部五项；config 和 system-data 提供除导入外的全部；engine-owned、append-only、synced 和 better-auth 只提供导出。未改动过的开关不写入任何值：每种默认值都提供导出，所以“导出”显示为打开；其他开关即使默认提供该入口，也显示为关闭。在 engine-owned 或 append-only 对象上，打开某个入口还会允许用户通过数据 API 执行该写入。用户仍需要相应的权限。更改负责人不属于该矩阵：其默认值取决于共享模型（见其条目）。"
       },
       "userActions.create": {
         label: "新建",
@@ -3268,6 +3269,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "params.reference": {
         label: "引用对象",
         helpText: "查找类参数从哪个对象中选取记录。"
+      },
+      "params.checkAsCaller": {
+        label: "执行人须能看到所选记录",
+        helpText: "开：执行人看不到此处所选的记录时，拒绝运行动作。关：接受任何记录，由动作自己的代码负责检查。"
       },
       "params.defaultFromRow": {
         label: "默认取自当前行",

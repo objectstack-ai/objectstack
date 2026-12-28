@@ -55,6 +55,7 @@ import { nativeShellRouteTarget } from './nativeShellRoute';
 import { useNativePushRegistration } from './nativePushRegistration';
 import { FormPage } from './components/FormPage';
 import { InternalFormRoute } from './components/InternalFormRoute';
+import { FilePageHost } from './components/FilePageHost';
 import { MetadataHmrReloader } from './components/MetadataHmrReloader';
 
 /*
@@ -91,6 +92,8 @@ const DocPage = lazy(() => import('./pages/DocPage'));
  * body loads the chat UI when it first renders.
  */
 const SharedRecordPage = lazy(() => import('./pages/SharedRecordPage'));
+// One file in a window of its own (objectstack#46121).
+const FilePage = lazy(() => import('./pages/FilePage'));
 // Dev-only page drawn with `ObjectGrid`: lazy, so the grid package stays off
 // every first load.
 const DevRowActions = lazy(() => import('./dev/DevRowActions'));
@@ -447,7 +450,9 @@ export function App() {
               <Route element={
                 <RequireOrganization>
                   <ConsolePermissionsScope>
-                    <Outlet />
+                    <FilePageHost>
+                      <Outlet />
+                    </FilePageHost>
                   </ConsolePermissionsScope>
                 </RequireOrganization>
               }>
@@ -491,6 +496,11 @@ export function App() {
                   * differently by URL; a hop from `/home` or an app keeps the
                   * layout, so the answer is not asked again. */}
                 <Route path="/forms/:name" element={<InternalFormRoute />} />
+                {/* One stored file, filling the window: where the preview's "open
+                  * in new tab" goes for a person who may view the file and not
+                  * download it, and for everyone while the screen carries the
+                  * watermark. Under this layout for its permissions answer. */}
+                <Route path="/files/:fileId" element={<Suspense fallback={<LoadingScreen />}><FilePage /></Suspense>} />
               </Route>
             </Route>
             {/* Dev-only: ADR-0001 master-detail subform verification harness. */}

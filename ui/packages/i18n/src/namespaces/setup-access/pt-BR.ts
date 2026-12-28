@@ -501,6 +501,19 @@ const pt = {
       },
     },
 
+    companies: {
+      title: "Empresas abrangidas",
+      hint: "As empresas que uma atribuição abrange dependem do departamento dela. Aqui elas são apenas exibidas; os registros que a pessoa pode ver dependem das permissões dela.",
+      covers: "Abrange {{companies}}",
+      none: "Não abrange nenhuma empresa",
+      unnamed: "empresas cujo nome você não pode ver",
+      showAll: "Mostrar todas as empresas",
+      followEach: "As empresas abrangidas dependem dos departamentos de cada pessoa.",
+      failed: "Não foi possível ler quais empresas são abrangidas.",
+      withoutPosition: "Permissões concedidas sem um cargo",
+      sep: ", ",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "Para abrir esta página é necessária a permissão {{capability}}, a mesma que o App Studio exige.",
@@ -650,6 +663,7 @@ const pt = {
           own_and_reports: "registros próprios, os das pessoas que ela lidera e os visíveis por padrão",
           unit: "registros do departamento da pessoa e os visíveis por padrão",
           unit_and_below: "registros do departamento da pessoa e dos departamentos abaixo dele e os visíveis por padrão",
+          company: "todos os registros da empresa da pessoa e os visíveis por padrão",
           org: "registros de qualquer proprietário da organização e os visíveis por padrão",
           default: "conforme o padrão (“{{owd}}”)",
           rowRule: "somente os que as regras de linha permitem ver (conjunto de permissões: {{sets}})",
@@ -964,6 +978,7 @@ const pt = {
         deleteTransfer: "excluir, gerenciar a lixeira ou transferir em “{{obj}}”",
         export: "exportar em “{{obj}}”", guestWildcard: "acesso a todos os objetos",
         guestEdit: "editar em “{{obj}}”", guestDeleteOwn: "excluir os próprios em “{{obj}}”",
+        guestCompanyScope: "o escopo de registros “Própria empresa” em “{{obj}}”",
       },
       adj: {
         adjust: "Ajustar", done: "Concluir o ajuste", intro: "ajustes sobre o padrão de {{app}}: {{n}}",

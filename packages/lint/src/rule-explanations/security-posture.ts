@@ -181,8 +181,8 @@ export const SECURITY_PRIVATE_NO_READABLE_OWNER_EXPLANATION: RuleExplanation = {
     '`sharingModel: \'private\'` means the owner of a record plus the people it is shared with, so a private ' +
       'object needs an owner the platform can read: the record\'s `owner_id`. `ownership: \'user\'` (the ' +
       'default) gives every record one. `ownership: \'org\'` and `\'none\'` declare a record with no owner, and ' +
-      '`ownership: \'business_unit\'` says the owner is a unit, named by `owning_business_unit_id` (ADR-0117 ' +
-      'D1), which is not an owner the platform can read yet. An object the platform manages (`managedBy: ' +
+      '`ownership: \'business_unit\'` says the owner is a unit (ADR-0117), which is not an owner the platform ' +
+      'can read. An object the platform manages (`managedBy: ' +
       '\'synced\'`, for one) or one with `systemFields: false` gets no `owner_id` either, unless it declares ' +
       'that field itself.',
     'So `private` on such an object is refused where it is saved live or published (Studio, the metadata ' +
@@ -386,6 +386,24 @@ export const SECURITY_CROSS_SET_FIELD_REOPEN_EXPLANATION: RuleExplanation = {
       'everyone without a capability, such as a salary or an ID number, is protected on the field itself: ' +
       'declare `requiredPermissions` on it (ADR-0066 D3), and add a `maskingRule` where a partial value is ' +
       'needed, so the rule no longer depends on which sets a caller holds.',
+  ],
+};
+
+export const SECURITY_COMPANY_SCOPE_NO_COMPANY_EXPLANATION: RuleExplanation = {
+  rule: 'security-company-scope-no-company',
+  covers: 'where the record scope `company` has no effect',
+  paragraphs: [
+    'The record scope `company` reaches the records marked with a company of the position that grants it ' +
+      '(ADR-0117 D6). The mark is the platform column `owning_company_id`, which an object carries exactly where ' +
+      'it carries `owner_id`: its records belong to people (`ownership: \'user\'`, or none declared) and are ' +
+      'stored here. On an object with another `ownership`, or one whose records are held in another system, no ' +
+      'record names a company, so the scope adds nothing.',
+    'Where the records do belong to people, declare `ownership: \'user\'`, and each new record is marked with a ' +
+      'company. Where they have an owner and are held in another system, use `org` if the holders should reach ' +
+      'every record, or a sharing rule for some of them: with fewer than two companies `company` reads as `org` ' +
+      'there too, so the set stops reaching those records when the second company is created. Where they have no ' +
+      'owner, leave the scope out: a record scope decides nothing on them.',
+    'The finding is a `warning` and no door refuses the set. An object that another package provides is not judged.',
   ],
 };
 

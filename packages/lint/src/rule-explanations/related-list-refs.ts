@@ -61,6 +61,11 @@ export const RELATED_LIST_COLUMN_UNKNOWN_EXPLANATION: RuleExplanation = {
       'child outside the stack is not judged here.',
     'An object extension\'s list placement (`place: [{ list, columns }]`) carries its columns the same way, ' +
       'and they are judged the same way, against the child the placement names.',
+    'An entry\'s `recordLink: { recordId }` names the lookup whose record a row leads to, so it must be a ' +
+      'reference of the child (`lookup`, `master_detail`, `user`, `tree`) that holds one record, and not the ' +
+      'relationship the list hangs on. Any other name is refused under this rule: no row could lead there. ' +
+      'An extension\'s list placement and a paired `.custom` package\'s entry are judged the same way, and the ' +
+      '`record:related_list` page block under `page-field-unknown`.',
     'A field group that places a child (its `relatedList`) names that child\'s fields too, and each is judged ' +
       'against the child: `tableColumns` are read columns, so a dotted path through a relationship of the child ' +
       'is accepted where it resolves; `formColumns[].name` and `amountField` must be plain fields of the child ' +

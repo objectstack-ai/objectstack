@@ -239,6 +239,7 @@ import { fileURLToPath } from 'node:url';
 // `build`), and what a local mutation run has to do by hand.
 import {
   SqlDriver,
+  isCompanyScopedUnique,
   isOrganizationScopedUnique,
   isUniqueScopeDeclared,
   normalizeDeclaredIndex,
@@ -577,8 +578,9 @@ describe('#16091 — the character column both generators emit is the driver\'s'
       SCHEMA_DRIFT_SOURCE,
       'indexedKeyColumns no longer composes the field-level unique indexes.',
     ).toContain('for (const idx of uniqueIndexesFromFields(table, fields, tenantField)) record(idx);');
-    // The two scope vocabularies generate.ts transcribes, read where declared.
-    expect(SCHEMA_DRIFT_SOURCE).toContain("return unique === 'organization' || isUniqueDeclared(unique);");
+    // The three scope vocabularies generate.ts transcribes, read where declared.
+    expect(SCHEMA_DRIFT_SOURCE).toContain("return unique === 'organization' || isCompanyScopedUnique(unique) || isUniqueDeclared(unique);");
+    expect(SCHEMA_DRIFT_SOURCE).toContain("return unique === 'company';");
     expect(SCHEMA_DRIFT_SOURCE).toContain("return unique === true || unique === 'organization';");
     // Anti-vacuity: the reader really discriminates on this source.
     expect(SCHEMA_DRIFT_SOURCE).not.toContain('if (!isUniqueScopeDeclared(field?.uniqueX)) continue;');
@@ -670,7 +672,7 @@ describe('#16091 — the character column both generators emit is the driver\'s'
 
   it('every unique spelling the driver keys on keys the column here, and no other', () => {
     const bound = { type: 'text', maxLength: 100 };
-    for (const unique of [true, 'global', 'organization']) {
+    for (const unique of [true, 'global', 'organization', 'company']) {
       expect(columnsFor({ ...bound, unique }).sql, `unique: ${JSON.stringify(unique)}`)
         .toBe('VARCHAR(100)');
     }
@@ -692,6 +694,7 @@ describe('#16091 — the character column both generators emit is the driver\'s'
       { fields: ['f'], unique: true },
       { fields: ['f'], unique: 'global' },
       { fields: ['f'], unique: 'organization' },
+      { fields: ['f'], unique: 'company' },
       { name: 'by_other_f', fields: ['other', 'f'] },
     ]) {
       expect(columnsFor(decl, { indexes: [idx] }).sql, JSON.stringify(idx)).toBe('VARCHAR(100)');
@@ -1233,8 +1236,8 @@ interface KeyProbe {
  * moves this literal; a shape added without moving it fails here rather than
  * landing a false count in `main`.
  */
-const KEY_PROBE_DIMENSIONS = { uniques: 6, indexSets: 16, tenancies: 6, shapes: 2 } as const;
-const KEY_PROBE_COUNT = 1152;
+const KEY_PROBE_DIMENSIONS = { uniques: 7, indexSets: 19, tenancies: 6, shapes: 2 } as const;
+const KEY_PROBE_COUNT = 1596;
 
 /**
  * The swept corpus: every combination of a field-level `unique` spelling, an
@@ -1251,6 +1254,7 @@ function keyProbeCorpus(): KeyProbe[] {
     ['unique-false', false],
     ['unique-global', 'global'],
     ['unique-organization', 'organization'],
+    ['unique-company', 'company'],
     ['unique-nonsense', 'tenant'],
   ];
   const indexSets: Array<[string, unknown[] | undefined]> = [
@@ -1259,6 +1263,9 @@ function keyProbeCorpus(): KeyProbe[] {
     ['idx-true', [{ fields: ['f'], unique: true }]],
     ['idx-global', [{ fields: ['f'], unique: 'global' }]],
     ['idx-org', [{ fields: ['f'], unique: 'organization' }]],
+    ['idx-company', [{ fields: ['f'], unique: 'company' }]],
+    ['idx-company-composite', [{ fields: ['other', 'f'], unique: 'company' }]],
+    ['idx-company-lists-company', [{ fields: ['owning_company_id', 'f'], unique: 'company' }]],
     ['idx-org-composite', [{ fields: ['other', 'f'], unique: 'organization' }]],
     ['idx-org-lists-tenant', [{ fields: ['organization_id', 'f'], unique: 'organization' }]],
     // The already-normalized shapes — the arm this round repaired. All three
@@ -1288,8 +1295,8 @@ function keyProbeCorpus(): KeyProbe[] {
   // Which columns the object declares at all — the implicit `organization_id`
   // heuristic only fires where that column exists.
   const shapes: Array<[string, string[]]> = [
-    ['with-organization_id', ['f', 'other', 'organization_id', 'org']],
-    ['without-organization_id', ['f', 'other', 'org']],
+    ['with-organization_id', ['f', 'other', 'organization_id', 'org', 'owning_company_id']],
+    ['without-organization_id', ['f', 'other', 'org', 'owning_company_id']],
   ];
 
   // The dimensions this corpus actually has, measured here rather than
@@ -1318,7 +1325,7 @@ function keyProbeCorpus(): KeyProbe[] {
               // One table name per probe. The real-chain oracle CREATES this
               // table, and `initObjects` takes the ALTER path on a name it has
               // already seen — an ALTER cannot retype a column, so a shared
-              // name would report the first probe's answer for all 1,152.
+              // name would report the first probe's answer for all 1,596.
               name: `probe_${probes.length}`,
               fields,
               ...(indexes ? { indexes } : {}),
@@ -1478,8 +1485,8 @@ describe('#16091 — the driver is the ORACLE, not just the source text', () => 
    * name — an "anything truthy" reading would silently accept those.
    */
   const UNIQUE_SPELLINGS: unknown[] = [
-    true, false, undefined, null, 0, 1, '', 'global', 'organization',
-    'tenant', 'org', 'yes', 'GLOBAL', 'Organization', {}, [],
+    true, false, undefined, null, 0, 1, '', 'global', 'organization', 'company',
+    'tenant', 'org', 'yes', 'GLOBAL', 'Organization', 'Company', {}, [],
   ];
 
   it('the unique vocabulary is the driver\'s own predicate, spelling for spelling', () => {
@@ -1504,7 +1511,7 @@ describe('#16091 — the driver is the ORACLE, not just the source text', () => 
       'for, and one it does not key on is one the generated column must leave unbounded.',
     ).toEqual([]);
     // Non-vacuity: the sweep really carries both answers, in quantity.
-    expect(UNIQUE_SPELLINGS.filter((u) => isUniqueScopeDeclared(u))).toHaveLength(3);
+    expect(UNIQUE_SPELLINGS.filter((u) => isUniqueScopeDeclared(u))).toHaveLength(4);
     expect(UNIQUE_SPELLINGS.filter((u) => !isUniqueScopeDeclared(u)).length).toBeGreaterThan(8);
   });
 
@@ -1512,9 +1519,12 @@ describe('#16091 — the driver is the ORACLE, not just the source text', () => 
     // The second half of the field-level judgment: which of those spellings
     // ALSO keys the tenant column. Asked of the driver's exported predicate,
     // not of the word — bare `true` is organization-scoped at field level and
-    // `'global'` is not, a distinction a "detects the word" reading loses.
+    // `'global'` is not, a distinction a "detects the word" reading loses. The
+    // company scope keys the tenant column too: a company is one of an
+    // organization's.
     for (const unique of UNIQUE_SPELLINGS) {
-      const scopedByDriver = isUniqueScopeDeclared(unique) && isOrganizationScopedUnique(unique);
+      const scopedByDriver = isUniqueScopeDeclared(unique)
+        && (isOrganizationScopedUnique(unique) || isCompanyScopedUnique(unique));
       const out = emit({
         f: { type: 'text', maxLength: PROBE_CHARS, unique },
         organization_id: { type: 'text', maxLength: PROBE_CHARS },
@@ -1614,9 +1624,9 @@ describe('#16091 — the driver is the ORACLE, not just the source text', () => 
     }
     // Non-vacuity, stated as an exact count: a loop that compared nothing —
     // or one whose `createdColumns` quietly returned an empty map — reports no
-    // divergences and passes. 4,032 = the `with-organization_id` half's four
-    // declared columns (576 × 4) plus the other half's three (576 × 3).
-    expect(columnsCompared).toBe(4_032);
+    // divergences and passes. 7,182 = the `with-organization_id` half's five
+    // declared columns (798 × 5) plus the other half's four (798 × 4).
+    expect(columnsCompared).toBe(7_182);
     expect(
       divergences.slice(0, 20),
       `${divergences.length} of ${columnsCompared} columns disagree with the column driver-sql ` +

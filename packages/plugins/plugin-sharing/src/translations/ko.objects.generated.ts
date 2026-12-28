@@ -29,7 +29,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "레코드",
-        help: "object_name 안에서 공유된 레코드의 기본 키"
+        help: "공유된 레코드의 ID입니다. 레코드가 속한 객체는 ‘객체’에 표시됩니다."
       },
       recipient_type: {
         label: "수신자 유형",
@@ -220,11 +220,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "객체",
-        help: "공유된 레코드의 객체 약칭(예: ai_conversation, contracts_contract)"
+        help: "공유 레코드가 속한 객체입니다."
       },
       record_id: {
         label: "레코드",
-        help: "object_name 안에서 공유된 레코드의 기본 키"
+        help: "공유된 레코드의 ID입니다. 레코드가 속한 객체는 ‘객체’에 표시됩니다."
       },
       permission: {
         label: "권한",

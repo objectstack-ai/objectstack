@@ -49,7 +49,9 @@
  *     construction: at most one such slot exists per file.
  *  2. **The attachments surface** — `sys_attachment` join rows
  *     (`file_id` → `parent_object` / `parent_id`). Deliberately MANY: one file
- *     may be attached to many records.
+ *     may be attached to many records. An old version of an attachment is held
+ *     through its `sys_attachment_version` row, and its subject is the parent of
+ *     that attachment.
  *
  * Every named holder is resolved, and the row is stamped **only when every one
  * of them answered and they all answered the SAME organization**. Two holders
@@ -126,6 +128,7 @@
 
 import { isTenancyDisabled } from '@objectstack/spec/data';
 import { SystemFieldName } from '@objectstack/spec/system';
+import { findAttachmentParentsOfFiles, type AttachmentHoldersEngine, type AttachmentParent } from './attachment-held-file.js';
 
 /**
  * The ONE object this sweep repairs. ⛔ Scope-pinned by the 2026-08-28 ruling
@@ -133,12 +136,6 @@ import { SystemFieldName } from '@objectstack/spec/system';
  * doc).
  */
 export const SYS_FILE_BACKFILL_OBJECT = 'sys_file';
-
-/** The attachments join table, and the columns naming a file's holder record. */
-const ATTACHMENT_OBJECT = 'sys_attachment';
-const ATTACHMENT_FILE_FIELD = 'file_id';
-const ATTACHMENT_PARENT_OBJECT_FIELD = 'parent_object';
-const ATTACHMENT_PARENT_ID_FIELD = 'parent_id';
 
 /** The field-reference owner columns on `sys_file` itself (ADR-0104 D3 wave 2). */
 const REF_OBJECT_FIELD = 'ref_object';
@@ -298,22 +295,11 @@ export function createWallOrganizationResolver(engine: SysFileBackfillEngine): {
   const fieldSetCache = new Map<string, Set<string> | null>();
   const columnCache = new Map<string, string | null>();
 
-  const schemaOf = (objectName: string): unknown => {
-    try {
-      return typeof engine.getSchema === 'function' ? engine.getSchema(objectName) : null;
-    } catch {
-      // Best-effort in both directions: an object this install does not mount
-      // resolves to "no organization column", which the caller reports rather
-      // than treating as an error.
-      return null;
-    }
-  };
-
   const hasField = (objectName: string, field: string): boolean => {
     let set = fieldSetCache.get(objectName);
     if (set === undefined) {
       set = null;
-      const fields = (schemaOf(objectName) as { fields?: unknown } | null)?.fields;
+      const fields = (schemaOf(engine, objectName) as { fields?: unknown } | null)?.fields;
       if (Array.isArray(fields)) {
         set = new Set<string>(
           fields.map((f) => (f as { name?: unknown })?.name).filter((n): n is string => typeof n === 'string'),
@@ -329,7 +315,7 @@ export function createWallOrganizationResolver(engine: SysFileBackfillEngine): {
   const organizationFieldFor = (objectName: string): string | null => {
     const hit = columnCache.get(objectName);
     if (hit !== undefined) return hit;
-    const schema = schemaOf(objectName);
+    const schema = schemaOf(engine, objectName);
     let resolved: string | null = null;
     if (schema && typeof schema === 'object' && !isTenancyDisabled(schema)) {
       const declared = (schema as { tenancy?: { tenantField?: unknown } }).tenancy?.tenantField;
@@ -355,6 +341,18 @@ export function createWallOrganizationResolver(engine: SysFileBackfillEngine): {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** The registered schema of an object, or `null`. */
+function schemaOf(engine: SysFileBackfillEngine, objectName: string): unknown {
+  try {
+    return typeof engine.getSchema === 'function' ? engine.getSchema(objectName) : null;
+  } catch {
+    // Best-effort in both directions: an object this install does not mount
+    // resolves to "no organization column", which the caller reports rather
+    // than treating as an error.
+    return null;
+  }
+}
 
 /** `''`, `null` and a non-string all mean "no value here". */
 function nonEmpty(value: unknown): string | null {
@@ -468,7 +466,9 @@ async function readById(
 }
 
 /**
- * Every attachment holder of the scanned files, grouped by file id.
+ * Every attachment holder of the scanned files, grouped by file id: the parents
+ * of the attachments that name the file, as their current file or as a version
+ * ({@link findAttachmentParentsOfFiles}, the definition every rule asks).
  *
  * One paged read per batch of file ids rather than one per file: the join table
  * is the hot side of this sweep.
@@ -478,37 +478,25 @@ async function readAttachmentHolders(
   fileIds: readonly string[],
   context: unknown,
   notes: string[],
-): Promise<Map<string, Array<{ object: string; id: string }>>> {
-  const byFile = new Map<string, Array<{ object: string; id: string }>>();
+): Promise<Map<string, AttachmentParent[]>> {
+  const byFile = new Map<string, AttachmentParent[]>();
+  const holdersEngine: AttachmentHoldersEngine = {
+    find: (object, options) => engine.find(object, options) as Promise<Array<Record<string, unknown>>>,
+    ...(typeof engine.getSchema === 'function' ? { getObject: (name: string) => schemaOf(engine, name) } : {}),
+  };
   for (const batch of chunk(fileIds, LOOKUP_CHUNK)) {
-    let rows: unknown[] = [];
     try {
-      rows = await engine.find(ATTACHMENT_OBJECT, {
-        where: { [ATTACHMENT_FILE_FIELD]: { $in: batch } },
-        context,
-      });
+      for (const [fileId, parents] of await findAttachmentParentsOfFiles(holdersEngine, batch, { context })) {
+        byFile.set(fileId, parents);
+      }
     } catch (err) {
       // ⚠️ Loud: without the attachments channel a shared file looks like it
       // has no holder at all, and "no subject" would be reported where
       // "could not look" is the truth.
       notes.push(
-        `attachment lookup on '${ATTACHMENT_OBJECT}' failed — ${String((err as Error)?.message ?? err)}. `
+        `attachment lookup on 'sys_attachment' / 'sys_attachment_version' failed — ${String((err as Error)?.message ?? err)}. `
         + 'Files held only through the attachments surface are reported as having no subject in this run.',
       );
-      continue;
-    }
-    for (const row of Array.isArray(rows) ? rows : []) {
-      if (!row || typeof row !== 'object') continue;
-      const record = row as Record<string, unknown>;
-      const fileId = nonEmpty(record[ATTACHMENT_FILE_FIELD]);
-      const parentObject = nonEmpty(record[ATTACHMENT_PARENT_OBJECT_FIELD]);
-      const parentId = nonEmpty(record[ATTACHMENT_PARENT_ID_FIELD]);
-      if (!fileId || !parentObject || !parentId) continue;
-      let holders = byFile.get(fileId);
-      if (!holders) byFile.set(fileId, (holders = []));
-      if (!holders.some((h) => h.object === parentObject && h.id === parentId)) {
-        holders.push({ object: parentObject, id: parentId });
-      }
     }
   }
   return byFile;
@@ -585,7 +573,7 @@ export async function planSysFileOrganizationBackfill(
 
   const attachmentHolders = addressable.length
     ? await readAttachmentHolders(engine, addressable.map((f) => f.id), context, notes)
-    : new Map<string, Array<{ object: string; id: string }>>();
+    : new Map<string, AttachmentParent[]>();
 
   // Group holder ids by object so the subject re-read is one query per object
   // rather than one per file.

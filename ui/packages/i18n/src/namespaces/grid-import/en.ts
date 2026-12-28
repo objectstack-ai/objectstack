@@ -2,8 +2,8 @@
  * English (en) — the lazy `grid-import` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/en.ts`, holding only
- * the `grid.import` group, which `./index.ts` deep-merges into an i18next
- * instance when the import wizard opens.
+ * the `grid.import` and `console.identityImport` groups, which `./index.ts`
+ * deep-merges into an i18next instance when the import wizard opens.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
  *
@@ -222,6 +222,57 @@ const en = {
       legacyFallbackNotice: 'Imported via a compatibility fallback: this connection doesn’t support the server import route, so values were saved as text without server-side type coercion. Upgrade the backend/client for full import support (type coercion and relation lookups).',
       notAllowed: 'This object is not open for import.',
       requiredMark: '*',
+    },
+  },
+  console: {
+    identityImport: {
+      policyTitle: 'Sign-in setup for imported users',
+      policy: {
+        auto: 'Automatic (recommended)',
+        invite: 'Send invitations',
+        temporary: 'Temporary passwords',
+        none: 'No password (identity only)',
+      },
+      policyHint: {
+        auto: 'Reachable users get an invitation (email or SMS); anyone we can\'t reach gets a one-time password, shown ONCE on the result screen. Works with or without an email/SMS service.',
+        invite: 'Every created user gets a set-your-password email (or an invitation SMS for phone-only rows). Requires a configured email/SMS service — unreachable rows fail.',
+        temporary: 'For deployments without email/SMS: every created user gets a one-time password, shown ONCE on the result screen. First sign-in forces a change.',
+        none: 'Users first sign in with a phone OTP, magic link, or password-reset link, then set their own password.',
+      },
+      passwordsNote: 'Temporary passwords — shown once, never stored. Save them now; each user must change theirs at first sign-in.',
+      passwordsMore: 'More entries omitted — use the download.',
+      positionsHint: 'Positions: map a column of position machine names, several separated by ";". Each is assigned as in Setup; a name that does not exist, or that you may not assign, is reported on its row, and the user is still created.',
+      businessUnitHint: 'Business unit: map a column with the code or the name of each user\'s business unit. The user joins it, and the positions on the row are held there. A unit that does not exist, or that several units match, is reported on its row without the unit and its positions, and the user is still created.',
+      managerHint: 'Manager: map a column holding each user\'s manager, by email address (or phone number where phone sign-in is on). Managers are linked once every row is in, so a manager further down the file counts; a manager that is not found, or cannot be linked, is reported on its row, and the user is still created.',
+      passwordsDownload: 'Download CSV',
+      deliveryTitle: 'How each created user signs in',
+      delivery: {
+        email: 'Email invitation',
+        sms: 'SMS invitation',
+        temporary: 'One-time password',
+      },
+      notSavedTitle: 'Imported, but part of the row was not saved',
+      notSaved: {
+        fields: 'Fields',
+        businessUnit: 'Business Unit',
+        positions: 'Positions',
+        manager: 'Manager',
+        notAllowed: 'you may not change it',
+        duplicate: 'the value is already in use',
+        notFound: 'not found',
+        ambiguous: 'several business units match',
+        switchedOff: 'the business unit is switched off',
+        membershipEnded: 'the user was in it before and that membership has ended; change its Effective To date to place them again',
+        unitNotAssigned: 'the business unit was not assigned',
+        heldElsewhere: 'not added: until the database is updated with “os migrate apply”, a user can hold a position in one business unit only; already held in another business unit',
+        endedWithoutUnit: 'not added: until the database is updated with “os migrate apply”, a user can have one assignment of a position only, and theirs, with no business unit, has ended',
+        heldWithoutUnit: 'already held, with no business unit',
+        assignmentEnded: 'the user held it before and that assignment has ended; change its Valid Until date to give it again',
+        assignmentNotStarted: 'already assigned, but it only starts on its Valid From date',
+        laterStepFailed: 'the user holds it, but a later step failed after it was saved',
+        unreadable: 'the cell could not be read',
+      },
+      ignoredTitle: 'Columns the import did not save, and how many rows had a value',
     },
   },
 };

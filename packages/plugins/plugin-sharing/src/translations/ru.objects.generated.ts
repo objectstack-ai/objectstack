@@ -29,7 +29,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Запись",
-        help: "Первичный ключ общей записи в object_name"
+        help: "ID общей записи. Её объект указан в поле «Объект»."
       },
       recipient_type: {
         label: "Тип получателя",
@@ -220,11 +220,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Объект",
-        help: "Краткое имя объекта общей записи (например, ai_conversation, contracts_contract)"
+        help: "Объект, к которому относится запись, открытая по ссылке."
       },
       record_id: {
         label: "Запись",
-        help: "Первичный ключ общей записи в object_name"
+        help: "ID общей записи. Её объект указан в поле «Объект»."
       },
       permission: {
         label: "Разрешение",

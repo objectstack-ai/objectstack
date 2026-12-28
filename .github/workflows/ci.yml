@@ -3228,6 +3228,7 @@ jobs:
             commit-outcome-save-real-driver \
             data-bulk-expected-version-atomic \
             data-expected-version-atomic \
+            hook-write-savepoint-real-driver \
             hook-write-unit-real-driver \
             sandbox/action-body-increment \
             sandbox/action-body-transaction-rollup-child \
@@ -3262,6 +3263,7 @@ jobs:
         run: |
           : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
           pnpm --filter @objectstack/plugin-sharing exec vitest run \
+            company-limit-concurrency \
             one-row-per-grant \
             rule-pass-second-reading \
             shared-record-ids-switch \
@@ -4140,8 +4142,9 @@ jobs:
       #
       # Scope: `turbo run build` steps only, i.e. `build` tasks. Since #22077
       # that is this step plus the build steps of the Test Core shards, the
-      # dogfood shards, Temporal Conformance, Build UI Deps and lint.yml's
-      # three Type Check build lanes, each carrying the four lines below
+      # dogfood shards, Temporal Conformance, Build UI Deps, lint.yml's
+      # three Type Check build lanes and ui-coverage-nightly.yml's shards
+      # (#46113), each carrying the four lines below
       # verbatim; the PINS paragraph at the end says what keeps that set
       # honest. `test` /
       # `test:repo` stay off the remote: their cross-package inputs are

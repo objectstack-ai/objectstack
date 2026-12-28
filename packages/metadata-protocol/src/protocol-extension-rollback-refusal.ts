@@ -50,6 +50,7 @@ import {
     PackageScopedNameRefusedError,
     type PackageScopedResolvableType,
 } from '@objectstack/core';
+import { ENABLE_PACKAGE, FIND_DISABLED_PACKAGE, hiddenHolderOf, holderPhrase, holdersPhrase } from './protocol-hidden-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import type { HistoryVersionOwner } from './sys-metadata-repository.js';
@@ -106,7 +107,7 @@ export interface ExtensionRollbackOwner {
  * @throws {PackageScopedNameRefusedError} for a name two or more packages hold.
  */
 export async function refuseAmbiguousExtensionRollback(
-    host: Pick<ProtocolHost, 'readItemActiveRows'>,
+    host: Pick<ProtocolHost, 'readItemActiveRows'> & Partial<Pick<ProtocolHost, 'engine'>>,
     type: string,
     name: string,
 ): Promise<ExtensionRollbackOwner | undefined> {
@@ -121,9 +122,10 @@ export async function refuseAmbiguousExtensionRollback(
     )].sort();
     if (holders.length === 0) return undefined;
     if (holders.length === 1) return { versionOf: { packageId: holders[0]!, sole: true }, remedy: subject.remedy };
-    const named = holders.map((pkg) => `'${pkg}'`).join(', ');
+    // [ADR-0150 D3] The rollback names no package: a disabled holder is counted, never named.
+    const hidden = hiddenHolderOf(host.engine, type, name, holders);
     const message = `${subject.noun} '${name}' cannot be rolled back: ${holders.length} packages each hold a row of it `
-        + `(${named}), its versions are numbered across all of them, and this type takes no \`package\` selector on `
+        + `(${holdersPhrase(holders, hidden)}), its versions are numbered across all of them, and this type takes no \`package\` selector on `
         + 'history or rollback, so nothing says whose row a version is restored into. Nothing was changed. '
         + subject.remedy;
     throw new PackageScopedNameRefusedError({
@@ -132,7 +134,7 @@ export async function refuseAmbiguousExtensionRollback(
         type: type as PackageScopedResolvableType,
         name,
         callerPackageId: null,
-        candidates: holders.map((packageId) => ({ kind: 'package' as const, packageId })),
+        candidates: holders.filter((id) => hidden?.(id) === undefined).map((packageId) => ({ kind: 'package' as const, packageId })),
         message,
     });
 }
@@ -160,12 +162,15 @@ export function deletedExtensionRollbackRefusal(
     packageId: string,
 ): Error | undefined {
     const { noun, holds } = EXTENSION_ROLLBACK_SUBJECTS[type]!;
+    // [ADR-0150 D3] Asked of a rollback that names no package only: a disabled
+    // package is named neither in the sentence nor as `packageId`.
+    const hidden = hiddenHolderOf(host.engine, type, name, [packageId]);
     const refusal = (why: string, remedy: string, code: string, status: number) => Object.assign(
         new Error(
-            `${noun} '${name}' cannot be rolled back to version ${version}: that version belongs to package `
-            + `'${packageId}', which ${why}. Nothing was restored. ${remedy}`,
+            `${noun} '${name}' cannot be rolled back to version ${version}: that version belongs to `
+            + `${holderPhrase(packageId, hidden, `package '${packageId}'`)}${why === '' ? '' : `, which ${why}`}. Nothing was restored. ${remedy}`,
         ),
-        { code, status, packageId, docs: 'docs/adr/0070-package-first-authoring.md' },
+        { code, status, ...(hidden?.(packageId) === undefined ? { packageId } : {}), docs: 'docs/adr/0070-package-first-authoring.md' },
     );
     const target = { type, name, packageId };
     if (host.uninstalledNamedBaseRefusal(target, { verb: 'rollback' })) {
@@ -184,7 +189,12 @@ export function deletedExtensionRollbackRefusal(
         );
     }
     if (host.engine.registry?.isPackageDisabled?.(packageId) === true) {
-        return refusal('is disabled', 'Enable the package, then roll back again.', 'RESOURCE_CONFLICT', 409);
+        return refusal(
+            hidden === undefined ? 'is disabled' : '',
+            hidden === undefined ? 'Enable the package, then roll back again.'
+                : `Enable that package, then roll back again (${FIND_DISABLED_PACKAGE}; ${ENABLE_PACKAGE} enables one).`,
+            'RESOURCE_CONFLICT', 409,
+        );
     }
     return undefined;
 }

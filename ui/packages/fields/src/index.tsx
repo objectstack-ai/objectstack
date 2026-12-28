@@ -33,6 +33,7 @@ import { recoverableLazy } from './recoverableLazy.js';
 // so this does not pull the widget out of its lazy chunk (objectui#4037).
 import { formatAddress, type AddressValue } from './widgets/address-format.js';
 import { referenceRecordCache, referenceRecordKey, heldReferenceRecord } from './widgets/referenceRecordCache.js';
+import { ReferenceReadsContext } from './widgets/referenceReadsContext.js';
 import { getPersonInitials } from './widgets/personDisplay.js';
 import { deriveHexBadgePalette } from './hexBadgePalette.js';
 import { BADGE_COLOR_MAP, OptionBadge, resolveColorName, type HexColorAppearance } from './OptionBadge.js';
@@ -278,8 +279,13 @@ export function isLikelyOpaqueId(v: unknown): boolean {
  *   for any other reason (network, 5xx, 401: it may pass on a retry, so it
  *   says nothing about the record), or a record came back that no display
  *   field could name.
+ * - `pending` — the list the cell stands in is reading the names of all its
+ *   references, this one among them, so the cell asks nothing (objectstack#46374).
+ *
+ * `absent` is also the list's own answer: its one read came back complete and
+ * without this record.
  */
-type LookupNameAnswer = { state: 'named'; name: string } | { state: 'absent' } | undefined;
+type LookupNameAnswer = { state: 'named'; name: string } | { state: 'absent' } | { state: 'pending' } | undefined;
 
 /**
  * Fetch-on-demand resolver for foreign-key IDs that weren't expanded by the
@@ -304,6 +310,10 @@ function useLookupName(
   const dataSource = ctx?.dataSource;
   const store = React.useContext(MetadataStoreCtx);
   const [, force] = React.useState(0);
+  const listRead = React.useContext(ReferenceReadsContext);
+  const asked = referenceTo && (typeof value === 'string' || typeof value === 'number')
+    ? listRead?.(referenceTo, value)
+    : undefined;
 
   const isResolvable =
     !!referenceTo &&
@@ -320,7 +330,7 @@ function useLookupName(
     : '';
 
   React.useEffect(() => {
-    if (!isResolvable) return;
+    if (!isResolvable || asked !== undefined) return;
     const existing = lookupNameCache.get(cacheKey);
     if (existing && existing.state !== 'pending' && (existing as any).promise == null) return;
     if (existing?.state === 'pending') return;
@@ -369,12 +379,14 @@ function useLookupName(
     })();
 
     lookupNameCache.set(cacheKey, { state: 'pending', promise });
-  }, [cacheKey, isResolvable, referenceTo, value, dataSource, store]);
+  }, [cacheKey, isResolvable, asked, referenceTo, value, dataSource, store]);
 
-  if (!isResolvable) return undefined;
+  if (asked === 'absent') return { state: 'absent' };
+  const unanswered: LookupNameAnswer = asked === 'pending' ? { state: 'pending' } : undefined;
+  if (!isResolvable) return unanswered;
   const entry = lookupNameCache.get(cacheKey);
   if (entry?.state === 'refused') return { state: 'absent' };
-  if (entry?.state !== 'ok') return undefined;
+  if (entry?.state !== 'ok') return unanswered;
   if (entry.record == null) return { state: 'absent' };
   const name = resolveLookupRecordName(entry.record, entry.schema, displayField, policy, referenceTo);
   return name ? { state: 'named', name } : undefined;
@@ -2454,6 +2466,8 @@ const MAX_LOOKUP_CELL_CHIPS = 3;
  *    is known, resolve via dataSource and show the related record's display name.
  * 4. The reader's own read answered "no record" (a 404 for a record they may
  *    not read) → "Restricted record", with no id and no link (objectui#13335).
+ *    A list that asked for all its references at once answers in place of
+ *    that read, and the cell waits for it ({@link ReferenceReadsContext}).
  * 5. Nothing named it → the unresolved-reference affordance (objectui#8695):
  *    the raw value, kept visible, beside a stated epistemic marker. This arm
  *    used to be two — a muted `—` for opaque-LOOKING strings and confident
@@ -2527,6 +2541,7 @@ export function LookupCellRenderer({ value, field }: CellRendererProps): React.R
   // failed read, an unnamed record and the entries never asked keep the
   // unresolved one below.
   const restrictedId = lookupAnswer?.state === 'absent' ? primaryPrimitiveId : undefined;
+  const pendingId = lookupAnswer?.state === 'pending' ? primaryPrimitiveId : undefined;
   const restrictedLabel = useRestrictedLookupLabel();
 
   // THE FLOOR by name and nothing more (objectui#8496). Same childless-container
@@ -2614,7 +2629,7 @@ export function LookupCellRenderer({ value, field }: CellRendererProps): React.R
   // screen did not resolve it, never "not found"), raw value kept visible.
   // See `UnresolvedLookupReference` for why this renderer is entitled to say
   // nothing stronger.
-  const resolveLabel = (val: unknown): { text: string; unresolved: boolean; restricted: boolean } => {
+  const resolveLabel = (val: unknown): { text: string; unresolved: boolean; restricted: boolean; pending?: boolean } => {
     if (options.length > 0) {
       const found = options.find((opt) => String(opt.value) === String(val));
       if (found) return { text: found.label, unresolved: false, restricted: false };
@@ -2625,13 +2640,16 @@ export function LookupCellRenderer({ value, field }: CellRendererProps): React.R
     if (restrictedId !== undefined && val === restrictedId) {
       return { text: String(val), unresolved: false, restricted: true };
     }
+    if (pendingId !== undefined && val === pendingId) {
+      return { text: '', unresolved: false, restricted: false, pending: true };
+    }
     return { text: String(val), unresolved: true, restricted: false };
   };
 
   if (Array.isArray(value)) {
     const itemDisplay = (
       item: unknown,
-    ): { label: string; unresolved: boolean; restricted: boolean; nameOnly: boolean } => {
+    ): { label: string; unresolved: boolean; restricted: boolean; nameOnly: boolean; pending?: boolean } => {
       // The served name of an element whose target the reader is refused,
       // as served — per element, as the server serves it.
       if (isReferenceNameOnly(item)) {
@@ -2655,6 +2673,7 @@ export function LookupCellRenderer({ value, field }: CellRendererProps): React.R
         unresolved: r.unresolved,
         restricted: r.restricted,
         nameOnly: false,
+        pending: r.pending,
       };
     };
 
@@ -2669,7 +2688,8 @@ export function LookupCellRenderer({ value, field }: CellRendererProps): React.R
     return (
       <div className="flex flex-wrap gap-1">
         {visible.map((item, idx) => {
-          const { label, unresolved, restricted, nameOnly } = itemDisplay(item);
+          const { label, unresolved, restricted, nameOnly, pending } = itemDisplay(item);
+          if (pending) return <PendingLookupReference key={idx} />;
           if (nameOnly) {
             // One text chip per refused element: its served name, no link.
             return (
@@ -2750,7 +2770,9 @@ export function LookupCellRenderer({ value, field }: CellRendererProps): React.R
   // display name could be resolved — a reference that is present but unnamed
   // is still worth being able to open, which is why the affordance stays
   // INSIDE the link rather than replacing it.
-  const { text, unresolved, restricted } = resolveLabel(value);
+  const { text, unresolved, restricted, pending } = resolveLabel(value);
+  // The list's read of the names will say in a moment what this one is.
+  if (pending) return <PendingLookupReference />;
   // ...except a reference the reader's own read answered "not found" for
   // (objectui#13335): the label, no id, and no link to a page that would 404.
   if (restricted) return <RestrictedLookupReference label={restrictedLabel} />;
@@ -3054,6 +3076,22 @@ function RestrictedLookupReference({ label }: { label: string }): React.ReactEle
     >
       <Lock className="size-3.5 shrink-0" aria-hidden="true" />
       <span className="truncate">{label}</span>
+    </span>
+  );
+}
+
+/**
+ * A reference whose name its list is reading (objectstack#46374): a quiet bar
+ * in a box as tall as {@link RestrictedLookupReference}, whose icon stands
+ * taller than small text, so a row does not grow when that label comes. ⛔ No
+ * id: the reader would see it for one moment, on every row.
+ */
+function PendingLookupReference(): React.ReactElement {
+  return (
+    <span data-slot="pending-reference" aria-hidden="true" className="inline-flex min-w-0 max-w-full items-center">
+      <span className="h-3.5 w-0 shrink-0" />
+      {'\u200b'}
+      <span className="h-3 w-24 max-w-full animate-pulse rounded bg-muted" />
     </span>
   );
 }
@@ -5440,6 +5478,8 @@ export * from './widgets/PasswordField.js';
 export * from './widgets/TextAreaField.js';
 export * from './widgets/RichTextField.js';
 export * from './widgets/LookupField.js';
+export * from './widgets/referenceReadsContext.js';
+export { rememberReadRecords } from './widgets/referenceRecordCache.js';
 export * from './widgets/CapabilityMultiSelectField.js';
 export * from './widgets/AdministratorCapabilityNotice.js';
 export * from './widgets/ObjectRefField.js';
@@ -5483,7 +5523,9 @@ export type { ImageCropperDialogProps } from './widgets/ImageCropperDialog.js';
 // (objectstack#36442), and the delimited-text reader its CSV view shares with
 // the grid's import wizard.
 export { FilePreviewDialog } from './widgets/FilePreviewDialog.js';
-export type { FilePreviewCopy, FilePreviewDialogProps, FilePreviewGenerating, FilePreviewItem } from './widgets/FilePreviewDialog.js';
+export { FilePreviewHostContext, isViewOnlyRefusal } from './widgets/filePreviewHost.js';
+export type { FilePreviewHost } from './widgets/filePreviewHost.js';
+export type { FilePreviewCopy, FilePreviewDialogProps, FilePreviewGenerating, FilePreviewItem, FilePreviewPanel } from './widgets/FilePreviewDialog.js';
 export { decodeSpreadsheetText, parseDelimited } from './widgets/delimitedText.js';
 export * from './widgets/LocationField.js';
 export * from './widgets/FormulaField.js';
@@ -5495,11 +5537,13 @@ export * from './widgets/VectorField.js';
 // `GridField` / `LineItemsField` are the grid's lazy face: the body loads on
 // first use, or earlier through `preloadGridField` (objectstack#36102). The
 // pure helpers beside them are eager. See `widgets/GridField.ts`.
-export { evalArith, isRowArithmetic, lookupAutofillPatch, computeRow, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, HOST_FILLED_CELLS, hostFilledCells, COMPUTED_CELLS, holdsNoInput, columnHelpByField } from './widgets/GridField.js';
+export { evalArith, isRowArithmetic, lookupAutofillPatch, computeRow, totalAwaitsSave, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, HOST_FILLED_CELLS, hostFilledCells, COMPUTED_CELLS, holdsNoInput, columnHelpByField } from './widgets/GridField.js';
 export { decimalSum } from './widgets/decimalSum.js';
 export type { ColumnCurrencies, ColumnHelp, LineFieldAccess } from './widgets/GridField.js';
 export type { GridColumn } from './widgets/GridField.js';
 export * from './widgets/lookupAutofill.js';
+// A pick in a line's full form fills what a pick in the line grid fills.
+export { openLinePicks, type LinePickHost, type OpenLinePicks } from './widgets/linePicks.js';
 // objectstack#32770 (ADR-0150 D8 R1) — the grant's set-name column and the
 // package column beside it, which `permission-ref` writes on a create grant
 // form. `@object-ui/plugin-form`'s create payload reads it to keep that one

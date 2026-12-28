@@ -67,6 +67,8 @@ describe('the derived name-keyed set (#13390)', () => {
       'datasets',
       // [#32666] Carried as judged subjects of an object write.
       'flows',
+      // [#41954] The same, for the hooks whose condition the write breaks.
+      'hooks',
     ]);
   });
 

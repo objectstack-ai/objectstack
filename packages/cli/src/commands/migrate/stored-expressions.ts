@@ -15,12 +15,16 @@ import {
   isExitSignal,
   errorCodeFields,
 } from '../../utils/format.js';
-import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { sealerStoppedFlag } from '../../utils/audit-seal-lock.js';
+import { printSealedRows, sealedRowsFail } from '../../utils/blank-sealed-objects.js';
+import { bootSchemaStack, type SchemaStack } from '../../utils/schema-migrate.js';
+import { OwnBoot, QUIET, runWithSealedObjects, SEALED_ROWS_LEFT } from '../../utils/sealed-object-run.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
   flushBeforeWriting,
   installedPackagesOf,
   printInstalledPackages,
+  refuseWithoutAppObjects,
   rewritingBoot,
   verifiedRunIncomplete,
   withoutCleanAnswer,
@@ -118,9 +122,18 @@ export default class MigrateStoredExpressions extends Command {
     }),
     'max-records': Flags.integer({ description: 'Safety bound on rows read per object — exceeding it truncates the walk' }),
     json: Flags.boolean({ description: 'Output as JSON (implies non-interactive; requires --yes to apply)' }),
+    'sealer-stopped': sealerStoppedFlag,
   };
 
+  /** This command's own boot, and the process exit when a sealed object made it load the host. */
+  private readonly own = new OwnBoot();
+
   async run(): Promise<void> {
+    await this.migrate();
+    await this.own.leave();
+  }
+
+  private async migrate(): Promise<void> {
     const { flags } = await this.parse(MigrateStoredExpressions);
     const timer = createTimer();
     const apply = flags.apply;
@@ -181,15 +194,15 @@ export default class MigrateStoredExpressions extends Command {
 
     if (!flags.json) printStep(apply ? 'Booting data stack (APPLY mode)…' : 'Booting data stack (dry run)…');
 
-    let stack;
+    let stack: SchemaStack;
     try {
       // The dry run boots read-only, as `summary-nulls` does; `--apply` holds
       // its DDL back and runs it before it writes, because the tables and
       // columns must exist then (`rewritingBoot`). The deployment's composition
       // with the apps installed on it, whose datasources are connected as `os
-      // serve` connects them; without a config or a compiled artifact it
-      // composes nothing (`plan`'s rule).
-      stack = await flushBeforeWriting(await bootSchemaStack({
+      // serve` connects them; without a config or a compiled artifact
+      // the installed apps are composed alone.
+      stack = await this.own.start(async () => flushBeforeWriting(await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
         composeHostStack: true,
@@ -197,7 +210,7 @@ export default class MigrateStoredExpressions extends Command {
         composeDeclaredDatasources: true,
         extraPlugins: await buildDataMigrationPlugins(),
         ...rewritingBoot(apply),
-      }), apply);
+      }), apply));
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
@@ -213,12 +226,7 @@ export default class MigrateStoredExpressions extends Command {
       // An empty walk is indistinguishable from a clean one: refuse when no app metadata is loaded.
       const loadedObjects: string[] =
         typeof engine.getConfigs === 'function' ? Object.keys(engine.getConfigs()) : [];
-      if (!loadedObjects.some((name) => !name.startsWith('sys_'))) {
-        throw new Error(
-          'No app objects are loaded, so the walk would examine nothing. ' +
-            'Run "os build" in your project root first (the migration reads dist/objectstack.json), then re-run.',
-        );
-      }
+      refuseWithoutAppObjects(stack.composition, loadedObjects, 'walk');
       refuseUndeclaredObjects(flags.object, loadedObjects);
 
       const { backfillStoredExpressions, formatStoredExpressionBackfillReport } = await import('@objectstack/objectql');
@@ -228,15 +236,27 @@ export default class MigrateStoredExpressions extends Command {
         ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
         : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
 
-      const report = await backfillStoredExpressions(engine, logger, {
+      const report = await runWithSealedObjects({
+        command: 'os migrate stored-expressions',
+        own: this.own,
+        candidates: flags.object ?? loadedObjects,
+        namesOnlyScanned: true,
         apply,
-        objects: flags.object,
-        field: flags.field,
-        changed: flags.changed,
-        maxRecordsPerObject: flags['max-records'],
+        sealerStopped: flags['sealer-stopped'],
+        jsonOutput: flags.json,
+        databaseUrl: flags['database-url'],
+        warn: (line) => logger.warn(line),
+        walk: ({ engine, apply, objects, rehearsal }) => backfillStoredExpressions(engine, rehearsal ? QUIET : logger, {
+          apply,
+          objects: objects ?? flags.object,
+          field: flags.field,
+          changed: flags.changed,
+          maxRecordsPerObject: flags['max-records'],
+        }),
       });
+      stack = this.own.stack;
       // Not done while a row could not be written, a row was skipped, or the walk was cut short.
-      const gap = report.failures.length > 0 || report.skippedRows > 0 || report.truncated;
+      const gap = report.failures.length > 0 || sealedRowsFail(report) || report.skippedRows > 0 || report.truncated;
       const pending = report.nullRows + (report.changed ? report.staleRows : 0);
 
       // What the walk could not read: an installed app, or the host config that says which apps there are.
@@ -270,8 +290,11 @@ export default class MigrateStoredExpressions extends Command {
       console.log(`${withoutCleanAnswer(formatStoredExpressionBackfillReport(report), incomplete).join('\n')}${journalNote}`);
       console.log('');
 
+      printSealedRows(report);
       if (report.failures.length > 0) {
         printError(`${report.failures.length} row(s) could not be written — re-run to finish them.`);
+      } else if (sealedRowsFail(report)) {
+        printWarning(SEALED_ROWS_LEFT);
       } else if (report.skippedRows > 0) {
         printError(`${report.skippedRows} row(s) were listed and not written — fix each one listed above, then re-run.`);
       } else if (report.truncated) {
@@ -300,7 +323,7 @@ export default class MigrateStoredExpressions extends Command {
       printError(`${error.message || String(error)}${journalNote}`);
       this.exit(1);
     } finally {
-      await stack.shutdown();
+      await this.own.stop();
     }
   }
 }

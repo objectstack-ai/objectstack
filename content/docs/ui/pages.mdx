@@ -228,7 +228,9 @@ keys nothing changes.
   `sys_approval_request` (approvals: when unlisted, after the listed tabs) and `sys_activity`
   (the activity stream: when unlisted, last). An entry `{ list, label, columns }` gives one list
   its own title and child-field columns (both are the parent's: the child field keys that
-  carried them retired in 19.1); a built-in is written only as its bare name.
+  carried them retired in 19.1); a built-in is written only as its bare name. `recordLink` on the
+  entry says which record a row opens: see
+  [A related list whose rows open another record](#a-related-list-whose-rows-open-another-record-recordlink).
 - **`'*'` is "the remaining lists".** The bare entry `'*'`, written once, draws every list the
   undeclared page would show that no other entry names at its place, in the order and
   the way the undeclared page draws it (a table a field group places keeps its tab). A built-in tab
@@ -859,6 +861,71 @@ limit into `dataSource`, as it does the metric's object.
   "properties": { "titleField": "subject", "fields": ["due_date"] }
 }
 ```
+
+##### A related list inside a card: `variant`
+
+A `record:related_list` draws a card of its own: an outline, a fill and a side
+inset. Inside a `page:card` that is a card within a card. Set `variant` to
+`bare` there. The list drops all three, so its title and its table line up with
+the rest of the card's content:
+
+```json
+{
+  "type": "page:card",
+  "properties": {
+    "title": "Delivery",
+    "children": [
+      {
+        "type": "record:related_list",
+        "properties": {
+          "objectName": "task",
+          "relationshipField": "project",
+          "variant": "bare"
+        }
+      }
+    ]
+  }
+}
+```
+
+`card` is the default, and right for a list that stands on the page by itself.
+The list's rows, columns and actions are the same in both. Two places keep their
+own look and do not read the key: a list in the record page's related column, and
+the enlarged tab. In Studio, it is the **Outline** field of the block.
+
+##### A related list whose rows open another record: `recordLink`
+
+A row of a related list opens the related record itself: a line of a bill. Where the reader
+wants the bill, name the lookup that holds it:
+
+```json
+{
+  "type": "record:related_list",
+  "properties": {
+    "objectName": "purchase_bill_line",
+    "relationshipField": "purchase_order",
+    "columns": ["purchase_bill", "product", "quantity", "amount"],
+    "recordLink": { "recordId": "purchase_bill" }
+  }
+}
+```
+
+- The first column and a press on the row open the bill, and so does the whole card on a phone,
+  which is titled by the bill. In the record page's tab, where a click on a cell selects it, the
+  first column is the link. A first column that shows another field opens the bill too, and its
+  tooltip names it: "Purchase bill: PB-000012".
+- A row with no bill, or with one the reader may not open, opens itself, under its own name.
+- Every row's ⋮ menu offers **Open**, which opens the row itself, also for a reader who may not
+  edit it. Edit and Delete stay the row's own.
+- `recordId` is a field of the related object that holds one record: a `lookup`, a
+  `master_detail`, a `user` or a `tree`. A field that holds several, a path (`bill.supplier`) and
+  the relationship the list hangs on are refused by `os validate` and when the metadata is saved.
+- The target object is never written: the lookup names it.
+
+The same key goes on an object's `relatedLists` entry
+(`{ list: 'purchase_bill_line', recordLink: { recordId: 'purchase_bill' } }`), on an extension's
+`place` entry for a list, and on a `.custom` package's `relatedLists` entry. It holds for the
+list's tab and for the table a field group places. Without it, nothing changes.
 
 ##### A related list's parent record: `parentDataSource`
 

@@ -47,6 +47,10 @@ const NO_PROVIDER_PERMISSIONS: PermissionsWithHelpers = Object.freeze({
   hasAnyQueue: undefined,
   // [objectstack#34602] No provider → no per-object queue answer.
   objectsUsingQueues: undefined,
+  // [objectstack#44083] No provider → no answer about companies.
+  hasSeveralCompanies: undefined,
+  // [objectstack#46121] No provider → no answer about downloads.
+  fileDownloadsRestricted: undefined,
   isLoaded: false,
   can: () => true,
   cannot: () => false,

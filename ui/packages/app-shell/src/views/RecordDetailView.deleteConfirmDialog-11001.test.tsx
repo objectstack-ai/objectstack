@@ -323,6 +323,36 @@ describe('record page Delete asks through the in-app confirm dialog (objectui#11
   });
 });
 
+// objectstack#46108 — the page raises this refusal itself, outside the action
+// runner, and it stays as the runner's do.
+describe('record page Delete refused stays on screen (objectstack#46108)', () => {
+  const confirmDelete = async () => {
+    await chooseHeaderDelete();
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: EN.objectActions.deleteConfirmButton }));
+  };
+
+  it('has no end of its own, and leaves when the delete runs again', async () => {
+    vi.mocked(toast.error).mockReturnValueOnce('refusal-1');
+    const dataSource = makeDataSource();
+    dataSource.delete = vi.fn(async () => ({})).mockRejectedValueOnce(new Error('This call is locked.'));
+    await mountRecordPage('en', dataSource);
+
+    await confirmDelete();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This call is locked.', { duration: Infinity }));
+    expect(currentPath()).toBe(START_PATH);
+    expect(toast.dismiss).not.toHaveBeenCalled();
+
+    // The refusal outlives the page: it is closed on the next visit too.
+    cleanup();
+    await mountRecordPage('en', dataSource);
+    await confirmDelete();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(toast.dismiss).toHaveBeenCalledWith('refusal-1');
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('record page Delete names the record in zh too (objectui#11695)', () => {
   it('a zh session shows the zh title naming the record and the zh destructive Delete', async () => {
     const dataSource = await mountRecordPage('zh');
@@ -682,7 +712,7 @@ describe('record page Delete on a task the member owns goes through the owner do
       await page('u1', dataSource);
       await overflowItems();
       await confirmDelete();
-      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This call has lines you may not delete'));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This call has lines you may not delete', { duration: Infinity }));
       expect(toast.success).not.toHaveBeenCalled();
       expect(currentPath()).toBe(START_PATH);
     });
@@ -712,11 +742,11 @@ describe('record page Delete refused by the server (objectstack#45485)', () => {
     await refusedWith(
       Object.assign(new Error('RECORD_CLOSED: crm_call rec-call-1'), { userMessage: 'This call is closed, so it cannot be deleted' }),
     );
-    expect(toast.error).toHaveBeenCalledWith('This call is closed, so it cannot be deleted');
+    expect(toast.error).toHaveBeenCalledWith('This call is closed, so it cannot be deleted', { duration: Infinity });
   });
 
   it('CONTROL — a refusal with no marked words keeps its message', async () => {
     await refusedWith(new Error('Cannot delete: referenced by 2 records'));
-    expect(toast.error).toHaveBeenCalledWith('Cannot delete: referenced by 2 records');
+    expect(toast.error).toHaveBeenCalledWith('Cannot delete: referenced by 2 records', { duration: Infinity });
   });
 });

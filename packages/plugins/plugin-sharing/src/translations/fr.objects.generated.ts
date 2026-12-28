@@ -29,7 +29,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Enregistrement",
-        help: "Clé primaire de l’enregistrement partagé dans object_name"
+        help: "ID de l’enregistrement partagé. Son objet est celui indiqué dans « Objet »."
       },
       recipient_type: {
         label: "Type de destinataire",
@@ -220,11 +220,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objet",
-        help: "Nom court de l’objet de l’enregistrement partagé (p. ex. ai_conversation, contracts_contract)"
+        help: "L’objet auquel appartient l’enregistrement partagé."
       },
       record_id: {
         label: "Enregistrement",
-        help: "Clé primaire de l’enregistrement partagé dans object_name"
+        help: "ID de l’enregistrement partagé. Son objet est celui indiqué dans « Objet »."
       },
       permission: {
         label: "Autorisation",

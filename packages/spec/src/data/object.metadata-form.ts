@@ -70,11 +70,11 @@ export const objectForm = defineMetadataForm({
         // it would offer an empty list. A misspelt entry is not dropped quietly:
         // the publish door refuses it (`object-field-ref-unknown`,
         // `searchable-field-unknown`, both at `error`), and so does `os validate`.
-        { field: 'highlightFields', widget: 'string-tags', colSpan: 2, helpText: 'Field names of this object, most important first — the first entry wins where only one fits (ADR-0085). Drives the default list and related-list columns, cards, child-record previews, the record hover card and the record picker. A name that is not a field of this object is refused at publish.' },
+        { field: 'highlightFields', widget: 'string-tags', colSpan: 2, helpText: 'Field names of this object, most important first — the first entry wins where only one fits (ADR-0085). Drives the default list and related-list columns, the phone cards of a list that declares no columns and of a related list that names none, the cards of a board that names neither card fields nor columns, child-record previews, the record hover card and the record picker. A name that is not a field of this object is refused at publish.' },
         // #27069 / #35897 / #35899 — the record page's tab list: inbound
         // relationship names (child object, or `object.field`), the three
         // built-in tabs by object name, or an entry's object form
-        // `{ list, label?, columns? }`. Its own widget, not `string-tags`: that
+        // `{ list, label?, columns?, recordLink? }`. Its own widget, not `string-tags`: that
         // chip input casts the value to `string[]`, and an object entry (which
         // Studio's Record page tabs editor writes once a title or columns are
         // set) cannot render as a chip there (#35923 review M1). A dangling name
@@ -82,9 +82,10 @@ export const objectForm = defineMetadataForm({
         // judged against the registry's children) and by `os validate` / `os build`.
         { field: 'relatedLists', widget: 'related-list-entries', colSpan: 2, helpText: 'The record page tabs after the overview, in order. Each entry is a child object name (e.g. task), object.field when that child has more than one relationship to this object, a built-in tab (sys_attachment, sys_approval_request, sys_activity), or an entry with its own title and columns, set in App Studio\'s object settings. Once anything is listed, a related list no entry names shows no tab, a list another package adds included, until this object names it; attachments show only when listed. Empty: every list shows in the default order. A name that matches no relationship pointing at this object is refused when the object is saved.' },
         // ADR-0085 (Note of 2026-11-27) — the record page layout switch beside
-        // the tab list it lays out. A boolean row: an untouched switch writes
-        // nothing, so an object keeps the derived pin until an author sets it.
-        { field: 'pinOverview', type: 'boolean', colSpan: 1, helpText: 'Whether the wide desktop record page pins the overview (the record\'s own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way.' },
+        // the tab list it lays out. A boolean row: an untouched switch reads on,
+        // the schema's declared default, and writes nothing, so an object keeps
+        // the derived pin until an author sets it.
+        { field: 'pinOverview', type: 'boolean', colSpan: 1, helpText: 'Whether the wide desktop record page pins the overview (the record\'s own fields) to a left column beside the other tabs. On, also when nothing is set: it pins wherever the page is wide enough and has other tabs. Off: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way.' },
         // ADR-0085 (Note of 2026-11-27, objectstack#37802) — the field tabs,
         // the second key of that ruling, beside the layout switch: a repeater
         // over the entry's two keys, as `fieldGroups` below. `groups` is a list
@@ -640,13 +641,13 @@ export const objectForm = defineMetadataForm({
         // which is what still befalls a real field that is not a stored column
         // (a formula). The help text claims exactly those three.
         //
-        // `unique` is a select over `global` / `organization` ONLY, as the
-        // ruling says. The node is `boolean | 'global' | 'organization'`: a
+        // `unique` is a select over the stated scopes ONLY, as the ruling says.
+        // The node is `false | 'global' | 'organization' | 'company'`: a
         // derived face takes the union's first arm, the boolean, and would offer
         // a switch that writes the deprecated bare `true`; and no option can
         // spell a boolean anyway (`FormSelectOptionSchema.value` is a lowercase
-        // identifier). So the select writes only the two scopes the parse
-        // accepts now and after protocol 18. A stored `true` / `false` is shown
+        // identifier). So the select writes only the scopes the parse
+        // accepts. A stored `true` / `false` is shown
         // by no option, and it is not rewritten: an edit merges into the stored
         // entry, so `unique` changes only when the author picks a scope.
         {
@@ -659,6 +660,7 @@ export const objectForm = defineMetadataForm({
             { field: 'unique', label: 'Unique', type: 'select', helpText: 'Uniqueness scope (ADR-0120). Unset: not unique. The deprecated bare true (it means global) is not offered; an index that carries it keeps it until you pick a scope.', options: [
               { label: 'Global — one holder across the installation, over exactly these columns', value: 'global' },
               { label: 'Organization — one holder per organization (the driver prepends the organization column)', value: 'organization' },
+              { label: 'Company — one holder per company, by the company each record names', value: 'company' },
             ] },
           ],
         },
@@ -668,8 +670,8 @@ export const objectForm = defineMetadataForm({
         // states what the runtime does with the value, including what ABSENCE
         // resolves to, which is the half an author cannot see from the enum.
         { field: 'ownership', type: 'select', helpText: 'Record-ownership model. Absent resolves to user.', options: [
-          { label: 'User — reassignable owner_id plus owning_business_unit_id', value: 'user' },
-          { label: 'Business unit — owning_business_unit_id only, no owner_id', value: 'business_unit' },
+          { label: 'User — reassignable owner_id plus owning_company_id', value: 'user' },
+          { label: 'Business unit — no owner_id', value: 'business_unit' },
           { label: 'Organization', value: 'org' },
           { label: 'None — no per-record owner, neither anchor', value: 'none' },
         ] },
@@ -678,7 +680,7 @@ export const objectForm = defineMetadataForm({
         {
           field: 'owningCompany',
           type: 'composite',
-          helpText: 'Which related records give a new record its company, e.g. { "inheritFrom": ["sales_order", "contract"] }: these lookups of this object are asked in order, and the first one that is filled and whose record has a company answers; else the company of the owner is taken. Unset: a detail takes the company of its master, any other record that of its owner. Read once, when the record is created.',
+          helpText: 'Which related records give a new record its company, e.g. { "inheritFrom": ["sales_order", "contract"] }: these lookups of this object are asked in order, and the first one that is filled and whose record has a company answers; else the company of the owner is taken. Unset: a detail takes the company of its master, any other record that of its owner. A record that a flow or hook creates as the system takes the company of the record that set it off before that of its owner. Read once, when the record is created.',
           fields: [
             { field: 'inheritFrom', label: 'Lookup fields', helpText: 'Names of the lookup fields of this object, in the order they are asked. The first one that is filled and whose record has a company gives it to the new record.' },
           ],
@@ -817,13 +819,16 @@ export const objectForm = defineMetadataForm({
         // switch, ruling 7000907189 point 1) is the same union as the four CRUD
         // entries, so it takes their `json` face.
         //
-        // A switch reads `false` for an unset entry, which is not what the
-        // resolved default says for most buckets, so the composite's help text
-        // states the defaults the switch cannot show.
+        // `exportCsv` reads on while unset: every bucket offers it, so the schema
+        // declares that default. The other switches read `false` for an unset
+        // entry, which is not what the resolved default says for most buckets, and
+        // no one default fits them (it follows `managedBy`, for `transfer` the
+        // sharing model), so the composite's help text states the defaults those
+        // switches cannot show.
         {
           field: 'userActions',
           type: 'composite',
-          helpText: 'Which generic entries (New, Import, Edit, Delete, Export) UI clients offer on this object\'s records, overriding the managedBy default one entry at a time. An unset entry keeps that default: platform offers all five; config and system-data all but Import; engine-owned, append-only and better-auth only Export. An untouched switch writes nothing, so it reads off even where the default offers the entry. On an engine-owned or append-only object, turning an entry on also lets users make that write through the data API. Users still need the matching permission. Change Owner is not part of that matrix: its default follows the sharing model (see its entry).',
+          helpText: 'Which generic entries (New, Import, Edit, Delete, Export) UI clients offer on this object\'s records, overriding the managedBy default one entry at a time. An unset entry keeps that default: platform offers all five; config and system-data all but Import; engine-owned, append-only, synced and better-auth only Export. An untouched switch writes nothing: Export reads on, since every default offers it, and the others read off even where the default offers the entry. On an engine-owned or append-only object, turning an entry on also lets users make that write through the data API. Users still need the matching permission. Change Owner is not part of that matrix: its default follows the sharing model (see its entry).',
           fields: [
             { field: 'create', label: 'Create', widget: 'json', helpText: 'The New button: on shows it, off hides it. A stored {enabled, visibleWhen, disabledWhen} object is edited key by key; write one in source to gate the button on the record in scope, evaluated once per toolbar (the host record on a related list).' },
             { field: 'import', label: 'Import', widget: 'json', helpText: 'The CSV import entry: on shows it, off hides it. A stored {enabled, visibleWhen, disabledWhen} object is edited key by key; write one in source to gate the entry on the record in scope, evaluated once per toolbar.' },

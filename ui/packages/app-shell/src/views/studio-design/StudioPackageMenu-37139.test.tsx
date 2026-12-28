@@ -615,13 +615,40 @@ describe('each item runs the development face’s action (objectstack#37139)', (
     await openMenu();
     fireEvent.click(menuItem('duplicate'));
     const dialog = await screen.findByTestId('studio-package-menu-duplicate-dialog');
-    srv.refuseNextWrite = { status: 422, body: { success: false, error: { code: 'NAMESPACE_CONFLICT', message: 'Choose another namespace.' } } };
+    srv.refuseNextWrite = { status: 422, body: { success: false, error: { code: 'WRITABLE_PACKAGE_REQUIRED', message: 'Choose another namespace.' } } };
     fireEvent.click(within(dialog).getByRole('button', { name: t('engine.packages.detail.duplicateGo', 'en-US') }));
+    // An unrelated 422 carries the server's reason (the control for objectstack#44947 below).
     expect(await within(dialog).findByTestId('studio-package-menu-duplicate-refusal')).toHaveTextContent('Choose another namespace.');
     expect(within(dialog).getByTestId('pkg-detail-dup-id-input')).toHaveValue(`${OWN}-copy`);
     expect(within(dialog).queryByTestId('studio-package-menu-duplicate-outcome')).toBeNull();
     expect(listChanged).not.toHaveBeenCalled();
     window.removeEventListener('objectui:packages-changed', listChanged);
+  });
+
+  // objectstack#44947 — a taken copy ID is said in the reader's language: the
+  // server answers `409` for a taken package id and `422 NAMESPACE_CONFLICT`
+  // for a namespace another package holds; its English diagnostic is not shown.
+  it.each([
+    ['en-US', 422, 'NAMESPACE_CONFLICT'],
+    ['zh-CN', 422, 'NAMESPACE_CONFLICT'],
+    ['en-US', 409, 'CONFLICT'],
+  ] as const)('%s: a duplicate refused with %s %s says the copy ID is taken, never the wire text', async (locale, status, code) => {
+    localeFixture = locale;
+    renderAt(`/studio/${OWN}/overview`);
+    await settledOn('Sales');
+    await openMenu();
+    fireEvent.click(menuItem('duplicate'));
+    const dialog = await screen.findByTestId('studio-package-menu-duplicate-dialog');
+    srv.refuseNextWrite = {
+      status,
+      body: { success: false, error: { code, message: 'Namespace conflict: namespace "sales" is already owned by package "com.other.sales".' } },
+    };
+    fireEvent.click(within(dialog).getByRole('button', { name: t('engine.packages.detail.duplicateGo', locale) }));
+    const refusal = await within(dialog).findByTestId('studio-package-menu-duplicate-refusal');
+    expect(refusal).toHaveTextContent(t('engine.studio.landing.dupIdTaken', locale));
+    expect(refusal).toHaveTextContent(locale === 'zh-CN' ? '已被占用' : 'is already taken');
+    expect(refusal).not.toHaveTextContent('Namespace conflict');
+    expect(within(dialog).getByTestId('pkg-detail-dup-id-input')).toHaveValue(`${OWN}-copy`);
   });
 
   it('Edit package info opens the development face’s Edit dialog on the listed manifest', async () => {

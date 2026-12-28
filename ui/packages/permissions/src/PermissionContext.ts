@@ -131,6 +131,28 @@ export interface PermissionContextValue {
    */
   objectsUsingQueues?: readonly string[];
   /**
+   * [objectstack#44083] Whether the caller's organization has two or more
+   * business units of kind company, so that a record's company tells something.
+   * The server resolves it and `/auth/me/permissions` serves it as
+   * `hasSeveralCompanies`, handed on here verbatim. It names no company.
+   *
+   * `undefined` means no answer, exactly as for {@link hasAnyQueue}, and from a
+   * server older than the key. A consumer reads only `=== true`. ⛔ Never a
+   * permission: it decides whether the company is shown, nothing else.
+   */
+  hasSeveralCompanies?: boolean;
+  /**
+   * [objectstack#46121] Whether the caller's organization keeps people who only
+   * view a record from downloading its files. The server resolves it and
+   * `/auth/me/permissions` serves it as `fileDownloadsRestricted`, handed on
+   * here verbatim.
+   *
+   * `undefined` means it does not, or no answer. `true` refuses nothing by
+   * itself: the answer is each file's own, so a consumer then asks the file's
+   * download door before it offers a download.
+   */
+  fileDownloadsRestricted?: boolean;
+  /**
    * The caller's merged app tab values, keyed by app name — the
    * `tabPermissions` map of the `/auth/me/permissions` response, handed on
    * VERBATIM. The server merges every held set by rank, highest wins

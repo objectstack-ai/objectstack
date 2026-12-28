@@ -168,6 +168,23 @@ describe('[#34273] a declared reason and declared params — the action body pat
         expect(mapDataError(err, 'crm_invoice').body.userMessage).toBe('赢单 的商机不能再改阶段。');
     });
 
+    it('[#45979] a translation that does not render answers with the declared sentence, filled, never with its braces', async () => {
+        const i18n = () => i18nService({
+            'objects.crm_invoice._actions.submit_signoff.refusals.STAGE_LOCKED.reasons.closed.message':
+                '{{ stage | uper }} 的商机不能再改阶段。',
+        });
+        const warnings: string[] = [];
+        const logger = { info() {}, debug() {}, error() {}, warn: (m: unknown) => { warnings.push(String(m)); } };
+        const err = await rejectionOf(boundAction(
+            "throw { code: 'STAGE_LOCKED', reason: 'closed', params: { stage: 'Closed Won' } };",
+            { i18n, logger },
+        )(actionCtx('zh-CN')));
+        const wire = mapDataError(err, 'crm_invoice');
+        expect(wire.status).toBe(400);
+        expect(wire.body.userMessage).toBe('A Closed Won opportunity can no longer change stage.');
+        expect(warnings.some((w) => w.includes("action 'submit_signoff'") && w.includes('zh-CN'))).toBe(true);
+    });
+
     it('a reason the code does not declare is a 500 fault naming the action, the code and the reason', async () => {
         const err = await rejectionOf(boundAction(
             "const r = 'clos' + 'd'; throw { code: 'STAGE_LOCKED', reason: r };",

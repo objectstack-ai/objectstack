@@ -54,7 +54,7 @@ export type HookWriteEventType = Exclude<HookEventType, 'beforeFind' | 'afterFin
 type InProcess = HookContext;
 
 /** What each event of `E` finds in `ctx.result`; a `before` event finds nothing. */
-type HookBodyResult<O extends string, E> = E extends 'afterInsert' | 'afterUpdate'
+type HookBodyResult<O extends string, E> = E extends 'afterInsert' | 'afterUpdate' | 'afterRestore'
   ? AppRecord<O>
   : E extends 'afterFind'
     ? AppRecord<O>[] | AppRecord<O> | null
@@ -75,21 +75,25 @@ export interface HookBodyContext<O extends string, E extends HookEventType = Hoo
   /**
    * The record being written, as the engine is about to store it. Assign to a
    * field to change it. A computed field may be read here and not assigned.
-   * It has no `id`: on an update the record's id is `previous.id`. `options` is
-   * what the caller asked for: `multi`, and the `where` of a predicate write.
+   * It has no `id`: on an update the record's id is `previous.id`, on
+   * `afterRestore` it is `result.id`, and a `beforeRestore` body cannot read it.
+   * `options` is what the caller asked for: `multi`, and the `where` of a
+   * predicate write.
+   * On `beforeRestore` the record comes back as it was deleted: read it and
+   * refuse, do not assign. A changed field refuses the restore.
    */
   input: Omit<AppRecordWrite<O>, 'id'> &
     Readonly<Partial<Omit<AppRecord<O>, keyof AppRecordWrite<O>>>> & {
       readonly options?: { readonly multi?: unknown; readonly where?: unknown };
     };
   /**
-   * The record as it was before the write; `null` on insert. A hook on
+   * The record as it was before the write; `null` on insert and on restore. A hook on
    * the update and delete events alone always has it.
    */
   previous: [E] extends ['beforeUpdate' | 'afterUpdate' | 'beforeDelete' | 'afterDelete'] ? AppRecord<O> : AppRecord<O> | null | undefined;
   /**
    * What the operation answers, by the event the hook names: the stored row
-   * after an insert or an update; after a find the rows, or the one row or
+   * after an insert, an update or a restore; after a find the rows, or the one row or
    * `null` of a `findOne`; after a delete the delete's own answer, and nothing
    * for a row of a predicate delete. Read {@link previous} for the deleted row.
    * With no event named it can be any answer of a write.
@@ -101,7 +105,7 @@ export interface HookBodyContext<O extends string, E extends HookEventType = Hoo
   title(field?: AppLinkName<O>): Promise<string | null>;
   /** One of the hook's declared `texts`, in the organization's language. */
   text: HookTextReader;
-  /** Tell the person who saves what the save did. Insert and update events only. */
+  /** Tell the person who saves what the save did. Insert and update events only; absent on a restore. */
   notice?: HookNoticeSetter;
 }
 

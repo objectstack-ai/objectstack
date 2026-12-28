@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 // `native` becomes the default loader (objectui#3384).
 import { viteCryptoStub } from '../../scripts/vite-crypto-stub.ts';
 import { viteMaplibreWorker } from '../../scripts/vite-maplibre-worker.ts';
+import { vitePdfjsAssets } from '../../scripts/vite-pdfjs-assets.ts';
 import { assertSingleZodInstance } from '../../scripts/vite-single-zod.ts';
 import { viteIneffectiveDynamicImports } from '../../scripts/vite-ineffective-dynamic-imports.ts';
 import {
@@ -862,6 +863,9 @@ export default defineConfig({
     // imports) must be copied into assets/ or every map page 404s
     // (objectui#3297). Asserts on drift; never silently skips.
     viteMaplibreWorker(),
+    // pdf.js fetches character maps, stand-in fonts and image decoders by URL
+    // while a PDF is open; without them some PDFs open blank (objectstack#46128).
+    vitePdfjsAssets(path.resolve(import.meta.dirname, '../../packages/fields/package.json')),
     // The Console's Service Worker (objectstack#29155), named after this build.
     emitServiceWorker(consoleBuild),
     // Dev-only plugin: serve runtime assets (product logo/favicon) from the
@@ -1357,8 +1361,8 @@ export default defineConfig({
             { name: 'i18n-ns-calendar-subscription-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ja\.ts$/, priority: 84 },
             { name: 'i18n-ns-calendar-subscription-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ko\.ts$/, priority: 84 },
             //
-            // The `grid-import` namespace: `grid.import.*`, the import wizard's strings,
-            // moved out of the packs. Every catalogue is `import()`ed by
+            // The `grid-import` namespace: `grid.import.*` and `console.identityImport.*`,
+            // the import wizard's strings, moved out of the packs. Every catalogue is `import()`ed by
             // `packages/i18n/src/namespaces/grid-import/index.ts` when the wizard opens,
             // one group per catalogue. The loader module takes no group of its own, as
             // `organization`'s does not: it is eager and sits in `i18n-runtime` below.
@@ -1388,6 +1392,22 @@ export default defineConfig({
             { name: 'i18n-ns-grid-range-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]de\.ts$/, priority: 84 },
             { name: 'i18n-ns-grid-range-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]ja\.ts$/, priority: 84 },
             { name: 'i18n-ns-grid-range-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]ko\.ts$/, priority: 84 },
+            //
+            // The `capability-words` namespace: `capability.description.*`, what each
+            // platform capability permits, moved out of the packs. Fetched by
+            // `packages/i18n/src/namespaces/capability-words/index.ts` when a surface that
+            // describes capabilities mounts. Its loader is eager as well.
+            { name: 'i18n-ns-capability-words-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]capability-words[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-capability-words-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]capability-words[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-capability-words-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]capability-words[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-capability-words-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]capability-words[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-capability-words-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]capability-words[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-capability-words-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]capability-words[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-capability-words-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]capability-words[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-capability-words-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]capability-words[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-capability-words-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]capability-words[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-capability-words-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]capability-words[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-capability-words-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]capability-words[\\/]ko\.ts$/, priority: 84 },
             //
             // The `list-fields` namespace: `list.newField.*`, what a list says while an
             // administrator creates a field on it, fetched by
@@ -1902,7 +1922,7 @@ export default defineConfig({
             // `core.ts` closure belongs in its list.
             {
               name: 'plugin-form-core',
-              test: /[\\/]packages[\\/]plugin-form[\\/]src[\\/](core|autoLayout|sanitize|deriveMasterDetail|schemaDefaults|sectionGroups|fieldGroups|initialFieldFocus|formOwnerLineContext|createKeepsField|fieldWriteGate|stateMachineOptions|recordFormStamp|recordPointerPair)\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-form[\\/]src[\\/](core|autoLayout|sanitize|deriveMasterDetail|schemaDefaults|sectionGroups|fieldGroups|initialFieldFocus|formOwnerLineContext|formCompanyFieldContext|createKeepsField|fieldWriteGate|stateMachineOptions|recordFormStamp|recordPointerPair)\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },
@@ -1914,7 +1934,7 @@ export default defineConfig({
             },
             {
               name: 'plugin-detail-core',
-              test: /[\\/]packages[\\/]plugin-detail[\\/]src[\\/](core|autoLayout|relatedListCompact|relatedListSort|relatedParentScope|queueClaim|ConcurrentUpdateDialog|useDetailTranslation|recordFieldAccess|useRecordEditable|useRelatedCounts|fieldChangeText|renderers[\\/](recordActivityFeed|connectedAppActor|fieldValuePlainText)|synth[\\/](relatedListEntry|relatedArrangement|buildDefaultPageSchema))\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-detail[\\/]src[\\/](core|autoLayout|relatedListCompact|relatedListSort|relatedParentScope|queueClaim|ConcurrentUpdateDialog|useDetailTranslation|recordFieldAccess|useRecordEditable|useRelatedCounts|fieldChangeText|companyChange|comments[\\/]recordCounts|renderers[\\/](recordActivityFeed|connectedAppActor|fieldValuePlainText)|synth[\\/](relatedListEntry|relatedArrangement|buildDefaultPageSchema))\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },

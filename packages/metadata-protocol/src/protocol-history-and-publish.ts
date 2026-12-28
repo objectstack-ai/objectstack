@@ -41,7 +41,7 @@ import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-fiel
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
 import { canonicalMetaType, canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
-import { packagelessPublishNoDraftRefusal, permissionSetOwnerBindingRefusal } from './protocol-authoring-refusals.js';
+import { noPendingDraftError, packagelessPublishNoDraftRefusal, permissionSetOwnerBindingRefusal } from './protocol-authoring-refusals.js';
 import { memberOption, mutationEventMemberOfBody, resolveBundleMemberSelector } from './protocol-bundle-members.js';
 import { clientFacingFailureCode, clientFacingFailureText } from './protocol-client-failures.js';
 import type { PublishMaterializeResult } from './protocol-package-lifecycle-types.js';
@@ -49,8 +49,8 @@ import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import { PREFLIGHT_AUDIT_CODE, withPendingAudit } from './protocol-audit-entry.js';
 import type { PublishMetaItemRequest } from './protocol-door-requests.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
-import { besideOwnItemHoldersRefusal, disabledDraftAddressRefusal, disabledRowHoldersRefusal, environmentActionPublishSlotRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
-import { soleEnabledRowHolder } from './protocol-enabled-holders.js';
+import { besideOwnItemHoldersRefusal, disabledDraftAddressRefusal, environmentActionPublishSlotRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
+import { hiddenHolderOf, withoutHiddenRows } from './protocol-hidden-rows.js';
 import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
@@ -241,15 +241,11 @@ async function undoLandedPromotions(host: Pick<ProtocolHost, 'engine' | 'isArtif
  * ({@link disabledDraftAddressRefusal}, a `package` item exempt), so the
  * doors cannot drift apart; the sentence is the publish's own.
  *
- * Three remedies, none naming the package. The package's own draft is
+ * Two remedies, neither naming the package. The package's own draft is
  * published by naming the package. A package-unbound draft (`address.key`
  * null), which the publish adopts into that package's published row, is not
- * reached by a request naming it (`NO_DRAFT`):
- *
- *  - its remedy is the enable, after which the same publish promotes it;
- *  - but where an enabled package holds the name too, the enable leaves two
- *    holders and the same publish is refused naming both, so the content is
- *    saved as a draft of the package it is for and published naming it.
+ * reached by a request naming it (`NO_DRAFT`): its remedy is the enable, after
+ * which the same publish promotes it.
  */
 function disabledPublishAddressRefusal(
     host: Pick<ProtocolHost, 'engine'>,
@@ -259,15 +255,10 @@ function disabledPublishAddressRefusal(
 ): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
     const err = disabledDraftAddressRefusal(host, 'save', shownType, name, address.into);
     if (err === undefined) return undefined;
-    const registry = host.engine?.registry as { packageScopedHoldersOf?(type: string, name: string): readonly string[] | undefined } | undefined;
-    const enabledHolder = (registry?.packageScopedHoldersOf?.(pluralToSingular(shownType), name) ?? []).length > 0;
     err.message = address.key !== null
         ? `Name the package this publish is for, then send it again: on the REST door add ?package= with the package id, `
             + `in process pass packageId. Nothing was published. The draft of ${shownType} '${name}' that a publish naming `
             + `no package reaches belongs to a disabled package, and no read shows it until that package is enabled.`
-        : enabledHolder ? `Save this content as a draft of the package it is for, then publish it naming that package: on the REST door `
-            + `add ?package= with the package id to both requests, in process pass packageId. Nothing was published. The draft `
-            + `of ${shownType} '${name}' is stored under no package, and publishing it would write a disabled package's row.`
         : `Enable the package that holds the published ${shownType} '${name}' first, then send this publish again `
             + `(GET /api/v1/packages shows which packages are disabled; PATCH /api/v1/packages/:id/enable enables one). `
             + `Nothing was published. The draft is stored under no package, and publishing it would write a disabled `
@@ -955,6 +946,9 @@ export class ProtocolHistoryAndPublishFacet {
             // is the 503 the lock read raised before this read moved above it
             // ({@link packagelessAddress} discriminates both).
             const address = await host.packagelessDraftAddress(singularType, request.name, request.member);
+            // [#43184] …and the judgments beside it, asked of the same rows
+            // ({@link withoutHiddenRows}).
+            const counted = await withoutHiddenRows(host, singularType, request.name, request.member);
             // [#42531, #34402 ruling A 7666203447, ADR-0150 D3] FIRST, as on
             // the save naming no package, the holders the read naming no
             // package counts beside a package's OWN stored item of a name
@@ -973,14 +967,14 @@ export class ProtocolHistoryAndPublishFacet {
             const reachesHolderRow = address.kind === 'ambiguous'
                 || (address.into !== null && (address.drafts.unbound || address.drafts.candidates.length > 0));
             const besideOwnItem = reachesHolderRow
-                ? await besideOwnItemHoldersRefusal(host, 'publish', request.type, singularType, request.name, request.member)
+                ? await besideOwnItemHoldersRefusal(counted, 'publish', request.type, singularType, request.name, request.member)
                 : undefined;
             // [#34681] Active rows bound to two or more packages where the read
             // naming no package serves the row-held base: the base's draft, as
             // the publish naming that base promotes it
             // ({@link packagelessRowHeldBaseAddress}).
             const base = address.kind === 'ambiguous' && besideOwnItem === undefined
-                ? await packagelessRowHeldBaseAddress(host, singularType, request.name, request.member)
+                ? await packagelessRowHeldBaseAddress(counted, singularType, request.name, request.member)
                 : undefined;
             if (besideOwnItem !== undefined) {
                 // The `_lock` gate below still judges the row it judged.
@@ -991,24 +985,12 @@ export class ProtocolHistoryAndPublishFacet {
                 draftKey = base;
                 promoteInto = base;
             } else if (address.kind === 'ambiguous') {
-                // [#42707, #38753] …or the one enabled holder beside a disabled
-                // package's draft ({@link soleEnabledRowHolder}), promoted at
-                // its address, as the bare draft save and discard act there;
-                // else refused naming only the enabled holders the read counts
-                // ({@link disabledRowHoldersRefusal}, ruling 6893582352: a
-                // disabled package is no holder). Before, the refusal named
-                // the raw draft bindings, the disabled package among them.
-                const sole = soleEnabledRowHolder(host, singularType, request.name, request.member, address.candidates);
-                if (sole !== undefined) {
-                    draftKey = sole;
-                    promoteInto = sole;
-                } else {
-                    draftKey = null;
-                    promoteInto = null;
-                    addressRefusal = disabledRowHoldersRefusal(
-                        host, 'publish', request.type, singularType, request.name, request.member, address.candidates,
-                    ) ?? packagelessAddressAmbiguityRefusal('publish', request.type, request.name, address.candidates);
-                }
+                draftKey = null;
+                promoteInto = null;
+                addressRefusal = packagelessAddressAmbiguityRefusal(
+                    'publish', request.type, request.name, address.candidates,
+                    hiddenHolderOf(host.engine, singularType, request.name, address.candidates),
+                );
             } else {
                 draftKey = address.key;
                 promoteInto = address.into;
@@ -1017,7 +999,14 @@ export class ProtocolHistoryAndPublishFacet {
                 // remain and the request that reaches them.
                 const others = address.drafts.candidates.filter((id) => id !== address.key);
                 if (address.kind === 'none' && address.into !== null && others.length > 0) {
-                    addressRefusal = packagelessPublishNoDraftRefusal(request.type, request.name, address.into, others);
+                    addressRefusal = packagelessPublishNoDraftRefusal(
+                        request.type, request.name, address.into, others,
+                        hiddenHolderOf(host.engine, singularType, request.name, [address.into, ...others]),
+                    );
+                } else if (address.kind === 'none' && address.key === null && counted !== host) {
+                    // [#43184] …nor the draft of no package that `counted`
+                    // leaves out: an action's, stored at this very address.
+                    addressRefusal = noPendingDraftError(request.type, request.name);
                 }
                 // [ADR-0150 D3, the 2026-11-26 note] …and the holders, where
                 // the promotion reads the package-unbound draft or writes the
@@ -1041,9 +1030,9 @@ export class ProtocolHistoryAndPublishFacet {
                 // whatever package-less row is stored beside it.
                 if (addressRefusal === undefined && address.kind === 'draft') {
                     const ownDraft = address.key !== null && address.into !== null;
-                    const active = await host.packagelessAddress(singularType, request.name, request.member, 'active');
+                    const active = await counted.packagelessAddress(singularType, request.name, request.member, 'active');
                     if (ownDraft || active.unbound || address.drafts.unbound) {
-                        addressRefusal = packagelessHolderRefusal(host, 'publish', request.type, singularType, request.name, request.member, {
+                        addressRefusal = packagelessHolderRefusal(counted, 'publish', request.type, singularType, request.name, request.member, {
                             candidates: [...new Set([...active.candidates, ...address.drafts.candidates])],
                             unbound: !ownDraft,
                         }, 'disabled-holders');
@@ -1064,7 +1053,7 @@ export class ProtocolHistoryAndPublishFacet {
                         // pair's draft, below the override write gate, whose
                         // refusal comes first, as with the package enabled.
                         const disabled = intoDisabled
-                            ?? hiddenWithDisabledHoldersRefusal(host, 'publish', request.type, singularType, request.name, {
+                            ?? hiddenWithDisabledHoldersRefusal(counted, 'publish', request.type, singularType, request.name, {
                                 target: address.key,
                                 candidates: [...new Set([...active.candidates, ...address.drafts.candidates])],
                                 unbound: address.key === null,
@@ -1081,6 +1070,10 @@ export class ProtocolHistoryAndPublishFacet {
                 }
             }
         }
+        // [ADR-0150 D3] A refusal below judges the address resolved above; to
+        // a publish that named no package it names no disabled one.
+        const hiddenPart = 'packageId' in request
+            ? {} : { hidden: hiddenHolderOf(host.engine, singularType, request.name, [promoteInto, draftKey]) };
         // [#44844] The item's stored rows, read once here and held for this
         // publish: the `_lock` gate, the draft every rule below judges and the
         // published row the caller's pin names are picked from the one answer.
@@ -1267,6 +1260,8 @@ export class ProtocolHistoryAndPublishFacet {
                         storedPackages,
                         // The package-unbound draft the address adopted into the one binding.
                         adoptedDraft: !('packageId' in request) && draftKey === null && promoteInto !== null,
+                        ...('packageId' in request
+                            ? {} : { hidden: hiddenHolderOf(host.engine, singularType, request.name, [layer.packageId, layer.ownerPackageId]) }),
                     },
                 );
             }
@@ -1519,7 +1514,7 @@ export class ProtocolHistoryAndPublishFacet {
         if (draftForGate) {
             const namedBase = host.namedBaseOverlayWriteRefusal({
                 type: singularType, name: request.name, packageId: promoteInto,
-                item: draftForGate.body, ...memberOption(request.member),
+                item: draftForGate.body, ...memberOption(request.member), ...hiddenPart,
             }, 'publish');
             if (namedBase) throw namedBase;
         }
@@ -1537,7 +1532,7 @@ export class ProtocolHistoryAndPublishFacet {
         // name.)
         const overrideVerdict: OverrideWriteVerdict = draftForGate
             ? host.overrideWriteVerdict({
-                type: singularType, name: request.name, packageId: promoteInto, item: draftForGate.body,
+                type: singularType, name: request.name, packageId: promoteInto, item: draftForGate.body, ...hiddenPart,
             })
             : { verdict: 'not_concerned' };
         const declaredOverride = overrideVerdict.verdict === 'admit';
@@ -1814,6 +1809,7 @@ export class ProtocolHistoryAndPublishFacet {
                 // [#23495] …and an unbound draft of an item bound to a package
                 // is promoted into that package, as its draft save adopts it.
                 ...(draftKey === null && promoteInto !== null ? { adoptInto: promoteInto } : {}),
+                namesNoPackage: !('packageId' in request),
                 // [#21934] …and the promotion writes only the draft the gate
                 // judged: the judged draft's hash (`null` when the gate found
                 // none), so a draft saved after the gate's read is refused as a

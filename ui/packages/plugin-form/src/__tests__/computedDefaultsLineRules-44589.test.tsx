@@ -15,7 +15,7 @@
  * total counts.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, waitFor, fireEvent, cleanup, screen } from '@testing-library/react';
+import { act, render, waitFor, fireEvent, cleanup, screen } from '@testing-library/react';
 import React from 'react';
 import { LocalizationProvider } from '@object-ui/i18n';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
@@ -55,6 +55,8 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const cell = (row: number, col: number) => document.querySelector(`[data-cell="${row}-${col}"]`) as HTMLInputElement | null;
 const editor = () => document.querySelector('[data-testid="md-row-form"]') as HTMLElement | null;
+/** Closes the open line without applying what was typed. */
+const dropLine = () => { fireEvent.click(screen.getByTestId('md-row-cancel')); };
 const edited = (name: string) => editor()?.querySelector(`[data-field="${name}"] input`) as HTMLInputElement | null;
 
 const permitted = (children: React.ReactElement, fields: Record<string, { readable: boolean; editable: boolean }>, lineGrant: object = FULL) => {
@@ -111,6 +113,15 @@ const mount = (detail: Record<string, unknown>, fields: Record<string, { readabl
 };
 const LOCKED = { 'quote_line.code': { readable: true, editable: false } };
 const addLine = async () => fireEvent.click(await screen.findByTestId('line-items-add'));
+/** Add on the page as drawn before the line object's schema, in the one commit that schema lands in (objectstack#46101). */
+const addAsItLands = async (answer: () => void) => {
+  const add = await screen.findByTestId('line-items-add');
+  await act(async () => {
+    answer();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    add.click();
+  });
+};
 
 describe('a computed default of a field the person may read but not set', () => {
   it('is not sent for a line entered in its full form', async () => {
@@ -313,6 +324,18 @@ describe('a line added through its full form starts on the default of a field th
     expect((await save())[0].data).toMatchObject({ total: 42 });
   });
 
+  it('also when it was added in the moment that schema lands, before the page is drawn with it', async () => {
+    let answer = () => {};
+    const { save } = mount(DETAIL, PRICE_LOCKED, FEE, { lineSchemaAfter: new Promise<void>((resolve) => { answer = resolve; }) });
+    await addAsItLands(() => answer());
+    await waitFor(() => expect(edited('price')?.value).toBe('42'));
+    fireEvent.change(edited('name')!, { target: { value: 'Bolts' } });
+    fireEvent.submit(editor()!.querySelector('form')!);
+    await waitFor(() => expect(editor()).toBeNull());
+    expect(footer()).toBe('42');
+    expect((await save())[0].data).toMatchObject({ total: 42 });
+  });
+
   it('CONTROL: a line whose form was never applied is not written', async () => {
     const { save } = mount(DETAIL, {}, FEE);
     await addLine();
@@ -359,6 +382,21 @@ describe('a line the grid adds before the schema of the line object is read (obj
     const [quote, line] = await save();
     expect(quote.data).toMatchObject({ total: 126 });
     expect(line.data).toMatchObject({ name: 'Bolts', days: 3, amount: 126 });
+  });
+
+  it('also when it was added in the moment that schema lands, and a line added after it starts on the default once', async () => {
+    let answer = () => {};
+    const { save } = mount(DETAIL, {}, PRICED, { lineSchemaAfter: new Promise<void>((resolve) => { answer = resolve; }) });
+    await addAsItLands(() => answer());
+    await waitFor(() => expect(cell(0, 2)?.value).toBe('42'));
+    enter(1, '3');
+    await addLine();
+    fireEvent.change(cell(1, 2)!, { target: { value: '' } });
+    fireEvent.change(cell(1, 1)!, { target: { value: '2' } });
+    expect(cell(1, 2)?.value).toBe('');
+    const [quote, line] = await save();
+    expect(quote.data).toMatchObject({ total: 126 });
+    expect(line.data).toMatchObject({ days: 3, price: 42, amount: 126 });
   });
 
   it('CONTROL: a value typed over the default stays', async () => {
@@ -488,7 +526,7 @@ describe('a document saved while the full form of a new line is open', () => {
       type('name', 'Other');
       // Only a press of Save says it.
       expect(held()).toBe('');
-      fireEvent.click(editor()!.querySelector('button')!);
+      dropLine();
       await waitFor(() => expect(editor()).toBeNull());
       expect(await save(1)).toEqual([]);
     });
@@ -576,7 +614,7 @@ describe.each([
     remove(0);
     await waitFor(() => expect(names().slice(0, 2)).toEqual(['Two', 'Three']));
     expect(edited('name')!.value).toBe('Fourth');
-    fireEvent.click(editor()!.querySelector('button')!);
+    dropLine();
     await waitFor(() => expect(editor()).toBeNull());
     expect(names()).toEqual(['Two', 'Three']);
   });

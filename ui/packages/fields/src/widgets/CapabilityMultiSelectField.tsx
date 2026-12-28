@@ -1,6 +1,7 @@
 import React from 'react';
 import { Badge, EmptyValue, cn } from '@object-ui/components';
 import { MetadataCtx } from '@object-ui/react';
+import { useCapabilityWordsNamespace } from '@object-ui/i18n/namespaces/capability-words';
 import { FieldWidgetComponentProps } from './types.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
 
@@ -224,8 +225,14 @@ export function useCapabilityLabel(): (name: string, registryLabel?: string) => 
  * What a capability permits, as it is shown under or beside its label
  * (objectstack#41608): the permission-set editor's system-functions tab and this
  * picker's hover text. A curated platform capability reads
- * `capability.description.<name>` from the locale pack; any other keeps the
- * description its registry declaration carries, or none.
+ * `capability.description.<name>` from the locale's `capability-words`
+ * catalogue; any other keeps the description its registry declaration carries,
+ * or none.
+ *
+ * That catalogue is fetched, not in the page's pack (objectstack#46053): `t`
+ * answers the registry's English until it has landed. A component that calls
+ * this asks for it with `useCapabilityWordsNamespace()`, whose answer also
+ * draws the component again once it has.
  *
  * Same membership and key alphabet as {@link capabilityLabelOf}; ⛔ never
  * restate either at a call site.
@@ -244,8 +251,13 @@ export function capabilityDescriptionOf(
   return text === `capability.description.${norm}` ? registryDescription : text;
 }
 
-/** {@link capabilityDescriptionOf} bound to the field-widget translation, as {@link useCapabilityLabel} is. */
+/**
+ * {@link capabilityDescriptionOf} bound to the field-widget translation, as
+ * {@link useCapabilityLabel} is. It asks for the catalogue itself; a host that
+ * must not show the registry's English meanwhile waits on the same namespace.
+ */
 export function useCapabilityDescription(): (name: string, registryDescription?: string) => string | undefined {
+  useCapabilityWordsNamespace();
   const { t } = useFieldTranslation();
   return React.useCallback(
     (name: string, registryDescription?: string) => capabilityDescriptionOf(t, name, registryDescription),
@@ -260,6 +272,8 @@ export function CapabilityMultiSelectField({
   className,
   ...props
 }: FieldWidgetComponentProps<string | string[]>) {
+  // The hover text's words. Nothing here waits for them.
+  useCapabilityWordsNamespace();
   const { t } = useFieldTranslation();
   const disabled = props.disabled;
 

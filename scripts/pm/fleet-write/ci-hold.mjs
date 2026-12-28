@@ -36,7 +36,10 @@
  *   - anything between changes nothing.
  *
  * ⛔ No reading in the newest `NO_READING_SLOTS` slots (30 minutes) lets everything go. A broken reading must not stop
- * the fleet, so an unread slot counts as no reading, and a pull passes when it, its card or its files cannot be read.
+ * the fleet, so an unread slot counts as no reading, and a pull passes when it, its card or its files cannot be read. A
+ * card that GitHub says is not there (`NO_SUCH_CARD`) was read: it is no urgent card, and the pull waits like any other.
+ * Every other answer without the card's labels says nothing about the card, so the pull passes: none at all, a 5xx, and
+ * a 401, 403 or 429, which refuse the reader (its token, its rights, its rate).
  *
  * ## Letting go in groups
  *
@@ -78,6 +81,8 @@ export const HELD_OPS = Object.freeze(['pr_ready', 'pr_update_branch']);
 export const HELD_LABEL = 'ci:held';
 export const GO_FIRST_LABEL = 'ci:go-first';
 export const FIRST_LABELS = Object.freeze(['priority:p0', 'priority:p1']);
+/** GitHub's answers for a card number that was never given out, and for a card that was deleted. */
+const NO_SUCH_CARD = Object.freeze([404, 410]);
 export const CI_PATHS = Object.freeze(['.github/workflows/', '.github/actions/', 'scripts/ci/']);
 /** GitHub lists at most 3,000 files of a pull. */
 const FILE_PAGE = 100;
@@ -173,7 +178,8 @@ const firstLabel = (item) => labelsOf(item).find((name) => FIRST_LABELS.includes
 
 /**
  * Why this pull is never held, or `null`. It reads cards and files, so it is asked only for a pull that would be held. One
- * that cannot be read is a reason too: a broken read must not hold the very pull that is exempt.
+ * that cannot be read is a reason too: a broken read must not hold the very pull that is exempt. One that is not there is
+ * none, and the pull's other cards and its files are still asked.
  */
 async function exemption(pull, get) {
   if (labelsOf(pull).includes(GO_FIRST_LABEL)) return `it carries \`${GO_FIRST_LABEL}\``;
@@ -182,7 +188,8 @@ async function exemption(pull, get) {
   // Loaded here: that module's imports lead back to `dispatch.mjs`, and the service's bundle has no use for it.
   const { deliveredCardsAtStrongest } = await import('../record-recognisers.mjs');
   for (const card of deliveredCardsAtStrongest(pull).cards) {
-    const { json } = await get(`/repos/${RELAY_REPO}/issues/${card}`);
+    const { status, json } = await get(`/repos/${RELAY_REPO}/issues/${card}`);
+    if (NO_SUCH_CARD.includes(status)) continue;
     if (!Array.isArray(json?.labels)) return `its card #${card} could not be read`;
     const label = firstLabel(json);
     if (label) return `its card #${card} is \`${label}\``;

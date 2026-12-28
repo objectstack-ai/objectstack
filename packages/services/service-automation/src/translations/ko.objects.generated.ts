@@ -34,7 +34,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       grant: {
         label: "권한 부여 방식",
-        help: "이 연결을 만든 OAuth2 권한 부여 방식입니다. 기록이 남는 것은 인증 코드 방식뿐입니다. 클라이언트 자격 증명 방식(`client_credentials`)의 토큰은 클라이언트 비밀로 언제든지 다시 받을 수 있습니다.",
+        help: "이 연결을 만든 OAuth2 권한 부여 방식입니다. 기록이 남는 것은 인증 코드 방식뿐입니다. 클라이언트 자격 증명 방식의 토큰은 클라이언트 비밀로 언제든지 다시 받을 수 있습니다.",
         options: {
           authorization_code: "인증 코드"
         }
@@ -244,7 +244,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       trigger_type: {
         label: "트리거",
-        help: "이 실행을 일으킨 이벤트입니다. 예: `record-after-update`(레코드 업데이트 후), `schedule`(일정), `api`, `time_relative`(레코드의 날짜), `manual`(수동). 트리거를 저장하기 전의 기록은 비어 있으며, 트리거가 없었다는 뜻은 아닙니다."
+        help: "이 실행을 시작한 것입니다. 예: 레코드 변경, 일정, API 호출, 레코드의 날짜, 사람. 이전 기록은 이를 저장하지 않아 비어 있으며, 시작한 것이 없다는 뜻은 아닙니다."
       },
       trigger_object: {
         label: "트리거 객체",
@@ -476,11 +476,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "삭제 표시한 행",
-        help: "이 동기화가 소스에서 삭제됨으로 표시한(`_sync_deleted_at`) 행 수입니다. 끝까지 마친 전체 읽기에 나오지 않았거나 소스의 `deletedField` 값을 가진 행입니다."
+        help: "이 동기화가 소스에서 삭제됨으로 표시한 행 수입니다. 끝까지 마친 전체 읽기에 나오지 않았거나 소스의 `deletedField` 값을 가진 행입니다."
       },
       cleared_deleted_count: {
         label: "삭제 표시를 지운 행",
-        help: "이 동기화가 삭제 표시(`_sync_deleted_at`)를 지운 행 수입니다. 행을 다시 읽었고 소스도 삭제되었다고 하지 않았기 때문입니다."
+        help: "이 동기화가 삭제 표시를 지운 행 수입니다. 행을 다시 읽었고 소스도 삭제되었다고 하지 않았기 때문입니다."
       },
       deletes: {
         label: "삭제 처리",
@@ -504,7 +504,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "소스 필드 확인",
-        help: "매핑이 읽는 필드가 소스에 모두 남아 있는지 이 동기화가 확인한 결과입니다. `judged`는 모두 있다는 뜻입니다. `unjudged, …`는 판단하지 않았다는 뜻이며 이유가 뒤에 옵니다. `incremental pull`(커넥터 동기화가 변경된 것만 읽었고 소스가 응답 구조를 선언하지 않음), `no rows read`(읽은 행이 없음), `columns not readable`(읽은 결과로도 드라이버의 구조 조회로도 알 수 없음)입니다. 소스 필드를 판단할 수 있는 동기화는 `deletedField` 필드도 함께 판단합니다. 동기화가 실패하면 비어 있습니다. 필드가 없어진 것을 찾은 동기화는 `source_column_missing` 사유로 실패합니다."
+        help: "매핑이 읽는 필드가 소스에 모두 남아 있는지 이 동기화가 확인한 결과입니다. `judged`는 모두 있다는 뜻입니다. `unjudged, …`는 판단하지 않았다는 뜻이며 이유가 뒤에 옵니다. `incremental pull`(커넥터 동기화가 변경된 것만 읽었고 소스가 응답 구조를 선언하지 않음), `no rows read`(읽은 행이 없음), `columns not readable`(읽은 결과로도 드라이버의 구조 조회로도 알 수 없음)입니다. 소스 필드를 판단할 수 있는 동기화는 `deletedField` 필드도 함께 판단합니다. 동기화가 실패하면 비어 있습니다. 필드가 없어진 것을 찾은 동기화는 실패하며 ‘실패 사유’에 표시됩니다."
       },
       watermark_field: {
         label: "위치 필드",
@@ -528,7 +528,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       failure_reason: {
         label: "실패 사유",
-        help: "실패한 실행이 끝난 이유입니다. 동기화가 거절된 사유(예: `sync_bounds_not_pushed`), 서버가 멈춰 실행 중인 채로 남았다는 뜻의 `interrupted`, 또는 `failed`입니다."
+        help: "실패한 실행이 끝난 이유입니다. 동기화가 거부되었으면 거부 코드, 실행 중에 서버가 멈췄으면 `interrupted`, 그 밖에는 `failed`입니다."
       },
       failure: {
         label: "실패 설명",

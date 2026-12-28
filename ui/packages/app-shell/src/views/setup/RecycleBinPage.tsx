@@ -41,7 +41,7 @@ import {
   Skeleton,
   buttonVariants,
 } from '@object-ui/components';
-import { formatDate, formatDateTime, getRecordDisplayName, recordDelete, recycleBinRestoreRefusalText } from '@object-ui/core';
+import { formatDate, formatDateTime, getRecordDisplayName, recordDelete, recycleBinRestoreRefusalText, refusalToast } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { useAdapter, useMetadata } from '@object-ui/react';
@@ -324,13 +324,16 @@ export function RecycleBinSection({
   const emptyBin = async () => {
     if (!doors) return;
     setEmptying(true);
+    // A refusal stays until it is closed or the bin is emptied again (objectstack#46108).
+    const refusal = refusalToast(toast, { name: 'emptyRecycleBin', objectName });
+    refusal.close();
     try {
       const { removed } = await doors.empty(objectName);
       toast.success(t('recycleBin.page.emptied', { count: removed }));
       setRead({ kind: 'ready', entries: [], hasMore: false });
       onChanged?.();
     } catch (err) {
-      toast.error(t('recycleBin.page.emptyFailed', { object: objectLabel }), { description: failureText(t, err, labels) });
+      refusal.raise(t('recycleBin.page.emptyFailed', { object: objectLabel }), { description: failureText(t, err, labels) });
     } finally {
       setEmptying(false);
     }

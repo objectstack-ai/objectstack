@@ -74,7 +74,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       highlightFields: {
         label: "重點欄位",
-        helpText: "本物件的欄位名，依重要性從高到低排列——只能放下一個時取第一項（ADR-0085）。決定預設清單欄和相關清單欄、卡片、子記錄預覽、記錄懸停卡片和記錄選擇器。不是本物件欄位的名稱會在發布時被拒絕。"
+        helpText: "本物件的欄位名，依重要性從高到低排列——只能放下一個時取第一項（ADR-0085）。決定預設清單欄和相關清單欄、未宣告欄的清單和未指定欄的相關清單在手機上的卡片、既未指定卡片欄位也未指定欄的看板的卡片、子記錄預覽、記錄懸停卡片和記錄選擇器。不是本物件欄位的名稱會在發布時被拒絕。"
       },
       relatedLists: {
         label: "記錄頁頁籤",
@@ -82,7 +82,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       pinOverview: {
         label: "固定概覽",
-        helpText: "桌面寬螢幕的記錄頁是否把概覽（記錄自己的欄位）固定在左欄、其他頁籤排在旁邊。未設定：只要頁面夠寬且有其他頁籤，就照舊固定；沒動過的開關不寫入任何值，所以它顯示為關閉，頁面卻仍然固定。設定為關閉後：桌面整頁在任何寬度下都不再固定，概覽是第一個頁籤並預設開啟，欄位依頁面寬度最多排三欄，概覽裡有子表時也一樣。側邊預覽和手機無論設不設都一樣。"
+        helpText: "桌面寬螢幕的記錄頁是否把概覽（記錄自己的欄位）固定在左欄、其他頁籤排在旁邊。開啟時（未設定時也是開啟）：只要頁面夠寬且有其他頁籤，就固定。關閉時：桌面整頁在任何寬度下都不再固定，概覽是第一個頁籤並預設開啟，欄位依頁面寬度最多排三欄，概覽裡有子表時也一樣。側邊預覽和手機無論設不設都一樣。"
       },
       fieldTabs: {
         label: "欄位頁籤",
@@ -541,22 +541,23 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "唯一性範圍（ADR-0120）。未設定：不唯一。已棄用的裸 true（等同於 global）不在選項中；帶有它的索引會保留該值，直到你選擇一個範圍。",
         options: {
           global: "全域 — 整個安裝內僅一筆，恰好依這些欄",
-          organization: "組織 — 每個組織僅一筆（驅動程式會在前面加上組織欄）"
+          organization: "組織 — 每個組織僅一筆（驅動程式會在前面加上組織欄）",
+          company: "公司 — 每家公司僅一筆（依每筆記錄所屬的公司比較）"
         }
       },
       ownership: {
         label: "歸屬模型",
         helpText: "記錄歸屬模型。留空依 user 處理。",
         options: {
-          user: "使用者 — 可改派的 owner_id 加 owning_business_unit_id",
-          business_unit: "業務單位 — 僅 owning_business_unit_id，無 owner_id",
+          user: "使用者 — 可改派的 owner_id 加 owning_company_id",
+          business_unit: "業務單位 — 無 owner_id",
           org: "組織",
           none: "無 — 無逐筆記錄擁有者，兩個錨點都沒有"
         }
       },
       owningCompany: {
         label: "歸屬公司來源",
-        helpText: "新記錄的公司取自哪些相關記錄，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：依序查看本物件的這些查找欄位，取第一個已填寫且其記錄有公司的；都沒有時取負責人的公司。不設定時，明細取主記錄的公司，其他記錄取負責人的公司。只在建立記錄時讀取一次。"
+        helpText: "新記錄的公司取自哪些相關記錄，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：依序查看本物件的這些查找欄位，取第一個已填寫且其記錄有公司的；都沒有時取負責人的公司。不設定時，明細取主記錄的公司，其他記錄取負責人的公司。由流程或鉤子以系統身分建立的記錄，先取觸發它的那筆記錄的公司，再取負責人的公司。只在建立記錄時讀取一次。"
       },
       "owningCompany.inheritFrom": {
         label: "查找欄位",
@@ -649,7 +650,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       userActions: {
         label: "使用者操作",
-        helpText: "UI 用戶端在本物件的記錄上提供哪些通用入口（新增、匯入、編輯、刪除、匯出），逐項覆寫 managedBy 的預設值。未設定的入口保持該預設值：platform 提供全部五項；config 和 system-data 提供除匯入外的全部；engine-owned、append-only 和 better-auth 只提供匯出。未改動過的開關不寫入任何值，所以即使預設提供該入口，它也顯示為關閉。在 engine-owned 或 append-only 物件上，開啟某個入口還會允許使用者透過資料 API 執行該寫入。使用者仍需要相應的權限。變更負責人不屬於該矩陣：其預設值取決於共用模型（見其條目）。"
+        helpText: "UI 用戶端在本物件的記錄上提供哪些通用入口（新增、匯入、編輯、刪除、匯出），逐項覆寫 managedBy 的預設值。未設定的入口保持該預設值：platform 提供全部五項；config 和 system-data 提供除匯入外的全部；engine-owned、append-only、synced 和 better-auth 只提供匯出。未改動過的開關不寫入任何值：每種預設值都提供匯出，所以「匯出」顯示為開啟；其他開關即使預設提供該入口，也顯示為關閉。在 engine-owned 或 append-only 物件上，開啟某個入口還會允許使用者透過資料 API 執行該寫入。使用者仍需要相應的權限。變更負責人不屬於該矩陣：其預設值取決於共用模型（見其條目）。"
       },
       "userActions.create": {
         label: "新增",
@@ -3268,6 +3269,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       "params.reference": {
         label: "參照物件",
         helpText: "查找類參數從哪個物件中選取記錄。"
+      },
+      "params.checkAsCaller": {
+        label: "執行人須能看到所選記錄",
+        helpText: "開：執行人看不到此處所選的記錄時，拒絕執行動作。關：接受任何記錄，由動作自己的程式碼負責檢查。"
       },
       "params.defaultFromRow": {
         label: "預設取自目前列",

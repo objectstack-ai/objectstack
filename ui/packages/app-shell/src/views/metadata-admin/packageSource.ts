@@ -12,7 +12,8 @@
  * ## The origin is the server's statement: read, never derived
  *
  * Every `/api/v1/packages` row carries `source`, stamped by the door that
- * registered the package (objectstack#24010). The spec declares the closed set
+ * registered the package (objectstack#24010), and so does the row of
+ * `/api/v1/packages/summary` the page lists from (objectstack#44850). The spec declares the closed set
  * as `InstalledPackageSourceSchema` in `@objectstack/spec/kernel`, and the
  * served row, `InstalledPackageAtEitherStage` in
  * `@objectstack/spec/api-assembled`, carries it as a required key. This module
@@ -123,7 +124,7 @@ export function isPackageSource(value: unknown): value is PackageSource {
 }
 
 /**
- * The origin of one `/api/v1/packages` row: its served `source`, read as is.
+ * The origin of one served package row: its served `source`, read as is.
  * Throws {@link PackageSourceRefusal} (`PACKAGE_SOURCE_UNKNOWN`) when the key is
  * absent or names a value outside the closed set. Nothing else on the row, and
  * nothing outside it, is consulted.
