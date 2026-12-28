@@ -281,7 +281,7 @@ export function datasetDimensionOptions(dimensions: DatasetDimensionInfo[]): Obj
  */
 export function readerFilterDimensions(dimensions: DatasetDimensionInfo[]): DatasetDimensionInfo[] {
   return dimensions.filter((d) =>
-    d.fieldType ? REFERENCE_VALUE_TYPES.has(d.fieldType) : (d.field ?? d.name).split('.').pop() !== 'id');
+    d.fieldType ? REFERENCE_VALUE_TYPES.has(d.fieldType) : d.field?.split('.').pop() !== 'id');
 }
 
 /**
