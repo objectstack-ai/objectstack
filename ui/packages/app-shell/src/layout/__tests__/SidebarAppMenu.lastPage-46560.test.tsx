@@ -289,7 +289,7 @@ describe('switching to another app', () => {
     expect(page.path).toBe('/apps/expenses/trip');
   });
 
-  it('opens the workbench on the home's own address, across no redirect', () => {
+  it('opens the workbench on the address of the home, across no redirect', () => {
     open('/apps/workbench/sys_task');
     expect(readAreaMemory(ada, 'workbench')).toEqual({});
     rememberArea(ada, 'workbench', 'platform:menu', '/sys_task');
