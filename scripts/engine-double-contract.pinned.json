@@ -5872,6 +5872,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-sharing/src/declared-rule-backfill.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/declared-rule-backfill.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-sharing/src/declared-rule-recipient-check.test.ts",
       "verb": "delete",
       "pinned": 1
