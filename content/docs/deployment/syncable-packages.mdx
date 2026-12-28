@@ -1,0 +1,186 @@
+---
+title: Syncable packages — files and Studio in step
+navTitle: Syncable Packages
+description: Write a small package as source files, send it to a server with os push, adjust it in Studio, and bring the change back with os pull. What the files may hold, and what happens when both sides changed.
+---
+
+A **syncable package** is a small package of plain data that you write as files,
+by hand or with an AI agent, and that people adjust in Studio on a running
+server. `os push` sends the files to the server, and `os pull` brings what people
+changed there back into the files. The server may be on your machine or remote:
+the two commands are the same.
+
+It suits an app that is still being shaped: a few objects, their list views, a
+menu and the translations. An app with flows, pages, hooks or other code is not
+one. Keep that in `src/`, where [`os dev`](/docs/deployment/cli#os-dev) and
+[`os build`](/docs/deployment/cli#os-compile) work on it.
+
+## What makes a package syncable
+
+Its manifest says so:
+
+```ts
+// packages/com.acme.leave/index.ts
+import { defineStack } from '@objectstack/spec';
+import * as objects from './objects/index.js';
+import * as views from './views/index.js';
+import * as apps from './apps/index.js';
+import * as translations from './translations/index.js';
+
+const exportsOf = <M extends object>(barrel: M): M[keyof M][] => Object.values(barrel);
+
+export default defineStack({
+  manifest: {
+    id: 'com.acme.leave',
+    namespace: 'leave',
+    version: '1.0.0',
+    type: 'app',
+    name: 'Leave',
+    syncable: true,
+  },
+  objects: exportsOf(objects),
+  views: exportsOf(views),
+  apps: exportsOf(apps),
+  translations: exportsOf(translations),
+});
+```
+
+The package lives on the server, where Studio can edit it. It is never built or
+loaded as code: `defineStack`, `os validate` and `os build` refuse a stack that
+declares `syncable: true`. So don't import its files from
+`objectstack.config.ts`.
+
+## The files
+
+The folder is `packages/<package id>/` in your project. It holds one definition
+per file, and each folder has an `index.ts` with one export line per definition:
+
+| File | Holds |
+|:---|:---|
+| `index.ts` | the manifest and the folders, as above |
+| `objects/ticket.object.ts` | `export const Ticket = ObjectSchema.create({ … });` — an object with its fields. The file has the object's name |
+| `views/ticket.view.ts` | `export const TicketViews: UI.View = { … };` — `object`, `list` and `listViews`, the list views of one object |
+| `apps/desk.app.ts` | `export const DeskApp: UI.App = { … };` — the app and its menu. A package has one at most |
+| `translations/fr.translation.ts` | `export const Fr = defineTranslationBundle({ 'fr': { … } });` — one language |
+
+```ts
+// packages/com.acme.leave/objects/index.ts
+export { LeaveRequest } from './leave_request.object.js';
+```
+
+The definitions are data. Write each value itself: text, a number, `true`,
+`false`, `null`, a list or an object. The calls in the table and the `Field.*`
+helpers are the only calls allowed. A constant, a spread, a template with a value
+in it or an import from another file is refused, because a change made in Studio
+could not be written back to it. Comments are welcome and are kept.
+
+```ts
+// packages/com.acme.leave/objects/leave_request.object.ts
+import { ObjectSchema, Field } from '@objectstack/spec/data';
+
+export const LeaveRequest = ObjectSchema.create({
+  name: 'leave_request',
+  label: 'Leave request',
+  sharingModel: 'private',
+  fields: {
+    name: Field.text({ label: 'Title', required: true }),
+    // Half days count as 0.5.
+    days: Field.number({ label: 'Days', scale: 1 }),
+  },
+});
+```
+
+A lookup may point at another package's object, and a menu entry may open one
+when it carries `requiresObject`. A list view shows the package's own objects.
+The package cannot extend or change another package's object.
+
+Both commands read these files without running them. They check them before they
+change anything, and print the file and line of each thing that cannot be synced.
+
+## Push the files to a server
+
+```bash
+os push com.acme.leave --url http://localhost:3000 --token osk_…
+```
+
+The first push creates the package on the server. Every push shows what it will
+do, saves the changed items as drafts and publishes them together: either all of
+them are live, or none is, and the reason is printed with the file. Files that
+are gone are then deleted on the server.
+
+A push never overwrites what you have not seen. It stops, and changes nothing,
+when:
+
+- the server holds a change that is not in your files: run `os pull` first;
+- the server holds a draft of this package that somebody has not published:
+  publish or discard it in Studio;
+- a change would lose data, or hide it, such as a dropped field or a deleted
+  object. If that is meant, name it: `--allow-data-loss object/leave_request`.
+  Deleting an object takes it out of the app and leaves its table and records in
+  the database.
+
+To move the package to another server, push it there: `os push com.acme.leave
+--url https://acme.example.com`.
+
+## Pull what was changed in Studio
+
+```bash
+os pull com.acme.leave --url http://localhost:3000 --token osk_…
+```
+
+Only what changed is written, in place: a renamed label changes one line, and the
+rest of the file stays as you wrote it. A new item becomes a new file with its
+export line. An item deleted on the server takes its file with it, unless you
+edited that file since the last sync; then the file stays and is named.
+
+Review the result with `git diff` and commit it as any other change.
+
+A draft that nobody published yet is not pulled. The command names it. How a
+list view's tab is shown, such as its place, a pin or who sees it, stays on the
+server and is not pulled either.
+
+### Both sides changed the same place
+
+A change in the files and a change on the server meet as two git branches do.
+Different places are merged. The same place is left in the file with git's marks,
+and the command exits `1`:
+
+```ts
+<<<<<<< these files
+    days: Field.number({ label: 'Days off', scale: 1 }),
+=======
+    days: Field.number({ label: 'Working days', scale: 1 }),
+>>>>>>> the server
+```
+
+Keep one side and delete the three marker lines, then push. Until then neither
+command goes on.
+
+### A package that was made in Studio
+
+Name it by its id. When it holds only objects with fields, list views, an app and
+translations, the command writes the folder and marks the package as
+`syncable: true` on the server. Anything else it holds is named, and nothing is
+written.
+
+### Whose key
+
+Both commands need an API key of a person who may change metadata
+(`manage_metadata`), and who may see everything in the package. An app or a list
+view with `requiredPermissions` is shown only to a person who holds all of them.
+When the server holds something it does not show to that person, the commands
+stop and say so, rather than take it for deleted.
+
+### How it tells what changed
+
+Each sync is recorded in `.objectstack/sync/`, for each server. That folder
+belongs to your machine and stays out of git. On a machine with no record, the
+commands go on when the files and the server hold the same. When they differ, they
+list the differences and stop, because they cannot tell which side is newer.
+`os pull --replace` then makes the files equal to the server, and
+`os push --replace` makes the server equal to the files. Both ask first.
+
+## See also
+
+- [`os push`](/docs/deployment/cli#os-push) and [`os pull`](/docs/deployment/cli#os-pull), their flags
+- [Install modes](/docs/deployment/install-modes), for an app that you ship to other systems

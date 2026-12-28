@@ -142,6 +142,15 @@ export function itemsOf(doc: Document, namespace: string, stored: StoredItems): 
   return views.map(({ order, item }) => (inOrder ? item : { ...item, body: { ...item.body, order } }));
 }
 
+/** Whether storing `body` would change nothing a file says about `stored`. */
+export function sameItem(type: SyncedType, body: Record<string, unknown>, stored: Record<string, unknown>): boolean {
+  if (type !== 'view') return type === 'object' ? sameDocument(body, stored) : sameValue(body, stored);
+  const said = (b: Record<string, unknown>): unknown => ({
+    config: { ...(b.config as object), ...(b.label === undefined ? {} : { label: b.label }) }, isDefault: b.isDefault === true, order: b.order,
+  });
+  return sameValue(said(body), said(stored));
+}
+
 /** The maps whose order people see: an object's fields, and the list views of an object. */
 const ORDERED = new Set(['fields', 'listViews']);
 

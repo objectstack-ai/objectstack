@@ -197,7 +197,7 @@ describe('os package export', () => {
       "2 `functions` ('closeDeal', 'syncDeals'): code cannot travel in this file. It is in the package's own build: install that build to have it.",
       "1 `requires` ('ai'): a setting of the server, not of the package. Set it on the target server.",
       '1 `aLaterKey`: this version of the export cannot carry it. Make it again in the target environment.',
-      '1 `syncable`: this version of the export cannot carry it. Make it again in the target environment.',
+      '1 `syncable`: this file cannot carry it. To keep the package synced on another server, push its files there with `os push`.',
       "`providerConfig.headers` of connector 'crm_erp': it may hold credentials. Enter it again in the target environment.",
     ]);
     const pairAt = at('Left out of com.acme.crm.custom:');

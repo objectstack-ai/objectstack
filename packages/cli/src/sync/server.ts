@@ -16,7 +16,7 @@ import { itemKey, type StoredItem, type StoredItems } from './documents.js';
 
 /** A request the server refused, or that never got an answer (`status` 0). */
 export class SyncRequestError extends Error {
-  constructor(readonly status: number, readonly code: string | undefined, message: string) {
+  constructor(readonly status: number, readonly code: string | undefined, message: string, readonly issues: readonly string[] = []) {
     super(message);
   }
 }
@@ -73,7 +73,7 @@ export class SyncServer {
       const error = isRecord(answer.error) ? answer.error : answer;
       const code = typeof error.code === 'string' ? error.code : undefined;
       const said = typeof error.message === 'string' ? error.message : typeof answer.error === 'string' ? answer.error : 'no reason given';
-      throw new SyncRequestError(res.status, code, `${said} (${[res.status, code].filter(Boolean).join(' ')})`);
+      throw new SyncRequestError(res.status, code, `${said} (${[res.status, code].filter(Boolean).join(' ')})`, issueLines(answer.issues ?? error.issues));
     }
     return isRecord(answer.data) ? answer.data : answer;
   }
@@ -103,6 +103,17 @@ export class SyncServer {
     if (!isRecord(overlay)) return null;
     const body = Object.fromEntries(Object.entries(overlay).filter(([key]) => !key.startsWith('_')));
     return { type, name, body, version: typeof overlayVersion === 'string' ? overlayVersion : null };
+  }
+
+  /** A pending draft as it was saved, with the version a discard of it answers to. */
+  async draft(id: string, type: string, name: string): Promise<{ body: unknown; version: string | null }> {
+    const { draft } = await this.request('GET', `/meta/${type}/${encodeURIComponent(name)}/layers?package=${encodeURIComponent(id)}`);
+    return { body: draft, version: await this.draftVersion(id, type, name) };
+  }
+
+  async draftVersion(id: string, type: string, name: string): Promise<string | null> {
+    const { version } = await this.request('GET', `/meta/${type}/${encodeURIComponent(name)}?package=${encodeURIComponent(id)}&state=draft`);
+    return typeof version === 'string' ? version : null;
   }
 
   async drafts(id: string): Promise<ServerDraft[]> {
@@ -161,6 +172,12 @@ export class SyncServer {
     }
     return { manifest, items, drafts, others, hidden };
   }
+}
+
+/** What a refusal says is wrong, an entry each: its message, and its hint where it has one. */
+export function issueLines(issues: unknown): string[] {
+  return (Array.isArray(issues) ? issues : []).filter(isRecord).filter((i) => typeof i.message === 'string')
+    .map((i) => `${String(i.message)}${typeof i.hint === 'string' ? ` ${i.hint}.`.replace(/\.\.$/, '.') : ''}`);
 }
 
 /** Whether an address is this machine: a write there asks nobody. */
