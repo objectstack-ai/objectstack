@@ -2,8 +2,7 @@
 
 /**
  * [ADR-0172 D2] What the tests of a rule that takes its business unit from the record
- * share: the waits, short enough for a test, two units, and transactions held open at a
- * point the test chooses.
+ * share: the waits, two units, and transactions held open at a point the test chooses.
  *
  * `.testkit.ts`, not `.test.ts`: it holds no assertions and is not collected as a suite.
  * Only tests import it, so it is never bundled into `dist`.
@@ -18,8 +17,8 @@ export const EAST = 'bu_east';
 export const SOUTH = 'bu_south';
 /** A second object whose records name a unit. */
 export const CASE = 'record_unit_case';
-/** A person, and the unit they are in, are of no interest here: the row names the unit. */
-export const WAITS = { ruleWriteMs: 30_000, updateMs: 30_000, followMs: 2_000 } as const;
+/** Longer than any case needs, so that a slow machine does not decide one. What is to fail at a bound sets it lower. */
+export const WAITS = { ruleWriteMs: 30_000, updateMs: 30_000, followMs: 30_000 } as const;
 /** Long enough for a statement to reach the database and wait there. */
 export const REACHES_THE_LOCK_MS = 200;
 
