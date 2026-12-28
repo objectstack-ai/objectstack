@@ -2119,6 +2119,9 @@ const zh = {
     leaveConfirm: '不保存就离开吗？未保存的修改将会丢失。',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: '单位不同，不合计',
+    notAddedCurrency: '币种不同，不合计',
     total: '总计',
     noDataSourceFor: '没有可用的数据源：',
     drillTooMany: '与该值关联的记录过多，无法在此列出。请缩小仪表盘筛选范围后重试。',

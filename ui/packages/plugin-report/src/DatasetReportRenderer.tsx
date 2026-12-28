@@ -110,6 +110,7 @@ import {
   datasetDrillHasRelationshipPath,
   resolveDatasetDrillFilter,
   sharedBalanceRanges,
+  totalNotAdded,
   nestWidgetFilterPaths,
   FilterOperatorError,
   relabelDimensions,
@@ -204,6 +205,8 @@ type Row = Record<string, unknown>;
 interface DatasetResultTotals {
   dimensions: string[];
   rows: Row[];
+  /** The measures this total has no number for, and why (objectstack#46447). */
+  notAdded?: Record<string, 'unit' | 'currency'>;
 }
 
 interface DatasetCapableSource {
@@ -1217,6 +1220,21 @@ function ReportLoading() {
   );
 }
 
+/** A total's text; where the total has no number because its records differ in unit or currency, the reason is on it. */
+function TotalText({ reason, children }: { reason: 'unit' | 'currency' | undefined; children: React.ReactNode }) {
+  const tt = useSafeTranslate();
+  if (!reason) return <>{children}</>;
+  const text = reason === 'unit'
+    ? tt('dashboard.notAddedUnit', 'Not added up: different units')
+    : tt('dashboard.notAddedCurrency', 'Not added up: different currencies');
+  return (
+    <span title={text} className="cursor-help" data-testid="total-not-added">
+      <span aria-hidden="true">{children}</span>
+      <span className="sr-only">{text}</span>
+    </span>
+  );
+}
+
 /** The query answered and there is nothing in it: not a failure, so two plain words (objectstack#42555). */
 function NoRows() {
   const tt = useSafeTranslate();
@@ -1517,7 +1535,7 @@ function DatasetReportTable({
                       data-testid={cellDrills(measure) ? 'dataset-drill-cell' : undefined}
                       onClick={cellDrills(measure) ? () => drill(state.rows[i], i, prefix, line.members, [measure]) : undefined}
                     >
-                      {fmt(measure, total?.[measure])}
+                      <TotalText reason={totalNotAdded(state.totals, prefix, measure)}>{fmt(measure, total?.[measure])}</TotalText>
                     </td>
                   ))}
                 </tr>
@@ -1562,7 +1580,9 @@ function DatasetReportTable({
               )}
               {values.map((measure) => (
                 <td key={measure} className="px-2 py-1 tabular-nums whitespace-nowrap">
-                  {formatMeasure(grandTotal[measure], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                  <TotalText reason={totalNotAdded(state.totals, [], measure)}>
+                    {formatMeasure(grandTotal[measure], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                  </TotalText>
                 </td>
               ))}
             </tr>
@@ -2926,7 +2946,9 @@ function DatasetMatrixTable({
                     className="px-2 py-1 text-right tabular-nums whitespace-nowrap font-medium"
                     data-testid="matrix-row-total"
                   >
-                    {formatMeasure(rowTotalById.get(rh.id)?.[measure], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                    <TotalText reason={totalNotAdded(state.totals, rows, measure)}>
+                      {formatMeasure(rowTotalById.get(rh.id)?.[measure], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                    </TotalText>
                   </td>
                 ))}
             </tr>
@@ -2940,7 +2962,9 @@ function DatasetMatrixTable({
               )}
               {cellCols.map((cc) => (
                 <td key={`${cc.col.id}-${cc.measure}`} className="px-2 py-1 text-right tabular-nums whitespace-nowrap">
-                  {formatMeasure(colTotalById.get(cc.col.id)?.[cc.measure], measureField(cc.measure)?.format, measureField(cc.measure)?.currency, measureField(cc.measure)?.percentScale, displayLocale)}
+                  <TotalText reason={totalNotAdded(state.totals, columnsAcross, cc.measure)}>
+                    {formatMeasure(colTotalById.get(cc.col.id)?.[cc.measure], measureField(cc.measure)?.format, measureField(cc.measure)?.currency, measureField(cc.measure)?.percentScale, displayLocale)}
+                  </TotalText>
                 </td>
               ))}
               {showTotalCol &&
@@ -2950,7 +2974,9 @@ function DatasetMatrixTable({
                     className="px-2 py-1 text-right tabular-nums whitespace-nowrap"
                     data-testid="matrix-grand-total"
                   >
-                    {formatMeasure(grandTotal?.[measure], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                    <TotalText reason={totalNotAdded(state.totals, [], measure)}>
+                      {formatMeasure(grandTotal?.[measure], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                    </TotalText>
                   </td>
                 ))}
             </tr>

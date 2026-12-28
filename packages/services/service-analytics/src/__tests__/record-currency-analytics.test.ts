@@ -14,7 +14,7 @@
  * - The cube door refuses a `sum` / `avg` / `min` / `max` over the amount that
  *   does not group by the code field — `INVALID_FIELD` / 400 with the member,
  *   the column and its object — before anything is read. A `totals` grand
- *   total is such an aggregate too. `count` reads no amount and is served.
+ *   total over it is answered empty (#46447). `count` reads no amount and is served.
  * - Both of the above on both strategies (`NativeSQLStrategy`, the plugin's
  *   own capabilities; `ObjectQLStrategy`, narrowed to the engine aggregate),
  *   and the column on the draft-preview path, which shares the one
@@ -203,7 +203,6 @@ describe('[ADR-0144 M0-3] analytics over a record-currency amount', () => {
       for (const [label, selection] of [
         ['grouped by another dimension only', { dimensions: ['region'], measures: ['total'] }],
         ['not grouped at all (a KPI)', { measures: ['largest'] }],
-        ['a totals grand total over the amount', { dimensions: ['currency'], measures: ['total'], totals: { groupings: [[]] } }],
       ] as const) {
         it(`${label}: refused INVALID_FIELD / 400 before anything is read`, async () => {
           const before = { ...reads };
@@ -214,12 +213,19 @@ describe('[ADR-0144 M0-3] analytics over a record-currency amount', () => {
           expect(err.param).toBe('measures');
           expect(err.field).toBe('amount');
           expect(err.object).toBe(OBJECT);
-          if (label !== 'a totals grand total over the amount') {
-            expect(reads.rawSql - before.rawSql).toBe(0);
-            expect(reads.aggregate - before.aggregate).toBe(0);
-          }
+          expect(reads.rawSql - before.rawSql).toBe(0);
+          expect(reads.aggregate - before.aggregate).toBe(0);
         });
       }
+
+      // [#46447] Never added up over currencies, and no refusal of the rows beside it.
+      it('a totals grand total over the amount: empty, and named with the reason', async () => {
+        const result = await services[face]!.queryDataset(
+          DATASET, { dimensions: ['currency'], measures: ['total'], totals: { groupings: [[]] } } as never, CTX,
+        );
+        expect(result.rows.length).toBeGreaterThan(1);
+        expect(result.totals).toEqual([{ dimensions: [], rows: [{ total: null }], notAdded: { total: 'currency' } }]);
+      });
 
       it('a count over the record-currency object is served ungrouped, with neither currency key', async () => {
         const result = await services[face]!.queryDataset(DATASET, { measures: ['invoices'] }, CTX);
