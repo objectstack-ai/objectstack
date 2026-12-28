@@ -2788,7 +2788,9 @@ export class UpdateFacet {
                    if (noOpUpdate) {
                      result = 0;
                    } else {
-                     const matchedOnly = asksForUnit(hooksAndFunctionsHost.of(this.facade), ['beforeUpdate', 'afterUpdate'], object, [hookContext.input.data]) === 'savepoint';
+                     // [ADR-0172 D2] Whatever it carries: a hook that names fields opens no unit for the others, and follows them all the same.
+                     const matchedOnly = driver.supports?.lockRows === true
+                       && asksForUnit(hooksAndFunctionsHost.of(this.facade), ['beforeUpdate', 'afterUpdate'], object, [], true) === 'savepoint';
                      // [#44795] As on the by-id branch: the records its links name stay.
                      const outcome = await writeHoldingReferences({
                        engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, messages: updateMsgCtx,

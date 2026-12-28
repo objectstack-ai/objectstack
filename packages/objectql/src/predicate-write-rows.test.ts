@@ -223,4 +223,12 @@ describe('[ADR-0172 D2] an update whose hook has to follow every row it writes (
       expect(s.store.get('late')).toEqual({ id: 'late', is_low: false });
     }
   });
+
+  it('nor a row of the first read that no longer matched when it was settled', async () => {
+    for (const idLimit of [1, 500]) {
+      const s = scene(3, [], LOCKS, { idLimit, matchedOnly: true, settled: [{ id: 'r0' }, { id: 'r2' }] });
+      expect((await s.run()).result).toBe(2);
+      expect(s.store.get('r1')).toEqual({ id: 'r1', is_low: false });
+    }
+  });
 });

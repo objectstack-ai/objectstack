@@ -73,7 +73,8 @@ export interface PredicateWrite {
   /**
    * [ADR-0172 D2] Write none but rows of `matched`, however many they are: an
    * `after*` hook must follow every row this update writes, and one that came to
-   * match since the read would be written without it. For a driver that locks rows.
+   * match since the read would be written without it. Of `settled` it writes those that
+   * are in both. For a driver that locks rows.
    */
   matchedOnly?: boolean;
   /** The driver's `updateMany` / `deleteMany`, bound to the payload. */
@@ -91,7 +92,8 @@ export interface PredicateWriteOutcome {
 export async function writeMatchedRows(w: PredicateWrite): Promise<PredicateWriteOutcome> {
   const { matched, ast, driverOptions, settled } = w;
   if (settled) {
-    const rows = w.matchedOnly && matched ? matched : settled;
+    const heard = w.matchedOnly && matched ? new Set(matched.map((row) => String(row?.id))) : undefined;
+    const rows = heard ? settled.filter((row) => heard.has(String(row?.id))) : settled;
     if (rows.length === 0) return { result: 0, written: matched && [] };
     const result = w.matchedOnly && rows.length > w.idLimit
       ? await writeInSlices(w, rows, driverOptions)

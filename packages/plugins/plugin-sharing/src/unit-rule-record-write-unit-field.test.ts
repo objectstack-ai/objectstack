@@ -101,6 +101,23 @@ for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
       expect(await t.owed()).toBe(false);
     }, 60_000);
 
+    it('a bulk update that leaves the field alone writes no record it did not follow, past what one statement names', async () => {
+      await boot();
+      await t.unitFieldRule();
+      await t.deals(600, 'open', { unit: EAST });
+      await t.by.insert({ id: 'late', unit_id: EAST, owner_id: 'u_next' });
+      await t.evaluate();
+      expect(await t.shared()).toHaveLength(601);
+      // Once the update has read the records it matches, another server makes one more match.
+      t.one.ql.registerHook('beforeUpdate', async (ctx: any) => {
+        if (ctx.dispatch.index === 0) await t.byOther.update('late', { owner_id: 'u_owner' });
+      }, { object: DEAL });
+      await t.by.updateWhere({ owner_id: 'u_owner' }, { stage: 'closed' });
+      expect(await t.record('late')).toMatchObject({ owner_id: 'u_owner', stage: 'open' });
+      expect(await t.read(DEAL, { stage: 'closed' })).toHaveLength(600);
+      expect(await t.shared()).toEqual([`late ${EAST}`]);
+    }, 60_000);
+
     it('a record that moves to another organization leaves no row of the one it left', async () => {
       await boot({ declared: [declaredRule({ recipientType: 'field', recipientId: 'unit_id', expandAs: 'business_unit' } as never)], organizations: [ORG, ORG_B] });
       await t.unitFieldRule();
