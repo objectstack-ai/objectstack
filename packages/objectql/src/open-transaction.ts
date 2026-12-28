@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { SavepointHandles } from './unit-detach.js';
+import type { SavepointHandles, UnitCommitQueue } from './unit-detach.js';
 
 /**
  * Where a write stands with respect to a transaction, for code that acts
@@ -57,7 +57,13 @@ export function openTransactionKind(engine: unknown, threaded?: unknown): OpenTr
 }
 
 /** A unit entry as the engine's ambient store and its unit ledger hold it. */
-interface UnitEntry extends SavepointHandles { transaction?: unknown; scope?: unknown; savepoint?: boolean; separate?: boolean }
+interface UnitEntry extends SavepointHandles {
+  transaction?: unknown;
+  scope?: unknown;
+  commitQueue?: UnitCommitQueue;
+  savepoint?: boolean;
+  separate?: boolean;
+}
 
 /**
  * [ADR-0172 D2] Is the ambient unit the savepoint of a write that named a handle the
@@ -70,6 +76,21 @@ interface UnitEntry extends SavepointHandles { transaction?: unknown; scope?: un
 export function inSeparateTransaction(engine: unknown): boolean {
   const unit = (engine as TransactionJoinableEngine | undefined)?.txStore?.getStore();
   return unit?.transaction !== undefined && unit.separate === true;
+}
+
+/**
+ * [ADR-0172 D2] What work left now for the commit of the ambient unit shares its fate
+ * with (`runAwaitedAfterOpenUnitsCommit`): the same object for every write whose work is
+ * released or dropped together, so a caller may leave one piece of work for all of them
+ * and key it here (weakly). The savepoints of `runInSavepoint` and of hook bodies answer
+ * their transaction's, although each has a handle of its own; the savepoint of a write
+ * that asks with `'savepoint'` keeps its work apart and answers its own.
+ *
+ * `undefined` when no unit is open, it has settled, or nobody tells the engine how it ends.
+ */
+export function openCommitGroup(engine: unknown): object | undefined {
+  const queue = (engine as TransactionJoinableEngine | undefined)?.txStore?.getStore()?.commitQueue;
+  return queue?.pending ? queue : undefined;
 }
 
 interface TransactionJoinableEngine {

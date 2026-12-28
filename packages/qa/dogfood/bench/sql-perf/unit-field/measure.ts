@@ -15,6 +15,9 @@
  *
  *   off    no rule of this kind is served and none of the hooks is bound, as before them
  *   on     such rules are served and the hooks are bound
+ *
+ * With `OS_TEST_BENCH_RULE=names-its-unit` the rule names the unit itself, as today's rules
+ * do, to compare the two.
  */
 import { writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
@@ -183,8 +186,10 @@ export class UnitFieldBench {
     const tenant = this.member.tenantId ?? null;
     for (const id of UNITS) await this.driver.create('sys_business_unit', { id, name: id, kind: 'department', active: true, organization_id: tenant });
     await this.driver.create('sys_sharing_rule', {
-      id: RULE, organization_id: tenant, name: RULE, label: RULE, object_name: RULED, criteria_json: '{"status":"open"}', recipient_type: 'field',
-      recipient_id: 'unit', recipient_expand_as: 'business_unit', access_level: 'read', active: true, managed_by: 'admin', customized: false,
+      id: RULE, organization_id: tenant, name: RULE, label: RULE, object_name: RULED, criteria_json: '{"status":"open"}', access_level: 'read', active: true, managed_by: 'admin', customized: false,
+      ...(process.env.OS_TEST_BENCH_RULE === 'names-its-unit'
+        ? { recipient_type: 'business_unit', recipient_id: UNITS[0] }
+        : { recipient_type: 'field', recipient_id: 'unit', recipient_expand_as: 'business_unit' }),
     });
     // Written through the engine once, so that the plugin binds what it binds on an object with a rule.
     await this.engine.update('sys_sharing_rule', { id: RULE, description: 'bench' }, { context: SYSTEM });

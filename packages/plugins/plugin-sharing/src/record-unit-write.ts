@@ -33,7 +33,7 @@
  */
 
 import { currentBatch } from '@objectstack/core';
-import { inSeparateTransaction, openTransactionKind, runInSavepoint } from '@objectstack/objectql';
+import { inSeparateTransaction, openCommitGroup, openTransactionKind, runInSavepoint } from '@objectstack/objectql';
 import type { DriverQuery, SharingRuleRow } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
@@ -88,7 +88,7 @@ interface Attempt {
 
 export class RecordUnitWrite {
   private readonly writes = new WeakMap<object, OneWrite>();
-  /** By transaction, as the handle its statements are sent on: the objects that a save in it found no rule on. */
+  /** By transaction, as what is left for its commit is kept by: the objects that a save in it found no rule on. */
   private readonly ruleless = new WeakMap<object, Set<string>>();
   private readonly patience = new WeakMap<object, Patience>();
 
@@ -133,10 +133,10 @@ export class RecordUnitWrite {
       await this.leaveToAPass(object, records, write, one);
       return;
     }
-    let handle: object;
+    // ⛔ Not the handle: in a server every hook body has a savepoint, and so a handle, of its own.
+    const together = openCommitGroup(engine) ?? {};
     try {
-      handle = await engine.transaction(async (context) => (context as { transaction?: unknown }).transaction, SYSTEM_CTX, { require: true }) as object;
-      const none = stateOf(this.ruleless, handle, () => new Set<string>());
+      const none = stateOf(this.ruleless, together, () => new Set<string>());
       if (!none.has(object)) {
         const rules = await this.host.recordRulesOn(object);
         if (rules.length > 0) {
@@ -149,8 +149,7 @@ export class RecordUnitWrite {
       await this.notSettled(object, records, null, write, one, error);
       return;
     }
-    // ⛔ Shared by the writes on one handle alone: a savepoint that is undone takes the look it asked for with it.
-    await repeatAfterCommit(engine, { dispatch: { scope: handle } }, `record-unit-write:${object}:${added ? 'added' : 'updated'}`, records, (ids) => (
+    await repeatAfterCommit(engine, { dispatch: { scope: together } }, `record-unit-write:${object}:${added ? 'added' : 'updated'}`, records, (ids) => (
       this.followCommitted(object, [...ids], {}, patience, added)
     ));
   }

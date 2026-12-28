@@ -441,12 +441,24 @@ for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
           await t.by.update('d0', { stage: 'closed' });
           expect(await t.shared()).toEqual([`d0 ${EAST}`]);
           t.one.reads.length = 0;
-          for (let i = 3; i < 9; i += 1) await insertIn(`d${i}`);
+          // Each in a savepoint of its own, as a server runs every hook body of a batch.
+          for (let i = 3; i < 9; i += 1) await runInSavepoint(t.one.ql, () => insertIn(`d${i}`));
           looks = t.one.reads.filter((read) => read === 'find sys_sharing_rule').length;
         });
         expect(looks).toBe(0);
         expect(await t.shared()).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((i) => `d${i} ${EAST}`));
         expect(reported()).toEqual([]);
+      });
+
+      it('where there is no rule, the saves of a transaction ask for them once in it and once after it', async () => {
+        await boot();
+        const looks = () => t.one.reads.filter((read) => read === 'find sys_sharing_rule').length;
+        t.one.reads.length = 0;
+        await committed(async () => {
+          for (let i = 0; i < 6; i += 1) await runInSavepoint(t.one.ql, () => insertIn(`d${i}`));
+          expect(looks()).toBe(1);
+        });
+        expect(looks()).toBe(2);
       });
     });
   });
