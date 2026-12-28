@@ -66,6 +66,7 @@ const CAPS: Array<{ key: keyof ObjectPermission; short: string; long: string; da
   { key: 'allowRead', short: 'R', long: 'engine.permissionPreview.cap.read' },
   { key: 'allowEdit', short: 'U', long: 'engine.permissionPreview.cap.edit' },
   { key: 'allowDelete', short: 'D', long: 'engine.permissionPreview.cap.delete' },
+  { key: 'allowDeleteOwn', short: 'DO', long: 'engine.permissionPreview.cap.deleteOwn' },
   { key: 'allowExport', short: 'E', long: 'engine.permissionPreview.cap.export' },
   { key: 'allowTransfer', short: 'T', long: 'engine.permissionPreview.cap.transfer' },
   // Restore / Purge were removed with their authoring columns (objectui#6595):
@@ -78,13 +79,14 @@ const CAPS: Array<{ key: keyof ObjectPermission; short: string; long: string; da
 ];
 
 /** Access-depth axis (ADR-0057), narrowest first — also the widening order. */
-const SCOPE_ORDER: ObjectAccessScope[] = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'];
+const SCOPE_ORDER: ObjectAccessScope[] = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org'];
 /** The access-scope enum values, compacted — identifiers, the same in every locale. */
 const SCOPE_LABEL: Record<ObjectAccessScope, string> = {
   own: 'own',
   own_and_reports: 'own+reports',
   unit: 'unit',
   unit_and_below: 'unit+below',
+  company: 'company',
   org: 'org',
 };
 
@@ -128,7 +130,7 @@ function findWarnings(objects: Record<string, ObjectPermission>): Warning[] {
   const out: Warning[] = [];
   for (const [obj, p] of Object.entries(objects)) {
     if (p.allowEdit && !p.allowRead) out.push({ object: obj, messageKey: 'engine.permissionPreview.warn.editWithoutRead' });
-    if (p.allowDelete && !p.allowRead) out.push({ object: obj, messageKey: 'engine.permissionPreview.warn.deleteWithoutRead' });
+    if ((p.allowDelete || p.allowDeleteOwn) && !p.allowRead) out.push({ object: obj, messageKey: 'engine.permissionPreview.warn.deleteWithoutRead' });
     if (p.modifyAllRecords && !p.viewAllRecords) {
       out.push({ object: obj, messageKey: 'engine.permissionPreview.warn.modifyAllWithoutViewAll' });
     }

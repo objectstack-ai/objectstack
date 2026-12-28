@@ -6,7 +6,7 @@
  * one of those sections.
  *
  * The Details tab's `record:details` block ends in `{ group: '*' }`, which
- * draws every field no other section of the block names, so `hideFields` has to
+ * draws every field no other section of the page names, so `hideFields` has to
  * name each field of the object that the page leaves out. A field the object
  * gains later and the page does not hide would show up on every deployment.
  *

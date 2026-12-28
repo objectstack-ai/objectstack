@@ -199,6 +199,42 @@ describe('approval override audit marker (#4466)', () => {
 
     const row = (await svc.listActions(req.id, SYS)).at(-1)!;
     expect(row).toMatchObject({ action: 'reassign', reassign_to: 'u7', via_override: true });
+    // The slot handed over is the pending approver's: the admin held none.
+    expect([row.reassign_from, row.acted_as ?? null, row.actor_id]).toEqual(['u9', null, 'root']);
+  });
+
+  it('records a slot the caller NAMES, and a system call\'s own actor, as handed over', async () => {
+    const named = await svc.openNodeRequest(staffedInput(), SUBMITTER) as ApprovalRequestRow;
+    await svc.reassign(named.id, { actorId: 'root', from: 'u9', to: 'u7' }, ADMIN);
+    expect((await svc.listActions(named.id, SYS)).at(-1)).toMatchObject({ reassign_from: 'u9', reassign_to: 'u7', via_override: true });
+
+    // A system caller is no administrator moving a request: the slot is the
+    // actor it names, on the slate or not, as before.
+    const system = await svc.openNodeRequest(
+      staffedInput({ recordId: 'opp2', runId: 'run_2', record: { id: 'opp2', amount: 100 } }), SUBMITTER,
+    ) as ApprovalRequestRow;
+    await svc.reassign(system.id, { actorId: 'sweeper', to: 'u7' }, SYS);
+    expect((await svc.listActions(system.id, SYS)).at(-1)).toMatchObject({ reassign_from: 'sweeper', reassign_to: 'u7' });
+  });
+
+  it.each(['unanimous', 'per_group'] as const)('hands on what the last pending slot counts for: the new approver completes a %s step', async (behavior) => {
+    const req = await svc.openNodeRequest(staffedInput({
+      config: { approvers: [{ type: 'user' as const, value: 'u9', group: 'finance' }], behavior, lockRecord: true },
+    }), SUBMITTER) as ApprovalRequestRow;
+    await svc.reassign(req.id, { actorId: 'root', to: 'u7' }, ADMIN);
+    const NEW_APPROVER = { userId: 'u7', tenantId: 't1', positions: [], permissions: [] } as any;
+    const out = await svc.decideNode(req.id, { decision: 'approve', actorId: 'u7' }, NEW_APPROVER);
+    expect([out.finalized, out.request.status, out.request.pending_approvers]).toEqual([true, 'approved', []]);
+  });
+
+  it('names no slot as handed over when nobody was pending', async () => {
+    const req = await svc.openNodeRequest(staffedInput(), SUBMITTER) as ApprovalRequestRow;
+    engine._tables['sys_approval_request'].find((r) => r.id === req.id)!.pending_approvers = null;
+    await svc.reassign(req.id, { actorId: 'root', to: 'u7' }, ADMIN);
+
+    const row = (await svc.listActions(req.id, SYS)).at(-1)!;
+    expect(row).toMatchObject({ action: 'reassign', actor_id: 'root', reassign_to: 'u7', via_override: true });
+    expect(row.reassign_from ?? null).toBeNull();
   });
 
   it('does NOT mark a slot holder handing over their own slot', async () => {
@@ -377,15 +413,15 @@ describe('the override never approves its actor\'s own request', () => {
     const viewerOf = async (ctx: any) => (await svc.getRequest(req.id, ctx))!.viewer as Record<string, unknown>;
     // Reassigning through the override never reaches the submitter (`root`), so it is served as refused.
     expect(await viewerOf(ADMIN)).toEqual({
-      can_act: false, can_send_back: false, is_submitter: true, can_override: true, can_override_approve: false, reassign_refused_user_id: 'root', reassign_refused_user_ids: ['root', 'u9'], superseded: false,
+      can_act: false, can_send_back: false, is_submitter: true, can_override: true, can_override_approve: false, reassign_refused_user_id: 'root', reassign_refused_user_ids: ['root', 'u9'], superseded: false, can_recall_as_editor: false,
     });
     expect(await viewerOf(OTHER_ADMIN)).toEqual({
-      can_act: false, can_send_back: false, is_submitter: false, can_override: true, can_override_approve: true, reassign_refused_user_id: 'root', reassign_refused_user_ids: ['root', 'u9'], superseded: false,
+      can_act: false, can_send_back: false, is_submitter: false, can_override: true, can_override_approve: true, reassign_refused_user_id: 'root', reassign_refused_user_ids: ['root', 'u9'], superseded: false, can_recall_as_editor: false,
     });
     expect((await viewerOf(SYS)).can_override_approve).toBe(true);
     // The slot holder approves through `can_act`; the override flag is not theirs.
     expect(await viewerOf(DESIGNATED)).toEqual({
-      can_act: true, can_send_back: false, is_submitter: false, can_override: false, can_override_approve: false, reassign_refused_user_id: null, reassign_refused_user_ids: ['u9'], superseded: false,
+      can_act: true, can_send_back: false, is_submitter: false, can_override: false, can_override_approve: false, reassign_refused_user_id: null, reassign_refused_user_ids: ['u9'], superseded: false, can_recall_as_editor: false,
     });
   });
 });

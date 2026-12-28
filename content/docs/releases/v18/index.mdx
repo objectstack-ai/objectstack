@@ -99,7 +99,11 @@ Move to 18.0.0 first, then through each minor in order.
   and published only when a required reviewer approves it: it sorts below every
   stable version, takes no tag and no GitHub Release, and suits an app that
   needs a fix the day it lands (ADR-0125, amendments of 2026-11-05 and
-  2026-11-06). Before 18.0.0, `next` carried the line's prerelease train,
+  2026-11-06). Since the change of 2026-12-28, after this line ended, a
+  snapshot is versioned `X.Y.Z-next.YYYYMMDD.N`, such as
+  `19.1.0-next.20261228.1`: the stable version it comes before, the UTC date
+  and that day's number. It sorts above every earlier stable version and below
+  `X.Y.Z` itself; pin it exactly. Before 18.0.0, `next` carried the line's prerelease train,
   `18.0.0-next.N`, cut from `main` while Changesets was in pre mode; 18.0.0
   left pre mode, and npm carries no 18.x prerelease after it.
 

@@ -100,7 +100,7 @@ export function NewApiKey({ open, onOpenChange }: { open: boolean; onOpenChange:
           {t('connectAgent.apiKey.showOnce', { name: minted.name })}
         </p>
         <div className="flex items-start gap-2">
-          <pre className="min-w-0 flex-1 whitespace-pre-wrap break-all rounded-md bg-muted px-3 py-2 text-xs">
+          <pre dir="ltr" className="min-w-0 flex-1 whitespace-pre-wrap break-all rounded-md bg-muted px-3 py-2 text-xs">
             <code>{minted.key}</code>
           </pre>
           <CopyButton text={minted.key} variant="default" />

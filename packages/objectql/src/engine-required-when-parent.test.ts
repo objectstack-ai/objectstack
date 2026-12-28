@@ -337,8 +337,8 @@ describe('parent-scoped requiredWhen is enforced server-side (#4977)', () => {
     //
     // [#22519] The resolution is two reads, each ONE batched `find`: the
     // caller's read door (under the caller's own context), then the elevated
-    // read for the headers it returned. The reference guard asks the read door
-    // too, one single-id `find` per supplied header, ahead of its `findOne`.
+    // read for the headers it returned. The reference guard asks the same two
+    // reads once each for the batch too (#45182, `reference-check-batch.ts`).
     const reads: Array<{ object: string; ids: unknown; elevated: boolean }> = [];
     const original = (engine as any).find.bind(engine);
     (engine as any).find = async (name: string, q: any, o?: any) => {
@@ -356,11 +356,11 @@ describe('parent-scoped requiredWhen is enforced server-side (#4977)', () => {
       { invoice: 'INV-SENT', description: 'b', quantity: 1 },
       { invoice: 'INV-DRAFT', quantity: 1 },
     ] as any);
-    expect(headerReads().filter((r) => r.elevated)).toHaveLength(1);
-    expect(headerReads().filter((r) => !r.elevated && naming(2)(r))).toHaveLength(1);
-    // The rest: the reference guard's read door, one per supplied header.
-    expect(headerReads().filter((r) => !r.elevated && naming(1)(r))).toHaveLength(3);
-    expect(headerReads()).toHaveLength(5);
+    // One of each for the resolution, one of each for the reference guard; no
+    // read names a single header.
+    expect(headerReads().filter((r) => r.elevated && naming(2)(r))).toHaveLength(2);
+    expect(headerReads().filter((r) => !r.elevated && naming(2)(r))).toHaveLength(2);
+    expect(headerReads()).toHaveLength(4);
 
     // An object with only record-scoped requirements pays nothing extra.
     engine.registry.registerObject({

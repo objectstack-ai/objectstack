@@ -28,20 +28,31 @@ export interface CellSaveUndo {
   shown: Record<string, unknown>;
 }
 
+/** One landed paste or clear over a range (objectstack#45404), taken back as a whole. */
+export interface RangeSaveUndo {
+  objectName: string;
+  /** Each record it wrote, as {@link CellSaveUndo} keeps one; `row` is the row before the write. */
+  rows: Array<Omit<CellSaveUndo, 'objectName'> & { row: any }>;
+}
+
+export type GridSaveUndo = CellSaveUndo | RangeSaveUndo;
+
+export const isRangeSaveUndo = (entry: GridSaveUndo): entry is RangeSaveUndo => 'rows' in entry;
+
 /** The most saves one grid keeps for Undo; the oldest goes first. */
 export const CELL_UNDO_LIMIT = 50;
 
 /** The grid's saves Undo can take back, newest last. */
 export interface CellUndoStack {
-  push(entry: CellSaveUndo): void;
+  push(entry: GridSaveUndo): void;
   /** Take `entry` off the stack: `false` when it is no longer on it. */
-  take(entry: CellSaveUndo): boolean;
+  take(entry: GridSaveUndo): boolean;
   /** The newest save, or `undefined` when there is none. */
-  peek(): CellSaveUndo | undefined;
+  peek(): GridSaveUndo | undefined;
 }
 
 export function createCellUndoStack(limit = CELL_UNDO_LIMIT): CellUndoStack {
-  const entries: CellSaveUndo[] = [];
+  const entries: GridSaveUndo[] = [];
   return {
     push(entry) {
       entries.push(entry);

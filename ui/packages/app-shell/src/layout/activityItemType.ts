@@ -103,6 +103,14 @@ export interface ActivityItem {
   recordId?: string;
   user: string;
   description: string;
+  /**
+   * The changed record's title as the row serves it to this reader
+   * (`record_label`), present only where `description` does not already name
+   * the record: `useActivityLineText` draws it before what happened. Absent on
+   * a record with no title (plugin-audit then stores the record's id) and on a
+   * row served without its details.
+   */
+  recordTitle?: string;
   timestamp: string;
   /**
    * The row's changed fields as served to this reader (objectstack#40112), read
@@ -302,6 +310,22 @@ export function isOwnPreferenceEditRow(row: Record<string, unknown>): boolean {
 }
 
 /**
+ * The title a surface adds to the row's line ({@link ActivityItem.recordTitle}),
+ * or `undefined` when there is none to add: the row carries none, it is the
+ * record's id (what plugin-audit stores for a record with no title), or the
+ * row's sentence already names the record. A field change's sentence is not
+ * asked: it holds values, and a value may equal the title by chance, so
+ * `useActivityLineParts` answers that row from the changed fields.
+ */
+function recordTitleToAdd(row: Record<string, unknown>, sentence: string, isFieldChange: boolean): string | undefined {
+  if (typeof row.record_label !== 'string') return undefined;
+  const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+  const title = oneLine(row.record_label);
+  if (title === '' || title === String(row.record_id ?? '')) return undefined;
+  return !isFieldChange && oneLine(sentence).includes(title) ? undefined : title;
+}
+
+/**
  * One raw `sys_activity` row -> one {@link ActivityItem}, or `null` when the
  * row is not something these surfaces can show.
  *
@@ -329,6 +353,7 @@ export function activityRowToActivityItem(row: unknown): ActivityItem | null {
   const detailsWithheld = activityRowDetailsWithheld(r);
   if (description.length === 0 && !detailsWithheld) return null;
   const fieldChanges = activityFieldChangesOf(r);
+  const recordTitle = detailsWithheld ? undefined : recordTitleToAdd(r, description, fieldChanges !== undefined);
   return {
     id: String(r.id),
     type: activityItemTypeOf(r.type),
@@ -336,6 +361,7 @@ export function activityRowToActivityItem(row: unknown): ActivityItem | null {
     recordId: r.record_id != null ? String(r.record_id) : undefined,
     user: String(r.actor_name ?? ''),
     description: String(r.summary ?? ''),
+    ...(recordTitle ? { recordTitle } : {}),
     timestamp: activityRowTimestamp(r),
     ...(fieldChanges ? { fieldChanges } : {}),
     ...(detailsWithheld ? { detailsWithheld: true } : {}),

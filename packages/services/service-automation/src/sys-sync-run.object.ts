@@ -24,7 +24,9 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * - **The read position.** A datasource pull commits the canon-step position it
  *   reached at each window's end (ADR-0153 D2, invariants 8 and 9) into
  *   `watermark_committed`, and the next pull of the same mapping in the same
- *   organization starts there (`full: true` excepted). A connector pull with a
+ *   organization starts there (`full: true` excepted), or `rereadSeconds` /
+ *   `rereadAmount` below it when the mapping declares one: `watermark_from` is
+ *   where the read began, and the stored position never moves back. A connector pull with a
  *   `watermark` commits once, after its last page: the highest value it wrote, on a date
  *   target never past the instant the read began. A mapping is addressed
  *   by `(package, name)` (ADR-0150 D3), so the position is kept per holder
@@ -75,8 +77,9 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *   `./sync-purge.ts`) is the pull's opposite, and the two must never run at
  *   once, so both open their row here first and then look for the other's:
  *   `operation` says which a row is. A purge row commits no position; it takes
- *   the mapping's position away, and the open refused rows with it
- *   (`holds_position` false on its runs).
+ *   the position of every mapping on its target away, and the open refused
+ *   rows with it (`holds_position` false on their runs), and a pull it ran
+ *   beside commits a position that is recorded but not held.
  *
  * Writers: the automation plugin's pull (`./connector-pull.ts`,
  * `./datasource-pull.ts`), its purge and its boot close, under a system context.
@@ -148,7 +151,7 @@ export const SysSyncRun = ObjectSchema.create({
       description: "'pull': the rows were copied from the source; 'purge': the rows of one mapping were removed for good; 'purge_without_package': the rows of a mapping's name that say no app, written before the platform recorded which app the mapping comes from, were removed for good; 'purge_without_source': the rows that name no mapping were removed for good.",
     }),
 
-    // [ADR-0153 D4] Who asked for a purge. Text, not a lookup: the record of
+    // [ADR-0153 D4, D7] Who asked for a purge, or started a pull. Text, not a lookup: the record of
     // the act must not change when the user does.
     requested_by: Field.text({
       label: 'Requested By',
@@ -156,7 +159,7 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 255,
       group: 'Identity',
-      description: 'The user who asked for the purge. Empty for a pull.',
+      description: 'The user who asked for the purge or started the pull. Empty for a pull that ran on its schedule.',
     }),
 
     // [ADR-0153 D7, ADR-0150 D3] The package that holds the mapping `mapping`
@@ -231,7 +234,7 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 255,
       group: 'Identity',
-      description: 'The background job run that started this pull, as the job run history names it. Empty when no job started the pull, and when the job service that ran it keeps no run history (it wrote no run row to name).',
+      description: 'The background job run that started this pull, as the job run history names it. Empty when no job run started the pull (also when a person started the job by hand), and when the job service that ran it keeps no run history (it wrote no run row to name).',
     }),
 
     // [ADR-0153 D7] Why the job run that drove the pull started.
@@ -240,7 +243,7 @@ export const SysSyncRun = ObjectSchema.create({
       required: false,
       readonly: true,
       group: 'Identity',
-      description: "Why the job run started: 'schedule', on its schedule; 'manual', when someone ran the job now. Empty when no job started the pull, or the job service sent no trigger.",
+      description: "Why the pull started: 'schedule', on its job's schedule; 'manual', when someone started it now. Empty when no job started the pull, or the job service sent no trigger.",
     }),
 
     status: Field.select([
@@ -254,7 +257,7 @@ export const SysSyncRun = ObjectSchema.create({
       defaultValue: 'running',
       readonly: true,
       group: 'State',
-      description: "'completed': every row read was written, and no row an earlier pull refused is left; 'degraded': the pull ended, but the import runner refused some rows (`refused_count`), or rows an earlier pull refused are still not written (`open_refused_count`); 'failed': the pull was refused or stopped (`failure_reason`).",
+      description: "'completed': every row read was written, and no row an earlier pull refused is left; 'degraded': the pull ended, but the import runner refused some rows (`refused_count`), or rows an earlier pull refused are still not written (`open_refused_count`), or a connector source's answer held nothing at the mapping's `paging.nextPath`, so the source may have more records than were read; 'failed': the pull was refused or stopped (`failure_reason`).",
     }),
 
     started_at: Field.datetime({ label: 'Started At', required: true, readonly: true, group: 'State' }),
@@ -308,7 +311,9 @@ export const SysSyncRun = ObjectSchema.create({
       scale: 0,
       defaultValue: 0,
       group: 'Outcome',
-      description: 'Rows this pull marked deleted at the source (`_sync_deleted_at`): gone from a complete full read, or carrying the source\'s `deletedField` value.',
+      description:
+        'Rows this pull marked deleted at the source: gone from a complete full read, or carrying the ' +
+        "source's `deletedField` value.",
     }),
 
     cleared_deleted_count: Field.number({
@@ -318,7 +323,9 @@ export const SysSyncRun = ObjectSchema.create({
       scale: 0,
       defaultValue: 0,
       group: 'Outcome',
-      description: 'Rows whose deleted mark (`_sync_deleted_at`) this pull cleared, because it read them again and the source did not say they are deleted.',
+      description:
+        'Rows whose deleted mark this pull cleared, because it read them again and the source did not say ' +
+        'they are deleted.',
     }),
 
     deletes: Field.text({
@@ -327,7 +334,7 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 64,
       group: 'Outcome',
-      description: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked through the source's deletedField), 'ignored' (deletePolicy: 'ignore'), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared' or 'rows refused' (and 'pages not followed' on a run recorded before a connector pull read every page). 'unjudged, deletedField not seen' is any pull that declares deletedField and read rows of which none carried it, so they all read as not deleted (a full pull that is unjudged for one of the reasons above records that reason instead): ordinary for a source that sends the flag on deleted rows only, and otherwise a sign that the source dropped the field, most of all when `cleared_deleted_count` is not 0. Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes.",
+      description: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked through the source's deletedField), 'ignored' (deletePolicy: 'ignore'), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared', 'next page marker not found' (the answer held nothing at `paging.nextPath`: the path may be misspelt) or 'rows refused' (and 'pages not followed' on a run recorded before a connector pull read every page). 'unjudged, deletedField not seen' is any pull that declares deletedField and read rows of which none carried it, so they all read as not deleted (a full pull that is unjudged for one of the reasons above records that reason instead): ordinary for a source that sends the flag on deleted rows only, and otherwise a sign that the source dropped the field, most of all when “Marks Cleared” is not 0. Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes.",
     }),
 
     // [ADR-0153 D2 invariant 11, D3] Read with the delete judgment.
@@ -377,7 +384,13 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 64,
       group: 'Outcome',
-      description: "Whether the pull judged that the source still has every field its mapping reads: 'judged' (they are all there), or 'unjudged, …' with the reason: 'incremental pull' (a connector pull that read only what changed, from a source that declares no response shape), 'no rows read', or 'columns not readable' (neither a read nor the driver's introspection could say). A pull that can judge the source's columns judges the deletedField one with them. Empty when the pull failed; one that found a field gone fails with the reason source_column_missing.",
+      description:
+        "Whether the pull judged that the source still has every field its mapping reads: 'judged' (they " +
+        "are all there), or 'unjudged, …' with the reason: 'incremental pull' (a connector pull that read " +
+        "only what changed, from a source that declares no response shape), 'no rows read', or 'columns not " +
+        "readable' (neither a read nor the driver's introspection could say). A pull that can judge the " +
+        "source's columns judges the deletedField one with them. Empty when the pull failed; one that found " +
+        'a field gone fails, and “Failure Reason” says so.',
     }),
 
     watermark_field: Field.text({
@@ -395,7 +408,7 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 64,
       group: 'Position',
-      description: 'Where the pull started reading: the position the last committed run stored. When none is stored, a datasource pull (and every one that declares `full: true`) starts at `watermark.start`, and a connector pull reads from the source\'s start and leaves this empty. An ISO date-time, an ISO date or a number, or the text a connector source\'s target field holds.',
+      description: 'Where the pull started reading: the position the last committed run stored, less the stretch the mapping declares to read again (`rereadSeconds` or `rereadAmount`), if any. When none is stored, a datasource pull (and every one that declares `full: true`) starts at `watermark.start`, and a connector pull reads from the source\'s start and leaves this empty. An ISO date-time, an ISO date or a number, or the text a connector source\'s target field holds.',
     }),
 
     watermark_committed: Field.text({
@@ -406,7 +419,7 @@ export const SysSyncRun = ObjectSchema.create({
       group: 'Position',
       // [ADR-0153 D2, invariants 8 and 9] Committed only at a window's end; on
       // a connector source once, after its last page.
-      description: "The read position this run committed, at its last finished window or, on a connector source, after its last page (there, on a date target, never past the moment the read began): the next pull of the same mapping in this organization starts there, when it reads the same source and field into the same target. Empty when the run committed none: it wrote no row, it is a full pull of a connector source, or a connector pull stopped before its last page.",
+      description: "The read position this run committed, at its last finished window or, on a connector source, after its last page (there, on a date target, never past the moment the read began): the next pull of the same mapping in this organization starts there, less the stretch the mapping declares to read again, when it reads the same source and field into the same target. Empty when the run committed none: it wrote no row, or only rows below the position it resumed from, it is a full pull of a connector source, a connector pull stopped before its last page, or its first answer held no next-page marker.",
     }),
 
     committed_at: Field.datetime({
@@ -432,7 +445,9 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 64,
       group: 'Outcome',
-      description: "Why a failed run ended: the pull's refusal reason (e.g. 'sync_bounds_not_pushed'), 'interrupted' for a run a stopped server left running, or 'failed'.",
+      description:
+        'Why a failed run ended: the code of the refusal if the sync was refused, `interrupted` if the ' +
+        'server stopped while it was running, otherwise `failed`.',
     }),
 
     failure: Field.textarea({

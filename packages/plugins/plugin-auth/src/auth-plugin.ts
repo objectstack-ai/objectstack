@@ -7,7 +7,11 @@ import {
   PluginContext,
   IHttpServer,
   isCloudManaged,
+  storedSessionReadInput,
+  admittingSessionAsk,
+  isAdmittingSessionEndedError,
   resolveRequestExecutionContext,
+  AuthzStoreUnavailableError,
   isAuthzStoreUnavailableError,
   isApiKeyLifecycleRefusalError,
   AUTHZ_STORE_UNAVAILABLE_CODE,
@@ -15,6 +19,8 @@ import {
   AUTHZ_STORE_UNAVAILABLE_STATUS,
   publicOriginService,
   runAfterBoot,
+  runBesideBoot,
+  storedHookRow,
   type RequestAuthService,
 } from '@objectstack/core';
 import { registerAuthBaseUrl } from './auth-public-origin.js';
@@ -53,7 +59,8 @@ import { inProcessSessionReadInput, resolveThrownHttpError, INTERNAL_ERROR_MESSA
 // [#32637] The private per-kernel route table `auth.handleRequest` answers through.
 import { Hono } from 'hono';
 import { postureEnforcesWall, type OrgScopingEntitlement } from '@objectstack/spec/security';
-import type { AuthSessionApi, IDataEngine, IEmailService, II18nService, IObjectQLEngine, ISmsService } from '@objectstack/spec/contracts';
+import type { AuthSessionApi, IDataEngine, IEmailService, II18nService, IObjectQLEngine, IScreenWatermarkService, ISmsService } from '@objectstack/spec/contracts';
+import { SCREEN_WATERMARK_SERVICE } from '@objectstack/spec/contracts';
 import {
   AuthManager,
   resolveOidcProviderEnabled,
@@ -125,6 +132,7 @@ import { SYS_USER_PROFILE_EDIT_FIELDS } from './sys-user-writable-fields.js';
 import { backfillScimProvisionedIdentitySource } from './scim-identity-source.js';
 import { MANAGED_EXTENSION_EDITABLE_FIELDS } from './managed-extension-fields.js';
 import { runSetInitialPassword } from './set-initial-password.js';
+import { settleTogether } from './settle-together.js';
 import { unlinkedSignInWays } from './unlinked-sign-in.js';
 import { createEngineSsoProviderConfigReader, runRegisterSsoProviderFromForm, runRegisterSamlProviderFromForm, runReadSsoGroupsClaim, runRequestDomainVerification, runSetSsoAttributeMapping, runSetSsoGroupsClaim, runShowSsoAttributeMapping, runShowSsoGroupsClaim, runSsoProviderDeleteImpact, runUpdateSsoProviderFromForm, runVerifyDomain, type AuthRequestHandler, type SsoProviderConfigEngine } from './register-sso-provider.js';
 import { runResendVerificationEmail } from './send-verification-email.js';
@@ -734,12 +742,11 @@ export class AuthPlugin implements Plugin {
    * `start()` registers `kernel:ready` hooks that reach
    * {@link ensureAuthSettingsBound} → {@link bindAuthSettings}, which resolves
    * the `settings` service and reads `getNamespace('auth')`.
-   * `SettingsServicePlugin` binds its data engine from ITS `kernel:ready`
-   * hook, registered in ITS `start()`, so the plugin that starts first
-   * registers the earlier hook and the earlier hook runs first. Start order is
-   * the topological order over these declarations (`resolvePluginOrder`, used
-   * for BOTH phases in `ObjectKernel.bootstrap`), so declaring the edge is
-   * what puts the bind ahead of the read.
+   * `SettingsServicePlugin` lets reads through to its data engine from ITS
+   * `start()`, ahead of every hook (writes open in its `kernel:ready` hook).
+   * Start order is the topological order over these declarations
+   * (`resolvePluginOrder`, used for BOTH phases in `ObjectKernel.bootstrap`),
+   * so declaring the edge is what puts the bind ahead of the read.
    *
    * Without it the order was WRONG on the shipped composition, not merely
    * incidental: `os serve` does `kernel.use(new AuthPlugin(...))` before the
@@ -1094,6 +1101,16 @@ export class AuthPlugin implements Plugin {
     this.declaredAuthOptions = captureDeclaredAuthOptions(authConfig);
     // Initialize auth manager with data engine
     this.authManager = new AuthManager(authConfig);
+    // The screen watermark's switch, on an edition that offers one. Looked up
+    // per session answer: the service may register after this plugin.
+    this.authManager.setScreenWatermarkSource(() => {
+      try {
+        return ctx.getService<IScreenWatermarkService>(SCREEN_WATERMARK_SERVICE);
+      } catch {
+        // Not registered: this edition has no screen watermark.
+        return undefined;
+      }
+    });
     // [#30300] Deleting the last identity provider is judged by the same
     // sign-in method floor as the auth settings save (`sign-in-method-floor.ts`).
     const floorDeps = this.signInMethodFloorDeps(ctx, this.authManager);
@@ -1515,14 +1532,21 @@ export class AuthPlugin implements Plugin {
     // earlier version opened them, during an upgrade too) are ended, so a
     // provider delete ends every session it vouched for
     // (`sso-sign-in-renewal.ts`); every boot, and never throws either.
+    // [#46671] It runs beside the handlers behind it, up to the first one that
+    // reads the grants it may remove: the default-organization bootstrap, and
+    // whatever a later plugin does at this phase.
+    let ssoAccessSwept: Promise<void> | undefined;
     ctx.hook('kernel:ready', async () => {
       let ql: IDataEngine | undefined;
       try { ql = ctx.getService<IDataEngine>('objectql'); } catch { ql = undefined; }
       if (!ql) {
         try { ql = ctx.getService<IDataEngine>('data'); } catch { ql = undefined; }
       }
-      await reportSsoProviderAccessSweep(ql, ctx.logger);
-      await runSsoSignInRenewal(ql, ctx.logger);
+      const engine = ql;
+      ssoAccessSwept = runBesideBoot(ctx, 'kernel:ready', 'auth: access left by deleted SSO providers', async () => {
+        await reportSsoProviderAccessSweep(engine, ctx.logger);
+        await runSsoSignInRenewal(engine, ctx.logger);
+      });
     });
 
     // The two auth SMS topics and the administrator-unlink notice topic,
@@ -1543,12 +1567,13 @@ export class AuthPlugin implements Plugin {
     // API-key lifecycle policy — ONCE, in an internal settings record, so the anchor
     // survives restarts and every node reads the same instant (⛔ never the
     // process start). On `kernel:bootstrapped`, strictly after every
-    // `kernel:ready` handler, because the settings engine binds from one of
-    // them and a write inside that window is refused
+    // `kernel:ready` handler, because settings writes open in one of them and a
+    // write before that is refused
     // (`SETTINGS_ENGINE_NOT_BOUND`). Registered independently of
     // `registerRoutes`: the policy is judged wherever keys are admitted.
+    // [#46671] Nothing else at this phase reads the anchor, so the boot goes on beside it.
     ctx.hook('kernel:bootstrapped', async () => {
-      await this.recordApiKeyPolicyStart(ctx);
+      void runBesideBoot(ctx, 'kernel:bootstrapped', 'auth: API-key policy start', () => this.recordApiKeyPolicyStart(ctx));
     });
 
     // Setup App translations are now loaded by `PlatformObjectsPlugin`
@@ -1928,90 +1953,96 @@ export class AuthPlugin implements Plugin {
     // ⚠️ #11663's re-anchor legs (L2 #11970 / L4 #11974) will rewrite this
     // elevation surface: move THIS call, not the predicate — the message and
     // its controls travel with the module.
+    //
+    // [#46671] It only reads and reports, so the boot goes on beside it. The two
+    // development seeds below create accounts, and wait for it.
+    let signInReported: Promise<void> | undefined;
     ctx.hook('kernel:ready', async () => {
-      let emailSvc: IEmailService | undefined;
-      try { emailSvc = ctx.getService<IEmailService>('email'); } catch { emailSvc = undefined; }
-      // The auth manager's own view: a host can hand a transport straight to
-      // `AuthManager` without ever registering the kernel `email` service, and
-      // the sibling hook below injects the service into it. Reading BOTH makes
-      // this hook's answer independent of hook registration order.
-      let pub: SignInPathConfigView | undefined;
-      try { pub = this.authManager?.getPublicConfig(); } catch { pub = undefined; }
-      const hasEmailTransport = !!emailSvc || !!this.authManager?.hasEmailTransport();
-      const hasFederatedSignIn =
-        (pub?.socialProviders?.length ?? 0) > 0 || pub?.features?.sso === true;
-      // [#12751] The third wiring fact: what the store says about the declared
-      // owner's account. Probed only when the answer can matter (walled +
-      // owner declared + neither transport nor federated sign-in wired), so
-      // every other boot pays nothing. This hook runs BEFORE the dev-seed
-      // hook below (registration order), so the probe reads the pre-seed
-      // store — the predicate's dev-seed clauses are written for exactly
-      // that reading.
-      let ql: IDataEngine | undefined;
-      try { ql = ctx.getService<IDataEngine>('objectql'); } catch { ql = undefined; }
+      signInReported = runBesideBoot(ctx, 'kernel:ready', 'auth: sign-in report', async () => {
+        let emailSvc: IEmailService | undefined;
+        try { emailSvc = ctx.getService<IEmailService>('email'); } catch { emailSvc = undefined; }
+        // The auth manager's own view: a host can hand a transport straight to
+        // `AuthManager` without ever registering the kernel `email` service, and
+        // the sibling hook below injects the service into it. Reading BOTH makes
+        // this hook's answer independent of hook registration order.
+        let pub: SignInPathConfigView | undefined;
+        try { pub = this.authManager?.getPublicConfig(); } catch { pub = undefined; }
+        const hasEmailTransport = !!emailSvc || !!this.authManager?.hasEmailTransport();
+        const hasFederatedSignIn =
+          (pub?.socialProviders?.length ?? 0) > 0 || pub?.features?.sso === true;
+        // [#12751] The third wiring fact: what the store says about the declared
+        // owner's account. Probed only when the answer can matter (walled +
+        // owner declared + neither transport nor federated sign-in wired), so
+        // every other boot pays nothing. This hook runs BEFORE the dev-seed
+        // hook below (registration order), so the probe reads the pre-seed
+        // store — the predicate's dev-seed clauses are written for exactly
+        // that reading.
+        let ql: IDataEngine | undefined;
+        try { ql = ctx.getService<IDataEngine>('objectql'); } catch { ql = undefined; }
 
-      // [#14353] "Can ANYONE sign in?" — asked UNCONDITIONALLY, because it is
-      // independent of all four preconditions below: a deployment that is
-      // unwalled, or declares no owner, or wires an email transport is just as
-      // unrecoverable when it has human rows and no `sys_account` row. This is
-      // the family's ONE store read: the human-population page is paged here
-      // and the answer handed to the walled-owner probe, so no boot pages
-      // `sys_user` twice. Cost on a fresh store is a single bounded page.
-      const reachability = await probeSignInReachability(ql);
-      // [#15074] …and the fact that decides whether "humans, zero accounts" is
-      // a dead end AT ALL on this deployment: does it sign people in through an
-      // identity provider, which needs no `sys_account` row of its own? On a
-      // platform-SSO tenant kernel that population is the HEALTHY one, and the
-      // report's "NOBODY CAN SIGN IN" was false on every boot. The resolver
-      // pays for its bounded provider read only when the answer can change what
-      // is reported; a deployment with no delegated path is untouched and still
-      // reports at `error`.
-      // [#20861] The plugin's own options ride along as the fourth fact: a
-      // handoff route the HOST owns never appears in `pub`, so the host's
-      // `hostSignInHandoff` declaration is the only place the gate can read it.
-      const signInPath = await probeSignInPathWiring(reachability, pub, ql, this.options);
-      const deadEnd = reportIfNoSignInAccountExists(reachability, ctx.logger, signInPath);
+        // [#14353] "Can ANYONE sign in?" — asked UNCONDITIONALLY, because it is
+        // independent of all four preconditions below: a deployment that is
+        // unwalled, or declares no owner, or wires an email transport is just as
+        // unrecoverable when it has human rows and no `sys_account` row. This is
+        // the family's ONE store read: the human-population page is paged here
+        // and the answer handed to the walled-owner probe, so no boot pages
+        // `sys_user` twice. Cost on a fresh store is a single bounded page.
+        const reachability = await probeSignInReachability(ql);
+        // [#15074] …and the fact that decides whether "humans, zero accounts" is
+        // a dead end AT ALL on this deployment: does it sign people in through an
+        // identity provider, which needs no `sys_account` row of its own? On a
+        // platform-SSO tenant kernel that population is the HEALTHY one, and the
+        // report's "NOBODY CAN SIGN IN" was false on every boot. The resolver
+        // pays for its bounded provider read only when the answer can change what
+        // is reported; a deployment with no delegated path is untouched and still
+        // reports at `error`.
+        // [#20861] The plugin's own options ride along as the fourth fact: a
+        // handoff route the HOST owns never appears in `pub`, so the host's
+        // `hostSignInHandoff` declaration is the only place the gate can read it.
+        const signInPath = await probeSignInPathWiring(reachability, pub, ql, this.options);
+        const deadEnd = reportIfNoSignInAccountExists(reachability, ctx.logger, signInPath);
 
-      let ownerAccountState: WalledOwnerAccountState = 'unknown';
-      if (
-        !hasEmailTransport &&
-        !hasFederatedSignIn &&
-        postureEnforcesWall(resolveTenancyPosture()) &&
-        resolvePlatformOwnerEmail()
-      ) {
-        ownerAccountState = await probeWalledOwnerAccountState(ql, {
-          humanUsers: reachability.humanUsers,
-        });
-      }
-      // [#14353] ONE report per boot. A deployment can match both shapes at
-      // once (no accounts AND a declared owner that cannot verify); the
-      // no-sign-in error strictly subsumes the walled-owner warning there —
-      // an owner who cannot reach platform-admin standing is moot when nobody
-      // can sign in at all — so the warning is suppressed rather than stacked
-      // on top of it. When the error did not fire, the warning is untouched.
-      if (!deadEnd) {
-        warnIfWalledOwnerCannotVerify(
-          { hasEmailTransport, hasFederatedSignIn, ownerAccountState, devAdminSeed: this.options.devAdminSeed },
-          ctx.logger,
-        );
-      }
-
-      // [#30300, ruling A] "Is there ANY way to sign in?" — the question the
-      // account report above does not ask: a redeploy that drops the last
-      // identity provider while email and password is off boots a deployment
-      // that serves no sign-in method at all, and said nothing. Said at
-      // `error` in every posture, NEVER refused: a platform-SSO tenant that
-      // signs in through a door this plugin cannot see must keep booting.
-      // Judged after the auth settings are applied, by the same floor as the
-      // settings save (`sign-in-method-floor.ts`).
-      if (this.authManager) {
-        try {
-          await this.ensureAuthSettingsBound(ctx);
-        } catch {
-          // The binding reports its own failure; judge what is in force.
+        let ownerAccountState: WalledOwnerAccountState = 'unknown';
+        if (
+          !hasEmailTransport &&
+          !hasFederatedSignIn &&
+          postureEnforcesWall(resolveTenancyPosture()) &&
+          resolvePlatformOwnerEmail()
+        ) {
+          ownerAccountState = await probeWalledOwnerAccountState(ql, {
+            humanUsers: reachability.humanUsers,
+          });
         }
-        await reportIfNoSignInMethodAtBoot(this.signInMethodFloorDeps(ctx, this.authManager), ctx.logger);
-      }
+        // [#14353] ONE report per boot. A deployment can match both shapes at
+        // once (no accounts AND a declared owner that cannot verify); the
+        // no-sign-in error strictly subsumes the walled-owner warning there —
+        // an owner who cannot reach platform-admin standing is moot when nobody
+        // can sign in at all — so the warning is suppressed rather than stacked
+        // on top of it. When the error did not fire, the warning is untouched.
+        if (!deadEnd) {
+          warnIfWalledOwnerCannotVerify(
+            { hasEmailTransport, hasFederatedSignIn, ownerAccountState, devAdminSeed: this.options.devAdminSeed },
+            ctx.logger,
+          );
+        }
+
+        // [#30300, ruling A] "Is there ANY way to sign in?" — the question the
+        // account report above does not ask: a redeploy that drops the last
+        // identity provider while email and password is off boots a deployment
+        // that serves no sign-in method at all, and said nothing. Said at
+        // `error` in every posture, NEVER refused: a platform-SSO tenant that
+        // signs in through a door this plugin cannot see must keep booting.
+        // Judged after the auth settings are applied, by the same floor as the
+        // settings save (`sign-in-method-floor.ts`).
+        if (this.authManager) {
+          try {
+            await this.ensureAuthSettingsBound(ctx);
+          } catch {
+            // The binding reports its own failure; judge what is in force.
+          }
+          await reportIfNoSignInMethodAtBoot(this.signInMethodFloorDeps(ctx, this.authManager), ctx.logger);
+        }
+      });
     });
 
     // Outside development mode: retire what the development seed issued to
@@ -2024,26 +2055,25 @@ export class AuthPlugin implements Plugin {
       let ql: DevSeedRetirementEngine | undefined;
       try { ql = ctx.getService<DevSeedRetirementEngine>('objectql'); } catch { ql = undefined; }
       const authManager = this.authManager;
-      await retireDevSeedCredentials({
-        engine: ql,
-        authContext: async () => (authManager ? await authManager.getAuthContext() : undefined),
-        logger: ctx.logger,
-      });
-    });
-
-    // Sessions opened as another user before this release end at upgrade:
-    // on `kernel:ready`, so it has settled before the socket opens. Never
-    // fails the boot (`opened-as-sessions-end-at-upgrade.ts`).
-    ctx.hook('kernel:ready', async () => {
-      let ql: OpenedAsUpgradeEngine | undefined;
-      try { ql = ctx.getService<OpenedAsUpgradeEngine>('objectql'); } catch { ql = undefined; }
-      await endOpenedAsSessionsAtUpgrade({ engine: ql, logger: ctx.logger });
+      // Sessions opened as another user before this release end at upgrade, in
+      // the same hook: [#46223] neither needs the other's answer, so the boot waits
+      // for both at once, and for both to end even when the first one fails. That
+      // one never fails the boot (`opened-as-sessions-end-at-upgrade.ts`).
+      await settleTogether([
+        retireDevSeedCredentials({
+          engine: ql,
+          authContext: async () => (authManager ? await authManager.getAuthContext() : undefined),
+          logger: ctx.logger,
+        }),
+        endOpenedAsSessionsAtUpgrade({ engine: ql as OpenedAsUpgradeEngine | undefined, logger: ctx.logger }),
+      ]);
     });
 
     // Dev-only: provision a known, loginable platform admin on an empty DB.
     // Registered as its own kernel:ready hook (independent of registerRoutes)
     // so it runs whenever the runtime boots in development.
     ctx.hook('kernel:ready', async () => {
+      if (isDevAdminSeedArmed(this.options.devAdminSeed)) await signInReported;
       await this.maybeSeedDevAdmin(ctx);
     });
 
@@ -2051,6 +2081,7 @@ export class AuthPlugin implements Plugin {
     // whose account is what lets the prior-login gate admit them on a fresh
     // database. Registered after it in the same `start()`, so it runs after it.
     ctx.hook('kernel:ready', async () => {
+      if ((this.options.demoStaff ?? []).length > 0) await signInReported;
       await this.maybeProvisionDemoStaff(ctx);
     });
 
@@ -2146,7 +2177,11 @@ export class AuthPlugin implements Plugin {
           });
         }
       };
-      ctx.hook('kernel:ready', runEnsure);
+      ctx.hook('kernel:ready', async () => {
+        // Who holds platform administration is read from the grants that sweep may remove.
+        await ssoAccessSwept;
+        await runEnsure();
+      });
       // [#11973 / #11663 L3] Re-run after every write that can move the
       // population answer, judged by the ONE exported trigger predicate: a
       // `sys_user` insert or email/email_verified update (commit c0714eb5d's trigger
@@ -2191,14 +2226,14 @@ export class AuthPlugin implements Plugin {
       let backfillDecided = false;
       // [#22257] Armed by this pass's own `kernel:ready` hook below; every
       // trigger before it is a no-op. The pass's policy is a SETTING, and the
-      // settings data engine binds in `SettingsServicePlugin`'s `kernel:ready`
-      // hook. The `optionalDependencies` edge orders that hook ahead of this
-      // plugin's hooks, and orders nothing else: an event fired during Phase 2
-      // reaches this pass before the bind. `app:seeded` is one —
-      // `AppPlugin.start()` emits it when its inline seed lands, after this
-      // plugin started — and on a seeded boot it bound the `auth` namespace
-      // from the manifest defaults (the `Pre-bind READ` warning), so the
-      // one-time pass could decide under a policy the deployment never chose.
+      // settings data engine used to bind in `SettingsServicePlugin`'s
+      // `kernel:ready` hook, so an event fired during Phase 2 reached this pass
+      // before the bind. `app:seeded` is one — `AppPlugin.start()` emits it when
+      // its inline seed lands, after this plugin started — and on a seeded boot
+      // it bound the `auth` namespace from the manifest defaults (the `Pre-bind
+      // READ` warning), so the one-time pass could decide under a policy the
+      // deployment never chose. Reads now reach the engine from that plugin's `start()`,
+      // which the `optionalDependencies` edge puts ahead of this one's.
       // A pre-ready trigger loses nothing: the `kernel:ready` pass is still
       // ahead, and it scans every row such a trigger was about.
       let backfillArmed = false;
@@ -2308,7 +2343,8 @@ export class AuthPlugin implements Plugin {
         engine.registerHook('afterInsert', async (hookCtx: any) => {
           try {
             if (hookCtx?.object !== 'sys_account') return;
-            const acct: any = hookCtx.result ?? {};
+            // The account row as stored.
+            const acct: any = storedHookRow(hookCtx).result ?? {};
             const providerId = acct.provider_id ?? acct.providerId;
             const userId = acct.user_id ?? acct.userId;
             // Only federated/SCIM accounts mark the user managed; a local
@@ -2377,31 +2413,33 @@ export class AuthPlugin implements Plugin {
     // Idempotent — it writes only a row whose value is wrong, so every boot
     // after the first marks zero. `scim-identity-source.ts` holds the rule.
     ctx.hook('kernel:ready', async () => {
-      try {
-        // A composition with no engine has no identity tables to mark — the
-        // same posture as the `sys_account` stamp registration above.
-        const engine = ctx.getService<IObjectQLEngine>('objectql');
-        if (!engine || typeof engine.find !== 'function') return;
-        const { directoryProvisioned, marked } = await backfillScimProvisionedIdentitySource(engine as never);
-        ctx.logger.info(
-          `[auth] SCIM identity-source backfill: marked ${marked} of ${directoryProvisioned} `
-            + 'directory-provisioned user(s) as idp_provisioned (ADR-0135 D4); a user holding a '
-            + 'local password stays env_native.',
-          { object: 'sys_user', field: 'source', directoryProvisioned, marked },
-        );
-      } catch (e) {
-        ctx.logger.error(
-          '[auth] the SCIM identity-source backfill did NOT complete — boot continues and new SCIM '
-            + 'writes are marked as they happen, so nothing looks wrong. A user a directory '
-            + 'provisioned earlier may still read `env_native` and be offered the password / '
-            + 'identity-edit actions that are supposed to hide for a managed identity (ADR-0135 '
-            + 'D4) until the directory next writes that user. Remedy: make sys_scim_subject, '
-            + 'sys_account and sys_user readable and sys_user.source writable for the system '
-            + 'context (driver connectivity, schema sync), then restart; the pass is idempotent.',
-          e instanceof Error ? e : undefined,
-          { object: 'sys_user', field: 'source' },
-        );
-      }
+      void runBesideBoot(ctx, 'kernel:ready', 'auth: SCIM identity-source backfill', async () => {
+        try {
+          // A composition with no engine has no identity tables to mark — the
+          // same posture as the `sys_account` stamp registration above.
+          const engine = ctx.getService<IObjectQLEngine>('objectql');
+          if (!engine || typeof engine.find !== 'function') return;
+          const { directoryProvisioned, marked } = await backfillScimProvisionedIdentitySource(engine as never);
+          ctx.logger.info(
+            `[auth] SCIM identity-source backfill: marked ${marked} of ${directoryProvisioned} `
+              + 'directory-provisioned user(s) as idp_provisioned (ADR-0135 D4); a user holding a '
+              + 'local password stays env_native.',
+            { object: 'sys_user', field: 'source', directoryProvisioned, marked },
+          );
+        } catch (e) {
+          ctx.logger.error(
+            '[auth] the SCIM identity-source backfill did NOT complete — boot continues and new SCIM '
+              + 'writes are marked as they happen, so nothing looks wrong. A user a directory '
+              + 'provisioned earlier may still read `env_native` and be offered the password / '
+              + 'identity-edit actions that are supposed to hide for a managed identity (ADR-0135 '
+              + 'D4) until the directory next writes that user. Remedy: make sys_scim_subject, '
+              + 'sys_account and sys_user readable and sys_user.source writable for the system '
+              + 'context (driver connectivity, schema sync), then restart; the pass is idempotent.',
+            e instanceof Error ? e : undefined,
+            { object: 'sys_user', field: 'source' },
+          );
+        }
+      });
     });
 
     // ADR-0092 D2/D6 — generic identity write guard. Every object whose
@@ -2482,6 +2520,7 @@ export class AuthPlugin implements Plugin {
         registerApiKeyRestoreGuard(engine, {
           packageId: 'com.objectstack.plugin-auth.api-key-restore-guard',
           logger: ctx.logger,
+          authContext: async () => this.authManager?.getAuthContext(),
         });
         // A reader's own named list views: the body is judged on every save as
         // a ListView for the row's own object. See personal-view-hooks.ts.
@@ -2543,13 +2582,16 @@ export class AuthPlugin implements Plugin {
         // before its stop lost the expiry is re-judged at boot until the
         // deployment ledger records the pass (service-account-timed-ban-heal.ts).
         // Never throws into boot.
-        await runOneTimeServiceAccountTimedBanHeal(engine, ctx.logger);
-        // [ADR-0151 D6] An AI service account still running whose owner was
-        // disabled, or had left its organization, before the doors suspended
-        // such accounts is suspended once, after the re-judgement above, until
-        // the deployment ledger records the pass
-        // (service-account-disabled-owner-sweep.ts). Never throws into boot.
-        await runOneTimeDisabledOwnerSweep(engine, ctx.logger);
+        // [#46671] The two run in this order, and beside the rest of the boot.
+        void runBesideBoot(ctx, 'kernel:ready', 'auth: AI service accounts judged again', async () => {
+          await runOneTimeServiceAccountTimedBanHeal(engine, ctx.logger);
+          // [ADR-0151 D6] An AI service account still running whose owner was
+          // disabled, or had left its organization, before the doors suspended
+          // such accounts is suspended once, after the re-judgement above, until
+          // the deployment ledger records the pass
+          // (service-account-disabled-owner-sweep.ts). Never throws into boot.
+          await runOneTimeDisabledOwnerSweep(engine, ctx.logger);
+        });
         // An IdP group mapping says whether it matches a group its SCIM
         // connection pushes now, kept current on every write to either side
         // and re-judged once per boot. It describes the row; the projection
@@ -2558,9 +2600,14 @@ export class AuthPlugin implements Plugin {
           packageId: IDP_GROUP_MAPPING_MATCH_PACKAGE_ID,
           logger: ctx.logger,
         });
-        try {
-          await refreshAllMappingMatches(engine);
-        } catch (e) {
+        // [#46223] That pass and the next judge different columns and neither needs the
+        // other's answer, so the boot waits for both at once.
+        const [matches, projected] = await Promise.allSettled([
+          refreshAllMappingMatches(engine),
+          nameProjectedPermissionSets(engine),
+        ]);
+        if (matches.status === 'rejected') {
+          const e: unknown = matches.reason;
           ctx.logger.error(
             '[auth] re-judging which IdP group mappings match a current SCIM group FAILED at boot, so a mapping '
               + 'saved before match_status existed may read empty, and one whose group moved below the engine may '
@@ -2571,9 +2618,8 @@ export class AuthPlugin implements Plugin {
         }
         // A SCIM projection record names the permission set it stands for. One
         // written before #43518 holds its group mapping's id, renamed here.
-        try {
-          await nameProjectedPermissionSets(engine);
-        } catch (e) {
+        if (projected.status === 'rejected') {
+          const e: unknown = projected.reason;
           ctx.logger.error(
             '[auth] naming the permission set in SCIM projection records that still hold a group mapping id FAILED at '
               + 'boot, so those records show the id (it never changes a grant). Each heals on the next push of its '
@@ -2585,6 +2631,8 @@ export class AuthPlugin implements Plugin {
         // Engine not available (mock mode) — permission-set defaults remain
         // the only gate, exactly the pre-guard status quo.
       }
+      // The plugins behind this one read the grants that sweep may remove.
+      await ssoAccessSwept;
     });
 
     // Register auth middleware on ObjectQL engine (if available)
@@ -4595,7 +4643,7 @@ export class AuthPlugin implements Plugin {
         // ObjectStack `/admin/*` mount; see platform-admin-gate.ts.
         const authApi = await this.authManager!.getApi();
         // [#24222] Read as `AuthSessionApi` declares the answer (see `SessionRead`).
-        const session: SessionRead | null = await authApi.getSession(inProcessSessionReadInput(c.req.raw.headers));
+        const session: SessionRead | null = await authApi.getSession(storedSessionReadInput(c.req.raw.headers));
         const verdict = judgePlatformAdmin(session);
         if (!verdict.ok) return c.json(verdict.refusal.body, verdict.refusal.status);
 
@@ -4650,16 +4698,42 @@ export class AuthPlugin implements Plugin {
       }
     });
 
+    // A mount that hands out something that outlives the request (a key, a
+    // bearer, a password) asks whether the admitting session still holds in
+    // the store, and answers a refusal of that question here.
+    const sessionHoldsOf = (c: any, userId: string) =>
+      admittingSessionAsk({ authService: this.authManager as unknown as RequestAuthService, headers: c.req.raw.headers, userId });
+    const refusedHandOut = (c: any, error: unknown): Response | undefined => {
+      if (isAdmittingSessionEndedError(error)) {
+        return c.json({ success: false, error: { code: error.code, message: error.message } }, error.status);
+      }
+      if (isAuthzStoreUnavailableError(error)) {
+        return c.json(
+          { success: false, error: { code: AUTHZ_STORE_UNAVAILABLE_CODE, message: AUTHZ_STORE_UNAVAILABLE_MESSAGE } },
+          AUTHZ_STORE_UNAVAILABLE_STATUS,
+        );
+      }
+      return undefined;
+    };
+
     // ── ADR-0068 D2/D4 — the ONE platform-admin gate helper for every raw
     // `/admin/*` mount below (see platform-admin-gate.ts for the judge and
     // its unit-tested posture matrix). Returns the admitted actor, or the
     // refusal Response to hand straight back. Hoisted here (#9653) so the
     // four `/admin/sso/*` bridges and the #2766 admin-user block share one
     // spelling instead of accreting per-mount copies.
+    // The gate reads the session row itself: what these mounts write (a
+    // password, a bearer, an account) outlives the request. A read that fails
+    // is the store's outage, `503`, never an answer.
     const gateAdmin = async (c: any): Promise<PlatformAdminActor | Response> => {
       const authApi = await this.authManager!.getApi();
       // [#24222] Read as `AuthSessionApi` declares the answer (see `SessionRead`), not through `any`.
-      const session: SessionRead | null = await authApi.getSession(inProcessSessionReadInput(c.req.raw.headers));
+      let session: SessionRead | null;
+      try {
+        session = await authApi.getSession(storedSessionReadInput(c.req.raw.headers));
+      } catch (cause) {
+        return refusedHandOut(c, new AuthzStoreUnavailableError('sys_session', cause))!;
+      }
       const verdict = judgePlatformAdmin(session);
       if (!verdict.ok) return c.json(verdict.refusal.body, verdict.refusal.status);
       // An impersonation session names the administrator at the keyboard; the
@@ -4759,7 +4833,7 @@ export class AuthPlugin implements Plugin {
         // Platform-admin gate (ADR-0068 D2) — see platform-admin-gate.ts.
         const authApi = await this.authManager!.getApi();
         // [#24222] Read as `AuthSessionApi` declares the answer (see `SessionRead`).
-        const session: SessionRead | null = await authApi.getSession(inProcessSessionReadInput(c.req.raw.headers));
+        const session: SessionRead | null = await authApi.getSession(storedSessionReadInput(c.req.raw.headers));
         const verdict = judgePlatformAdmin(session);
         if (!verdict.ok) return c.json(verdict.refusal.body, verdict.refusal.status);
 
@@ -4859,7 +4933,14 @@ export class AuthPlugin implements Plugin {
       c: any,
     ): Promise<import('./service-account-doors.js').ServiceAccountCaller | Response> => {
       const authApi = await this.authManager!.getApi();
-      const session: SessionRead | null = await authApi.getSession(inProcessSessionReadInput(c.req.raw.headers));
+      // The stored session row, as `gateAdmin` reads it: these doors hand out a
+      // key, or put a stopped key or account back in force.
+      let session: SessionRead | null;
+      try {
+        session = await authApi.getSession(storedSessionReadInput(c.req.raw.headers));
+      } catch (cause) {
+        return refusedHandOut(c, new AuthzStoreUnavailableError('sys_session', cause))!;
+      }
       const user = session?.user;
       if (!user?.id) {
         return c.json({ success: false, error: { code: 'UNAUTHENTICATED', message: 'Sign in first' } }, 401);
@@ -4904,17 +4985,13 @@ export class AuthPlugin implements Plugin {
       try {
         const caller = await serviceAccountCaller(c);
         if (caller instanceof Response) return caller;
-        const { status, body } = await runAttributedToUser(caller, () => run(serviceAccountDeps(), caller, c.req.raw));
+        const { status, body } = await runAttributedToUser(caller, () => run({ ...serviceAccountDeps(), sessionHolds: sessionHoldsOf(c, caller.id) }, caller, c.req.raw));
         return c.json(body, status as any);
       } catch (error) {
         // An unreadable membership or policy is an outage, never a caller
         // without standing: answered 503 in the shared seam's words.
-        if (isAuthzStoreUnavailableError(error)) {
-          return c.json(
-            { success: false, error: { code: AUTHZ_STORE_UNAVAILABLE_CODE, message: AUTHZ_STORE_UNAVAILABLE_MESSAGE } },
-            AUTHZ_STORE_UNAVAILABLE_STATUS,
-          );
-        }
+        const refused = refusedHandOut(c, error);
+        if (refused) return refused;
         const err = error instanceof Error ? error : new Error(String(error));
         ctx.logger.error(`[AuthPlugin] service-account/${path} failed`, err);
         return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'The request could not be completed.' } }, 500);
@@ -5090,9 +5167,12 @@ export class AuthPlugin implements Plugin {
           const actor = await gateAdmin(c);
           if (actor instanceof Response) return actor;
           const { runMintScimCredential } = await import('./scim-connection-admin.js');
-          const { status, body, headers } = await runMintScimCredential(scimCredentialDeps(actor), actor, c.req.raw);
+          const { status, body, headers } = await runMintScimCredential(
+            { ...scimCredentialDeps(actor), sessionHolds: sessionHoldsOf(c, actor.id) }, actor, c.req.raw);
           return c.json(body, status as any, headers);
         } catch (error) {
+          const refused = refusedHandOut(c, error);
+          if (refused) return refused;
           const err = error instanceof Error ? error : new Error(String(error));
           ctx.logger.error('[AuthPlugin] admin/scim/mint-credential failed', err);
           return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
@@ -5264,6 +5344,7 @@ export class AuthPlugin implements Plugin {
             runAdminCreateUser(
               {
                 ...adminUserDeps(),
+                sessionHolds: sessionHoldsOf(c, actor.id),
                 createGrant: createGrantFor(c),
                 // ADR-0093 D3 amendment — multi-org create-user joins the
                 // administrator's own current organization, read from the
@@ -5303,6 +5384,8 @@ export class AuthPlugin implements Plugin {
           );
           return c.json(body, status as any);
         } catch (error) {
+          const refused = refusedHandOut(c, error);
+          if (refused) return refused;
           const err = error instanceof Error ? error : new Error(String(error));
           ctx.logger.error('[AuthPlugin] admin/create-user failed', err);
           return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
@@ -5568,9 +5651,12 @@ export class AuthPlugin implements Plugin {
           const actor = await gateAdmin(c);
           if (actor instanceof Response) return actor;
           const { runAdminSetUserPassword } = await import('./admin-user-endpoints.js');
-          const { status, body } = await runAdminSetUserPassword(adminUserDeps(), c.req.raw, actor);
+          const { status, body } = await runAdminSetUserPassword(
+            { ...adminUserDeps(), sessionHolds: sessionHoldsOf(c, actor.id) }, c.req.raw, actor);
           return c.json(body, status as any);
         } catch (error) {
+          const refused = refusedHandOut(c, error);
+          if (refused) return refused;
           const err = error instanceof Error ? error : new Error(String(error));
           ctx.logger.error('[AuthPlugin] admin/set-user-password failed', err);
           return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
@@ -5624,6 +5710,7 @@ export class AuthPlugin implements Plugin {
               sendInviteSms: (phone: string) => this.authManager!.sendPhoneInviteSms(phone),
               consoleResetPasswordUrl: () => this.authManager!.getConsoleUrl('/reset-password'),
               noteMustChangePasswordIssued: () => this.authManager!.noteMustChangePasswordIssued(),
+              sessionHolds: sessionHoldsOf(c, actor.id),
               createGrant: createGrantFor(c),
               // ADR-0093 D3 amendment (ruling on #34535) — in multi-org mode each
               // imported row joins the administrator's current organization, read
@@ -5644,6 +5731,8 @@ export class AuthPlugin implements Plugin {
           );
           return c.json(body, status as any);
         } catch (error) {
+          const refused = refusedHandOut(c, error);
+          if (refused) return refused;
           const err = error instanceof Error ? error : new Error(String(error));
           ctx.logger.error('[AuthPlugin] admin/import-users failed', err);
           return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);

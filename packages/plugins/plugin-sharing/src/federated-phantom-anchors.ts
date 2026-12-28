@@ -18,7 +18,7 @@
  * ```
  *   measure_ext_nostamp (external → remote table `customers`)
  *     registered fields: organization_id, created_at, created_by, updated_at,
- *                        updated_by, owner_id, owning_business_unit_id,
+ *                        updated_by, owner_id, owning_company_id,
  *                        name, email, region
  *     remote columns:    name, email, region, lifetime_value  (+ the remote pk)
  *

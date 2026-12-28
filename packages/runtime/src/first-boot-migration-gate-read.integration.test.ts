@@ -38,6 +38,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { LONG_LIST_MEMBERS } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysMigration } from '@objectstack/platform-objects/system';
@@ -138,9 +139,12 @@ describe('#20768 — the first boot of a new SQLite database reads the migration
     lines.length = 0;
 
     // More bound variables than SQLite takes in one statement, on a table that
-    // exists: the backend refuses it, and that is a real refusal.
-    const tooMany = Array.from({ length: 40_000 }, (_, i) => `k${i}`);
-    const malformed = await driver.find('sys_migration', { where: { id: { $in: tooMany } } }).then(
+    // exists: the backend refuses it, and that is a real refusal. Forty lists,
+    // because one list this long is sent as one bound value and answered.
+    const tooMany = Array.from({ length: 40 }, (_, list) => ({
+      id: { $in: Array.from({ length: LONG_LIST_MEMBERS }, (_, i) => `k${list}_${i}`) },
+    }));
+    const malformed = await driver.find('sys_migration', { where: { $and: tooMany } }).then(
       () => expect.fail('expected the backend to refuse the statement'),
       (e: { code?: string; status?: number }) => e,
     );

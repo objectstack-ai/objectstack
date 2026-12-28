@@ -88,7 +88,8 @@ const DEFAULT_CASES: ReadonlyArray<[string, unknown, string, unknown, string, un
     ['case 1 (object default)', { mode: 'a', n: 1 }, 'cfg.mode', 'b', 'cfg.mode', 'a'],
     ['case 2 (object default, nested)', { inner: { mode: 'a' } }, 'cfg.inner.mode', 'b', 'cfg.inner.mode', 'a'],
     ['case 3 (list default, index)', ['a', 'b'], 'cfg.0', 'z', 'cfg[0]', 'a'],
-    ['case 4 (list default, length)', ['a', 'b'], 'cfg.length', 0, 'size(cfg)', 2],
+    // The value written is the size the run then reads. `cfg.length` is no position in a list (`./scope-key-segments.ts`, rule 4).
+    ['case 4 (list default, right after its end)', ['a', 'b'], 'cfg.2', 3, 'size(cfg)', 2],
 ];
 
 describe('one run never changes the flow\'s defaults', () => {

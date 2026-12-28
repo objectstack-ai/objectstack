@@ -91,7 +91,8 @@
  *   matched, even where an author meant it to evoke the field.
  * - A list view or action that reads a denied field anywhere outside its
  *   column lists (a nested `kanban.groupByField`, a sort, a param) is dropped
- *   whole rather than partially rewritten.
+ *   whole rather than partially rewritten. An action's handler is not such a
+ *   position ({@link ACTION_SCRIPT_KEYS}).
  * - An action param whose `name` equals a denied field drops the action,
  *   although a param name is a request-body key rather than a field. It is
  *   kept a reference on purpose: it defaults to the param's `field`, and the
@@ -121,6 +122,8 @@
  * (ADR-0106 D3), so every changed branch is a fresh object and every unchanged
  * branch is the same reference.
  */
+
+import { celRootMemberReads, proseRootMemberReads, UNNAMED_MEMBER } from './cel-root-member-reads.js';
 
 /** A scrubber's answer meaning "delete this key / drop this entry". */
 const REMOVE: unique symbol = Symbol('remove');
@@ -177,7 +180,7 @@ function namesDeniedField(name: string, denied: ReadonlySet<string>): boolean {
  */
 const PROSE_KEYS: ReadonlySet<string> = new Set([
     'label', 'pluralLabel', 'description', 'title', 'message', 'helpText', 'inlineHelpText',
-    'placeholder', 'confirmText', 'successMessage', 'errorMessage', 'outcomeMessages',
+    'placeholder', 'nullLabel', 'confirmText', 'successMessage', 'errorMessage', 'outcomeMessages',
     'relatedListTitle', 'inlineTitle', 'icon',
 ]);
 
@@ -506,7 +509,8 @@ export function actionParamReadsDenied(param: unknown, denied: ReadonlySet<strin
  * fail-safe way, as every other key of the action is.
  *
  * Kept apart from {@link PROSE_KEYS} on purpose: an action's top-level `body`
- * is its script body (`HookBodySchema`) and stays read.
+ * is its script body (`HookBodySchema`), which has a reading of its own
+ * ({@link ACTION_SCRIPT_KEYS}).
  */
 export const ACTION_NOTICE_POSITIONS = {
     severity: 'vocabulary',
@@ -539,6 +543,26 @@ const actionNotices: EntryRead = (value, denied, scope) => {
     });
 };
 
+/**
+ * [#46075] The keys of an action that hold its handler: the script (`body`,
+ * or the `handler` function `os build` lowers into it) and what the script may
+ * use (`capabilities`, `timeoutMs`, `memoryMb`). Never a read (ADR-0106,
+ * amendment "an action's handler"): an action is withheld for what the caller
+ * would be served of it, and a handler runs as the system, reads every field
+ * of the record, and returns what its author decided. A field name in its
+ * code, in a comment or a string of it, or as a key of another object's
+ * record, says nothing of what the caller is shown. Who may run the action is
+ * `requiredPermissions`.
+ */
+export const ACTION_SCRIPT_KEYS = ['body', 'handler', 'capabilities', 'timeoutMs', 'memoryMb'] as const;
+
+/** An action's handler: never a read, whatever its shape. */
+const actionScript: EntryRead = () => false;
+
+const ACTION_SCRIPT_READS: Readonly<Record<string, EntryRead>> = Object.fromEntries(
+    ACTION_SCRIPT_KEYS.map((key) => [key, actionScript]),
+);
+
 /** An action's `params`: the action reads a denied field when any one param does. */
 const actionParams: EntryRead = (value, denied, scope) => (
     Array.isArray(value)
@@ -553,7 +577,7 @@ const actionParams: EntryRead = (value, denied, scope) => (
  * and [#41414] each child field a placing field group's table keys read on the
  * child it places ({@link placedTableFields}, judged by
  * {@link scrubPlacedTableKeys}), and [#41415] each child column a `relatedLists`
- * object entry names ({@link relatedListEntries}). The objects named here are the ones the caller
+ * object entry names, and the one its `recordLink` does ({@link relatedListEntries}). The objects named here are the ones the caller
  * is related on, and an unreadable read changes the served body, so it enters
  * the fingerprint. In document order, duplicates kept.
  *
@@ -581,13 +605,14 @@ export function objectOverrideReads(document: unknown): Array<{ object: string; 
         for (const entry of rec.relatedLists) {
             if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
             const { columns } = entry as Record<string, unknown>;
-            if (columns === undefined) continue;
+            const link = recordLinkReads(entry as Record<string, unknown>);
+            if (columns === undefined && link.length === 0) continue;
             const child = relatedListEntryChild(entry as Record<string, unknown>);
-            if (child === undefined || !Array.isArray(columns)) {
+            if (child === undefined || (columns !== undefined && !Array.isArray(columns))) {
                 reads.push(UNATTRIBUTED_READ);
                 continue;
             }
-            for (const name of columns) {
+            for (const name of [...(Array.isArray(columns) ? columns : []), ...link]) {
                 if (typeof name !== 'string') reads.push(UNATTRIBUTED_READ);
                 // A list of this object's own children reads this object's fields:
                 // judged against the denied set, not related.
@@ -655,7 +680,8 @@ const option = block({ label: keep, value: keep, description: keep, color: keep,
  * [ADR-0106 D1] Every `InlineGridColumnSchema` key, classified. A column's
  * `name` is a field of THIS object (the child the grid edits); its lookup
  * `reference` / `displayField` / `idField` name the referenced object and its
- * fields; its `readonlyWhen` / `requiredWhen` read the row as `record`.
+ * fields; its `readonlyWhen` / `requiredWhen` read the row as `record`, and its
+ * `visibleWhen` (#46538) reads the header alone.
  * Pinned against the live schema shape by `object-schema-fls-references.test.ts`.
  */
 export const INLINE_COLUMN_POSITIONS: Readonly<Record<string, Scrub>> = {
@@ -666,6 +692,7 @@ export const INLINE_COLUMN_POSITIONS: Readonly<Record<string, Scrub>> = {
     max: keep,
     // Judged by `inlineColumn` before the table runs: a denied one drops the column.
     expr: keep,
+    visibleWhen: expression,
     readonlyWhen: expression,
     requiredWhen: expression,
 };
@@ -689,11 +716,11 @@ const inlineColumn: Scrub = (value, denied) => {
 /** The table keys a placing field group carries that name fields of the child it places. */
 const PLACED_TABLE_KEYS = ['tableColumns', 'formColumns', 'amountField'] as const;
 
-/** A row reference in a `formColumns` predicate: `record.qty` — a field of the child. */
-const ROW_REFERENCE = /\brecord\.([A-Za-z_][A-Za-z0-9_]*)/g;
+/** The roots a `formColumns` predicate reads the row through (`record.qty`): fields of the child. */
+const ROW_ROOTS: ReadonlySet<string> = new Set(['record', 'previous']);
 
-/** A header reference in a `formColumns` predicate: `parent.status` — a field of THIS object. */
-const HEADER_REFERENCE = /\bparent\.([A-Za-z_][A-Za-z0-9_]*)/g;
+/** The root a `formColumns` predicate reads the header through (`parent.status`): fields of THIS object. */
+const HEADER_ROOTS: ReadonlySet<string> = new Set(['parent']);
 
 /** The child object a group's `relatedList` places (`child` or `child.field`), or `undefined`. */
 function placedChild(relatedList: unknown): string | undefined {
@@ -701,35 +728,38 @@ function placedChild(relatedList: unknown): string | undefined {
     return relatedList.split('.', 1)[0]!;
 }
 
-/** Every string inside a predicate value (a bare string or a `{ dialect, source }` envelope). */
-function predicateSources(value: unknown): string[] {
-    if (typeof value === 'string') return [value];
+/**
+ * The members of `roots` a predicate value reads (a bare string or a
+ * `{ dialect, source }` envelope), whichever way each read is written, with
+ * {@link UNNAMED_MEMBER} for a use of a root that names no field
+ * ({@link celRootMemberReads}). A field named in the text around the reads
+ * counts too: a comment, a quoted string, an envelope's `meta`, which is
+ * `prose` throughout. An envelope may carry an `ast` beside its `source`: a
+ * root's name in it is a use that names no field, since this reader knows no
+ * tree.
+ */
+function predicateReads(value: unknown, roots: ReadonlySet<string>, prose = false): string[] {
+    if (typeof value === 'string') return [...(prose ? [] : celRootMemberReads(value, roots)), ...proseRootMemberReads(value, roots)];
     if (!value || typeof value !== 'object') return [];
-    if (Array.isArray(value)) return value.flatMap(predicateSources);
+    if (Array.isArray(value)) return value.flatMap((inner) => predicateReads(inner, roots, prose));
     return Object.entries(value as Record<string, unknown>)
         .filter(([key]) => !VOCABULARY_KEYS.has(key))
-        .flatMap(([, inner]) => predicateSources(inner));
+        .flatMap(([key, inner]) => predicateReads(inner, roots, prose || key === 'meta'));
 }
 
-/** The child fields a `formColumns` predicate reads on the row (`record.x`). */
-function predicateRowFields(value: unknown): string[] {
-    return predicateSources(value).flatMap((text) => [...text.matchAll(ROW_REFERENCE)].map((m) => m[1]!));
-}
-
-/** The fields of THIS object a `formColumns` predicate reads on the header (`parent.x`). */
-function predicateHeaderFields(value: unknown): string[] {
-    return predicateSources(value).flatMap((text) => [...text.matchAll(HEADER_REFERENCE)].map((m) => m[1]!));
-}
+/** The predicates a `formColumns` entry carries, over the row (`record`) and the header (`parent`). */
+const COLUMN_PREDICATES = ['visibleWhen', 'readonlyWhen', 'requiredWhen'] as const;
 
 /**
  * A `formColumns` entry's facets other than its child reads, against THIS
- * object: {@link INLINE_COLUMN_POSITIONS}, except that the two predicates are
- * read by scope in {@link placedFormColumn} — `record.*` on the child,
- * `parent.*` here — so a row read sharing a denied name of this object is not
- * taken for one.
+ * object: {@link INLINE_COLUMN_POSITIONS}, except that the predicates are
+ * read by scope in {@link placedFormColumn} — the row on the child, the header
+ * here — so a row read sharing a denied name of this object is not taken for
+ * one.
  */
 const PLACED_FORM_COLUMN_POSITIONS: Readonly<Record<string, Scrub>> = {
     ...INLINE_COLUMN_POSITIONS,
+    visibleWhen: keep,
     readonlyWhen: keep,
     requiredWhen: keep,
 };
@@ -746,7 +776,7 @@ const fieldRoot = (name: string): string => name.split('.', 1)[0]!;
 /**
  * [#41414] Every child field a placing group's table keys read: the
  * `tableColumns` names, each `formColumns` entry's `name`, the fields its
- * `expr` computes from and its `readonlyWhen` / `requiredWhen` read on the row,
+ * `expr` computes from and its `visibleWhen` / `readonlyWhen` / `requiredWhen` read on the row,
  * and `amountField`. Root segments; duplicates kept.
  */
 export function placedTableFields(group: Record<string, unknown>): string[] {
@@ -759,7 +789,7 @@ export function placedTableFields(group: Record<string, unknown>): string[] {
             if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
             const rec = entry as Record<string, unknown>;
             if (typeof rec.name === 'string') out.push(fieldRoot(rec.name));
-            out.push(...exprFields(rec.expr), ...predicateRowFields(rec.readonlyWhen), ...predicateRowFields(rec.requiredWhen));
+            out.push(...exprFields(rec.expr), ...COLUMN_PREDICATES.flatMap((key) => predicateReads(rec[key], ROW_ROOTS)));
         }
     }
     if (typeof group.amountField === 'string') out.push(fieldRoot(group.amountField));
@@ -769,10 +799,12 @@ export function placedTableFields(group: Record<string, unknown>): string[] {
 /**
  * [#41414] One `formColumns` entry, judged on the child: dropped when its
  * `name` is not readable there or its `expr` computes from a field that is not
- * (serving it would show a different number); a `readonlyWhen` /
- * `requiredWhen` reading an unreadable row field (`record.*`), or a denied
- * field of THIS object on the header (`parent.*`), is deleted. Its other
- * facets are scrubbed against THIS object ({@link PLACED_FORM_COLUMN_POSITIONS}).
+ * (serving it would show a different number); a `visibleWhen` /
+ * `readonlyWhen` / `requiredWhen` that reads an unreadable field of the row, or
+ * a denied field of THIS object on the header, is deleted, whichever way it is
+ * written, and a column without its `visibleWhen` stays in the grid. A
+ * predicate that uses the row or the header without naming a field is deleted
+ * too. Its other facets are scrubbed against THIS object ({@link PLACED_FORM_COLUMN_POSITIONS}).
  */
 function placedFormColumn(readable: (field: string) => boolean): Scrub {
     return (value, denied) => {
@@ -780,10 +812,11 @@ function placedFormColumn(readable: (field: string) => boolean): Scrub {
         const rec = value as Record<string, unknown>;
         if (typeof rec.name !== 'string' || !readable(fieldRoot(rec.name))) return REMOVE;
         if (!exprFields(rec.expr).every(readable)) return REMOVE;
+        const readableHere = notDenied(denied);
         let entry = rec;
-        for (const key of ['readonlyWhen', 'requiredWhen'] as const) {
+        for (const key of COLUMN_PREDICATES) {
             if (entry[key] === undefined) continue;
-            if (!predicateRowFields(entry[key]).every(readable) || predicateHeaderFields(entry[key]).some((field) => denied.has(field))) {
+            if (!predicateReads(entry[key], ROW_ROOTS).every(readable) || !predicateReads(entry[key], HEADER_ROOTS).every(readableHere)) {
                 const { [key]: _dropped, ...rest } = entry;
                 entry = rest;
             }
@@ -833,6 +866,11 @@ function scrubPlacedTableKeys(group: Record<string, unknown>, denied: ReadonlySe
     return changed ? out : group;
 }
 
+/** Whether the caller reads a field of THIS object. A read that names none is readable only while nothing is denied. */
+function notDenied(denied: ReadonlySet<string>): (field: string) => boolean {
+    return (field) => (field === UNNAMED_MEMBER ? denied.size === 0 : !denied.has(field));
+}
+
 /**
  * Whether the caller reads a field of `child`, the object a list or a placing
  * group names: a child that is this object reads the denied set; any other
@@ -841,7 +879,7 @@ function scrubPlacedTableKeys(group: Record<string, unknown>, denied: ReadonlySe
  * nothing: fail closed.
  */
 function childReadable(child: string | undefined, denied: ReadonlySet<string>, scope: MaskScope): (field: string) => boolean {
-    if (child !== undefined && child === scope.objectName) return (field) => !denied.has(field);
+    if (child !== undefined && child === scope.objectName) return notDenied(denied);
     const set = child === undefined ? undefined : scope.related.get(child);
     return (field) => set?.has(field) === true;
 }
@@ -849,6 +887,29 @@ function childReadable(child: string | undefined, denied: ReadonlySet<string>, s
 /** The child object a `relatedLists` object entry names (`list`: a child, or `object.field`). */
 function relatedListEntryChild(entry: Record<string, unknown>): string | undefined {
     return placedChild(entry.list);
+}
+
+/**
+ * [#46178] The child field a list's `recordLink` reads: none without the key,
+ * its `recordId`, or `undefined` where that is no string, which no reader is
+ * served.
+ */
+export function recordLinkReads(entry: Record<string, unknown>): unknown[] {
+    const { recordLink } = entry;
+    if (recordLink === undefined) return [];
+    const recordId = recordLink && typeof recordLink === 'object' ? (recordLink as Record<string, unknown>).recordId : undefined;
+    return [typeof recordId === 'string' ? recordId : undefined];
+}
+
+/**
+ * [#46178] `entry` without its `recordLink` when the reader may not read the
+ * child field it names: the row then leads to its own record, as it does for a
+ * reader who is served no value of that field. Same reference otherwise.
+ */
+export function withJudgedRecordLink<E extends Record<string, unknown>>(entry: E, readable: (field: string) => boolean): E {
+    if (recordLinkReads(entry).every((field) => typeof field === 'string' && readable(field))) return entry;
+    const { recordLink: _dropped, ...rest } = entry;
+    return rest as E;
 }
 
 /**
@@ -861,22 +922,25 @@ function relatedListEntryChild(entry: Record<string, unknown>): string | undefin
  * emptied or the child's set is unknown (fail closed). A deleted `columns`
  * leaves the tab on the child's derived columns, which the child's own
  * projection governs. Column names a caller can't read stay withheld, as they
- * were while they lived on the child's relationship field. The entry's `label`
- * is author text and is kept. Same reference when nothing changed.
+ * were while they lived on the child's relationship field. The entry's
+ * `recordLink` names one child field and is judged by the same set
+ * ({@link withJudgedRecordLink}). The entry's `label` is author text and is
+ * kept. Same reference when nothing changed.
  */
 const relatedListEntries: Scrub = (value, denied, scope = NO_RELATED) => {
     if (!Array.isArray(value)) return value;
     let changed = false;
     const out = value.map((entry) => {
         if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
-        const rec = entry as Record<string, unknown>;
-        if (rec.columns === undefined) return entry;
-        const readable = childReadable(relatedListEntryChild(rec), denied, scope);
+        const readable = childReadable(relatedListEntryChild(entry as Record<string, unknown>), denied, scope);
+        const rec = withJudgedRecordLink(entry as Record<string, unknown>, readable);
+        if (rec !== entry) changed = true;
+        if (rec.columns === undefined) return rec;
         const columns = rec.columns;
         const kept = Array.isArray(columns)
             ? columns.filter((name) => typeof name === 'string' && readable(fieldRoot(name)))
             : [];
-        if (Array.isArray(columns) && kept.length === columns.length) return entry;
+        if (Array.isArray(columns) && kept.length === columns.length) return rec;
         changed = true;
         if (kept.length > 0) return { ...rec, columns: kept };
         const { columns: _dropped, ...rest } = rec;
@@ -947,7 +1011,7 @@ export const FIELD_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     name: keep, label: keep, type: keep, description: keep, format: keep, required: keep,
     storage: keep, searchable: keep, multiple: keep, unique: keep, maxLength: keep,
     minLength: keep, valueDomain: keep, rows: keep, precision: keep, scale: keep, min: keep,
-    max: keep, useGrouping: keep, percentDisplay: keep, accept: keep, maxSize: keep, picklist: keep, reference: keep,
+    max: keep, useGrouping: keep, percentDisplay: keep, nullLabel: keep, accept: keep, maxSize: keep, picklist: keep, reference: keep,
     deleteBehavior: keep, transferBehavior: keep, inlineEdit: keep, inlineTitle: keep, relatedList: keep,
     relatedListTitle: keep, lookupPageSize: keep, allowCreate: keep, returnType: keep,
     language: keep, step: keep, currencyConfig: keep, dimensions: keep, trackHistory: keep,
@@ -970,6 +1034,9 @@ export const FIELD_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     // correspondent address for inbound-mail matching (#22870) and names no
     // field.
     mailAssociation: keep,
+    // The parts of this address that must be filled in: parts of the value,
+    // never fields.
+    requiredParts: keep,
     // A boolean facet of this lookup: it declares the target's name readable
     // by every reader of this record (#29171) and names no field.
     referenceNameVisible: keep,
@@ -1100,6 +1167,12 @@ const ttl: Scrub = (value, denied) => {
     return block({ field: pointer, expireAfter: keep, onlyWhen: fieldKeyed })(value, denied);
 };
 
+/** `owningCompany` says one thing, a list of lookups; with none left to name, the declaration goes. */
+const owningCompany: Scrub = (value, denied, scope) => {
+    const served = block({ inheritFrom: names })(value, denied, scope);
+    return served !== value && served !== REMOVE && Object.keys(served as object).length === 0 ? REMOVE : served;
+};
+
 /** `external.columnMap` is remote column → LOCAL field name; an entry mapping onto a denied field goes. */
 const columnMap = recordOf(pointer);
 
@@ -1175,6 +1248,9 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     imageField: pointer,
     stageField: pointer,
     // Name lists.
+    // [ADR-0117] The lookups a new record takes its company from: names of this
+    // object's own fields. An emptied list goes with its block.
+    owningCompany,
     highlightFields: names,
     searchableFields: names,
     // [#27069] Related-list order: each entry names a CHILD object, or
@@ -1253,7 +1329,8 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     // `objectOverride` belongs to the object it names (see `actionParamReadsDenied`).
     // An action's `notices` are display only: only each notice's `visible` is
     // read (see `actionNotices`); its `title` / `body` are prose.
-    actions: arrayOf(presentationEntry({}, { params: actionParams, notices: actionNotices })),
+    // An action's handler is never a read (see `ACTION_SCRIPT_KEYS`).
+    actions: arrayOf(presentationEntry({}, { ...ACTION_SCRIPT_READS, params: actionParams, notices: actionNotices })),
     ...PROTECTION_ENVELOPE,
 };
 

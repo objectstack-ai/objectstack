@@ -52,7 +52,7 @@ await kernel.use(
 
 The writer filters the list before it registers anything: duplicates and blanks
 are dropped, and names on the plugin's audit exclusion list (the ledger's own
-tables, auth/session objects, and ADR-0057 telemetry plumbing such as `sys_job`
+tables, auth/session objects, and telemetry plumbing such as `sys_job`
 / `sys_job_run` / `sys_job_queue` / `sys_sync_run`) are refused **with a warning naming the
 object** rather than silently accepted. An empty — or fully excluded — set
 registers no hook, so a deployment that opts nothing in pays nothing on its read
@@ -221,7 +221,14 @@ the reader cannot open, or of a record that has since been deleted, unless the
 reader holds the `view_all_audit_log` capability. Its holder is served every
 ledger row its grant on `sys_audit_log` reaches (under a walled tenancy
 posture, its own organization's rows), with each snapshot still narrowed by
-field-level security. Platform administrators hold it by default;
+field-level security. A ledger row about a stored metadata item (a hook, an
+action, a view) carries that item's body, with the code of a handler in it,
+only for a holder of this capability or of an authoring capability
+(`manage_metadata`, `studio.access`); every other reader of the ledger is served
+the row without the body, and may query the ledger by `old_value` or
+`new_value` only when the query names the other objects it is about. Grant the
+capability as you would grant the reading of that code. Platform administrators
+hold it by default;
 anyone else holds it only through a permission set whose `systemPermissions`
 grant it. Those rows stay stored, and a system-context read still returns them.
 A row about no organization (its `tenant_id` empty: a global settings change, a
@@ -235,7 +242,7 @@ the platform administrator is served these rows as their request is; a run
 started through the REST or action door carries the posture its caller's
 request carries, and is served them the same way.
 Rows carry the
-ADR-0057 `audit` lifecycle class: retained hot for
+`audit` lifecycle class: retained hot for
 90 days, then archived for seven years where an `archive` datasource is
 registered.
 

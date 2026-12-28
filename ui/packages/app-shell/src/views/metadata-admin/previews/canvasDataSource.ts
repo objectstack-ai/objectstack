@@ -20,8 +20,16 @@
  * renders these previews: both query the published world, or the one the page
  * URL asks for.
  *
+ * A report preview also reads the definition of the dataset it binds, through
+ * the host's `apiFetch` (the pickers of its `userFilters`, objectstack#46446).
+ * {@link useCanvasRendererContext} asks for the same world there, so a dimension that
+ * is still a draft draws its picker beside the numbers it filters.
+ *
  * Internal to app-shell: not exported from the package root.
  */
+
+import * as React from 'react';
+import { SchemaRendererContext } from '@object-ui/react';
 
 import { useAdapter } from '../../../providers/AdapterProvider.js';
 import { useStudioDatasetAuthoring } from '../../studio-design/datasetCreate.js';
@@ -62,4 +70,27 @@ export function useCanvasDataSource(): unknown {
   const adapter: unknown = useAdapter();
   const inStudio = useStudioDatasetAuthoring() !== null;
   return inStudio && adapter && typeof adapter === 'object' ? datasetDraftsSource(adapter) : adapter;
+}
+
+type ApiFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+/** Where a renderer reads a dataset's definition. */
+const DATASET_DOCUMENT = '/api/v1/meta/dataset/';
+
+/** `apiFetch`, asking for the draft world where it reads a dataset's definition. */
+export function datasetDraftsFetch(apiFetch: ApiFetch): ApiFetch {
+  return (input, init) => {
+    if (typeof input !== 'string' || !input.startsWith(DATASET_DOCUMENT)) return apiFetch(input, init);
+    return apiFetch(`${input}${input.includes('?') ? '&' : '?'}preview=draft`, init);
+  };
+}
+
+/** The renderer context a report preview renders in: the host's own, reading dataset definitions in the queries' world. */
+export function useCanvasRendererContext(): React.ContextType<typeof SchemaRendererContext> {
+  const context = React.useContext(SchemaRendererContext);
+  const inStudio = useStudioDatasetAuthoring() !== null;
+  return React.useMemo(
+    () => (inStudio && context?.apiFetch ? { ...context, apiFetch: datasetDraftsFetch(context.apiFetch) } : context),
+    [context, inStudio],
+  );
 }

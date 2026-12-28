@@ -7,6 +7,7 @@ import {
   FLOW_TEMPLATE_UNKNOWN_FIELD,
   FLOW_TEMPLATE_LOOKUP_TRAVERSAL,
   FLOW_TEMPLATE_FIELD_UNPROVISIONED,
+  FLOW_TEMPLATE_LIST_CREATE_RECORD,
 } from './validate-flow-template-paths.js';
 import { explainRule } from './rule-explanations.js';
 
@@ -1121,5 +1122,47 @@ describe('[#22161] one-line fix — the flow template ids whose `fix:` line slic
   it.each(Object.keys(MOVED_FROM_HINT))('`os explain %s` carries what its `fix:` line no longer says', (rule) => {
     const text = explainRule(rule)!.paragraphs.join('\n');
     for (const fact of MOVED_FROM_HINT[rule]!) expect(text, `${rule} explanation names ${fact}`).toContain(fact);
+  });
+});
+
+describe('a `create_record` over a list answers no single record', () => {
+  const stackWith = (create: AnyRec, message: string, title = 'Done'): AnyRec => ({
+    objects: [LEAD_OBJECT],
+    flows: [{
+      name: 'enroll', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start' },
+        { id: 'enroll', type: 'create_record', config: { objectName: 'crm_lead', ...create } },
+        { id: 'n1', type: 'notify', config: { title, message } },
+      ],
+    }],
+  });
+  const LIST = { collection: { dialect: 'cel', source: 'people' }, fields: { company: 'x' } };
+  const fired = (stack: AnyRec) => validateFlowTemplatePaths(stack).filter((f) => f.rule === FLOW_TEMPLATE_LIST_CREATE_RECORD);
+
+  it('refuses a hole that reads the one record, once per hole', () => {
+    const findings = fired(stackWith(LIST, '{{ enroll.id }} {{ enroll.id }} {{ enroll.record.company }}'));
+    expect(findings.map((f) => f.severity)).toEqual(['error', 'error']);
+    expect(findings[0]!.message).toContain("'{{ enroll.id }}'");
+    expect(findings[1]!.message).toContain("'{{ enroll.record.company }}'");
+    expect(findings[0]!.hint).toContain("'{{ enroll.created }}'");
+    expect(findings[0]!.hint.length).toBeLessThanOrEqual(200);
+    expect(explainRule(FLOW_TEMPLATE_LIST_CREATE_RECORD)).toBeDefined();
+  });
+
+  it('leaves the counts, and the form that creates one record, alone', () => {
+    expect(fired(stackWith(LIST, '{{ enroll.created }} of {{ enroll.total }}, {{ enroll.refused }}'))).toEqual([]);
+    expect(fired(stackWith({ fields: { company: 'x' } }, '{{ enroll.id }} {{ enroll.record.company }}'))).toEqual([]);
+  });
+
+  it('stands down on an id that a flow variable shares', () => {
+    const shared = stackWith(LIST, '{{ enroll.id }}');
+    (shared.flows as AnyRec[])[0]!.variables = [{ name: 'enroll', type: 'object', isInput: true }];
+    expect(fired(shared)).toEqual([]);
+  });
+
+  it('reads an item name in that node over a node of the same id', () => {
+    const own = { ...LIST, iteratorVariable: 'enroll', fields: { company: { dialect: 'template', source: '{{ enroll.id }}' } } };
+    expect(fired(stackWith(own, 'x'))).toEqual([]);
   });
 });

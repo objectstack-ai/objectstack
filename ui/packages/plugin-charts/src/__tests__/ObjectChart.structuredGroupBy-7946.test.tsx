@@ -130,10 +130,10 @@ function renderChart(schema: Partial<ObjectChartSchema>, ds: Record<string, unkn
 }
 
 describe('ObjectChart — a structured `aggregate.groupBy` resolves to its projected column (objectui#7946)', () => {
-  it('drills on the ALIAS the aggregate projects the group under, not on the node', async () => {
-    // The engine projects the bucketed group under `alias`, so this is the
-    // column every result row is keyed by — and the only key a drill filter on
-    // this chart can mean.
+  it('drills on the node`s FIELD, not on the node and not on the alias its rows carry', async () => {
+    // The engine projects the bucketed group under `alias`, so every result row
+    // is keyed by it. A record list has no such field: the filter names the one
+    // the records store (objectstack#45269).
     const ds = {
       aggregate: vi.fn(async () => [
         { month: '2026-03-01', count: 7 },
@@ -158,7 +158,7 @@ describe('ObjectChart — a structured `aggregate.groupBy` resolves to its proje
     const [objectName, filter] = openRecordList.mock.calls[0];
     expect(objectName).toBe(OBJECT);
     // Whole object: the pre-fix state fails on the KEY, not on the value.
-    expect(filter).toEqual({ month: '2026-03-01' });
+    expect(filter).toEqual({ close_date: '2026-03-01' });
     // …spelled out, because a differently-wrong key reads the same as a fixed one.
     expect(Object.keys(filter as object)).not.toContain('[object Object]');
   });

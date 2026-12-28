@@ -123,17 +123,20 @@ import {
 export type DistReadMode = 'generate' | 'check';
 
 /**
- * A `packages/<name>` display label for `pkgDir`, derived from the path
+ * A `packages/<path>` display label for `pkgDir`, derived from the path
  * itself rather than assumed — the refusal text used to hardcode
  * `packages/spec` unconditionally, which misnamed the stale package for
  * every non-spec caller (#11250; `check:skill-examples` became the first
  * real one, adopting this for `packages/client` / `packages/client-react`
  * in #10969).
  *
- * Finds the LAST `packages` path segment and takes the one right after it.
- * Every real caller today passes an absolute path with a single `packages`
- * segment, so "last" and "first" coincide; "last" is chosen so a
- * hypothetical path with an ancestor directory also named `packages`
+ * Finds the LAST `packages` path segment and takes EVERYTHING after it. The
+ * workspace nests some packages one directory down (`packages/drivers/*`,
+ * `packages/services/*`), and taking only the next segment named the group
+ * directory: a stale `packages/drivers/driver-memory` was reported as
+ * `packages/drivers`, a path that holds no `src` and no `dist` (#31112).
+ *
+ * "Last", so a path with an ancestor directory also named `packages`
  * (`.../packages/foo/packages/bar`) still names the package itself (`bar`)
  * rather than the misleading earlier match.
  *
@@ -147,7 +150,7 @@ export function packageDirLabel(pkgDir: string): string {
   const segments = pkgDir.split(/[\\/]+/).filter(Boolean);
   const idx = segments.lastIndexOf('packages');
   if (idx === -1 || idx === segments.length - 1) return pkgDir;
-  return `packages/${segments[idx + 1]}`;
+  return `packages/${segments.slice(idx + 1).join('/')}`;
 }
 
 /**

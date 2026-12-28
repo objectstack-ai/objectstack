@@ -40,7 +40,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { ActionProvider } from '@object-ui/react';
 import { Dialog, DialogContent, DialogTitle } from '@object-ui/components';
 import { LookupField } from './LookupField';
-import { withRecordBeingEdited } from './lookupRecordReference';
+import { withLineHeader, withRecordBeingEdited } from './lookupRecordReference';
 
 // A selected record joins the picker's recently-used list in localStorage, and
 // the rail re-reads those ids on the next open: cleared, so each row starts
@@ -354,6 +354,19 @@ describe('a lookup\'s "+ New" opens the nested create with its { $record } filte
 
   it('the plant held as an expanded row seeds its id', async () => {
     const { onModal } = await clickNewInCreateDialog({ field: linesField(), record: { plant: { id: 'p1', name: 'Suzhou' } } });
+    await waitFor(() => expect(onModal).toHaveBeenCalledTimes(1));
+    expect(opened(onModal).initialValues).toEqual({ plant: 'p1' });
+  });
+
+  it('a value of the header a new line is entered under seeds too (objectstack#45389)', async () => {
+    const byHeader = withRecordBeingEdited(
+      { ...linesField(), lookupFilters: [{ field: 'plant', operator: 'eq', value: { $record: 'order.plant' } }] } as any,
+      { order: { type: 'master_detail', reference: 'sales_order' } },
+    );
+    const { onModal } = await clickNewInCreateDialog({
+      field: withLineHeader(byHeader, { field: 'order', record: { plant: 'p1' } }),
+      record: {},
+    });
     await waitFor(() => expect(onModal).toHaveBeenCalledTimes(1));
     expect(opened(onModal).initialValues).toEqual({ plant: 'p1' });
   });

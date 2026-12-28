@@ -158,11 +158,11 @@ export function StudioRail({
         if (floating && (e.target as Element).closest?.('button[data-studio-rail-item]')) setFloating(false);
       }}
       className={cn(
-        'group/studio-rail relative flex shrink-0 flex-col border-r bg-sidebar',
+        'group/studio-rail relative flex shrink-0 flex-col border-e bg-sidebar',
         STUDIO_RAIL_WIDTH,
         !isMobile && STUDIO_RAIL_NARROW_WIDTH,
-        isMobile && 'absolute inset-y-0 left-0 z-20 shadow-lg transition-transform duration-200',
-        isMobile && !open && '-translate-x-full',
+        isMobile && 'absolute inset-y-0 start-0 z-20 shadow-lg transition-transform duration-200',
+        isMobile && !open && '-translate-x-full rtl:translate-x-full',
         className,
       )}
     >
@@ -189,7 +189,7 @@ export function StudioRail({
             {heading}
           </span>
           {count !== undefined && <span className={STUDIO_RAIL_COUNT}>{count}</span>}
-          <span className="ml-auto flex items-center gap-1">
+          <span className="ms-auto flex items-center gap-1">
             {headerExtra}
             {onAdd && (
               <button
@@ -212,7 +212,7 @@ export function StudioRail({
               {search.label ?? search.placeholder}
             </label>
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+              <Search className="pointer-events-none absolute start-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
               <input
                 ref={searchRef}
                 id={searchId}
@@ -339,7 +339,7 @@ export function StudioRailGroup({ label, count, collapsed = false, onToggle, tes
   return (
     <div data-testid={testId} {...RAIL_ITEM} className={STUDIO_RAIL_GROUP_NARROW}>
       {onToggle ? (
-        <button type="button" onClick={onToggle} aria-expanded={!collapsed} className={cn(STUDIO_RAIL_GROUP, 'w-full rounded-md text-left hover:text-foreground')}>
+        <button type="button" onClick={onToggle} aria-expanded={!collapsed} className={cn(STUDIO_RAIL_GROUP, 'w-full rounded-md text-start hover:text-foreground')}>
           {header}
         </button>
       ) : (

@@ -40,6 +40,7 @@ import { applyProtection } from '@objectstack/spec/shared';
 import { resolveThrownHttpError } from '@objectstack/types';
 import {
     UNMANAGED_IMPORT_COLLECTIONS,
+    packageTranslationItems,
     planUnmanagedImport,
     stripUnmanagedImportLock,
     unmanagedTranslationItemName,
@@ -368,6 +369,24 @@ describe('planUnmanagedImport — what the body alone answers', () => {
         });
         // After every collection whose items it may name: registry loadOrder.
         expect(p.items.map((i) => i.type).indexOf('translation')).toBeGreaterThan(p.items.map((i) => i.type).indexOf('object'));
+    });
+
+    // [#43949] The same conversion is the pair install's (`@objectstack/cloud-connection`),
+    // so both doors name a body's translations alike.
+    it('answers the conversion itself: one item per locale, every problem reported and no item for it', () => {
+        const problems: string[] = [];
+        const items = packageTranslationItems([
+            { 'zh-CN': { objects: { crm_lead: { label: '线索' } } } },
+            { 'zh-CN': { messages: { saved: '已保存' } }, 'x y': { messages: {} } },
+        ], 'crm', problems);
+        expect(items).toEqual([{
+            name: 'crm_zh_cn',
+            locale: 'zh-CN',
+            body: { name: 'crm_zh_cn', locale: 'zh-CN', objects: { crm_lead: { label: '线索' } }, messages: { saved: '已保存' } },
+        }]);
+        expect(problems).toEqual([
+            "`translations` locale 'x y' names the item \"crm_x y\", which is not a legal metadata item name",
+        ]);
     });
 
     it('names the translation item after the namespace and the locale, in the save door\'s grammar', () => {

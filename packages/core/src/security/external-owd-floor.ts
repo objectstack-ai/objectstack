@@ -23,6 +23,11 @@
  * as it reaches a member). A grant with no predicate opens the object, not its
  * rows.
  *
+ * The floor is a statement about owners, so it says nothing on an object
+ * without one. There the grant's RLS is not what lifts a floor but the only way
+ * to a row at all, on every model, `private` included:
+ * `external-unowned-rows.ts`.
+ *
  * ## Who decides what
  *
  * `plugin-security` resolves the grants, so it answers "does a grant's RLS speak

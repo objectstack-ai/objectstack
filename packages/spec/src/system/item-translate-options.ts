@@ -9,6 +9,11 @@
  *   then the deployment's declared fallback, then the authored text. A reader of
  *   the authored language, or of the same language in another script or region,
  *   gets the authored text before another language's (#14882, #15711, #43803).
+ *   The authored language is the one THIS package declares, whatever the
+ *   deployment is written in (#44225). It is the language of the owner's own
+ *   strings: a field another package adds or patches, and a string a `.custom`
+ *   package overrides, are compared with the owner's language too, whatever
+ *   the package that wrote them declares.
  * - It declares none: the requested language, then the authored text. Nobody
  *   said which language that text is written in, so no other language's
  *   translation may stand in front of it. Another app's declaration, or the
@@ -16,7 +21,7 @@
  *
  * The declaration is read through `II18nService.getPackageSourceLocale`. A
  * provider without that accessor cannot tell the two apart and reads every
- * item by the first rule, as before.
+ * item by the first rule, with the deployment's authored language, as before.
  *
  * ⛔ Not for text the platform itself owns (metadata-type names and forms,
  * settings, catalogue sentences): that text is authored in English and ships
@@ -24,8 +29,9 @@
  * ({@link deploymentTranslateOptions}).
  */
 
-import type { ResolveOptions } from './i18n-resolver';
+import type { ResolveOptions, TranslateDocumentOptions } from './i18n-resolver';
 import { localeChain, readsAuthoredText } from './locale-chain';
+import type { TranslationBundle } from './translation.zod';
 
 /** The slice of `II18nService` the rule reads; every member is feature-detected. */
 export interface ItemTranslationI18n {
@@ -71,6 +77,17 @@ export function registeredItemOwnerPackageId(registry: unknown, type: string, na
   }
 }
 
+/** The language `ownerPackageId` says its text is written in; `undefined` when it declares none, no package owns the item, or the provider cannot say. */
+function packageSourceLocale(
+  i18n: ItemTranslationI18n | null | undefined,
+  ownerPackageId: string | null | undefined,
+): string | undefined {
+  const owner = named(ownerPackageId);
+  return owner !== undefined && typeof i18n?.getPackageSourceLocale === 'function'
+    ? named(i18n.getPackageSourceLocale(owner))
+    : undefined;
+}
+
 /**
  * Whether an item of `ownerPackageId` is looked up in the reader's own
  * language alone, then as authored: its package declares no `i18n`, or no
@@ -81,9 +98,7 @@ export function readsOwnLanguageOnly(
   i18n: ItemTranslationI18n | null | undefined,
   ownerPackageId: string | null | undefined,
 ): boolean {
-  if (typeof i18n?.getPackageSourceLocale !== 'function') return false;
-  const owner = named(ownerPackageId);
-  return owner === undefined || named(i18n.getPackageSourceLocale(owner)) === undefined;
+  return typeof i18n?.getPackageSourceLocale === 'function' && packageSourceLocale(i18n, ownerPackageId) === undefined;
 }
 
 /**
@@ -110,14 +125,122 @@ export function deploymentTranslateOptions(
 /**
  * The `ResolveOptions` an item of `ownerPackageId` is translated with: the
  * rule in this module's header, ready for `translateMetadataDocument`,
- * `translateObject` and the per-attribute resolvers.
+ * `translateObject` and the per-attribute resolvers. `defaultLocale` is the
+ * language the owning package declares, else the deployment's (#44225). One
+ * item gets one answer: the text another package adds, patches or overrides in
+ * it is compared with the owner's language too, not with its writer's.
+ *
+ * ⛔ Not alone for an OBJECT's text: an administrator can rename an object, a
+ * field or an option, and only the object's packaged base tells their text
+ * from the package's. Ask {@link objectTranslateOptions}, which carries it.
  */
 export function itemTranslateOptions(
   i18n: ItemTranslationI18n | null | undefined,
   locale: string,
   ownerPackageId: string | null | undefined,
 ): ResolveOptions {
-  return readsOwnLanguageOnly(i18n, ownerPackageId) ? { locale } : deploymentTranslateOptions(i18n, locale);
+  if (readsOwnLanguageOnly(i18n, ownerPackageId)) return { locale };
+  const written = packageSourceLocale(i18n, ownerPackageId);
+  return { ...deploymentTranslateOptions(i18n, locale), ...(written !== undefined ? { defaultLocale: written } : {}) };
+}
+
+/** The reads of an engine's schema registry {@link objectTranslateOptions} makes, each feature-detected. */
+interface PackagedTextRegistry {
+  getPackagedObjectBase?(name: string): unknown;
+  getPackagedFieldPatchBases?(name: string): unknown;
+  getPackage?(packageId: string): unknown;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** `over` laid on `under`, key by key; neither is changed. */
+function laidOver(under: unknown, over: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = isRecord(under) ? { ...under } : {};
+  for (const [key, value] of Object.entries(over)) out[key] = isRecord(value) ? laidOver(out[key], value) : value;
+  return out;
+}
+
+/**
+ * The entries of `objectName` in the translations package `packageId` ships
+ * (its installed manifest's `translations`), keyed by locale; `undefined` when
+ * it translates nothing of the object.
+ */
+function shippedObjectTranslations(
+  registry: PackagedTextRegistry,
+  packageId: string,
+  objectName: string,
+): TranslationBundle | undefined {
+  const manifest = (registry.getPackage?.(packageId) as { manifest?: { translations?: unknown } } | undefined)?.manifest;
+  let byLocale: Record<string, unknown> = {};
+  for (const bundle of Array.isArray(manifest?.translations) ? manifest.translations : []) {
+    for (const [locale, data] of Object.entries(isRecord(bundle) ? bundle : {})) {
+      const objects = isRecord(data) ? data.objects : undefined;
+      const entries = isRecord(objects) ? objects[objectName] : undefined;
+      if (isRecord(entries)) byLocale = laidOver(byLocale, { [locale]: { objects: { [objectName]: entries } } });
+    }
+  }
+  return Object.keys(byLocale).length > 0 ? (byLocale as TranslationBundle) : undefined;
+}
+
+/**
+ * What the packages wrote of `objectName`, for the translator to judge the
+ * served text by: the packaged base, and for each installed package that
+ * patches the object's fields the base as it patches it, with the
+ * translations it ships. All of it is held in memory. `{}` when no registry,
+ * no such read or no package answers, or one throws: "no baseline known",
+ * and the catalog applies.
+ */
+function packagedText(
+  registry: unknown,
+  objectName: string,
+): Pick<TranslateDocumentOptions, 'packagedBase' | 'patchBundles'> {
+  const source = registry as PackagedTextRegistry | null | undefined;
+  if (typeof source?.getPackagedObjectBase !== 'function') return {};
+  try {
+    const packagedBase = source.getPackagedObjectBase(objectName);
+    if (!isRecord(packagedBase)) return {};
+    const patches = source.getPackagedFieldPatchBases?.(objectName);
+    const patchBundles = (Array.isArray(patches) ? patches : []).flatMap(({ packageId, base }) => {
+      const bundle = shippedObjectTranslations(source, packageId, objectName);
+      return bundle === undefined ? [] : [{ patchedBase: base as unknown, bundle }];
+    });
+    return { packagedBase, ...(patchBundles.length > 0 ? { patchBundles } : {}) };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * [#45687] What a server-side reader of an OBJECT's text (its label, a
+ * field's, an option's) hands `translateObject`: {@link itemTranslateOptions}
+ * by the package that owns the object, plus the packaged text the metadata
+ * route judges the served text against (ADR-0029 D9.2a). With it, a name the
+ * customer changed is shown as they wrote it, one another installed package
+ * changed reads that package's translation (#33952), and one nobody changed
+ * reads the owner's. Without it, the owner's translation of the OLD name
+ * replaces the new one.
+ *
+ * `registry` is the engine's schema registry (`engine.registry`), read in
+ * memory at the call. `served` is the served object where the reader holds it;
+ * without it the owner is asked of the registry. The document translated must
+ * carry the SERVED text as it stands: a trimmed label is a changed one.
+ *
+ * One share of the route's answer is not read here, because it is stored and
+ * not held in memory: a translation edited in the environment for a package
+ * that patches another package's field. The shipped one is read.
+ */
+export function objectTranslateOptions(
+  i18n: ItemTranslationI18n | null | undefined,
+  locale: string,
+  registry: unknown,
+  objectName: string,
+  served?: unknown,
+): TranslateDocumentOptions {
+  const packaged = packagedText(registry, objectName);
+  const owner = itemOwnerPackageId(packaged.packagedBase, served)
+    ?? registeredItemOwnerPackageId(registry, 'object', objectName);
+  return { ...itemTranslateOptions(i18n, locale, owner), ...packaged };
 }
 
 /** The text at a dotted `key` of one language's translations; never an inherited member. */

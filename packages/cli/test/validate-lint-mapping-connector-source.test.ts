@@ -88,7 +88,7 @@ function stack(extra: Record<string, unknown> = {}): Record<string, unknown> {
         label: 'Account',
         // [ADR-0153 D4] a mapping that pulls writes into a synced object only.
         managedBy: 'synced',
-        sharingModel: 'private',
+        sharingModel: 'public_read',
         fields: { name: { type: 'text', label: 'Name' }, external_id: { type: 'text', label: 'External ID' } },
       },
     ],

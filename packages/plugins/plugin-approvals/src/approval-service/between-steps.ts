@@ -61,6 +61,12 @@ export function outcomeNotWrittenNoteText(outcome: string, why: string): string 
   return `The approval's outcome '${outcome}' was not written on the record: ${why}`;
 }
 
+/** Whether `line` says that the outcome of a request was not written: kept off the record, or, where `refused` counts, refused by the app. */
+export function saysOutcomeNotWritten(line: unknown, outcome: string, refused: boolean): boolean {
+  return typeof line === 'string'
+    && (line.startsWith(outcomeNotWrittenNoteText(outcome, '')) || (refused && line.startsWith(refusedMirrorNoteText(outcome, ''))));
+}
+
 /** The timeline line a refused write of the status mirror leaves on its request. */
 export function refusedMirrorNoteText(status: string, reason: string): string {
   return `The approval status '${status}' could not be written to the record: ${reason}`;

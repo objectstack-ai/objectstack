@@ -19,7 +19,8 @@ DDL, the same forms and list views, the same API.
 |:---|:---|
 | You need extra data on an object another package ships (a CRM package's `account`, the platform's `sys_task`) | **Object extension** |
 | You need extra data on Users or Organizations (`sys_user`, `sys_organization`), in a package you ship as code | **Object extension** — who can fill the field in, and how to lock it, is [below](#fields-on-users-and-organizations) |
-| You need extra data on another kernel object (`sys_session`), or on any kernel object from Studio, the draft door or MCP | An object of your own with a lookup to it — a pair's extension of a kernel object is refused, [below](#kernel-objects) |
+| Your administrators need a field on Users or Organizations, without a code package | An object extension in the organization customization package, the field named `<name>__c`, [below](#kernel-objects) |
+| You need extra data on another kernel object (`sys_session`) | An object of your own with a lookup to it — a pair's extension of a kernel object is refused, [below](#kernel-objects) |
 | You need a new business entity of your own | Define your own [object](/docs/data-modeling/objects) |
 | Your deployment needs a field on an object an installed package ships | An object extension in that package's paired `.custom` package, the field named `<name>__c` — [below](#customizing-an-installed-packages-object) |
 | Your deployment needs an installed package's object to be private, or more open, by default | Set it in Setup → Access Overview. The value is stored on the pair's extension, and you do not copy the object — [below](#default-visibility) |
@@ -75,7 +76,7 @@ check that spelling first.
 | `place` | **Applied once, after every extension's fields are merged.** Says where the fields, groups and child lists this extension brings go on the target — [below](#placing-what-you-bring). |
 | `fieldGroups`, `relatedLists` | **Only in a base's paired `.custom` package. Each replaces, whole.** The complete field arrangement and the complete tab list of the target, applied last — [below](#arranging-the-whole-record-page). In any other package they are refused, and `place` is the key to use. |
 | `actionLayout` | **Only in a base's paired `.custom` package. Applied arm by arm, last.** Each `list` or `record` arm it writes (`{ pinned, more }`) replaces the arm the target serves for that scope whole; an arm it leaves out stays. In any other package it is refused, and an action the package brings is placed by its own `locations` and `order`. See [choosing the header's buttons](/docs/ui/actions#choose-the-headers-buttons). |
-| `sharingModel` | **Only in a base's paired `.custom` package, and changed only in Setup.** The customer's default record visibility of the target: `private`, `public_read` or `public_read_write`. The pair's value is served whatever the target declares, and `priority` does not order it — [below](#default-visibility). |
+| `sharingModel` | **Only in a base's paired `.custom` package, and changed only in Setup.** The customer's default record visibility of the target, one of the [values below](#default-visibility). The pair's value is served whatever the target declares, and `priority` does not order it — [below](#default-visibility). |
 | `basedOn` | **Written by Setup beside `sharingModel`.** The app's version when the default visibility was last set or kept: advice for the upgrade notice, never applied to the target — [below](#default-visibility). Authored anywhere else, or without `sharingModel`, it does nothing. |
 | `priority` | Not merged — it *orders* the merge. `0`–`999`, default `200`. |
 
@@ -126,10 +127,12 @@ objectExtensions: [{
   target (or one you add), right after or before a member of that group.
 - **`{ group: { key, label, … }, after | before }`** adds a field group of your own, right
   after or before one of the target's groups. Its `fields` may name only fields you add.
-- **`{ list, after | before, label?, columns? }`** puts a child list of your own package (a
+- **`{ list, after | before, label?, columns?, recordLink? }`** puts a child list of your own package (a
   child object of your package with a lookup to the target, or `object.field`) right after
   or before one of the target's tabs, with that tab's own title and columns (each column a
   field of the child, checked by `os validate` as a `relatedLists` entry's columns are).
+  `recordLink: { recordId: '<lookup>' }` makes its rows open the record that lookup names
+  ([Pages](/docs/ui/pages#a-related-list-whose-rows-open-another-record-recordlink)).
 
 **A child list on another app package's object builds only inside one artifact.** The child
 object's lookup names an object your package does not define (`acme_contract` pointing at
@@ -169,9 +172,23 @@ the end of the tabs.
 **On a record page its author laid out**, the fields you add show only where that page asks
 for them. A section that names a group, `{ group: 'basic' }`, shows a field you placed in that
 group. A section `{ group: '*' }`, written once and alone in a `record:details` block, asks
-for the rest: every group no other section of the block names, each under its own heading,
+for the rest: every group no other section names, each under its own heading,
 then the fields in no group. So a group of yours shows under its own heading, and a field you
-did not place comes last. Sections that only list fields by name show those fields and no others.
+did not place comes last. The sections of every `record:details` block on the page that shows
+the same record count, wherever the block stands (above a list, in a tab, in a card), so on a
+page with fields above and below a list your field shows once, in the group you placed it in.
+What a block names or would draw stays its own, also where a condition hides that block or
+group and where the block's `hideFields` drops the field: no other block draws it instead. A
+block bound to another record with `dataSource` does not count. If several blocks ask for the
+rest, the first one in page order (the order in which the page's metadata lists the blocks,
+regions included) draws it, even when it stands in a tab nobody has opened; a
+block that a condition hides, or whose `requiredPermissions` the reader lacks, leaves it to the
+next one. The `visibleWhen` in front of an earlier such block, its own or a container's, is read
+where the later block stands, so write it with what both places have: `current_user`, `page`, and
+`record` on blocks of the page's record. One that needs what only its own place gives (`data` of a
+container with an API binding, a tab's own row fields, or the page's `record` before a block bound
+to another record) reads as not met there, and both blocks draw the rest; if the later block stands
+inside a `data` of its own, that one is read, and neither may draw it. Sections that only list fields by name show those fields and no others.
 
 **You place only what you bring.** A field of the target or of another package (also one
 you redeclare to relabel it), a group key the target already declares, or a list (or a
@@ -234,6 +251,11 @@ reason.
   sit in the owner's stored declaration, so the install door admits a patch of one and
   every read applies it, while `os validate`, which reads the declaration you wrote,
   refuses it.
+- **A patched label is the field's own on the object.** Two visible fields of one object
+  under one label are refused as `field-label-duplicate` by `os validate`, `os lint`,
+  `os build` and the publish door, and the labels compared are the patched ones: a patch
+  into a label the object already shows is refused, and a field you add under a label is
+  accepted when the same extension patches the owner's field away from it.
 - **Patch it or take it over, not both.** An extension that names one field in both
   `fields` and `fieldPatches` is refused when it parses: `fields` takes the owner's field
   over whole, so the patch would land on your own replacement and the owner's field would
@@ -307,9 +329,8 @@ door, `os validate` and `os build` all refuse it, naming the field.
 ## Customizing an installed package's object
 
 A customer adds to an object an installed package ships — HotCRM's `crm_account` — from
-the base's paired customization package `hotcrm.custom`
-([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
-D10). The object is extended, never replaced:
+the base's paired customization package `hotcrm.custom`.
+The object is extended, never replaced:
 
 - **Every field the pair adds to a base object ends in `__c`** (`region__c`); an unsuffixed field in a
   `.custom` extension is refused with the suffixed name to use. A field the base
@@ -320,6 +341,10 @@ D10). The object is extended, never replaced:
   `ObjectExtensionSchema` with `extend`), drafted, published and exported like any item.
   Studio's **Add field** on a read-only base object writes exactly that, creating the
   pair on first use. A kernel object is not such a base object: [below](#kernel-objects).
+  A save that removes a field the live extension declares, or changes its type, is refused
+  `409 DESTRUCTIVE_CHANGE`, drafts included, until it is sent again with `force` (`?force=true`).
+  Installing an exported pair does not ask: its answer names each such field in `replacedFields`,
+  and the stored values stay in the table.
 - **An object takes no `overrides` declaration.** Declaring one on an object is refused,
   naming the extension as the route.
 - **The pair may arrange the whole record page.** Its extension, and no other package's,
@@ -442,9 +467,8 @@ vendor's, another package's extension's, the pair's own `__c` fields. A group's
 An object declares who sees its records by default with `sharingModel`
 ([organization-wide defaults](/docs/permissions/sharing-rules#organization-wide-defaults-owd)).
 On an object an installed package ships, the customer sets a value of their own, tighter
-or wider than the app's, and that value is served
-([ADR-0168](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)
-D3.1). It is stored as one key on the pair's extension, with the app's version beside it
+or wider than the app's, and that value is served.
+It is stored as one key on the pair's extension, with the app's version beside it
 (`basedOn`). This is the row as the pair holds
 it, and as an export of the pair carries it:
 
@@ -476,7 +500,9 @@ export const OpportunityVisibilityExtension = defineObjectExtension({
   extension carries a value different from the one this environment holds for the object
   is refused whole, naming the objects. Set the value in Setup first, then install: the
   row above installs into an environment where `crm_opportunity` is already `private`.
-- **Three values.** `private`, `public_read` or `public_read_write`.
+- **Values.** `private`, `company_read`, `company_read_write`, `public_read`,
+  `public_read_company_write` or `public_read_write`. The three with `company` need
+  records that name one ([Own company](/docs/permissions/sharing-rules#own-company)).
   `controlled_by_parent` is not one of them. An object the app declares
   `controlled_by_parent` follows its master and takes no value of its own; neither does a
   platform object (`sys_…`), nor an object with no owner field, where a default visibility
@@ -490,14 +516,14 @@ export const OpportunityVisibilityExtension = defineObjectExtension({
 - **Setup records the app's version beside it.** Each write of the key stamps `basedOn`
   with the version of the app the object belongs to, and taking the key off takes
   `basedOn` with it. It gates nothing: the upgrade notice reads it to tell a value set
-  under the installed version from one set before an upgrade (ADR-0168 D3, ADR-0146 D2).
+  under the installed version from one set before an upgrade.
 - **A value equal to the app's is not stored.** Setup takes the key off instead, and a
   row left with nothing but its target is deleted. The object then follows the app again,
   its later versions included. Restoring the app's value is the same act: there is no
   separate restore.
 - **An unreadable value serves the object `private`.** A stored `sharingModel` that is
   none of the three never falls back to the app's value, which could be wider: the object
-  is served `private` until the row is repaired or deleted (ADR-0168 D4.7).
+  is served `private` until the row is repaired or deleted.
 - **Disabling the pair serves the app's value**, and enabling it again serves the
   customer's.
 
@@ -512,30 +538,99 @@ A **kernel object** is one a kernel package owns: a package whose manifest decla
 `system` or `cloud` — `sys_user`, `sys_session` and the other objects of plugin-auth, the
 platform objects package and the control plane. The kernel ships with the runtime at the
 runtime's version. A package you ship as code may add fields to one; the tools that change a
-running environment may not
-([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
-D3). Which door you write through decides whether an extension of one is accepted:
+running environment may not.
+Which door you write through decides whether an extension of one is accepted:
 
 | Door | An extension whose `extend` names a kernel object |
 |:---|:---|
 | A package shipped as code, its `objectExtensions` | Registered at boot, like any extension. On `sys_user` and `sys_organization` people can also fill the added fields in, [below](#fields-on-users-and-organizations); on the other sign-in objects only your server code can write them. `os validate`, `os build` and the install door refuse one that would [stop people from signing up](#fields-on-the-sign-in-tables). |
-| An `object_extension` item saved, published or restored at runtime — `PUT /api/v1/meta/object_extension/TARGET?package=ID`, the MCP and AI authoring doors — into a `.custom` pair or any other package | Refused `400 VALIDATION_ERROR` at `extend`. The sentence names the object, its owning package and its scope. |
-| Studio's **Add field** on an object of a kernel package | Refused `409 RESOURCE_CONFLICT` when the field is added, before any save: Studio first asks for the package's pair (`POST /api/v1/packages/ID/ensure-customization`), and a kernel package has none. The sentence names the package and its scope. No extension is saved, so the `400` above is never reached. |
+| An `object_extension` item saved, published or restored at runtime — `PUT /api/v1/meta/object_extension/TARGET?package=ID`, the MCP and AI authoring doors — into the organization customization package | Accepted for `sys_user` and `sys_organization`, [below](#fields-an-administrator-adds). Refused `400 VALIDATION_ERROR` at `extend` for any other. |
+| The same, into a `.custom` pair or any other package | Refused `400 VALIDATION_ERROR` at `extend`. The sentence names the object, its owning package and its scope, and for `sys_user` and `sys_organization` the package that takes their fields. |
+| Studio's **Add field** on Users or Organizations, opened under **Organization customization** | Accepted, [below](#fields-an-administrator-adds). It writes the same `object_extension` item. |
+| Studio's **Add field** on an object opened from the kernel package itself | Refused `409 RESOURCE_CONFLICT` when the field is added, before any save: Studio first asks for the package's pair (`POST /api/v1/packages/ID/ensure-customization`), and a kernel package has none. The sentence names the package and its scope. No extension is saved, so the `400` above is never reached. |
+
+**The one exception.** Users and Organizations take fields from the tools that change a running
+environment too, in the organization customization package only,
+[below](#fields-an-administrator-adds).
 
 The business packages the platform delivers are **not** kernel packages: Tasks and Notes
 (`sys_task`, `sys_note`) and Workbench declare scope `project`, so a pair still adds a
 field to a task, like it does to an object an installed app ships.
 
 **When the door refuses.** Keep the data in an object of your own with a lookup to the kernel
-object (a `user` or `lookup` field naming `sys_user`), or ship the field in a package's code.
+object (a `user` or `lookup` field naming `sys_user`), or ship the field in a package's code. A field
+of Users or Organizations can go into the organization customization package.
 
 **A row stored before the refusal** (upgrade entry `object-extension-kernel-object-refused`,
 listed by `os migrate meta --from 18`) is not dropped: it stays served, the boot names it
 in one `error` line (`[metadata_kernel_object_extension]`) with that entry and the way out,
 and its next save, publish or restore is refused. Move its data to an object of your own
 with a lookup, then delete the row. A row in a kernel package's own pair (`KERNEL_ID.custom`,
-which the 18.3.0 ensure door created) is served as it is until the kernel whitelist
-version re-identifies that pair; its line asks for no move.
+which the 18.3.0 ensure door created) stays served as it is; its line asks for no move.
+
+### Fields an administrator adds
+
+An installed app's object also takes a field from its own list, without Studio: see
+[Creating a field from a list](/docs/ui/views#creating-a-field-from-a-list). The rest of this
+section is about the platform's own objects.
+
+`sys_user` and `sys_organization` take fields from the organization customization package
+(`com.objectstack.organization-customization`), the one a deployment keeps its own
+[permission sets, positions and views](/docs/permissions/permission-sets) in.
+
+In Studio, open **Organization customization**, then **Objects**. The list holds Users and
+Organizations. Open one: it is the page of [an installed package's
+object](#customizing-an-installed-packages-object), with the same **Add field**, the same validation
+rules and the same labels to change. The field layout, the actions and the default visibility
+are read-only there. A new label is saved as the field's own text, so in a language the platform
+translates people keep seeing the shipped translation.
+
+A published field is not put on a list by itself. On **Setup → Users**, add it under
+**View settings → Add column**, and save the view to share it.
+
+Over the API, save an `object_extension` into the package, then publish:
+
+```bash
+curl -X PUT "$URL/api/v1/meta/object_extension/sys_user?package=com.objectstack.organization-customization&mode=draft" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "extend": "sys_user", "fields": { "employee_number__c": { "type": "text", "label": "Employee number" } } }'
+curl -X POST "$URL/api/v1/meta/object_extension/sys_user/publish?package=com.objectstack.organization-customization" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{}'
+```
+
+It takes what [an installed package's pair](#customizing-an-installed-packages-object) takes: any
+field type, a required field, validation rules, and new labels of the shipped fields in
+`fieldPatches`. Four rules decide the names and the settings:
+
+- A field and a validation rule end in `__c`, and a rule takes no name that a package's rule holds.
+- A setting that would [stop people from signing up](#fields-on-the-sign-in-tables) is refused
+  `400 VALIDATION_ERROR` at the save. A required field needs a default.
+- An expression in a formula, a default or a rule is CEL and names each field it reads, as in
+  `record.email`, and none that the platform marks `internal`: anything else is refused
+  `400 VALIDATION_ERROR` at that place.
+- A roll-up (`summary`) names no column the platform never returns. One that cannot be computed,
+  because its field, a filter key or an operator does not exist or does not fit the field's type,
+  or because its relationship field does not refer to one record of this object, is refused the same way, and
+  so is one that is `unique`: each write of a child record would fail.
+- A roll-up on one of the two tables may read a field added to the other. A save, a publish or a
+  restore that takes such a field away, or changes it so that it no longer fits, is refused until the
+  roll-up no longer reads it. Deleting the whole extension of a table is not checked for this.
+
+**Who sees and who changes an added field.** The standard permissions decide, [as for a
+developer's field](#fields-on-users-and-organizations). On Users, until a permission set says otherwise:
+
+- colleagues who can see a person can see the field;
+- each person can change it on their own record, and platform administrators on everyone's.
+
+To lock the field, or to keep it private, use two permission sets: one for everyone that takes the
+access away, and one for the people who keep it. A field made private this way is hidden from the
+person it is about too. Both sets can be saved into the same package.
+A set marked `isDefault: true` does nothing until an administrator accepts it under
+**Setup → Positions → Everyone**. The administrators' bulk import of users takes
+the fields as columns.
+
+The package's export carries the fields to another environment, with the permission sets and
+views that name them.
 
 ### Fields on Users and Organizations
 
@@ -686,6 +781,7 @@ library's own writes cannot satisfy, whichever package carries it:
 | `requiredWhen` that is true for a new person, with no default | A condition that is false on a new row, or a default |
 | A default the field itself refuses, such as one below its `min` | A default inside the field's own bounds |
 | `unique: true` on a field with a fixed default, or a unique index whose fields all hold the same value for every new person (`email_verified` on `sys_user`, for example) | Drop the default, or add a field that differs per person, such as `email`, to the index |
+| A validation rule that refuses the row the library writes and reads only fields your package adds, such as one that asks for a value of an optional field | A rule that lets the field be empty, `events: ['update']` on the rule, or a default the rule accepts |
 | One of the object's own fields declared again with more than its display properties changed, even where sign-ups would still work | `fieldPatches` for the display properties, or a field of your own under a new name |
 
 ```ts
@@ -697,9 +793,15 @@ employee_code: { type: 'text', label: 'Employee code', required: true, defaultVa
 ```
 
 Where the same package declares a `beforeInsert` hook on that object, a missing or empty value is a
-warning that names the field and the hook, because the hook may fill it. A hook that code
-registers when the server starts is on no declaration, so these doors cannot see it: give
-the field a default too.
+warning that names the field and the hook, because the hook may fill it. The same goes for a
+validation rule over a field you add. A hook that code registers when the server starts is on
+no declaration, and a hook of another package is not on yours, so these doors cannot see either:
+give the field a default too.
+
+A validation rule that refuses that row and also reads something that differs between new rows is
+a warning, because it may be there to decide who can sign up. The object's own fields, such as
+`email`, differ, and so do a record a field points to, the signed-in user, the time and a field
+another package adds.
 
 A server can still start with such a package, for example one that was installed before this
 check existed. The server always starts, without the settings that would stop every sign-up, and it
@@ -733,9 +835,17 @@ names both:
   the statement that removes it. On PostgreSQL it can be a constraint, and then it is
   `ALTER TABLE … DROP CONSTRAINT`.
 
-Validation rules are tried when the server starts. A package installed while it runs is judged by its
-settings at once, and its rules at the next start. A `beforeInsert` hook your code registers is
-visible to a running server, so there the field is served as written, with a warning. For
+The server tries validation rules when it starts, with the fields and hooks of every package
+together, on the four objects a sign-up writes: `sys_user`, `sys_account`, `sys_session` and
+`sys_member`. On any other of these objects, such as `sys_organization`, it tries none: one that
+refuses every new row stays in force until the package is fixed.
+
+A package installed while the server runs has its settings judged at once. Its rules are judged by
+the install door, over the package's own fields; a rule that refuses every new row only because of
+what another package brings is found at the next start, on those four objects.
+
+A `beforeInsert` hook your code registers is visible to a running server, so there the field is
+served as written, with a warning. For
 `required`, `requiredWhen` and `storage.notNull`, that is a hook of the package that adds the field,
 or a hook that names the object and no package. Where only another package's hook fills the field,
 the setting is ignored; the hook still fills the field.
@@ -780,7 +890,7 @@ overlay exists it *becomes* the base the extensions fold onto, so extension fiel
 survive a customized object rather than being dropped by it.
 
 <Callout type="warn">
-  One deliberate asymmetry, ruled 2026-08-13: an extension's `label`, `pluralLabel` and
+  One deliberate asymmetry: an extension's `label`, `pluralLabel` and
   `description` apply only while the base still carries the **packaged owner's** value.
   Once a tenant has renamed the object, the extension's packaged default yields and the
   tenant's name stands. A `fieldPatches` key yields the same way, one field (and option)

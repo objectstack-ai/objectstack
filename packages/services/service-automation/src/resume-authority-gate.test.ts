@@ -149,7 +149,7 @@ describe('resume authorization gate (#3801)', () => {
     engine.registerFlow('open_flow', pauseFlow('open_flow', 'open_pause') as never);
     const paused = await engine.execute('open_flow');
 
-    const resumed = await engine.resume(paused.runId!, { variables: { new_assignee: 'ada' } });
+    const resumed = await engine.resume(paused.runId!, { output: { new_assignee: 'ada' } });
 
     expect(resumed.success).toBe(true);
     expect(downstream).toEqual(['after']);
@@ -224,7 +224,7 @@ describe('resume authorization gate (#3801)', () => {
       registerUndeclared(declared, 'any');
       const paused = await declared.execute('undeclared_flow');
 
-      const resumed = await declared.resume(paused.runId!, { variables: { new_assignee: 'ada' } });
+      const resumed = await declared.resume(paused.runId!, { output: { new_assignee: 'ada' } });
 
       expect(resumed.success).toBe(true);
       expect(resumed.code).toBeUndefined();
@@ -294,6 +294,27 @@ describe('resume authorization gate (#3801)', () => {
     // Still resumable by the service that owns it.
     const ok = await engineB.resume(paused.runId!, { branchLabel: 'approve', [RESUME_AUTHORITY_SERVICE]: true });
     expect(ok.success).toBe(true);
+  });
+
+  it('reads the run once for the service that owns the pause, after the resume holds it (#44840)', async () => {
+    const store = new InMemorySuspendedRunStore();
+    engine = makeEngine(downstream, store);
+    engine.registerFlow('gated_flow', pauseFlow('gated_flow', 'gated_pause') as never);
+    const paused = await engine.execute('gated_flow');
+    const held: boolean[] = [];
+    const load = store.load.bind(store);
+    store.load = async (runId) => {
+      held.push((engine as any).suspension.resuming.has(runId));
+      return load(runId);
+    };
+
+    await engine.resume(paused.runId!, { branchLabel: 'approve' });
+    expect(held).toEqual([false]); // the gate refused it on its own read
+
+    held.length = 0;
+    const ok = await engine.resume(paused.runId!, { branchLabel: 'approve', [RESUME_AUTHORITY_SERVICE]: true });
+    expect(ok.success).toBe(true);
+    expect(held).toEqual([true]);
   });
 
   it('falls back to the flow definition for a row stored before the tag existed', async () => {
@@ -433,6 +454,35 @@ describe('resume authorization gate (#3801)', () => {
       expect(downstream).toEqual(['after']);                   // item 1 really ran through
     });
 
+    it('refuses the owning service at the MAP PARENT, and at a run that called it (#44840)', async () => {
+      registerSubflowNode(engine, pluginCtx());
+      registerBatch(engine, 'gated_pause');
+      const paused = await launch(engine);
+      engine.registerFlow('caller_flow', {
+        name: 'caller_flow', label: 'caller_flow', type: 'autolaunched',
+        variables: [{ name: 'items', type: 'list', isInput: true }],
+        nodes: [
+          { id: 'cs', type: 'start', label: 'Start' },
+          { id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'batch_flow', input: { items: { dialect: 'cel', source: 'items' } } } },
+          { id: 'ce', type: 'end', label: 'End' },
+        ],
+        edges: [{ id: 'c1', source: 'cs', target: 'call' }, { id: 'c2', source: 'call', target: 'ce' }],
+      } as never);
+      const caller = await engine.execute('caller_flow', { params: { items: [{ id: 't3' }] } });
+      const parked = engine.listSuspendedRuns().map((r) => [r.runId, r.nodeId]);
+      expect(parked).toHaveLength(5); // the batch and its item, and the caller, its batch and that one's item
+
+      for (const run of [paused, caller]) {
+        const refused = await engine.resume(run.runId!, { branchLabel: 'approve', [RESUME_AUTHORITY_SERVICE]: true });
+
+        expect(refused.code).toBe(MAP_ITEM_PENDING_REFUSAL_CODE);
+        // The gate's own answer, about the run that was resumed.
+        expect(refused.error).toContain(`Run '${run.runId}' is `);
+      }
+      expect(engine.listSuspendedRuns().map((r) => [r.runId, r.nodeId])).toEqual(parked);
+      expect(downstream).toEqual([]);
+    });
+
     it('refuses the MAP PARENT over an ungated item too — the item is the door (#27877)', async () => {
       // Ungated, the authority check lets it through, and continuing the map
       // would advance past the parked item. The refusal and the item door are
@@ -515,8 +565,7 @@ describe('resume authorization gate (#3801)', () => {
     const paused = await engine.execute('open_flow');
 
     const ok = await engine.resume(paused.runId!, {
-      variables: { new_assignee: 'ada', 'collect.note': 'hi', price$: 3 },
-      output: { decision: 'ok' },
+      output: { new_assignee: 'ada', 'collect.note': 'hi', price$: 3 },
     });
 
     expect(ok.success).toBe(true);

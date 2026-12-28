@@ -177,7 +177,7 @@ function DesignerCard({ type }: { type: string }) {
             })}
           </div>
           {Inspector && selection && (
-            <div className="w-80 shrink-0 overflow-auto border-l bg-background">
+            <div className="w-80 shrink-0 overflow-auto border-s bg-background">
               {React.createElement(Inspector, {
                 type,
                 name: String(draft.name ?? ''),
@@ -740,7 +740,7 @@ function BadgeTonesSpecimen() {
         <code className="rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">neighbour · list status column, as drawn today</code>
         <div className="overflow-x-auto rounded-md border bg-background">
           <table className="w-full text-sm">
-            <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
+            <thead className="border-b bg-muted/40 text-left rtl:text-right text-xs text-muted-foreground">
               <tr>
                 <th className="px-4 py-2 font-medium">Name</th>
                 <th className="px-4 py-2 font-medium">Owner</th>

@@ -234,7 +234,7 @@ function InvitationsPageBody() {
     return (
       <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-6 text-center text-sm text-destructive">
         {error}
-        <Button variant="outline" size="sm" className="ml-4" onClick={fetchInvitations}>
+        <Button variant="outline" size="sm" className="ms-4" onClick={fetchInvitations}>
           {t('common.retry', { defaultValue: 'Retry' })}
         </Button>
       </div>
@@ -263,7 +263,7 @@ function InvitationsPageBody() {
           >
             {t(`organization.invitations.status.${tab}`, { defaultValue: tab })}
             {statusCounts[tab] > 0 && (
-              <span className="ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-xs">
+              <span className="ms-1.5 rounded-full bg-muted px-1.5 py-0.5 text-xs">
                 {statusCounts[tab]}
               </span>
             )}

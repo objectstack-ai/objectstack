@@ -130,10 +130,10 @@ model: opus
 - 改名或删除导出符号 ⇒ push 前跑 `node scripts/check-platform-checklist.mjs --changed-from origin/main`。
 - 判定行原样记 `gates`;它非派生族,不在 `--commands` 清单,`--ran` 只把它列为派生外、不报错。
 - ④ 报告 `gates`:CI 跑的每族引 PR check-runs(名+结论),⛔ 不本地重跑;`--ran` 只对账本地子集。
-- 推导用 `node scripts/pm/dispatch-gates.mjs --commands` 不传路径,脚本自己从 merge-base 取变更集。
+- 推导用 `node scripts/pm/dispatch-gates.mjs --commands` 不传路径,脚本从 merge-base 取变更集;分支非切自 main ⇒ 加 `--base <父分支>`,`--ran` 同。
 - 变更集含未提交与未跟踪;跑完把已跑清单交给 `--ran <file>` 对账,未跑的本地族它会点名。
-- ⛔ 别自己 `git diff` 出一份清单喂它:两点 `origin/main..HEAD` 按此刻的 origin/main 求值。
-- 浅检出上脚本响亮拒绝而非给错清单,照它说的加深。
+- ⛔ 别喂它 `git diff` 清单:两点式按此刻 origin/main 求值。
+- 浅检出上脚本会拒绝,照它说的加深。
 - 派生点名却不在 PR check-runs 的族(选择器跳过或仅 push/schedule):本地读数即证据,报告标明。
 - 本地独有族(CI 只跑其 `--self-test`,不跑扫描):`check:dev-prereqs`、`check:skill-frame-freshness`。
 - 二者判本机状态(`packages/spec/dist` 过期否、检出对 origin/main 新鲜否),CI 新检出无可判。

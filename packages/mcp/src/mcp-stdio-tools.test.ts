@@ -281,7 +281,7 @@ describe('#8034 stdio transport: tools/list', () => {
     expect(tool).toBeDefined();
     expect(tool!.inputSchema.required).toEqual(['runId']);
     // [#34209] No `confirm`: the member is retired from resume_run.
-    expect(Object.keys(tool!.inputSchema.properties).sort()).toEqual(['runId', 'values']);
+    expect(Object.keys(tool!.inputSchema.properties).sort()).toEqual(['runId', 'screenNodeId', 'values']);
     expect(tool!.inputSchema.additionalProperties).toBe(false);
 
     const called = await session.rpc('tools/call', {

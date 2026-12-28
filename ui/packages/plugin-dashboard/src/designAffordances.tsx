@@ -23,6 +23,11 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import type { DashboardFilterDef } from '@object-ui/core';
 import { useDashboardFilterLabeler } from './DashboardFilterBar';
 
+/** True when `el` sits in a right-to-left page: its nearest `[dir]` says so. */
+export function isRightToLeft(el: Element): boolean {
+  return el.closest('[dir]')?.getAttribute('dir') === 'rtl';
+}
+
 /** `items` as one list in `language` ("Region and Owner"), else comma-joined. */
 function listOf(items: string[], language: string | undefined): string {
   // `Intl.ListFormat` is ES2021: typed here, since the package's `lib` is ES2020.
@@ -155,7 +160,7 @@ export function WidgetResizeHandle({
   const onPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     const d = drag.current;
     if (!d) return;
-    const next = resizedSpan(d.start, d.box, gapPx, { dx: e.clientX - d.x, dy: e.clientY - d.y }, maxColumns);
+    const next = resizedSpan(d.start, d.box, gapPx, { dx: (isRightToLeft(e.currentTarget) ? -1 : 1) * (e.clientX - d.x), dy: e.clientY - d.y }, maxColumns);
     if (next.w === d.last.w && next.h === d.last.h) return;
     d.last = next;
     onResize(next);
@@ -165,11 +170,12 @@ export function WidgetResizeHandle({
     drag.current = null;
     e.currentTarget.releasePointerCapture?.(e.pointerId);
   };
-  // The keyboard path: arrows grow or shrink the span by one track.
+  // The keyboard path: arrows grow or shrink the span by one track, away from the card's start or back to it.
   const onKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    const grow = isRightToLeft(e.currentTarget) ? -1 : 1;
     const step: Record<string, Partial<WidgetSpan>> = {
-      ArrowRight: { w: span.w + 1 },
-      ArrowLeft: { w: span.w - 1 },
+      ArrowRight: { w: span.w + grow },
+      ArrowLeft: { w: span.w - grow },
       ArrowDown: { h: span.h + 1 },
       ArrowUp: { h: span.h - 1 },
     };
@@ -190,7 +196,7 @@ export function WidgetResizeHandle({
       aria-label={label}
       title={label}
       data-testid="dashboard-widget-resize-handle"
-      className="absolute bottom-0.5 right-0.5 z-20 h-4 w-4 cursor-se-resize touch-none rounded-sm border-b-2 border-r-2 border-primary bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="absolute bottom-0.5 end-0.5 z-20 h-4 w-4 cursor-se-resize rtl:cursor-sw-resize touch-none rounded-sm border-b-2 border-e-2 border-primary bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={end}

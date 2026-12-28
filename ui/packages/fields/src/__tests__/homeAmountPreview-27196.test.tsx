@@ -133,6 +133,20 @@ describe('the live home-amount preview (ADR-0144 D5)', () => {
     expect(ds.calls).toHaveLength(0);
   });
 
+  it('an amount whose rate another record gives (`rateFrom`) says it converts on save, dated or not, and reads nothing; CONTROL: the lookup blank, the date\'s rate', async () => {
+    const field = { ...AMOUNT, currencyConfig: { ...AMOUNT.currencyConfig, homeAmount: { ...HOME_AMOUNT, rateFrom: 'reverses.amount' } } };
+    const ds = rates({ USD: [['2026-01-01', 0.1389]] });
+    const record = { amount: -10000, currency_code: 'USD', invoice_date: '2026-03-15' };
+    for (const over of [{ reverses: 'inv_1' }, { reverses: { id: 'inv_1' } }, { reverses: 'inv_1', invoice_date: '' }]) {
+      const { unmount } = preview({ ...record, ...over }, ds, 'CNY', field);
+      expect(line()).toBe('Converted to the home currency when you save');
+      unmount();
+    }
+    expect(ds.calls).toHaveLength(0);
+    preview({ ...record, reverses: null }, ds, 'CNY', field);
+    await waitFor(() => expect(line()).toContain('at 0.1389 on Mar 15, 2026'));
+  });
+
   it('a refused read (403) says it converts on save: never awaiting rate, never an amount', async () => {
     const refused = Object.assign(new Error('Permission denied'), { httpStatus: 403, code: 'PERMISSION_DENIED' });
     const ds = rates({}, refused);

@@ -20,6 +20,9 @@ import { collectConnectorSpecFiles, placeConnectorSpecFiles } from '../utils/bun
 import { judgeSeedRecordValues } from '../utils/seed-record-values.js';
 import { refuseUnbuiltStack } from '../utils/stack-provenance-refusal.js';
 import { findUnloadedMetadataFiles, type UnloadedMetadataFile } from '../utils/unloaded-metadata-files.js';
+import { writeBodyMaps } from '../utils/body-maps.js';
+import type { HandlerRemark } from '../utils/bundle-handlers.js';
+import { checkHandlerTypes } from '../utils/typecheck-handlers.js';
 import { isExtractionRefusal, lowerCallables } from '../utils/lower-callables.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
 import { makeDirectorySync } from '../utils/make-directory.js';
@@ -41,6 +44,7 @@ import { buildRuntimeBundle, cleanupOldRuntimeBundles } from '../utils/build-run
 import {
   printHeader,
   printKV,
+  printInfo,
   printSuccess,
   printError,
   printStep,
@@ -80,7 +84,7 @@ import {
 import type { PermissionSetNameCollisionDiagnostic } from '@objectstack/plugin-security';
 // [#20393] The boot registrar's divergent view-container `name` refusal — the
 // walk `os validate` step 2c runs, over `@objectstack/objectql`'s one judge.
-import { findViewContainerNameRefusals } from '../utils/view-container-names.js';
+import { findUnboundViewContainers, findViewContainerNameRefusals } from '../utils/view-container-names.js';
 // [ADR-0150 D2, child N] The package door's namespace name refusal — the same
 // call `os validate` makes at its step 2c-bis.
 import { findNamespaceNameRefusals } from '../utils/namespace-co-owner-names.js';
@@ -264,6 +268,9 @@ export default class Compile extends Command {
     // Files under `src` named as metadata that the config's imports never reach.
     // A member of `warningsSoFar()`: it reports, never refuses.
     let unloadedMetadataFiles: UnloadedMetadataFile[] = [];
+    // [#13718] What the loader remarks: a bundle's size, or a hook's `logic/`
+    // export it did not bundle for want of `capabilities`.
+    let handlerBundlingWarnings: HandlerRemark[] = [];
     const warningsSoFar = () => [
       ...ruleAdvisories,
       ...docWarnings,
@@ -276,6 +283,7 @@ export default class Compile extends Command {
       ...dependencyRangeWarnings,
       ...extensionSignUpWarnings,
       ...unloadedMetadataFiles,
+      ...handlerBundlingWarnings,
     ];
     // [#18780] ONE rendering of the author-time advisory block, from the
     // COMPLETE list — hoisted here for the same reason the lists above are.
@@ -377,6 +385,31 @@ export default class Compile extends Command {
         console.log('');
         printWarning(`Metadata files the config does not load (${unloadedMetadataFiles.length})`);
         printBulletList(unloadedMetadataFiles.map((w) => `${w.path}: ${w.message}`), { noun: 'unloaded metadata file(s)' });
+      }
+
+      // 1d. [#13718] A `handler` that names a function of `logic/`: the loader
+      //     bundled it into the definition's `body`. One that cannot be bundled
+      //     stops the build whatever any flag says: this form has no runtime
+      //     module to fall back to.
+      const { refusals: unbundled, warnings: handlerWarnings, bundled: bundledHandlers } = loaded.handlerBundling;
+      // The types of what was bundled, which esbuild drops unread.
+      const handlerTypes = unbundled.length === 0 ? checkHandlerTypes(absolutePath, bundledHandlers) : { refusals: [] };
+      const handlerRefusals = [...unbundled, ...handlerTypes.refusals];
+      if (handlerTypes.note && !flags.json) printInfo(handlerTypes.note);
+      handlerBundlingWarnings = [...handlerWarnings];
+      if (handlerWarnings.length > 0 && !flags.json) {
+        console.log('');
+        for (const w of handlerWarnings) (w.severity === 'info' ? printInfo : printWarning)(w.message);
+      }
+      if (handlerRefusals.length > 0) {
+        if (flags.json) {
+          await emitJson({ success: false, errors: handlerRefusals, warnings: warningsSoFar(), conversions: conversionNotices }, 0, { compact: true });
+          this.exit(1);
+        }
+        console.log('');
+        printError(`${unbundled.length > 0 ? 'Handler functions that cannot be bundled' : 'Type errors in handler functions'} (${handlerRefusals.length} problem${handlerRefusals.length > 1 ? 's' : ''})`);
+        printBulletList(handlerRefusals.map((r) => r.message), { noun: 'handler problem(s)', remedy: JSON_FULL_LIST_REMEDY });
+        this.exit(1);
       }
 
       // 1b'. The boot's protocol handshake (ADR-0087 D1), ahead of every check
@@ -717,7 +750,7 @@ export default class Compile extends Command {
       //     Which rules run, on which stack tier, and why any of them is scoped
       //     is declared in `lint/authoring-rules.ts`. Do not add a call site here.
       const registered = authoringRulesFor('build');
-      if (!flags.json) printStep(`Running author-time rules (${registered.length})...`);
+      if (!flags.json) printStep('Running author-time rules...');
       //     [ADR-0130 D4 / option B, #15006] The UNION run judges the flattened
       //     top level. Under option B that top level is gone — `packages[]`
       //     carries every definition once — so this run's input would be an
@@ -726,8 +759,9 @@ export default class Compile extends Command {
       //     back in from `packages[]`, in `resolveArtifactPackageOrder`'s
       //     dependency order. It changes what the rules JUDGE and nothing this
       //     command EMITS: the artifact is written from `lowering.lowered` /
-      //     `result.data`, which this does not touch, and a stack that still
-      //     carries its collections is returned by identity.
+      //     `result.data`, which this does not touch. A stack that still
+      //     carries its collections keeps them; only a view container bound
+      //     through its `listViews` gets its object stated.
       //
       //     The per-package run below needs no such fold — it already reads
       //     `packages[]`. The union run is the only one of the two that can see
@@ -763,7 +797,9 @@ export default class Compile extends Command {
         loweredHookRefs: lowering.loweredHookRefs,
       });
       const { errors: ruleErrors, advisories } = splitBySeverity(findings);
-      ruleAdvisories = advisories;
+      // The same call `os validate` makes: a view container that binds to no
+      // object is built, then dropped at boot with every view in it.
+      ruleAdvisories = [...findUnboundViewContainers(result.data as Record<string, unknown>), ...advisories];
 
       if (ruleErrors.length > 0) {
         // Every failing rule reports at once — see the note in `validate.ts`.
@@ -1637,6 +1673,7 @@ export default class Compile extends Command {
 
       const jsonContent = JSON.stringify(finalBundle, null, 2);
       fs.writeFileSync(artifactPath, jsonContent);
+      writeBodyMaps(artifactPath, loaded.handlerBundling.bundled);
 
       const sizeKB = (jsonContent.length / 1024).toFixed(1);
       const stats = collectMetadataStats(config);
@@ -1737,8 +1774,15 @@ export default class Compile extends Command {
       // 5. Summary
       console.log('');
       printSuccess(`Build complete ${chalk.dim(`(${timer.display()})`)}`);
-      if (ruleAdvisories.length > 0) {
-        printWarning(`${ruleAdvisories.length} author-time warning(s) — see above`);
+      // The two counts add up to the list above, and an `info` finding is not
+      // counted as a warning: it was printed under `ℹ` and asks for nothing.
+      const infoFindings = ruleAdvisories.filter((f) => f.severity === 'info').length;
+      const warningFindings = ruleAdvisories.length - infoFindings;
+      if (warningFindings > 0) {
+        printWarning(`${warningFindings} author-time warning(s) — see above`);
+      }
+      if (infoFindings > 0) {
+        printInfo(`${infoFindings} author-time note(s) — see above`);
       }
       if (refusedCallables.length > 0) {
         // [#10678] Repeat the tally in the summary: the detail printed before the

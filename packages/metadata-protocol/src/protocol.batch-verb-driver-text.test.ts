@@ -95,6 +95,9 @@ import { describe, expect, it, vi } from 'vitest';
 // #5480 update). From `@objectstack/metadata-core`, never `@objectstack/objectql`
 // — objectql depends on THIS package, so that import would close a cycle.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
+// Clocked windows measure behaviour, never loading: the source under test loads this
+// package lazily, so its first load is paid here, during collection.
+import '@objectstack/lint';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 // ---------------------------------------------------------------------------
@@ -363,7 +366,7 @@ describe('[#8333] the batch verbs report a failure without quoting the driver', 
             return origFindOne(t, o);
         };
 
-        const r = await protocol.revertCommit({ commitId: 'c1' });
+        const r = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(r.failedCount).toBe(1);
         expect(r.failed[0].error).toBe('revert failed');
@@ -507,7 +510,7 @@ describe('[#8333] [GUARD] a declared 4xx refusal is quoted verbatim — green in
             { type: 'view', name: 'acct_view', existedBefore: true, prevVersion: 99 },
         ]));
 
-        const r = await protocol.revertCommit({ commitId: 'c1' });
+        const r = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(r.failed[0].error).toContain('No history row at version 99');
         expect(r.failed[0].error).toContain('version 99');
@@ -734,7 +737,7 @@ describe('[#8333] the withheld driver text still reaches the server log', () => 
                 if (t === 'sys_metadata_history') throw new Error(DRIVER_TEXT);
                 return origFindOne(t, o);
             };
-            return protocol.revertCommit({ commitId: 'c1' });
+            return protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
         }],
         ['P12', async () => {
             const { protocol, engine } = makeKernel();

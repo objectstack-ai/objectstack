@@ -63,9 +63,13 @@ pnpm install
 pnpm build
 ```
 
-The README's [Hack on the framework](./README.md#hack-on-the-framework) section
-has the commands for building the Console and running an example app with `pnpm dev`;
-the next section says what each one costs.
+Then build the Console and run the showcase example app; the next section says what each
+command costs:
+
+```bash
+pnpm console:build    # put the Console SPA in packages/console/dist
+pnpm dev              # showcase example: REST + Console on :3000
+```
 
 `pnpm dev` listens on port 3000 and automatically shifts to the next free port
 when 3000 is busy; pin an explicit port with `OS_PORT=3000 pnpm dev` (`PORT` is
@@ -548,7 +552,9 @@ that body, the two declaration lines and the [Human Minimum](#human-minimum) che
   questions and ideas
 - **[GitHub Issues](https://github.com/objectstack-ai/objectstack/issues)** — bug reports
   and feature requests
-- **[Documentation](https://objectstack.ai/docs)** — the published docs site
+- **[Documentation](https://objectstack.ai/docs)** — the published docs site. It describes the
+  latest release; a docs change on `main` is there after the next release, and until then in
+  [`content/docs`](./content/docs)
 
 This repository is the one public issue tracker for every ObjectOS edition: Community
 (the code in this repository), Cloud and Enterprise. Say which edition you run when you

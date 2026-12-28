@@ -16,6 +16,7 @@ import {
   STALE_UNDRILLED_GUIDANCE,
   UNDRILLED_GUIDANCE,
   parseUndrilledBaseline,
+  reconcileChildrenDefault,
   reconcileContainerCoverage,
 } from './drill.mts';
 
@@ -283,5 +284,18 @@ describe('guidance', () => {
 
   it('tells a stale row to be deleted', () => {
     expect(STALE_UNDRILLED_GUIDANCE.join('\n')).toMatch(/Delete it/);
+  });
+});
+
+describe('reconcileChildrenDefault — a count that moves with no row of its own', () => {
+  it('is quiet when the recorded keys are the inherited ones, in any order', () => {
+    expect(reconcileChildrenDefault(['a/b.x', 'a/b.y'], ['a/b.y', 'a/b.x'])).toEqual([]);
+  });
+
+  it('names a new inheriting key, and a recorded one that no longer inherits', () => {
+    const drift = reconcileChildrenDefault(['a/b.new'], ['a/b.gone']);
+    expect(drift).toHaveLength(2);
+    expect(drift[0]).toContain('a/b.new');
+    expect(drift[1]).toContain('a/b.gone');
   });
 });

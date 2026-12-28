@@ -25,6 +25,7 @@ import {
   SECURITY_ROLE_WORD,
   SECURITY_BOOK_AUDIENCE_UNKNOWN_SET,
   SECURITY_PRIVATE_NO_READSCOPE,
+  SECURITY_COMPANY_SCOPE_NO_COMPANY,
   SECURITY_MASTER_DETAIL_UNGRANTED,
   SECURITY_GRANT_EXPIRED_AT_AUTHORING,
   SECURITY_DELEGATION_MISSING_REASON,
@@ -36,6 +37,7 @@ import {
   SECURITY_CBP_MASTER_REFERENCE_HIDDEN,
   SECURITY_CROSS_SET_FIELD_REOPEN,
 } from './validate-security-posture.js';
+import { withPlainReads } from './subject-reads.test-util.js';
 import { lintDataModel } from './data-model-rules.js';
 import { explainRule } from './rule-explanations.js';
 import { AUTHORING_COMMANDS, runAuthoringRules, splitBySeverity } from './authoring-rules.js';
@@ -166,10 +168,16 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
     });
     expect(rest).toEqual([]);
     expect(finding).toMatchObject({ severity: 'error', rule: SECURITY_OWD_UNSET, where: 'object "erp_order_copy"' });
-    expect(finding.hint).toMatch(/^declare sharingModel: 'public_read' \(recommended:/);
-    expect(finding.hint).toContain('a sharing rule that grants read');
-    expect(finding.hint).not.toContain("'private' (owner + shares; recommended)");
+    expect(finding.hint).toMatch(/^declare sharingModel: 'public_read' \(/);
+    expect(finding.hint).not.toContain("'private'");
     expect(finding.hint).not.toContain('\n');
+    // one with an owner_id field of its own may be private, with a sharing rule
+    const [owned] = validateSecurityPosture({
+      objects: [{ name: 'erp_order_copy', label: 'ERP order copy', managedBy: 'synced', fields: OWNER_FIELD }],
+    });
+    expect(owned.hint).toMatch(/^declare sharingModel: 'public_read' \(recommended:/);
+    expect(owned.hint).toContain('a sharing rule that grants read');
+    expect(owned.hint).not.toContain("'private' (owner + shares; recommended)");
     // twin: the same object unmanaged keeps the general recommendation
     const [plain] = validateSecurityPosture({ objects: [{ name: 'erp_order_copy', label: 'ERP order copy' }] });
     expect(plain.hint).toContain("'private' (owner + shares; recommended)");
@@ -179,6 +187,7 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
 
   // ── Rule: security-private-no-readable-owner (ADR-0117 D1) ───────────
   // A private object needs an owner the platform can read.
+  const OWNER_FIELD = { owner_id: { type: 'lookup', label: 'Owner', reference: 'sys_user' } };
   const unitOwned = (extra: Record<string, unknown> = {}) => ({ name: 'crm_asset', label: 'Asset', ownership: 'business_unit', ...extra });
 
   it('errors on a private object owned by a business unit, and names what to choose instead', () => {
@@ -199,8 +208,7 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
   });
 
   it('the pair is judged on every object that declares it, a system one and one with an owner_id field included', () => {
-    const owner = { owner_id: { type: 'lookup', label: 'Owner', reference: 'sys_user' } };
-    for (const object of [unitOwned({ name: 'sys_asset', isSystem: true, sharingModel: 'private' }), unitOwned({ sharingModel: 'private', fields: owner })]) {
+    for (const object of [unitOwned({ name: 'sys_asset', isSystem: true, sharingModel: 'private' }), unitOwned({ sharingModel: 'private', fields: OWNER_FIELD })]) {
       expect(rulesOf({ objects: [object] })).toEqual([SECURITY_PRIVATE_NO_READABLE_OWNER]);
     }
   });
@@ -210,10 +218,37 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
     ['public_read_write, owned by a unit', unitOwned({ sharingModel: 'public_read_write' })],
     ['private, owned by a user', unitOwned({ sharingModel: 'private', ownership: 'user' })],
     ['private, ownership not declared', { name: 'crm_asset', label: 'Asset', sharingModel: 'private' }],
-    ['private, ownership org', unitOwned({ sharingModel: 'private', ownership: 'org' })],
-    ['private, ownership none', unitOwned({ sharingModel: 'private', ownership: 'none' })],
+    ['private, ownership none, with an owner_id field of its own', unitOwned({ sharingModel: 'private', ownership: 'none', fields: OWNER_FIELD })],
+    ['public_read, ownership none', unitOwned({ sharingModel: 'public_read', ownership: 'none' })],
+    ['public_read_write, ownership org', unitOwned({ sharingModel: 'public_read_write', ownership: 'org' })],
+    ['private, ownership none, a platform object', unitOwned({ name: 'sys_asset', isSystem: true, sharingModel: 'private', ownership: 'none' })],
   ])('says nothing for %s', (_label, object) => {
     expect(rulesOf({ objects: [object] })).toEqual([]);
+  });
+
+  // Each of these takes no `owner_id` from the platform and declares none.
+  it.each([
+    ['ownership org', unitOwned({ ownership: 'org' }), "ownership: 'user'"],
+    ['ownership none', unitOwned({ ownership: 'none' }), "ownership: 'user'"],
+    ['managedBy synced', { name: 'crm_asset', label: 'Asset', managedBy: 'synced' }, "'owner_id' field of its own"],
+    ['managedBy config', { name: 'crm_asset', label: 'Asset', managedBy: 'config' }, "'owner_id' field of its own"],
+    ['systemFields false', { name: 'crm_asset', label: 'Asset', systemFields: false }, "'owner_id' field of its own"],
+  ])('errors on a private object without an owner (%s), once, with the way out', (_label, object, wayOut) => {
+    const [finding, ...rest] = validateSecurityPosture({
+      objects: [{ ...object, sharingModel: 'private' }],
+      // a plain read grant adds no second finding about "records they own"
+      permissions: [{ name: 'crm_reader', label: 'Reader', objects: { crm_asset: { allowRead: true } } }],
+    });
+    expect(rest).toEqual([]);
+    expect(finding).toMatchObject({ severity: 'error', rule: SECURITY_PRIVATE_NO_READABLE_OWNER, path: 'objects[0].sharingModel' });
+    expect(finding.message).toContain('whose records have no owner');
+    expect(finding.hint).toContain(wayOut);
+    expect(finding.hint).toContain("'public_read'");
+    // and with no sharingModel, 'private' is not recommended
+    const [unset, ...others] = validateSecurityPosture({ objects: [object] });
+    expect(others).toEqual([]);
+    expect(unset.rule).toBe(SECURITY_OWD_UNSET);
+    expect(unset.hint).not.toContain("'private' (owner + shares; recommended)");
   });
 
   it("a unit-owned object with no sharingModel is one finding, whose fix-it offers 'private' only with ownership 'user'", () => {
@@ -665,6 +700,14 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
     expect(findings[0].message).toContain('everyone');
   });
 
+  it.each(['allowDelete', 'manageRecycleBin'])('errors when an isDefault set carries %s, a delete, purge or transfer class grant (ADR-0090 D5)', (grant) => {
+    const findings = validateSecurityPosture({
+      permissions: [{ name: 'app_default', isDefault: true, objects: { invoice: { allowRead: true, [grant]: true } } }],
+    });
+    expect(findings.map((f) => [f.rule, f.severity])).toEqual([[SECURITY_ANCHOR_HIGH_PRIVILEGE, 'error']]);
+    expect(findings[0].message).toContain("delete/purge/transfer on 'invoice'");
+  });
+
   it('accepts a low-privilege isDefault set', () => {
     expect(
       rulesOf({
@@ -989,6 +1032,25 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
     });
   });
 
+  // ── Rule: security-company-scope-no-company (warning) ───────────────
+  it('warns of the record scope `company` on an object whose records name no company', () => {
+    const judge = (object: Record<string, unknown>, scopes: Record<string, unknown>) =>
+      validateSecurityPosture({
+        objects: [{ name: 'rate', sharingModel: 'public_read', fields: { a: { type: 'text' } }, ...object }],
+        permissions: [{ name: 'clerk', objects: { rate: { allowRead: true, allowEdit: true, ...scopes }, elsewhere: { allowRead: true, readScope: 'company' } } }],
+      }).filter((f) => f.rule === SECURITY_COMPANY_SCOPE_NO_COMPANY).map(({ severity, path }) => [severity, path]);
+
+    const at = (key: string) => [['warning', `permissions[0].objects.rate.${key}`]];
+    for (const ownership of ['org', 'none', 'business_unit']) expect(judge({ ownership }, { readScope: 'company' })).toEqual(at('readScope'));
+    expect(judge({ ownership: 'org' }, { readScope: 'org', writeScope: 'company' })).toEqual(at('writeScope'));
+    // One finding for both scopes of one object.
+    expect(judge({ ownership: 'org' }, { readScope: 'company', writeScope: 'company' })).toEqual(at('readScope'));
+    expect(judge({ external: { remoteName: 'r' } }, { readScope: 'company' })).toEqual(at('readScope'));
+
+    expect(judge({}, { readScope: 'company', writeScope: 'company' })).toEqual([]);
+    expect(judge({ ownership: 'org' }, { readScope: 'org' })).toEqual([]);
+  });
+
   // ── Rule: security-private-no-readscope (info) ──────────────────────
   it('emits info when a set grants plain read on a private object without depth', () => {
     const findings = validateSecurityPosture({
@@ -999,40 +1061,13 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
     expect(findings[0]).toMatchObject({ severity: 'info', rule: SECURITY_PRIVATE_NO_READSCOPE });
   });
 
-  // The hint offers only the scopes this stack can compile: `defineStack`
-  // refuses `own_and_reports` / `unit` / `unit_and_below` unless `requires`
-  // names `hierarchy-security`, so without that token the hint names the
-  // requirement in the same sentence as those scopes instead of offering them
-  // bare.
-  const noReadscopeHint = (requires?: string[]): string =>
-    validateSecurityPosture({
-      ...(requires ? { requires } : {}),
+  it('the hint offers every scope, and names no capability to declare', () => {
+    const [finding] = validateSecurityPosture({
       objects: [{ name: 'expense', sharingModel: 'private' }],
       permissions: [{ name: 'finance_user', objects: { expense: { allowRead: true } } }],
-    }).find((f) => f.rule === SECURITY_PRIVATE_NO_READSCOPE)?.hint ?? '';
-
-  it('without hierarchy-security, offers org and names the requirement beside the hierarchy scopes', () => {
-    const hint = noReadscopeHint();
-    const requirementAt = hint.indexOf("requires: ['hierarchy-security']");
-    expect(requirementAt).toBeGreaterThan(-1);
-    expect(hint).toContain('@objectstack/security-enterprise');
-    const firstHierarchyScope = Math.min(
-      ...["'own_and_reports'", "'unit'", "'unit_and_below'"].map((s) => {
-        const at = hint.indexOf(s);
-        expect(at, `${s} is named`).toBeGreaterThan(-1);
-        return at;
-      }),
-    );
-    // What the hint offers before any hierarchy scope is `org` alone…
-    expect(hint.slice(0, firstHierarchyScope)).toContain("readScope: 'org'");
-    // …and no sentence ends between the first hierarchy scope and the requirement.
-    expect(hint.slice(firstHierarchyScope, requirementAt)).not.toMatch(/\.\s/);
-  });
-
-  it('with hierarchy-security declared, offers every scope and does not name the requirement', () => {
-    const hint = noReadscopeHint(['hierarchy-security']);
-    for (const scope of ["'own_and_reports'", "'unit'", "'unit_and_below'", "'org'"]) expect(hint).toContain(scope);
-    expect(hint).not.toContain('security-enterprise');
+    });
+    for (const scope of ["'own_and_reports'", "'unit'", "'unit_and_below'", "'company'", "'org'"]) expect(finding.hint).toContain(scope);
+    expect(finding.hint).not.toContain('requires');
   });
 
   it('stays silent when depth or VAMA is declared, or the object is public', () => {
@@ -1049,6 +1084,15 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
         ],
       }).filter((r) => r === SECURITY_PRIVATE_NO_READSCOPE),
     ).toEqual([]);
+  });
+
+  it('stays silent on an own-company read: the holder reads their company, not only their own records', () => {
+    for (const sharingModel of ['company_read', 'company_read_write', 'public_read_company_write']) {
+      expect(rulesOf({
+        objects: [{ name: 'expense', sharingModel }],
+        permissions: [{ name: 'finance_user', objects: { expense: { allowRead: true } } }],
+      }), sharingModel).toEqual([]);
+    }
   });
 });
 
@@ -2064,7 +2108,7 @@ describe('validateSecurityPosture · a hidden master reference still decides a c
 const RULE_SOURCE = readFileSync(new URL('./validate-security-posture.ts', import.meta.url), 'utf8');
 
 /** The rule's CODE — comments stripped, since the guards scan reads, not prose. */
-const RULE_CODE = RULE_SOURCE.replace(/\/\*[\s\S]*?\*\//g, '')
+const RULE_CODE = withPlainReads(RULE_SOURCE).replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/\/\/[^\n]*/g, '')
   // #15552: an import SPECIFIER is a module path, not a metadata receiver. The
   // receiver-coverage scan below reads `<word>.<word>` out of this text, so
@@ -2187,9 +2231,7 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
     // controlled-by-parent rules started judging an object on its MERGED
     // field set: the extensions a stack (or each package body of an artifact)
     // declares are folded onto the objects it declares.
-    // [#30210] `requires` joined when the private-no-readscope hint started
-    // offering the hierarchy scopes only where `hierarchy-security` is declared.
-    expected: ['apps', 'books', 'capabilities', 'data', 'objectExtensions', 'objects', 'packages', 'permissions', 'positions', 'requires'],
+    expected: ['apps', 'books', 'capabilities', 'data', 'objectExtensions', 'objects', 'packages', 'permissions', 'positions'],
     declaredBy: 'ObjectStackSchema',
     keys: () => Object.keys(ObjectStackSchema.shape),
   },
@@ -2235,7 +2277,7 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
   { receiver: 'f', expected: ['label', 'name', 'requiredPermissions', 'type'], declaredBy: 'FieldSchema', keys: () => Object.keys(FieldSchema.shape) },
   {
     receiver: 'p',
-    expected: ['allowCreate', 'allowDelete', 'allowEdit', 'allowRead', 'modifyAllRecords', 'readScope', 'viewAllRecords'],
+    expected: ['allowCreate', 'allowDelete', 'allowEdit', 'allowRead', 'modifyAllRecords', 'readScope', 'viewAllRecords', 'writeScope'],
     declaredBy: 'ObjectPermissionSchema',
     keys: () => shapeKeysOf(ObjectPermissionSchema),
   },
@@ -2397,7 +2439,7 @@ describe('validateSecurityPosture — reads only keys the spec declares (meta-te
     const tabled = new Set([...READ_SURFACES.map((s) => s.receiver), ...Object.keys(NOT_SCHEMA_RECEIVERS)]);
     // Locals whose "keys" are JS methods / this file's own plumbing, not metadata.
     const PLUMBING = new Set([
-      'findings', 'objects', 'permissionSets', 'privateObjects', 'grantedObjects', 'stackSetNames',
+      'findings', 'objects', 'permissionSets', 'privateObjects', 'withoutCompany', 'grantedObjects', 'stackSetNames',
       'records', 'reason', 'until', 'setName', 'flsKey', 'opts', 'path', 'i', 'e', 'fields', 'crm_opportunity',
       'flsGraph', // #16108: the shared object index — `.has` / `.get`, JS Map methods.
       'flsField', // #16108: the key's remainder, a string — `.length`, a JS property.
@@ -2547,6 +2589,7 @@ const RULE_IDS: Record<string, string> = {
   SECURITY_ROLE_WORD,
   SECURITY_BOOK_AUDIENCE_UNKNOWN_SET,
   SECURITY_PRIVATE_NO_READSCOPE,
+  SECURITY_COMPANY_SCOPE_NO_COMPANY,
   SECURITY_MASTER_DETAIL_UNGRANTED,
   SECURITY_FLS_UNQUALIFIED_KEY,
   SECURITY_FLS_UNKNOWN_FIELD,
@@ -2574,6 +2617,7 @@ const REACHABILITY_CORPUS: Array<{ label: string; stack: Record<string, unknown>
   { label: 'owd-alias (retired value)', stack: { objects: [objectFixture({ name: 'leave_request', sharingModel: 'read' })] } },
   { label: 'owd-alias (non-canonical value)', stack: { objects: [objectFixture({ name: 'leave_request', sharingModel: 'nonsense' })] } },
   { label: 'private-no-readable-owner', stack: { objects: [objectFixture({ name: 'crm_asset', sharingModel: 'private', ownership: 'business_unit' })] } },
+  { label: 'company-scope-no-company', stack: { objects: [objectFixture({ name: 'crm_rate', sharingModel: 'public_read', ownership: 'org' })], permissions: [{ name: 'ps', label: 'PS', objects: { crm_rate: { allowRead: true, readScope: 'company' } } }] } },
   { label: 'fls-unqualified-key', stack: { permissions: [{ name: 'ps', label: 'PS', objects: {}, fields: { budget: { readable: true } } }] } },
   {
     label: 'fls-unknown-field',
@@ -2761,7 +2805,8 @@ describe('validateSecurityPosture — every branch is reachable without an undec
     // 23: a field one set hides, re-opened by another set's viewAllFields (ruling 6912661484, steps 2 and 3).
     // 22 since #36055: the inert-mask site retired.
     // 23: a private object owned by a business unit (ADR-0117 D1).
-    expect(pushedRuleIds()).toHaveLength(23);
+    // 24: the record scope `company` where no record names a company (ADR-0117 D6).
+    expect(pushedRuleIds()).toHaveLength(24);
   });
 
   it('reaches every `findings.push` site from that corpus', () => {

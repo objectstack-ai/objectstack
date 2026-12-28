@@ -425,68 +425,84 @@ describe('a roll-up of a `dynamic` roll-up declares `dynamic` too (#39070)', () 
 /**
  * [#33713, N7] A stored home amount counts only where its `homeAmount` is
  * valid as declared — the reading the object door guarantees for an authored
- * object. An `objectExtensions` entry merges its fields into the child without
- * that reading, so it cannot make a field that is not a home amount one by
- * naming it in a `homeAmount`. The one reading lives in
- * `record-currency-path.ts` (`storedHomeAmountSourceOf`), which the engine
- * registry reads too.
+ * object. An extension's `homeAmount` names fields the extension adds itself
+ * (ADR-0144 D5), and the stack parse refuses any other. The reading holds on
+ * its own too, for a merged map no parse has judged: a `homeAmount` there makes
+ * no field a home amount that is not one. It lives in `record-currency-path.ts`
+ * (`storedHomeAmountSourceOf`), which the engine registry reads too.
  */
 describe('a `homeAmount` makes a home amount only where it is valid as declared', () => {
   /** A record-mode amount an extension adds to the child, whose `homeAmount.field` names `target`. */
-  const forging = (target: string) => ({
+  const forging = (target: string, rateField = 'rate_used') => ({
     forged: {
       type: 'currency', label: 'Forged',
       currencyConfig: {
         currencyMode: 'record', currencyField: 'currency_code',
-        homeAmount: { field: target, rateDate: 'expense_date', rateField: 'rate_used' },
+        homeAmount: { field: target, rateDate: 'expense_date', rateField },
       },
     },
   });
-  const overNote = { summaryOperations: { object: 'crm_probe_expense', field: 'note_amount', function: 'sum', relationshipField: 'project' } };
-  const stackWith = (extensionFields: Record<string, unknown>, rollup: Record<string, unknown> = overNote, child = expense()) => ({
+  /** The child's fields with an extension's merged in, as the registry serves them. */
+  const merged = (extensionFields: Record<string, unknown>) => ({ ...(expense().fields as Record<string, unknown>), ...extensionFields });
+  const stackWith = (extensionFields: Record<string, unknown>, rollup: Record<string, unknown>) => ({
     manifest: stackManifest,
-    objects: [project(rollup), child],
+    objects: [project(rollup), expense()],
     objectExtensions: [{ extend: 'crm_probe_expense', fields: extensionFields }],
   });
-  const refusalOf = (stack: unknown): string => {
-    let refusal: { code?: string; issues?: unknown[] } | undefined;
+  const refusalOf = (stack: unknown): { code?: string; issues?: Array<{ path?: unknown[] }> } => {
+    let refusal: { code?: string; issues?: Array<{ path?: unknown[] }> } | undefined;
     try {
       defineStack(stack as Parameters<typeof defineStack>[0]);
     } catch (error) {
       refusal = error as typeof refusal;
     }
     expect(refusal, 'expected defineStack to REFUSE this stack, and it accepted it').toBeDefined();
-    expect(refusal!.code).toBe('STACK_CROSS_REFERENCE_INVALID');
-    expect(refusal!.issues).toHaveLength(1);
-    return String(refusal!.issues![0]);
+    return refusal!;
   };
+  const readonlyFixed = { type: 'currency', label: 'Fixed', readonly: true, currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'EUR' } };
+  const computed = { type: 'currency', label: 'Computed', readonly: true, expression: 'amount * 2' };
 
-  it('a forged `homeAmount` makes no `number` field or `fixed` amount admissible: both stay refused', () => {
-    const readonlyFixed = { type: 'currency', label: 'Fixed', readonly: true, currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'EUR' } };
-    for (const [target, extra, says] of [
-      ['rate_used', {}, "is a 'number' field"],
-      ['fixed_amount', { fixed_amount: readonlyFixed }, 'is fixed to EUR'],
+  it('the stack parse refuses an extension whose `homeAmount.field` is no home amount it adds, whatever the roll-up reads', () => {
+    for (const [target, extra] of [
+      ['rate_used', {}],
+      ['note_amount', {}],
+      ['amount_home', {}],
+      ['fixed_amount', { fixed_amount: readonlyFixed }],
+      ['computed_amount', { computed_amount: computed }],
     ] as const) {
-      const finding = refusalOf(stackWith({ ...extra, ...forging(target) }, sumOf(target)));
-      expect(finding.startsWith(DYNAMIC_PREFIX), target).toBe(true);
-      expect(finding, target).toContain(says);
+      const refusal = refusalOf(stackWith({ ...extra, ...forging(target) }, sumOf(target)));
+      expect(refusal.code, target).toBe('STACK_SCHEMA_INVALID');
+      expect(refusal.issues!.map((issue) => issue.path!.join('.')), target)
+        .toContain('objectExtensions.0.fields.forged.currencyConfig.homeAmount.field');
     }
   });
 
-  it('a plain `dynamic` amount is admitted whatever a `homeAmount` says of it: writable, computed, or claimed twice', () => {
-    const computed = { type: 'currency', label: 'Computed', readonly: true, expression: 'amount * 2' };
+  it('on a merged map, a `homeAmount` makes no `number` field or `fixed` amount a home amount, and neither is a roll-up source', () => {
+    for (const [target, extra] of [['rate_used', {}], ['fixed_amount', { fixed_amount: readonlyFixed }]] as const) {
+      const fields = merged({ ...extra, ...forging(target) });
+      expect(storedHomeAmountSourceOf(fields, target), target).toBeUndefined();
+      expect(isTenantCurrencyRollupSource(fields[target]), target).toBe(false);
+    }
+  });
+
+  it('on a merged map, a plain `dynamic` amount stays a roll-up source whatever a `homeAmount` says of it, and is no home amount: writable, computed, or claimed twice', () => {
     for (const [target, extra] of [
       ['note_amount', {}],
       ['computed_amount', { computed_amount: computed }],
       ['amount_home', {}],
     ] as const) {
-      expect(() => defineStack(stackWith({ ...extra, ...forging(target) }, sumOf(target)) as Parameters<typeof defineStack>[0]), target)
-        .not.toThrow();
+      const fields = merged({ ...extra, ...forging(target) });
+      expect(storedHomeAmountSourceOf(fields, target), target).toBeUndefined();
+      expect(isTenantCurrencyRollupSource(fields[target]), target).toBe(true);
     }
   });
 
   it('CONTROL: an extension declaring a valid home amount on the child is admitted, as an authored one is', () => {
-    const home = { ext_home: { type: 'currency', label: 'Home', readonly: true }, ...forging('ext_home') };
+    const home = {
+      ext_home: { type: 'currency', label: 'Home', readonly: true },
+      ext_rate: { type: 'number', label: 'Rate', readonly: true },
+      ...forging('ext_home', 'ext_rate'),
+    };
     const summaryOperations = { object: 'crm_probe_expense', field: 'ext_home', function: 'sum', relationshipField: 'project' };
     expect(() => defineStack(stackWith(home, { summaryOperations }) as Parameters<typeof defineStack>[0])).not.toThrow();
   });

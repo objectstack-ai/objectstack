@@ -490,7 +490,7 @@ function FacetSection({ title, icon, count, children, defaultOpen, flat }: Facet
   }
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="border-b">
-      <CollapsibleTrigger className="flex w-full items-center gap-2 px-6 py-2.5 text-left hover:bg-muted/40">
+      <CollapsibleTrigger className="flex w-full items-center gap-2 px-6 py-2.5 text-start hover:bg-muted/40">
         <ChevronRight
           className={cn('h-4 w-4 text-muted-foreground transition-transform', open && 'rotate-90')}
         />
@@ -795,11 +795,11 @@ export function PermissionAdvancedFacets({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-7 ml-auto text-xs text-muted-foreground"
+                  className="h-7 ms-auto text-xs text-muted-foreground"
                   onClick={() => setTestIndex(i)}
                   title={t('perm.cel.test.title')}
                 >
-                  <FlaskConical className="h-3.5 w-3.5 mr-1" />
+                  <FlaskConical className="h-3.5 w-3.5 me-1" />
                   {t('perm.cel.test.run')}
                 </Button>
                 {writable && (
@@ -890,7 +890,7 @@ export function PermissionAdvancedFacets({
                 ])
               }
             >
-              <Plus className="h-4 w-4 mr-1" /> {t('perm.rls.add')}
+              <Plus className="h-4 w-4 me-1" /> {t('perm.rls.add')}
             </Button>
           )}
         </div>
@@ -968,7 +968,7 @@ export function PermissionAdvancedFacets({
                 setTabs({ ...tabs, '': 'visible' });
               }}
             >
-              <Plus className="h-4 w-4 mr-1" /> {t('perm.tabs.add')}
+              <Plus className="h-4 w-4 me-1" /> {t('perm.tabs.add')}
             </Button>
           )}
         </div>
@@ -1096,7 +1096,7 @@ export function PermissionAdvancedFacets({
                     data-testid="admin-companions-grant"
                     onClick={grantCompanions}
                   >
-                    <Plus className="h-4 w-4 mr-1" /> {t('perm.admin.companions.grant')}
+                    <Plus className="h-4 w-4 me-1" /> {t('perm.admin.companions.grant')}
                   </Button>
                 )
               )}

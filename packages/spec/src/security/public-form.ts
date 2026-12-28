@@ -33,11 +33,12 @@ export const PUBLIC_FORM_SERVER_MANAGED_FIELDS: ReadonlySet<string> = new Set([
   'id',
   // Ownership anchor (OWD/RLS owner scoping keys off it; #3004-class forge).
   'owner_id',
-  // Business-unit ownership anchor (ADR-0117 D1, name reserved by #4611).
-  // Not injected by open-core yet — denied here BEFORE it exists, because once
-  // stamped a forged value moves the row behind another department's wall, and
-  // a denylist entry added after the column ships is a hole with a release in it.
+  // The business unit that owns the record (ADR-0117 D1). The platform writes
+  // nothing into it, and a visitor assigns a record to no unit.
   'owning_business_unit_id',
+  // The company the record belongs to (ADR-0117): the engine writes it when the
+  // record is created, and a guest names no company, as it names no owner.
+  'owning_company_id',
   // Queue anchor (ADR-0142 D3): with `owner_id` empty, a forged value parks
   // the row in a queue the visitor chose — readable and editable by its
   // members. A guest never supplies it; the endpoint doors refuse it in the

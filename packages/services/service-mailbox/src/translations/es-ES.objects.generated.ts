@@ -70,11 +70,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "El encabezado Message-ID, sin los corchetes angulares"
       },
       in_reply_to: {
-        label: "In-Reply-To",
+        label: "En respuesta a",
         help: "El encabezado In-Reply-To: los identificadores de los mensajes a los que responde, separados por espacios"
       },
       reference_ids: {
-        label: "References",
+        label: "Referencias",
         help: "El encabezado References: los identificadores de los mensajes del hilo, separados por espacios"
       },
       from_address: {
@@ -86,11 +86,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "El nombre visible de la primera dirección De"
       },
       sender_address: {
-        label: "Sender",
+        label: "Remitente real",
         help: "El encabezado Sender, cuando el mensaje lo incluye"
       },
       reply_to: {
-        label: "Reply-To",
+        label: "Responder a",
         help: "Direcciones Reply-To separadas por comas"
       },
       to_addresses: {

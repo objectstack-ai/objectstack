@@ -28,7 +28,7 @@ metadata:
    no second status field, owner field or look-alike object.
 3. **Read the type's contract.** [references/_index.md](./references/_index.md)
    points at each type's Zod source in `node_modules/@objectstack/spec/src/`.
-   `Read` it for exact keys, defaults and enum members, never from memory. A running environment serves the parsed shape as JSON Schema
+   `Read` it for exact keys, defaults and enum members. A running environment serves the parsed shape as JSON Schema
    (`GET /api/v1/meta/types`, `entries[].schema`): a defaulted key reads as
    required and a bare-string predicate as `{}`.
 4. **Verify before reporting done.** `os validate` (`npm run validate` in a
@@ -42,8 +42,7 @@ definition as code.
 
 1. **A changed field does not reach a database that already has rows.** The
    sync only adds: a column is never altered or dropped, and the column wins
-   at write time. Rename with `renamedFrom: ['old_key']`; `required` is the
-   write contract, never `NOT NULL`
+   at write time. Rename with `renamedFrom: ['old_key']`
    ([Field Types](./rules/field-types.md#changing-a-field-that-has-data)).
 2. **Search reads only this object's own stored columns.** To search by a
    related record's title, mirror it into a stored text field in
@@ -54,7 +53,7 @@ definition as code.
    `defineObjectExtension`, relabelling the owner's fields through
    `fieldPatches` (redeclared in `fields`, a field is taken over and cut off
    from the owner's upgrades). An installed package's object is extended from
-   its paired `.custom` package, each added field and validation rule ending in `__c`; a kernel object (scope `system`/`cloud`) is not, `400` in Studio, MCP or a pair: look it up from your object, or in code extend `sys_user`, no `__c` ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
+   its paired `.custom` package, added fields and validation rules ending in `__c`; a kernel object (scope `system`/`cloud`) is not at runtime, `400`, except `sys_user`/`sys_organization` from one package: look it up from your object ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
 
 ## Where to go
 
@@ -66,10 +65,10 @@ definition as code.
 | `lookup` or `master_detail`, junctions, delete behaviour, roll-ups, line items | [Relationships](./rules/relationships.md) |
 | Validation rules, state machines, closing a record (`closedStates`) | [Validation](./rules/validation.md) |
 | `indexes`, unique scope | [Indexing](./rules/indexing.md) |
-| Record hooks: the sandboxed `body`, `ctx.api`, refusals, transactions | [data-hooks.md](./references/data-hooks.md) |
+| Record hooks: the sandboxed `body`, `ctx.api`, refusals; one run for all lines of a document | [data-hooks.md](./references/data-hooks.md), [batch-hooks.md](./references/batch-hooks.md) |
 | Permission sets, RLS, field permissions, `secret`, tenancy, ownership queues | [Security](./rules/security.md) |
 | Retention, append-only and audit objects, the save notice | [Lifecycle](./rules/lifecycle.md) |
-| Seed and demo data: `defineSeed()`, import modes, `externalId`, relationship references, CEL values | [seeds.md](./references/seeds.md) |
+| Seed/demo data: `defineSeed()` modes, `externalId`, references, CEL; import mappings (`defineMapping`) | [seeds.md](./references/seeds.md) |
 | External databases, federated objects | [Datasources](./rules/datasources.md) |
 
 ## Conditional Field Rules
@@ -127,8 +126,8 @@ TypeScript; **objectstack-formula**).
 - A yes/no flag is `{ type: 'boolean', defaultValue: false }`. `required` on
   it refuses only `null`, so it never means "must be checked": that is a
   `validations[]` rule.
-- A dynamic default (`defaultValue: 'current_user'`) resolves when
-  the record is SAVED with the field empty, not as a pre-filled form.
+- A dynamic default (`defaultValue: 'current_user'`) fills a field
+  SAVED empty on create.
 
 More: [Field Types](./rules/field-types.md#choosing-a-type).
 
@@ -146,8 +145,7 @@ The rest, and a handler named apart from the owner:
 
 ### Validation Patterns
 
-**⚠️ Script validation is inverted:** it **fails** when the expression is
-`true`.
+**⚠️ Script validation is inverted:** it **fails** on `true`.
 
 A `state_machine` rule that runs on insert declares `initialStates`, or
 publish refuses it. **There is NO `unique` validation type**:
@@ -156,8 +154,8 @@ uniqueness is a unique index with its scope
 
 ### Access depth (scope-depth) — the ERP "see my unit / my unit and below" axis
 
-On a `private` object a permission-set grant may carry `readScope` /
-`writeScope`: `own` (default) · `own_and_reports` · `unit` · `unit_and_below` ·
-`org`. The middle three need the paid
-`@objectstack/security-enterprise` plugin, **fail closed to `own`** without
-it, and need `requires: ['hierarchy-security']` on the stack.
+Grants take `readScope` (`private` reads), `writeScope` (`private`,
+`public_read` writes; `public_read_write` deletes): `own` (default),
+`own_and_reports`, `unit`, `unit_and_below`, `company` (the post's),
+`org`. The three after `own` follow managers and business units;
+declare nothing: [Security](./rules/security.md).

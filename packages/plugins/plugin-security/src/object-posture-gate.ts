@@ -43,22 +43,12 @@
  * metadata keeps loading (the ADR-0090 D1 lesson: never change behavior of
  * data at rest, gate the new writes). `controlled_by_parent` is excluded
  * from ordering on either side (it inherits the master's pair), mirroring
- * the lint's `OWD_WIDTH` semantics.
+ * the lint's semantics. Who reads and who changes are compared apart
+ * (`widensDefaultVisibility`, `@objectstack/spec/data`), and a body that is
+ * wider on either answer is a wider one.
  */
 
-/**
- * OWD openness ordering (`controlled_by_parent` deliberately absent: it
- * inherits the detail-master's posture and cannot be ordered locally).
- */
-const OWD_WIDTH: Record<string, number> = {
-  private: 0,
-  public_read: 1,
-  public_read_write: 2,
-};
-
-function widthOf(value: unknown): number | undefined {
-  return typeof value === 'string' ? OWD_WIDTH[value] : undefined;
-}
+import { isCustomSharingModel, widensDefaultVisibility } from '@objectstack/spec/data';
 
 function postureError(code: string, message: string): Error {
   const err = new Error(`[${code}] ${message}`);
@@ -87,7 +77,6 @@ export function objectPostureGate(ctx: ObjectPostureGateContext): void {
   if (!body || typeof body !== 'object') return;
 
   const internal = body['sharingModel'];
-  const wInternal = widthOf(internal);
 
   // R1 — ADR-0086 D1: an environment may only TIGHTEN a packaged object's
   // posture. Applies only to overlay writes over an artifact-backed object
@@ -110,17 +99,15 @@ export function objectPostureGate(ctx: ObjectPostureGateContext): void {
   const declared = ctx.declaredBody as Record<string, unknown> | null;
   if (!declared || typeof declared !== 'object') return;
 
-  // Baseline width. An undeclared internal baselines to `private` (the
-  // ADR-0090 D1 default for custom objects — fail-closed: an env overlay of
-  // an OWD-less packaged object may not introduce a wider posture).
-  // `controlled_by_parent` on either side skips the comparison (not
-  // orderable locally).
-  const declaredInternal = declared['sharingModel'];
-  const wDeclaredInternal = widthOf(declaredInternal) ?? (declaredInternal == null ? OWD_WIDTH['private'] : undefined);
+  // An undeclared internal baselines to `private` (the ADR-0090 D1 default for
+  // custom objects — fail-closed: an env overlay of an OWD-less packaged object
+  // may not introduce a wider posture). `controlled_by_parent` on either side
+  // skips the comparison (not orderable locally).
+  const declaredInternal = declared['sharingModel'] ?? 'private';
 
   const violations: string[] = [];
-  if (wInternal !== undefined && wDeclaredInternal !== undefined && wInternal > wDeclaredInternal) {
-    violations.push(`sharingModel '${String(internal)}' > declared '${String(declaredInternal ?? 'private (default)')}'`);
+  if (isCustomSharingModel(internal) && isCustomSharingModel(declaredInternal) && widensDefaultVisibility(declaredInternal, internal)) {
+    violations.push(`sharingModel '${internal}' > declared '${String(declared['sharingModel'] ?? 'private (default)')}'`);
   }
   if (violations.length > 0) {
     throw postureError(

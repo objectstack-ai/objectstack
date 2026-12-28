@@ -146,7 +146,7 @@ describe('#17527 — collectMetadataStats counts the stack the author declared, 
   it('a TOP-LEVEL-ONLY stack answers exactly what it answered before the fold', () => {
     // The control the card carries: `Data: 1 Objects  2 Fields`, one warning.
     // Every stack the platform emits today is this shape, and
-    // `authoringRuleUnionStack` returns it by IDENTITY, so this answer is the
+    // `authoringRuleUnionStack` folds nothing into it, so this answer is the
     // pre-#17527 answer unchanged.
     const topLevel = {
       manifest: body(),

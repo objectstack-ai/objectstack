@@ -17,7 +17,7 @@
  * ruling record 6691217245). It is not uninstallable — no booted code package
  * is (ADR-0070 `isWritablePackage`) — but nothing promises that either.
  *
- * Phase-1 menu: 首页 · 审批 · 任务 · 备忘 — approvals first after the home, as
+ * Menu: 首页 · 审批 · 任务 · 备忘 · 通讯录 — approvals first after the home, as
  * the maintainer asked.
  *   - Not 通知: the sidebar bell and its 「查看全部」 own notifications.
  *   - Not an AI conversation entry: AI lives in the 「问 AI」 drawer only.
@@ -96,6 +96,20 @@ export const WORKBENCH_APP: App = {
       viewName: 'mine',
       icon: 'notebook-pen',
       requiresObject: 'sys_note',
+    },
+    // 通讯录 — the people directory, a console component: colleagues found by
+    // name, department or address. Hidden from an external user (a customer or
+    // a supplier), who holds `org_external`: they are not offered the
+    // organization's people. That is a menu rule only; what a caller may read
+    // of `sys_user` is the server's own row scope, and an external user is
+    // served no colleague from it.
+    {
+      id: 'nav_workbench_people',
+      type: 'component',
+      label: 'People',
+      componentRef: 'workbench:people',
+      icon: 'contact',
+      visible: "!('org_external' in current_user.positions)",
     },
   ],
 };

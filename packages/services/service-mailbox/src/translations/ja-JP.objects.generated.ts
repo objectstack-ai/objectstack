@@ -70,11 +70,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "Message-ID ヘッダー(山括弧を除去)"
       },
       in_reply_to: {
-        label: "In-Reply-To",
+        label: "返信先のメッセージ",
         help: "In-Reply-To ヘッダー: このメッセージが返信しているメッセージ ID(空白区切り)"
       },
       reference_ids: {
-        label: "References",
+        label: "参照メッセージ",
         help: "References ヘッダー: スレッドのメッセージ ID(空白区切り)"
       },
       from_address: {
@@ -86,11 +86,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "最初の差出人アドレスの表示名"
       },
       sender_address: {
-        label: "Sender",
+        label: "実際の送信者",
         help: "Sender ヘッダー(メッセージにある場合)"
       },
       reply_to: {
-        label: "Reply-To",
+        label: "返信先",
         help: "カンマ区切りの Reply-To アドレス"
       },
       to_addresses: {

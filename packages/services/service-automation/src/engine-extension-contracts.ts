@@ -87,6 +87,23 @@ export interface FlowTriggerBinding {
 }
 
 /**
+ * What the callback a trigger was handed at {@link FlowTrigger.start} answers
+ * when the run it fired failed: the run ran and failed, or was refused before
+ * it started for a reason nobody chose. A run that completed, paused, refused
+ * by its own `end` node or was skipped by its start condition answers nothing,
+ * and so does a flow that is switched off.
+ *
+ * It is RETURNED, never thrown, and the engine has already logged the failure.
+ * A trigger whose event source keeps a record of its own (a job run) reads it;
+ * any other trigger may ignore it.
+ */
+export interface FlowTriggerRunFailure {
+    readonly outcome: 'failed';
+    /** The error the run failed, or was refused, with. */
+    readonly error: string;
+}
+
+/**
  * Trigger interface. Schedule/Event/API triggers are registered via plugins.
  *
  * The engine completes the wiring: when a flow whose start node maps to this
@@ -94,12 +111,14 @@ export interface FlowTriggerBinding {
  * after such flows already exist), the engine calls {@link start} with the
  * parsed {@link FlowTriggerBinding} and a `callback` that runs the flow. The
  * trigger subscribes to its event source (e.g. an ObjectQL lifecycle hook) and
- * invokes `callback(ctx)` when it fires. {@link stop} tears that subscription
- * down when the flow is unregistered/disabled or the trigger is removed.
+ * invokes `callback(ctx)` when it fires, which answers a
+ * {@link FlowTriggerRunFailure} when the run failed. {@link stop} tears that
+ * subscription down when the flow is unregistered/disabled or the trigger is
+ * removed.
  */
 export interface FlowTrigger {
     readonly type: string;
-    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void>): void;
+    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>): void;
     stop(flowName: string): void;
     /**
      * [#25235] Optional. Called when the engine refuses to arm `flowName` ON
@@ -114,6 +133,18 @@ export interface FlowTrigger {
      * as a silence and record every due time of it as `missed`.
      */
     release?(flowName: string): void;
+    /**
+     * Optional. Is the flow armed right now, as this trigger's own state has
+     * it: `true` only while whatever {@link start} arms is in place, or on its
+     * way there. The engine asks it before it leaves an unchanged flow armed
+     * across a metadata reload; `false`, or no such method, re-arms the flow
+     * through {@link stop} and {@link start}.
+     *
+     * A trigger whose `start()` returns before its event source has answered
+     * must answer `false` once that source refused: the reload is what retries
+     * it, and the engine cannot see the refusal.
+     */
+    isArmed?(flowName: string): boolean;
 }
 
 // ─── Connector Registry (Plugin Extension Point) ────────────────────
@@ -421,6 +452,19 @@ export type FlowUserGrantsResolver = (
  */
 export type FlowTenantCurrencyResolver = (
   tenantId: string | undefined,
+) => Promise<string | undefined> | string | undefined;
+
+/**
+ * Resolves the time zone a run's CEL names days in
+ * ({@link AutomationContext.timezone}), from the organization and the user the
+ * run names; a run may name neither. Injected by the host: the automation
+ * plugin bridges it to the data engine's own step for a context with no zone
+ * (ADR-0053 D-D1 item 16), so `today()` and a filter of the same run name one
+ * day. `undefined` is UTC. When unwired, a run keeps the zone its caller
+ * handed, else UTC.
+ */
+export type FlowTimezoneResolver = (
+  run: { readonly tenantId?: string; readonly userId?: string },
 ) => Promise<string | undefined> | string | undefined;
 
 /**

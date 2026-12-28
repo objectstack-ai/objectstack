@@ -12,8 +12,8 @@
  * on that flag is a reader no seat can run. Plain `gh api <path>` works under
  * both the real CLI and the built-in one, so the loop lives here instead.
  *
- * ⛔ No `Link` header: a page shorter than `per_page` is the last one, the same
- * rule as `board-snapshot.mjs`'s `readAllPages`. An exact multiple of
+ * ⛔ No `Link` header: a page shorter than `per_page` is the last one. An exact
+ * multiple of
  * `per_page` costs one extra, empty read.
  *
  * A library, not an instrument: no CLI and no `--self-test` of its own. Both

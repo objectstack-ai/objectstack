@@ -43,6 +43,11 @@
  * the field's declared `currency` (`Intl` symbol) + numeral `format`, never
  * the raw field name or a misleading "$".
  *
+ * On a phone (below 768px) the same cells are drawn by `reportPhoneLines.tsx`:
+ * the flat and grouped table as lines whose measures are never cut, the matrix
+ * with its names kept in place. The tables here are then what is printed
+ * (objectstack#44687).
+ *
  * Ordering (framework#3916): a report's `order` — a list of `{ by, direction }`
  * keys, most significant first — is lowered onto the dataset selection, so the
  * SERVER orders the whole grid (after measure-scoped filters merge and derived
@@ -100,9 +105,12 @@ import {
   measureCellCurrency,
   formatDimensionValue,
   buildDatasetFieldHelpers,
+  balanceDrillPeriod,
   buildDatasetDrillFilter,
   datasetDrillHasRelationshipPath,
   resolveDatasetDrillFilter,
+  sharedBalanceRanges,
+  totalNotAdded,
   nestWidgetFilterPaths,
   FilterOperatorError,
   relabelDimensions,
@@ -144,16 +152,22 @@ import {
   // The report's served package, sent as the reader's package (`callerPackage`,
   // ADR-0150 D3) on its dataset queries and its dataset definition read.
   servedPackageId,
+  comparePeriodLabelKey,
+  COMPARE_PERIOD_LABELS,
   type DatasetResultField,
+  type DatasetBalanceRange,
+  type DatasetBalanceRanges,
   type DatasetDrillRange,
 } from '@object-ui/core';
 import { builtinAggregateLabels, useSafeFieldLabel, useSafeTranslate, useDisplayLocale, useObjectTranslation, pickLocalized } from '@object-ui/i18n';
-import { useDataInvalidation, classifyLoadError } from '@object-ui/react';
+import { useIsViewportBelow } from '@object-ui/components';
+import { useDataInvalidation, classifyLoadError, declaredUserMessage } from '@object-ui/react';
 import { mergeFilters } from './mergeFilters';
-import { chartDrawsEmptyGroups, fillEmptyOptionGroups } from './emptyOptionGroups';
+import { chartDrawsEmptyGroups, chartJoinsGroups, fillEmptyOptionGroups } from './emptyOptionGroups';
 import { measureDrillScope, sharedMeasureDrillScope, scopeDrillFilter, type MeasureDrillScope } from './measureDrillScope';
 import { useDatasetDimensionMeta, type DatasetDimensionMeta } from './useDatasetDimensionLabels';
 import { useSourceFieldHeaders, withSourceFieldHeaders } from './sourceFieldHeaders';
+import { REPORT_PHONE_WIDTH, ReportPhoneFrame, ReportPhoneLines, ReportPhoneMatrix } from './reportPhoneLines';
 import {
   ReportExportControl,
   ReportTableSnapshotContext,
@@ -177,6 +191,7 @@ import {
   type ReportPeriod,
   type ReportTimeWindow,
 } from './ReportDateRange';
+import { ReportUserFilterControls, useReportUserFilters } from './ReportUserFilters';
 
 type Row = Record<string, unknown>;
 
@@ -190,6 +205,8 @@ type Row = Record<string, unknown>;
 interface DatasetResultTotals {
   dimensions: string[];
   rows: Row[];
+  /** The measures this total has no number for, and why (objectstack#46447). */
+  notAdded?: Record<string, 'unit' | 'currency'>;
 }
 
 interface DatasetCapableSource {
@@ -206,6 +223,8 @@ interface DatasetCapableSource {
     /** The totals' stored dimension values: `[i][j]` aligns to `totals[i].rows[j]`. */
     drillRawTotals?: Row[][];
     drillRanges?: Array<Record<string, DatasetDrillRange>>;
+    /** The ranges behind each balance measure's numbers (objectstack#46444). */
+    balanceDrillRanges?: Array<Record<string, DatasetBalanceRanges>>;
     /** Per measure, the list filter that selects its records (see `measureDrillScope.ts`). */
     drillScopes?: Record<string, Record<string, unknown>>;
     totals?: DatasetResultTotals[];
@@ -276,6 +295,12 @@ interface DatasetReportLike {
    * container.
    */
   order?: Array<{ by?: unknown; direction?: unknown }>;
+  /**
+   * Leave out the rows whose every number is 0 (`ReportSchema.hideZeroRows`).
+   * Per block on a `joined` report. Judged by the server, which leaves the rows
+   * out of the answer: nothing here looks at a number.
+   */
+  hideZeroRows?: boolean;
   /** Click-through to underlying records (default true). */
   drilldown?: boolean;
   /** Embedded chart visualization (ADR-0021): type + xAxis/yAxis over the dataset. */
@@ -287,6 +312,13 @@ interface DatasetReportLike {
    * container by the spec, and not read there.
    */
   dateRange?: unknown;
+  /**
+   * The filters the report gives its reader (`ReportSchema.userFilters`): one
+   * record picker per named dataset dimension, joined to every query — see
+   * `ReportUserFilters.tsx`. Refused on a `joined` container by the spec, and
+   * not read there.
+   */
+  userFilters?: unknown;
   label?: unknown;
   description?: unknown;
   blocks?: DatasetReportLike[];
@@ -733,6 +765,8 @@ function useDatasetRows(
   order?: SelectionOrder,
   timeWindow?: ReportTimeWindow,
   compareTo?: ReportCompareTo,
+  /** The dimensions that make one drawn row, when the report leaves its zero rows out. */
+  hideZeroRowsBy?: readonly string[],
 ) {
   const [state, setState] = React.useState<{
     status: 'idle' | 'loading' | 'ok' | 'error';
@@ -744,11 +778,17 @@ function useDatasetRows(
     /** The totals' stored dimension values: `[i][j]` aligns to `totals[i].rows[j]`. */
     drillRawTotals?: Row[][];
     drillRanges?: Array<Record<string, DatasetDrillRange>>;
+    /** The ranges behind each balance measure's numbers (objectstack#46444). */
+    balanceDrillRanges?: Array<Record<string, DatasetBalanceRanges>>;
     drillScopes?: unknown;
     totals?: DatasetResultTotals[];
     error?: string;
+    /** The data source has no `queryDataset`: the sentence is chosen at render, in the reader's language. */
+    unsupported?: boolean;
     /** The query was refused because this viewer may not read the data (objectui#12330). */
     forbidden?: boolean;
+    /** The sentence the server marked for the person, beside `forbidden`. */
+    refusal?: string;
     /**
      * The selection signature this outcome answers (objectstack#38008). Unset
      * only on the first mount's `idle`, which carries no rows.
@@ -759,6 +799,7 @@ function useDatasetRows(
     rows: [],
   });
 
+  const tt = useSafeTranslate();
   const scopedOrder = scopeOrder(order, dimensions, measures);
   const rfKey = JSON.stringify(runtimeFilter ?? null);
   const totalsKey = JSON.stringify(totalsGroupings ?? null);
@@ -773,8 +814,12 @@ function useDatasetRows(
   const windowKey = JSON.stringify(timeWindow ?? null);
   // Turning the comparison on or off is another selection too.
   const compareKey = JSON.stringify(compareTo ?? null);
+  // So does leaving the zero rows out. A selection with no dimension is one
+  // number, which has no row to leave out.
+  const zeroRowsBy = hideZeroRowsBy && hideZeroRowsBy.length > 0 ? [...hideZeroRowsBy] : undefined;
+  const zeroRowsKey = JSON.stringify(zeroRowsBy ?? null);
   const packageId = React.useContext(ReportPackageContext);
-  const signature = `${packageId ?? ''}|${dataset}|${dimensions.join(',')}|${measures.join(',')}|${rfKey}|${totalsKey}|${orderKey}|${windowKey}|${compareKey}`;
+  const signature = `${packageId ?? ''}|${dataset}|${dimensions.join(',')}|${measures.join(',')}|${rfKey}|${totalsKey}|${orderKey}|${windowKey}|${compareKey}|${zeroRowsKey}`;
 
   // objectui#10814 — the data-invalidation bus (`notifyDataChanged` from
   // `@object-ui/react`), read the objectui#10623 way: the nonce moves when a
@@ -802,7 +847,7 @@ function useDatasetRows(
   // The signature whose query last ran. A run for the SAME signature is a
   // re-read of the rows already on screen (the nonce moved), so it keeps them
   // and swaps them for the answer when it lands; it does not blank the block
-  // back to "Running report…". A new signature is another selection, whose
+  // back to its loading state. A new signature is another selection, whose
   // previous rows would be wrong under it, so it still starts from loading.
   const lastQueriedSignatureRef = React.useRef<string | null>(null);
 
@@ -811,7 +856,7 @@ function useDatasetRows(
     if (!src || typeof src.queryDataset !== 'function') {
       lastQueriedSignatureRef.current = null;
       setDatasetObject(undefined);
-      setState({ status: 'error', rows: [], error: 'This data source does not support dataset queries.', signature });
+      setState({ status: 'error', rows: [], unsupported: true, signature });
       return;
     }
     if (!dataset || measures.length === 0) {
@@ -844,6 +889,9 @@ function useDatasetRows(
         // answers each measure's earlier value as `<measure>__compare`. Only
         // ever sent beside the window it shifts.
         ...(timeWindow && compareTo ? { compareTo } : {}),
+        // `ReportSchema.hideZeroRows`: the server leaves the rows out before
+        // it orders them, and answers the totals as if it had not.
+        ...(zeroRowsBy ? { hideZeroRowsBy: zeroRowsBy } : {}),
       }, ...(packageId ? [{ callerPackage: packageId }] : []))
       .then((res) => {
         if (!cancelled) {
@@ -857,6 +905,7 @@ function useDatasetRows(
             drillRawRows: Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined,
             drillRawTotals: Array.isArray(res?.drillRawTotals) ? res.drillRawTotals : undefined,
             drillRanges: Array.isArray(res?.drillRanges) ? res.drillRanges : undefined,
+            balanceDrillRanges: Array.isArray(res?.balanceDrillRanges) ? res.balanceDrillRanges : undefined,
             drillScopes: res?.drillScopes,
             totals: Array.isArray(res?.totals) ? res.totals : undefined,
             signature,
@@ -875,9 +924,10 @@ function useDatasetRows(
         // `classifyLoadError`, the branch `DatasetWidget` takes for the same
         // refusal, never by matching the message text. It keeps no `error`
         // text, so the adapter's message (which quotes the server and names
-        // the object) cannot reach the page. Every other failure keeps it.
+        // the object) cannot reach the page, only the sentence the server
+        // marked for the person (objectstack#42846). Every other failure keeps it.
         if (classifyLoadError(e) === 'forbidden') {
-          setState({ status: 'error', rows: [], forbidden: true, signature });
+          setState({ status: 'error', rows: [], forbidden: true, refusal: declaredUserMessage(e) ?? undefined, signature });
           return;
         }
         setState({ status: 'error', rows: [], error: String((e as Error)?.message ?? e), signature });
@@ -898,6 +948,9 @@ function useDatasetRows(
   if (state.signature !== undefined && state.signature !== signature) {
     const stale: typeof state = STALE_SELECTION_STATE;
     return stale;
+  }
+  if (state.unsupported) {
+    return { ...state, error: tt('report.sourceUnsupported', 'This data source does not support reports.') };
   }
   return state;
 }
@@ -931,7 +984,7 @@ function drillFilterOrRefusal(
   drillDims: string[],
   dimensionFields: Record<string, string>,
   runtimeFilter: unknown,
-  rawRanges: Record<string, DatasetDrillRange> | undefined,
+  rawRanges: Record<string, DatasetDrillRange | DatasetBalanceRange> | undefined,
 ): Record<string, unknown> | null {
   try {
     // objectstack-ai/objectstack#30615 — the clicked measure's scope joins the
@@ -967,7 +1020,7 @@ function resolveRelationshipDrill(
   drillDims: string[],
   dimensionFields: Record<string, string>,
   runtimeFilter: unknown,
-  rawRanges: Record<string, DatasetDrillRange> | undefined,
+  rawRanges: Record<string, DatasetDrillRange | DatasetBalanceRange> | undefined,
   dataSource: unknown,
   emit: (objectFilter: Record<string, unknown>) => void,
   unavailable: () => void,
@@ -1015,13 +1068,15 @@ function emitBucketDrill({
   groupKey,
   drillDims,
   rawRow,
-  rowRanges,
+  rowRanges: periodRanges,
   scope,
-  runtimeFilter,
+  runtimeFilter: reportFilter,
+  measures,
+  index,
   dataSource,
   onDrill,
 }: {
-  state: { object?: string; dimensionFields?: Record<string, string> };
+  state: { object?: string; dimensionFields?: Record<string, string>; balanceDrillRanges?: Array<Record<string, DatasetBalanceRanges>> };
   dataset: string;
   groupKey: Record<string, unknown>;
   drillDims: string[];
@@ -1029,9 +1084,19 @@ function emitBucketDrill({
   rowRanges: Record<string, DatasetDrillRange> | undefined;
   scope: MeasureDrillScope;
   runtimeFilter: Record<string, unknown> | undefined;
+  /** The measures the click stands for, on row `index` of the answer. */
+  measures: readonly string[];
+  index: number;
   dataSource: unknown;
   onDrill: (args: DatasetDrillArgs) => void;
 }): void {
+  // objectstack#46444 — a balance reads past the start of the report's period,
+  // so it lists by its own range in place of the period, wherever that is stated.
+  const balance = sharedBalanceRanges(state.balanceDrillRanges, index, measures);
+  if (balance === undefined) return;
+  const period = balanceDrillPeriod(balance, periodRanges, reportFilter);
+  const rowRanges = period.ranges;
+  const runtimeFilter = period.runtimeFilter as Record<string, unknown> | undefined;
   const hasRange = !!rowRanges && Object.keys(rowRanges).length > 0;
   const fields = Array.from(new Set([
     // A relationship path shows its lookup field: the list draws no dotted column.
@@ -1090,10 +1155,11 @@ function measuredFieldsOf(scope: MeasureDrillScope): string[] {
     .map(([field]) => field);
 }
 
-function EmptyMeasures({ dataset }: { dataset: string }) {
+function EmptyMeasures() {
+  const tt = useSafeTranslate();
   return (
     <div className="flex items-center justify-center rounded-md border border-dashed bg-muted/20 p-4 text-xs text-muted-foreground">
-      This report binds the “{dataset}” dataset — choose at least one measure (values) to render.
+      {tt('report.noMeasures', 'This report has no measures yet. Choose at least one measure to show it.')}
     </div>
   );
 }
@@ -1101,9 +1167,11 @@ function EmptyMeasures({ dataset }: { dataset: string }) {
 /**
  * The report's no-access state (objectui#12330): the same title a dataset
  * widget shows for the same refusal (`dashboard.widgetForbiddenTitle`), and a
- * message that names the report. No server text, no object name.
+ * message that names the report. A refusal the server marked with a sentence
+ * for the person (`refusal`) shows that sentence instead, since it says what to
+ * do (objectstack#42846). No other server text, no object name.
  */
-function NoAccess() {
+function NoAccess({ message }: { message?: string }) {
   const tt = useSafeTranslate();
   return (
     <div
@@ -1115,7 +1183,7 @@ function NoAccess() {
       <span className="font-medium text-foreground/80">
         {tt('dashboard.widgetForbiddenTitle', 'You don’t have access')}
       </span>
-      <span>{tt('report.forbiddenMessage', 'You don’t have permission to view the data behind this report.')}</span>
+      <span>{message ?? tt('report.forbiddenMessage', 'You don’t have permission to view the data behind this report.')}</span>
     </div>
   );
 }
@@ -1124,12 +1192,14 @@ function FetchStates({
   status,
   error,
   forbidden,
+  refusal,
 }: {
   status: 'idle' | 'loading' | 'error';
   error?: string;
   forbidden?: boolean;
+  refusal?: string;
 }) {
-  if (status === 'error' && forbidden) return <NoAccess />;
+  if (status === 'error' && forbidden) return <NoAccess message={refusal} />;
   if (status === 'error') {
     return (
       <div role="alert" className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
@@ -1138,17 +1208,39 @@ function FetchStates({
       </div>
     );
   }
+  return <ReportLoading />;
+}
+
+function ReportLoading() {
+  const tt = useSafeTranslate();
   return (
     <div className="flex items-center gap-2 p-4 text-xs text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin" /> Running report…
+      <Loader2 className="h-4 w-4 animate-spin" /> {tt('report.loading', 'Loading…')}
     </div>
   );
 }
 
+/** A total's text; where the total has no number because its records differ in unit or currency, the reason is on it. */
+function TotalText({ reason, children }: { reason: 'unit' | 'currency' | undefined; children: React.ReactNode }) {
+  const tt = useSafeTranslate();
+  if (!reason) return <>{children}</>;
+  const text = reason === 'unit'
+    ? tt('dashboard.notAddedUnit', 'Not added up: different units')
+    : tt('dashboard.notAddedCurrency', 'Not added up: different currencies');
+  return (
+    <span title={text} className="cursor-help" data-testid="total-not-added">
+      <span aria-hidden="true">{children}</span>
+      <span className="sr-only">{text}</span>
+    </span>
+  );
+}
+
+/** The query answered and there is nothing in it: not a failure, so two plain words (objectstack#42555). */
 function NoRows() {
+  const tt = useSafeTranslate();
   return (
     <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed bg-muted/20 p-6 text-xs text-muted-foreground">
-      <Table2 className="h-6 w-6" /> The dataset returned no rows for this report’s scope.
+      <Table2 className="h-6 w-6" /> {tt('common.noData', 'No data')}
     </div>
   );
 }
@@ -1185,6 +1277,7 @@ function DatasetReportTable({
   withTotals,
   withSubtotals,
   timeWindow,
+  hideZeroRows,
 }: {
   dataset: string;
   rows: string[];
@@ -1196,6 +1289,7 @@ function DatasetReportTable({
   withTotals?: boolean;
   withSubtotals?: boolean;
   timeWindow?: ReportTimeWindow;
+  hideZeroRows?: boolean;
 }) {
   const subtotalPrefixes = withTotals && withSubtotals ? summarySubtotalPrefixes(rows) : [];
   // With no grouping dimensions the single result row already IS the grand
@@ -1209,6 +1303,8 @@ function DatasetReportTable({
     withTotals && rows.length > 0 ? [...subtotalPrefixes, []] : undefined,
     order,
     timeWindow,
+    undefined,
+    hideZeroRows ? rows : undefined,
   );
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
   const tt = useSafeTranslate();
@@ -1233,10 +1329,12 @@ function DatasetReportTable({
   );
   // objectstack#39427 — an unlabelled member's column reads as its source field.
   const sourceHeaders = useSourceFieldHeaders(dataset, state.fields, [...rows, ...values], React.useContext(ReportPackageContext));
+  // objectstack#44687 — on a phone the same rows are drawn as lines.
+  const phone = useIsViewportBelow(REPORT_PHONE_WIDTH);
 
-  if (values.length === 0) return <EmptyMeasures dataset={dataset} />;
+  if (values.length === 0) return <EmptyMeasures />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
-  if (state.status === 'error') return <FetchStates status="error" error={state.error} forbidden={state.forbidden} />;
+  if (state.status === 'error') return <FetchStates status="error" error={state.error} forbidden={state.forbidden} refusal={state.refusal} />;
   if (state.rows.length === 0) return <NoRows />;
 
   // Drilling needs at least one dimension to scope by.
@@ -1247,11 +1345,13 @@ function DatasetReportTable({
   // offers no drill, and an answer with no `drillScopes` at all gives none.
   // A line holds every measure, so the LINE drills only when they all share
   // one scope; otherwise each measure CELL that has an entry drills on its own
-  // and the line itself does not. An answer with no `object` (an older server)
+  // and the line itself does not. One list also takes one period: an opening
+  // beside a closing balance has two (objectstack#46444). An answer with no `object` (an older server)
   // keeps the host's own fallback drill, unchanged.
   const scopeFor = (measures: readonly string[]): MeasureDrillScope | undefined =>
     state.object ? sharedMeasureDrillScope(state.drillScopes, measures) : {};
-  const lineDrills = canDrill && scopeFor(values) !== undefined;
+  const lineDrills = canDrill && scopeFor(values) !== undefined
+    && sharedBalanceRanges(state.balanceDrillRanges, 0, values) !== undefined;
   const cellDrills = (measure: string) =>
     canDrill && !lineDrills && !!state.object && measureDrillScope(state.drillScopes, measure) !== undefined;
   // Dims the server can map to object fields → raw-value (drill-correct) filter.
@@ -1282,7 +1382,7 @@ function DatasetReportTable({
     const rowRanges = members
       ? spanDrillRanges(members.map((i) => state.drillRanges?.[i]))
       : state.drillRanges?.[index];
-    emitBucketDrill({ state, dataset, groupKey, drillDims, rawRow: state.drillRawRows?.[index], rowRanges, scope, runtimeFilter, dataSource, onDrill: onDrill! });
+    emitBucketDrill({ state, dataset, groupKey, drillDims, rawRow: state.drillRawRows?.[index], rowRanges, scope, runtimeFilter, measures, index, dataSource, onDrill: onDrill! });
   };
 
   // objectui#7534 — resolve a BUILT-IN default measure's caption through the
@@ -1386,14 +1486,14 @@ function DatasetReportTable({
         : []),
     ],
   };
-  return (
+  const table = (
     <div className="overflow-auto max-h-[70vh] rounded-md border">
       <PublishReportTableSnapshot snapshot={snapshot} />
       <table className="w-full text-xs">
         <thead className="bg-muted/40">
           <tr>
             {columns.map((c) => (
-              <th key={c} className="px-2 py-1.5 text-left font-medium whitespace-nowrap">
+              <th key={c} className="px-2 py-1.5 text-start font-medium whitespace-nowrap">
                 {headerLabel(c)}
               </th>
             ))}
@@ -1435,7 +1535,7 @@ function DatasetReportTable({
                       data-testid={cellDrills(measure) ? 'dataset-drill-cell' : undefined}
                       onClick={cellDrills(measure) ? () => drill(state.rows[i], i, prefix, line.members, [measure]) : undefined}
                     >
-                      {fmt(measure, total?.[measure])}
+                      <TotalText reason={totalNotAdded(state.totals, prefix, measure)}>{fmt(measure, total?.[measure])}</TotalText>
                     </td>
                   ))}
                 </tr>
@@ -1480,7 +1580,9 @@ function DatasetReportTable({
               )}
               {values.map((measure) => (
                 <td key={measure} className="px-2 py-1 tabular-nums whitespace-nowrap">
-                  {formatMeasure(grandTotal[measure], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                  <TotalText reason={totalNotAdded(state.totals, [], measure)}>
+                    {formatMeasure(grandTotal[measure], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                  </TotalText>
                 </td>
               ))}
             </tr>
@@ -1488,6 +1590,20 @@ function DatasetReportTable({
         </tbody>
       </table>
     </div>
+  );
+  if (!phone) return table;
+  // The drills the table's rows and cells offer, by the line they stand on.
+  const phoneDrill = (at: number, m?: number) => {
+    const line = lines[at];
+    const measure = m === undefined ? undefined : values[m];
+    if (line.kind === 'header' || !(measure === undefined ? lineDrills : cellDrills(measure))) return undefined;
+    const [dims, members] = line.kind === 'subtotal' ? [subtotalPrefixes[line.level], line.members] : [rows, undefined];
+    return () => drill(state.rows[line.index], line.index, dims, members, measure === undefined ? values : [measure]);
+  };
+  return (
+    <ReportPhoneFrame table={table}>
+      <ReportPhoneLines snapshot={snapshot} dimensions={rows.length} lines={lines} drillOf={phoneDrill} />
+    </ReportPhoneFrame>
   );
 }
 
@@ -1725,6 +1841,7 @@ function DatasetReportChart({
   order,
   timeWindow,
   compareTo,
+  hideZeroRows,
   onDrill,
 }: {
   dataset: string;
@@ -1739,6 +1856,8 @@ function DatasetReportChart({
    * earlier window beside the current one.
    */
   compareTo?: ReportCompareTo;
+  /** The report's `hideZeroRows`: a category whose every drawn number is 0 is left out (see `chartJoinsGroups`). */
+  hideZeroRows?: boolean;
   /** The report's drill sink: a clicked mark drills like its table line (objectstack-ai/objectstack#36256). */
   onDrill?: (args: DatasetDrillArgs) => void;
 }) {
@@ -1776,6 +1895,7 @@ function DatasetReportChart({
     order,
     timeWindow,
     compareTo,
+    hideZeroRows && plan.kind === 'series' && xAxis && !chartJoinsGroups(chart.type) ? [xAxis] : undefined,
   );
   const ChartComponent = useRegistryComponent('chart');
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
@@ -1797,7 +1917,7 @@ function DatasetReportChart({
   // locale (ADR-0053) because it feeds `Intl` number formatting, and a workspace
   // formatting numbers as `de-DE` while its console runs zh must still read the
   // zh limb of a translated label.
-  const { language } = useObjectTranslation();
+  const { language, t } = useObjectTranslation();
   // objectui#4330 — the embedded chart plots the SAME dimension the table
   // beside it groups by, so it takes the same label map. Leaving it out would
   // put the two spellings of one value on one screen, which is the defect this
@@ -1899,7 +2019,10 @@ function DatasetReportChart({
         className="rounded-md border border-dashed bg-muted/20 px-3 py-2 text-xs text-muted-foreground"
         data-testid="dataset-report-chart-unsupported"
       >
-        Chart type &ldquo;{plan.type}&rdquo; is not a spec chart type — the report&rsquo;s table carries its numbers.
+        {t('report.chartTypeUnsupported', {
+          type: plan.type,
+          defaultValue: 'This report can’t draw the chart type “{{type}}”. Its table has the numbers.',
+        })}
       </div>
     );
   }
@@ -1910,7 +2033,7 @@ function DatasetReportChart({
   if (state.status === 'loading' || state.status === 'idle') {
     return (
       <div className="flex items-center gap-2 p-4 text-xs text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading chart…
+        <Loader2 className="h-4 w-4 animate-spin" /> {tt('chart.loading', 'Loading chart…')}
       </div>
     );
   }
@@ -1955,8 +2078,9 @@ function DatasetReportChart({
   const measureLabel = authoredSeriesLabel(chart.series, yAxis, language) ?? headerLabel(yAxis);
 
   // The earlier window's caption: the dashboard's own words for the same
-  // `previousPeriod` comparison, so a report and a dashboard tile read alike.
-  const compareLabel = tt('dashboard.trend.vsPreviousPeriod', 'vs previous period');
+  // comparison over the same window, so a report and a dashboard tile read alike.
+  const compareLabelKey = comparePeriodLabelKey(compareTo ?? { kind: 'previousPeriod' }, timeWindow?.dateRange);
+  const compareLabel = tt(`dashboard.trend.${compareLabelKey}`, COMPARE_PERIOD_LABELS[compareLabelKey]);
   const compareKey = `${yAxis}${COMPARE_SUFFIX}`;
 
   if (plan.kind === 'single_value') {
@@ -2160,6 +2284,8 @@ function DatasetReportChart({
         rowRanges: state.drillRanges?.[index],
         scope: markScope,
         runtimeFilter,
+        measures: [yAxis],
+        index,
         dataSource,
         onDrill,
       });
@@ -2519,6 +2645,7 @@ function DatasetMatrixTable({
   onDrill,
   order,
   timeWindow,
+  hideZeroRows,
 }: {
   dataset: string;
   rows: string[];
@@ -2529,6 +2656,7 @@ function DatasetMatrixTable({
   onDrill?: (args: DatasetDrillArgs) => void;
   order?: SelectionOrder;
   timeWindow?: ReportTimeWindow;
+  hideZeroRows?: boolean;
 }) {
   // Row subtotals, column subtotals, and the grand total ([]), in that order.
   //
@@ -2547,6 +2675,10 @@ function DatasetMatrixTable({
     [rows, columnsAcross, []],
     order,
     timeWindow,
+    undefined,
+    // The down axis alone: a cross-tab row is left out whole, and a listed row
+    // keeps its zero cells, which would draw blank if the answer dropped them.
+    hideZeroRows ? rows : undefined,
   );
   const tt = useSafeTranslate();
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
@@ -2658,10 +2790,12 @@ function DatasetMatrixTable({
   }, [state, rows, columnsAcross, dimensionLabels, dimensionRanks, orderedDimensionsKey, displayLocale]);
   // objectstack#39427 — an unlabelled member's header reads as its source field.
   const sourceHeaders = useSourceFieldHeaders(dataset, state.fields, [...rows, ...columnsAcross, ...values], React.useContext(ReportPackageContext));
+  // objectstack#44687 — on a phone the cross-tab keeps its names in place.
+  const phone = useIsViewportBelow(REPORT_PHONE_WIDTH);
 
-  if (values.length === 0) return <EmptyMeasures dataset={dataset} />;
+  if (values.length === 0) return <EmptyMeasures />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
-  if (state.status === 'error') return <FetchStates status="error" error={state.error} forbidden={state.forbidden} />;
+  if (state.status === 'error') return <FetchStates status="error" error={state.error} forbidden={state.forbidden} refusal={state.refusal} />;
   if (!pivot || pivot.rowHeaders.length === 0) return <NoRows />;
 
   // objectui#7534 — resolve a BUILT-IN default measure's caption through the
@@ -2701,6 +2835,8 @@ function DatasetMatrixTable({
       rowRanges: state.drillRanges?.[index],
       scope,
       runtimeFilter,
+      measures: [measure],
+      index,
       dataSource,
       onDrill: onDrill!,
     });
@@ -2752,14 +2888,14 @@ function DatasetMatrixTable({
     ],
   };
 
-  return (
+  const table = (
     <div className="overflow-auto max-h-[70vh] rounded-md border" data-testid="dataset-matrix">
       <PublishReportTableSnapshot snapshot={snapshot} />
       <table className="w-full text-xs">
         <thead className="bg-muted/40">
           <tr>
             {rows.map((d) => (
-              <th key={d} className="px-2 py-1.5 text-left font-medium whitespace-nowrap">
+              <th key={d} className="px-2 py-1.5 text-start font-medium whitespace-nowrap">
                 {headerLabel(d)}
               </th>
             ))}
@@ -2810,7 +2946,9 @@ function DatasetMatrixTable({
                     className="px-2 py-1 text-right tabular-nums whitespace-nowrap font-medium"
                     data-testid="matrix-row-total"
                   >
-                    {formatMeasure(rowTotalById.get(rh.id)?.[measure], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                    <TotalText reason={totalNotAdded(state.totals, rows, measure)}>
+                      {formatMeasure(rowTotalById.get(rh.id)?.[measure], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                    </TotalText>
                   </td>
                 ))}
             </tr>
@@ -2824,7 +2962,9 @@ function DatasetMatrixTable({
               )}
               {cellCols.map((cc) => (
                 <td key={`${cc.col.id}-${cc.measure}`} className="px-2 py-1 text-right tabular-nums whitespace-nowrap">
-                  {formatMeasure(colTotalById.get(cc.col.id)?.[cc.measure], measureField(cc.measure)?.format, measureField(cc.measure)?.currency, measureField(cc.measure)?.percentScale, displayLocale)}
+                  <TotalText reason={totalNotAdded(state.totals, columnsAcross, cc.measure)}>
+                    {formatMeasure(colTotalById.get(cc.col.id)?.[cc.measure], measureField(cc.measure)?.format, measureField(cc.measure)?.currency, measureField(cc.measure)?.percentScale, displayLocale)}
+                  </TotalText>
                 </td>
               ))}
               {showTotalCol &&
@@ -2834,7 +2974,9 @@ function DatasetMatrixTable({
                     className="px-2 py-1 text-right tabular-nums whitespace-nowrap"
                     data-testid="matrix-grand-total"
                   >
-                    {formatMeasure(grandTotal?.[measure], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                    <TotalText reason={totalNotAdded(state.totals, [], measure)}>
+                      {formatMeasure(grandTotal?.[measure], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                    </TotalText>
                   </td>
                 ))}
             </tr>
@@ -2842,6 +2984,25 @@ function DatasetMatrixTable({
         </tbody>
       </table>
     </div>
+  );
+  if (!phone) return table;
+  const phoneDrill = (r: number, c: number) => {
+    const rh = pivot.rowHeaders[r];
+    const cc = cellCols[c];
+    const entry = rh && cc ? pivot.cells.get(pivotCellKey(rh.id, cc.col.id)) : undefined;
+    if (!canDrill || !entry || cellScope(cc.measure) === undefined) return undefined;
+    return () => drillCell(rh.key, cc.col.key, entry.index, cc.measure);
+  };
+  return (
+    <ReportPhoneFrame table={table}>
+      <ReportPhoneMatrix
+        snapshot={snapshot}
+        dimensions={rows.length}
+        totalRow={showTotalRow}
+        totalColumns={showTotalCol ? values.length : 0}
+        drillOf={phoneDrill}
+      />
+    </ReportPhoneFrame>
   );
 }
 
@@ -2903,7 +3064,18 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
     period && dateDimension.status === 'ready' && dateDimension.field
       ? reportOpenEndedFilter(dateDimension.field, period)
       : undefined;
-  const scopeFilter = mergeFilters(outerFilter, periodFilter);
+  // The filters the report gives its reader (`userFilters`, objectstack#46446)
+  // join in the same place, for the same reason. A `joined` container has none.
+  const userFilters = useReportUserFilters({
+    name: String(report.name ?? ''),
+    dataset: String(report.dataset ?? ''),
+    declared: presentation === 'joined' ? undefined : report.userFilters,
+    callerPackage: reportPackageId,
+  });
+  const scopeFilter = mergeFilters(
+    mergeFilters(outerFilter, periodFilter),
+    userFilters.scope.status === 'ready' ? userFilters.scope.filter : undefined,
+  );
   // 「Compare with previous period」 (objectstack#36645) — the viewer's, like
   // the period itself, and keyed on the same declaration.
   const [comparePicked, setComparePicked] = React.useState<{ key: string; on: boolean } | null>(null);
@@ -2943,6 +3115,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
               dataSource={dataSource}
               onDrill={drillSink}
               order={blockOrder}
+              hideZeroRows={block.hideZeroRows === true}
             />
           ) : (
             <DatasetReportTable
@@ -2955,6 +3128,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
               order={blockOrder}
               withTotals={blockPresentation === 'summary' || blockPresentation === 'matrix'}
               withSubtotals={blockPresentation === 'summary'}
+              hideZeroRows={block.hideZeroRows === true}
             />
           );
           return (
@@ -2980,6 +3154,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
 
   const across = readNames(report.columns);
   const reportOrder = readOrder(report.order);
+  const hideZeroRows = report.hideZeroRows === true;
   // Matrix with an across dimension → true cross-tab; without one it
   // degrades to the grouped (summary) table (pre-`columns` stored JSON).
   const crossTab = presentation === 'matrix' && across.length > 0;
@@ -3015,6 +3190,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       order={reportOrder}
       timeWindow={timeWindow}
       compareTo={compareTo}
+      hideZeroRows={hideZeroRows}
       onDrill={drillSink}
     />
   ) : null;
@@ -3034,6 +3210,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       onDrill={drillSink}
       order={reportOrder}
       timeWindow={timeWindow}
+      hideZeroRows={hideZeroRows}
     />
   ) : (
     <DatasetReportTable
@@ -3047,6 +3224,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       withTotals={presentation === 'summary' || presentation === 'matrix'}
       withSubtotals={presentation === 'summary'}
       timeWindow={timeWindow}
+      hideZeroRows={hideZeroRows}
     />
   );
 
@@ -3060,6 +3238,12 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
   // is known would show every period under a chip naming one.
   const periodPending = !!dateRangeDecl && dateDimension.status === 'loading';
   const periodError = dateDimension.status === 'error' ? dateDimension.message : undefined;
+  // The same for a choice in a tree whose records are still being read, are too
+  // many, or cannot be read: numbers under it would be the wrong ones.
+  const scopePending = periodPending || userFilters.scope.status === 'loading';
+  const scopeError: { message?: string; forbidden?: boolean; refusal?: string } | undefined = periodError
+    ? { message: periodError }
+    : userFilters.scope.status === 'error' ? userFilters.scope : undefined;
 
   // The chart precedes the grouped / flat table, and follows the cross-tab:
   // the ruling on objectstack-ai/objectstack#20293 draws a matrix's chart
@@ -3099,9 +3283,10 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
         ) : null}
         <ReportExportControl exportOptions={report.exportOptions} label={report.label} name={report.name} snapshot={tableSnapshot} dataSource={dataSource} />
       </div>
-      {periodError ? (
-        <FetchStates status="error" error={periodError} />
-      ) : periodPending ? (
+      <ReportUserFilterControls controls={userFilters.controls} choose={userFilters.choose} />
+      {scopeError ? (
+        <FetchStates status="error" error={scopeError.message} forbidden={scopeError.forbidden} refusal={scopeError.refusal} />
+      ) : scopePending ? (
         <FetchStates status="loading" />
       ) : (
         <>

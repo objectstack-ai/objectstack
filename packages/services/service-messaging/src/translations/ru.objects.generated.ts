@@ -141,6 +141,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         label: "Пользователь-получатель",
         help: "Пользователь, которому предназначена доставка. Пусто, если получатель — адрес почты или номер телефона, не принадлежащий ни одному пользователю."
       },
+      recipient_address: {
+        label: "Адрес получателя",
+        help: "Адрес электронной почты или номер телефона, на который отправляется доставка. Пусто, если получатель — пользователь (вычисляется при чтении)."
+      },
       channel: {
         label: "Канал"
       },
@@ -174,7 +178,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Захвачено узлом",
-        help: "ID узла в состоянии in_flight"
+        help: "ID узла в состоянии «отправляется»"
       },
       claimed_at: {
         label: "Время захвата (мс)"
@@ -347,7 +351,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Источник",
-        help: "Домен происхождения, например 'webhook' | 'flow'. UNIQUE(source, dedup_key)."
+        help: "Что отправило запрос, например вебхук или поток."
       },
       ref_id: {
         label: "ID ссылки",
@@ -355,7 +359,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "Ключ дедупликации",
-        help: "UNIQUE(source, dedup_key) для постановки в очередь не более одного раза"
+        help: "Гарантирует, что один и тот же запрос попадает в очередь только один раз. Уникален в пределах поля «Источник»."
       },
       label: {
         label: "Метка",
@@ -397,7 +401,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "Раздел",
-        help: "hash(ref_id) mod partitionCount — вычисляется заранее для дешёвого WHERE"
+        help: "Часть очереди, к которой относится эта доставка. Вычисляется заранее, чтобы каждый обработчик быстро находил свои доставки."
       },
       status: {
         label: "Статус",

@@ -60,6 +60,15 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 // one shared redactor so the realtime exit withholds it exactly as `/meta` and
 // the data door do. ⛔ No second redaction dialect.
 import { isStoredMetadataBodyObject, redactStoredMetadataBody, STORED_METADATA_BODY_COLUMN, STORED_METADATA_TYPE_COLUMN } from '@objectstack/spec/kernel';
+// Handler source is served to authors, and an event's subscribers are not
+// known when it is published: the body an event carries is the one a caller
+// who may not author metadata is served, by the stored-row gate's own
+// functions. ⛔ No second statement of that rule here.
+import {
+  isStoredMetadataCopyObject,
+  storedBodyWithoutHandlerSources,
+  storedMetadataCopyRowWithoutBody,
+} from './stored-metadata-type-read-gate.js';
 import {
   // The one write-response non-exposure helper (credential mask + `internal`
   // omission); a record-change event body is an external exit of the same
@@ -71,6 +80,9 @@ import { TenantLayer0VerdictSchema } from '@objectstack/spec/security';
 // [#27884] The one row of capability-gated stored metadata types — the row the
 // `/meta` type gate and the engine's stored-row read gate read.
 import { isCapabilityGatedStoredMetadataType } from '@objectstack/metadata-core';
+import { SystemFieldName } from '@objectstack/spec/system';
+import { carriesOwningCompany } from './owning-company-stamp.js';
+import { stripSearchCompanion } from './search-companion.js';
 import { resolveTenantFieldName, carriesOrganization } from './tenancy/system-write-organization.js';
 import type { ObjectQL } from './engine.js';
 
@@ -145,13 +157,24 @@ function eventRecordBody(value: unknown): Record<string, unknown> | undefined {
  * key is omitted rather than published raw. A non-record body, and every object
  * outside the set, pass through unchanged. Pure: the event body is a fresh
  * object, never the stored row.
+ *
+ * Handler source is served to authors, and no subscriber is known to be one:
+ * the body that passed the redactor is published without the source of its
+ * handlers (`storedBodyWithoutHandlerSources`), and an activity row or a
+ * ledger row written for such a row as every caller who is no author is
+ * served it, without the entries of that body and without its sentence
+ * (`storedMetadataCopyRowWithoutBody`). A subscriber that needs a handler's
+ * code reads the stored row; one that audits reads the ledger.
  */
 function redactEventMetadataBody(
   object: string,
   body: Record<string, unknown> | undefined,
   fullRow: unknown,
 ): Record<string, unknown> | undefined {
-  if (body === undefined || !isStoredMetadataBodyObject(object)) return body;
+  if (body === undefined) return body;
+  // A part of the row (an update's changed keys) is judged by the whole row.
+  if (isStoredMetadataCopyObject(object)) return storedMetadataCopyRowWithoutBody(body, fullRow, object);
+  if (!isStoredMetadataBodyObject(object)) return body;
   if (!(STORED_METADATA_BODY_COLUMN in body)) return body;
   const type =
     typeof body[STORED_METADATA_TYPE_COLUMN] === 'string'
@@ -163,9 +186,10 @@ function redactEventMetadataBody(
   // configuration and secret handle) is served only to holders of the type's
   // read capability, and the event's subscribers are not known here — so its
   // body is withheld from every subscriber, the fail-closed arm below.
-  const outcome = isCapabilityGatedStoredMetadataType(type)
+  const redacted = isCapabilityGatedStoredMetadataType(type)
     ? ({ ok: false } as const)
     : redactStoredMetadataBody(type, body[STORED_METADATA_BODY_COLUMN]);
+  const outcome = redacted.ok ? storedBodyWithoutHandlerSources(type, redacted.body) : redacted;
   if (outcome.ok) {
     if (outcome.body === body[STORED_METADATA_BODY_COLUMN]) return body;
     return { ...body, [STORED_METADATA_BODY_COLUMN]: outcome.body };
@@ -179,7 +203,8 @@ function redactEventMetadataBody(
  * generic-data-path non-exposure rules — credential-class fields MASKED,
  * `internal: true` fields OMITTED — by the ONE helper every external write
  * response already goes through (`omitInternalFieldsFromWriteResponse`,
- * `@objectstack/core`). ⛔ Never a second copy of that rule here.
+ * `@objectstack/core`). ⛔ Never a second copy of that rule here. The search
+ * companion column (`__search`) is left out as well, as it is from every answer.
  *
  * The event is an external exit of the write: its subscribers (outbound
  * deliveries, search indexes, flows that snapshot the record) store or forward
@@ -198,6 +223,7 @@ function projectEventRecordBody(
   if (body === undefined) return body;
   const copy = { ...body };
   omitInternalFieldsFromWriteResponse(schema, copy);
+  stripSearchCompanion(copy);
   return copy;
 }
 
@@ -260,6 +286,18 @@ function eventOrganizationId(objectSchema: unknown, row: unknown): string | unde
   const body = eventRecordBody(row);
   if (!body) return undefined;
   return eventOrganizationValue(body[tenantField]);
+}
+
+/**
+ * [ADR-0117] `DataEvent.owningCompanyId`: the company the RECORD belongs to, off
+ * the row {@link eventOrganizationId} reads, with no read of its own. Only where
+ * the column is the platform's ({@link carriesOwningCompany}): on any other
+ * object a column of that name is the author's own fact. `undefined` means "omit
+ * the key", for the reasons given there.
+ */
+function eventOwningCompanyId(objectSchema: unknown, row: unknown): string | undefined {
+  if (!carriesOwningCompany(objectSchema)) return undefined;
+  return eventRecordId(eventRecordBody(row)?.[SystemFieldName.OWNING_COMPANY_ID]);
 }
 
 /**
@@ -423,6 +461,7 @@ export async function publishDataEvent(
      * `previous` is what every other delete-side consumer already falls back
      * to). Passed explicitly rather than inferred from `after` so the delete
      * path, the one with no `after`, cannot silently publish the key absent.
+     * [ADR-0117] Its `owningCompanyId` is read off the same row.
      */
     organizationRow?: unknown;
     context?: ExecutionContext;
@@ -462,6 +501,7 @@ export async function publishDataEvent(
     // {@link eventOrganizationId}; omitted, never `''`/`undefined`, because
     // absence has exactly one spelling in the schema.
     const organizationId = eventOrganizationId(schema, input.organizationRow);
+    const owningCompanyId = eventOwningCompanyId(schema, input.organizationRow);
     const event: DataEvent = DataEventSchema.parse({
       id: generateEventUuid(),
       type: `data.record.${action}`,
@@ -471,6 +511,7 @@ export async function publishDataEvent(
       ...(after !== undefined ? { after } : {}),
       ...(userId !== undefined ? { userId } : {}),
       ...(organizationId !== undefined ? { organizationId } : {}),
+      ...(owningCompanyId !== undefined ? { owningCompanyId } : {}),
       timestamp,
     });
 

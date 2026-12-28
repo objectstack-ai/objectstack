@@ -25,7 +25,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       action: {
         label: "操作",
-        help: "操作类型（snake_case）",
+        help: "执行了什么操作，例如「创建」「更新」或「登录」。",
         options: {
           create: "创建",
           read: "查看",
@@ -63,7 +63,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "对象",
-        help: "目标对象（例如 sys_user、project_task）"
+        help: "事件所涉及的对象。"
       },
       record_id: {
         label: "记录",
@@ -137,7 +137,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       type: {
         label: "类型",
-        help: "Activity kind. The declared options are the platform BUILT-IN set of an open vocabulary, not a closed enum: metadata authors may contribute their own values (sanctioned channel: `activityMilestones[].type`, ADR-0052 §5b.2), and an undeclared value is stored verbatim rather than rejected. Consumers must render an unknown value instead of assuming this list is exhaustive: the vocabulary is open by decision, not a gap awaiting enforcement.",
+        help: "动态的种类。声明的选项是开放词汇中平台内置的一组，而不是封闭枚举：元数据作者可以加入自己的值（认可途径：`activityMilestones[].type`，ADR-0052 §5b.2），未声明的值会原样存储，不会被拒绝。使用方必须呈现未知的值，不能假设此列表已经穷尽：词汇开放是有意的决定，不是等待强制执行的缺口。",
         options: {
           created: "已创建",
           updated: "已更新",
@@ -168,7 +168,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "对象",
-        help: "目标对象短名称（例如 account、sys_user）"
+        help: "此动态所涉及的对象。"
       },
       record_id: {
         label: "记录"
@@ -179,11 +179,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source_object: {
         label: "来源对象",
-        help: "该动态所派生自的富来源实体的对象名称（如 \"sys_email\"）。为空表示动态针对目标记录本身。"
+        help: "生成此动态的来源记录所属的对象，例如邮件。为空表示动态针对目标记录本身。"
       },
       source_id: {
         label: "来源 ID",
-        help: "富来源实体的记录 ID（与 source_object 配对）—— 让时间线可以下钻到完整的邮件/通话/会议记录。"
+        help: "生成此动态的来源记录的 ID，所属对象见「来源对象」。时间线用它打开完整的邮件、通话或会议。"
       },
       url: {
         label: "URL",
@@ -198,12 +198,12 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "附加上下文的 JSON 序列化内容"
       },
       origin: {
-        label: "Origin",
-        help: "The app code that added this entry through the activity door, as \"<package>/<kind>:<name>\" (for example \"com.acme.crm/action:send_email\"). Empty on an entry not written through the activity door."
+        label: "来源",
+        help: "添加此条目的应用代码：所属的包、代码的种类和名称。平台添加的条目为空；应用代码直接写入的条目也为空。"
       },
       changed_fields: {
         label: "变更字段",
-        help: "所记录变更的字段键集合:对于更新,为其记录的旧值/新值涉及的每个字段;其他行为空。由平台在写入时标记;仅返回读者有权查看的字段。NULL 表示该行尚未标记(请运行 `os migrate activity-changed-fields`)。"
+        help: "发生变更的字段。只有更新才有，其他条目为空。由平台填写，您只能看到自己有权查看的字段。完全没有值的条目表示尚未填写，请运行 `os migrate activity-changed-fields`。"
       },
       milestone_key: {
         label: "里程碑键",
@@ -233,15 +233,15 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "线程",
-        help: "线程标识——约定格式为 `{object}:{record_id}`（例如 `account:9001`）"
+        help: "此评论所属的会话，通常由对象和记录 ID 用冒号连接而成，例如 `account:9001`。"
       },
       object_name: {
         label: "父对象",
-        help: "`thread_id` 指向的记录所属的对象——由平台写入，作者不可填写"
+        help: "「线程」指向的记录所属的对象。由平台填写，作者不可填写。"
       },
       record_id: {
         label: "父记录",
-        help: "`thread_id` 指向的记录的 ID——由平台写入，作者不可填写"
+        help: "「线程」指向的记录的 ID。由平台填写，作者不可填写。"
       },
       parent_id: {
         label: "父评论",
@@ -324,209 +324,209 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_audit_checkpoint: {
-    label: "Audit Checkpoint",
-    pluralLabel: "Audit Checkpoints",
-    description: "Signed Merkle checkpoints of the audit ledger. Written only by the platform sealer.",
+    label: "审计检查点",
+    pluralLabel: "审计检查点",
+    description: "审计台账的已签名 Merkle 检查点。只由平台封存程序写入。",
     fields: {
       id: {
-        label: "Checkpoint ID"
+        label: "检查点 ID"
       },
       sealed_object: {
-        label: "Sealed Object",
-        help: "The object whose rows this checkpoint seals"
+        label: "封存对象",
+        help: "此检查点封存的是哪个对象的行"
       },
       chain_key: {
-        label: "Chain Key",
-        help: "`org:` and the organization id, or `deployment` for rows about no organization"
+        label: "链键",
+        help: "`org:` 加组织 ID；不涉及任何组织的行为 `deployment`"
       },
       tenant_id: {
-        label: "Organization",
-        help: "The organization this chain is about; empty for the deployment chain"
+        label: "组织",
+        help: "此链所涉及的组织；部署级链为空"
       },
       sequence: {
-        label: "Sequence",
-        help: "Position in the chain, from 0"
+        label: "序号",
+        help: "在链中的位置，从 0 开始"
       },
       kind: {
-        label: "Kind",
-        help: "A window sealed on time, or rows that arrived after their window was sealed",
+        label: "类型",
+        help: "按时封存的窗口，或在所属窗口封存之后才到达的行",
         options: {
-          window: "Window",
-          late: "Late"
+          window: "时间窗口",
+          late: "延迟到达"
         }
       },
       part_index: {
-        label: "Part",
-        help: "Place among the consecutive checkpoints of at most 10,000 rows its window (or late sealing) is cut into, from 0"
+        label: "分段",
+        help: "一个窗口（或一次延迟封存）会切分为若干连续的检查点，每个最多 10,000 行；此处为其中的位置，从 0 开始"
       },
       final_part: {
-        label: "Final Part",
-        help: "Whether this is the last part of its window (or late sealing)"
+        label: "最后分段",
+        help: "是否为所属窗口（或延迟封存）的最后一个分段"
       },
       window_start: {
-        label: "Window Start"
+        label: "窗口开始时间"
       },
       window_end: {
-        label: "Window End"
+        label: "窗口结束时间"
       },
       sealed_through: {
-        label: "Sealed Through",
-        help: "The end of the last window the sealing pass had completed for every chain of the object"
+        label: "封存截至",
+        help: "封存过程已为该对象的每条链完成的最后一个窗口的结束时间"
       },
       leaf_count: {
-        label: "Leaf Count"
+        label: "叶子数"
       },
       row_ids: {
-        label: "Row IDs",
-        help: "JSON array of the sealed row ids"
+        label: "行 ID 列表",
+        help: "已封存行的 ID 组成的 JSON 数组"
       },
       leaf_hashes: {
-        label: "Leaf Hashes",
-        help: "JSON array of each sealed row's leaf hash, in the order of the row ids; checked against the signed root"
+        label: "叶子哈希",
+        help: "各已封存行的叶子哈希组成的 JSON 数组，顺序与行 ID 一致；对照已签名的根进行校验"
       },
       root: {
-        label: "Merkle Root"
+        label: "Merkle 根"
       },
       previous_digest: {
-        label: "Previous Digest",
-        help: "SHA-256 of the chain's previous checkpoint's signed body; empty for the first"
+        label: "上一摘要",
+        help: "链中上一个检查点已签名内容的 SHA-256；第一个检查点为空"
       },
       columns: {
-        label: "Columns",
-        help: "JSON: the columns sealed in clear and as commitments"
+        label: "列",
+        help: "JSON：以明文封存的列，以及以承诺值封存的列"
       },
       canon_version: {
-        label: "Canonical Form Version"
+        label: "规范形式版本"
       },
       seed_handle: {
-        label: "Seed Handle",
-        help: "The sys_secret row holding the sealed seed that salts the value columns of this checkpoint"
+        label: "种子句柄",
+        help: "指向保存种子的密钥记录；该种子用于为此检查点的值列加盐。"
       },
       fencing_token: {
-        label: "Fencing Token"
+        label: "隔离令牌"
       },
       sealed_at: {
-        label: "Sealed At"
+        label: "封存时间"
       },
       signing_key_id: {
-        label: "Signing Key"
+        label: "签名密钥"
       },
       signature: {
-        label: "Signature"
+        label: "签名"
       }
     }
   },
   sys_audit_signing_key: {
-    label: "Audit Signing Key",
-    pluralLabel: "Audit Signing Keys",
-    description: "Public halves of the keys that sign audit checkpoints. Written only by the platform.",
+    label: "审计签名密钥",
+    pluralLabel: "审计签名密钥",
+    description: "用于签署审计检查点的密钥的公钥部分。只由平台写入。",
     fields: {
       id: {
-        label: "Key Row ID"
+        label: "密钥行 ID"
       },
       fingerprint: {
-        label: "Fingerprint",
-        help: "The key id: lowercase hex SHA-256 of the raw public key"
+        label: "指纹",
+        help: "密钥 ID：原始公钥的 SHA-256，小写十六进制"
       },
       public_key: {
-        label: "Public Key",
-        help: "Raw Ed25519 public key, base64"
+        label: "公钥",
+        help: "原始 Ed25519 公钥，base64 编码"
       },
       status: {
-        label: "Status",
+        label: "状态",
         options: {
-          active: "Active",
-          retired: "Retired"
+          active: "启用",
+          retired: "已停用"
         }
       },
       created_at: {
-        label: "Created At"
+        label: "创建时间"
       },
       retired_at: {
-        label: "Retired At"
+        label: "停用时间"
       },
       private_handle: {
-        label: "Private Key Handle",
-        help: "The sys_secret row holding the wrapped private half"
+        label: "私钥句柄",
+        help: "指向保存已加密私钥的密钥记录。"
       }
     }
   },
   sys_audit_amendment: {
-    label: "Audit Amendment",
-    pluralLabel: "Audit Amendments",
-    description: "Signed records of redactions and expiries of sealed audit rows. Written only by the platform.",
+    label: "审计修订",
+    pluralLabel: "审计修订",
+    description: "对已封存审计行进行脱敏和到期清理的已签名记录。只由平台写入。",
     fields: {
       id: {
-        label: "Amendment ID"
+        label: "修订 ID"
       },
       kind: {
-        label: "Kind",
+        label: "类型",
         options: {
-          redaction: "Redaction",
-          expiry: "Expiry"
+          redaction: "脱敏",
+          expiry: "到期清理"
         }
       },
       sealed_object: {
-        label: "Sealed Object"
+        label: "封存对象"
       },
       chain_key: {
-        label: "Chain Key",
-        help: "`org:` and the organization id, or `deployment` for rows about no organization"
+        label: "链键",
+        help: "`org:` 加组织 ID；不涉及任何组织的行为 `deployment`"
       },
       tenant_id: {
-        label: "Organization",
-        help: "The organization of the amended chain; empty for the deployment chain"
+        label: "组织",
+        help: "被修订的链所属的组织；部署级链为空"
       },
       amended_at: {
-        label: "Amended At"
+        label: "修订时间"
       },
       checkpoint_sequence: {
-        label: "Checkpoint Sequence",
-        help: "The sequence, in this chain, of the checkpoint that sealed the row"
+        label: "检查点序号",
+        help: "封存该行的检查点在此链中的序号"
       },
       row_id: {
-        label: "Row ID"
+        label: "行 ID"
       },
       column_name: {
-        label: "Column"
+        label: "列"
       },
       sealed_commitment: {
-        label: "Sealed Commitment"
+        label: "封存时的承诺值"
       },
       rewritten_commitment: {
-        label: "Rewritten Commitment"
+        label: "改写后的承诺值"
       },
       rewritten_by: {
-        label: "Rewritten By",
-        help: "The migration that rewrote the value"
+        label: "改写来源",
+        help: "改写该值的迁移"
       },
       first_sequence: {
-        label: "First Sequence"
+        label: "起始序号"
       },
       last_sequence: {
-        label: "Last Sequence"
+        label: "结束序号"
       },
       covered_from: {
-        label: "Covered From"
+        label: "覆盖开始时间"
       },
       covered_to: {
-        label: "Covered To"
+        label: "覆盖结束时间"
       },
       last_removed_digest: {
-        label: "Last Removed Digest"
+        label: "最后移除的摘要"
       },
       policy: {
-        label: "Policy",
-        help: "The retention policy that expired the range, e.g. archive.keep"
+        label: "策略",
+        help: "使该范围到期的保留策略，例如 archive.keep"
       },
       policy_value: {
-        label: "Policy Value"
+        label: "策略值"
       },
       signing_key_id: {
-        label: "Signing Key"
+        label: "签名密钥"
       },
       signature: {
-        label: "Signature"
+        label: "签名"
       }
     }
   }

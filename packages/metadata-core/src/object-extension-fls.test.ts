@@ -180,6 +180,9 @@ describe('the validator changes whenever the served body does: malformed list co
         'a list placement whose columns is no list': { place: [{ list: 'invoice', columns: { a: 1 } }] },
         'a list placement naming an empty child': { place: [{ list: '', columns: ['number'] }] },
         'a list placement column that is no string': { place: [{ list: 'invoice', columns: [null, 'number'] }] },
+        'a recordLink that names no field (#46178)': { relatedLists: [{ list: 'invoice', recordLink: { recordId: 7 } }] },
+        'a recordLink on an entry naming no child (#46178)': { relatedLists: [{ recordLink: { recordId: 'number' } }] },
+        'a list placement whose recordLink is no object (#46178)': { place: [{ list: 'invoice', recordLink: 'number' }] },
         'an own-object list column that is no string': { place: [{ list: 'account', columns: ['name', 3] }] },
     };
 
@@ -213,5 +216,35 @@ describe('the validator changes whenever the served body does: malformed list co
         const result = applyObjectExtensionMask(item, await relateObjectExtensionMaskPosture(project(ACCOUNT_FIELDS, { invoice: ['number'] }), item), ACCOUNT_FIELDS);
         expect(result.document).toBe(item);
         expect(result.fingerprint).toBe('');
+    });
+});
+
+describe('[#46178] a list\'s recordLink is judged on the list\'s child, as its columns are', () => {
+    const link = (recordId: string) => ({ recordLink: { recordId } });
+    const serve = async (item: Record<string, unknown>, invoice: string[] | undefined) =>
+        applyObjectExtensionMask(item, await relateObjectExtensionMaskPosture(project(ACCOUNT_FIELDS, { invoice }), item), ACCOUNT_FIELDS);
+
+    it.each(['place', 'relatedLists'])('%s: withheld where the caller cannot read the field, fingerprinted, the entry kept', async (key) => {
+        const item = { extend: 'account', [key]: [{ list: 'invoice', columns: ['number'], ...link('bill') }] };
+        const { document, fingerprint } = await serve(item, ['number']);
+        expect((document as any)[key]).toEqual([{ list: 'invoice', columns: ['number'] }]);
+        expect(fingerprint).not.toBe('');
+        // Undetermined child: fails closed.
+        expect(JSON.stringify((await serve(item, undefined)).document)).not.toContain('bill');
+    });
+
+    it('served as written to a caller who reads it (control)', async () => {
+        const item = { extend: 'account', relatedLists: [{ list: 'invoice', ...link('bill') }] };
+        const { document, fingerprint } = await serve(item, ['bill']);
+        expect(document).toBe(item);
+        expect(fingerprint).toBe('');
+    });
+
+    it('a list of the extended object\'s own children is judged on its readable set', async () => {
+        const item = { extend: 'account', place: [{ list: 'account', ...link('secret_score') }] };
+        const posture = await relateObjectExtensionMaskPosture(project(['name']), item);
+        const { document, fingerprint } = applyObjectExtensionMask(item, posture, ACCOUNT_FIELDS);
+        expect(document.place).toEqual([{ list: 'account' }]);
+        expect(fingerprint).not.toBe('');
     });
 });

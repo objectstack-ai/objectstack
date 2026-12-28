@@ -59,8 +59,9 @@ import {
   toPredicateInput,
   usePredicateRecordContext,
   useActionTextLocalizer,
+  useRecordActionHold,
 } from '@object-ui/react';
-import { asksBeforeRunning, isActionSwitchedOff, type ActionDef } from '@object-ui/core';
+import { asksBeforeRunning, isActionSwitchedOff, statedActionRecord, type ActionDef } from '@object-ui/core';
 import { actionRendersAt, type ActionLocation } from '@object-ui/types';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -193,6 +194,9 @@ export interface DeclaredActionsBarProps {
    * - the submitter (`is_submitter`, no slot): the submitter's levers —
    *   resubmit, recall, remind, read off their routes — as buttons, then the
    *   same `⋯`;
+   * - a colleague who may take the request back because they may edit the
+   *   record (`can_recall_as_editor`, objectstack#46496): recall as the one
+   *   button, then the same `⋯`;
    * - an override-only administrator: the override levers behind their one
    *   marked menu, ahead of the group the rest of their levers make (the
    *   submitter's, when they raised the request; the record's row otherwise).
@@ -668,7 +672,10 @@ const DeclaredActionButton: React.FC<{
       if (staticParams.length > 0 || outputParams.length > 0) {
         dispatch.actionParams = [...staticParams, ...outputParams];
       }
-      await execute(dispatch);
+      // The bar's runtime names the object and no record: the page a modal
+      // opens is told the bar's (objectstack#45410).
+      const stated = statedActionRecord(dispatch, objectName, record);
+      await (stated ? execute(dispatch, stated) : execute(dispatch));
     } finally {
       setLoading(false);
     }
@@ -700,13 +707,17 @@ const DeclaredActionButton: React.FC<{
   // a fact about the record, so only it earns the "not available" reason. A
   // button greyed out while its own action runs already says why — the spinner.
   const disabledByPredicate = hasDeclaredVisibilityGate(action.disabled) ? isDisabledPred : false;
+  // objectstack#44855 — on a record page it waits while the page holds unsaved
+  // changes or a save is under way. No page around it (the inbox), no hold.
+  const heldReason = useRecordActionHold()(action);
+  const isDisabled = disabledByPredicate || heldReason !== undefined || loading;
   // The action's declared `disabledReason` (objectstack#26619), localized
   // above, else the generic reason (objectui#11811).
   const disabledReason = disabledByPredicate
     ? (declaredReason.trim() !== ''
       ? declaredReason
       : String(t('actions.notAvailableForRecord', { defaultValue: 'Not available for this record' })))
-    : undefined;
+    : heldReason;
 
   // objectstack#43809 — the lever as the header draws it, for the ⌘K palette:
   // the same label, icon, verdict, reason and click as the control below.
@@ -720,7 +731,7 @@ const DeclaredActionButton: React.FC<{
           label,
           icon: isOverride ? 'shield-alert' : iconName,
           destructive: !isOverride && action.variant === 'danger',
-          disabled: disabledByPredicate || loading,
+          disabled: isDisabled,
           disabledReason,
           run: () => { void handleClick(); },
         }]
@@ -770,7 +781,7 @@ const DeclaredActionButton: React.FC<{
       || ((routeVerb === 'approve' || routeVerb === 'reject') && decisionOutputDefs(recordData).length > 0);
     return (
       <DropdownMenuItem
-        disabled={disabledByPredicate || loading}
+        disabled={isDisabled}
         aria-labelledby={disabledReason ? labelId : undefined}
         aria-describedby={disabledReason ? reasonId : undefined}
         onSelect={(event) => {
@@ -808,7 +819,7 @@ const DeclaredActionButton: React.FC<{
       type="button"
       size="sm"
       variant={variant as any}
-      disabled={disabledByPredicate || loading}
+      disabled={isDisabled}
       aria-describedby={disabledReason ? reasonId : undefined}
       aria-pressed={pressed}
       onClick={handleClick}
@@ -833,18 +844,18 @@ const DeclaredActionButton: React.FC<{
       data-override-decision={isOverride ? 'true' : undefined}
       data-header-tone={headerTone}
     >
-      {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+      {loading && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
       {/* An override replaces the declared icon: the declared one describes the
           ordinary decision (a check for approve), which is precisely the
           resemblance objectui#5178 is about. */}
       {!loading && isOverride
-        ? <ShieldAlert className={cn('h-4 w-4', label && 'mr-2')} />
+        ? <ShieldAlert className={cn('h-4 w-4', label && 'me-2')} />
         : null}
       {/* `getIcon` returns a (memoised) component — instantiate it via
           createElement so it is not a component "created during render" in JSX
           position (react-hooks/static-components), mirroring ObjectDataPage. */}
       {!loading && !isOverride && iconName
-        ? React.createElement(getIcon(iconName), { className: cn('h-4 w-4', label && 'mr-2') })
+        ? React.createElement(getIcon(iconName), { className: cn('h-4 w-4', label && 'me-2') })
         : null}
       {label}
     </Button>
@@ -900,6 +911,15 @@ function isSubmitterViewer(record: unknown): boolean {
   const viewer = (record as { viewer?: unknown }).viewer;
   if (!viewer || typeof viewer !== 'object') return false;
   return (viewer as { is_submitter?: unknown }).is_submitter === true;
+}
+
+/**
+ * May this viewer take the request back because they may edit its record
+ * (objectstack#46496)? The server's `viewer.can_recall_as_editor`, strictly: a
+ * server that predates it says nothing, and the record keeps its own row.
+ */
+function isRecordEditorViewer(record: unknown): boolean {
+  return (record as { viewer?: { can_recall_as_editor?: unknown } } | null | undefined)?.viewer?.can_recall_as_editor === true;
 }
 
 /**
@@ -1153,7 +1173,9 @@ const DeclaredActionsToolbar: React.FC<
         ? unfolded
             .filter((action) => SUBMITTER_LEAD_VERBS.includes(approvalRouteVerb(action) as ApprovalRouteVerb))
             .sort((a, b) => SUBMITTER_LEAD_VERBS.indexOf(approvalRouteVerb(a)!) - SUBMITTER_LEAD_VERBS.indexOf(approvalRouteVerb(b)!))
-        : [];
+        : isRecordEditorViewer(record)
+          ? unfolded.filter((action) => approvalRouteVerb(action) === 'recall')
+          : [];
   const headerOthers = headerLeads.length > 0 ? unfolded.filter((action) => !headerLeads.includes(action)) : [];
   const headerOthersDrawn = headerOthers.some((action) => !!action.name && drawnByName[action.name] === true);
 
@@ -1260,7 +1282,8 @@ const DeclaredActionsToolbar: React.FC<
         ))}
         {headerOthers.map(foldedLever)}
         {(headerOthersDrawn || hasRecordItems) && (
-          <DropdownMenu>
+          // The header's one `⋯`: open here when the reader opened the record's.
+          <DropdownMenu {...headerParts.moreMenu}>
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
@@ -1310,7 +1333,7 @@ const DeclaredActionsToolbar: React.FC<
           <div
             role="toolbar"
             aria-label={label || t('common.actions')}
-            className="flex w-full flex-row flex-wrap items-center gap-2 sm:ml-auto sm:w-auto"
+            className="flex w-full flex-row flex-wrap items-center gap-2 sm:ms-auto sm:w-auto"
           >
             {decisionLeads.map((action) => (
               <DeclaredActionButton
@@ -1401,7 +1424,7 @@ const DeclaredActionsToolbar: React.FC<
           <div
             role="toolbar"
             aria-label={label || t('common.actions')}
-            className="ml-auto flex flex-row flex-wrap items-center gap-2"
+            className="ms-auto flex flex-row flex-wrap items-center gap-2"
           >
             {inline.map((action) => (
               <DeclaredActionButton

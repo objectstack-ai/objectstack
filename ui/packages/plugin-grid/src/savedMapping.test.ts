@@ -23,6 +23,10 @@ const M: SavedMapping = {
 describe('asSavedMapping', () => {
   it('accepts a well-formed mapping and rejects junk', () => {
     expect(asSavedMapping(M)).toBe(M);
+    const lines = { ...M, children: [{ targetObject: 'line', fieldMapping: [] }] }; // it brings lines (objectstack#44963)
+    expect(asSavedMapping(lines)).toBe(lines);
+    expect(asSavedMapping({ ...M, children: [{ targetObject: 'line' }] })).toBeNull();
+    expect(asSavedMapping({ ...M, children: [] })).toBeNull();
     expect(asSavedMapping({ name: 'x' })).toBeNull();
     expect(asSavedMapping({ name: 'x', targetObject: 'o' })).toBeNull(); // no fieldMapping
     expect(asSavedMapping(null)).toBeNull();
@@ -87,6 +91,31 @@ describe('savedMappingRequestHeaders', () => {
     expect(savedMappingRequestHeaders(two('Name', 'name'), ['name'])).toEqual(['name']);
     expect(savedMappingCoverage(two('Name', 'name'), ['name']).missing).toEqual(['Name']);
     expect(savedMappingCoverage(two('Name', 'NAME'), ['name']).missing).toEqual(['NAME']);
+  });
+});
+
+describe('a header the import template marked as required (objectstack#44464)', () => {
+  const of = (...sources: string[]): SavedMapping => ({
+    ...M, fieldMapping: sources.map((source, i) => ({ source, target: `f${i}` })),
+  });
+
+  it('is the mapping’s column of the name without the mark, in any letter case, and travels under that name', () => {
+    expect(savedMappingRequestHeaders(of('Code', '名称', 'brand'), ['Code *', '名称 *', 'Brand *'])).toEqual(['Code', '名称', 'brand']);
+    expect(savedMappingCoverage(of('Code'), ['Code *'])).toEqual({ missing: [], lostTargets: new Set(), readsFile: true });
+    expect(savedMappingToDisplayIndexMap(of('Code'), ['Extra', 'Code *'])).toEqual({ 1: 'f0' });
+  });
+
+  it('gives way to the name without the mark, wherever the column stands', () => {
+    expect(savedMappingRequestHeaders(of('Code'), ['Code *', 'Code'])).toEqual(['Code *', 'Code']);
+    expect(savedMappingRequestHeaders(of('Code'), ['code', 'Code *'])).toEqual(['Code', 'Code *']);
+  });
+
+  it('stays the column of a source that itself ends in the mark', () => {
+    expect(savedMappingRequestHeaders(of('Code *'), ['Code *'])).toEqual(['Code *']);
+    expect(savedMappingCoverage(of('Code', 'Code *'), ['Code *']).missing).toEqual(['Code']);
+    // One column, two sources that could read it: the closer spelling has it.
+    expect(savedMappingRequestHeaders(of('Code', 'CODE *'), ['Code *'])).toEqual(['CODE *']);
+    expect(savedMappingCoverage(of('Code', 'CODE *'), ['Code *']).missing).toEqual(['Code']);
   });
 });
 

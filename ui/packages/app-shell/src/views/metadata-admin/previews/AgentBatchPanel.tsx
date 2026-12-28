@@ -18,6 +18,8 @@
  *
  * Who may do this is the host's answer: a caller the list refuses with
  * PERMISSION_DENIED, and a deployment that serves no batches, get no section.
+ * An agent's name is unique inside its package only, so every call names the
+ * package holding this one.
  * A start whose answer never arrived may have started, so the list is read
  * again and the same start is not offered a second time.
  */
@@ -71,7 +73,6 @@ import {
 import type { AgentBackgroundState } from './agent-run-state.js';
 import { batchSkipReasonText, failureReasonText, formatRunStart, skipReasonText } from './AgentRunsPanel.js';
 import { quotedFieldList, writeBackFieldNames, type AgentWriteBack } from './agent-write-back-fields.js';
-import { useAgentNameShared } from './useAgentNameShared.js';
 
 type PickerDataSource = React.ComponentProps<typeof RecordPickerDialog>['dataSource'];
 
@@ -237,6 +238,8 @@ type Confirm =
 
 export interface AgentBatchPanelProps {
   agentName: string;
+  /** The package holding the agent, whose agent and batches the routes then mean; absent when none holds it. */
+  packageId?: string;
   /** The PUBLISHED definition's write-back target: the only definition a batch runs. */
   writeBack?: AgentWriteBack;
   /** Whether the agent has a published definition. */
@@ -248,10 +251,11 @@ export interface AgentBatchPanelProps {
   locale?: string;
 }
 
-export function AgentBatchPanel({ agentName, writeBack, published, background, onEnded, locale }: AgentBatchPanelProps) {
+export function AgentBatchPanel({ agentName, packageId, writeBack, published, background, onEnded, locale }: AgentBatchPanelProps) {
   const adapter = useAdapter() as unknown as PickerDataSource | null;
   const { objectLabel, fieldLabel } = useObjectLabel();
-  const { state, reload, install } = useAgentBatches(agentName, onEnded);
+  const agent = { agentName, packageId };
+  const { state, reload, install } = useAgentBatches(agent, onEnded);
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [picked, setPicked] = React.useState<string[]>([]);
   const [confirm, setConfirm] = React.useState<Confirm | null>(null);
@@ -263,9 +267,6 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
   const current = state.status === 'ready' ? state.current : null;
   const object = writeBack?.object ?? '';
   const schema = useObjectSchema(adapter, object);
-  // The batch routes take the name alone and run the holder the host serves,
-  // which need not be the one this page shows, so nothing is started then.
-  const nameShared = useAgentNameShared(agentName);
   const objectName = object ? objectLabel({ name: object, label: schema?.label || object }) : '';
   const fieldNames = (fields: readonly string[]) =>
     quotedFieldList(fields.map((f) => fieldLabel(object, f, schema?.fields?.[f]?.label || f)), locale);
@@ -300,9 +301,7 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
       : idleReason && idleReason !== 'no_trigger'
         ? idleReason
         : undefined;
-  const blockedText = nameShared
-    ? tFormat('engine.agentBatch.nameShared', locale, { name: agentName })
-    : blocked && batchRefusalText(blocked, locale);
+  const blockedText = blocked && batchRefusalText(blocked, locale);
   const running = current?.status === 'running';
 
   const check = async (ids: string[]) => {
@@ -310,7 +309,7 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
     const controller = new AbortController();
     preview.current = controller;
     setConfirm({ step: 'checking' });
-    const result = await previewAgentBatch(agentName, { object, recordIds: ids }, controller.signal);
+    const result = await previewAgentBatch(agent, { object, recordIds: ids }, controller.signal);
     if (controller.signal.aborted) return;
     setConfirm(
       result.kind === 'ok'
@@ -342,7 +341,7 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
 
   const start = async (shown: AiAgentBatchPreview) => {
     setConfirm({ step: 'starting', preview: shown });
-    const result = await startAgentBatch(agentName, { object, recordIds: picked });
+    const result = await startAgentBatch(agent, { object, recordIds: picked });
     if (result.kind === 'ok') {
       setPicked([]);
       setConfirm(null);
@@ -362,7 +361,7 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
   const stop = async (batch: AiAgentBatch) => {
     setStopping(true);
     setNotice(null);
-    const result = await stopAgentBatch(agentName, batch.id);
+    const result = await stopAgentBatch(agent, batch.id);
     setStopping(false);
     if (result.kind === 'ok') {
       install(result.data);
@@ -420,7 +419,7 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
           <Button
             type="button"
             className="h-11 shrink-0 sm:h-9"
-            disabled={!!blockedText || nameShared === undefined || !adapter || state.status !== 'ready'}
+            disabled={!!blockedText || !adapter || state.status !== 'ready'}
             onClick={() => setPickerOpen(true)}
             data-testid="agent-batch-pick"
           >
@@ -797,7 +796,7 @@ function CurrentBatch({
   );
 }
 
-const TH = 'px-4 py-2 sm:px-5 text-left text-xs font-medium text-muted-foreground';
+const TH = 'px-4 py-2 sm:px-5 text-start text-xs font-medium text-muted-foreground';
 const TD = 'px-4 py-2.5 align-top sm:px-5';
 
 function EarlierBatches({ batches, locale }: { batches: readonly AgentBatchSummary[]; locale?: string }) {

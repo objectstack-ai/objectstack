@@ -619,6 +619,7 @@ const MEMBER_WRITES: ReadonlyMap<string, { verb: Verb; arity: number }> = new Ma
   ['delete', { verb: 'delete', arity: 2 }],
   ['bulk', { verb: 'batch', arity: 3 }],
   ['bulkUpdate', { verb: 'update', arity: 2 }],
+  ['updateRecords', { verb: 'update', arity: 2 }],
   ['bulkDelete', { verb: 'delete', arity: 2 }],
   ['batchTransaction', { verb: 'batch', arity: 1 }],
 ]);
@@ -723,6 +724,8 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/app-shell/src/utils/previewFormDataSource.ts :: createPreviewFormDataSource > writes > create :: create':
     door('the draft-preview form data source: it forwards the create its form hands it, minus draft-only field names'),
   'packages/app-shell/src/utils/previewFormDataSource.ts :: createPreviewFormDataSource > writes > update :: update':
+    door('the draft-preview form data source: it forwards the update its form hands it, minus draft-only field names'),
+  'packages/app-shell/src/utils/previewFormDataSource.ts :: createPreviewFormDataSource > writes > updateRecords :: update':
     door('the draft-preview form data source: it forwards the update its form hands it, minus draft-only field names'),
   // The attachments panel's upload has no data-source write site: the upload's
   // own completion attaches it (the upload adapter's `attachTo`), so the
@@ -838,6 +841,8 @@ const WRITE_SITES: Record<string, WriteSite> = {
     outOfFamily("the caller's OWN sys_personal_view row (Rename), offered behind perms.can(sys_personal_view, update) in ObjectView; the server keeps the rows owner-scoped and fixes the owner; no record the caller browses is written"),
   'packages/app-shell/src/views/personalViews.ts :: usePersonalViews > update :: update':
     outOfFamily("the caller's OWN sys_personal_view row (保存, the list written back into the open personal view), offered behind the same perms.can(sys_personal_view, update) read as Rename in ObjectView; the server keeps the rows owner-scoped and fixes the owner; no record the caller browses is written"),
+  'packages/app-shell/src/views/personalViews.ts :: changeStoredPersonalView :: update':
+    outOfFamily("the caller's OWN sys_personal_view row (the column of a field created with that view open, written when the bar's 「Save」 runs), staged only behind the same perms.can(sys_personal_view, update) read as Rename in ObjectView; the server keeps the rows owner-scoped and fixes the owner; no record the caller browses is written"),
   // The workbench home's My tasks quick-add (objectstack#39873): the column
   // mounts the form only where the row reads open.
   'packages/app-shell/src/console/workbench/WorkbenchTaskQuickAdd.tsx :: WorkbenchTaskQuickAdd > submit :: create':
@@ -877,13 +882,17 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/core/src/adapters/batchTransaction.ts :: runBatchTransaction :: batch': helper('runBatchTransaction'),
   // ── data-objectstack ──
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > create :: create': door(ADAPTER),
-  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > update :: update': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendUpdate :: update': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > delete :: delete': door(ADAPTER),
-  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > bulkUpdate :: update': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendBulkUpdate :: update': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendUpdateRecords :: update': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > bulkDelete :: delete': door(ADAPTER),
-  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > batchTransaction :: batch': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendBatchTransaction :: batch': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > unguarded > writes > create :: create': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > unguarded > writes > delete :: delete': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendBatch :: batch': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > fallbackToEmulation :: batch': door(ADAPTER),
-  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > bulk :: update': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendBulk :: update': door(ADAPTER),
   'packages/data-objectstack/src/userState.ts :: createPreferenceRowWriter > upsert :: update':
     outOfFamily("the caller's OWN per-user state rows (saved view state), written on the caller's behalf; no console affordance offers them as a record write"),
   'packages/data-objectstack/src/userState.ts :: createPreferenceRowWriter > upsert :: create':
@@ -953,7 +962,17 @@ const WRITE_SITES: Record<string, WriteSite> = {
     outOfFamily('a public embeddable form submits with no signed-in principal, so there is no grant to read; the server\'s public-form policy decides'),
   'packages/plugin-form/src/LineItemsPanel.tsx :: LineItemsPanel > save :: batch':
     mapped(['relatedNew', 'relatedRowDelete', 'editFormFields'], 'packages/plugin-form/src/LineItemsPanel.tsx', FIELD_WRITE_GATE),
-  'packages/plugin-form/src/MasterDetailForm.tsx :: MasterDetailForm > sendBatch :: batch': {
+  // objectstack#45942 — a step of the save above it, not an affordance: the parent total that batch wrote, written
+  // again when the amounts the server stored add up to another number. No line of its own to read.
+  'packages/plugin-form/src/LineItemsPanel.tsx :: LineItemsPanel > save :: update': {
+    ...mapped(['editFormFields'], FIELD_WRITE_GATE),
+    note: "the save's own total, brought up to the lines it stored; the server asks the edit grant of it like any other",
+  } as WriteSite,
+  'packages/plugin-form/src/MasterDetailForm.tsx :: MasterDetailDocument > sendBatch :: update': {
+    ...mapped(['editFormFields'], FIELD_WRITE_GATE),
+    note: "the save's own total, brought up to the lines it stored; the server asks the edit grant of it like any other",
+  } as WriteSite,
+  'packages/plugin-form/src/MasterDetailForm.tsx :: MasterDetailDocument > sendBatch :: batch': {
     ...mapped(['createFormFields', 'editFormFields', 'relatedNew', 'relatedRowDelete'], MASTER_DETAIL, FIELD_WRITE_GATE),
     note: "the master's fields are its header ObjectForm's; its line grids' add reads relatedNew of the child, and remove relatedRowDelete on an EDIT form only — a create form's batch holds only creates, so a removed line there is never a server delete",
   } as WriteSite,
@@ -986,10 +1005,13 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // to the server's version. One affordance, the grid's `listInlineEdit` row.
   'packages/plugin-grid/src/ObjectGrid.tsx :: ObjectGrid > writeRowGuarded :: update': mapped(['listInlineEdit'], OBJECT_GRID),
   'packages/plugin-grid/src/ObjectGrid.tsx :: ObjectGrid > resolveRowConflict :: update': mapped(['listInlineEdit'], OBJECT_GRID),
+  // A pasted or cleared range (objectstack#45404), in one call or record by record: the cells the row lets the caller edit.
+  'packages/plugin-grid/src/objectGridRangeSave.tsx :: useGridRangeSave > send :: update': mapped(['listInlineEdit'], OBJECT_GRID),
+  'packages/plugin-grid/src/objectGridRangeSave.tsx :: updateOneByOne :: update': mapped(['listInlineEdit'], OBJECT_GRID),
   'packages/plugin-grid/src/hooks/useBulkExecutor.ts :: useBulkExecutor > run > perRow :: delete': mapped(['rowDelete'], OBJECT_GRID),
   'packages/plugin-grid/src/hooks/useBulkExecutor.ts :: useBulkExecutor > run > perRow :: update':
     mapped(['rowEdit'], OBJECT_GRID),
-  'packages/plugin-grid/src/hooks/useBulkExecutor.ts :: useBulkExecutor > undo :: update':
+  'packages/plugin-grid/src/hooks/useBulkExecutor.ts :: useBulkExecutor > restore :: update':
     mapped(['rowEdit'], OBJECT_GRID),
   'packages/plugin-grid/src/hooks/useBulkExecutor.ts :: useBulkExecutor > retry :: delete': mapped(['rowDelete'], OBJECT_GRID),
   'packages/plugin-grid/src/hooks/useBulkExecutor.ts :: useBulkExecutor > retry :: update':
@@ -1022,6 +1044,9 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // ── runner ──
   'packages/runner/src/lib/mockDataSource.ts :: MockDataSource > batchTransaction :: batch': door(ADAPTER),
   // ── console ──
+  // The named form page's edit save. The page refuses to draw the form where the row reads closed.
+  'apps/console/src/components/FormPage.tsx :: FormPage > handleSubmit :: update':
+    mapped(['editFormFields'], 'apps/console/src/components/FormPage.tsx'),
   // objectstack#39902 — the language write moved from the profile page's
   // card to the Account app's Preferences page.
   'apps/console/src/pages/system/PreferencesPage.tsx :: AccountLanguageCard > useDeploymentDefault :: update':
@@ -1195,7 +1220,7 @@ describe('the write census: every write call site sits behind a map row, or says
 
   it('CONTROL — the walk reached the data door and the five sites the card names', () => {
     for (const key of [
-      'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > update :: update',
+      'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendUpdate :: update',
       'packages/plugin-calendar/src/ObjectCalendar.tsx :: ObjectCalendar > submitQuickCreate :: create',
       'packages/plugin-calendar/src/ObjectCalendar.tsx :: ObjectCalendar > handleEventDropDefault :: update',
       'packages/plugin-kanban/src/ObjectKanban.tsx :: ObjectKanban > persistCardMove :: update',

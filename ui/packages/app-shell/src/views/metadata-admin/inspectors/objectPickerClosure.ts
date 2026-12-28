@@ -39,6 +39,12 @@ import {
 export interface PackageObjectClosure {
   /** The edited package's listed row: its name, writability and manifest. */
   pkg: ListedPackageManifest;
+  /**
+   * Every listed package by id, off the same read: the name and the installed
+   * version of a package outside the closure, which the picker offers to
+   * declare a dependency on (objectstack#44767).
+   */
+  listed: ReadonlyMap<string, ListedPackageManifest>;
   /** Which of `objects` (served list entries) the closure admits, by name. */
   admittedNames: (objects: ReadonlyArray<{ name: string; isSystem: boolean; packageId?: string }>) => ReadonlySet<string>;
 }
@@ -67,6 +73,7 @@ export async function loadPackageObjectClosure(
   if (!pkg || !scope) return null;
   return {
     pkg,
+    listed,
     admittedNames: (objects) => {
       const kept = lint.narrowObjectsToPackageClosure(
         objects.map((o) => ({ name: o.name, isSystem: o.isSystem, ...(o.packageId ? { _packageId: o.packageId } : {}) })),

@@ -156,7 +156,7 @@ describe('screen resume validation (#4477)', () => {
     });
 });
 
-describe('screen resume validation — screens that declare no contract (#4477)', () => {
+describe('screen resume validation — screens that declare no field (#4477)', () => {
     function flowWith(nodeConfig: Record<string, unknown>) {
         return {
             name: 'no_contract', label: 'No contract', type: 'screen', status: 'active', version: 1,
@@ -172,20 +172,30 @@ describe('screen resume validation — screens that declare no contract (#4477)'
         };
     }
 
-    it('leaves a MESSAGE-ONLY screen a pass-through — it declares no keys, so it constrains none', async () => {
+    it('a MESSAGE-ONLY screen asks for nothing: any variable is refused, and an empty submission continues it', async () => {
         const engine = new AutomationEngine(silentLogger());
         installBuiltinNodes(engine, ctx());
         engine.registerFlow('no_contract', flowWith({ title: 'Confirm', waitForInput: true }) as any);
         const started = await engine.execute('no_contract', {} as any);
         expect(started.status).toBe('paused');
-        const res = await engine.resume(started.runId!, { variables: { acknowledged: true } });
+        const refused = await engine.resume(started.runId!, { variables: { acknowledged: true } });
+        expect(refused).toMatchObject({
+            success: false,
+            code: 'INVALID_SCREEN_INPUT',
+            fields: [{ field: 'acknowledged', code: 'unknown_field' }],
+        });
+        expect(refused.error).toContain("'acknowledged'");
+        expect(refused.error).toContain('`output`');
+        expect(await engine.hasSuspendedRun(started.runId!)).toBe(true);
+
+        const res = await engine.resume(started.runId!, { variables: {} });
         expect(res.success).toBe(true);
     });
 
-    it('leaves an OBJECT-FORM screen a pass-through — the client persists the record and resumes with the id', async () => {
-        // Its `fields` is `[]` by construction; validating against that would
-        // reject the `idVariable` binding as an undeclared key, and the object's
-        // own `required` fields are enforced on the write path (ADR-0113).
+    it('an OBJECT-FORM screen takes its `idVariable` and nothing else — the client persists the record and resumes with the id', async () => {
+        // Its `fields` is `[]` by construction, so the field contract is not
+        // the one that judges it, and the object's own `required` fields are
+        // enforced on the write path (ADR-0113).
         const engine = new AutomationEngine(silentLogger());
         installBuiltinNodes(engine, ctx());
         engine.registerFlow('no_contract', flowWith({
@@ -194,8 +204,28 @@ describe('screen resume validation — screens that declare no contract (#4477)'
         const started = await engine.execute('no_contract', {} as any);
         expect(started.status).toBe('paused');
         expect(started.screen?.kind).toBe('object-form');
+        const refused = await engine.resume(started.runId!, { variables: { account_id: 'acc_1', owner: 'u_2' } });
+        expect(refused).toMatchObject({
+            success: false,
+            code: 'INVALID_SCREEN_INPUT',
+            fields: [{ field: 'owner', code: 'unknown_field' }],
+        });
+        expect(refused.error).toContain("'account_id'");
+        expect(await engine.hasSuspendedRun(started.runId!)).toBe(true);
+
         const res = await engine.resume(started.runId!, { variables: { account_id: 'acc_1' } });
         expect(res.success).toBe(true);
+    });
+
+    it('an OBJECT-FORM screen with no `idVariable` takes nothing, and `{}` continues it', async () => {
+        const engine = new AutomationEngine(silentLogger());
+        installBuiltinNodes(engine, ctx());
+        engine.registerFlow('no_contract', flowWith({ objectName: 'crm_account', mode: 'create' }) as any);
+        const started = await engine.execute('no_contract', {} as any);
+        expect(started.status).toBe('paused');
+        expect(await engine.resume(started.runId!, { variables: { id: 'acc_1' } }))
+            .toMatchObject({ success: false, code: 'INVALID_SCREEN_INPUT' });
+        expect((await engine.resume(started.runId!, {})).success).toBe(true);
     });
 });
 

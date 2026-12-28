@@ -25,6 +25,8 @@ import type { ApprovalDisplay } from './approval-display.js';
 import { recordedActor } from './actors.js';
 import { approvalNotice, type ApprovalNoticeInput, type ApprovalNotificationPayload } from './notice.js';
 import type { ApprovalEngine, ApprovalMessagingSurface, ApprovalServiceOptions } from './options.js';
+import { parseJson } from './parse-json.js';
+import { addressesOutsideOrganization } from './person-address.js';
 
 /**
  * [#40763] The notices that ask their recipient to act on a request: the
@@ -52,6 +54,19 @@ interface ApprovalInboxMarkRead {
 
 function offersMarkRead(messaging: unknown): messaging is ApprovalInboxMarkRead {
   return !!messaging && typeof (messaging as Partial<ApprovalInboxMarkRead>).markRead === 'function';
+}
+
+/**
+ * [#45520] Whether the step's flow tells the submitter this outcome itself
+ * (`ApprovalNodeConfig.outcomeNotice`), off the config snapshot the request
+ * opened with: `flow` for both outcomes, `flow_on_approve` / `flow_on_reject`
+ * for the one they name. Every other reading (no snapshot, no key, a value the
+ * step's contract does not declare) is the platform's to tell, so a snapshot
+ * nobody can read costs the submitter a second notice and never their only one.
+ */
+export function flowTellsOutcome(nodeConfigJson: unknown, decision: 'approve' | 'reject'): boolean {
+  const told = parseJson<{ outcomeNotice?: unknown } | null>(nodeConfigJson, null)?.outcomeNotice;
+  return told === 'flow' || told === `flow_on_${decision}`;
 }
 
 /** What `ApprovalService` hands its one {@link ApprovalNotifier}. */
@@ -144,8 +159,16 @@ export class ApprovalNotifier {
     const { actorContext, organizationId, about, text, payload: built, keyedText, ...event } = input;
     const organization =
       organizationId != null && String(organizationId) !== '' ? String(organizationId) : undefined;
-    const audience = event.audience.filter(a => a && !a.includes(':'));
-    if (!this.messaging || !audience.length) return 0;
+    const named = event.audience.filter(a => a && !a.includes(':'));
+    if (!this.messaging || !named.length) return 0;
+    // [ADR-0093 D8.1] Whoever gets a request's notices is a member of its
+    // organization, a person whose slot is stored as their e-mail address
+    // included. The slot stays as it is: this is about who is told.
+    const outside = await addressesOutsideOrganization(
+      { engine: this.engine, logger: this.logger, systemContext: this.systemContext }, named, organization,
+    );
+    const audience = named.filter(a => !outside.has(a));
+    if (!audience.length) return 0;
     const person = actorContext ? recordedActor(actorContext) : null;
     // [#26181] A notice about a record goes out once per NAME its recipients
     // read for it: the recipients who read the same name share one emit, and a
@@ -304,6 +327,11 @@ export class ApprovalNotifier {
    *    outcome to that step's decision. Measured after the resume, never read off the graph, because a
    *    decision gateway can skip a later step and only the run knows whether it
    *    did. A co-sign vote that leaves the request pending never gets here;
+   *  - anyone, for an outcome the decided step leaves to its flow
+   *    (`outcomeNotice`, #45520; {@link flowTellsOutcome}): the flow's own
+   *    `notify` step tells them, and the platform does not check that it did.
+   *    The DECIDED step's setting counts, because its edge is the one that
+   *    leads there;
    *  - anyone, for the SLA sweep's auto-decision (`ApprovalService.decideAndResume`).
    *
    * Best-effort like every `notify()`: the decision is durable before this runs,
@@ -330,9 +358,11 @@ export class ApprovalNotifier {
         // so it is read off the stored row; a request opened before requests
         // recorded it falls back to its own run, as before.
         const own = await this.engine.find('sys_approval_request', {
-          where: { id: request.id }, fields: ['record_run_id'], limit: 1, context: this.systemContext,
+          where: { id: request.id }, fields: ['record_run_id', 'node_config_json'], limit: 1, context: this.systemContext,
         });
-        const recordRunId = Array.isArray(own) ? own[0]?.record_run_id : undefined;
+        const stored = Array.isArray(own) ? own[0] : undefined;
+        if (flowTellsOutcome(stored?.node_config_json, decision)) return;
+        const recordRunId = stored?.record_run_id;
         const where = recordRunId
           ? { record_run_id: String(recordRunId), status: 'pending' }
           : { flow_run_id: request.flow_run_id, status: 'pending' };
@@ -386,6 +416,12 @@ export class ApprovalNotifier {
    * not sent writes nothing there. A messaging service without that door, or
    * a store with no notification events, leaves the bell as it was.
    *
+   * `submitter` is the person who submitted the request, handed when a
+   * colleague took it back (#46496, the step's `recallBy: 'record_editors'`):
+   * they are told by the same topic with a sentence of their own, ⛔ whatever
+   * the step's `outcomeNotice` says, which is about a decision. Where they were
+   * an approver as well they get that sentence alone.
+   *
    * A recall from the revise window has no pending slate (the send-back
    * emptied it), so it tells no one. Best-effort like every `notify()`: the
    * recall is durable before this runs, so nothing here can fail it.
@@ -397,10 +433,12 @@ export class ApprovalNotifier {
     },
     slate: readonly string[],
     context: ExecutionContext,
+    submitter?: string,
   ): Promise<void> {
     const actor = recordedActor(context);
     const approvers = [...new Set(slate.filter((a) => a && !a.includes(':') && a !== actor))];
-    if (!approvers.length) return;
+    const told = submitter && submitter !== actor ? submitter : undefined;
+    if (!approvers.length && !told) return;
     let person: string | undefined;
     if (actor) {
       try {
@@ -409,21 +447,23 @@ export class ApprovalNotifier {
         person = actor;
       }
     }
-    for (const approver of approvers) {
+    for (const receiver of new Set(told ? [told, ...approvers] : approvers)) {
       await this.notify({
         topic: 'approval.recalled',
         organizationId: request.organization_id,
-        audience: [approver],
+        audience: [receiver],
         actorContext: context,
         source: { object: 'sys_approval_request', id: request.id },
-        dedupKey: `approval-recalled-${request.id}-${approver}`,
+        dedupKey: `approval-recalled-${request.id}-${receiver}`,
         about: { object: request.object_name, recordId: request.record_id },
         text: (subject) => approvalNotificationText(person
-          ? { title: 'approvalRecalledTitle', body: 'approvalRecalledBody', params: { ...subject, person } }
+          ? receiver === told
+            ? { title: 'approvalRecalledTitle', body: 'approvalRecalledForSubmitterBody', params: { ...subject, person } }
+            : { title: 'approvalRecalledTitle', body: 'approvalRecalledBody', params: { ...subject, person } }
           : { title: 'approvalRecalledTitle', body: 'approvalRecalledNoActorBody', params: subject }),
       });
     }
-    await this.markActNoticesRead(request.id, approvers);
+    if (approvers.length) await this.markActNoticesRead(request.id, approvers);
   }
 
   /**

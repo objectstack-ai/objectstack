@@ -115,7 +115,7 @@ describe('[#23723] CONTROL — what was readable, and what never settles', () =>
         const err = await thrownBy(`await new Promise(() => {});`);
         expect(err.message).toMatch(new RegExp(`exceeded wall-clock ceiling of ${CEILING_MS}ms`));
         expect(err.innerMessage).toBe(
-            `Action 'submit' timed out: it exceeded its ${CEILING_MS} ms time limit while waiting on platform calls, and was stopped.`,
+            `Action 'submit' timed out: it exceeded its ${CEILING_MS} ms time limit while waiting on platform calls, and was stopped. Nothing it wrote was saved.`,
         );
         expect(err.status).toBe(500);
     });

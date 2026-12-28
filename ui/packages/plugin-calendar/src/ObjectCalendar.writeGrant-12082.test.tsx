@@ -31,7 +31,7 @@
  */
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MePermissionsProvider, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 
 const probe = vi.hoisted(() => ({
@@ -163,5 +163,47 @@ describe('ObjectCalendar: the map\'s other layers and fail-open (objectui#12082)
     expect(onEventDrop).toHaveBeenCalledTimes(1);
     expect(ds.update).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('ObjectCalendar: a day click flags all-day only where the caller may write that field (objectstack#44737)', () => {
+  const create = async (fields: MePermissionsAuthenticatedResponse['fields']) => {
+    const ds = makeDataSource();
+    ds.getObjectSchema.mockResolvedValue({
+      name: OBJECT,
+      fields: {
+        name: { type: 'text' },
+        starts_at: { type: 'datetime' },
+        ends_at: { type: 'datetime' },
+        all_day: { type: 'boolean' },
+      },
+    });
+    const calendar = { startDateField: 'starts_at', endDateField: 'ends_at', allDayField: 'all_day', titleField: 'name' };
+    await mount({ ...envelope(SHAPES[0].bits), fields }, ds, { schema: { ...SCHEMA, calendar }, locale: 'en-US' });
+    act(() => {
+      handler('onDateClick')!(new Date(2020, 2, 18));
+    });
+    const line = (await screen.findByRole('dialog')).textContent!;
+    const input = document.getElementById('quick-create-title') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'Retro' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(1));
+    return { line, payload: ds.create.mock.calls[0][1] };
+  };
+
+  it('a field-level refusal of the all-day field leaves it out, and the day keeps 09:00 to 10:00', async () => {
+    const { line, payload } = await create({ [`${OBJECT}.all_day`]: { readable: true, editable: false } });
+    expect(line).not.toContain('All Day');
+    expect(payload).toEqual({
+      name: 'Retro',
+      starts_at: new Date(2020, 2, 18, 9).toISOString(),
+      ends_at: new Date(2020, 2, 18, 10).toISOString(),
+    });
+  });
+
+  it('control: with no refusal the same day is the whole day, flagged', async () => {
+    const { line, payload } = await create({});
+    expect(line).toContain('All Day');
+    expect(payload).toMatchObject({ all_day: true, starts_at: new Date(2020, 2, 18).toISOString() });
   });
 });

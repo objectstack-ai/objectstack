@@ -16,23 +16,34 @@
  */
 
 import type { DriverOptions } from '@objectstack/spec/data';
-import type { DriverQuery } from '@objectstack/spec/contracts';
+import type { DriverQuery, DriverRowHold } from '@objectstack/spec/contracts';
 import type { Knex } from 'knex';
 import { MSSQL_NEUTRAL_ORDER_SQL, mssqlWindow } from '@objectstack/core';
-import { StandardErrorCode } from '@objectstack/spec/api';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
+import type { SqlDriver } from './sql-driver.js';
 import type { CrudHost } from './sql-driver-crud.js';
 import { orderAtPresentedInstant, presentedInstantColumns, type InstantOrderKey } from './sql-driver-instant-order.js';
 import { latestPerDirectiveOf, latestPerIdSubquery } from './sql-driver-latest-per.js';
 import { optionOrderDirectiveOf, orderByDeclaredOption } from './sql-driver-option-order.js';
+import type { SequenceSemanticsHost } from './sql-driver-sequence-semantics.js';
+import { lockOutsideTransactionRefusal } from './sql-driver-skip-locked.js';
 
 /**
  * [`DriverOptions.lockRows`] Lock the rows a `find()` returns until its
  * transaction ends, the promise `supports.lockRows` makes for this driver.
  *
- * knex compiles `forUpdate()` per dialect: `FOR UPDATE` on PostgreSQL, MySQL
- * and Oracle, the `UPDLOCK` table hint on SQL Server, and nothing at all on
+ * PostgreSQL takes `FOR NO KEY UPDATE`, the lock its own `UPDATE` takes on a
+ * row whose key stays. Every writer still waits for it: `UPDATE`, `DELETE`,
+ * another locked read, `FOR SHARE`. The one request it lets through is
+ * `FOR KEY SHARE`, which a foreign key check takes and which asks only that
+ * the row stays and keeps its key. `FOR UPDATE` refuses that one too, and two
+ * transactions that each hold a key share on a row deadlock when both then
+ * lock it here (#44795).
+ *
+ * Elsewhere knex compiles `forUpdate()` per dialect: `FOR UPDATE` on MySQL and
+ * Oracle, the `UPDLOCK` table hint on SQL Server, and nothing at all on
  * SQLite, whose single-connection pool and database lock already keep another
  * writer from changing a returned row behind the transaction: it waits, or one
  * side fails busy (the capability's TSDoc in `data/driver.zod.ts`). That
@@ -42,23 +53,55 @@ import { optionOrderDirectiveOf, orderByDeclaredOption } from './sql-driver-opti
  *
  * A request with no `transaction` is refused, PRECONDITION_REQUIRED / 428: a
  * read outside a transaction has nothing to hold the lock to (on PostgreSQL a
- * bare `FOR UPDATE` releases at the statement's own implicit commit), and
+ * bare row lock releases at the statement's own implicit commit), and
  * answering it as if the rows were locked is the one wrong answer. The engine
  * refuses the same request before it reaches a driver; this is the answer a
  * direct caller gets.
+ *
+ * With `skipLockedRows` the lock is `SKIP LOCKED` on PostgreSQL and MySQL: a
+ * row another transaction holds is left out instead of waited for. Whether the
+ * database can keep that, and what SQLite does in its place, is settled before
+ * this statement is built (`sql-driver-skip-locked.ts`).
  */
 function lockRowsIfAsked(builder: Knex.QueryBuilder, object: string, options?: DriverOptions, forPlan = false): Knex.QueryBuilder {
   if (options?.lockRows !== true || forPlan) return builder;
-  if (!options.transaction) {
-    const err = new Error(
-      `Cannot lock the rows of "${object}" outside a transaction: a row lock is held until the transaction ` +
-        'ends, and this read runs in none. Pass the open transaction with lockRows, or drop lockRows.',
-    ) as Error & { code?: string; status?: number };
-    err.code = StandardErrorCode.enum.PRECONDITION_REQUIRED;
-    err.status = 428;
-    throw err;
-  }
-  return builder.forUpdate();
+  if (!options.transaction) throw lockOutsideTransactionRefusal(object);
+  const dialect = (builder as { client?: { dialect?: string } }).client?.dialect;
+  const hold = dialect === 'postgresql' ? (options as { [ROW_HOLD]?: DriverRowHold })[ROW_HOLD] ?? 'change' : 'remove';
+  const locked = hold === 'keep' ? builder.forKeyShare() : hold === 'change' ? builder.forNoKeyUpdate() : builder.forUpdate();
+  return options.skipLockedRows === true && (dialect === 'postgresql' || dialect === 'mysql') ? locked.skipLocked() : locked;
+}
+
+/**
+ * [#44795] Which hold a `find()` was asked for ({@link DriverRowHold}, the
+ * contract of `rowHoldFor`). Module-private: a hold is no driver option.
+ *
+ * On PostgreSQL `keep` is `FOR KEY SHARE`, the lock a foreign key check takes,
+ * and `remove` is `FOR UPDATE`, the one lock that waits for its holders and
+ * keeps new ones out. `change` is the lock of `lockRows`, which lets them in.
+ */
+const ROW_HOLD = Symbol('objectstack.rowHold');
+
+/** What {@link rowHoldFor} reads of the driver, beside its public members. */
+type RowHoldHost = Pick<SequenceSemanticsHost, 'isPostgres' | 'isSqlite' | 'rotationWriteTarget'>;
+
+/**
+ * [#44795] The held read of `object`, or `undefined` where this driver does not
+ * promise one and the caller goes on as if the member did not exist:
+ *
+ * - MySQL, SQL Server and Oracle. They have no lock like `FOR KEY SHARE`. The
+ *   shared lock that MySQL has stops the update of the row, and two saves under
+ *   one record that then both update it deadlock every time (measured on the
+ *   card). SQL Server and Oracle are not measured at all.
+ * - A transport without row locks (`supports.lockRows` off).
+ * - A rotated object, whose base name is a view over its shards.
+ *
+ * On SQLite the read takes no lock and needs none: the pool has one
+ * connection, and the open transaction has it.
+ */
+export function rowHoldFor(this: RowHoldHost, driver: Pick<SqlDriver, 'find' | 'supports'>, object: string, hold: DriverRowHold): ReturnType<SqlDriver['rowHoldFor']> {
+  if (!(this.isPostgres || this.isSqlite) || driver.supports.lockRows !== true || this.rotationWriteTarget(object) !== undefined) return undefined;
+  return (query, options) => driver.find(object, query, { ...options, lockRows: true, [ROW_HOLD]: hold } as DriverOptions);
 }
 
 /** What {@link readStatement} reads of the driver. */
@@ -128,6 +171,8 @@ export async function readStatement(this: ReadStatementHost, object: string, que
     // WHERE
     if (query.where) {
       this.applyFilters(b, query.where, options);
+      // [ADR-0170 D3] MySQL: the plan of a fixed-read leaf, stated on the top SELECT.
+      hintFixedReadLeafPlan(b, query.where);
     }
     if (latestPer !== undefined) {
       b.whereIn(

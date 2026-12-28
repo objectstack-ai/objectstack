@@ -29,7 +29,7 @@ a resolver that layers `OS_* env > Tenant > User > Default`.
 `process.env[OS_NAMESPACE_KEY]` (uppercased, with dots / hyphens converted
 to underscores) takes precedence over any stored value. For example,
 `mail.smtp_host` resolves from `OS_MAIL_SMTP_HOST`, and
-`ai.log_prompts` resolves from `OS_AI_LOG_PROMPTS`.
+`ai.title_max_length` resolves from `OS_AI_TITLE_MAX_LENGTH`.
 Such fields are returned with `source: 'env', locked: true`. Every write
 (service or REST) but a clear (`null`) fails with HTTP 409. A clear removes
 the value stored beneath the override and changes nothing in force: the key

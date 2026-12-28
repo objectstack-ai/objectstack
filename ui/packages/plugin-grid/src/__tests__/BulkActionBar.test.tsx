@@ -103,6 +103,7 @@ describe('singleRecordEntries', () => {
     const plan: RowActionMenuPlan = {
       inline: [{ name: 'approve' }],
       custom: [{ name: 'share' }],
+      open: false,
       edit: true,
       remove: true,
       legacy: ['archive'],

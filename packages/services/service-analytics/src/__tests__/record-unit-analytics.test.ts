@@ -11,7 +11,7 @@
  * - The cube door refuses a `sum` / `avg` / `min` / `max` over the quantity
  *   that does not group by its unit field: `INVALID_FIELD` / 400 with the
  *   member, the column, its object and the unit field, before anything is
- *   read. A `totals` grand total is such an aggregate too.
+ *   read. A `totals` grand total over it is answered empty (#46447).
  * - Grouped by the unit field, each per-unit value is right; `count`,
  *   `count_distinct`, a `fixed`-unit quantity and a plain number are served
  *   ungrouped with their values.
@@ -190,18 +190,24 @@ describe('[ADR-0158 U7 R1] analytics over a record-unit quantity', () => {
         ['not grouped at all: avg', { measures: ['mean'] }, 'mean'],
         ['not grouped at all: min', { measures: ['least'] }, 'least'],
         ['not grouped at all: max', { measures: ['largest'] }, 'largest'],
-        ['a totals grand total over the quantity', { dimensions: ['unit'], measures: ['total'], totals: { groupings: [[]] } }, 'total'],
       ] as const) {
         it(`${label}: refused INVALID_FIELD / 400, naming the quantity and its unit field`, async () => {
           const before = { ...reads };
           const err = await refusalOf(services[face]!.queryDataset(DATASET, selection as never, CTX));
           expectUnitRefusal(err, member);
-          if (label !== 'a totals grand total over the quantity') {
-            expect(reads.rawSql - before.rawSql).toBe(0);
-            expect(reads.aggregate - before.aggregate).toBe(0);
-          }
+          expect(reads.rawSql - before.rawSql).toBe(0);
+          expect(reads.aggregate - before.aggregate).toBe(0);
         });
       }
+
+      // [#46447] Never added up over units, and no refusal of the rows beside it.
+      it('a totals grand total over the quantity: empty, and named with the reason', async () => {
+        const result = await services[face]!.queryDataset(
+          DATASET, { dimensions: ['unit'], measures: ['total'], totals: { groupings: [[]] } } as never, CTX,
+        );
+        expect(result.rows).toHaveLength(2);
+        expect(result.totals).toEqual([{ dimensions: [], rows: [{ total: null }], notAdded: { total: 'unit' } }]);
+      });
 
       it('count, count_distinct, a fixed-unit quantity and a plain number are served ungrouped, with their values', async () => {
         const result = await services[face]!.queryDataset(

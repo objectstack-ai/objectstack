@@ -40,6 +40,7 @@ import { resolveApiBase } from '../console/ai/resolveApiBase.js';
 import { usePlanApprovalPending } from '../assistant/assistantBus.js';
 import { ChatTitleBarActions } from './ChatTitleBarActions.js';
 import type { ChatSurfaceContext } from './chatSurfaceContext.js';
+import { isRightToLeft } from './consoleSidebarRail.js';
 import {
   readStoredDockFullWindow,
   writeStoredDockFullWindow,
@@ -155,15 +156,16 @@ export function useChatDockState(options?: ChatDockOptions): ChatDockState {
       e.preventDefault();
       const startX = e.clientX;
       const startWidth = width;
+      // The rail ends the row: dragging its edge toward the page widens it, left
+      // in a left-to-right page and right in a right-to-left one.
+      const toward = isRightToLeft(e.currentTarget) ? 1 : -1;
       setDragging(true);
       const onMove = (ev: PointerEvent) => {
-        // Rail is right-anchored: dragging the left edge LEFT (clientX shrinks)
-        // widens it, so the delta is (start − current).
-        const next = clampDockWidth(startWidth + (startX - ev.clientX), window.innerWidth);
+        const next = clampDockWidth(startWidth + toward * (ev.clientX - startX), window.innerWidth);
         setWidth(next);
       };
       const onUp = (ev: PointerEvent) => {
-        const final = clampDockWidth(startWidth + (startX - ev.clientX), window.innerWidth);
+        const final = clampDockWidth(startWidth + toward * (ev.clientX - startX), window.innerWidth);
         try {
           window.localStorage.setItem(persistWidthKey, String(Math.round(final)));
         } catch {
@@ -353,13 +355,13 @@ export function ChatDockPanel({
       className={cn(
         full
           ? 'fixed inset-0 z-40 flex flex-col bg-background'
-          : 'relative hidden h-full shrink-0 flex-col border-l bg-background md:flex',
+          : 'relative hidden h-full shrink-0 flex-col border-s bg-background md:flex',
         // Ease width changes (issue #2477 item 4). NOT while dragging: the width must track the pointer 1:1, so the
         // transition is suppressed for the duration of a resize drag.
         !full && !dock.dragging && 'transition-[width] duration-200 ease-out',
       )}
     >
-      {/* Left-edge resize handle — the rail only. */}
+      {/* Resize handle on the edge toward the page — the rail only. */}
       {full ? null : (
         <div
           role="separator"
@@ -367,7 +369,7 @@ export function ChatDockPanel({
           aria-label={t('console.ai.dock.resize', { defaultValue: 'Resize chat' })}
           onPointerDown={dock.onResizePointerDown}
           className={cn(
-            'absolute left-0 top-0 z-10 h-full w-1 cursor-col-resize transition-colors hover:bg-primary/40',
+            'absolute start-0 top-0 z-10 h-full w-1 cursor-col-resize transition-colors hover:bg-primary/40',
             dock.dragging && 'bg-primary/50',
           )}
         />
@@ -598,13 +600,13 @@ export function ChatDockLauncher({ onExpand, className }: ChatDockLauncherProps)
       title={t('console.ai.dock.open', { defaultValue: 'Open assistant' })}
       aria-describedby={planPending ? markerId : undefined}
       className={cn(
-        'fixed right-0 top-1/2 z-40 hidden h-16 w-7 -translate-y-1/2 rounded-l-md rounded-r-none border-r-0 bg-background shadow-md md:inline-flex',
+        'fixed end-0 top-1/2 z-40 hidden h-16 w-7 -translate-y-1/2 rounded-s-md rounded-e-none border-e-0 bg-background shadow-md md:inline-flex',
         className,
       )}
     >
       <MessagesSquare className="size-4" />
       {planPending ? (
-        <span className="absolute left-1 top-1 flex size-2.5" data-testid="chat-dock-launcher-plan-pending">
+        <span className="absolute start-1 top-1 flex size-2.5" data-testid="chat-dock-launcher-plan-pending">
           <span aria-hidden="true" className="size-2.5 rounded-full bg-amber-500 ring-2 ring-background" />
           <span id={markerId} className="sr-only">
             {t('console.ai.dock.planAwaitingApproval')}

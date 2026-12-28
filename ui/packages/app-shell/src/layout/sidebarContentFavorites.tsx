@@ -471,7 +471,7 @@ function AllFavoritesRow({
       </span>
     </>
   );
-  const rowClass = 'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm';
+  const rowClass = 'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm';
   return (
     <li
       data-testid="all-favorites-row"

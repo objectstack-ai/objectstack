@@ -118,17 +118,78 @@ function isUserContextWrite(context: any): boolean {
  *    destruction and stays refused, as #12597 left it; no insert);
  *  - the bucket is `engine-owned`: an `append-only` row is never rewritten,
  *    and a `synced` row is the source's, which the next pull rewrites;
- *  - the patch writes that one lookup and nothing else (the row's own `id`,
- *    the address a by-id write may carry, aside).
+ *  - the patch writes that one lookup and nothing else (see
+ *    {@link fieldsBesideReferentialWrite}).
  *
  * ⛔ Never the `__referentialFieldClear` CONTEXT key: a write a hook issues
  * through `ctx.api` during the cleanup inherits it, and must still meet this
- * guard as the user write it is. FLS and RLS on the cleared row are
- * untouched: they run after this guard, as #12597 left them.
+ * guard as the user write it is. What the rest of the middleware asks of this
+ * write is {@link isBareReferentialWrite}'s to say.
  */
 export interface EngineReferentialClear {
+  /** The delete walk's clear, or the recycle-bin restore's re-link of it (and that re-link's undo). */
+  readonly kind: 'clear' | 'relink';
   readonly id: string;
   readonly field: string;
+  /** What the engine wrote to `field`. */
+  readonly value: unknown;
+}
+
+/**
+ * The part of an update's patch that is NOT the engine's referential write:
+ * `{}` when the patch is that one lookup and nothing else, the other fields when
+ * something in front of this middleware added some, and `undefined` when the
+ * operation is not the engine's referential write at all, i.e. when every field
+ * of it is the caller's.
+ *
+ * The engine's own is one key at one value: the lookup named on the operation,
+ * on the row named there, still holding what the engine wrote. Every other
+ * field is judged as the caller's write.
+ */
+export function fieldsBesideReferentialWrite(
+  operation: string,
+  clear: EngineReferentialClear | undefined,
+  data: unknown,
+): Record<string, unknown> | undefined {
+  if (operation !== 'update' || !clear) return undefined;
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return undefined;
+  const { id, ...patch } = data as Record<string, unknown>;
+  if (id !== undefined && String(id) !== clear.id) return undefined;
+  if (!Object.prototype.hasOwnProperty.call(patch, clear.field) || !Object.is(patch[clear.field], clear.value)) return undefined;
+  delete patch[clear.field];
+  return patch;
+}
+
+/**
+ * [ruling record 8033782226] Is this operation the engine's own referential
+ * write: the `set_null` delete walk's clear of one lookup, or the recycle-bin
+ * restore's re-link of it (and that re-link's undo)?
+ *
+ * Deleting a record is the act the person was authorized for; that a link
+ * pointing at it empties follows from the author's `deleteBehavior`, and asks
+ * the person for no right on the record that holds the link. So the
+ * authorization middleware skips every check that asks what the CALLER may do
+ * to the holder (the object grant, a required capability, the row scope of a
+ * policy's `using`, edit access to the parent document, field-level security,
+ * the ownership-transfer grant), and record sharing skips its by-id gate. What
+ * judges the ROW stays: the organization wall, a declared `check`, the
+ * engine-owned bucket below, validation rules, a required link, app hooks.
+ *
+ * True only for an `update` that carries the engine's mark on the OPERATION
+ * and writes that one lookup and nothing else. With another field beside it
+ * every one of those checks runs, and the ones that read the patch field by
+ * field leave the lookup out ({@link fieldsBesideReferentialWrite}).
+ *
+ * ⛔ Never the `__referentialFieldClear` CONTEXT key: it is an execution
+ * context's, so it says nothing about which operation carries it.
+ */
+export function isBareReferentialWrite(
+  operation: string,
+  clear: EngineReferentialClear | undefined,
+  data: unknown,
+): boolean {
+  const beside = fieldsBesideReferentialWrite(operation, clear, data);
+  return beside !== undefined && Object.keys(beside).length === 0;
 }
 
 function isAdmittedReferentialClear(
@@ -137,12 +198,7 @@ function isAdmittedReferentialClear(
   clear: EngineReferentialClear | undefined,
   data: unknown,
 ): boolean {
-  if (bucket !== 'engine-owned' || operation !== 'update' || !clear) return false;
-  if (data === null || typeof data !== 'object' || Array.isArray(data)) return false;
-  const keys = Object.keys(data as Record<string, unknown>).filter((key) => key !== 'id');
-  if (keys.length !== 1 || keys[0] !== clear.field) return false;
-  const address = (data as Record<string, unknown>).id;
-  return address === undefined || String(address) === clear.id;
+  return bucket === 'engine-owned' && isBareReferentialWrite(operation, clear, data);
 }
 
 /**

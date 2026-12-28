@@ -14,6 +14,7 @@ import {
   columnIdentity,
   columnHeader,
   columnRequestFields,
+  singleChoiceOptions,
 } from '@object-ui/core';
 import type { DataTableSchema, ObjectDataTableSchema, TableColumn } from '@object-ui/types';
 import { normalizeTableColumnType } from '@object-ui/types';
@@ -26,6 +27,7 @@ import type { FieldMeta } from './recordFields';
 import {
   buildFieldMeta,
   renderFieldValue,
+  indexObjectFields,
   isNumericFieldMeta,
   isSystemField,
   // The package's single relation predicate (objectui#5876). The retirement
@@ -706,6 +708,7 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
     const hasInline = Array.isArray(schema.data) && schema.data.length > 0;
     return !hasInline && !!(schema.objectName);
   });
+  // The read's own message; `''` when it threw something that carries none.
   const [error, setError] = useState<string | null>(null);
 
   // --- Drill-to-record ---------------------------------------------------
@@ -843,7 +846,7 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
       } catch (e) {
         console.error('[ObjectDataTable] Fetch error:', e);
         if (isMounted) {
-          setError(e instanceof Error ? e.message : 'Failed to load data');
+          setError(e instanceof Error ? e.message : '');
         }
       } finally {
         if (isMounted) setLoading(false);
@@ -910,19 +913,7 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
   // annotating `TableColumn` alone could not have enforced it.
   const derivedColumns = useMemo<EnrichedColumn[]>(() => {
     const objectName = schema.objectName;
-    const fieldsByName: Record<string, any> = {};
-    if (objectSchema?.fields) {
-      const f = objectSchema.fields;
-      if (Array.isArray(f)) {
-        for (const def of f) {
-          if (def?.name) fieldsByName[def.name] = def;
-        }
-      } else {
-        for (const [name, def] of Object.entries(f)) {
-          fieldsByName[name] = { name, ...(def as any) };
-        }
-      }
-    }
+    const fieldsByName = indexObjectFields(objectSchema);
 
     // The AUTO-DERIVED half of this widget's headers. It spells the convention
     // with `humanizeFieldKey` — the same function `normalizeColumns` (the
@@ -1042,7 +1033,14 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
         || isMaskedFieldType(fieldsByName[col.accessorKey]?.type);
       const maskedStamp = masked ? { masked: true } : {};
 
-      if (typeof col.cell === 'function') return { ...col, name: fieldMeta.name, type: columnType, align: inferredAlign, ...maskedStamp };
+      // The order the table sorts a single-choice column in (objectstack#43735):
+      // the object's options, as the server sorts, ahead of an authored list,
+      // which overrides how the cell draws. The cell reads `fieldMeta`, so it
+      // still draws from the authored one.
+      const declaredOptions = singleChoiceOptions(fieldsByName[col.accessorKey]);
+      const optionStamp = declaredOptions ? { options: declaredOptions as NonNullable<EnrichedColumn['options']> } : {};
+
+      if (typeof col.cell === 'function') return { ...col, name: fieldMeta.name, type: columnType, align: inferredAlign, ...maskedStamp, ...optionStamp };
 
       // ⭐ WITHHELD (objectui#10657, the objectui#10706 class at this
       // producer). The flag above withholds; it does not DRAW. `cell` draws
@@ -1061,7 +1059,7 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
 
       // Tenant-default currency backstops a currency column with no explicit code.
       const cell = (value: any, row?: any): React.ReactNode => renderFieldValue(value, fieldMeta, tenantCurrency, displayLocale, row);
-      return { ...col, name: fieldMeta.name, type: columnType, align: inferredAlign, cell, ...maskedStamp };
+      return { ...col, name: fieldMeta.name, type: columnType, align: inferredAlign, cell, ...maskedStamp, ...optionStamp };
     };
 
     // The DECLARED half's header, and the FALLBACK it hands `fieldLabel`
@@ -1101,14 +1099,12 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
         // author's, so it takes the same fallback as a raw-key header.
         const shorthand = typeof schema.columns?.[i] === 'string';
         const authoredHeader = !shorthand && col.header && col.header !== col.accessorKey ? col.header : undefined;
-        // Below an authored header, the same precedence as `buildHeader`: the
-        // field's declared label, then the humanized key, so a whitelisted
-        // column and the same auto-derived column never disagree.
-        const fallback = authoredHeader ?? declaredLabel(col.accessorKey) ?? humanizeFieldKey(col.accessorKey);
-        // The i18n wrapper is unchanged: a bundle entry still wins, and this is
-        // only its fallback — the same shape `buildHeader` above already has,
-        // including its `objectName` guard.
-        const header = objectName ? fieldLabel(objectName, col.accessorKey, fallback) : fallback;
+        // A header the author wrote IS the heading, as in a list
+        // (`objectGridGenerateColumns`): as `fieldLabel`'s fallback it lost to
+        // any bundle that names the field, which a deployed app's bundle does.
+        // With none, the auto-derived header, so a whitelisted column and the
+        // same auto-derived column never disagree.
+        const header = authoredHeader ?? buildHeader(col.accessorKey);
         // Unchanged entries stay BY REFERENCE, the property objectui#4618 made
         // load bearing for data-table's column-state re-seed.
         return header === col.header ? col : { ...col, header };
@@ -1161,7 +1157,7 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
   }
 
   // Error state
-  if (error) {
+  if (error !== null) {
     return (
       <div className={cn('overflow-auto', className)} data-testid="table-error">
         <div className="flex flex-col items-center justify-center py-8 text-destructive" data-testid="table-error-message">
@@ -1170,7 +1166,7 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
             <line x1="12" y1="8" x2="12" y2="12" />
             <line x1="12" y1="16" x2="12.01" y2="16" />
           </svg>
-          <p className="text-xs">{failureMessage ?? error}</p>
+          <p className="text-xs">{failureMessage ?? (error || t('dashboard.dataLoadFailed', { defaultValue: 'Failed to load data' }))}</p>
         </div>
       </div>
     );
@@ -1223,9 +1219,16 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
   // over rows that were on screen BECAUSE the bind had been honoured. Stop the
   // key where it was spent, the same shape `DashboardGridLayout` already uses
   // for `data`. Pinned by `ObjectDataTable.bindNotForwarded-6575.test.tsx`.
-  const { bind: _consumedBind, ...schemaWithoutBind } = schema;
+  //
+  // `properties` is consumed the same way. `SchemaRenderer` copies the bag a
+  // page block writes its config in onto the node and keeps the bag; handed on,
+  // the inner `SchemaRenderer` copies it again, over the `columns` and `data`
+  // written below, and the table draws the authored entries: a plain field name
+  // has no heading and no cell. Every key of the bag is on the node already.
+  // Pinned by `ObjectDataTable.propertiesBag-45846.test.tsx`.
+  const { bind: _consumedBind, properties: _consumedBag, ...forwarded }: ObjectDataTableSchema & { properties?: unknown } = schema;
   const tableSchema: DataTableSchema = {
-    ...schemaWithoutBind,
+    ...forwarded,
     type: 'data-table',
     data: finalData,
     columns: derivedColumns,

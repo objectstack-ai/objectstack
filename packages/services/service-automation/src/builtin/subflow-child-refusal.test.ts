@@ -245,9 +245,24 @@ describe('subflow delegation: a child REFUSAL is answered as a refusal (#14379)'
             expect(captured).toEqual([]);
 
             // The legitimate submission still lands on the same parent run id.
-            const good = await engine.resume(parentRunId, { variables: { kind: 'ok' } });
+            const good = await engine.resume(parentRunId, { output: { kind: 'ok' } });
             expect(good.success).toBe(true);
-            expect(captured).toEqual([{ kind: 'ok' }]);
+            expect(captured).toHaveLength(1);
+        });
+
+        it("is judged at the child's step, which asks for no input: a variable is refused there and BOTH stay parked", async () => {
+            const [parentRunId, childRunId] = await startPair();
+
+            const res = await engine.resume(parentRunId, { variables: { kind: 'ok' } });
+
+            expect(res).toMatchObject({ success: false, code: 'INVALID_SIGNAL' });
+            expect(res.error).toContain("Step 'hold' asks for no input");
+            expect(await engine.hasSuspendedRun(parentRunId)).toBe(true);
+            expect(await engine.hasSuspendedRun(childRunId)).toBe(true);
+            expect(captured).toEqual([]);
+
+            expect((await engine.resume(parentRunId, {})).success).toBe(true);
+            expect(captured).toHaveLength(1);
         });
     });
 

@@ -2,7 +2,7 @@
 //
 // #28508: `GET /auth/me/permissions` has a declared, STRICT response contract.
 // The console reads this body once per session for its whole permission layer,
-// and since #28508 for `hasAnyQueue` too (#34602: `objectsUsingQueues`). A key the server starts sending is
+// and since #28508 for `hasAnyQueue` too (#34602: `objectsUsingQueues`; #44083: `hasSeveralCompanies`). A key the server starts sending is
 // declared here first, and an undeclared one is refused rather than dropped.
 //
 // The handler's own bodies are parsed through this schema in
@@ -29,6 +29,7 @@ const FULL = {
   tabPermissions: { sales: 'visible' },
   hasAnyQueue: true,
   objectsUsingQueues: ['crm_case'],
+  hasSeveralCompanies: true,
 } as const;
 
 /** The closed body: the caller is known, the grants could not be computed. */
@@ -93,6 +94,14 @@ describe('[#28508] MePermissionsResponseSchema — the declared /auth/me/permiss
     expect(issuesOf({ ...FULL, objectsUsingQueues: [1] }).map((i) => i.path.join('.'))).toEqual(['objectsUsingQueues.0']);
     const { objectsUsingQueues: _dropped, ...withoutIt } = FULL;
     expect(issuesOf(withoutIt).map((i) => i.path.join('.'))).toEqual(['objectsUsingQueues']);
+  });
+
+  it('[#44083] hasSeveralCompanies is declared, a boolean, and optional: an older server does not send it', () => {
+    expect(MePermissionsResponseSchema.parse(FULL)).toMatchObject({ hasSeveralCompanies: true });
+    expect(issuesOf({ ...FULL, hasSeveralCompanies: 2 }).map((i) => i.path.join('.'))).toEqual(['hasSeveralCompanies']);
+    const { hasSeveralCompanies: _dropped, ...withoutIt } = FULL;
+    expect(issuesOf(withoutIt)).toEqual([]);
+    expect(MePermissionsResponseSchema.parse(withoutIt)).not.toHaveProperty('hasSeveralCompanies');
   });
 
   it('an unknown sibling is refused on the authenticated body, not dropped', () => {

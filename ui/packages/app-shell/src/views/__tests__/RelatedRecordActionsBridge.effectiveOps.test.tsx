@@ -31,6 +31,8 @@ let effectiveOps: Record<string, string[] | undefined> = {};
 // [#4096] Controllable principal verdict, keyed by action. `undefined` action
 // entries default to allowed, matching `can()`'s permissive fallback.
 let principal: Record<string, boolean> = {};
+// ADR-0148 D2: the served effective object permissions, for `allowDeleteOwn`.
+let effectiveObjects: Record<string, Record<string, unknown>> | undefined;
 
 vi.mock('@object-ui/permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/permissions')>();
@@ -39,6 +41,8 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
     usePermissions: () => ({
       getObjectApiOperations: (name: string) => effectiveOps[name],
       can: (_name: string, action: string) => principal[action] ?? true,
+      userId: 'u1',
+      effectiveObjects,
       // Field-level read, open: the bridge reads it for "View all" (objectui#12741).
       checkField: () => true,
     }),
@@ -65,13 +69,13 @@ function Probe({ onResolve }: { onResolve: (present: Record<string, boolean>) =>
   return null;
 }
 
-function resolveHandlers(): Record<string, boolean> {
+function resolveHandlers(childDefs: Array<Record<string, unknown>> = objects): Record<string, boolean> {
   let captured: Record<string, boolean> = {};
   render(
     <MemoryRouter>
       <RelatedRecordActionsBridge
         appName="crm"
-        objects={objects}
+        objects={childDefs}
         dataSource={{ delete: vi.fn() }}
       >
         <Probe onResolve={(p) => { captured = p; }} />
@@ -84,6 +88,7 @@ function resolveHandlers(): Record<string, boolean> {
 beforeEach(() => {
   effectiveOps = {};
   principal = {};
+  effectiveObjects = undefined;
 });
 
 describe('RelatedRecordActionsBridge — effective API operations (#3546)', () => {
@@ -174,5 +179,29 @@ describe('RelatedRecordActionsBridge — principal permission gate (#4096)', () 
     expect(h.onCreate).toBe(false);
     expect(h.onEdit).toBe(false);
     expect(h.onDelete).toBe(false);
+  });
+});
+
+/**
+ * objectstack#40588 (ADR-0148 D2) — a caller with no `allowDelete` who holds
+ * `allowDeleteOwn` on the child is handed the Delete, which the list offers on
+ * the rows they own (`RelatedList.ownRowDelete-40588.test.tsx`).
+ */
+describe('RelatedRecordActionsBridge — the allowDeleteOwn grant (objectstack#40588)', () => {
+  const owned = { name: CHILD, managedBy: 'platform', fields: { owner_id: { type: 'lookup' } } };
+  beforeEach(() => {
+    principal = { delete: false };
+    effectiveObjects = { [CHILD]: { allowRead: true, allowDeleteOwn: true } };
+  });
+
+  it('hands Delete to a caller who may delete the rows they own', () => {
+    expect(resolveHandlers([owned]).onDelete).toBe(true);
+  });
+
+  it('withholds it on a detail its master controls, on an object with no owner, and without the grant', () => {
+    expect(resolveHandlers([{ ...owned, sharingModel: 'controlled_by_parent' }]).onDelete).toBe(false);
+    expect(resolveHandlers([{ ...owned, fields: {} }]).onDelete).toBe(false);
+    effectiveObjects = { [CHILD]: { allowRead: true } };
+    expect(resolveHandlers([owned]).onDelete).toBe(false);
   });
 });

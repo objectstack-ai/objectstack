@@ -10,7 +10,7 @@
  * datasource (both halves of the pair), an object `datasource` that names no
  * datasource (#26724), a permission-set grant on an object that does not
  * exist (#28990), a field bound to a picklist no loaded package declares
- * (#29898), a keyed seed whose `externalId` names no field of its
+ * (#29898), a roll-up the engine does not compute, a keyed seed whose `externalId` names no field of its
  * object (#28952), a `runAs: 'system'` flow an anonymous
  * endpoint names, the shared runtime authoring rules, and the authoring gate a
  * domain plugin registers. Measured on `origin/main` `5801a4f2c` before this
@@ -331,7 +331,7 @@ function pinBothDoors(c: RefusalCase) {
             vi.spyOn(console, 'warn').mockImplementation(() => {});
             const before = snapshot(h);
 
-            const res = await h.protocol.revertCommit({ commitId: 'c1' });
+            const res = await h.protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
             expect(res.success).toBe(false);
             expect(res.revertedCount).toBe(0);
@@ -345,7 +345,7 @@ function pinBothDoors(c: RefusalCase) {
             const expected = JSON.parse(h.historyRows.find((r) => r.type === c.type && r.name === c.name && r.version === accepted)!.metadata!);
             h.serveCommit(commitRow([{ type: c.type, name: c.name, existedBefore: true, prevVersion: accepted }]));
 
-            const res = await h.protocol.revertCommit({ commitId: 'c1' });
+            const res = await h.protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
             expect(res.failed).toEqual([]);
             expect(res.revertedCount).toBe(1);
@@ -609,6 +609,33 @@ pinBothDoors({
     expectDetail: (error) => {
         expect(error.issues).toEqual([expect.objectContaining({ path: 'fields.tier.picklist', code: 'custom' })]);
         expect(error.issues[0].message.startsWith("Field 'qa_deal.tier' is bound to picklist 'qa_tier', which no loaded package declares")).toBe(true);
+    },
+});
+
+pinBothDoors({
+    title: 'an object restored with a roll-up the engine does not compute now (summaryReadSaveRefusal)',
+    type: 'object',
+    name: 'qa_deal',
+    code: 'INVALID_METADATA',
+    status: 422,
+    async stage(h) {
+        const deal = (fields: Record<string, unknown>, label = 'Deal') => ({
+            name: 'qa_deal', label, sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' }, ...fields },
+        });
+        const lines = { type: 'summary', label: 'Lines', summaryOperations: { object: 'qa_deal_line', function: 'count', relationshipField: 'deal' } };
+        await seedLoose(h, 'object', 'qa_deal', deal({}));
+        await h.protocol.saveMetaItem({ type: 'object', name: 'qa_deal', item: deal({ lines }) });
+        // v2 drops the field (a destructive change, so `force`).
+        await h.protocol.saveMetaItem({ type: 'object', name: 'qa_deal', item: deal({}), force: true });
+        await h.protocol.saveMetaItem({ type: 'object', name: 'qa_deal', item: deal({}, 'Deal v3') });
+        // The column v1's roll-up matches by is one no read returns now.
+        h.engine.summaryReadRefusal = (parent: string, field: string) => ({ key: 'relationshipField', message: `engine: ${parent}.${field}` });
+        return { refused: 1, accepted: 2 };
+    },
+    expectDetail: (error) => {
+        expect(error.issues).toEqual([{
+            path: 'fields.lines.summaryOperations.relationshipField', message: 'engine: qa_deal.lines', code: 'custom',
+        }]);
     },
 });
 

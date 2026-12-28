@@ -10,6 +10,8 @@
 // them, with one envelope.
 
 import { describe, it, expect, vi } from 'vitest';
+// Loaded here so that no case pays its first load inside a clocked window (`pnpm check:test-source-alias`).
+import '@objectstack/objectql';
 import { RestServer } from './rest-server';
 import { httpRequestForRoute } from './http-request-test-builder.js';
 
@@ -76,54 +78,54 @@ const CREATE_MANY = '/api/v1/data/:object/createMany';
 const OBJ_BATCH = '/api/v1/data/:object/batch';
 
 describe('bulk routes enforce the configured batch cap (#3939)', () => {
-  it('deleteMany: 201 ids against a default cap of 200 → 400, protocol never called', async () => {
+  it('deleteMany: 502 ids against a default cap of 501 → 400, protocol never called', async () => {
     const { rest, deleteManyData } = setup();
-    const res = await post(rest, DELETE_MANY, { ids: ids(201) });
+    const res = await post(rest, DELETE_MANY, { ids: ids(502) });
 
     expect(res.statusCode).toBe(400);
-    expect(res.body).toMatchObject({ code: 'BATCH_TOO_LARGE', count: 201, max: 200, object: 'invoice' });
+    expect(res.body).toMatchObject({ code: 'BATCH_TOO_LARGE', count: 502, max: 501, object: 'invoice' });
     expect(deleteManyData).not.toHaveBeenCalled();
   });
 
-  it('updateMany: 201 records → 400, protocol never called', async () => {
+  it('updateMany: 502 records → 400, protocol never called', async () => {
     const { rest, updateManyData } = setup();
-    const res = await post(rest, UPDATE_MANY, { records: updates(201) });
+    const res = await post(rest, UPDATE_MANY, { records: updates(502) });
 
     expect(res.statusCode).toBe(400);
-    expect(res.body).toMatchObject({ code: 'BATCH_TOO_LARGE', count: 201, max: 200 });
+    expect(res.body).toMatchObject({ code: 'BATCH_TOO_LARGE', count: 502, max: 501 });
     expect(updateManyData).not.toHaveBeenCalled();
   });
 
-  it('createMany: 201 records (bare array body) → 400, protocol never called', async () => {
+  it('createMany: 502 records (bare array body) → 400, protocol never called', async () => {
     const { rest, createManyData } = setup();
-    const res = await post(rest, CREATE_MANY, creates(201));
+    const res = await post(rest, CREATE_MANY, creates(502));
 
     expect(res.statusCode).toBe(400);
-    expect(res.body).toMatchObject({ code: 'BATCH_TOO_LARGE', count: 201, max: 200 });
+    expect(res.body).toMatchObject({ code: 'BATCH_TOO_LARGE', count: 502, max: 501 });
     expect(createManyData).not.toHaveBeenCalled();
   });
 
-  it('per-object batch: 201 records → 400, protocol never called', async () => {
+  it('per-object batch: 502 records → 400, protocol never called', async () => {
     const { rest, batchData } = setup();
-    const res = await post(rest, OBJ_BATCH, { operation: 'update', records: updates(201) });
+    const res = await post(rest, OBJ_BATCH, { operation: 'update', records: updates(502) });
 
     expect(res.statusCode).toBe(400);
-    expect(res.body).toMatchObject({ code: 'BATCH_TOO_LARGE', count: 201, max: 200 });
+    expect(res.body).toMatchObject({ code: 'BATCH_TOO_LARGE', count: 502, max: 501 });
     expect(batchData).not.toHaveBeenCalled();
   });
 
   it('exactly at the cap still goes through', async () => {
     const { rest, deleteManyData } = setup();
-    const res = await post(rest, DELETE_MANY, { ids: ids(200) });
+    const res = await post(rest, DELETE_MANY, { ids: ids(501) });
 
     expect(res.statusCode).toBe(200);
     expect(deleteManyData).toHaveBeenCalledTimes(1);
   });
 
-  it('the cap follows the deployment config, not a hardcoded 200', async () => {
-    // Raised: 500 is fine when the deployment says so.
-    const raised = setup(500);
-    expect((await post(raised.rest, DELETE_MANY, { ids: ids(300) })).statusCode).toBe(200);
+  it('the cap follows the deployment config, not a hardcoded default', async () => {
+    // Raised: 700 is fine when the deployment says so.
+    const raised = setup(800);
+    expect((await post(raised.rest, DELETE_MANY, { ids: ids(700) })).statusCode).toBe(200);
     expect(raised.deleteManyData).toHaveBeenCalledTimes(1);
 
     // Lowered: 10 rejects what the default would have accepted.
@@ -135,10 +137,10 @@ describe('bulk routes enforce the configured batch cap (#3939)', () => {
   });
 
   it('a shape error still wins over the size error', async () => {
-    // Both wrong: 201 entries AND the wrong entry type. The caller hears about
+    // Both wrong: 502 entries AND the wrong entry type. The caller hears about
     // the shape first — it is the more specific answer.
     const { rest } = setup();
-    const res = await post(rest, DELETE_MANY, { ids: ids(201).map((id) => ({ id })) });
+    const res = await post(rest, DELETE_MANY, { ids: ids(502).map((id) => ({ id })) });
 
     expect(res.statusCode).toBe(400);
     expect(res.body.code).toBe('VALIDATION_FAILED');

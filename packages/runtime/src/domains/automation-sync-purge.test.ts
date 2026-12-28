@@ -65,6 +65,24 @@ describe('POST /automation/_sync-purge', () => {
         expect(message).toContain('4 older row(s) stay');
         expect(message).toContain('{ "object": "erp_order_copy", "mapping": "orders_pull", "withoutPackage": true }');
         expect(message).toContain('com.acme.erp/nightly');
+        expect(message).toContain('The next pull of every mapping into the object reads from the start.');
+        expect(message).toContain("links that pointed at the removed record stay empty, and records deleted along with it (`deleteBehavior: 'cascade'`) are gone");
+        expect(message).not.toContain('other job(s)');
+    });
+
+    it('says which other jobs write the same records, and that their next pull brings theirs back', async () => {
+        const sharedWith = [
+            { name: 'hourly', packageId: 'com.acme.erp_copy', mapping: 'orders_pull', mappingPackage: 'com.acme.erp_copy' },
+            { name: 'own', mapping: 'orders_own' },
+        ];
+        const { dispatcher } = makeDispatcher({ started: { sharedWith } });
+        const { response } = await dispatcher.handleAutomation(PATH, 'POST', BODY, caller());
+        const { data } = PurgeSyncedRowsResponseSchema.parse(response?.body);
+        expect(data.sharedWith).toEqual(sharedWith);
+        expect(data.message).toContain(
+            "2 other job(s) write the same records of 'erp_order_copy' through another mapping: com.acme.erp_copy/hourly, own. "
+            + 'Records they also write can be among the removed rows, and their next pull writes again those its source still sends. Disable them too if the rows must stay gone.',
+        );
     });
 
     it.each([
@@ -141,6 +159,16 @@ describe('POST /automation/_sync-purge', () => {
         const { dispatcher } = makeDispatcher();
         const { response } = await dispatcher.handleAutomation(PATH, 'POST', ROWS, caller());
         expect(JSON.stringify(response?.body)).toContain('send `withoutPackage: true`');
+    });
+
+    it('hands the references that hold the rows to the client, with the reason', async () => {
+        const references = [{ object: 'invoice', field: 'customer', recordId: 'inv_1', externalId: 'C-7' }];
+        const refusal = Object.assign(new Error('Rows are still referenced'), {
+            name: 'SyncPurgeError', code: 'DELETE_RESTRICTED', status: 409, reason: 'rows_referenced', details: { references },
+        });
+        const { response } = await makeDispatcher({ throws: refusal }).dispatcher.handleAutomation(PATH, 'POST', BODY, caller());
+        expect(response?.status).toBe(409);
+        expect(response?.body).toMatchObject({ error: { code: 'DELETE_RESTRICTED', details: { reason: 'rows_referenced', references } } });
     });
 
     it('answers the service\'s refusal, and records nothing', async () => {

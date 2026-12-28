@@ -1,0 +1,1239 @@
+{
+  "app": "/_console/apps/app.objectstack.hoterp",
+  "people": {
+    "sales": {
+      "email": "owen.castellano@example.com",
+      "password": "admin123"
+    },
+    "production": {
+      "email": "hanna.brandt@example.com",
+      "password": "admin123"
+    },
+    "purchasing": {
+      "email": "greta.lindholm@example.com",
+      "password": "admin123"
+    },
+    "stock": {
+      "email": "marcus.reyes@example.com",
+      "password": "admin123"
+    },
+    "shopFloor": {
+      "email": "tom.alder@example.com",
+      "password": "admin123"
+    },
+    "accounts": {
+      "email": "edith.varga@example.com",
+      "password": "admin123"
+    }
+  },
+  "sourceFacts": [
+    {
+      "says": "open source, on your own server, yours to change",
+      "file": "README.md",
+      "text": [
+        "open-source ERP",
+        "You host it yourself",
+        "can change it",
+        "badge/license-Apache--2.0"
+      ]
+    },
+    {
+      "says": "a preview version",
+      "file": "README.md",
+      "text": [
+        "This is a preview version."
+      ]
+    },
+    {
+      "says": "the plan is calculated every night",
+      "file": "README.md",
+      "text": [
+        "Every night HotERP works out what to order"
+      ]
+    }
+  ],
+  "story": {
+    "theirNumber": "BB-1184",
+    "desks": 12,
+    "total": 4908,
+    "leg": "LEG-710",
+    "legsNeeded": 48,
+    "legsHere": 16,
+    "legsToOrder": 32,
+    "chairsAsked": 20
+  },
+  "bpm": 120,
+  "theme": {
+    "accent": [
+      255,
+      106,
+      69
+    ],
+    "glows": [
+      [
+        255,
+        106,
+        69
+      ],
+      [
+        58,
+        92,
+        190
+      ],
+      [
+        200,
+        55,
+        27
+      ]
+    ],
+    "dust": [
+      255,
+      190,
+      150
+    ],
+    "bounce": [
+      120,
+      62,
+      44
+    ],
+    "text": [
+      "#ff6a45",
+      "#ff9a5a",
+      "#ffb35c"
+    ]
+  },
+  "wall": [
+    "order",
+    "menuMaking",
+    "materials",
+    "suggested",
+    "paid",
+    "worked",
+    "ledger",
+    "salesOverview",
+    "settled"
+  ],
+  "languages": {
+    "en": {
+      "browserLocale": "en-US",
+      "labels": {
+        "customer": "Birch & Bloom Interiors",
+        "desk": "Oak Desk 120 cm",
+        "chair": "Oak Chair",
+        "leg": "Steel Table Leg 710 mm",
+        "warehouse": "Main Warehouse",
+        "shop": "Shop",
+        "confirmed": "Confirmed",
+        "modules": {
+          "menuSales": [
+            "Sales",
+            "Stock",
+            "Production",
+            "Money"
+          ],
+          "menuMaking": [
+            "Production",
+            "Planning",
+            "Quality",
+            "Maintenance"
+          ],
+          "menuStock": [
+            "Stock",
+            "Purchasing"
+          ]
+        },
+        "make": "Make What Is Missing",
+        "madeTitle": "Draft Work Orders",
+        "planned": "Planned",
+        "stillNeeded": "Still Needed",
+        "reserved": "Reserved",
+        "order": "Order",
+        "cut": "Cut and edge",
+        "assemble": "Assemble and pack",
+        "report": "Report",
+        "good": "Good",
+        "progress": "Progress",
+        "post": "Post",
+        "refusal": "Not enough CHR-OAK in STORE",
+        "account": "Checking Account",
+        "all": "All",
+        "delivered": "Delivered",
+        "billed": "Billed",
+        "posted": "Posted",
+        "amount": "Amount",
+        "ledger": "Stock Ledger"
+      }
+    }
+  },
+  "scenes": [
+    {
+      "id": "opening",
+      "kind": "title",
+      "text": {
+        "en": {
+          "say": "Hot E R P. From the order to the payment, in one system.",
+          "brand": "HotERP",
+          "line": "From the order to the payment, **in one system**"
+        }
+      }
+    },
+    {
+      "id": "modules",
+      "kind": "screen",
+      "enter": "dive",
+      "text": {
+        "en": {
+          "say": "Sales, stock, production, money. Every part of the business has a module of its own, and everyone sees what their position allows.",
+          "headline": "A module for **every job**",
+          "line": "Sales, purchasing, stock, production, planning, quality, maintenance and money"
+        }
+      },
+      "states": [
+        [
+          0,
+          "salesOverview"
+        ],
+        [
+          "@every part",
+          "menuSales"
+        ],
+        [
+          "@everyone!",
+          "menuMaking"
+        ],
+        [
+          "@position-0.15!",
+          "menuStock"
+        ]
+      ],
+      "camera": [
+        [
+          0,
+          {
+            "on": "full",
+            "ry": -5,
+            "rx": 3
+          }
+        ],
+        [
+          0.2,
+          {
+            "on": "full",
+            "ry": -8,
+            "rx": 5,
+            "zoom": 1.03
+          }
+        ],
+        [
+          "@every part",
+          {
+            "on": "full",
+            "dx": -230,
+            "dy": -110,
+            "zoom": 1.3,
+            "ry": 8,
+            "rx": 5
+          }
+        ],
+        [
+          1,
+          {
+            "on": "full",
+            "dx": -230,
+            "dy": -110,
+            "zoom": 1.34,
+            "ry": 3,
+            "rx": 4
+          }
+        ]
+      ],
+      "lifts": [
+        {
+          "box": "menuSales.menu",
+          "from": "@every part+0.35",
+          "to": "@everyone-0.1",
+          "scale": 1.75,
+          "dx": 250,
+          "dy": 120
+        },
+        {
+          "box": "menuMaking.menu",
+          "from": "@everyone+0.1",
+          "to": "@position-0.2",
+          "scale": 1.75,
+          "dx": 250,
+          "dy": 120
+        },
+        {
+          "box": "menuStock.menu",
+          "from": "@position",
+          "to": 0.985,
+          "scale": 1.75,
+          "dx": 250,
+          "dy": 120
+        }
+      ],
+      "cursor": [
+        [
+          0.12,
+          [
+            620,
+            420
+          ]
+        ],
+        [
+          "@every part-0.2",
+          [
+            120,
+            24
+          ]
+        ],
+        [
+          "@every part+0.3",
+          [
+            120,
+            24
+          ]
+        ]
+      ],
+      "clicks": [
+        "@every part-0.05"
+      ],
+      "tail": 1.0
+    },
+    {
+      "id": "order",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "en": {
+          "say": "An order comes in. Twelve oak desks, and not one of them is free in the warehouse.",
+          "headline": "Follow **one order**",
+          "line": "12 oak desks for Birch & Bloom Interiors"
+        }
+      },
+      "states": [
+        [
+          0,
+          "order"
+        ]
+      ],
+      "camera": [
+        [
+          0,
+          {
+            "on": "full",
+            "ry": 12,
+            "rx": 5
+          }
+        ],
+        [
+          0.3,
+          {
+            "on": "full",
+            "ry": -5,
+            "rx": 5,
+            "zoom": 1.03
+          }
+        ],
+        [
+          "@twelve",
+          {
+            "on": "full",
+            "dx": 100,
+            "dy": 20,
+            "zoom": 1.22,
+            "ry": -7,
+            "rx": 7
+          }
+        ],
+        [
+          1,
+          {
+            "on": "full",
+            "dx": 100,
+            "dy": 20,
+            "zoom": 1.26,
+            "ry": 3,
+            "rx": 7
+          }
+        ]
+      ],
+      "lifts": [
+        {
+          "box": "order.line",
+          "from": "@twelve-0.15",
+          "to": "@not one",
+          "scale": 1.6,
+          "dx": 40,
+          "dy": -20
+        },
+        {
+          "box": "order.reserved",
+          "from": "@not one+0.05",
+          "to": 0.985,
+          "scale": 3.2,
+          "dx": -60,
+          "dy": -30
+        }
+      ]
+    },
+    {
+      "id": "make",
+      "kind": "screen",
+      "enter": "cut",
+      "text": {
+        "en": {
+          "say": "One button makes the work order. It needs forty-eight steel legs, and only sixteen are here.",
+          "headline": "Make **what is missing**",
+          "line": "The work order knows its materials: 48 legs needed, 16 in stock"
+        }
+      },
+      "states": [
+        [
+          0,
+          "missing"
+        ],
+        [
+          "@makes!",
+          "made"
+        ],
+        [
+          "@it needs-0.1!",
+          "materials"
+        ]
+      ],
+      "camera": [
+        [
+          0,
+          {
+            "on": "full",
+            "zoom": 1.26,
+            "dx": 160,
+            "dy": -120,
+            "ry": -6,
+            "rx": 5
+          }
+        ],
+        [
+          "@makes-0.3",
+          {
+            "on": "full",
+            "zoom": 1.4,
+            "dx": 300,
+            "dy": -200,
+            "ry": -4,
+            "rx": 4
+          }
+        ],
+        [
+          "@makes+0.5",
+          {
+            "on": "full",
+            "zoom": 1.14,
+            "ry": 5,
+            "rx": 4
+          }
+        ],
+        [
+          "@it needs",
+          {
+            "on": "full",
+            "zoom": 1.16,
+            "ry": 5,
+            "rx": 4
+          }
+        ],
+        [
+          "@it needs+0.7",
+          {
+            "on": "full",
+            "zoom": 1.24,
+            "dx": 60,
+            "dy": -60,
+            "ry": -7,
+            "rx": 7
+          }
+        ],
+        [
+          1,
+          {
+            "on": "full",
+            "zoom": 1.28,
+            "dx": 60,
+            "dy": -60,
+            "ry": 3,
+            "rx": 7
+          }
+        ]
+      ],
+      "lifts": [
+        {
+          "box": "materials.legs",
+          "from": "@it needs+0.35",
+          "to": "@only-0.05",
+          "scale": 1.6,
+          "dx": 170,
+          "dy": 20
+        },
+        {
+          "box": "materials.here",
+          "from": "@only",
+          "to": 0.985,
+          "scale": 3.2,
+          "dx": -60,
+          "dy": 10
+        }
+      ],
+      "cursor": [
+        [
+          0,
+          [
+            1090,
+            300
+          ]
+        ],
+        [
+          "@button-0.15",
+          "missing.make"
+        ],
+        [
+          "@makes+0.1",
+          "missing.make"
+        ]
+      ],
+      "clicks": [
+        "@makes-0.1"
+      ],
+      "tail": 0.9
+    },
+    {
+      "id": "buy",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "en": {
+          "say": "So it plans what to buy. Thirty-two legs, from which supplier, and by which day to order them. Tick the line, press order, and the purchase order is written.",
+          "headline": "It plans **what to buy**",
+          "line": "How many, from whom, and by which day to order"
+        }
+      },
+      "states": [
+        [
+          0,
+          "suggested"
+        ],
+        [
+          "@tick+0.1!",
+          "ticked"
+        ],
+        [
+          "@press+0.4",
+          "asked"
+        ],
+        [
+          "@purchase order!",
+          "ordered"
+        ]
+      ],
+      "camera": [
+        [
+          0,
+          {
+            "on": "full",
+            "ry": -12,
+            "rx": 5
+          }
+        ],
+        [
+          0.14,
+          {
+            "on": "full",
+            "ry": 5,
+            "rx": 4,
+            "zoom": 1.03
+          }
+        ],
+        [
+          "@thirty",
+          {
+            "on": "full",
+            "dx": 60,
+            "dy": -190,
+            "zoom": 1.26,
+            "ry": 7,
+            "rx": 8
+          }
+        ],
+        [
+          "@tick-0.3",
+          {
+            "on": "full",
+            "dy": -190,
+            "zoom": 1.28,
+            "ry": -3,
+            "rx": 8
+          }
+        ],
+        [
+          "@tick+0.3",
+          {
+            "on": "full",
+            "dy": -150,
+            "zoom": 1.2,
+            "ry": -4,
+            "rx": 6
+          }
+        ],
+        [
+          "@press",
+          {
+            "on": "full",
+            "dy": 190,
+            "zoom": 1.12,
+            "ry": -4,
+            "rx": 4
+          }
+        ],
+        [
+          "@press+0.8",
+          {
+            "on": "full",
+            "zoom": 1.12,
+            "ry": -3,
+            "rx": 4
+          }
+        ],
+        [
+          "@purchase order",
+          {
+            "on": "full",
+            "zoom": 1.14,
+            "ry": -2,
+            "rx": 4
+          }
+        ],
+        [
+          "@purchase order+0.8",
+          {
+            "on": "full",
+            "zoom": 1.32,
+            "ry": -6,
+            "rx": 4
+          }
+        ],
+        [
+          1,
+          {
+            "on": "full",
+            "zoom": 1.38,
+            "ry": 3,
+            "rx": 4
+          }
+        ]
+      ],
+      "lifts": [
+        {
+          "box": "suggested.row",
+          "from": "@thirty-0.1",
+          "to": "@tick-0.35",
+          "scale": 1.45,
+          "dx": 60,
+          "dy": 120
+        }
+      ],
+      "cursor": [
+        [
+          "@tick-0.9",
+          [
+            620,
+            420
+          ]
+        ],
+        [
+          "@tick",
+          "suggested.tick"
+        ],
+        [
+          "@tick+0.55",
+          "suggested.tick"
+        ],
+        [
+          "@press+0.15",
+          "ticked.order"
+        ],
+        [
+          "@press+0.65",
+          "ticked.order"
+        ],
+        [
+          "@purchase order-0.25",
+          "asked.order"
+        ],
+        [
+          "@purchase order+0.4",
+          "asked.order"
+        ]
+      ],
+      "clicks": [
+        "@tick+0.05",
+        "@press+0.25",
+        "@purchase order-0.12"
+      ],
+      "tail": 1.1
+    },
+    {
+      "id": "workshop",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "en": {
+          "say": "In the workshop, twelve good desks are reported from a phone. At the same moment, the legs leave the stock.",
+          "headline": "Reported **from a phone**",
+          "line": "What was made and what it used, at the same moment"
+        }
+      },
+      "states": [
+        [
+          0,
+          "phoneTask"
+        ],
+        [
+          "@twelve!",
+          "phoneReport"
+        ],
+        [
+          "@phone+0.1!",
+          "phoneDone"
+        ]
+      ],
+      "camera": [
+        [
+          0,
+          {
+            "on": [
+              195,
+              340
+            ],
+            "zoom": 1.2,
+            "ry": 16,
+            "rx": 4
+          }
+        ],
+        [
+          "@from a",
+          {
+            "on": [
+              195,
+              320
+            ],
+            "zoom": 1.3,
+            "ry": -6,
+            "rx": 4
+          }
+        ],
+        [
+          "@phone+0.4",
+          {
+            "on": [
+              195,
+              560
+            ],
+            "zoom": 1.24,
+            "ry": -8,
+            "rx": 4
+          }
+        ],
+        [
+          "@at the same",
+          {
+            "on": [
+              195,
+              560
+            ],
+            "zoom": 1.24,
+            "ry": -6,
+            "rx": 4
+          }
+        ],
+        [
+          "@at the same+0.7",
+          {
+            "on": "full",
+            "zoom": 0.84,
+            "ox": -0.345,
+            "ry": 12,
+            "rx": 3
+          }
+        ],
+        [
+          1,
+          {
+            "on": "full",
+            "zoom": 0.84,
+            "ox": -0.345,
+            "ry": 8,
+            "rx": 3
+          }
+        ]
+      ],
+      "panels": [
+        {
+          "states": [
+            [
+              0,
+              "worked"
+            ]
+          ],
+          "show": [
+            "@at the same+0.1!",
+            1
+          ],
+          "enters": [
+            0.9,
+            0
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 0.78,
+                "ox": 0.125,
+                "ry": -10,
+                "rx": 5
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 0.8,
+                "ox": 0.12,
+                "ry": -5,
+                "rx": 5
+              }
+            ]
+          ]
+        }
+      ],
+      "lifts": [
+        {
+          "box": "phoneReport.good",
+          "from": "@twelve+0.2",
+          "to": "@from a",
+          "scale": 1.35,
+          "pad": [
+            34,
+            6,
+            8,
+            6
+          ]
+        },
+        {
+          "box": "worked.legs",
+          "from": "@legs-0.1",
+          "to": 0.985,
+          "scale": 1.9,
+          "dy": -230,
+          "dx": 250
+        }
+      ],
+      "dim": 0.5,
+      "tail": 1.0
+    },
+    {
+      "id": "refusal",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "en": {
+          "say": "And what is not there does not go out. Twenty chairs asked, fifteen on hand? Hot E R P says no.",
+          "headline": "It says **no in time**",
+          "line": "20 asked, 15 on hand: nothing is posted"
+        }
+      },
+      "states": [
+        [
+          0,
+          "issue"
+        ],
+        [
+          "@twenty+0.5!",
+          "issueAsked"
+        ],
+        [
+          "@fifteen!",
+          "refused"
+        ]
+      ],
+      "camera": [
+        [
+          0,
+          {
+            "on": "full",
+            "ry": -12,
+            "rx": 5
+          }
+        ],
+        [
+          "@go out",
+          {
+            "on": "full",
+            "ry": 6,
+            "rx": 5,
+            "zoom": 1.08,
+            "dy": -60
+          }
+        ],
+        [
+          "@fifteen-0.2",
+          {
+            "on": "full",
+            "zoom": 1.14,
+            "dy": -30,
+            "ry": 4,
+            "rx": 4
+          }
+        ],
+        [
+          "@fifteen+0.4",
+          {
+            "on": "full",
+            "zoom": 1.2,
+            "dy": -150,
+            "dx": 40,
+            "ry": -6,
+            "rx": 6
+          }
+        ],
+        [
+          1,
+          {
+            "on": "full",
+            "zoom": 1.26,
+            "dy": -150,
+            "dx": 40,
+            "ry": 2,
+            "rx": 6
+          }
+        ]
+      ],
+      "lifts": [
+        {
+          "box": "issue.line",
+          "from": "@go out-0.2",
+          "to": "@twenty+0.35",
+          "scale": 1.08,
+          "dy": 10
+        },
+        {
+          "box": "refused.why",
+          "from": "@fifteen+0.2",
+          "to": 0.985,
+          "scale": 2.3,
+          "dx": 10,
+          "dy": 170,
+          "color": [
+            239,
+            68,
+            68
+          ]
+        }
+      ],
+      "cursor": [
+        [
+          "@go out-0.3",
+          [
+            900,
+            520
+          ]
+        ],
+        [
+          "@twenty+0.3",
+          "issue.post"
+        ],
+        [
+          "@twenty+0.6",
+          "issue.post"
+        ],
+        [
+          "@fifteen-0.3",
+          "issueAsked.post"
+        ],
+        [
+          "@fifteen",
+          "issueAsked.post"
+        ]
+      ],
+      "clicks": [
+        "@twenty+0.42",
+        "@fifteen-0.12"
+      ],
+      "shake": "@fifteen!",
+      "mood": {
+        "at": "@fifteen!",
+        "until": 1,
+        "color": [
+          239,
+          68,
+          68
+        ]
+      },
+      "tail": 0.9
+    },
+    {
+      "id": "paid",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "en": {
+          "say": "Then deliver, bill, and get paid. All delivered. All billed. And the payment names the bill it settles.",
+          "headline": "Delivered, billed **and paid**",
+          "line": "4,908.00 for 12 desks, matched with its bill"
+        }
+      },
+      "states": [
+        [
+          0,
+          "settled"
+        ],
+        [
+          "@and the payment!",
+          "paid"
+        ]
+      ],
+      "turn": true,
+      "camera": [
+        [
+          0,
+          {
+            "on": "full",
+            "ry": 12,
+            "rx": 5
+          }
+        ],
+        [
+          "@all delivered-0.2",
+          {
+            "on": "full",
+            "dx": 60,
+            "dy": -120,
+            "zoom": 1.2,
+            "ry": -6,
+            "rx": 6
+          }
+        ],
+        [
+          "@and the payment",
+          {
+            "on": "full",
+            "dx": 60,
+            "dy": -120,
+            "zoom": 1.24,
+            "ry": 4,
+            "rx": 6
+          }
+        ],
+        [
+          1,
+          {
+            "on": "full",
+            "dx": 60,
+            "dy": -110,
+            "zoom": 1.28,
+            "ry": -4,
+            "rx": 6
+          }
+        ]
+      ],
+      "lifts": [
+        {
+          "box": "settled.delivered",
+          "pad": [
+            4,
+            -190,
+            4,
+            10
+          ],
+          "from": "@all delivered-0.1",
+          "to": "@and the payment-0.2",
+          "scale": 2.2,
+          "dx": -150,
+          "dy": 120
+        },
+        {
+          "box": "settled.billed",
+          "pad": [
+            4,
+            -190,
+            4,
+            10
+          ],
+          "from": "@all delivered+0.2",
+          "to": "@and the payment-0.2",
+          "scale": 2.2,
+          "dx": 130,
+          "dy": 90
+        },
+        {
+          "box": "paid.amount",
+          "pad": [
+            4,
+            -150,
+            4,
+            10
+          ],
+          "from": "@and the payment+0.4",
+          "to": "@the bill-0.05",
+          "scale": 2.2,
+          "dx": 100,
+          "dy": -10
+        },
+        {
+          "box": "paid.line",
+          "from": "@the bill",
+          "to": 0.985,
+          "scale": 1.22,
+          "dx": -200,
+          "dy": 10,
+          "pad": [
+            36,
+            0,
+            2,
+            -385
+          ]
+        }
+      ],
+      "tail": 0.8
+    },
+    {
+      "id": "ledger",
+      "kind": "screen",
+      "enter": "cut",
+      "text": {
+        "en": {
+          "say": "And every number shows where it came from. Twelve made, twelve delivered, each with its document.",
+          "headline": "Every number **explained**",
+          "line": "Each receipt, issue and transfer, with its document"
+        }
+      },
+      "states": [
+        [
+          0,
+          "ledger"
+        ]
+      ],
+      "camera": [
+        [
+          0,
+          {
+            "on": "full",
+            "zoom": 1.4,
+            "ry": 8,
+            "rx": 4
+          }
+        ],
+        [
+          0.2,
+          {
+            "on": "full",
+            "ry": 7,
+            "rx": 5,
+            "zoom": 1.04
+          }
+        ],
+        [
+          "@twelve-0.2",
+          {
+            "on": "full",
+            "dx": 100,
+            "dy": -130,
+            "zoom": 1.2,
+            "ry": 7,
+            "rx": 8
+          }
+        ],
+        [
+          1,
+          {
+            "on": "full",
+            "dx": 100,
+            "dy": -130,
+            "zoom": 1.26,
+            "ry": -5,
+            "rx": 8
+          }
+        ]
+      ],
+      "lifts": [
+        {
+          "box": "ledger.story",
+          "from": "@twelve-0.1",
+          "to": 0.985,
+          "scale": 1.12,
+          "dx": -20,
+          "dy": 40,
+          "pad": [
+            38,
+            0,
+            2,
+            0
+          ]
+        }
+      ],
+      "tail": 0.7
+    },
+    {
+      "id": "closing",
+      "kind": "title",
+      "enter": "cut",
+      "gather": true,
+      "tail": 3.2,
+      "text": {
+        "en": {
+          "say": "Hot E R P is open source. It runs on your own server, and it is yours to change.",
+          "lines": [
+            "HotERP",
+            "From the order **to the payment**",
+            "Open source|Your own server|Yours to change",
+            "hoterp.ai",
+            "Preview version: still in development"
+          ]
+        }
+      },
+      "lines": [
+        {
+          "style": "mark",
+          "y": 330,
+          "at": 1.45
+        },
+        {
+          "style": "slogan",
+          "y": 690,
+          "at": 1.7,
+          "stagger": 0.1
+        },
+        {
+          "style": "promise",
+          "y": 1130,
+          "at": [
+            "@open source",
+            "@your own",
+            "@yours"
+          ]
+        },
+        {
+          "style": "command",
+          "y": 1430,
+          "at": "@change+0.4"
+        },
+        {
+          "style": "line",
+          "y": 1690,
+          "at": "@change+0.8"
+        }
+      ]
+    }
+  ]
+}

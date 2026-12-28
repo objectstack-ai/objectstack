@@ -11,6 +11,8 @@
  * hears of it: when the turn finishes, fails or is stopped, and when the chat
  * closes while it runs. An approved write, in the chat or on the approvals page,
  * runs outside any turn and says so itself; a rejected one writes nothing.
+ * Each asks for the rows on screen to be read again (objectstack#44385): no
+ * action of the page stands behind it to refresh them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
@@ -21,6 +23,8 @@ import { useObjectChat } from '../useObjectChat';
 import { usePendingActions } from '../usePendingActions';
 
 const heard = vi.fn();
+/** What was heard that asks a list on screen to read again. */
+const rereads = () => heard.mock.calls.filter(([write]) => write.reread).length;
 let unsubscribe: () => void;
 
 beforeEach(() => {
@@ -106,6 +110,27 @@ describe('a chat turn tells who holds list rows (objectstack#44165)', () => {
     expect(heard).toHaveBeenCalledTimes(1);
   });
 
+  it('asks for one read a turn, at its end and not at its start (objectstack#44385)', async () => {
+    const turn = openTurn();
+    act(() => turn.chat.result.current.sendMessage('Set the company to Acme'));
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    await act(async () => {
+      turn.send({ type: 'start', messageId: 'a1' });
+      turn.send({ type: 'text-start', id: 't' });
+      turn.send({ type: 'text-delta', id: 't', delta: 'Working on it' });
+    });
+    await waitFor(() => expect(JSON.stringify(turn.chat.result.current.messages)).toContain('Working on it'));
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(rereads()).toBe(0);
+    await act(async () => {
+      turn.send({ type: 'text-end', id: 't' });
+      turn.send({ type: 'finish' });
+      turn.close();
+    });
+    await waitFor(() => expect(turn.chat.result.current.isLoading).toBe(false));
+    expect(rereads()).toBe(1);
+  });
+
   it('CONTROL: a chat nobody asks anything says nothing', () => {
     openTurn().chat.unmount();
     expect(heard).not.toHaveBeenCalled();
@@ -126,7 +151,7 @@ describe('a decision made in the chat (objectstack#44165)', () => {
       init?.method === 'POST' ? reply() : new Response('', { status: 404 })));
     const { result } = renderHook(() => useHitlInChat({ messages }));
     await act(async () => result.current.decide('tc1', approved));
-    return heard.mock.calls.length;
+    return rereads();
   }
 
   it('tells of an approved write, with no turn after it', async () => {
@@ -154,7 +179,7 @@ describe('a decision made on the approvals page (objectstack#44165)', () => {
     const { result } = renderHook(() => usePendingActions({ pollInterval: 0 }));
     let settled!: PromiseSettledResult<unknown>;
     await act(async () => { [settled] = await Promise.allSettled([result.current[decision]('pa1')]); });
-    return { status: settled.status, times: heard.mock.calls.length };
+    return { status: settled.status, times: rereads() };
   }
 
   it('tells of an approved write', async () => {

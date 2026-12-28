@@ -27,8 +27,6 @@
     "AuthConfigSchema": "system/AuthConfig",
     "AuthPluginConfig": "system/AuthPluginConfig",
     "AuthPluginConfigSchema": "system/AuthPluginConfig",
-    "AuthProviderConfig": "system/AuthProviderConfig",
-    "AuthProviderConfigSchema": "system/AuthProviderConfig",
     "AwarenessEvent": "system/AwarenessEvent",
     "AwarenessEventSchema": "system/AwarenessEvent",
     "AwarenessSession": "system/AwarenessSession",

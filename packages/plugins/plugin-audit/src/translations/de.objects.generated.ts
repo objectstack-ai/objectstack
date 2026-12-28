@@ -25,7 +25,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       action: {
         label: "Aktion",
-        help: "Aktionstyp (snake_case)",
+        help: "Was getan wurde, zum Beispiel „Erstellen“, „Aktualisieren“ oder „Anmeldung“.",
         options: {
           create: "Erstellen",
           read: "Lesen",
@@ -63,7 +63,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objekt",
-        help: "Zielobjekt (z. B. sys_user, project_task)"
+        help: "Das Objekt, um das es bei dem Ereignis ging."
       },
       record_id: {
         label: "Datensatz",
@@ -168,7 +168,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objekt",
-        help: "Kurzname des Zielobjekts (z. B. account, sys_user)"
+        help: "Das Objekt, um das es bei dieser Aktivität geht."
       },
       record_id: {
         label: "Datensatz"
@@ -179,11 +179,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       source_object: {
         label: "Quellobjekt",
-        help: "Objektname der umfangreichen Quellentität, aus der diese Aktivität abgeleitet wurde (z. B. \"sys_email\"). Null, wenn die Aktivität den Zieldatensatz selbst betrifft."
+        help: "Das Objekt des Datensatzes, aus dem diese Aktivität entstanden ist, zum Beispiel eine E-Mail. Leer, wenn es um den Zieldatensatz selbst geht."
       },
       source_id: {
         label: "Quell-ID",
-        help: "Datensatz-ID der umfangreichen Quellentität (zusammen mit source_object) — ermöglicht der Zeitleiste den Sprung zum vollständigen E-Mail-, Anruf- oder Besprechungsdatensatz."
+        help: "ID des Datensatzes, aus dem diese Aktivität entstanden ist. Sein Objekt steht unter „Quellobjekt“. Die Zeitleiste öffnet damit die vollständige E-Mail, den Anruf oder das Meeting."
       },
       url: {
         label: "URL",
@@ -198,12 +198,12 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Zusätzlicher Kontext, als JSON serialisiert"
       },
       origin: {
-        label: "Origin",
-        help: "The app code that added this entry through the activity door, as \"<package>/<kind>:<name>\" (for example \"com.acme.crm/action:send_email\"). Empty on an entry not written through the activity door."
+        label: "Herkunftscode",
+        help: "Der App-Code, der diesen Eintrag hinzugefügt hat: sein Paket, die Art des Codes und sein Name. Leer, wenn die Plattform den Eintrag hinzugefügt hat oder wenn App-Code ihn direkt geschrieben hat."
       },
       changed_fields: {
         label: "Geänderte Felder",
-        help: "Die Schlüsselmenge der erfassten Änderung: bei einer Aktualisierung jedes Feld, das die erfassten alten/neuen Werte nennen; bei jeder anderen Zeile leer. Von der Plattform beim Schreiben gesetzt; ausgeliefert nur mit den Feldern, die der Leser sehen darf. NULL bedeutet, dass die Zeile noch nicht gekennzeichnet ist (führen Sie `os migrate activity-changed-fields` aus)."
+        help: "Die geänderten Felder. Nur eine Aktualisierung hat welche, sonst bleibt es leer. Die Plattform trägt sie ein, und Sie sehen nur Felder, die Sie lesen dürfen. Ein Eintrag ganz ohne Wert ist noch nicht ausgefüllt: Führen Sie `os migrate activity-changed-fields` aus."
       },
       milestone_key: {
         label: "Meilensteinschlüssel",
@@ -233,15 +233,15 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "Thread",
-        help: "Thread-Kennung — üblicherweise `{object}:{record_id}` (z. B. `account:9001`)"
+        help: "Die Unterhaltung, zu der dieser Kommentar gehört, meist ein Objekt und eine Datensatz-ID, durch Doppelpunkt verbunden, etwa `account:9001`."
       },
       object_name: {
         label: "Übergeordnetes Objekt",
-        help: "Das Objekt des Datensatzes, den `thread_id` nennt — von der Plattform gesetzt, nie von Autoren geschrieben"
+        help: "Das Objekt des Datensatzes, auf den „Thread“ verweist. Die Plattform trägt es ein, Autoren können das nicht."
       },
       record_id: {
         label: "Übergeordneter Datensatz",
-        help: "Die ID des Datensatzes, den `thread_id` nennt — von der Plattform gesetzt, nie von Autoren geschrieben"
+        help: "ID des Datensatzes, auf den „Thread“ verweist. Die Plattform trägt sie ein, Autoren können das nicht."
       },
       parent_id: {
         label: "Übergeordneter Kommentar",
@@ -324,209 +324,209 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_audit_checkpoint: {
-    label: "Audit Checkpoint",
-    pluralLabel: "Audit Checkpoints",
-    description: "Signed Merkle checkpoints of the audit ledger. Written only by the platform sealer.",
+    label: "Audit-Prüfpunkt",
+    pluralLabel: "Audit-Prüfpunkte",
+    description: "Signierte Merkle-Prüfpunkte des Audit-Journals. Nur vom Versiegelungsdienst der Plattform geschrieben.",
     fields: {
       id: {
-        label: "Checkpoint ID"
+        label: "Prüfpunkt-ID"
       },
       sealed_object: {
-        label: "Sealed Object",
-        help: "The object whose rows this checkpoint seals"
+        label: "Versiegeltes Objekt",
+        help: "Das Objekt, dessen Zeilen dieser Prüfpunkt versiegelt"
       },
       chain_key: {
-        label: "Chain Key",
-        help: "`org:` and the organization id, or `deployment` for rows about no organization"
+        label: "Kettenschlüssel",
+        help: "`org:` und die Organisations-ID oder `deployment` bei Zeilen, die keine Organisation betreffen"
       },
       tenant_id: {
-        label: "Organization",
-        help: "The organization this chain is about; empty for the deployment chain"
+        label: "Organisation",
+        help: "Die Organisation, die diese Kette betrifft; leer bei der Kette der Bereitstellung"
       },
       sequence: {
-        label: "Sequence",
-        help: "Position in the chain, from 0"
+        label: "Laufende Nummer",
+        help: "Position in der Kette, ab 0"
       },
       kind: {
-        label: "Kind",
-        help: "A window sealed on time, or rows that arrived after their window was sealed",
+        label: "Art",
+        help: "Ein rechtzeitig versiegeltes Zeitfenster oder Zeilen, die nach der Versiegelung ihres Zeitfensters eingetroffen sind",
         options: {
-          window: "Window",
-          late: "Late"
+          window: "Zeitfenster",
+          late: "Verspätet"
         }
       },
       part_index: {
-        label: "Part",
-        help: "Place among the consecutive checkpoints of at most 10,000 rows its window (or late sealing) is cut into, from 0"
+        label: "Teil",
+        help: "Platz unter den aufeinanderfolgenden Prüfpunkten von höchstens 10.000 Zeilen, in die das Zeitfenster (oder die nachträgliche Versiegelung) aufgeteilt ist, ab 0"
       },
       final_part: {
-        label: "Final Part",
-        help: "Whether this is the last part of its window (or late sealing)"
+        label: "Letzter Teil",
+        help: "Ob dies der letzte Teil des Zeitfensters (oder der nachträglichen Versiegelung) ist"
       },
       window_start: {
-        label: "Window Start"
+        label: "Beginn des Zeitfensters"
       },
       window_end: {
-        label: "Window End"
+        label: "Ende des Zeitfensters"
       },
       sealed_through: {
-        label: "Sealed Through",
-        help: "The end of the last window the sealing pass had completed for every chain of the object"
+        label: "Versiegelt bis",
+        help: "Das Ende des letzten Zeitfensters, das der Versiegelungslauf für alle Ketten des Objekts abgeschlossen hatte"
       },
       leaf_count: {
-        label: "Leaf Count"
+        label: "Anzahl der Blätter"
       },
       row_ids: {
-        label: "Row IDs",
-        help: "JSON array of the sealed row ids"
+        label: "Zeilen-IDs",
+        help: "JSON-Array der IDs der versiegelten Zeilen"
       },
       leaf_hashes: {
-        label: "Leaf Hashes",
-        help: "JSON array of each sealed row's leaf hash, in the order of the row ids; checked against the signed root"
+        label: "Blatt-Hashes",
+        help: "JSON-Array mit dem Blatt-Hash jeder versiegelten Zeile, in der Reihenfolge der Zeilen-IDs; wird gegen die signierte Wurzel geprüft"
       },
       root: {
-        label: "Merkle Root"
+        label: "Merkle-Wurzel"
       },
       previous_digest: {
-        label: "Previous Digest",
-        help: "SHA-256 of the chain's previous checkpoint's signed body; empty for the first"
+        label: "Vorheriger Digest",
+        help: "SHA-256 des signierten Inhalts des vorherigen Prüfpunkts der Kette; leer beim ersten"
       },
       columns: {
-        label: "Columns",
-        help: "JSON: the columns sealed in clear and as commitments"
+        label: "Spalten",
+        help: "JSON: die im Klartext und die als Commitments versiegelten Spalten"
       },
       canon_version: {
-        label: "Canonical Form Version"
+        label: "Version der kanonischen Form"
       },
       seed_handle: {
-        label: "Seed Handle",
-        help: "The sys_secret row holding the sealed seed that salts the value columns of this checkpoint"
+        label: "Seed-Handle",
+        help: "Verweist auf das Geheimnis mit dem Startwert, mit dem die Wertespalten dieses Prüfpunkts gesalzen werden."
       },
       fencing_token: {
-        label: "Fencing Token"
+        label: "Fencing-Token"
       },
       sealed_at: {
-        label: "Sealed At"
+        label: "Versiegelt am"
       },
       signing_key_id: {
-        label: "Signing Key"
+        label: "Signaturschlüssel"
       },
       signature: {
-        label: "Signature"
+        label: "Signatur"
       }
     }
   },
   sys_audit_signing_key: {
-    label: "Audit Signing Key",
-    pluralLabel: "Audit Signing Keys",
-    description: "Public halves of the keys that sign audit checkpoints. Written only by the platform.",
+    label: "Audit-Signaturschlüssel",
+    pluralLabel: "Audit-Signaturschlüssel",
+    description: "Öffentliche Teile der Schlüssel, die Audit-Prüfpunkte signieren. Nur von der Plattform geschrieben.",
     fields: {
       id: {
-        label: "Key Row ID"
+        label: "ID der Schlüsselzeile"
       },
       fingerprint: {
-        label: "Fingerprint",
-        help: "The key id: lowercase hex SHA-256 of the raw public key"
+        label: "Fingerabdruck",
+        help: "Die Schlüssel-ID: SHA-256 des rohen öffentlichen Schlüssels, hexadezimal in Kleinbuchstaben"
       },
       public_key: {
-        label: "Public Key",
-        help: "Raw Ed25519 public key, base64"
+        label: "Öffentlicher Schlüssel",
+        help: "Roher öffentlicher Ed25519-Schlüssel, base64"
       },
       status: {
         label: "Status",
         options: {
-          active: "Active",
-          retired: "Retired"
+          active: "Aktiv",
+          retired: "Stillgelegt"
         }
       },
       created_at: {
-        label: "Created At"
+        label: "Erstellt am"
       },
       retired_at: {
-        label: "Retired At"
+        label: "Stillgelegt am"
       },
       private_handle: {
-        label: "Private Key Handle",
-        help: "The sys_secret row holding the wrapped private half"
+        label: "Handle des privaten Schlüssels",
+        help: "Verweist auf das Geheimnis mit dem verschlüsselten privaten Schlüssel."
       }
     }
   },
   sys_audit_amendment: {
-    label: "Audit Amendment",
-    pluralLabel: "Audit Amendments",
-    description: "Signed records of redactions and expiries of sealed audit rows. Written only by the platform.",
+    label: "Audit-Nachtrag",
+    pluralLabel: "Audit-Nachträge",
+    description: "Signierte Aufzeichnungen über Schwärzungen und den Ablauf versiegelter Audit-Zeilen. Nur von der Plattform geschrieben.",
     fields: {
       id: {
-        label: "Amendment ID"
+        label: "Nachtrags-ID"
       },
       kind: {
-        label: "Kind",
+        label: "Art",
         options: {
-          redaction: "Redaction",
-          expiry: "Expiry"
+          redaction: "Schwärzung",
+          expiry: "Ablauf"
         }
       },
       sealed_object: {
-        label: "Sealed Object"
+        label: "Versiegeltes Objekt"
       },
       chain_key: {
-        label: "Chain Key",
-        help: "`org:` and the organization id, or `deployment` for rows about no organization"
+        label: "Kettenschlüssel",
+        help: "`org:` und die Organisations-ID oder `deployment` bei Zeilen, die keine Organisation betreffen"
       },
       tenant_id: {
-        label: "Organization",
-        help: "The organization of the amended chain; empty for the deployment chain"
+        label: "Organisation",
+        help: "Die Organisation der geänderten Kette; leer bei der Kette der Bereitstellung"
       },
       amended_at: {
-        label: "Amended At"
+        label: "Geändert am"
       },
       checkpoint_sequence: {
-        label: "Checkpoint Sequence",
-        help: "The sequence, in this chain, of the checkpoint that sealed the row"
+        label: "Laufende Nummer des Prüfpunkts",
+        help: "Die laufende Nummer, in dieser Kette, des Prüfpunkts, der die Zeile versiegelt hat"
       },
       row_id: {
-        label: "Row ID"
+        label: "Zeilen-ID"
       },
       column_name: {
-        label: "Column"
+        label: "Spalte"
       },
       sealed_commitment: {
-        label: "Sealed Commitment"
+        label: "Versiegeltes Commitment"
       },
       rewritten_commitment: {
-        label: "Rewritten Commitment"
+        label: "Umgeschriebenes Commitment"
       },
       rewritten_by: {
-        label: "Rewritten By",
-        help: "The migration that rewrote the value"
+        label: "Umgeschrieben durch",
+        help: "Die Migration, die den Wert umgeschrieben hat"
       },
       first_sequence: {
-        label: "First Sequence"
+        label: "Erste laufende Nummer"
       },
       last_sequence: {
-        label: "Last Sequence"
+        label: "Letzte laufende Nummer"
       },
       covered_from: {
-        label: "Covered From"
+        label: "Umfasst ab"
       },
       covered_to: {
-        label: "Covered To"
+        label: "Umfasst bis"
       },
       last_removed_digest: {
-        label: "Last Removed Digest"
+        label: "Letzter entfernter Digest"
       },
       policy: {
-        label: "Policy",
-        help: "The retention policy that expired the range, e.g. archive.keep"
+        label: "Richtlinie",
+        help: "Die Aufbewahrungsrichtlinie, durch die der Bereich abgelaufen ist, z. B. archive.keep"
       },
       policy_value: {
-        label: "Policy Value"
+        label: "Wert der Richtlinie"
       },
       signing_key_id: {
-        label: "Signing Key"
+        label: "Signaturschlüssel"
       },
       signature: {
-        label: "Signature"
+        label: "Signatur"
       }
     }
   }

@@ -48,7 +48,12 @@ import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import {
   StudioSaveControls,
 } from './studioSaveBar.js';
-import { STUDIO_METADATA_AREA, settledAreaAddress } from './metadataArea.js';
+import {
+  STUDIO_ACCESS_POSITIONS_SECTION,
+  STUDIO_ACCESS_SETS_SECTION,
+  studioAccessSetsPath,
+} from './access/studioAccessAddress.js';
+import { STUDIO_METADATA_AREA } from './metadataArea.js';
 import { isRetiredOrgScope, retiredOrgScopeTarget } from './studioOrgScopeRetired.js';
 import { useMetadataLocale } from '../metadata-admin/i18n.js';
 import {
@@ -56,7 +61,6 @@ import {
 } from './StudioRailCustomizations.js';
 import {
   STUDIO_OVERVIEW_SECTION,
-  studioMetadataTypePath,
   studioPillarPath,
 } from './studioAddress.js';
 // objectstack#37553 — the scope resolution, moved to its own module unchanged.
@@ -101,6 +105,9 @@ export interface StudioDesignSurfaceProps {
   area?: typeof STUDIO_METADATA_AREA;
 }
 
+/** The sections a `.custom` pair answers itself, not through its base. */
+const PAIR_OWN_SECTIONS: ReadonlySet<string> = new Set([STUDIO_ACCESS_SETS_SECTION, STUDIO_ACCESS_POSITIONS_SECTION]);
+
 /**
  * objectstack#28572 (ADR-0146 D3) — a URL of a base's paired `<base>.custom`
  * outside the area (its sharing overview, or a segment no page has) lands on
@@ -110,6 +117,10 @@ export interface StudioDesignSurfaceProps {
  * ⛔ Not the "All metadata" area (`area`): its list links an item of the pair
  * to the pair's own area (`?package=<pair>`, which the area re-roots onto
  * that package), so landing that URL on the base would send it straight back.
+ *
+ * ⛔ Nor the pair's permission sets and positions (objectstack#45242): the base's
+ * Access lists hold the base's own, so a set the pair holds (every "New
+ * similar" copy) has its page, and the list it goes back to, at the pair.
  *
  * objectstack#36909 — a retired pillar's address (`data`, `automations`,
  * `access`, `interfaces`) is redirected by the route (`StudioPillarRedirect`)
@@ -135,8 +146,8 @@ export function StudioDesignSurface(props: StudioDesignSurfaceProps): React.Reac
   const location = useLocation();
   if (isRetiredOrgScope(params.packageId)) return <Navigate to={retiredOrgScopeTarget(location.search)} replace />;
   const pairBase = customizationPairBaseOf(params.packageId ?? null);
-  if (pairBase !== null && !props.area) {
-    const tab = params.tab ?? STUDIO_OVERVIEW_SECTION;
+  const tab = params.tab ?? STUDIO_OVERVIEW_SECTION;
+  if (pairBase !== null && !props.area && !PAIR_OWN_SECTIONS.has(tab)) {
     return <Navigate to={studioPillarPath(pairBase, tab, { search: location.search })} state={location.state} replace />;
   }
   return <StudioDesignSurfaceBody key={pairBase ?? params.packageId} {...props} />;
@@ -244,7 +255,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
     // objectstack#36909 — the package's permission sets, where the retired
     // Access pillar's bare address lands, without the hop through it.
     openAccessRef.current = () => {
-      if (confirmLeavePillar()) shellNavigate(settledAreaAddress(studioMetadataTypePath(scopeSegment, 'permission')));
+      if (confirmLeavePillar()) shellNavigate(studioAccessSetsPath(scopeSegment));
     };
   });
   const { packageApp, publishedApps } = useStudioPackageApps(shellClient, packageId, publishNonce, draftNonce);

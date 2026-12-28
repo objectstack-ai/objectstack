@@ -295,7 +295,7 @@ export function OrganizationsPage() {
         </div>
         {canCreateOrg && (
           <Button onClick={() => setIsCreateOpen(true)} data-testid="organizations-new">
-            <Plus className="mr-2 h-4 w-4" />
+            <Plus className="me-2 h-4 w-4" />
             {t('organizations.new', { defaultValue: 'New organization' })}
           </Button>
         )}
@@ -374,7 +374,7 @@ export function OrganizationsPage() {
           </EmptyDescription>
           {canCreateOrg && (
             <Button className="mt-6" onClick={() => setIsCreateOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
+              <Plus className="me-2 h-4 w-4" />
               {t('organizations.new', { defaultValue: 'New organization' })}
             </Button>
           )}
@@ -404,7 +404,7 @@ export function OrganizationsPage() {
                   type="button"
                   onClick={() => handleSelect(org)}
                   disabled={isSwitching}
-                  className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   data-testid={`organization-card-${org.slug}`}
                 >
                   <Avatar className="h-10 w-10 rounded-md shrink-0">

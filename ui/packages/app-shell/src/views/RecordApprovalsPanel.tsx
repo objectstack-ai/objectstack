@@ -10,7 +10,7 @@ import * as React from 'react';
 import { cn, Badge, Button, useIsMobile } from '@object-ui/components';
 import { Stamp, Loader2, Send, UserRoundX } from 'lucide-react';
 import { toast } from 'sonner';
-import { useObjectTranslation } from '@object-ui/react';
+import { useObjectTranslation, usePreviewMode } from '@object-ui/react';
 import { getCellRenderer } from '@object-ui/fields';
 import type { FieldMetadata } from '@object-ui/types';
 import {
@@ -41,6 +41,7 @@ import { ApprovalStepLine } from './approval-progress/ApprovalStepLine.js';
 import { DecisionProgressIndicator } from './approval-progress/DecisionProgressIndicator.js';
 import { eligibleApproverCount } from './approval-progress/eligibleApprovers.js';
 import { ApprovalActionTimeline } from './approval-progress/ApprovalActionTimeline.js';
+import { useDesignModeActive } from '../layout/designMode.js';
 
 /**
  * RecordApprovalsPanel — the record page's read-only approval surface
@@ -134,7 +135,8 @@ export interface ApproverChip {
    * which counts that person once (objectui#12781).
    */
   count: number;
-  title: string;
+  /** The raw slot for the hover text. Set only when neither the server nor the directory named it. */
+  title?: string;
   /**
    * The people filling the seat, already joined for display. Absent (rather
    * than empty) when there is nothing to add, so a caller comparing chips with
@@ -172,6 +174,7 @@ export function approverChips(
 ): ApproverChip[] {
   const copy = opts?.copy ?? DEFAULT_APPROVER_COPY;
   const directory = opts?.directory ?? {};
+  const groupNames = new Map((r.decision_progress?.groups ?? []).map((g) => [g.group, g.label || g.group]));
   const order: string[] = [];
   const byKey = new Map<string, ApproverChip>();
   for (const a of r.pending_approvers || []) {
@@ -182,7 +185,7 @@ export function approverChips(
     });
     const label = shown.label;
     const gs = r.pending_approver_groups?.[a];
-    const group = gs && gs.length ? gs.join(' / ') : undefined;
+    const group = gs && gs.length ? gs.map((g) => groupNames.get(g) ?? g).join(' / ') : undefined;
     const origin = approverOriginText(r.pending_approver_origins?.[a], {
       directory, copy, servedLabels: r.pending_approver_origin_labels,
     }) || undefined;
@@ -190,10 +193,13 @@ export function approverChips(
     // label, and collapsing them would merge two different slates into one chip.
     const key = [label, shown.detail, origin, group].filter(Boolean).join(' ');
     const personId = personSlotId(a);
+    // The raw slot, only where nothing named it. A person chip is drawn by the
+    // user cell, which names the person or marks the id as unresolved itself.
+    const unnamed = !shown.named && !personId && a ? a : undefined;
     const seen = byKey.get(key);
     if (seen) {
       seen.count += 1;
-      if (a && !seen.title.split(', ').includes(a)) seen.title += `, ${a}`;
+      if (unnamed && !seen.title?.split(', ').includes(unnamed)) seen.title = seen.title ? `${seen.title}, ${unnamed}` : unnamed;
       // Two different people under one label: the chip no longer names one user.
       if (seen.person && seen.person.id !== personId) delete seen.person;
     } else {
@@ -203,7 +209,7 @@ export function approverChips(
         group,
         ...(origin ? { origin } : {}),
         count: 1,
-        title: a || label,
+        ...(unnamed ? { title: unnamed } : {}),
         ...(shown.detail ? { detail: shown.detail } : {}),
         ...(shown.unstaffed ? { unstaffed: true } : {}),
         ...(personId
@@ -377,7 +383,13 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
 
   const [actions, setActions] = React.useState<ApprovalActionLite[]>([]);
   const [actionsLoading, setActionsLoading] = React.useState(false);
+  // objectstack#46496 — a colleague who may take the request back because they
+  // may edit the record is served no history of it. An empty timeline would tell
+  // them that nothing happened, so the part is left out until they are served one.
+  const historyWithheld = pendingRequest?.viewer?.can_recall_as_editor === true && actions.length === 0;
   const [reminding, setReminding] = React.useState(false);
+  const previewing = usePreviewMode();
+  const inDesignMode = useDesignModeActive();
 
   /**
    * Resolve the pending approvers the SERVER could not name (`77f846a8b`).
@@ -446,6 +458,20 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
 
   const handleRemind = React.useCallback(async () => {
     if (!pendingRequest) return;
+    // A preview draws a real record's request, and the reminder does not go
+    // through the action runner a preview holds, so it is held here
+    // (objectstack#46307).
+    if (previewing) {
+      toast.info(String(t('actions.notRunInPreview', {
+        defaultValue: 'Actions run only on the real page, not in this preview.',
+      })));
+      return;
+    }
+    // Nor in the app's Design mode (objectstack#46438).
+    if (inDesignMode) {
+      toast.info(String(t('actions.notRunInDesignMode')));
+      return;
+    }
     setReminding(true);
     try {
       const out = await remindApprovalRequest(pendingRequest.id);
@@ -463,7 +489,7 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
     } finally {
       setReminding(false);
     }
-  }, [pendingRequest, reloadActions, tr]);
+  }, [pendingRequest, previewing, inDesignMode, reloadActions, t, tr]);
 
   // After all hooks: an unavailable plugin or a record with no requests
   // renders no chrome at all.
@@ -615,20 +641,19 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
                   key={`${chip.label}-${chip.group ?? ''}-${i}`}
                   variant="outline"
                   className="text-xs"
-                  /* The raw `position:…` reference belongs on hover, not as the
-                     primary identification — `77f846a8b`. */
+                  /* The raw reference, only where no name answered for it. */
                   title={chip.title}
                   data-testid="approver-chip"
                   data-unstaffed={chip.unstaffed ? 'true' : undefined}
                 >
                   {chip.person ? <ApproverPersonReference person={chip.person} /> : chip.label}
-                  {chip.detail && <span className="ml-1 text-muted-foreground">· {chip.detail}</span>}
+                  {chip.detail && <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">· {chip.detail}</span>}
                   {chip.origin && (
-                    <span className="ml-1 text-muted-foreground" data-testid="approver-origin">· {chip.origin}</span>
+                    <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground" data-testid="approver-origin">· {chip.origin}</span>
                   )}
-                  {chip.group && <span className="ml-1 text-muted-foreground">· {chip.group}</span>}
+                  {chip.group && <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">· {chip.group}</span>}
                   {chip.count > 1 && (
-                    <span className="ml-1 text-muted-foreground">
+                    <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">
                       · {String(t('approvalsInbox.approverSlots', {
                         defaultValue: 'holds {{count}} approver slot(s)',
                         count: chip.count,
@@ -656,12 +681,14 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
         {/* Merged action timeline — the approval story the record's own audit
             history cannot tell (the engine mirrors fields as `runAs:'system'`,
             and decisions live in sys_approval_action, not record history). */}
-        <div>
-          <div className="text-xs text-muted-foreground mb-2">
-            {tr('history', 'Activity')}
+        {!historyWithheld && (
+          <div>
+            <div className="text-xs text-muted-foreground mb-2">
+              {tr('history', 'Activity')}
+            </div>
+            <ApprovalActionTimeline actions={actions} loading={actionsLoading} stepText={actionStepText} />
           </div>
-          <ApprovalActionTimeline actions={actions} loading={actionsLoading} stepText={actionStepText} />
-        </div>
+        )}
       </div>
     </div>
   );

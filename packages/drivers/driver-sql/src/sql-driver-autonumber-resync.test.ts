@@ -186,27 +186,18 @@ describe('[#5495] autonumber sequence re-seed on a provable collision', () => {
     expect((await driver.create('contract', { name: 'after' })).contract_number).toBe('CTR-0003');
   });
 
-  it('leaves the caller transaction path exactly as it was', async () => {
+  it('inside a caller transaction the number is looked up before the write, so nothing is refused (#44558)', async () => {
     await driver.initObjects([CRM_CASE]);
     await driver.create('crm_case', { organization_id: 'orgA', title: 'warm' });
     await bypassInsert('orgA', 2, 2);
 
-    const before = await lastValue('orgA');
-    const caught = await knex()
-      .transaction(async (trx: any) => {
-        await driver.create('crm_case', { organization_id: 'orgA', title: 'in-trx' }, { transaction: trx } as any);
-      })
-      .then(
-        () => undefined,
-        (e: unknown) => e,
-      );
-
-    // Still refused — the caller owns the retry inside their own transaction
-    // (on Postgres a constraint failure aborts it outright). And the sequence
-    // UPDATE rolled back with the INSERT, so nothing was burned.
-    expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).toMatch(/UNIQUE constraint failed|duplicate key value/);
-    expect(await lastValue('orgA')).toBe(before);
+    // This pinned a refusal: a retry cannot follow one inside the caller's
+    // transaction (on Postgres it aborts the transaction outright). The look
+    // comes before the write, so there is no refusal to retry.
+    const created = await knex().transaction((trx: any) =>
+      driver.create('crm_case', { organization_id: 'orgA', title: 'in-trx' }, { transaction: trx } as any));
+    expect(created.case_number).toBe('CASE-00003');
+    expect(await lastValue('orgA')).toBe(3);
   });
 
   it('pins WHY the column-name predicate cannot carry this decision', async () => {

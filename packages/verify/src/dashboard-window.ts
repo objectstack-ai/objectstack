@@ -75,6 +75,10 @@
 // answers reveals. Deriving it would mean guessing that data, so such a
 // measure, and a derived measure over one, is excluded with that reason.
 //
+// A balance (`balance` on a count or a sum) is additive but does not stay in
+// the window: it takes in every row before one end of it. A correct one would
+// read as a window that lets too much through, so it is excluded too.
+//
 // Three verdicts per preset: the widget is not blank where the window holds
 // fixture rows; it takes in exactly the rows the window selects; and a
 // narrower preset never takes in more than a wider one (a window that never
@@ -109,10 +113,11 @@ const CURRENT_USER_TOKEN = '{current_user_id}';
 // ── Types ───────────────────────────────────────────────────────────────────
 
 /**
- * Why the family cannot compare a widget, or one of its measures. Three name
+ * Why the family cannot compare a widget, or one of its measures. Four name
  * the measure: `not-a-count` — it is not additive (`avg`, `min`, `max`,
  * `count_distinct`), or derived over a measure that is not, or derived over a
- * derived one; `count-field-unsynthesizable` — the field a count or a sum
+ * derived one; `balance` — it reads past the window by its declaration, or is
+ * derived over a measure that does; `count-field-unsynthesizable` — the field a count or a sum
  * reads cannot be held on a fixture row; `no-count-measure` — no measure the
  * widget selects can be compared.
  */
@@ -128,6 +133,7 @@ export type DashboardWindowExclusion =
   | 'no-count-measure'
   | 'measure-undeclared'
   | 'not-a-count'
+  | 'balance'
   | 'count-field-unsynthesizable';
 
 /** One measure a widget selects, as the family reads it. */
@@ -323,6 +329,8 @@ interface AdditiveMeasure {
   aggregate: 'count' | 'sum';
   /** The field a count of a named field counts, or the field a sum sums. */
   field?: string;
+  /** A sum the door answers with the opposite sign: each fixture row counts below zero. */
+  reverseSign?: true;
   /** The measure's own scoped filter, as parsed. */
   filter?: Record<string, unknown>;
 }
@@ -354,6 +362,9 @@ function notAdditive(name: string, m: any): string {
 
 /** A count or a sum, read from the dataset's parsed measure; anything else names why not. */
 function additiveOf(name: string, m: any): { measure: AdditiveMeasure } | Excluded {
+  if (m.balance) {
+    return { excluded: { kind: 'balance', reason: `"${name}" is the balance at the ${m.balance.at} of the window: it takes in every row before that point, not the rows the window selects` } };
+  }
   const filter = nonEmpty(m.filter) ? { filter: m.filter } : {};
   if (m.aggregate === 'count') {
     if (typeof m.field === 'string' && m.field !== '*') {
@@ -368,7 +379,7 @@ function additiveOf(name: string, m: any): { measure: AdditiveMeasure } | Exclud
     if (m.field.includes('.')) {
       return { excluded: { kind: 'count-field-unsynthesizable', reason: `"${name}" sums the relationship path ${m.field}, which a fixture row cannot be held to` } };
     }
-    return { measure: { name, aggregate: 'sum', field: m.field, ...filter } };
+    return { measure: { name, aggregate: 'sum', field: m.field, ...(m.reverseSign ? { reverseSign: true as const } : {}), ...filter } };
   }
   return { excluded: { kind: 'not-a-count', reason: notAdditive(name, m) } };
 }
@@ -895,7 +906,7 @@ export async function runDashboardWindowProofs(
         };
       }
       held.set(field, value);
-      units.set(a.name, value);
+      units.set(a.name, a.reverseSign ? -value : value);
     }
     return { held, units };
   }

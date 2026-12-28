@@ -651,3 +651,112 @@ describe('DbJobAdapter — a run row records the trigger of the call that ran it
     expect(runs().map((r) => r.trigger)).toEqual(['replay']);
   });
 });
+
+// ─── scheduling again what is already armed writes nothing (#44839) ──────────
+//
+// A caller that re-declares its jobs over and over (a flow reload, a boot that
+// binds twice) must not cost one `sys_job` write per job per pass. The skip is
+// only safe for a row THIS adapter wrote and did not cancel since: `updated_at`
+// is what the next kernel reads as the last instant the job was looked after.
+describe('DbJobAdapter — an unchanged schedule leaves its sys_job row unwritten (#44839)', () => {
+  const NAME = 'flow-schedule:nightly';
+  const NIGHTLY = { type: 'cron', expression: '0 0 30 2 *', timezone: 'Asia/Shanghai' } as const;
+  const adapters: DbJobAdapter[] = [];
+  afterEach(async () => {
+    vi.useRealTimers();
+    while (adapters.length) await adapters.pop()!.destroy();
+  });
+
+  function build(engine = makeFakeEngine()) {
+    const adapter = new DbJobAdapter({ engine });
+    adapters.push(adapter);
+    const update = vi.spyOn(engine, 'update');
+    const row = () => (engine.tables.get('sys_job') ?? []).find((r) => r.name === NAME);
+    return { engine, adapter, update, row };
+  }
+
+  it('the same schedule again writes no row, and the new handler is the one that runs', async () => {
+    const { engine, adapter, update } = build();
+    const insert = vi.spyOn(engine, 'insert');
+    const ran: string[] = [];
+    await adapter.schedule(NAME, NIGHTLY, async () => { ran.push('first'); });
+    expect(insert).toHaveBeenCalledTimes(1);
+
+    await adapter.schedule(NAME, { ...NIGHTLY }, async () => { ran.push('second'); });
+    expect(insert).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+
+    await adapter.trigger(NAME);
+    expect(ran).toEqual(['second']);
+  });
+
+  it.each([
+    ['expression', { ...NIGHTLY, expression: '0 1 30 2 *' }, { schedule_expression: '0 1 30 2 *' }],
+    ['timezone', { ...NIGHTLY, timezone: 'UTC' }, { timezone: 'UTC' }],
+    ['timezone dropped', { type: 'cron', expression: NIGHTLY.expression }, { timezone: null }],
+    ['type', { type: 'interval', intervalMs: 3_600_000 }, { schedule_type: 'interval', schedule_expression: '3600000' }],
+  ] as const)('a changed %s is written', async (_what, next, stored) => {
+    const { adapter, update, row } = build();
+    await adapter.schedule(NAME, NIGHTLY, async () => {});
+    await adapter.schedule(NAME, next, async () => {});
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(row()).toMatchObject({ ...stored, active: true });
+  });
+
+  it('a cancelled job is armed again in its row', async () => {
+    const { adapter, row } = build();
+    await adapter.schedule(NAME, NIGHTLY, async () => {});
+    await adapter.cancel(NAME);
+    expect(row()?.active).toBe(false);
+    await adapter.schedule(NAME, NIGHTLY, async () => {});
+    expect(row()?.active).toBe(true);
+  });
+
+  it('a cancel whose row write failed still makes the next schedule write the row', async () => {
+    const { adapter, update, row } = build();
+    await adapter.schedule(NAME, NIGHTLY, async () => {});
+    update.mockRejectedValueOnce(new Error('database is locked'));
+    await adapter.cancel(NAME);
+    expect(row()?.active).toBe(true);
+    await adapter.schedule(NAME, NIGHTLY, async () => {});
+    expect(update, 'the failed disarm, then the arming').toHaveBeenCalledTimes(2);
+  });
+
+  it('a row an earlier kernel left armed is written, so its silence is counted once', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-21T08:00:00.000Z'));
+    const { engine, adapter: earlier } = build();
+    await earlier.schedule(NAME, NIGHTLY, async () => {});
+    await earlier.destroy();
+
+    vi.setSystemTime(new Date('2026-10-22T09:30:00.000Z'));
+    const { adapter: rebuilt } = build(engine);
+    await rebuilt.schedule(NAME, NIGHTLY, async () => {});
+    expect((await rebuilt.readArming(NAME))?.lastAliveAt).toBe('2026-10-22T09:30:00.000Z');
+  });
+
+  it('a row this adapter failed to write is written by the next schedule', async () => {
+    const engine = makeFakeEngine();
+    // The row of an earlier kernel already says what this one asks for.
+    await engine.insert('sys_job', {
+      id: 'job_1', name: NAME, schedule_type: 'cron', schedule_expression: NIGHTLY.expression,
+      timezone: NIGHTLY.timezone, active: true, updated_at: '2026-10-21T08:00:00.000Z',
+    });
+    const { adapter, update, row } = build(engine);
+    update.mockRejectedValueOnce(new Error('database is locked'));
+    await adapter.schedule(NAME, NIGHTLY, async () => {});
+    expect(row()?.updated_at).toBe('2026-10-21T08:00:00.000Z');
+
+    await adapter.schedule(NAME, NIGHTLY, async () => {});
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(row()?.updated_at).not.toBe('2026-10-21T08:00:00.000Z');
+  });
+
+  it('a row someone else switched off is armed again', async () => {
+    const { adapter, row } = build();
+    await adapter.schedule(NAME, NIGHTLY, async () => {});
+    row()!.active = false;
+    await adapter.schedule(NAME, NIGHTLY, async () => {});
+    expect(row()?.active).toBe(true);
+  });
+});

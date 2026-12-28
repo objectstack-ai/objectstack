@@ -5,7 +5,9 @@
  * in the environment.
  *
  * Backed entirely by the existing `/api/v1/packages` REST surface
- * (see framework `http-dispatcher.handlePackages`).
+ * (see framework `http-dispatcher.handlePackages`): the list is drawn from
+ * `GET /packages/summary`, and one package's manifest is read whole when its
+ * detail sheet opens (`packageListRead.ts`, objectstack#44850).
  *
  * objectstack#36834 — the page had two faces, chosen by the URL's `face`
  * param. objectstack#37401 retired the DEVELOPMENT face (no `face`): its
@@ -65,7 +67,7 @@ import {
   ToggleGroupItem,
   cn,
 } from '@object-ui/components';
-import { useMetadataLocale, t, tFormat, translateEnumOption } from './i18n.js';
+import { isZhLocale, useMetadataLocale, t, tFormat, translateEnumOption } from './i18n.js';
 import { useMetadataClient } from './useMetadata.js';
 import { newAppStep } from '../studio-design/newAppDoor.js';
 import { PackageFormDialog } from './PackageFormDialog.js';
@@ -74,8 +76,8 @@ import {
   DISABLE_RESTRICTED_BY_VALIDATION_RULE,
   DisablePackageDialog,
   EditPackageDialog,
-  PACKAGES_API,
   deletePackage,
+  packageNoticesToast,
   isPackageEnabled,
   PlatformFixedBadge,
   isPlatformFixedPackage,
@@ -88,6 +90,7 @@ import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { errorCodeIs } from '@object-ui/types';
+import { toast } from 'sonner';
 import { RefusalMessage } from '../../components/RefusalMessage.js';
 import { forgetPackageListReads } from '../studio-design/packages-io.js';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
@@ -96,6 +99,7 @@ import {
   getMarketplacePackage,
   readMarketplaceInstalls,
   type LocalInstallEntry,
+  type MarketplaceInstall,
   type OpenAddress,
 } from '../../console/marketplace/marketplaceApi.js';
 import { updateTarget } from '../../console/marketplace/installState.js';
@@ -108,6 +112,7 @@ import { ProtocolCheckSkippedNote } from '../../console/marketplace/ProtocolChec
 import { OpenAddressesNote } from '../../console/marketplace/OpenAddressesNote.js';
 import type { InstalledPackageAtEitherStage } from '@objectstack/spec/api-assembled';
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress.js';
+import { readPackageListRows, usePackageManifest } from './packageListRead.js';
 import { LooseItemsBanner } from './LooseItemsBanner.js';
 import { PackageCustomizationsPanel } from '../studio-design/PackageCustomizationsPanel.js';
 import { isCustomizationPackage } from '@objectstack/spec/browser-safe';
@@ -131,14 +136,14 @@ import {
 /* -------------------------------------------------------------------------- */
 
 /**
- * The subset of a package manifest this admin LIST renders, kept open.
+ * The subset of a package manifest this page renders, kept open.
  *
  * Named `PackageManifestRow`, not `PackageManifest`, and deliberately NOT
  * derived (objectstack#4115). `@objectstack/spec/cloud` owns `PackageManifest`
  * — the full authored manifest, with `defaultDatasource`, `type`, `scope`,
  * `dependencies`, `contributes`, `capabilities`, `sandboxing` and ~30 more keys
- * required or modelled. This page reads whatever `/api/v1/packages` happens to
- * return, from runtimes of different vintages, and renders six columns from it;
+ * required or modelled. This page reads whatever the package doors happen to
+ * return, from runtimes of different vintages, and renders a few keys of it;
  * every key is optional here because an older control plane really does omit
  * them, and the index signature is load-bearing — it lets a row flow into the
  * spec-driven `PackageFormDialog` (which types the manifest as a loose record)
@@ -156,6 +161,7 @@ export interface PackageManifestRow {
   version?: string;
   type?: string;
   scope?: 'cloud' | 'system' | 'project';
+  /** Not on a list row: `GET /packages/summary` carries none, `GET /packages/:id` does. */
   description?: string;
   /** The packages this one declares (ADR-0141 D1): a module names the app it extends here. */
   dependencies?: Record<string, string>;
@@ -163,7 +169,11 @@ export interface PackageManifestRow {
 }
 
 /**
- * One installed-package row, as `/api/v1/packages` returns it.
+ * One installed-package row, as the list reads it from
+ * `GET /api/v1/packages/summary` (`PackageSummarySchema`, `@objectstack/spec/api`):
+ * the full list's row projected, so its `manifest` holds the summary's members
+ * and no other (objectstack#44850). A key that only the whole manifest carries
+ * is read by `usePackageManifest` when the detail sheet opens.
  *
  * Named `InstalledPackageRow` for the same reason: the spec's
  * `InstalledPackage` (`@objectstack/spec/kernel`) requires `manifest`,
@@ -208,7 +218,7 @@ export interface InstalledPackageRow extends Pick<InstalledPackageAtEitherStage,
 }
 
 /**
- * A `/api/v1/packages` row as the wire hands it, before the list has read its
+ * A `/api/v1/packages/summary` row as the wire hands it, before the list has read its
  * two declared statements: `source` and `writable` are whatever arrived, and
  * only the list's load turns one into an {@link InstalledPackageRow}.
  */
@@ -219,7 +229,6 @@ type UncheckedPackageRow = Omit<InstalledPackageRow, 'source' | 'writable'> & {
 
 // objectstack#37139 — the package REST surface and the whole-package actions
 // live in `packageActions.tsx`, shared with Studio's 「⋯」 package menu.
-const API = PACKAGES_API;
 const apiJson = packagesApiJson;
 
 /* -------------------------------------------------------------------------- */
@@ -254,11 +263,13 @@ function ScopeBadge({ pkg }: { pkg: InstalledPackageRow }) {
       </Badge>
     );
   }
+  // objectstack#44751 — "· code" names an origin, so it is drawn only on a row
+  // served `source: 'code'`: a marketplace install may be `project`-scoped too.
   const scope = pkg.manifest.scope;
   const variant =
     scope === 'system' ? 'secondary' : scope === 'cloud' ? 'outline' : 'default';
   const labelKey =
-    scope === 'project'
+    scope === 'project' && pkg.source === 'code'
       ? 'engine.packages.scope.project'
       : scope === 'system'
         ? 'engine.packages.scope.system'
@@ -347,7 +358,7 @@ interface PackageListRow {
   id: string;
   pkg: InstalledPackageRow | null;
   source: PackageSource;
-  install: LocalInstallEntry | null;
+  install: MarketplaceInstall | null;
 }
 
 /**
@@ -356,7 +367,7 @@ interface PackageListRow {
  * row actions. The Actions header reads this same answer over the rows in view
  * (objectui#13166), so a header never stands over a column of empty cells.
  */
-function rowActionEntry(row: PackageListRow): LocalInstallEntry | null {
+function rowActionEntry(row: PackageListRow): MarketplaceInstall | null {
   return row.source === 'marketplace' ? row.install : null;
 }
 
@@ -377,7 +388,7 @@ interface InstalledAppGroup {
 const PLATFORM_SCOPES: ReadonlyArray<PackageManifestRow['scope']> = ['system', 'cloud'];
 
 /**
- * The app a module row folds under, read from what `/api/v1/packages` serves
+ * The app a module row folds under, read from what the list's row serves
  * and nothing else: the reading the server's disable door makes for "a module
  * of an installed app" (`isDisableableAppModule` in the runtime's packages
  * domain). The row is `manifest.type: 'module'`, not of a platform scope, and
@@ -593,7 +604,7 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
   return (
     <div className="flex items-baseline justify-between gap-4 py-1.5">
       <span className="text-sm text-muted-foreground">{label}</span>
-      <span className="min-w-0 text-sm font-medium text-right break-words">{children}</span>
+      <span className="min-w-0 text-sm font-medium text-end break-words">{children}</span>
     </div>
   );
 }
@@ -614,11 +625,14 @@ export function PackageDetailSheet({
   open,
   onOpenChange,
   onChanged,
+  uninstallInList = false,
 }: {
   pkg: InstalledPackageRow | null;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onChanged: () => void;
+  /** The list behind this sheet draws Uninstall on the package's own line. */
+  uninstallInList?: boolean;
 }) {
   const locale = useMetadataLocale();
   const { packageName, packageDescription } = useObjectLabel();
@@ -655,6 +669,19 @@ export function PackageDetailSheet({
     setDeleteOpen(false);
   }, [pkg?.manifest.id]);
 
+  // objectstack#44850 — the list's row carries no manifest whole: Description
+  // and View info read it here, as the sheet opens.
+  const { read: manifestRead, reread: rereadManifest } = usePackageManifest(pkg?.manifest.id, pkg?.manifest.version, open);
+  // View info pressed before the manifest landed opens the form when it does.
+  // The press does not outlive the sheet, its package, or a read that failed.
+  React.useEffect(() => {
+    setViewOpen(false);
+  }, [pkg?.manifest.id, open]);
+  const manifestFailed = manifestRead.state === 'failed';
+  React.useEffect(() => {
+    if (manifestFailed) setViewOpen(false);
+  }, [manifestFailed]);
+
   if (!pkg) return null;
   const id = pkg.manifest.id;
   const enabled = isPackageEnabled(pkg);
@@ -677,12 +704,34 @@ export function PackageDetailSheet({
   // an action this caller may not run, so the sheet says why none is drawn.
   const offers = packageLifecycleOffers(pkg, canManage);
   const allowed = packageLifecycleOffers(pkg, true);
+  // objectstack#44751 — a marketplace install's read-only reason, as whole
+  // sentences one after the other: what the row is, where it is upgraded, where
+  // it is customized, how it goes. A module is called a module, as its Type row
+  // does (the only read-only row the server serves `disableable` is one), and
+  // it is upgraded with its app. Upgrade is said only where this runtime has a
+  // marketplace to upgrade from, and "uninstall it from the list" only where
+  // the list offers it and this caller holds what its door requires.
+  const marketplaceModule = pkg.manifest.type === 'module' || (disableable && canManage);
+  const marketplaceReason = [
+    marketplaceModule
+      ? disableable && canManage
+        ? 'engine.packages.detail.marketplaceModuleReadOnlyDisableable'
+        : 'engine.packages.detail.marketplaceModuleReadOnly'
+      : 'engine.packages.detail.marketplaceReadOnly',
+    isMarketplaceEnabled() &&
+      (marketplaceModule ? 'engine.packages.detail.marketplaceModuleUpgrade' : 'engine.packages.detail.marketplaceUpgrade'),
+    'engine.packages.detail.marketplaceCustomize',
+    !marketplaceModule && uninstallInList && canManage && 'engine.packages.detail.marketplaceUninstall',
+  ]
+    .filter((key): key is string => typeof key === 'string')
+    .map((key) => t(key, locale))
+    .join(isZhLocale(locale) ? '' : ' ');
   const withheld = !canManage && (allowed.disable || allowed.enable || allowed.delete);
   // The name the delete dialog asks the author to type: the one the sheet's
   // title shows — the package's name in the reader's language where its
   // translation bundle carries one (objectstack#35513), else `manifest.name`.
   const displayName = packageName({ id, name: pkg.manifest.name });
-  const shownDescription = packageDescription({ id, description: pkg.manifest.description });
+  const shownDescription = packageDescription({ id, description: manifestRead.manifest?.description });
 
   // objectui#13339 — the sheet's one message line answers the action the
   // author started LAST. An action that runs straight away clears it as it
@@ -727,8 +776,10 @@ export function PackageDetailSheet({
     setBusy('delete');
     setMsg(null);
     try {
-      await deletePackage(id, mode);
+      const notices = await deletePackage(id, mode);
       setDeleteOpen(false);
+      // The sheet closes over a delete with nothing to say; a notice outlives it as a toast.
+      if (notices.length > 0) toast.success(tFormat('engine.studio.packageMenu.deleted', locale, { name: displayName }), ...packageNoticesToast(notices));
       onChanged();
       onOpenChange(false);
     } catch (e: any) {
@@ -769,9 +820,27 @@ export function PackageDetailSheet({
           <DetailRow label={t('engine.packages.col.status', locale)}>
             <StatusBadge pkg={pkg} />
           </DetailRow>
-          {shownDescription && (
+          {/* The refused read comes first: a translated description is drawn
+              from the bundle, without the manifest, and must not hide it. */}
+          {manifestRead.state === 'failed' ? (
+            <DetailRow label={t('engine.packages.detail.description', locale)}>
+              <div className="flex flex-col items-end gap-2">
+                {shownDescription && <div>{shownDescription}</div>}
+                <div className="font-normal text-destructive" role="alert" data-testid="pkg-detail-manifest-unread">
+                  <RefusalMessage text={manifestRead.message ?? t('engine.packages.loadFailed', locale)} />
+                </div>
+                <Button size="sm" variant="outline" onClick={rereadManifest} data-testid="pkg-detail-manifest-retry">
+                  {t('engine.studio.translationTable.retry', locale)}
+                </Button>
+              </div>
+            </DetailRow>
+          ) : shownDescription ? (
             <DetailRow label={t('engine.packages.detail.description', locale)}>{shownDescription}</DetailRow>
-          )}
+          ) : manifestRead.state === 'reading' ? (
+            <DetailRow label={t('engine.packages.detail.description', locale)}>
+              <Skeleton className="h-4 w-40" data-testid="pkg-detail-description-reading" />
+            </DetailRow>
+          ) : null}
         </div>
 
         {/* objectstack#36834 — the administration face sends an authored
@@ -822,8 +891,13 @@ export function PackageDetailSheet({
             </p>
           ) : pkg.writable === false ? (
             <p className="text-sm text-muted-foreground" data-testid="pkg-detail-readonly-reason">
-              {/* "…but you can disable it" is said only to a caller who can. */}
-              {pkg.manifest.scope === 'project'
+              {/* "…but you can disable it" is said only to a caller who can.
+                  objectstack#44751 — a marketplace install is told apart by
+                  the row's served `source`, never by `scope`: its reader has
+                  no source code to change. */}
+              {pkg.source === 'marketplace'
+                ? marketplaceReason
+                : pkg.source === 'code' && pkg.manifest.scope === 'project'
                 ? t(disableable && canManage ? 'engine.packages.detail.codeReadOnlyDisableable' : 'engine.packages.detail.codeReadOnly', locale)
                 : t(disableable && canManage ? 'engine.packages.detail.readOnlyDisableable' : 'engine.packages.detail.readOnly', locale)}
             </p>
@@ -840,8 +914,11 @@ export function PackageDetailSheet({
             {t('engine.packages.detail.actions', locale)}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => startAction(() => setViewOpen(true))} disabled={!!busy}>
-              <Eye className="mr-1.5 h-3.5 w-3.5" />
+            <Button size="sm" variant="outline" onClick={() => startAction(() => {
+              if (manifestFailed) rereadManifest();
+              setViewOpen(true);
+            })} disabled={!!busy}>
+              <Eye className="me-1.5 h-3.5 w-3.5" />
               {t('engine.packages.detail.viewInfo', locale)}
             </Button>
             {/* Disable is offered where the disable door accepts it, the
@@ -857,9 +934,9 @@ export function PackageDetailSheet({
                 disabled={!!busy}
               >
                 {enabled ? (
-                  <PowerOff className="mr-1.5 h-3.5 w-3.5" />
+                  <PowerOff className="me-1.5 h-3.5 w-3.5" />
                 ) : (
-                  <Power className="mr-1.5 h-3.5 w-3.5" />
+                  <Power className="me-1.5 h-3.5 w-3.5" />
                 )}
                 {enabled ? t('engine.packages.detail.disable', locale) : t('engine.packages.detail.enable', locale)}
               </Button>
@@ -872,7 +949,7 @@ export function PackageDetailSheet({
                 disabled={!!busy}
                 className="text-destructive hover:bg-destructive/10 hover:text-destructive"
               >
-                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                <Trash2 className="me-1.5 h-3.5 w-3.5" />
                 {busy === 'delete' ? t('engine.packages.detail.deleting', locale) : t('engine.packages.detail.deletePackage', locale)}
               </Button>
             )}
@@ -909,9 +986,9 @@ export function PackageDetailSheet({
 
         <PackageFormDialog
           mode="view"
-          open={viewOpen}
+          open={viewOpen && manifestRead.state === 'read'}
           onOpenChange={setViewOpen}
-          manifest={pkg?.manifest ?? null}
+          manifest={manifestRead.manifest}
         />
 
         <DeletePackageDialog
@@ -999,7 +1076,9 @@ export function PackagesPage() {
   // the row's served `source`, and the marketplace slice's list only supplies
   // the row actions and the installs the runtime did not load.
   const [rows, setRows] = React.useState<PackageListRow[]>([]);
-  const [marketplaceList, setMarketplaceList] = React.useState<'cloud' | 'local'>('local');
+  // objectstack#45138 — a cloud-connected environment whose own install list
+  // could not be read: its local installs draw no actions, and the page says so.
+  const [localListUnread, setLocalListUnread] = React.useState(false);
   const [marketplaceMsg, setMarketplaceMsg] = React.useState<{ ok: boolean; message: string } | null>(null);
   // The marketplace capability is the install-local plugin, which the runtime
   // reports as `features.installLocal` — the signal the marketplace package
@@ -1031,11 +1110,10 @@ export function PackagesPage() {
     setLoading(true);
     setError(null);
     try {
-      const [data, marketplace] = await Promise.all([
-        apiJson<{ packages: UncheckedPackageRow[] }>(API),
+      const [served, marketplace] = await Promise.all([
+        readPackageListRows<UncheckedPackageRow>(),
         marketplaceOn ? readMarketplaceInstalls() : Promise.resolve(null),
       ]);
-      const served = Array.isArray(data?.packages) ? data.packages : [];
       // objectui#12790 — each row's Source is its served `source`, read as is
       // and refused by name when absent or outside the closed set; ⛔ never
       // derived from `writable` or from the marketplace list, and no fallback
@@ -1076,7 +1154,7 @@ export function PackagesPage() {
       }
       setPackages(list);
       setRows(next);
-      setMarketplaceList(marketplace?.source ?? 'local');
+      setLocalListUnread(marketplace?.localListUnread ?? false);
     } catch (e: any) {
       setError(
         e instanceof PackageSourceRefusal
@@ -1201,6 +1279,12 @@ export function PackagesPage() {
       })
       .filter((g): g is InstalledAppGroup & { matchedModules: boolean } => g !== null);
   }, [rows, query, sourceFilter.value, rowName]);
+  // objectstack#44751 — whether the open package's own line offers Uninstall:
+  // a line of its own (a folded module has no actions) with an entry of this
+  // runtime's install list, to the reader the row actions are drawn for.
+  const selectedUninstallable =
+    showMarketplaceActions &&
+    groupInstalledApps(rows).some((g) => g.row.id === selected?.manifest.id && rowActionEntry(g.row)?.listSource === 'local');
   const [expandedApps, setExpandedApps] = React.useState<ReadonlySet<string>>(() => new Set());
   const moduleIdBase = React.useId();
   const toggleApp = (id: string) =>
@@ -1304,7 +1388,7 @@ export function PackagesPage() {
   const importLabel = importing ? t('engine.packages.importing', locale) : t('engine.packages.import', locale);
   const newPackageButton = (
     <Button size="sm" onClick={() => setCreateOpen(true)}>
-      <Plus className="mr-1.5 h-3.5 w-3.5" />
+      <Plus className="me-1.5 h-3.5 w-3.5" />
       {t('engine.packages.new', locale)}
     </Button>
   );
@@ -1327,7 +1411,7 @@ export function PackagesPage() {
           onClick={() => fileRef.current?.click()}
           disabled={importing}
         >
-            <FileUp className="mr-1.5 h-3.5 w-3.5" />
+            <FileUp className="me-1.5 h-3.5 w-3.5" />
             {importLabel}
           </Button>
           {newPackageButton}
@@ -1374,6 +1458,12 @@ export function PackagesPage() {
           {t('engine.packages.installedApps.updatesUnavailable', locale)}
         </p>
       )}
+      {!loading && !error && showMarketplaceActions && localListUnread && (
+        <p className="mb-4 flex items-start gap-2 text-sm text-muted-foreground" data-testid="pkg-local-list-unread">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          {t('engine.packages.installedApps.localListUnread', locale)}
+        </p>
+      )}
 
       {/* objectstack#38150 — the items of this environment that belong to no
           package, counted per type, each a link to its "Loose" list. */}
@@ -1396,9 +1486,9 @@ export function PackagesPage() {
       {/* Toolbar — first in the body when no import message precedes it. */}
       <div className={`${importMsg ? 'mt-5 ' : ''}flex flex-wrap items-center justify-between gap-3`}>
         <div className="relative w-full max-w-xs">
-          <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            className="pl-8"
+            className="ps-8"
             placeholder={t('engine.packages.search', locale)}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -1502,7 +1592,7 @@ export function PackagesPage() {
                 <TableHead className="w-28">{t('engine.packages.col.source', locale)}</TableHead>
                 <TableHead>{t('engine.packages.installedApps.col.update', locale)}</TableHead>
                 {showActionsColumn && (
-                  <TableHead className="text-right">{t('engine.packages.col.actions', locale)}</TableHead>
+                  <TableHead className="text-end">{t('engine.packages.col.actions', locale)}</TableHead>
                 )}
               </TableRow>
             </TableHeader>
@@ -1518,7 +1608,7 @@ export function PackagesPage() {
                       className={cn(
                         PHONE_CARD_ROW,
                         p ? 'cursor-pointer' : undefined,
-                        module ? 'bg-muted/30 max-md:ml-6' : undefined,
+                        module ? 'bg-muted/30 max-md:ms-6' : undefined,
                       )}
                       onClick={p ? () => openDetail(p) : undefined}
                       id={module ? moduleRowDomId(moduleIdBase, rowId) : undefined}
@@ -1526,7 +1616,7 @@ export function PackagesPage() {
                       data-module-of={module ? row.id : undefined}
                     >
                       <TableCell className="font-medium max-md:p-0 max-md:pb-1">
-                        <div className={cn('flex items-center gap-2', module ? 'pl-8 max-md:pl-0' : undefined)}>
+                        <div className={cn('flex items-center gap-2', module ? 'ps-8 max-md:ps-0' : undefined)}>
                           {!module && modules.length > 0 ? (
                             <Button
                               variant="ghost"
@@ -1552,7 +1642,7 @@ export function PackagesPage() {
                               }}
                               data-testid={`pkg-modules-toggle-${rowId}`}
                             >
-                              {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                              {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4 rtl:rotate-180" />}
                             </Button>
                           ) : null}
                           <div className="flex min-w-0 flex-col">
@@ -1595,12 +1685,11 @@ export function PackagesPage() {
                         )}
                       </TableCell>
                       {showActionsColumn && (
-                        <TableCell className="text-right max-md:flex max-md:justify-end max-md:p-0 max-md:pt-1 max-md:empty:hidden">
+                        <TableCell className="text-end max-md:flex max-md:justify-end max-md:p-0 max-md:pt-1 max-md:empty:hidden">
                           {actionEntry && (
                             <MarketplaceRowActions
                               entry={actionEntry}
                               displayName={p ? packageName({ id: rowId, name: p.manifest.name }) : undefined}
-                              listSource={marketplaceList}
                               basePath={appBase}
                               onResult={setMarketplaceMsg}
                               onChanged={() => void load()}
@@ -1634,6 +1723,7 @@ export function PackagesPage() {
         open={detailOpen}
         onOpenChange={setDetailOpen}
         onChanged={() => void load()}
+        uninstallInList={selectedUninstallable}
       />
     </ConsoleColumnPage>
   );

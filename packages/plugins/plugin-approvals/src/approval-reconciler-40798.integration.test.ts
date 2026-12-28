@@ -19,6 +19,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { RESUME_OPERATOR_ADMISSION } from '@objectstack/spec/contracts';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -57,6 +58,8 @@ const mark = (id: string) => ({ id, type: 'mark', label: id });
 const START = { id: 'start', type: 'start', label: 'Start' };
 const END = { id: 'end', type: 'end', label: 'End' };
 const edge = (source: string, target: string, label?: string) => ({ id: `${source}_${target}_${label ?? ''}`, source, target, ...(label ? { label } : {}) });
+/** The signal of an operator, who may continue a timed wait before its time. */
+const OPERATOR = { [RESUME_OPERATOR_ADMISSION]: async () => true };
 const WAIT = { id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'timer', timerDuration: 'PT1H' } };
 const WAIT_BETWEEN = {
   name: 'wait_between', label: 'wait_between', type: 'autolaunched',
@@ -208,7 +211,7 @@ describe('[#40798] a run one process is resuming, judged twice by the reconciler
 
     const inside: unknown[] = [];
     judgedTwiceInside(second, runId, 't_shared', inside);
-    await first.automation.resume(runId);
+    await first.automation.resume(runId, OPERATOR);
     expect(inside).toEqual([
       { readAs: ['running', 'running'], judged: { undetermined: 1 }, marks: [true] },
       { readAs: ['running', 'running'], judged: { undetermined: 1 }, marks: [true] },
@@ -225,7 +228,7 @@ describe('[#40798] a run one process is resuming, judged twice by the reconciler
     // Between the two judgements the mark lapses, as it does when the
     // resuming process dies: from then on only the stored rows speak.
     judgedTwiceInside(second, runId, 't_lapsed', inside, async () => { for (const k of kv.keys()) await kv.delete(k); });
-    await first.automation.resume(runId);
+    await first.automation.resume(runId, OPERATOR);
     expect(inside).toEqual([
       { readAs: ['running', 'running'], judged: { undetermined: 1 }, marks: [true] },
       { readAs: [null, null], judged: { undetermined: 1 }, marks: [true] },
@@ -237,7 +240,7 @@ describe('[#40798] a run one process is resuming, judged twice by the reconciler
     const runId = await parkedPastTheBound(first, 't_memory');
     const inside: unknown[] = [];
     judgedTwiceInside(second, runId, 't_memory', inside);
-    await first.automation.resume(runId);
+    await first.automation.resume(runId, OPERATOR);
     expect(inside).toEqual([
       { readAs: [null, null], judged: { undetermined: 1 }, marks: [true] },
       { readAs: [null, null], judged: { ended: 1 }, marks: [false] },

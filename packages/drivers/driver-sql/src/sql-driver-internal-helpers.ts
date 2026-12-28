@@ -41,6 +41,9 @@ import type { SqlDriver } from './sql-driver.js';
 import { fixedInnerReadPredicates } from './fixed-read-leaf-compile.js';
 import { castFixedReadLeafColumn, fixedReadLeafKeyReading, refuseFixedReadLeafKey } from './fixed-read-leaf-key-type.js';
 import { oracleUuidRawProjection } from './sql-driver-oracle-dialect.js';
+import { binaryUuidProjection, refuseUnreadMysqlKey } from './mysql-binary-uuid.js';
+import { isBinaryUuidColumn, keyColumnsWereRead } from './sql-driver-federated-key-text.js';
+import { longListTest } from './sql-driver-in-list-ceiling.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { forObject } from './builder-object.js';
 
@@ -194,6 +197,22 @@ export class InternalHelpersFacet {
    * (`fixedInnerReadPredicates`), every value bound. On Oracle, which stores
    * `''` as NULL, the guard is `IS NOT NULL` alone.
    *
+   * - **A long set (ADR-0172 D3).** Each `IN (?, …)` longer than
+   *   `LONG_LIST_MEMBERS` is one bound value on PostgreSQL and SQLite, so a
+   *   person's units never meet the values a statement may bind
+   *   (`longListTest`, `sql-driver-in-list-ceiling.ts`).
+   * - **PostgreSQL's spelling of `record_id <> ''` (#45995).** There the guard's
+   *   second half is `NULLIF(record_id, ?) = record_id`: true for the same rows,
+   *   with the same one bound value. It is spelled so for the planner. PostgreSQL
+   *   tests `id IN (SELECT …)` against a hash table only while it expects the ids
+   *   to fit in `work_mem` times `hash_mem_multiplier`; past that it walks the
+   *   whole list for every record of the outer table, and a count does not come
+   *   back. It knows that nearly every row passes `<> ''`, so at the default
+   *   settings a person with about 170,000 grants on one object crossed that line.
+   *   For a comparison of two expressions it has no statistics and takes a fixed
+   *   guess (0.5 percent), so the line moves about 200 times further out. ⛔ Do not
+   *   simplify it back to `<>`: `fixed-read-leaf-many-shares-45995.test.ts` reads
+   *   the plan. The hash table itself is built in memory whatever was expected.
    * - **No tenant scope (ADR-0155 ① ruled A).** ⛔ No `applyTenantScope` on
    *   this builder: today's read of the table carries none, and the subquery
    *   carries none either. `scripts/check-tenant-chokepoint.mjs` records the
@@ -226,6 +245,10 @@ export class InternalHelpersFacet {
    *   Any other Oracle key projects `record_id` as before (a `NUMBER` key
    *   converts it the way it converts the list's text binds). Oracle has no
    *   no-reading refusal: an unprimed key compiles as the list's text binds do.
+   * - **MySQL, a `BINARY(16)` uuid key (#43139).** The same again: a grant that
+   *   is uuid text is the 16 bytes the list binds, any other fails the
+   *   statement (`binaryUuidProjection`). An external table with no reading is
+   *   refused as on PostgreSQL, whatever its key.
    */
   static fixedReadLeafSubquery(this: Pick<InternalHelpersHost, 'getBuilder' | 'isOracle' | 'knex' | 'logger' | 'physicalSchemaByObject' | 'physicalTableByObject'>, leaf: FixedReadLeaf, outer?: FixedReadLeafOuter): Knex.QueryBuilder {
     const read = fixedInnerReadPredicates(leaf, { emptyStringIsNull: this.isOracle });
@@ -246,11 +269,27 @@ export class InternalHelpersFacet {
     }
     // [ADR-0155 O2, ruling A carried to Oracle] A RAW(16) uuid key: the list's `HEXTORAW` conversion over the column.
     if (this.isOracle && outer?.oracleRawUuid === true) projection = oracleUuidRawProjection(this.knex, read.column);
+    // [#43139] MySQL's uuid kept as bytes: the list's conversion over the column.
+    if ((this.knex.client as { dialect?: string }).dialect === 'mysql' && outer?.object && this.physicalTableByObject[outer.object] !== undefined) {
+      if (!keyColumnsWereRead(this.knex.client, outer.object)) {
+        throw refuseUnreadMysqlKey(outer.evaluator ?? 'driver-sql', leaf, outer.object, outer.column, this.logger, this.knex.client);
+      }
+      if (isBinaryUuidColumn(this.knex.client, outer.object, outer.column)) projection = binaryUuidProjection(this.knex, read.column);
+    }
     const inner = this.getBuilder(read.table).select(projection);
     for (const [column, value] of read.equals) inner.where(column, value);
-    for (const [column, values] of read.memberOf) inner.whereIn(column, [...values]);
+    for (const [column, values] of read.memberOf) {
+      // [ADR-0172 D3] A long set of units is one bound value on PostgreSQL and SQLite.
+      const long = longListTest(inner, { sql: '??', bindings: [column] }, values, false);
+      if (long) inner.whereRaw(long.sql, long.bindings);
+      else inner.whereIn(column, [...values]);
+    }
     inner.whereNotNull(read.column);
-    if (read.notEmpty) inner.where(read.column, '<>', '');
+    if (read.notEmpty) {
+      // [#45995] The same rows on PostgreSQL, spelled so that its planner keeps hashing the ids (docblock above).
+      if ((this.knex.client as { dialect?: string }).dialect === 'postgresql') inner.whereRaw('NULLIF(??, ?) = ??', [read.column, '', read.column]);
+      else inner.where(read.column, '<>', '');
+    }
     return inner;
   }
 

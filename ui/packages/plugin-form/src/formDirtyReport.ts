@@ -51,6 +51,13 @@ export type FormDirtyReporter = (dirty: boolean) => void;
 export const FormDirtyReportContext = createContext<FormDirtyReporter | null>(null);
 
 /**
+ * Told `true` while the form on screen does not know whether it was saved: its
+ * save got no answer (objectstack#44545). The host then asks before every
+ * close, Cancel included, since a person who closes now may enter it twice.
+ */
+export const SaveUnknownReportContext = createContext<((unknown: boolean) => void) | null>(null);
+
+/**
  * The verdict this form reports: `onDirtyChange` (the layout's own handling,
  * e.g. the data-invalidation bus gate) composed with the nearest provider's
  * reporter, when one is mounted.

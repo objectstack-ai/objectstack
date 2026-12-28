@@ -253,7 +253,7 @@ describe('[#21613] a write\'s response serves the declared fields, never a retir
     // platform-provisioned three.
     for (const system of [
       'id', 'created_at', 'updated_at', 'created_by', 'updated_by',
-      'organization_id', 'owner_id', 'owning_business_unit_id',
+      'organization_id', 'owner_id', 'owning_company_id',
     ]) {
       expect(record).toHaveProperty(system);
     }

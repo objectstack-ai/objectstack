@@ -335,17 +335,19 @@ describe('[#8310] the 422 lint door through PUT /api/v1/meta/object/:name', () =
 // [ADR-0117 D1] A private object needs an owner the platform can read
 // ---------------------------------------------------------------------------
 
-describe('[ADR-0117 D1] a private object owned by a business unit, at the object door', () => {
+describe('[ADR-0117 D1] a private object without a readable owner, at the object door', () => {
     const RULE = 'security-private-no-readable-owner';
     const unitOwned = { sharingModel: 'private', ownership: 'business_unit' };
 
     it.each([
-        { door: 'the active path (bare PUT)', query: {} as Record<string, unknown> },
-        { door: 'package authoring (`?package=demo_pkg`)', query: { package: 'demo_pkg' } as Record<string, unknown> },
-    ])('is refused 422 with the choices, and nothing is stored, on $door', async ({ query }) => {
+        { door: 'the active path (bare PUT)', over: unitOwned, query: {} as Record<string, unknown> },
+        { door: 'package authoring (`?package=demo_pkg`)', over: unitOwned, query: { package: 'demo_pkg' } as Record<string, unknown> },
+        { door: 'package authoring, ownership org', over: { sharingModel: 'private', ownership: 'org' }, query: { package: 'demo_pkg' } },
+        { door: 'package authoring, ownership none', over: { sharingModel: 'private', ownership: 'none' }, query: { package: 'demo_pkg' } },
+    ])('is refused 422 with the choices, and nothing is stored, on $door', async ({ over, query }) => {
         const { put, storedRows } = await boot();
 
-        const res = await put('qa_probe', probeObject(unitOwned), query);
+        const res = await put('qa_probe', probeObject(over), query);
 
         expect(res._status).toBe(422);
         expect(res._json?.code).toBe('INVALID_METADATA');
@@ -372,8 +374,8 @@ describe('[ADR-0117 D1] a private object owned by a business unit, at the object
     it.each([
         { pair: 'public_read, owned by a unit', over: { sharingModel: 'public_read', ownership: 'business_unit' } },
         { pair: 'private, owned by a user', over: { sharingModel: 'private', ownership: 'user' } },
-        { pair: 'private, ownership org', over: { sharingModel: 'private', ownership: 'org' } },
-        { pair: 'private, ownership none', over: { sharingModel: 'private', ownership: 'none' } },
+        { pair: 'public_read, ownership org', over: { sharingModel: 'public_read', ownership: 'org' } },
+        { pair: 'public_read_write, ownership none', over: { sharingModel: 'public_read_write', ownership: 'none' } },
     ])('saves $pair', async ({ over }) => {
         const { put, storedRows } = await boot();
 

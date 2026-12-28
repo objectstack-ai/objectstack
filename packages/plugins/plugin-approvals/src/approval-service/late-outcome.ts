@@ -17,12 +17,13 @@
 
 import type { ApprovalNodeConfig } from '@objectstack/spec/automation';
 import { isMarked } from './between-steps.js';
-import { sameHeldValue, storedHeldReadings } from './held-readings-store.js';
+import { carriedPriorValues, sameHeldValue, storedHeldReadings } from './held-readings-store.js';
 import { HELD_READINGS_COLUMN } from '../payload-redaction-middleware.js';
-import { abandonedAmong, approvalKeyOf, hasOpenRequest, isOfAnotherApproval, type OverlapHost } from './overlapping-approvals.js';
+import { abandonedAmong, approvalKeyOf, hasOpenRequest, isOfAnotherApproval, overlappingApprovals, type OverlapHost } from './overlapping-approvals.js';
 import { parseJson } from './parse-json.js';
-import { ABANDONED_KEY } from './status-mirror.js';
+import { ABANDONED_KEY, OUTCOME_REFUSED_KEY } from './status-mirror.js';
 import { fieldTypesOf, sameFieldValue } from './stored-value-equality.js';
+import { heldBeforeSave, heldOncePutBack, inputsOf, unitGroupsOf } from './values-before-save.js';
 
 /** How many requests of one record are read (the newest). */
 const RECORD_SCAN_LIMIT = 500;
@@ -30,7 +31,7 @@ const RECORD_SCAN_LIMIT = 500;
 type Row = Record<string, any>;
 
 const timeOf = (v: unknown): number => (v == null ? NaN : new Date(v as string).getTime());
-const statusFieldOf = (r: Row) => parseJson<ApprovalNodeConfig>(r.node_config_json, { approvers: [] } as any).approvalStatusField;
+export const statusFieldOf = (r: Row) => parseJson<ApprovalNodeConfig>(r.node_config_json, { approvers: [] } as any).approvalStatusField;
 const ENDED_WITH_NO_DECISION: ReadonlySet<unknown> = new Set(['recalled', 'cancelled']);
 
 /** What the approvals that opened on a request's record since leave to it. */
@@ -40,15 +41,19 @@ export interface LeftToOthers {
   /**
    * A request of an approval that opened after this request and is not over:
    * open, decided and not judged yet, or ended with no decision and its
-   * changes not put back yet. A held-back outcome waits for it.
+   * changes not put back yet. A held-back outcome waits for it. One that is
+   * over but for a refused write of another status field is not waited for: the
+   * hold of the waiting one may be what refuses it.
    */
   undecided?: string;
   /** The status fields the newer approvals mirror onto, each with the newest request that does: not this request's to write. */
   statusFields: Map<string, string>;
+  /** One that opened since the request was decided has ended with no decision already. */
+  over: boolean;
 }
 
 /** One approval beside another on the record. */
-interface Beside {
+export interface Beside {
   /** Its requests, oldest first. */
   requests: Row[];
   newest: Row;
@@ -73,8 +78,19 @@ function putBackIsDue(requests: readonly Row[], newest: Row, abandoned: boolean)
   return parseJson<Row>(newest.node_config_json, {})?.[ABANDONED_KEY]?.put_back_at == null;
 }
 
-/** `partial`: the record has more requests than one read takes, so an approval's first ones may be missing. */
-async function approvalsBeside(host: OverlapHost, request: Row, since?: unknown): Promise<{ others: Beside[]; partial: boolean }> {
+/**
+ * `own`: the requests of `request`'s approval, oldest first. `partial`: the
+ * record has more requests than one read takes, so an approval's first ones
+ * may be missing.
+ */
+export async function approvalsBeside(
+  host: OverlapHost, request: Row, since?: unknown,
+): Promise<{ others: Beside[]; own: Row[]; partial: boolean }> {
+  return besideIn(host, request, await requestsOnRecord(host, request, since));
+}
+
+/** The requests on `request`'s record, those opened after `since` where it is given, newest first, at most {@link RECORD_SCAN_LIMIT}. */
+async function requestsOnRecord(host: OverlapHost, request: Row, since?: unknown): Promise<Row[]> {
   const found = await host.engine.find('sys_approval_request', {
     where: {
       object_name: request.object_name, record_id: request.record_id,
@@ -86,9 +102,16 @@ async function approvalsBeside(host: OverlapHost, request: Row, since?: unknown)
     ],
     orderBy: [{ field: 'created_at', order: 'desc' }], limit: RECORD_SCAN_LIMIT, context: host.systemContext,
   });
+  return Array.isArray(found) ? found : [];
+}
+
+/** {@link approvalsBeside} for the requests `found`, newest first. */
+async function besideIn(host: OverlapHost, request: Row, found: readonly Row[]): Promise<{ others: Beside[]; own: Row[]; partial: boolean }> {
   const groups = new Map<string, Row[]>();
-  for (const r of (Array.isArray(found) ? [...found].reverse() : []) as Row[]) {
-    if (isOfAnotherApproval(r, request)) groups.set(approvalKeyOf(r), [...(groups.get(approvalKeyOf(r)) ?? []), r]);
+  const own: Row[] = [];
+  for (const r of [...found].reverse()) {
+    if (!isOfAnotherApproval(r, request)) own.push(r);
+    else groups.set(approvalKeyOf(r), [...(groups.get(approvalKeyOf(r)) ?? []), r]);
   }
   const newestOf = (requests: Row[]): Row => requests[requests.length - 1];
   const abandoned = await abandonedAmong(host, [...groups.values()].map(newestOf));
@@ -103,27 +126,49 @@ async function approvalsBeside(host: OverlapHost, request: Row, since?: unknown)
       endedWithNoDecision, putBackDue: endedWithNoDecision && putBackIsDue(requests, newest, abandoned.has(newest)),
     };
   }));
-  return { others, partial: Array.isArray(found) && found.length >= RECORD_SCAN_LIMIT };
+  return { others, own, partial: found.length >= RECORD_SCAN_LIMIT };
 }
 
 /**
  * What the other approvals on `request`'s record leave to it, as
- * {@link LeftToOthers} says. `firstOpenedAt` is when its own approval opened
- * its first request. A `pending` request writes its own field: none opens
- * beside it.
+ * {@link LeftToOthers} says: those opened since its own approval opened its
+ * first request. A `pending` request writes its own field: none opens beside
+ * it. That first request is found in the one read of the record's requests.
+ * Where the record has more than one read takes, it may be older than all of
+ * them, and is asked for by itself.
  */
-export async function leftToOthers(host: OverlapHost, request: Row, firstOpenedAt: unknown): Promise<LeftToOthers> {
+export async function leftToOthers(host: OverlapHost, request: Row): Promise<LeftToOthers> {
+  const own = request.root_run_id ? { root_run_id: request.root_run_id }
+    : request.flow_run_id ? { flow_run_id: request.flow_run_id } : { id: request.id };
+  const [column, key] = Object.entries(own)[0];
+  let found = await requestsOnRecord(host, request);
+  const mine = found.filter((r) => String(r[column] ?? '') === String(key));
+  let first: Row | undefined = mine[mine.length - 1];
+  if (found.length >= RECORD_SCAN_LIMIT) {
+    const oldest = await host.engine.find('sys_approval_request', {
+      where: { object_name: request.object_name, record_id: request.record_id, ...own }, fields: ['id', 'created_at'],
+      orderBy: [{ field: 'created_at', order: 'asc' }], limit: 1, context: host.systemContext,
+    });
+    first = Array.isArray(oldest) ? oldest[0] : undefined;
+  }
+  const since = timeOf(first?.created_at ?? request.created_at);
   // Newest first: where the read is partial, what is missing opened before all it holds.
-  const { others } = await approvalsBeside(host, request, firstOpenedAt);
-  const left: LeftToOthers = { open: others.some((a) => a.open), statusFields: new Map() };
+  if (!Number.isNaN(since)) found = found.filter((r) => timeOf(r.created_at) > since);
+  const { others } = await besideIn(host, request, found);
+  const left: LeftToOthers = {
+    open: others.some((a) => a.open), statusFields: new Map(),
+    over: others.some((a) => a.endedWithNoDecision && a.requests.some((r) => timeOf(r.created_at) >= timeOf(request.completed_at))),
+  };
   if (request.status === 'pending') return left;
   const openedAt = timeOf(request.created_at);
   const newer = others
     .filter((a) => !a.endedWithNoDecision || a.putBackDue)
     .flatMap((a) => a.requests.filter((r) => timeOf(r.created_at) > openedAt).map((r) => ({ a, r })))
     .sort((x, y) => timeOf(y.r.created_at) - timeOf(x.r.created_at));
+  const onlyRefusedElsewhere = ({ newest }: Beside) => statusFieldOf(newest) !== statusFieldOf(request)
+    && parseJson<Row>(newest.node_config_json, {})[OUTCOME_REFUSED_KEY] !== undefined;
   for (const { a, r } of newer) {
-    if (left.undecided === undefined && (a.open || a.putBackDue || a.requests.some(isMarked))) left.undecided = String(r.id);
+    if (left.undecided === undefined && (a.open || a.putBackDue || (a.requests.some(isMarked) && !onlyRefusedElsewhere(a)))) left.undecided = String(r.id);
     if (a.endedWithNoDecision) continue;
     const field = statusFieldOf(r);
     if (field && !left.statusFields.has(field)) left.statusFields.set(field, String(r.id));
@@ -139,8 +184,6 @@ export interface PutBackGround {
   taken: boolean;
   /** The put-back was made once already; what is left of it is tried again. */
   again: boolean;
-  /** Another approval's outcome is on its way to the record, or landed there since the put-back was made once. */
-  beside: boolean;
   /** What the note of the put-back says for the request's timeline: why the approval ended, and what became of the field. */
   told?: { why: string; status: string };
 }
@@ -169,12 +212,11 @@ export async function putBackGround(host: OverlapHost, request: Row, field: stri
   });
   const note = parseJson<Row>((Array.isArray(stored) ? stored[0] : undefined)?.node_config_json, {})?.[ABANDONED_KEY];
   const again = note?.put_back_at != null;
-  const outcomes = others.filter((a) => !a.open && !a.endedWithNoDecision
+  const onField = others.filter((a) => !a.open && !a.endedWithNoDecision && statusFieldOf(a.newest) === field
     && (a.requests.some(isMarked) || (again && timeOf(a.newest.updated_at) >= timeOf(request.created_at))));
-  const onField = outcomes.filter((a) => statusFieldOf(a.newest) === field);
   const moved = again && 'left' in note && !sameHeldValue(note.left, held);
   return {
-    held, again, beside: outcomes.length > 0, taken: onField.some((a) => moved || sameHeldValue(a.newest.status, held)),
+    held, again, taken: onField.some((a) => moved || sameHeldValue(a.newest.status, held)),
     ...(typeof note?.reason === 'string' && typeof note.status === 'string' ? { told: { why: note.reason, status: note.status } } : {}),
   };
 }
@@ -194,7 +236,9 @@ export interface UnapprovedChange {
  * field `request` read as it opened is compared, whoever wrote it: it has to
  * read what `request` was decided on, what the last approval approved since,
  * or what the first of those newer approvals found there. A status field of
- * an approval is not compared. `undefined` where nothing changed. What cannot
+ * an approval is not compared. [#46056] A number is compared in its unit: it
+ * reads what was settled only where that was read in the unit the record holds
+ * now, so half of one state beside half of another is a change. `undefined` where nothing changed. What cannot
  * be read counts as changed.
  */
 export async function unapprovedChange(
@@ -203,7 +247,7 @@ export async function unapprovedChange(
 ): Promise<UnapprovedChange | undefined> {
   const object = String(request.object_name);
   const endOf = (a: Beside) => a.abandonedAt ?? timeOf(a.newest.completed_at);
-  const { others, partial } = await approvalsBeside(host, request);
+  const { others, own, partial } = await approvalsBeside(host, request);
   const newer = others
     .filter((a) => timeOf(a.newest.created_at) > timeOf(request.created_at))
     .sort((x, y) => (endOf(y) || 0) - (endOf(x) || 0));
@@ -223,15 +267,33 @@ export async function unapprovedChange(
   // What the first of them found speaks for the record before all of them, where none of them stood on it earlier.
   const since = approved ? endOf(approved) : timeOf(request.created_at);
   const [first] = unapproved;
-  const found = !partial && timeOf(first.requests[0].created_at) > since ? foundAtOpening(first.requests[0]) : undefined;
+  const groups = unitGroupsOf(host.engine, object, statusFieldOf(request));
+  const members = groups.flatMap(inputsOf);
+  const only = (record: Row) => Object.fromEntries(Object.entries(record).filter(([f]) => members.includes(f)));
+  let found = !partial && timeOf(first.requests[0].created_at) > since ? foundAtOpening(first.requests[0]) : undefined;
+  if (found && members.length > 0) {
+    // A number and its unit from before the save, not one of them as the request opened.
+    const set = carriedPriorValues(first.requests)?.carried;
+    const before = set && heldBeforeSave(first.requests, set, timeOf(first.requests[0].created_at)).moment.record;
+    if (before) found = { ...Object.fromEntries(Object.entries(found).filter(([f]) => !members.includes(f))), ...only(before) };
+  }
+  const rejected = request.status === 'rejected';
   const settled = [
-    held.opening_reading, request.status === 'rejected' ? held.prior_values : undefined,
+    held.opening_reading, rejected ? held.prior_values : undefined,
+    // [#46056] What its restore writes: a field a revise window changed, and a unit, are not in the set at that value.
+    ...(rejected && !partial ? heldOncePutBack(host.engine, object, own, statusFieldOf(request)) : []),
+    // Another approval may have read a number in the old unit last, before this request opened.
+    ...(rejected && !partial && members.length > 0
+      ? ((await overlappingApprovals(host, request))?.readings ?? []).filter((m) => m.at <= timeOf(request.created_at)).map((m) => only(m.record)) : []),
     approved && storedHeldReadings(approved.newest)?.opening_reading, found,
-  ];
+  ].filter((values) => !!values);
   const statusFields = new Set([request, ...others.flatMap((a) => a.requests)].map(statusFieldOf));
   const types = fieldTypesOf(host.engine, object);
-  const fields = [...new Set(settled.flatMap((values) => Object.keys(values ?? {})))].filter((field) => !statusFields.has(field)
-    && !settled.some((values) => values && field in values && sameFieldValue(types[field], live[field], values[field])));
+  const reads = (values: Row, field: string) => field in values && sameFieldValue(types[field], live[field], values[field]);
+  /** Whether `values` holds a number in the unit the record holds. */
+  const inUnit = (values: Row, field: string) => (groups.flatMap((g) => g.numbers).find((n) => n.field === field)?.within ?? []).every((f) => reads(values, f));
+  const fields = [...new Set(settled.flatMap((values) => Object.keys(values)))].filter((field) => !statusFields.has(field)
+    && !settled.some((values) => reads(values, field) && inUnit(values, field)));
   if (fields.length === 0) return undefined;
   return {
     request: by, fields,

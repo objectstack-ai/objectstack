@@ -128,6 +128,44 @@ The card, scope item 2, second clause: 「运行入口是 Studio agent 编辑页
 
 - **One entry in this slice.** The agent's page in Studio gains a test panel. The administrator picks one record and runs the agent on it. The panel shows the reply and whether it was written. A list of the agent's past runs sits beside it (card [#40905](https://github.com/objectstack-ai/objectstack/issues/40905), which models both on the flow's simulator and runs list).
 - **Synchronous.** The call returns when the run has ended. Nothing is queued, and nothing runs after the person has gone. A background executor is slice 2's.
+  > **Note (2026-12-25, card [#42883](https://github.com/objectstack-ai/objectstack/issues/42883); built for card
+  > [#42990](https://github.com/objectstack-ai/objectstack/issues/42990) by PR
+  > [#43311](https://github.com/objectstack-ai/objectstack/pull/43311), merge `ac4e11f7e`, and PR
+  > [#43525](https://github.com/objectstack-ai/objectstack/pull/43525), merge `6d8238ad6`) — the agent's page has a
+  > second entry: an administrator runs the published agent over records that already exist, in the background.** The
+  > two bullets above describe slice 1 and are left as written. The entry is "Run on existing records", at the foot of
+  > the Background tab of the agent's page in Studio
+  > (`ui/packages/app-shell/src/views/metadata-admin/previews/AgentBatchPanel.tsx`). This note describes it and cites no
+  > ruling, because none was given on these points: they are card #42990's, and the contract's on `main`,
+  > `packages/spec/src/api/ai-agent-batch.zod.ts`. The contract names cloud's AI service as the producer of its routes
+  > (objectstack-ai/cloud#6049, not read for this note). The open-source framework runs no agent in the background and
+  > serves none of the routes.
+  >
+  > - **Who may start it.** An administrator of the agent's organization. The host judges that on every call of the five
+  >   routes under `/api/v1/ai/agents/:agentName/batches` (preview, start, list, read, stop), and refuses anyone else
+  >   `403 PERMISSION_DENIED`. Studio draws no section for a caller the list refuses, nor on a deployment that serves no
+  >   batches (501, or `404 ROUTE_NOT_FOUND`). This is "Administrators only" below, unchanged.
+  >
+  > - **As whom each record's run acts.** Each picked record gets one background run of the published definition, as the
+  >   AI service account bound to the agent, never as the administrator who started the batch. That is [D5](#d5)'s rule
+  >   for a run no signed-in person's session carries, as [ADR-0165
+  >   D4](./0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-agent-chain-that-bounds-hand-overs.md#d4)
+  >   wires it. The batch keeps who started it (`startedBy`). The agent needs no `trigger` for it.
+  >
+  > - **Its limits.** A batch takes 1 to 500 picked records of the `writeBack` object, an id sent twice counted once. A
+  >   preview starts nothing, and nothing runs until the administrator confirms it. One batch of a package's agent runs
+  >   at a time (`batch_running`). Records run one at a time for each agent, and runs started by a record save go first.
+  >   A record not started before the batch's time runs out is skipped (`expiresAt`). A stop keeps the records not yet
+  >   started from being run and is no undo: what was written stays written, and the record running at that moment may
+  >   still be written. An agent with no published definition, with no `writeBack`, or whose `writeBack` names another
+  >   object than the request is refused `409 RESOURCE_CONFLICT` (`not_published`, `no_write_back`, `object_mismatch`).
+  >
+  > - **How the two bullets above read now.** The test panel is as they say: one record, synchronous, as the signed-in
+  >   person. "Nothing is queued, and nothing runs after the person has gone" holds of the test panel and not of a
+  >   batch, which is queued and goes on after the administrator has left the page. "One entry in this slice" holds of
+  >   slice 1. "No page AI button" below is untouched: the entry is on the agent's own page in Studio and is for
+  >   administrators. The customer's words are in `content/docs/ai/agents.mdx`, "Running an agent on records that
+  >   already exist".
 - **No page AI button.** The ruling of 2026-11-27 is untouched. ADR-0160 D7 records it verbatim, 「"页面里加按钮"的需求 作废」, and ADR-0160 D6 states its effect: the shell's 「问 AI」 button is the one entry to the assistant, and no page declares an AI button of its own. This record adds no button to a record page, no action type that runs an agent, and no second entry to the assistant. The test panel is an authoring tool on the agent's own page. It is not a way for the people who work the records to reach the agent.
   > **Note (2026-12-21, card [#42616](https://github.com/objectstack-ai/objectstack/issues/42616)) — which ruling each part of this bullet rests on.** The bullet names three things this record does not add, and it names them under the ruling of 2026-11-27. That ruling is about the entry to the assistant (ADR-0160 D6 and D7). It covers a page button that opens the assistant and a second entry to the assistant, and for those the bullet stands as written. It does not cover a button or an action type that runs an agent on a record. That this record adds neither is the scope of this slice and not the effect of that ruling: the ruling of 2026-12-11 on topic objectstack-ai/cloud#5023 deferred such an action until after slice 2, as card #42616 records it, and did not rule it out. The Note of this date under [Not decided here](#not-decided-here) gives both rulings and the source of each. No decision of this section changes, and the bullet above is left as written.
 - **Administrators only.** The panel and the routes behind it are for the people [D3](#d3) lets author the agent (card #40905). In this slice nobody else runs a customer agent.
@@ -140,6 +178,8 @@ The card, scope item 2, second clause: 「运行入口是 Studio agent 编辑页
   > - **The server is as it was.** PR #42431 changes files under `ui/` and adds one changeset, and nothing else. The two routes and their 501 are untouched, and so is every door an agent's metadata enters by. The first sentence of the card's item 2, verbatim: 「后端不动：agent、tool、skill 元数据照常加载、校验、打包；带它们的软件包能装；`/meta` 写入口、MCP 草稿入口、源码定义（`*.agent.ts`、`*.skill.ts`）都不变。」
   >
   > So on such a deployment "the panel says so in words" and "the panel is where its author learns that nothing there will run it" no longer describe Studio. Studio does not offer the type there, and the type's address says that the deployment has no AI service. An agent still enters such a deployment by the doors the card's item 2 names, and nothing there runs it. The panel's own words for a 501 are still in the panel (`ui/packages/app-shell/src/views/metadata-admin/previews/AgentTestPanel.tsx#AgentTestPanel`) and are used wherever Studio shows the page. The bullet above is left as written.
+  >
+  > **Note (2026-12-24, card [#42545](https://github.com/objectstack-ai/objectstack/issues/42545); built by PR [#44602](https://github.com/objectstack-ai/objectstack/pull/44602)).** On a deployment with no AI service, the loud signal ADR-0078 asks for is the deployment's own warning. It is not the test panel, which Studio no longer shows there (the Note of 2026-12-20 above). The ruling is the maintainer's, of 2026-12-21. Its words, as ruling record [`7914604711`](https://github.com/objectstack-ai/objectstack/issues/42545#issuecomment-7914604711) on card #42545 carries them: 「只警告，不拦截 没问题」, then 「ok」 to the proposal to warn only on the deployment that runs the package, at install and at boot. PR #44602 builds both warnings. At each boot the server logs one warning that names every published agent that will not run, each with its package, and the missing AI service. At install (`POST /api/v1/marketplace/install-local`) the server logs one warning that names the agents the package delivers. A managed install also answers one `agent-without-ai-service` element in its `advisories`, which `os package install` prints. An unmanaged install and an install into a package's writable pair log the warning and answer no such element. It is a warning only: no install and no boot is refused. `os validate` and publish say nothing, because neither knows where a package will run. An agent that sets `active: false` is not named, and a deployment that has an AI service says nothing. The PR reads a deployment as having one when a serveable `ai` service has published its routes, or when an agent-run dispatcher is registered. The open edition has neither. An AI service that is mounted but publishes no routes and registers no dispatcher counts as none. The PR gives that as how an Enterprise image with no licence mounts it; it tested the case with a stand-in service and ran no such image. The bullet above and the Note of 2026-12-20 are left as written.
 - **Preview only.** The panel carries a switch, 「只预览不写入」 on card #40905. A run with it on reads, calls the model and shows the reply, and writes nothing. By the ruling on [point 2](#decided-here), a draft that is not yet published can be run this way, and only this way: the administrator sees what the edited agent answers without publishing it, and nothing is written to the record. A run that writes is a run of the published definition.
 
 ### D5 — A synchronous run acts as the current user; a background run takes the AI service account only {#d5}
@@ -284,6 +324,8 @@ Slice 2: card #40913 drafts the record for triggers, dispatch and the loop guard
 - The two repositories must land in order. If cloud picks up the opened type before its chat catalog change, a customer agent shows up in chat, which nothing here decided. Card #40903 carries the constraint.
 - On an edition with no AI service an agent can be authored and cannot be run. The test panel is where that is said.
   > **Note (2026-12-20, card [#42404](https://github.com/objectstack-ai/objectstack/issues/42404)).** On a deployment with no AI service, Studio no longer shows the test panel. The Note of the same date under [D4](#d4) says what Studio shows there and how it reads the deployment. The line above is left as written.
+  >
+  > **Note (2026-12-24, card [#42545](https://github.com/objectstack-ai/objectstack/issues/42545)).** On a deployment with no AI service, the deployment's own warning is where that is said: one line in the server log at each boot, and one at install. The Note of the same date under [D4](#d4) says what the warning names and what it does not refuse. The line above is left as written.
 - An administrator's test writes real data to a real record unless the preview-only switch is on. The panel has to make the switch's state hard to miss (card #40905 owes a mock-up before code).
 - Every run, a preview included, sends record content to a model provider. What the model can see is bounded by what the person running it can read ([D5](#d5)), and card #40907 checks that a field they cannot read does not leak. When the agent sets `webSearch`, the model also writes search queries from what it sees, and the provider runs them as web searches ([D6](#d6), Note of 2026-12-17).
 - The rulings on [points 2 and 4](#decided-here) make the slice larger. The run route and its cloud half also run a draft, preview only. One disable switch for every customer agent, an agent sealed in an installed package included, is built in this slice, in this repository and in cloud (card #41034). Where the switch is stored is still open.

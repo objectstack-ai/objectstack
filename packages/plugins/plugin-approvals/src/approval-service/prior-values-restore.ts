@@ -14,7 +14,9 @@
  * the close of a request whose run the engine ended, an approval abandoned
  * between two steps). Never on an approve, a send-back or a cancel.
  *
- * What it writes (R4): every field of the approval's held set, with three
+ * What it writes (R4): every field of the approval's held set, at its value
+ * before that save ([#46056] also one first changed in a revise window, whose
+ * held value is the send-back's: `values-before-save.ts`), with three
  * exceptions, each recorded:
  *  - a value that MOVED: the field no longer holds what the record held as
  *    the request opened (its `opening_reading`). Tested for every request
@@ -23,6 +25,9 @@
  *  - a CLOSED value (R7): a prior value the object declares closed for that
  *    field (`closedStates`) is never written;
  *  - a value ALREADY THERE: not written, and counted as put back.
+ * [#46056] A number, its unit or currency and the factor of that unit are one
+ * value where the unit has to go back: all are put back, or, where one of them
+ * moved, is closed or is locked, none is, and each is recorded with that reason.
  * The comparisons are on canonical values (`stored-value-equality.ts`), so a
  * value a driver hands back in another spelling neither reads as moved nor is
  * written again.
@@ -38,11 +43,16 @@
  * lands unseen between the moved-value read and the write**: the update is CONDITIONAL on what was
  * read (compare-and-set): it names the row by id AND by its `updated_at`
  * stamp as read (or, on an object without the stamp, by the values read of
- * the fields it writes). An edit in between changes the stamp, the update
+ * the fields it writes, a number with its whole group). An edit in between changes the stamp, the update
  * matches no row, and the restore reads the record again and decides again.
  * Without the stamp, a field whose value as read is not a primitive (JSON,
  * an array) cannot be named in the condition: the restore then writes
  * nothing and ends refused, saying why, rather than write it unguarded.
+ * [#46056] A write that holds a number and its unit is strict where a
+ * `readonlyWhen` stands on one of them: the engine then refuses the write that
+ * would lose one, and the restore decides again without that number and unit.
+ * It does so too where the engine refuses the unit, one retired since: such a
+ * unit is like a closed value.
  *
  * A refusal undoes nothing (R4 ▲6): the transition stands, no field is put
  * back, and the refusal is recorded. After a write that landed,
@@ -83,9 +93,10 @@ import {
 } from './held-readings-store.js';
 import { uid } from './ids.js';
 import type { ApprovalEngine, ApprovalServiceOptions } from './options.js';
-import { overlappingApprovals, type OverlappingApprovals } from './overlapping-approvals.js';
+import { overlappingApprovals, requestsOnRecordOf, type RequestsOnRecord } from './overlapping-approvals.js';
 import { parseJson } from './parse-json.js';
 import { fieldTypesOf, sameFieldValue, type FieldValueDef } from './stored-value-equality.js';
+import { byTime, inputsOf, putBackOf, unitGroupsOf, withUnits, type Moment, type PutBack, type PutBackSet, type Together, type UnitGroup } from './values-before-save.js';
 
 /** The `sys_approval_action` column a `restore` row records its fields in. */
 export const RESTORE_OUTCOME_COLUMN = 'restore_outcome';
@@ -112,8 +123,10 @@ export interface PriorValuesRestoreHost {
   now(): string;
   /** The audit row as every row of the trail is written (`ApprovalDisplay.actionRow`). */
   actionRow(request: any, row: Record<string, unknown>): Promise<Record<string, unknown>>;
-  /** The context the status mirror writes under for `actorId` (the system's for `null`). */
-  writeContext(object: string, recordId: string, actorId: string | null, requestOrg: string | null): Promise<ExecutionContext>;
+  /** The context the status mirror writes under for `actorId` (the system's for `null`). `live` is the record as just read. */
+  writeContext(
+    object: string, recordId: string, actorId: string | null, requestOrg: string | null, live: Record<string, unknown>,
+  ): Promise<ExecutionContext>;
   /** The values `object` declares closed on `field` (`closedStates[field]`). */
   closedValuesOf(object: string, field: string): string[];
   /**
@@ -139,6 +152,13 @@ export interface RestoreAt {
   readonly movedTest: boolean;
   /** The person who rejected or recalled; `null` where the platform did. */
   readonly actorId: string | null;
+  /**
+   * This call moved the request on from `pending` itself, by the conditional
+   * update of its row. A restore is made as a request ends, so the trail of
+   * one that was `pending` until now holds no `restore` row, and it is not
+   * asked for.
+   */
+  readonly claimedFromPending?: boolean;
 }
 
 /** The field-keyed record of a restore, as `restore_outcome` stores it. */
@@ -150,14 +170,19 @@ export function restoreSwitchedOff(request: Record<string, any>): boolean {
   return isPlainObject(config) && config.restorePriorValues === false;
 }
 
-/** The requests of `request`'s approval on its record, oldest first, read as the system. */
-async function approvalRequests(host: PriorValuesRestoreHost, request: Record<string, any>): Promise<unknown[]> {
+/**
+ * The requests of `request`'s approval on its record, oldest first: those of
+ * the record's requests as `read`, or, where the record has more than that
+ * read took, read by themselves as the system.
+ */
+async function approvalRequests(host: PriorValuesRestoreHost, request: Record<string, any>, read: RequestsOnRecord): Promise<Record<string, any>[]> {
   const scope = request.root_run_id
     ? { root_run_id: request.root_run_id }
     : request.flow_run_id ? { flow_run_id: request.flow_run_id } : { id: request.id };
-  const rows = await host.engine.find('sys_approval_request', {
+  const [column, key] = Object.entries(scope)[0];
+  const rows = !read.partial ? read.rows.filter((r) => String(r[column] ?? '') === String(key)) : await host.engine.find('sys_approval_request', {
     where: { object_name: request.object_name, record_id: request.record_id, ...scope },
-    fields: ['id', 'created_at', HELD_READINGS_COLUMN],
+    fields: ['id', 'created_at', 'payload_json', HELD_READINGS_COLUMN],
     orderBy: [{ field: 'created_at', order: 'desc' }],
     limit: APPROVAL_SCAN_LIMIT,
     context: host.systemContext,
@@ -185,52 +210,82 @@ async function hasRestoreRow(host: PriorValuesRestoreHost, requestId: string): P
 
 /** The decision for one reading of the record: what to write, and what each field becomes. */
 function decide(
-  prior: Record<string, unknown>,
+  prior: PutBackSet,
+  /** The fields that are put back together or not at all. */
+  together: readonly Together[],
   live: Record<string, any>,
-  opening: Record<string, unknown> | undefined,
-  movedTest: boolean,
+  moved: (field: string) => boolean,
   types: Record<string, FieldValueDef>,
   closed: (field: string) => string[],
+  /** Fields a write was refused for, since a `readonlyWhen` holds on them. */
+  locked: ReadonlySet<string>,
+  /** Fields a write was refused for, since their unit is not taken any more. */
+  refused: ReadonlySet<string>,
 ): { write: Record<string, unknown>; fields: RestoreFieldOutcomes } {
   const write: Record<string, unknown> = {};
   const fields: RestoreFieldOutcomes = {};
-  for (const [field, value] of Object.entries(prior)) {
-    const type = types[field];
-    if (value != null && closed(field).includes(String(value))) {
-      fields[field] = 'closed_value';
+  const isClosed = (field: string) => prior[field].value != null && closed(field).includes(String(prior[field].value));
+  const there = (field: string) => sameFieldValue(types[field], live[field], prior[field].value);
+  // What one member of a group cannot do, none does.
+  const verdicts = new Map(together.map((group): [Together, ApprovalRestoreSkipReason | undefined] => [group,
+    group.fields.some((f) => (isClosed(f) || refused.has(f)) && !there(f)) ? 'closed_value'
+      // A member that somebody changed is theirs, also where it reads its prior value.
+      : group.stays || group.fields.some(moved) ? 'moved'
+        : [...group.fields, ...Object.keys(group.beside)].some((f) => locked.has(f)) ? 'not_landed' : undefined]));
+  for (const [field, { value }] of Object.entries(prior)) {
+    const group = together.find((one) => one.fields.includes(field) || one.outputs.includes(field));
+    const skipped = group ? verdicts.get(group)
+      : isClosed(field) || (refused.has(field) && !there(field)) ? 'closed_value'
+        : !there(field) && moved(field) ? 'moved' : undefined;
+    if (skipped) {
+      fields[field] = skipped;
       continue;
     }
-    if (sameFieldValue(type, live[field], value)) {
-      fields[field] = 'restored';
-      continue;
-    }
-    // No reading of the field as the request opened: a change since cannot be
-    // told apart, so it is not discarded.
-    if (movedTest && (!opening || !(field in opening) || !sameFieldValue(type, live[field], opening[field]))) {
-      fields[field] = 'moved';
-      continue;
-    }
-    write[field] = value;
+    if (!there(field)) write[field] = value;
     fields[field] = 'restored';
   }
+  for (const { fields: members, beside } of together) if (members.some((f) => f in write)) Object.assign(write, { ...beside, ...write });
   return { write, fields };
 }
 
 /**
  * The guard a conditional update names its row by, beside the id: the stamp
- * as read, else the written fields as read; `undefined` where there is no
- * stamp and a written field's value as read is not a primitive, which no
- * condition can name.
+ * as read, else the written fields as read, each number with its unit and each
+ * unit with its numbers; `undefined` where there is no stamp and a value of
+ * these as read is not a primitive, which no condition can name.
  */
-function guardOf(live: Record<string, any>, write: Record<string, unknown>): Record<string, unknown> | undefined {
+function guardOf(live: Record<string, any>, write: Record<string, unknown>, units: readonly UnitGroup[]): Record<string, unknown> | undefined {
   if (live.updated_at != null) return { updated_at: live.updated_at };
   const guard: Record<string, unknown> = {};
-  for (const field of Object.keys(write)) {
+  const beside = units.map(inputsOf).filter((members) => members.some((f) => f in write)).flat();
+  for (const field of new Set([...Object.keys(write), ...beside])) {
     const v = live[field];
     if (v === null || v === undefined || ['string', 'number', 'boolean'].includes(typeof v)) guard[field] = v ?? null;
     else return undefined;
   }
   return guard;
+}
+
+/**
+ * The engine's refusals of a number in its unit or currency, each naming the
+ * field: a retired unit, an unknown one, none, one of another dimension, one
+ * with no factor; no currency, one with no exchange rate, no home currency.
+ */
+const UNIT_REFUSALS: ReadonlySet<unknown> = new Set([
+  'ERR_UNIT_CODE_RETIRED', 'ERR_UNIT_CODE_UNKNOWN', 'ERR_UNIT_CODE_REQUIRED', 'ERR_UNIT_DIMENSION_MISMATCH', 'ERR_UNIT_FACTOR_MISSING',
+  'ERR_CURRENCY_CODE_REQUIRED', 'ERR_EXCHANGE_RATE_MISSING', 'ERR_HOME_CURRENCY_UNSET',
+]);
+
+/** The fields of `object` that a write refused for a unit cannot write: the unit and all the numbers in it. */
+function unitFieldsRefusedBy(err: any, object: string, units: readonly UnitGroup[]): string[] {
+  if (!UNIT_REFUSALS.has(err?.code) || err.object !== object || typeof err.field !== 'string') return [];
+  const members = units.map((g) => [...inputsOf(g), ...g.numbers.flatMap((n) => n.outputs)]).filter((all) => all.includes(err.field)).flat();
+  return [err.field, ...members];
+}
+
+/** The fields a strict write was refused for, since a `readonlyWhen` holds on them (`ERR_READONLY_FIELD_REJECTED`). */
+function lockedFieldsOf(err: any): string[] {
+  return err?.code === 'ERR_READONLY_FIELD_REJECTED' && Array.isArray(err.fields) ? err.fields.filter((f: unknown): f is string => typeof f === 'string') : [];
 }
 
 /**
@@ -411,16 +466,25 @@ export async function restorePriorValues(
   if (!requestId || !object || !recordId) return undefined;
 
   let prior: Record<string, unknown> | null | undefined;
-  let overlap: OverlappingApprovals | undefined;
+  /** The approval's requests, oldest first, where its own set is read. */
+  let requests: Record<string, any>[] = [];
+  /** What the approvals beside it read of the record. */
+  let beside: readonly Moment[] = [];
+  /** What to put back, where that is not its own set alone. */
+  let overlap: ((live: Record<string, unknown>) => PutBack) | undefined;
   /** The answer where the approval's own set is not recorded and nothing else is put back. */
   let unrecorded: ApprovalRestoreOutcome | undefined;
   try {
-    if (await hasRestoreRow(host, requestId)) return undefined;
-    overlap = await overlappingApprovals(host, request);
+    if (!at.claimedFromPending && await hasRestoreRow(host, requestId)) return undefined;
+    const onRecord = await requestsOnRecordOf(host, request);
+    const others = await overlappingApprovals(host, request, onRecord);
+    beside = others?.readings ?? [];
+    overlap = others?.valuesFor;
     // The switch is the node's own (R6): the fields of an approval that left
     // them to this one are put back all the same.
     if (!restoreSwitchedOff(request)) {
-      const carry = carriedPriorValues(await approvalRequests(host, request));
+      requests = await approvalRequests(host, request, onRecord);
+      const carry = carriedPriorValues(requests);
       if (!carry || carry.carried === undefined) {
         const notRecorded = carry?.unrecorded ?? 'opened_before_recording';
         host.logger?.warn?.('[approvals] the request ended without its approval and its prior values are not recorded: its own changes were not put back', {
@@ -456,19 +520,25 @@ export async function restorePriorValues(
     return closedCache.get(field)!;
   };
 
+  const units = unitGroupsOf(host.engine, object, statusField);
+  const openedAt = Date.parse(String(requests[0]?.created_at ?? request.created_at));
+  const opening = held.opening_reading;
+  const { fields: declared } = (host.engine.getSchema?.(object) ?? {}) as { fields?: Record<string, { readonlyWhen?: unknown } | undefined> };
+  const unitMembers = new Set(units.flatMap(inputsOf));
+  const locked = new Set<string>();
+  const refused = new Set<string>();
+  /** A lock on a number or its unit is asked for by the write itself. */
+  let strict = true;
+
   let fields: RestoreFieldOutcomes = {};
   // The set the last decision was made on: the held set, grown in the window.
-  let set: Record<string, unknown> = prior;
+  let set: PutBackSet = {};
   let wrote = false;
   let refusal: string | undefined;
   let refusalCause: RestoreRefusalCause = 'app';
   let refusedBy: unknown;
+  let context: ExecutionContext | undefined;
   try {
-    const context = markedAsOwnWrite(
-      await host.writeContext(object, recordId, at.actorId, request.organization_id ?? null),
-      requestId,
-      await ownFlowOf(host, request, log),
-    );
     for (let attempt = 1; ; attempt++) {
       // A read that throws is the platform's cause too: no rule or hook of
       // the app refused a write that was never issued.
@@ -478,30 +548,63 @@ export async function restorePriorValues(
         refusal = RESTORE_PLATFORM_REFUSALS.unreadable;
         break;
       }
-      set = prior;
       // [R8 ▲9] A request that ends in its revise window grows the set by the
       // window's first changes, as a recall from the window grew it.
+      let putBack: PutBack;
       if (overlap) {
-        set = overlap.valuesFor(live);
-      } else if (inWindow && held.send_back_reading) {
+        putBack = overlap(live);
+      } else {
         const kind = heldFieldKindOf(host.engine, object, statusField) ?? Object.keys(live);
-        set = (grownPriorValues(prior, held.send_back_reading, live, kind) as Record<string, unknown>) ?? prior;
+        const own = (inWindow && grownPriorValues(prior, held.send_back_reading, live, kind)) || prior;
+        putBack = putBackOf(requests, own, openedAt, Object.keys(own).filter((f) => !(f in prior!)));
+        putBack = { ...putBack, readings: [...putBack.readings, ...beside].sort(byTime) };
       }
       // [R5] An empty set (the save changed only the status mirror field or
       // stamped fields) restores nothing: no row, no outcome.
-      if (Object.keys(set).length === 0) return unrecorded;
-      const decided = decide(set, live, held.opening_reading, at.movedTest, types, closed);
+      if (Object.keys(putBack.set).length === 0) return unrecorded;
+      // No reading of the field as the request opened: a change since cannot be
+      // told apart, so it is not discarded.
+      const moved = (field: string) =>
+        at.movedTest && (!opening || !(field in opening) || !sameFieldValue(types[field], live[field], opening[field]));
+      const paired = withUnits(putBack, live, units, (f, a, b) => sameFieldValue(types[f], a, b), moved);
+      set = paired.set;
+      const decided = decide(set, paired.together, live, moved, types, closed, locked, refused);
       fields = decided.fields;
       if (Object.keys(decided.write).length === 0) break;
-      const guard = guardOf(live, decided.write);
+      const guard = guardOf(live, decided.write, units);
       if (!guard) {
         refusalCause = 'unguarded';
         refusal = RESTORE_PLATFORM_REFUSALS.unguarded;
         break;
       }
-      const changed = await host.engine.update(object, decided.write, {
-        where: { id: recordId, ...guard }, multi: true, context,
-      });
+      const lockable: boolean = strict && paired.together.some((one) => [...one.fields, ...Object.keys(one.beside)].some((f) => f in decided.write && declared?.[f]?.readonlyWhen));
+      // Asked once, off the first reading, for every attempt.
+      context ??= markedAsOwnWrite(
+        await host.writeContext(object, recordId, at.actorId, request.organization_id ?? null, live),
+        requestId,
+        await ownFlowOf(host, request, log),
+      );
+      let changed: unknown;
+      try {
+        changed = await host.engine.update(object, decided.write, {
+          where: { id: recordId, ...guard }, multi: true, context, ...(lockable ? { strictReadonlyWrites: true } : {}),
+        });
+      } catch (err: any) {
+        const ofUnit = unitFieldsRefusedBy(err, object, units).filter((f) => !refused.has(f));
+        if (ofUnit.length > 0) {
+          for (const f of ofUnit) refused.add(f);
+          attempt -= 1;
+          continue;
+        }
+        const found: string[] = lockable ? lockedFieldsOf(err) : [];
+        if (found.length === 0) throw err;
+        // Locked fields outside a group are left out by the write itself, and read back as not landed.
+        const members: string[] = found.filter((f) => unitMembers.has(f) && !locked.has(f));
+        strict = members.length > 0;
+        for (const f of members) locked.add(f);
+        attempt -= 1;
+        continue;
+      }
       if (typeof changed !== 'number' || changed > 0) {
         wrote = true;
         break;
@@ -511,6 +614,7 @@ export async function restorePriorValues(
         refusal = RESTORE_PLATFORM_REFUSALS.kept_changing;
         break;
       }
+      strict = true;
     }
   } catch (err: any) {
     refusalCause = 'app';
@@ -526,7 +630,7 @@ export async function restorePriorValues(
   } else if (wrote) {
     try {
       const after = await readRecord(host, object, recordId);
-      for (const [field, value] of Object.entries(set)) {
+      for (const [field, { value }] of Object.entries(set)) {
         if (fields[field] !== 'restored') continue;
         if (!after || !sameFieldValue(types[field], after[field], value)) fields[field] = 'not_landed';
       }

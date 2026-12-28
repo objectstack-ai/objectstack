@@ -316,8 +316,9 @@ describe('object-grid `conditionalFormatting` — the members read inside ONE ru
     const tr = rowOf('Both');
     expect(tr.style.backgroundColor).toBe('rgb(11, 11, 11)');
     // Not a merge: the second rule's `textColor` never lands, because the
-    // second rule is never consulted.
-    expect(tr.style.color).toBe('');
+    // second rule is never consulted. The first names no text colour, so the
+    // row takes the ink that reads on its fill (objectstack#45049).
+    expect(tr.style.color).toBe('#ffffff');
   });
 
   it('SKIPS a rule carrying no predicate member at all, rather than reading it as always-true', () => {
@@ -348,12 +349,25 @@ describe('object-grid — the two decoration keys reach the SAME row and neither
     renderGrid([{ id: '1', name: 'Decorated', status: 'open' }], {
       rowColor: { field: 'status', colors: { open: 'green' } },
       conditionalFormatting: [
-        { condition: "record.status == 'open'", backgroundColor: 'rgb(13, 13, 13)' },
+        { condition: "record.status == 'open'", borderColor: 'rgb(13, 13, 13)' },
       ],
     });
 
     const tr = rowOf('Decorated');
     expect(tr.className).toContain('var(--color-green-100)');
+    expect(tr.style.borderColor).toBe('rgb(13, 13, 13)');
+  });
+
+  it('a rule that sets a fill takes the place of the `rowColor` tint on the whole row (objectstack#45049)', () => {
+    renderGrid([{ id: '1', name: 'Decorated', status: 'open' }], {
+      rowColor: { field: 'status', colors: { open: 'green' } },
+      conditionalFormatting: [
+        { condition: "record.status == 'open'", backgroundColor: 'rgb(13, 13, 13)' },
+      ],
+    });
+
+    const tr = rowOf('Decorated');
+    expect(tr.className).not.toContain('var(--color-green-100)');
     expect(tr.style.backgroundColor).toBe('rgb(13, 13, 13)');
   });
 

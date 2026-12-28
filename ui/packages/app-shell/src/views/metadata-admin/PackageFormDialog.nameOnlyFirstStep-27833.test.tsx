@@ -19,10 +19,15 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PackageFormDialog } from './PackageFormDialog';
 import { t, tFormat } from './i18n';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 vi.mock('./i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -80,18 +85,19 @@ describe('the first step asks only for a name (objectstack#27833)', () => {
     expect(screen.getByTestId('package-form-derived-summary')).toHaveTextContent(
       tFormat('engine.packages.create.derivedSummary', 'en-US', {
         id: 'com.field-service',
-        namespace: 'field_service',
+        namespace: 'fs',
       }),
     );
     expect(f.toggle()).toHaveAttribute('aria-expanded', 'false');
 
     await user.click(f.submit());
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const posts = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST');
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const [url, init] = posts()[0] as [string, RequestInit];
     expect(url).toBe('/api/v1/packages');
     expect(JSON.parse(String(init.body)).manifest).toMatchObject({
       id: 'com.field-service',
-      namespace: 'field_service',
+      namespace: 'fs',
       name: 'Field Service',
       version: '0.1.0',
       type: 'app',
@@ -108,13 +114,13 @@ describe('the first step asks only for a name (objectstack#27833)', () => {
     const id = screen.getByRole('textbox', { name: new RegExp(label('engine.packages.create.id')) });
     const ns = screen.getByRole('textbox', { name: new RegExp(label('engine.packages.create.namespace')) });
     expect(id).toHaveValue('com.field-service');
-    expect(ns).toHaveValue('field_service');
+    expect(ns).toHaveValue('fs');
 
     await user.clear(ns);
-    await user.type(ns, 'fs');
-    expect(ns).toHaveValue('fs');
+    await user.type(ns, 'service');
+    expect(ns).toHaveValue('service');
     expect(screen.getByTestId('package-form-derived-summary')).toHaveTextContent(
-      tFormat('engine.packages.create.derivedSummary', 'en-US', { id: 'com.field-service', namespace: 'fs' }),
+      tFormat('engine.packages.create.derivedSummary', 'en-US', { id: 'com.field-service', namespace: 'service' }),
     );
   });
 

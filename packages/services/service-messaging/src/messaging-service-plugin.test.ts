@@ -112,13 +112,14 @@ describe('MessagingServicePlugin', () => {
         await new MessagingServicePlugin().init(ctx);
 
         const inbox = middlewares.filter((m) => m.object === 'sys_inbox_message');
-        expect(inbox).toHaveLength(1);
+        // The organization read gate first, then the renderer.
+        expect(inbox).toHaveLength(2);
         const row = {
             title: 'Deal won', body_md: 'Acme signed',
             keyed_text: JSON.stringify({ titleKey: 'messages.dealWonTitle', bodyKey: 'messages.dealWonBody', params: { account: 'Acme' } }),
         };
         const op: any = { operation: 'find', context: { userId: 'u1', locale: 'zh-CN' }, ast: { fields: ['title', 'body_md'] } };
-        await inbox[0].fn(op, async () => { op.result = [row]; });
+        await inbox[0].fn(op, () => inbox[1].fn(op, async () => { op.result = [row]; }));
         expect(op.result).toEqual([{ title: '赢单', body_md: 'Acme 已签约' }]);
     });
 });

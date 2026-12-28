@@ -136,21 +136,21 @@ const changes = (id: string) => (person(id)?.changes ?? []).map((c) => ({
 const EAST = ['East', 'East One', 'East Two'];
 
 describe('the people whose reach changes (ADR-0057 D1, ADR-0090 Addendum)', () => {
-  it('names what is lost, per access, and the second position to use there', () => {
-    const repairs = [['use_second_position', 'rr_lead']];
+  it('names what is lost, per access, and to assign the position there as well', () => {
+    const repairs = [['assign_in_second_unit', 'rr_lead']];
     expect(changes('pat')).toEqual([
       { access: 'read', objects: [DEAL, QUOTE], before: [...EAST, 'West', 'West One'], after: [...EAST, 'West'], gained: [], lost: ['West One'], repairs },
       { access: 'write', objects: [DEAL, OPEN, QUOTE], before: [...EAST, 'West', 'West One'], after: EAST, gained: [], lost: ['West', 'West One'], repairs },
     ]);
     // The unit a repair names is the top of the lost ones: the ones below it follow.
     const text = person('pat')!.changes[1]!.repairs[0]!.text;
-    expect(text).toContain("If the person is to reach 'West' too, assign a second position there");
-    expect(text).toContain("'rr_lead' itself cannot be assigned in two units");
+    expect(text).toContain("If the person is to reach 'West' too, assign position 'rr_lead' there as well");
+    expect(text).toContain('to prepare before the upgrade, assign a second position there');
   });
 
   it('names the common parent an assignment can be anchored at, where there is one', () => {
     expect(changes('cam').find((c) => c.access === 'write')).toMatchObject({
-      after: ['East One'], lost: ['East Two'], repairs: [['anchor_at_common_parent', 'rr_lead'], ['use_second_position', 'rr_lead']],
+      after: ['East One'], lost: ['East Two'], repairs: [['anchor_at_common_parent', 'rr_lead'], ['assign_in_second_unit', 'rr_lead']],
     });
     expect(person('cam')!.changes.at(-1)!.repairs[0]!.text).toContain("anchor that assignment at 'East'");
   });
@@ -200,6 +200,47 @@ describe('the people whose reach changes (ADR-0057 D1, ADR-0090 Addendum)', () =
     for (const id of ['sam', 'una', 'olga', 'exp', 'uma', 'rex', 'amy', 'ben']) expect(person(id)).toBeUndefined();
     expect(report.checked).toBe(18);
     expect(report.notCovered).toBe(RECORD_REACH_NOT_COVERED);
+  });
+});
+
+describe('a deployment that ran without a hierarchy resolver', () => {
+  let own: RecordReachReport;
+  const of = (id: string) => (own.people.find((p) => p.userId === id)?.changes ?? []).map((c) => ({
+    access: c.access, objects: c.objects, before: reach(c.reachBefore), after: reach(c.reachAfter), gained: reach(c.gained), lost: reach(c.lost),
+    repairs: c.repairs.map((r) => [r.kind, r.position ?? r.permissionSet]),
+  }));
+  beforeAll(async () => { own = await buildRecordReachReport({ ql: engine, nowMs: NOW, before: 'own_records' }); });
+
+  it('names everyone a declared depth begins to widen, from their own records, and the set to put back', () => {
+    // Sam and Hal are on no other list: with a resolver their reach stays.
+    const repairs = [['keep_own_records', 'rr_lead']];
+    expect(of('sam')).toEqual([
+      { access: 'read', objects: [DEAL, QUOTE], before: [], after: EAST, gained: EAST, lost: [], repairs },
+      { access: 'write', objects: [DEAL, OPEN, QUOTE], before: [], after: EAST, gained: EAST, lost: [], repairs },
+    ]);
+    const { repairs: [repair] } = own.people.find((p) => p.userId === 'sam')!.changes[0]!;
+    expect(repair).toMatchObject({ kind: 'keep_own_records', permissionSet: 'rr_lead', position: 'rr_lead' });
+    expect(repair!.text).toContain("The depth 'unit_and_below' of permission set 'rr_lead' had no effect before the upgrade");
+    expect(repair!.text).toContain("set that depth to 'own' before the upgrade");
+  });
+
+  it('names the people below on the manager chain as gained, and an assignment that has no unit to give', () => {
+    expect(of('gil').find((c) => c.access === 'read' && c.gained.includes('reports'))).toMatchObject({ before: [], gained: [...EAST, 'reports'] });
+    expect(of('lee').find((c) => c.access === 'write')).toMatchObject({
+      before: [], gained: ['Home'], lost: [], repairs: [['keep_own_records', 'rr_lead'], ['give_assignment_its_unit', 'rr_lead']],
+    });
+  });
+
+  it('an organization-wide depth needed no resolver: it is neither gained nor taken for own records', () => {
+    expect(of('olga')).toEqual([]);
+    expect(of('kim').find((c) => c.access === 'write' && c.objects.includes(DEAL))).toMatchObject({ before: ['everything'], lost: ['everything'] });
+  });
+
+  it('nobody loses anything a depth gave, and a depth that reaches no unit names nobody', () => {
+    expect(own.people.flatMap((p) => p.changes).filter((c) => c.lost && !c.reachBefore.organizationWide)).toEqual([]);
+    // Una is in no unit and her assignments name none; Rex reports to somebody and holds nothing.
+    for (const id of ['una', 'rex']) expect(of(id)).toEqual([]);
+    expect(own.checked).toBe(report.checked);
   });
 });
 
@@ -262,6 +303,30 @@ describe('a default set the deployment accepted', () => {
       reachAfter: { organizationWide: false, reports: false, units: [] },
       repairs: [expect.objectContaining({ kind: 'review_standing_set', permissionSet: 'rr_default' })],
     })]);
+  });
+});
+
+describe('rows that name no organization', () => {
+  /** The engine with one more row under `table`, as a database from before the columns were filled holds it. */
+  const withRow = (table: string, row: Record<string, unknown>) => Object.create(engine, {
+    find: { value: async (name: string, query: never) => {
+      const rows = await (engine as never as { find(o: string, q: never): Promise<unknown[]> }).find(name, query);
+      return name === table ? [...rows, { id: 'zz_unplaced', user_id: 'sam', organization_id: null, ...row }] : rows;
+    } },
+  });
+
+  it.each([
+    ['sys_user_position', { position: 'rr_lead', business_unit_id: 'bu_east' }],
+    ['sys_member', { role: 'member' }],
+    ['sys_user_permission_set', { permission_set: 'rr_lead' }],
+  ])('%s: the list refuses and says what to run, rather than leaving the person out', async (table, row) => {
+    await expect(buildRecordReachReport({ ql: withRow(table, row), nowMs: NOW })).rejects
+      .toThrow(new RegExp(`cannot be made: 1 row\\(s\\) of ${table} name no organization.*os migrate organization-ownership`));
+  });
+
+  it('one that is outside its dates holds nothing and stops nothing', async () => {
+    const ql = withRow('sys_user_position', { position: 'rr_lead', valid_until: '2026-01-01T00:00:00.000Z' });
+    expect(await buildRecordReachReport({ ql, nowMs: NOW })).toEqual(await run());
   });
 });
 

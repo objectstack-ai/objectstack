@@ -19,6 +19,8 @@ import {
   type ParamCollectionHandler,
   type ResultDialogHandler,
 } from '@object-ui/core';
+import { usePreviewMode } from '../context/previewModeFlag.js';
+import { useDesignModeHold } from '../context/designModeHold.js';
 import { useActionRunnerDisplayLocale, useActionRunnerTenantCurrency, useActionRunnerTranslator } from '../context/actionRunnerTranslator.js';
 
 export interface UseActionRunnerOptions {
@@ -75,6 +77,8 @@ export function useActionRunner(
   const displayLocale = useActionRunnerDisplayLocale();
   // Their no-argument `currency` holes in the tenant default currency.
   const tenantCurrency = useActionRunnerTenantCurrency();
+  // A runner built by a block of a design / preview surface (objectstack#46307).
+  const previewing = usePreviewMode();
 
   const runner = useMemo(() => {
     const r = new ActionRunner(context);
@@ -87,9 +91,11 @@ export function useActionRunner(
     if (onNavigate) r.setNavigationHandler(onNavigate);
     if (onParamCollection) r.setParamCollectionHandler(onParamCollection);
     if (onResultDialog) r.setResultDialogHandler(onResultDialog);
+    if (previewing) r.holdForPreview();
     return r;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(context)]);
+  }, [JSON.stringify(context), previewing]);
+  useDesignModeHold(runner);
 
   const execute = useCallback(
     async (action: ActionDef): Promise<ActionResult> => {
@@ -102,7 +108,7 @@ export function useActionRunner(
         setResult(actionResult);
 
         if (!actionResult.success) {
-          setError(actionResult.error || 'Action failed');
+          setError(actionResult.error || translate('actions.failed', { defaultValue: 'Action failed' }));
         }
 
         return actionResult;
@@ -116,7 +122,7 @@ export function useActionRunner(
         setLoading(false);
       }
     },
-    [runner]
+    [runner, translate]
   );
 
   const updateContext = useCallback(

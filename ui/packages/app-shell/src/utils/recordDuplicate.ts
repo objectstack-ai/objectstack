@@ -36,7 +36,7 @@ import {
   stateMachineInitialValues,
   withoutDeniedFields,
 } from '@object-ui/core';
-import { fileIdOf } from '@object-ui/fields';
+import { MASKED_FIELD_TYPES, fileIdOf } from '@object-ui/fields';
 import { createKeepsField, optionListDefault } from '@object-ui/plugin-form/core';
 import { FILE_REFERENCE_TYPES } from '@objectstack/spec/browser-safe';
 import { getRecordDisplayName } from './index.js';
@@ -60,9 +60,6 @@ interface FieldDef {
   defaultValue?: unknown;
   [key: string]: unknown;
 }
-
-/** Types whose read answers a placeholder, never the stored value. */
-const PLACEHOLDER_TYPES: ReadonlySet<string> = new Set(['password', 'secret']);
 
 /** Types whose value is a record id, served as the record when it is expanded. */
 const REFERENCE_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail', 'user', 'tree']);
@@ -139,6 +136,33 @@ function startingState(object: DuplicableObject, name: string, def: FieldDef): {
   return { value: initial?.size === 1 ? [...initial][0] : undefined, seeded: false };
 }
 
+/**
+ * The records a copy of `record` becomes a child of (objectstack#45676): the
+ * ones its `master_detail` fields point at, which own it. With none declared,
+ * the ones its form's single-value lookups point at, less those whose related
+ * list is off. The first rule is `findRelationshipField`'s preference
+ * (`@object-ui/plugin-form`), the second the related lists' own. An unset
+ * field names no parent.
+ */
+export function duplicateParents(
+  object: DuplicableObject,
+  record: Record<string, unknown>,
+): Array<{ o: string; i: string }> {
+  const defs = fieldDefsOf(object.fields);
+  const owning = Object.keys(defs).filter((name) => defs[name]?.type === 'master_detail');
+  const names = owning.length > 0
+    ? owning
+    : recordFormFieldNames(object.fields, 'create').filter((name) =>
+        defs[name]?.type === 'lookup' && defs[name].multiple !== true && defs[name].relatedList !== false);
+  return names.flatMap((name) => {
+    const target = defs[name].reference;
+    const id = storedReference(record[name]);
+    return typeof target === 'string' && target !== '' && (typeof id === 'string' || typeof id === 'number') && id !== ''
+      ? [{ o: target, i: String(id) }]
+      : [];
+  });
+}
+
 export interface RecordDuplicateDraft {
   /** The create form's opening values, by field. */
   values: Record<string, unknown>;
@@ -176,7 +200,8 @@ export function buildRecordDuplicate(opts: {
 
     const held = source[name];
     if (isEmpty(held) || unique.has(name)) continue;
-    if (PLACEHOLDER_TYPES.has(def.type ?? '') || isMaskedValue(def, held)) continue;
+    // A masked type's read answers a placeholder, never the stored value.
+    if (MASKED_FIELD_TYPES.has(def.type ?? '') || isMaskedValue(def, held)) continue;
     if (!kept()) continue;
     const value = storedValue(def, held);
     if (!isEmpty(value)) values[name] = value;

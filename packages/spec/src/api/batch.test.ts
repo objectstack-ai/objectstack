@@ -111,7 +111,7 @@ describe('BatchUpdateRequestSchema', () => {
   // [#3939] The count bounds moved OUT of the schema. They were a second source
   // of truth that never matched reality: the schema said 1..200 while the routes
   // enforced nothing, and the one route that did cap read the constructed
-  // `RestServerConfig.batch.maxBatchSize` (1..1000, default 200) instead. The
+  // `RestServerConfig.batch.maxBatchSize` (1..1000, default 501) instead. The
   // cap is now enforced at the route from that config, and the schema carries
   // shape only.
   //

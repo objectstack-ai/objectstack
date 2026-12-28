@@ -4,7 +4,7 @@
  * The Studio action list's Object Name column and the dataset list's Object
  * column named the object by its machine name while the object list named it
  * by its label. The cell now reads the object catalog and shows the label, in
- * the reader's language, with the machine name on its tooltip.
+ * the reader's language, and keeps the machine name off its tooltip.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -28,6 +28,7 @@ vi.mock('./useMetadata', () => ({
   useMetadataClient: () => client,
 }));
 
+import { objectCell } from './objectCell';
 import { ObjectValueCell } from './objectNameCell';
 import { resolveResourceConfig } from './registry';
 import { registerBuiltinAnchors } from './anchors';
@@ -49,17 +50,17 @@ function renderCells(language: 'en' | 'zh', values: unknown[]) {
 }
 
 describe('the action and dataset lists name an object by its label', () => {
-  it('a zh reader reads the zh label, the machine name on the tooltip', async () => {
+  it('a zh reader reads the zh label, and the machine name nowhere', async () => {
     renderCells('zh', ['bao_xiu']);
     const named = await screen.findByText('报修单');
-    expect(named).toHaveAttribute('title', 'bao_xiu');
+    expect(named).not.toHaveAttribute('title');
     expect(screen.queryByText('bao_xiu')).toBeNull();
   });
 
   it('an en reader reads the label in English; a plain string label reads as is', async () => {
     renderCells('en', ['bao_xiu', 'contract']);
-    expect(await screen.findByText('Repair ticket')).toHaveAttribute('title', 'bao_xiu');
-    expect(screen.getByText('Contract')).toHaveAttribute('title', 'contract');
+    expect(await screen.findByText('Repair ticket')).toBeInTheDocument();
+    expect(screen.getByText('Contract')).toBeInTheDocument();
   });
 
   it('every row of one list shares one catalog read', async () => {
@@ -97,5 +98,26 @@ describe('the action and dataset lists name an object by its label', () => {
     const config = resolveResourceConfig('sharing_rule');
     expect(config.listCells?.object?.render).toBe(resolveResourceConfig('dataset').listCells?.object?.render);
     expect(config.listCells?.sharedWith?.render).toBeTypeOf('function');
+  });
+
+  it('the view type registers the cell on its `object` column', async () => {
+    await import('../../services/builtinComponents');
+    expect(resolveResourceConfig('view').listCells?.object?.render).toBe(objectCell);
+  });
+
+  it("the view type's Type column names the view type in the reader's language, a type with no name as stored", async () => {
+    await import('../../services/builtinComponents');
+    const cell = resolveResourceConfig('view').listCells?.type?.render;
+    const draw = (item: Record<string, unknown>) => cell?.(undefined, item);
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }}>
+        <div data-testid="grid">{draw({ viewKind: 'list', config: { type: 'grid' } })}</div>
+        <div data-testid="own">{draw({ type: 'my_type' })}</div>
+        <div data-testid="none">{draw({})}</div>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('grid')).toHaveTextContent('表格 / 列表'));
+    expect(screen.getByTestId('own')).toHaveTextContent('my_type');
+    expect(screen.getByTestId('none')).toHaveTextContent('—');
   });
 });

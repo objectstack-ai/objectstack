@@ -64,8 +64,17 @@ import type {
   ExplainAdjustment,
 } from '@objectstack/spec/security';
 import type { PermissionSetCellSummary } from '@objectstack/spec/contracts';
-import { isCustomSharingModel } from '@objectstack/spec/data';
+import {
+  controlledByParentMasterOf,
+  defaultVisibilityReach,
+  isCompanySharingModel,
+  isCustomSharingModel,
+  type CustomSharingModel,
+  type DefaultVisibilityReach,
+} from '@objectstack/spec/data';
 import { installedManifestsOf, pairsOf } from '@objectstack/metadata-core';
+import { resolveCompanyCoverages, resolvePostCompanies } from '../post-companies.js';
+import { recordsNameACompany } from './company-reach.js';
 import {
   positionGrantedSets,
   type PositionAdjustmentRead,
@@ -148,6 +157,10 @@ export async function proposedPositionGrantedSets(
  *  - `permission_set` — one set's definition now (the catalog's) and as
  *    edited (the adjustment door's derivation);
  *  - `sharing_model` — one object's default visibility now and as proposed.
+ *    An "own company" value counts as sharing serves it: where the records of
+ *    the object name no company it adds nothing, and what is left of it is the
+ *    owner's or everyone's. Such a value can be in force after an upgrade of the
+ *    app; proposing one there is the caller's to refuse, as the save does.
  */
 export type AccessImpactPlan =
   | {
@@ -304,14 +317,24 @@ interface Folded {
   fields: Record<string, { readable: boolean; editable: boolean }>;
   tabs: Record<string, string>;
   systemPermissions: Set<string>;
+  /** The objects some held set names `allowDeleteOwn` on, by its own entry. */
+  ownDeleteStated: Set<string>;
 }
 
+/**
+ * One person's whole held sets, folded. The capabilities those sets give go
+ * with them, so the object map withholds what an object's own
+ * `requiredPermissions` refuse the person.
+ */
 function fold(sets: readonly Definition[], source: EffectiveObjectPermissionsSchemaSource): Folded {
+  const systemPermissions = new Set(sets.flatMap((s) => strings(s.systemPermissions)));
   return {
-    objects: buildEffectiveObjectPermissions(sets as any, source) as unknown as Record<string, AnyRecord>,
+    objects: buildEffectiveObjectPermissions(sets as any, { ...source, heldCapabilities: systemPermissions }) as unknown as Record<string, AnyRecord>,
     fields: buildEffectiveFieldPermissions(sets as any),
     tabs: foldTabs(sets),
-    systemPermissions: new Set(sets.flatMap((s) => strings(s.systemPermissions))),
+    systemPermissions,
+    ownDeleteStated: new Set(sets.flatMap((s) => (isRecord(s.objects) ? Object.entries(s.objects) : [])
+      .filter(([, entry]) => isRecord(entry) && entry.allowDeleteOwn === true).map(([object]) => object))),
   };
 }
 
@@ -405,7 +428,53 @@ function takenBy(before: Readonly<Definition>, after: Readonly<Definition>): Tou
   return taken;
 }
 
-function compare(before: Folded, after: Folded, touched: Touched): { lost: AccessImpactDeltaParsed; gained: AccessImpactDeltaParsed } {
+/** What `modifyAllRecords` grants on its own (`objectPermissionGrants`, and the read of every record). */
+const MODIFY_ALL_IMPLIES: ReadonlySet<string> = new Set([
+  'viewAllRecords', 'allowRead', 'allowEdit', 'allowDelete', 'allowDeleteOwn', 'allowTransfer', 'allowRestoreOwnDeleted', 'manageRecycleBin',
+]);
+
+/**
+ * Whether the entry gives `cell`, stated, through `modifyAllRecords`, or (the
+ * own-record delete) through `allowDelete`, which implies it. A capability the
+ * person loses lowers `modifyAllRecords` to the plain cells it still
+ * gives, so a cell stated on one side only is no change by itself.
+ */
+const givesCell = (entry: AnyRecord, cell: string): boolean =>
+  entry[cell] === true || (entry.modifyAllRecords === true && MODIFY_ALL_IMPLIES.has(cell))
+  || (cell === 'allowDeleteOwn' && entry.allowDelete === true);
+
+/**
+ * [ADR-0148 D2] Whether the person holds `allowDeleteOwn` itself on `object`.
+ * Beside `allowDelete` it still gives something: a record of their own then
+ * goes with its lines, a colleague's included. The folded map cannot say it (a
+ * `modifyAllRecords` on `'*'` states the cell on every object), so the sets are
+ * asked, and the map where the object lets nobody delete.
+ */
+const holdsOwnDelete = (folded: Folded, object: string): boolean =>
+  folded.ownDeleteStated.has(object) && folded.objects[object]?.allowDeleteOwn === true;
+
+/**
+ * The objects whose rows are lines of a record of `object`: its
+ * `controlled_by_parent` details, and theirs. The master is picked as the
+ * engine's cascade picks it. The registry is read once.
+ */
+function linesReader(source: EffectiveObjectPermissionsSchemaSource): (object: string) => readonly string[] {
+  let masters: Array<{ line: string; master: unknown }> | undefined;
+  return (object) => {
+    masters ??= ((source.allSchemas?.() ?? []) as readonly any[]).flatMap((schema) => {
+      if ((schema?.sharingModel ?? schema?.security?.sharingModel) !== 'controlled_by_parent') return [];
+      const field = controlledByParentMasterOf(schema.fields)?.field;
+      return field === undefined ? [] : [{ line: String(schema.name), master: schema.fields[field].reference }];
+    });
+    const found = [object];
+    for (const at of found) for (const { line, master } of masters) if (master === at && !found.includes(line)) found.push(line);
+    return found.slice(1);
+  };
+}
+
+function compare(
+  before: Folded, after: Folded, touched: Touched, linesOf: (object: string) => readonly string[],
+): { lost: AccessImpactDeltaParsed; gained: AccessImpactDeltaParsed } {
   const lost = emptyDelta();
   const gained = emptyDelta();
   const objects = new Set([...Object.keys(before.objects), ...Object.keys(after.objects)]);
@@ -417,8 +486,18 @@ function compare(before: Folded, after: Folded, touched: Touched): { lost: Acces
     const l: string[] = [];
     const g: string[] = [];
     for (const cell of cells) {
-      if (b[cell] === true && a[cell] !== true) l.push(cell);
-      if (a[cell] === true && b[cell] !== true) g.push(cell);
+      if (b[cell] === true && !givesCell(a, cell)) l.push(cell);
+      if (a[cell] === true && !givesCell(b, cell)) g.push(cell);
+    }
+    // `givesCell` reads `allowDelete` as this cell too, so it cannot see the key
+    // itself come or go beside it. That is a change where the record has lines
+    // the person cannot delete by a grant of their own.
+    const holds = holdsOwnDelete(after, object);
+    if (holds !== holdsOwnDelete(before, object)) {
+      const without = (holds ? before : after).objects;
+      const side = holds ? g : l;
+      if (!side.includes('allowDeleteOwn')
+        && linesOf(object).some((line) => !objectPermissionGrants(without[line] as EffectiveObjectPermission | undefined, 'allowDelete'))) side.push('allowDeleteOwn');
     }
     if (l.length) lost.objects.push({ object, cells: l.sort() });
     if (g.length) gained.objects.push({ object, cells: g.sort() });
@@ -525,15 +604,38 @@ interface PersonOutcome {
   recordRules?: RecordRuleComparison;
 }
 
-/** The record baseline a default visibility gives: private, read or public. */
-const RECORD_EFFECT: Record<string, 'private' | 'read' | 'public'> = {
-  private: 'private', public_read: 'read', public_read_write: 'public', controlled_by_parent: 'public',
+type RecordVisibility = AccessImpactDeltaParsed['records'][number]['from'];
+
+/** Who reads and who changes the records of the object, as one person meets it. */
+interface RecordReach {
+  readonly read: DefaultVisibilityReach;
+  readonly write: DefaultVisibilityReach;
+}
+
+/** The answer's word for a reach. Nobody changes what they do not read, so the rest cannot occur. */
+const RECORD_VISIBILITY_OF: Readonly<Record<string, RecordVisibility>> = {
+  '0 0': 'private', '1 0': 'company_read', '1 1': 'company_read_write', '2 0': 'read', '2 1': 'read_company_write', '2 2': 'public',
 };
-const EFFECT_RANK = { private: 0, read: 1, public: 2 } as const;
+const recordVisibilityOf = ({ read, write }: RecordReach): RecordVisibility => RECORD_VISIBILITY_OF[`${read} ${write}`]!;
+
+/** Whom an "own company" default reaches: everyone below two companies, else those whose units have a company. */
+type OwnCompanyReach = (userId: string) => 'everyone' | 'company' | 'owner';
+
+/** The one question sharing asks per request, for every candidate at once. */
+async function ownCompanyReachOf(ql: any, organizationId: string, userIds: readonly string[], nowMs: number | undefined): Promise<OwnCompanyReach> {
+  if (userIds.length === 0) return () => 'owner';
+  const [one, all] = await Promise.all([
+    resolvePostCompanies(ql, { userId: userIds[0]!, organizationId, posts: [{ unit: null }], nowMs }),
+    resolveCompanyCoverages(ql, { organizationId, unitIds: [], userIds, nowMs }),
+  ]);
+  if (one.fewerThanTwoCompanies) return () => 'everyone';
+  return (userId) => (all.ofUser(userId).companies.size > 0 ? 'company' : 'owner');
+}
 
 interface Shared {
   readonly plan: AccessImpactPlan;
   readonly source: EffectiveObjectPermissionsSchemaSource;
+  readonly linesOf: (object: string) => readonly string[];
   /** position_extension: the sets the position stops distributing, with their bodies as the person holds them. */
   readonly removed: ReadonlySet<string>;
   /** position_extension: the added sets' bodies, switched-off ones left out. */
@@ -545,6 +647,8 @@ interface Shared {
   readonly taken: Touched;
   /** One judgement per distinct resolution ({@link grantsSignature}). */
   readonly memo: Map<string, Promise<PersonOutcome>>;
+  /** sharing_model, where the value before or after names "own company" and the records name one. Absent: it adds nothing. */
+  readonly ownCompany?: OwnCompanyReach;
 }
 
 /**
@@ -553,7 +657,8 @@ interface Shared {
  * population. The posts a set is held through are left out: a record depth is
  * read from them, and no answer here reads one. People whose resolutions agree
  * on all of it share one set resolution and one fold (`Shared.memo`) — most
- * holders of a position do.
+ * holders of a position do. What "own company" reaches for the person comes
+ * from their units, not from their resolution, so the key names it beside this.
  */
 function grantsSignature(grants: UserAuthzGrants): string {
   return JSON.stringify([
@@ -564,7 +669,7 @@ function grantsSignature(grants: UserAuthzGrants): string {
 
 async function judgePerson(input: AccessImpactInput, shared: Shared, userId: string): Promise<PersonOutcome> {
   const grants = await resolveUserAuthzGrants(input.ql, userId, { tenantId: input.tenantId, nowMs: input.nowMs, withPermissionOrigins: true });
-  const key = grantsSignature(grants);
+  const key = `${shared.ownCompany?.(userId) ?? ''}${grantsSignature(grants)}`;
   let judged = shared.memo.get(key);
   if (!judged) {
     judged = judgeResolution(input, shared, userId, grants);
@@ -611,16 +716,26 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
     const folded = fold(held, shared.source);
     if (folded.objects[plan.object]?.allowRead !== true) return nobody;
     const bypass = held.filter((s) => holdsSuperuserBypass(s, plan.object, 'view'));
-    const from = RECORD_EFFECT[plan.from] ?? 'private';
-    const to = RECORD_EFFECT[plan.to] ?? 'private';
+    // Reading and changing are compared apart: a change can take one and give the other.
+    const reachOf = (value: string): RecordReach => {
+      const side = (reach: DefaultVisibilityReach): DefaultVisibilityReach => {
+        if (reach !== 1) return reach;
+        const own = shared.ownCompany?.(userId);
+        return own === 'everyone' ? 2 : own === 'company' ? 1 : 0;
+      };
+      const { read, write } = defaultVisibilityReach(value);
+      return { read: side(read), write: side(write) };
+    };
+    const from = reachOf(plan.from);
+    const to = reachOf(plan.to);
     // Only a narrower baseline takes something; a widening or no change leaves the bypass nothing to keep.
-    const narrows = EFFECT_RANK[to] < EFFECT_RANK[from];
-    // Public to read takes only write on rows the person does not own: View All never gives write,
-    // so only a Modify All holder keeps it. A narrowing to private takes read too, which either bypass keeps.
-    const writeOnly = to === 'read' && from === 'public';
-    const keepers = writeOnly ? held.filter((s) => holdsSuperuserBypass(s, plan.object, 'modify')) : bypass;
-    const kept = writeOnly ? (['modifyAllRecords'] as const) : (['viewAllRecords', 'modifyAllRecords'] as const);
-    const remaining = !narrows ? [] : keepers.flatMap((set) => (sources.get(set.name as string) ?? []).map((source) => ({
+    const takesRead = to.read < from.read;
+    const takesWrite = to.write < from.write;
+    // Where only write on rows the person does not own is taken, only a Modify All holder keeps it:
+    // View All never gives write. Read, either bypass keeps.
+    const keepers = takesRead ? bypass : takesWrite ? held.filter((s) => holdsSuperuserBypass(s, plan.object, 'modify')) : [];
+    const kept = takesRead ? (['viewAllRecords', 'modifyAllRecords'] as const) : (['modifyAllRecords'] as const);
+    const remaining = keepers.flatMap((set) => (sources.get(set.name as string) ?? []).map((source) => ({
       permissionSet: set.name as string,
       source,
       objects: [{ object: plan.object, cells: kept.filter((c) => folded.objects[plan.object]?.[c] === true) as string[] }],
@@ -630,25 +745,24 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
     const gained = emptyDelta();
     // An external member meets the owner-only floor whatever the default. Otherwise the person meets
     // the baseline raised by their bypass: Modify All reads and writes every row (public), View All
-    // reads every row but never writes one (at least read). A View All holder therefore still loses
-    // or gains write when the baseline crosses public, and a Modify All holder never changes.
+    // reads every row but never writes one. A View All holder therefore still loses or gains write,
+    // and a Modify All holder never changes.
     // A record baseline reaches only as far as the object's own verbs: without `allowEdit` (asked
-    // through the door's fold) a public baseline writes nothing, so the person meets it as read.
+    // through the door's fold) no baseline writes anything.
     // The sets do not change here, so the object's edit is the same before and after.
     if (!external) {
       const modifyAll = held.some((s) => holdsSuperuserBypass(s, plan.object, 'modify'));
       const entry = (folded.objects[plan.object] ?? folded.objects['*']) as EffectiveObjectPermission | undefined;
       const edits = objectPermissionGrants(entry, 'allowEdit');
-      const raised = (e: 'private' | 'read' | 'public') =>
-        modifyAll ? 'public' as const : bypass.length > 0 && e === 'private' ? 'read' as const : e;
-      const meets = (e: 'private' | 'read' | 'public') => {
-        const r = raised(e);
-        return !edits && r === 'public' ? 'read' as const : r;
-      };
-      const met = { from: meets(from), to: meets(to) };
-      if (met.from !== met.to) {
-        (EFFECT_RANK[met.to] < EFFECT_RANK[met.from] ? lost : gained).records.push({ object: plan.object, ...met });
-      }
+      const meets = ({ read, write }: RecordReach): RecordReach => ({
+        read: modifyAll || bypass.length > 0 ? 2 : read,
+        write: !edits ? 0 : modifyAll ? 2 : write,
+      });
+      const before = meets(from);
+      const after = meets(to);
+      const met = { object: plan.object, from: recordVisibilityOf(before), to: recordVisibilityOf(after) };
+      if (after.read < before.read || after.write < before.write) lost.records.push(met);
+      if (after.read > before.read || after.write > before.write) gained.records.push({ ...met });
     }
     const changed = !deltaIsEmpty(lost) || !deltaIsEmpty(gained);
     return { ...base, holder: true, person: { userId, changed, lost, gained, remaining: changed ? [] : remaining } };
@@ -656,7 +770,7 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
 
   const before = fold(held, shared.source);
   const folded = fold(after, shared.source);
-  const { lost, gained } = compare(before, folded, shared.touched);
+  const { lost, gained } = compare(before, folded, shared.touched, shared.linesOf);
   // The row-level rules on the objects the person reads before and after: which start, stop or change.
   const reads = (from: Folded) => (object: string) =>
     objectPermissionGrants((from.objects[object] ?? from.objects['*']) as EffectiveObjectPermission | undefined, 'allowRead');
@@ -777,7 +891,6 @@ export async function computeAccessImpact(input: AccessImpactInput): Promise<Acc
   } else {
     change = { kind: 'sharing_model', target: plan.object, ...(plan.package ? { package: plan.package } : {}) };
   }
-  const shared: Shared = { plan, source, removed, added, positionInForce, touched: touchedBy(changedSets), taken, memo: new Map() };
 
   // ── the people ──────────────────────────────────────────────────────────
   if (!tenantId) {
@@ -790,6 +903,14 @@ export async function computeAccessImpact(input: AccessImpactInput): Promise<Acc
   // A set the member baseline gives reaches every member.
   const baselineNames = new Set(input.baselinePermissionSets ?? []);
   const candidates = await readCandidates(ql, catalog, tenantId, plan, (name) => baselineNames.has(name), ceiling);
+  const ownCompany = plan.kind === 'sharing_model' && [plan.from, plan.to].some(isCompanySharingModel)
+    && recordsNameACompany(source.schemaOf?.(plan.object))
+    ? await ownCompanyReachOf(ql, tenantId, candidates.userIds, input.nowMs)
+    : undefined;
+  const shared: Shared = {
+    plan, source, linesOf: linesReader(source), removed, added, positionInForce, touched: touchedBy(changedSets), taken, memo: new Map(),
+    ...(ownCompany ? { ownCompany } : {}),
+  };
   const outcomes = (await mapConcurrent(candidates.userIds, RESOLVE_CONCURRENCY, (id) => judgePerson(input, shared, id)))
     .filter((o) => o.holder);
 
@@ -1052,7 +1173,7 @@ export function fieldsClosedByUnreadableAdjustment(
 }
 
 /** The default visibilities an object declares. */
-type DeclaredSharingModel = 'private' | 'public_read' | 'public_read_write' | 'controlled_by_parent';
+type DeclaredSharingModel = CustomSharingModel | 'controlled_by_parent';
 const isDeclaredSharingModel = (v: unknown): v is DeclaredSharingModel =>
   v === 'controlled_by_parent' || isCustomSharingModel(v);
 

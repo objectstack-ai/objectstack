@@ -139,7 +139,7 @@ describe('objectui#5827 — dataset table alignment', () => {
 
     const [dimHead, revenueHead, countHead] = headerCells();
     // A dimension is a grouping axis, never a quantity.
-    expect(dimHead.className).toContain('text-left');
+    expect(dimHead.className).toContain('text-start');
     expect(dimHead.className).not.toContain('text-right');
     expect(revenueHead.className).toContain('text-right');
     expect(countHead.className).toContain('text-right');

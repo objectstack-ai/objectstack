@@ -151,7 +151,7 @@ function ElementTextInputRenderer({ schema }: { schema: any }) {
             // (objectui#10368; the full note is on `FieldContainer`). The
             // required STATE is the input's native `required` below.
             <span
-              className="ml-0.5 text-destructive"
+              className="ms-0.5 text-destructive"
               data-required-marker="true"
               aria-hidden="true"
             >

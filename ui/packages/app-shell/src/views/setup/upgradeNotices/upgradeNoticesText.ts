@@ -19,8 +19,6 @@ export interface NoticeLabels {
   version: (pkg: string) => string | undefined;
 }
 
-const SHARING = new Set(['private', 'public_read', 'public_read_write']);
-
 /**
  * A cell value in words: allowed or not, a record scope, an app's visibility,
  * a default visibility, from the access vocabulary; a value it has no word for
@@ -30,7 +28,8 @@ export function valueText(value: unknown, c: UpgradeNoticesC): string {
   if (value === true) return c('value.allowed');
   if (value === false || value === undefined || value === null) return c('value.notAllowed');
   if (typeof value === 'string') {
-    if (SHARING.has(value)) return c(`value.${value}` as 'value.private');
+    const visibility = `value.${value}`;
+    if (isAccessWordKey(visibility)) return c(visibility);
     const scope = `scope.${value}`;
     if (isAccessWordKey(scope)) return c(scope);
     const app = `apps.${value}`;
@@ -76,6 +75,13 @@ export function subjectText(f: UpgradeFinding, c: UpgradeNoticesC, labels: Notic
   return c('subject.setCell', { set: labels.set(f.name), cell: setCellText(address, c, labels) });
 }
 
+/** What follows from an adjustment that cannot be applied, by what it adjusts. */
+const UNREADABLE_SENTENCE = {
+  permission_extension: 'sentence.unreadableSet',
+  position_extension: 'sentence.unreadablePosition',
+  object_extension: 'sentence.unreadableObject',
+} as const;
+
 /** The notice's sentence (the design's, where it gives one). */
 export function noticeSentence(f: UpgradeFinding, c: UpgradeNoticesC, labels: NoticeLabels): string {
   if (f.class === 'vendor_added_set') {
@@ -104,7 +110,7 @@ export function noticeSentence(f: UpgradeFinding, c: UpgradeNoticesC, labels: No
         : lost;
     }
     case 'unreadable':
-      return c('sentence.unreadable', { subject, reason: f.reason ?? '' });
+      return c(UNREADABLE_SENTENCE[f.type], { subject, reason: f.reason ?? '' });
     default:
       // A class this page has no sentence for: name the setting, claim nothing about it.
       return subject;

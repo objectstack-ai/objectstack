@@ -74,8 +74,8 @@
  *    is exactly the fan-out that must not sit on a write path. It is queued as
  *    a full `evaluateRule` pass, serialized behind every other queued
  *    re-grant. Under-granting for the length of that queue is the wobble the
- *    ruling already accepts, and `kernel:bootstrapped`'s backfill repairs a
- *    re-grant lost to a crash.
+ *    ruling already accepts, and the next boot runs one lost to a crash: the
+ *    rule is recorded as owed it before it is queued (`rule-pass-progress.ts`).
  *
  * ## What this costs on a bulk BU write, stated rather than hidden
  *
@@ -90,11 +90,24 @@
  * absorbs the common case (nothing granted yet → nothing to walk). The
  * asynchronous half IS coalesced per rule, so a thousand-row import collapses
  * into one re-grant pass per rule instead of a thousand.
+ *
+ * ## Inside a transaction
+ *
+ * The re-grant is queued once the transaction the write is part of has
+ * committed, so it reads the committed tree. An update or a delete can end
+ * access, so its revoke half runs once more there too, over the rules listed
+ * again (`after-commit-repeat.ts`). Both are shared by every row of one write:
+ * unlike the revoke inside the write, they read the tree as the whole write
+ * left it.
  */
 
+import { storedHookRow } from '@objectstack/core';
 import type { SharingRuleRow, SharingRuleRecipientType } from '@objectstack/spec/contracts';
+import { canHaveChanged } from './stored-change.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
+import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
+import { RULE_PASS_REMEDY, RULE_PASSES_REMEDY, RulePassUnconfirmedError } from './rule-pass-second-reading.js';
 import type { RuleSelection } from './sharing-rule-service.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
@@ -134,7 +147,7 @@ export const BU_GRAPH_OBJECTS = ['sys_business_unit', 'sys_business_unit_member'
  * filter that stops descent and blanks an inactive seed) and
  * `organization_id` (the tenant scope every BU query is predicated on).
  *
- * A patch touching none of them — a rename, a new `manager_user_id`, an icon —
+ * An update that changed none of them — a rename, a new `manager_user_id`, an icon —
  * cannot change who the rule expands to, so it is skipped. Anything this
  * cannot read confidently is treated as "might have" and recomputed.
  */
@@ -162,6 +175,8 @@ interface MinimalEngine {
     options?: { object?: string | string[]; priority?: number; packageId?: string },
   ): void;
   unregisterHooksByPackage(packageId: string): number;
+  /** `ObjectQL.runAwaitedAfterOpenUnitsCommit`; absent, no unit of work is waited for. */
+  runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>): Promise<void>;
 }
 
 /**
@@ -176,6 +191,9 @@ export type QueueReadsBusinessUnits = (rule: SharingRuleRow) => Promise<boolean>
 export interface BuTreeRecomputeRuleService {
   listEveryRule(filter: RuleSelection, context: any): Promise<SharingRuleRow[]>;
   revokeRuleGrantsForRetiredRecipients(rule: SharingRuleRow): Promise<number>;
+  oweWholePass?(ruleIds: readonly string[]): Promise<void>;
+  /** Does `rule` store rows that name its unit? Absent, none does. */
+  storesUnitRows?(rule: SharingRuleRow): boolean;
   evaluateRule(idOrName: string, context: any): Promise<unknown>;
 }
 
@@ -189,7 +207,7 @@ export interface BuTreeRecomputeRuleService {
  * a fresh pass rather than being swallowed by the one that is already past
  * reading the tree.
  */
-const pendingRegrants = new Set<string>();
+const pendingRegrants = new Map<string, { withdrawalFailed: boolean }>();
 
 /** Test seam: are any coalesced re-grants outstanding? */
 export function pendingBuTreeRegrants(): number {
@@ -199,17 +217,16 @@ export function pendingBuTreeRegrants(): number {
 /**
  * Could this write have changed a BU-tree recipient expansion?
  *
- * Inserts and deletes always could. An update is judged on the columns its
- * patch carries, and anything unreadable (a non-object payload, an absent one)
- * answers `true` — "we cannot tell" must never collapse into "nothing
- * changed", which is the direction that silently skips the revocation.
+ * Inserts and deletes always could. An update is judged on its stored row
+ * before and after ({@link canHaveChanged}), whatever an app's hook answered,
+ * and anything unreadable answers `true` — "we cannot tell" must never collapse
+ * into "nothing changed", which is the direction that silently skips the
+ * revocation.
  */
 export function writeCanChangeExpansion(objectName: string, event: string, hookCtx: any): boolean {
   if (event !== 'afterUpdate') return true;
-  const data = hookCtx?.input?.data;
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return true;
   const fields = objectName === 'sys_business_unit' ? BU_EXPANSION_FIELDS : MEMBER_EXPANSION_FIELDS;
-  return fields.some((f) => Object.prototype.hasOwnProperty.call(data, f));
+  return canHaveChanged(storedHookRow(hookCtx), hookCtx?.input?.data, fields);
 }
 
 /**
@@ -249,12 +266,18 @@ export function bindBusinessUnitTreeRecompute(
    * Queue the re-grant half for one rule, at most one pass outstanding.
    *
    * Never awaited by the caller: this is the half whose cost scales with
-   * (matched records × recipients), and a write path must not carry it.
+   * (matched records × recipients), and a write path must not carry it. Inside
+   * a transaction it is called after the commit.
    */
-  const queueRegrant = (rule: SharingRuleRow): void => {
+  const queueRegrant = (rule: SharingRuleRow, withdrawalFailed: boolean): void => {
     const ruleId = String(rule.id);
-    if (pendingRegrants.has(ruleId)) return;
-    pendingRegrants.add(ruleId);
+    const waiting = pendingRegrants.get(ruleId);
+    if (waiting) {
+      waiting.withdrawalFailed ||= withdrawalFailed;
+      return;
+    }
+    const pass = { withdrawalFailed };
+    pendingRegrants.set(ruleId, pass);
     ruleRegrantQueue.enqueue(
       async () => {
         // Released first: a BU write landing during this pass must be able to
@@ -264,6 +287,17 @@ export function bindBusinessUnitTreeRecompute(
       },
       (err: any) => {
         pendingRegrants.delete(ruleId);
+        if (err instanceof RulePassUnconfirmedError) return; // already reported, naming the rule and the remedy
+        if (pass.withdrawalFailed) {
+          reportError(
+            logger,
+            `[sharing-rule] the grants sharing rule '${String(rule.name ?? ruleId)}' no longer gives after a business-unit write could not ` +
+              'be withdrawn, and its pass in the background failed too, so people it no longer reaches may keep them ' +
+              `until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+            { rule: rule.name ?? ruleId, error: err?.message },
+          );
+          return;
+        }
         logger?.warn?.(
           '[sharing-rule] business-unit re-grant failed — recipients who moved INTO a shared subtree stay '
             + 'without access until the next reconcile (any sharing-rule write, or a restart); grants that '
@@ -274,45 +308,108 @@ export function bindBusinessUnitTreeRecompute(
     );
   };
 
+  /**
+   * Withdraw one rule's grants from the recipients it no longer reaches;
+   * `false` when that failed. Never throws: one rule failing must not stop the next, or the remaining
+   * rules' stale grants would stay in place, which is the direction this whole
+   * module exists to prevent.
+   */
+  const withdrawRetired = async (
+    rule: SharingRuleRow,
+    objectName: string,
+    event: string,
+    committed: boolean,
+  ): Promise<boolean> => {
+    try {
+      const retired = await service.revokeRuleGrantsForRetiredRecipients(rule);
+      if (retired > 0) {
+        logger?.info?.(
+          '[sharing-rule] business-unit graph changed — withdrew grants from recipients the rule no '
+            + 'longer reaches',
+          { rule: rule.name ?? rule.id, object: objectName, event, recipientsRetired: retired },
+        );
+      }
+      return true;
+    } catch (err: any) {
+      if (committed) {
+        reportError(
+          logger,
+          `[sharing-rule] a business-unit write committed, and withdrawing the grants sharing rule '${String(rule.name ?? rule.id)}' ` +
+            `no longer gives failed, so its grants may not match the rule until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+          { rule: rule.name ?? rule.id, object: objectName, event, error: err?.message },
+        );
+        return false;
+      }
+      logger?.warn?.(
+        '[sharing-rule] business-unit revocation failed inside a transaction — this rule may still grant access to '
+          + 'recipients it no longer reaches until the run after the commit, or the next reconcile',
+        { rule: rule.name ?? rule.id, object: objectName, error: err?.message },
+      );
+      return false;
+    }
+  };
+
+  /**
+   * Which halves one recompute runs, and whether the write it follows has already
+   * committed: in the run after a commit, and in the one run of a write with no transaction.
+   */
+  interface Halves { readonly revoke: boolean; readonly regrant: boolean; readonly committed: boolean }
+
+  const recompute = async (objectName: string, event: string, halves: Halves): Promise<void> => {
+    const rules = await service.listEveryRule({ activeOnly: true }, SYSTEM_CTX as any);
+    // [ADR-0170 D5] A row that names the unit is right wherever the unit is and whoever is in it.
+    const affected = (rules ?? []).filter((r) => BU_TREE_RECIPIENT_TYPES.has(r.recipient_type) && !service.storesUnitRows?.(r));
+    // [ADR-0142 D2] A queue recipient reads the BU tree exactly when its
+    // queue has a business-unit member; asked per queue rule, never assumed.
+    if (queueReadsBusinessUnits) {
+      for (const r of rules ?? []) {
+        if (r.recipient_type === 'queue' && (await queueReadsBusinessUnits(r).catch(() => true))) affected.push(r);
+      }
+    }
+    if (affected.length === 0) return;
+    // Recorded before anything is withdrawn or queued, and inside a transaction
+    // with it, so a process that stops before the queued pass ran leaves the
+    // next boot the work. ⛔ Whether or not this run queues, and also when a
+    // pass is queued already: ANOTHER pass of the rule may be running, which
+    // read the unit before this write and would leave its place, or a finished
+    // row, to the next boot.
+    await service.oweWholePass?.(affected.map((rule) => String(rule.id)));
+    for (const rule of affected) {
+      // Safety half — synchronous and complete.
+      const withdrawn = !halves.revoke || await withdrawRetired(rule, objectName, event, halves.committed);
+      // Restoration half — queued, coalesced, never awaited.
+      if (halves.regrant) queueRegrant(rule, !withdrawn);
+    }
+  };
+
+  /** A recompute that could not start, after its write has committed: which rules it owes is not known. */
+  const reportNotRecomputed = (objectName: string, event: string, err: any): void => reportError(
+    logger,
+    `[sharing-rule] a write to '${objectName}' committed, and the sharing rules reading the business-unit tree ` +
+      `could not be recomputed, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
+    { object: objectName, event, error: err?.message },
+  );
+
   const onGraphWrite = (objectName: string, event: string) => async (hookCtx: any): Promise<void> => {
+    const open = awaitsCommit(engine);
     try {
       if (!writeCanChangeExpansion(objectName, event, hookCtx)) return;
-      const rules = await service.listEveryRule({ activeOnly: true }, SYSTEM_CTX as any);
-      const affected = (rules ?? []).filter((r) => BU_TREE_RECIPIENT_TYPES.has(r.recipient_type));
-      // [ADR-0142 D2] A queue recipient reads the BU tree exactly when its
-      // queue has a business-unit member; asked per queue rule, never assumed.
-      if (queueReadsBusinessUnits) {
-        for (const r of rules ?? []) {
-          if (r.recipient_type === 'queue' && (await queueReadsBusinessUnits(r).catch(() => true))) affected.push(r);
-        }
-      }
-      if (affected.length === 0) return;
-      for (const rule of affected) {
-        // Safety half — synchronous and complete. Failing one rule must not
-        // stop the next: a throw here would leave the remaining rules' stale
-        // grants in place, which is the direction this whole module exists to
-        // prevent.
-        try {
-          const retired = await service.revokeRuleGrantsForRetiredRecipients(rule);
-          if (retired > 0) {
-            logger?.info?.(
-              '[sharing-rule] business-unit graph changed — withdrew grants from recipients the rule no '
-                + 'longer reaches',
-              { rule: rule.name ?? rule.id, object: objectName, event, recipientsRetired: retired },
-            );
+      if (open) {
+        await repeatAfterCommit(engine, hookCtx, `bu-tree:${objectName}`, [], async () => {
+          try {
+            await recompute(objectName, event, { revoke: event !== 'afterInsert', regrant: true, committed: true });
+          } catch (err: any) {
+            reportNotRecomputed(objectName, event, err);
           }
-        } catch (err: any) {
-          logger?.warn?.(
-            '[sharing-rule] business-unit revocation failed — this rule may still grant access to '
-              + 'recipients it no longer reaches until the next reconcile',
-            { rule: rule.name ?? rule.id, object: objectName, error: err?.message },
-          );
-        }
-        // Restoration half — queued, coalesced, never awaited.
-        queueRegrant(rule);
+        });
       }
+      await recompute(objectName, event, { revoke: true, regrant: !open, committed: !open });
     } catch (err: any) {
       // A hook must not fail an operator's write.
+      if (!open) {
+        reportNotRecomputed(objectName, event, err);
+        return;
+      }
       logger?.warn?.('[sharing-rule] business-unit recompute failed', {
         object: objectName,
         event,

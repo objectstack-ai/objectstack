@@ -18,11 +18,15 @@
  * ## What is compared
  *
  * The fields an object SERVES: its own fields with every `objectExtensions`
- * field of the same stack folded in (`objectsAsServed`, the package's one
- * fold; a field two packages tie on is left out, since which definition wins
- * is registration order), plus the platform columns the registry injects on it
- * (`injectedColumnDefsFor`, the spec tables `applySystemFields` spreads; an
- * authored field of the same name replaces the injected one). A field declared
+ * field of the same stack folded in, each under the label the extensions'
+ * `fieldPatches` leave it with (`objectsWithPatchedLabels`, over the package's
+ * one fold; a field whose definition or label two packages tie on is left out,
+ * since which one wins is registration order), plus the platform columns the
+ * registry injects on it (`injectedColumnDefsFor`, the spec tables
+ * `applySystemFields` spreads; an authored field of the same name replaces the
+ * injected one, and a patch relabels one as it does at registration). So a
+ * patch into a label the object already shows is reported, and a field added
+ * under a label whose holder is patched away is not. A field declared
  * `hidden: true` is drawn on no default surface and is not compared; the
  * injected tenant, business-unit and queue columns are hidden by their own
  * definitions, so the comparison sees `owner_id` and the four audit columns.
@@ -43,7 +47,10 @@
  *
  * Labels are compared after trimming surrounding white space, otherwise
  * exactly. A field with no label is drawn under its name, which is unique on
- * the object, and is not compared.
+ * the object, and is not compared. A patched label is translated by the
+ * translations of the package that ships the patch, never by the owner's, whose
+ * entry under the same key translates the text the patch replaced
+ * (`TranslateDocumentOptions.patchBundles`, as the `/meta` read supplies it).
  *
  * ## What is reported
  *
@@ -68,13 +75,15 @@
  * the `/meta` doors, an MCP or AI author) adds fields to an object it does not
  * own, so it can add one under a label the target already shows, `owner_id`
  * included, or two of its own fields under one label the target does not
- * show; both are refused. The door hands the gate the written entry as the stack's only
+ * show, or relabel one of the target's fields into a label it already shows
+ * (`fieldPatches`); each is refused. The door hands the gate the written entry as the stack's only
  * `objectExtensions` member and the live objects as the registry serves them,
  * the target without the written package's own stored extension (which the
  * write replaces), so the fold below judges the target as it will be served
  * after the write. Two inputs make that the build's fold: the target's OTHER
  * packages' extensions with their priorities (`storedObjectExtensions`), so a
- * field two packages tie on is left out as the build leaves it out, and the
+ * field two packages tie on is left out as the build leaves it out and a patch
+ * another package outranks relabels nothing, and the
  * injected columns read back to the platform's own definitions
  * (`stripInjectedSystemColumns`, as the expression rule reads the served
  * objects there), so `owner_id` is named as the platform's column. The write
@@ -87,6 +96,11 @@
  * carries no `translations`, so it compares the authored labels and the
  * platform's own translations of its columns only; a clash a translation
  * bundle creates is the build's to find, and the hint offers no bundle.
+ *
+ * Not seen there: a label the tenant wrote over a packaged field keeps winning
+ * over a patch in the registry, and the door is not told which labels are the
+ * tenant's, so the written entry's patch of such a field is judged as if it
+ * applied.
  */
 
 import {
@@ -98,9 +112,10 @@ import {
 import { stripInjectedSystemColumns } from '@objectstack/metadata-core';
 import {
   objectExtensionsByTarget,
-  objectsAsServed,
   objectsWithoutTiedFields,
+  objectsWithPatchedLabels,
   recordsOf,
+  type PatchedLabel,
   type StoredObjectExtension,
 } from './object-graph.js';
 import { injectedColumnDefsFor } from './system-fields.js';
@@ -218,36 +233,82 @@ export function lintDuplicateFieldLabels(stack: AnyRec): DuplicateFieldLabelFind
   return duplicateFieldLabelFindings(stack);
 }
 
+/** What one object is drawn with: its served fields, and which labels a patch wrote. */
+interface LabelledObject {
+  /** Every served field, the injected columns beneath the authored ones. */
+  fields: Record<string, AnyRec>;
+  /** The served fields that are the platform's own injected columns. */
+  injectedNames: ReadonlySet<string>;
+  patched: ReadonlyMap<string, PatchedLabel>;
+}
+
 /**
- * One object's clashing label groups per pass (the authored pass, then each
- * locale), over `servedObj`'s fields with the injected columns beneath them.
+ * The stack's objects as a reader sees their fields, index-aligned with
+ * `recordsOf(stack.objects)`. The injected columns are laid under each object's
+ * own fields BEFORE the fold, so an authored field of the same name replaces
+ * the platform's definition and an extension's patch relabels it, as at
+ * registration.
  */
-function clashPassesOf(
-  obj: AnyRec,
-  objectName: string,
-  servedObj: AnyRec | undefined,
-  bundle: TranslationBundle,
-): { injectedNames: Set<string>; passes: Map<string, Map<string, string[]>> } {
-  // The injected columns first, so an authored field of the same name
-  // replaces the platform's definition, as it does at registration.
-  const fields: Record<string, AnyRec> = {};
-  const injectedNames = new Set<string>();
-  for (const [name, def] of injectedColumnDefsFor(obj)) {
-    fields[name] = { ...def };
-    injectedNames.add(name);
+function labelledObjects(stack: AnyRec, stored: readonly StoredObjectExtension[]): LabelledObject[] {
+  const injected = new Set<AnyRec>();
+  const objects = recordsOf(stack.objects).map((obj) => {
+    const own = recordsOf(obj.fields);
+    const taken = new Set(own.map((f) => f.name));
+    const columns: AnyRec[] = [];
+    for (const [name, def] of injectedColumnDefsFor(obj)) {
+      if (taken.has(name)) continue;
+      const column: AnyRec = { ...def, name };
+      injected.add(column);
+      columns.push(column);
+    }
+    return { ...obj, fields: [...columns, ...own] };
+  });
+  const served = objectsWithPatchedLabels({ ...stack, objects }, stored);
+  return objectsWithoutTiedFields(served).map((obj) => {
+    const patched = (typeof obj.name === 'string' && served.patched.get(obj.name)) || new Map<string, PatchedLabel>();
+    const fields: Record<string, AnyRec> = {};
+    const injectedNames = new Set<string>();
+    for (const f of recordsOf(obj.fields)) {
+      if (typeof f.name !== 'string') continue;
+      fields[f.name] = f;
+      if (injected.has(patched.get(f.name)?.base ?? f)) injectedNames.add(f.name);
+    }
+    return { fields, injectedNames, patched };
+  });
+}
+
+/** The body whose `translations` translate the patches of `by`; none for an entry the host's registry holds. */
+function patchingBodyOf(stack: AnyRec, by: PatchedLabel['by']): AnyRec | undefined {
+  if (by.stored) return undefined;
+  if (!Array.isArray(stack.packages)) return stack;
+  const entry: unknown = stack.packages[by.carrier];
+  return isRec(entry) && isRec(entry.manifest) ? entry.manifest : undefined;
+}
+
+/** One object's clashing label groups per pass: the authored pass, then each locale. */
+function clashPassesOf(stack: AnyRec, objectName: string, labelled: LabelledObject): Map<string, Map<string, string[]>> {
+  const { fields, patched } = labelled;
+  const bundle = fieldBundleFor(stack, objectName);
+  // What the `/meta` read hands the translator for a patched label: the fields
+  // as they stand without the patches, and each patching package's own label
+  // beside its own translations.
+  const unpatched = { ...fields };
+  const patchBundles: Array<{ patchedBase: { fields: Record<string, AnyRec> }; bundle: TranslationBundle }> = [];
+  for (const [name, { base, by }] of patched) {
+    if (fields[name] === undefined) continue;
+    unpatched[name] = base;
+    const body = patchingBodyOf(stack, by);
+    if (body) patchBundles.push({ patchedBase: { fields: { [name]: fields[name] } }, bundle: fieldBundleFor(body, objectName) });
   }
-  for (const f of recordsOf(servedObj?.fields)) {
-    if (typeof f.name !== 'string') continue;
-    fields[f.name] = f;
-    injectedNames.delete(f.name);
-  }
+  const patchOptions = patched.size > 0 ? { packagedBase: { fields: unpatched }, patchBundles } : {};
+
   const passes = new Map<string, Map<string, string[]>>();
   passes.set(AUTHORED, clashes(visibleLabels(fields)));
   for (const locale of localesOf(bundle)) {
-    const doc = translateObject({ name: objectName, fields } as ObjectLike, bundle, { locale });
+    const doc = translateObject({ name: objectName, fields } as ObjectLike, bundle, { locale, ...patchOptions });
     passes.set(locale, clashes(visibleLabels((doc.fields ?? {}) as Record<string, AnyRec>)));
   }
-  return { injectedNames, passes };
+  return passes;
 }
 
 /**
@@ -267,7 +328,7 @@ export function duplicateFieldLabelFindings(
   }
   const stored = options.storedObjectExtensions ?? [];
   const declared = recordsOf(stack.objects);
-  const served = objectsWithoutTiedFields(objectsAsServed(stack, stored));
+  const served = labelledObjects(stack, stored);
   // On an extension write, each target as served WITHOUT the written entry:
   // the same objects and stored extensions, no `objectExtensions` of the
   // stack's own. Index-aligned with `declared` (the fold maps one to one).
@@ -275,7 +336,7 @@ export function duplicateFieldLabelFindings(
   // clashes are the same before and after the write, and the gate's
   // differential already leaves them uncharged.
   const before = extensionWrite
-    ? objectsWithoutTiedFields(objectsAsServed({ objects: stack.objects }, stored))
+    ? labelledObjects({ objects: stack.objects }, stored)
     : undefined;
   const writtenTargets = extensionWrite ? new Set(objectExtensionsByTarget(stack).keys()) : undefined;
 
@@ -283,10 +344,10 @@ export function duplicateFieldLabelFindings(
     const objectName = typeof obj.name === 'string' ? obj.name : undefined;
     if (!objectName) return;
 
-    const bundle = fieldBundleFor(stack, objectName);
-    const { injectedNames, passes: candidatePasses } = clashPassesOf(obj, objectName, served[i], bundle);
+    const { injectedNames, patched } = served[i];
+    const candidatePasses = clashPassesOf(stack, objectName, served[i]);
     const beforePasses =
-      before && writtenTargets?.has(objectName) ? clashPassesOf(obj, objectName, before[i], bundle).passes : undefined;
+      before && writtenTargets?.has(objectName) ? clashPassesOf(stack, objectName, before[i]) : undefined;
 
     // group key (sorted field names + label) → the passes it clashes in.
     const groups = new Map<string, { names: string[]; label: string; passes: string[] }>();
@@ -316,6 +377,7 @@ export function duplicateFieldLabelFindings(
       // does not translate sees it, and the locale passes that repeat it
       // under the same label are the same group.
       const injected = names.filter((n) => injectedNames.has(n));
+      const relabelled = names.filter((n) => patched.has(n) && !patched.get(n)?.by.stored);
       const scope = authored ? '' : ` when read in ${locales.length === 1 ? 'locale' : 'locales'} ${locales.join(', ')}`;
       findings.push({
         severity: 'error',
@@ -337,7 +399,12 @@ export function duplicateFieldLabelFindings(
           ', or set `hidden: true` on the one readers should not see, or drop the duplicate field' +
           (injected.length > 0
             ? ` and use the platform's ${quoteList(injected)} instead of declaring a second field for the same thing.`
-            : '.'),
+            : '.') +
+          // The label the author has to change is the patch's, not the field's.
+          (relabelled.length > 0
+            ? ` An extension's \`fieldPatches\` ${relabelled.length === 1 ? 'sets the label' : 'set the labels'} of ` +
+              `${quoteList(relabelled)}: change it there.`
+            : ''),
       });
     }
   });

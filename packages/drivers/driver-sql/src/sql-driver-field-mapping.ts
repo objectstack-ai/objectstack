@@ -33,7 +33,7 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import type { DriverQuery } from '@objectstack/spec/contracts';
 import { isComposedReadableIds } from '@objectstack/spec/data';
 import { StorageNameMapping } from '@objectstack/spec/system';
-import { SQL_AGGREGATE_FUNCTIONS, TEXT_OPERATORS, refuseAggregateFunction } from './sql-driver-top-level.js';
+import { SQL_AGGREGATE_FUNCTIONS, TEXT_OPERATORS, refuseAggregateFunction, withheldFilterError } from './sql-driver-top-level.js';
 import type { SqlAggregateLowering } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 import { oracleRawUuidColumns } from './sql-driver-oracle-dialect.js';
@@ -210,8 +210,11 @@ export class FieldMappingFacet {
     if (!m) return fallback;
     if (m[field]) return m[field];
     // A column the map gives to another field is not this field's column. The
-    // name answered instead is no column of the remote table, so every door
-    // answers what it answers for a field the table has no column for.
+    // name answered instead is no column of the remote table: a filter or a
+    // write that names the field is refused before its statement
+    // ({@link assertFilterFieldHasRemoteColumn}, {@link assertFieldsHaveRemoteColumn}),
+    // and any other door answers what it answers for a field the table has no
+    // column for.
     return columnOfAnotherField(this, object!, field, fallback) ? noRemoteColumn(field) : fallback;
   }
 
@@ -269,12 +272,13 @@ export function comparesColumnNamesExactly(host: Pick<FieldMappingHost, 'isOracl
 }
 
 /**
- * The entry of a column map (remote column to field) that names `column`, as
- * the map spells it. With `exact` false the map may spell it in another case,
- * as the dialects that resolve a name without regard to case let it; an entry
+ * The key of `columnFields` that names `column`, as `columnFields` spells it:
+ * the entry of a column map (remote column to field), or the key of a row the
+ * remote table answered. With `exact` false it may be spelled in another case,
+ * as the dialects that resolve a name without regard to case let it; one
  * spelled exactly wins.
  */
-export function mappedColumn(columnFields: Record<string, string> | undefined, column: string, exact: boolean): string | undefined {
+export function mappedColumn(columnFields: Record<string, unknown> | undefined, column: string, exact: boolean): string | undefined {
   if (!columnFields) return undefined;
   if (Object.prototype.hasOwnProperty.call(columnFields, column)) return column;
   if (exact) return undefined;
@@ -287,17 +291,46 @@ export function mappedColumn(columnFields: Record<string, string> | undefined, c
 }
 
 /** The case-folded reading of each column map, made once: `formatOutput` asks it for every key of every row. */
-const foldedColumns = new WeakMap<Record<string, string>, Map<string, string>>();
+const foldedColumns = new WeakMap<Record<string, unknown>, Map<string, string>>();
 
 /** What `remoteColumn` answers for a field without a remote column ends in this, and is no column of the remote table. */
 const NO_REMOTE_COLUMN = '__no_remote_column';
 const noRemoteColumn = (field: string): string => `${field.slice(0, 40)}${NO_REMOTE_COLUMN}`;
 
 /**
- * The refusal for a WRITE that found its rows by a field without a remote
- * column: an id, a filter or a conflict key. The payload of a write is refused
- * before its statement; these reach the database, which refuses the statement
- * and stores nothing. `undefined` for any other error.
+ * Refuse (`INVALID_FIELD` / 400) a write that finds its rows by `fields`, its
+ * id or its conflict keys, when one of them has no remote column. Asked before
+ * any statement: a statement PostgreSQL refuses also ends the caller's
+ * transaction.
+ */
+export function assertFieldsHaveRemoteColumn(host: { remoteColumn: SqlDriver['remoteColumn'] }, object: string, fields: readonly string[]): void {
+  for (const field of fields) {
+    if (host.remoteColumn(object, field, field) === noRemoteColumn(field)) throw fieldWithoutRemoteColumnError(object, field);
+  }
+}
+
+/**
+ * Refuse (`INVALID_FILTER` / 400) a filter on a field of an external object
+ * that has no remote column, while the filter compiles, for the reason
+ * {@link assertFieldsHaveRemoteColumn} gives. `column` is what `remoteColumn`
+ * answered for `field`.
+ */
+export function assertFilterFieldHasRemoteColumn(object: string | null, field: string, column: string, subtree: unknown): void {
+  if (column !== noRemoteColumn(field)) return;
+  throw withheldFilterError(
+    'This filter names a field of an external object that has no remote column. The filter was NOT applied. ' +
+      'The field is withheld from the message; the full diagnostic is in the server log.',
+    `Field '${field}' of external object '${object}' has no remote column, so a filter cannot name it. The filter was NOT applied. ${NAME_A_COLUMN}`,
+    subtree,
+  );
+}
+
+/**
+ * The refusal for a WRITE whose statement the database refused for a field
+ * without a remote column. A payload, an id, a conflict key and a filter are
+ * refused before the statement; what still gets here is the id of
+ * `incrementById`, and a column the driver adds, such as the tenant's. The
+ * database stored nothing. `undefined` for any other error.
  */
 export function rowsByFieldWithoutRemoteColumnRefusal(
   host: { remoteColumn: SqlDriver['remoteColumn'] },
@@ -311,12 +344,16 @@ export function rowsByFieldWithoutRemoteColumnRefusal(
   return field === undefined ? undefined : fieldWithoutRemoteColumnError(object, field);
 }
 
+/** How an author gives such a field a column. */
+const NAME_A_COLUMN =
+  "The remote column of that name is mapped to another field in `external.columnMap`. Name this field's own " +
+  'column there, or take the entry of the other field out. A field the object declares can also be removed.';
+
 /** A write names, or finds its rows by, a field of an external object that has no remote column of its own: `INVALID_FIELD` / 400. */
 function fieldWithoutRemoteColumnError(object: string, field: string): Error {
   const err = new Error(
     `Field '${field}' of external object '${object}' has no remote column, so this write was refused and nothing was stored. ` +
-      "The remote column of that name is mapped to another field in `external.columnMap`. Name this field's own " +
-      'column there, or take the entry of the other field out. A field the object declares can also be removed.',
+      NAME_A_COLUMN,
   ) as Error & { code?: string; status?: number; field?: string; object?: string };
   err.code = StandardErrorCode.enum.INVALID_FIELD;
   err.status = 400;

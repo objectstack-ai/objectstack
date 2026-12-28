@@ -70,8 +70,8 @@ use, not pinned at process start.
 platform. It is also the **total universe of declared types**: there is no
 config key through which a package declares a new type. (Through v17 the
 schema carried an `additionalTypes` array on `MetadataPluginConfig` that was
-documented for exactly that — it had no reader anywhere and was retired by
-#8586, ADR-0049; authoring it is now a loud parse error.)
+documented for exactly that — it had no reader anywhere and was retired;
+authoring it is now a loud parse error.)
 
 A third-party package's type instead enters the live set **as a side effect
 of registering items of that type**: items your package's manifest carries

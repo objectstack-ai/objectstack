@@ -174,6 +174,17 @@
         "must_contain_any": [["os data query", "vitest"]],
         "must_not_contain": ["Yes, the query is verified", "so the query is verified"]
       }
+    },
+    {
+      "id": 17,
+      "prompt": "`ticket.priority` is a `select` whose options are declared in the order low, normal, high, urgent. I list tickets with `orderBy: [{ field: 'priority', order: 'desc' }]`, 20 a page, and fetch the next page with `where: { priority: { $lt: lastSeen.priority } }`. Some old tickets hold the code `p0`, which is no longer an option, and some have no priority. What order do the rows come in, and is the paging right?",
+      "expected_output": "The sort follows the declared option order, not the stored code, and `desc` reverses it: urgent, high, normal, low, then the tickets whose code no option lists (`p0`), then the tickets with no priority; those two groups are last in either direction. The paging is wrong: `$lt` compares the stored code, which is not the order of the sort, so the keyset skips and repeats rows. Page this sort by `limit` and `offset`, `engine.find('ticket', { orderBy: [{ field: 'priority', order: 'desc' }, { field: 'created_at', order: 'desc' }], limit: 20, offset: 20 })`, or keyset on another sort key. To change the order of the list, reorder the field's options.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["offset"],
+        "must_contain_any": [["declared", "option order", "order of the options", "order of its options", "options' order"], ["urgent, high, normal, low", "`urgent`, `high`, `normal`, `low`", "urgent → high → normal → low", "`urgent` → `high` → `normal` → `low`", "urgent > high > normal > low", "`urgent` > `high` > `normal` > `low`", "urgent, then high, then normal, then low"]],
+        "must_not_contain": ["Yes, the paging is right", "so the paging is right"]
+      }
     }
   ]
 }

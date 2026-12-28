@@ -97,12 +97,14 @@ const platformItem = (id: string): NavItem | undefined =>
 // Positions and Permission Sets, each opening its own list (#41584: the
 // directory hub between them is gone). Upgrade Notices (应用升级提示, #41804)
 // follows the overview: both read the whole access layer.
+// Audit & Data ends with the runs of the background jobs (`nav_job_runs`,
+// 任务执行, #45484), where the notice about a failing job sends the reader.
 const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[]]> = [
   ['group_users_org', ['nav_settings_company', 'nav_users', 'nav_invitations', 'nav_teams', 'nav_business_units', 'nav_organizations', 'nav_organization'], ['公司信息', '用户', '邀请', '团队', '业务单元', '所有组织', '当前组织']],
   ['group_access_sharing', ['nav_access_overview', 'nav_upgrade_notices', 'nav_access_positions', 'nav_access_permission_sets'], ['访问总览', '应用升级提示', '岗位', '权限集']],
   ['group_apps_ai', ['nav_packages', 'nav_settings_ai'], ['已安装应用', 'AI 模型服务']],
   ['group_routing_approvals', [], []],
-  ['group_audit_data', ['nav_recycle_bin', 'nav_settings_lifecycle', 'nav_settings_storage'], ['回收站', '数据保留', '文件存储']],
+  ['group_audit_data', ['nav_recycle_bin', 'nav_settings_lifecycle', 'nav_settings_storage', 'nav_job_runs'], ['回收站', '数据保留', '文件存储', '任务执行']],
   ['group_company', ['nav_settings_localization', 'nav_work_calendars', 'nav_work_calendar_exceptions'], ['语言与区域', '工作日历', '节假日与调休']],
   ['group_currency_units', ['nav_exchange_rates', 'nav_units_of_measure', 'nav_standard_unit_settings'], ['汇率', '计量单位', '标准单位小数位']],
   ['group_notifications', ['nav_settings_mail', 'nav_settings_sms', 'nav_notifications', 'nav_notification_events'], ['邮件通道', '短信通道', '发送记录', '通知事件']],

@@ -10,9 +10,9 @@
  * ADR-0130 D4 says an artifact is inert JSON: 「a plugin written inside
  * `packages[i].manifest` could never be constructed by a loader, so a reader
  * that resolved it there would register garbage where it used to skip in
- * silence.」 Of {@link AssembledPackageBodySchema}'s 55 members exactly two
- * declare that they accept a callable — `functions` (a `z.function()` branch)
- * and `hooks` (a `z.custom()` branch) — and one unrepresentable member costs
+ * silence.」 Of {@link AssembledPackageBodySchema}'s members exactly three
+ * have no JSON Schema form — `functions` (`z.function()`), `hooks` and `jobs`
+ * (`z.custom()` each) — and one unrepresentable member costs
  * EVERY embedder its whole JSON Schema. That is why the installed-package read
  * responses could only carry the body with both keys written `z.unknown()`:
  * accepted without being checked.
@@ -153,12 +153,12 @@ describe('the three stages have the SAME key set — they narrow, they do not dr
     expect(assembled.length).toBeGreaterThan(40);
   });
 
-  it('exactly `functions` and `hooks` are the members with no JSON form', () => {
+  it('exactly `functions`, `hooks` and `jobs` are the members with no JSON form', () => {
     // The set the two JSON stages have to re-declare is MEASURED, never
     // hand-picked. A new collection with no JSON form reddens HERE, naming
     // itself, instead of silently unpublishing the read-API responses.
     const shape = (AssembledPackageBodySchema as unknown as { shape: Record<string, unknown> }).shape;
-    expect(Object.keys(shape).filter((k) => !emits(shape[k])).sort()).toEqual(['functions', 'hooks']);
+    expect(Object.keys(shape).filter((k) => !emits(shape[k])).sort()).toEqual(['functions', 'hooks', 'jobs']);
   });
 
   it('the JSON stages\' ARRAY member declares the same keys as the authoring one', () => {
@@ -214,6 +214,9 @@ describe('each stage accepts ITS OWN payload and refuses the neighbouring ones',
       expect(schema.safeParse({ ...IDENTITY, namesapce: 'typo' }).success).toBe(false);
       expect(schema.safeParse({ ...IDENTITY, functions: { f: liveCallable } }).success).toBe(false);
       expect(schema.safeParse({ ...IDENTITY, hooks: [{ name: 'h', object: 'task', events: ['beforeInsert'], handler: liveCallable }] }).success).toBe(false);
+      const job = { name: 'j', schedule: { type: 'interval' as const, intervalMs: 60_000 } };
+      expect(schema.safeParse({ ...IDENTITY, jobs: [{ ...job, handler: liveCallable, capabilities: [] }] }).success).toBe(false);
+      expect(schema.safeParse({ ...IDENTITY, jobs: [{ ...job, handler: 'sweep' }] }).success).toBe(true);
     }
   });
 });

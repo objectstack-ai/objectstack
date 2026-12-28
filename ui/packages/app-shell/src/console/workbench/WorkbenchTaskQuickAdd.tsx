@@ -138,7 +138,7 @@ export function WorkbenchTaskQuickAdd({ userId, t }: { userId: string; t: TFn })
         type="button"
         onClick={() => setOpen(true)}
         data-testid="workbench-task-quick-add-open"
-        className="flex h-10 w-full items-center gap-2 border-t px-3 text-left text-xs text-primary transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none max-sm:min-h-11"
+        className="flex h-10 w-full items-center gap-2 border-t px-3 text-start text-xs text-primary transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none max-sm:min-h-11"
       >
         <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
         <span className="min-w-0 flex-1 truncate">

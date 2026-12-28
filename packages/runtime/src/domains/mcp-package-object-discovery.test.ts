@@ -717,7 +717,7 @@ for (const { shape, environmentId } of SHAPES) {
                 // [#31923] C3: the bridge runs the REST door's sequence, so a
                 // name nothing declares takes that door's 404 and sentence.
                 expect({ code: ran.code, status: ran.status }).toEqual({ code: 'RESOURCE_NOT_FOUND', status: 404 });
-                expect(ran.message).toMatch(new RegExp(`^Action 'qa_nowhere' on '${pkg.open}' has no declaration`));
+                expect(ran.message).toMatch(new RegExp(`^There is no action 'qa_nowhere' on '${pkg.open}' that you can run`));
             });
         });
     }
@@ -964,7 +964,7 @@ for (const { shape, environmentId } of SHAPES) {
                 .toEqual({ code: 'RESOURCE_NOT_FOUND', status: 404, message: `Action '${pkg.ping}' not found` });
             const scoped = await runOutcome(() => bridge.runAction(pkg.ping, { objectName: GLOBAL }));
             expect({ code: scoped.code, status: scoped.status }).toEqual({ code: 'RESOURCE_NOT_FOUND', status: 404 });
-            expect(scoped.message).toMatch(new RegExp(`^Action '${pkg.ping}' on 'global' has no declaration`));
+            expect(scoped.message).toMatch(new RegExp(`^There is no action '${pkg.ping}' on 'global' that you can run`));
             expect(await runOutcome(() => bridge.runAction(AUTHORED, {}))).toEqual({ result: { pong: 'authored' } });
         });
     });
@@ -1066,7 +1066,7 @@ for (const { shape, environmentId } of SHAPES) {
                         .toEqual({ code: 'RESOURCE_NOT_FOUND', status: 404, message: `Action '${ART.pkgPing}' not found` });
                     const scoped = await runOutcome(async () => (await bridge()).runAction(ART.pkgPing, { objectName: GLOBAL }));
                     expect({ code: scoped.code, status: scoped.status }).toEqual({ code: 'RESOURCE_NOT_FOUND', status: 404 });
-                    expect(scoped.message).toMatch(new RegExp(`^Action '${ART.pkgPing}' on 'global' has no declaration`));
+                    expect(scoped.message).toMatch(new RegExp(`^There is no action '${ART.pkgPing}' on 'global' that you can run`));
                     expect(await runOutcome(async () => (await bridge()).runAction(ART.ping, {}))).toEqual({ result: { pong: 'artifact' } });
                 });
             }

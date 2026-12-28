@@ -173,10 +173,11 @@ function readSeedSummary(kernel: SeedRecordsHost): SeedSourceOutcome[] | undefin
  * Read the booted stack's seed, waiting first for any source still writing.
  *
  * `AppPlugin` races its inline seed against `OS_INLINE_SEED_BUDGET_MS` and
- * lets the kernel boot on past it, so on a slow host the seed can still be
- * writing when `bootStack` returns. Its outcome is recorded only when it
- * finishes, so a read taken then would find nothing and judge a seed that has
- * not happened yet. The settlement tally is re-read until nothing is in flight
+ * lets the kernel boot on past it. `bootStack` waits for such a seed before it
+ * returns (#45202); a kernel booted another way can still be seeding when it is
+ * handed over. The outcome is recorded only when the seed finishes, so a read
+ * taken before would find nothing and judge a seed that has not happened yet.
+ * The settlement tally is re-read until nothing is in flight
  * or `settleTimeoutMs` passes; a seed still writing then is judged `unsettled`.
  * Nothing waits on a seed that is not running: a suppressed source is not in
  * flight, and a boot with no seed has no tally.

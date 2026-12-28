@@ -34,6 +34,8 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { ActionSchema, ActionType } from '@objectstack/spec/ui';
 import { ObjectSchema } from '@objectstack/spec/data';
@@ -257,7 +259,7 @@ describe('the Actions New menu opens on presets (objectui#11861)', () => {
     expect(screen.getByText('(2)')).toBeInTheDocument();
     expect(screen.getByTestId('action-not-saved')).toHaveTextContent('Not saved — needs “Flow name”');
     expect(screen.getByTestId('action-held')).toHaveTextContent(
-      'Not saved yet: the action “New action” needs “Flow name”. Your changes are kept here and saved once it is filled in.',
+      'Not ready to save: the action “New action” needs “Flow name”. Your changes are kept here; fill it in, then Save.',
     );
 
     // The editor offers the app's flows by name: picked there, it is written.

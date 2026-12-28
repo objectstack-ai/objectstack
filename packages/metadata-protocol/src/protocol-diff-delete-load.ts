@@ -76,12 +76,14 @@ import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange } from './protocol-stored-expression-fill.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { disabledDraftAddressRefusal, disabledRowHoldersRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
-import { countedRowHolders, shippedByCountedPackage, soleEnabledRowHolder } from './protocol-enabled-holders.js';
+import { disabledDraftAddressRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
+import { countedRowHolders, shippedByCountedPackage } from './protocol-enabled-holders.js';
+import { hiddenHolderOf, holderPhrase, withoutHiddenRows, type HiddenHolderOf } from './protocol-hidden-rows.js';
 import { disabledPackageRowRemovalRefusal } from './protocol-disabled-package-row-removal.js';
+import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
 import { bareRemovalTakesEnvironmentRow, closedEnvironmentRowRemedy, environmentRowServedAt, isEnvironmentRowRemoval, isOwnRowRemoval, removeEnvironmentRowServedAt } from './protocol-environment-row-removal.js';
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
-import { PACKAGE_SLOTTED_STORE_TYPES, isPlatformRecordRow } from '@objectstack/metadata';
+import { PACKAGE_SLOTTED_STORE_TYPES, historyRowAttribution, isPlatformRecordRow } from '@objectstack/metadata';
 import { sealedOverlayRowOf, type SealedOverlayRow } from './protocol-sealed-overlay-report.js';
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
@@ -97,6 +99,34 @@ import { isPositionAdjustmentWrite, positionAdjustmentChanges, positionAdjustmen
  */
 function rowSlotOf(row: { package_id?: unknown }): string | null {
     return typeof row.package_id === 'string' && row.package_id !== '' ? row.package_id : null;
+}
+
+/**
+ * [#46404, ADR-0150 D3] The row of a code-only type a delete on the legacy
+ * raw-engine path removes, of every stored row of the name (`rows`, in the
+ * order the store answers them). FROM (`main` 7644abf8): the first one,
+ * whatever its package and state.
+ *
+ *  - Naming a package: that package's row, and no other.
+ *  - Naming none: never a disabled package's ({@link hiddenHolderOf}). Of
+ *    several others, the first one, as before.
+ *  - A draft discard removes a draft. A delete removes the published row, and
+ *    a draft where no published row is addressed, as before.
+ */
+function codeOnlyRowToRemove<R extends { package_id?: unknown; state?: unknown }>(
+    engine: unknown,
+    request: { type: string; name: string; packageId?: string | null; state?: string },
+    rows: readonly R[],
+): R | undefined {
+    const hidden = request.packageId == null
+        ? hiddenHolderOf(engine, request.type, request.name, rows.map(rowSlotOf))
+        : undefined;
+    const addressed = rows.filter((row) => {
+        const slot = rowSlotOf(row);
+        return request.packageId != null ? slot === request.packageId : slot === null || hidden?.(slot) === undefined;
+    });
+    const draft = addressed.find((row) => row.state === 'draft');
+    return request.state === 'draft' ? draft : addressed.find((row) => row.state !== 'draft') ?? draft;
 }
 
 /**
@@ -313,7 +343,12 @@ export class ProtocolDiffDeleteLoadFacet {
         const namedVersionMiss = (version: number): Error => {
             const other = otherSlotRows.get(version);
             return other !== undefined && versionsOf !== undefined
-                ? versionOfAnotherSlotError({ type: singularType, name: request.name }, version, versionsOf, other, 'Nothing was compared.')
+                ? versionOfAnotherSlotError(
+                    { type: singularType, name: request.name }, version, versionsOf, other, 'Nothing was compared.',
+                    // [ADR-0150 D3] To a diff that named no package, no disabled one is named.
+                    request.packageId === undefined
+                        ? hiddenHolderOf(host.engine, singularType, request.name, [versionsOf.packageId, historyRowAttribution(other)]) : undefined,
+                )
                 : versionNotFoundError({ type: singularType, name: request.name }, version);
         };
 
@@ -493,13 +528,13 @@ export class ProtocolDiffDeleteLoadFacet {
         }> {
         // [#28355] A refusal that carries no row of its own leaves its `denied` row here.
         return withRefusalAudit((entry) => host.recordMetadataAudit(entry), {
-            operation: 'delete', type: request.type, name: request.name, actor: request.actor,
+            operation: 'delete', type: request.type, name: request.name, packageId: request.packageId, actor: request.actor,
             source: 'protocol.deleteMetaItem',
         }, () => host.deleteMetaItemUnaudited(request));
     }
 
     /** [#28355] The body of {@link deleteMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async deleteMetaItemUnaudited(host: Pick<ProtocolHost, 'authoringChannel' | 'assertLockAllowsDelete' | 'declinesStoredRow' | 'deleteMetaItemUnaudited' | 'dropObjectStorage' | 'dropStorageRemainingRowsRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'environmentId' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'metadataConflictRefusal' | 'originGatedRemovalRefusal' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'readItemActiveRows' | 'readMetaItemFace' | 'recordMetadataAudit' | 'recordOptimisticConflictAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseRemoval' | 'registryAllowsOverlay' | 'restoreArtifactRegistryView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'shouldDropStorage' | 'storedParentForToken' | 'applyRegistryWriteThrough' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers'>, request: DeleteMetaItemRequest): Promise<{
+    static async deleteMetaItemUnaudited(host: Pick<ProtocolHost, 'authoringChannel' | 'assertLockAllowsDelete' | 'declinesStoredRow' | 'deleteMetaItemUnaudited' | 'dropObjectStorage' | 'dropStorageRemainingRowsRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'environmentId' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'metadataConflictRefusal' | 'originGatedRemovalRefusal' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'readItemActiveRows' | 'optimisticConflictAuditEntry' | 'readMetaItemFace' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseRemoval' | 'registryAllowsOverlay' | 'restoreArtifactRegistryView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'shouldDropStorage' | 'storedParentForToken' | 'applyRegistryWriteThrough' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers'>, request: DeleteMetaItemRequest): Promise<{
             success: boolean;
             message?: string;
             reset?: boolean;
@@ -734,6 +769,9 @@ export class ProtocolDiffDeleteLoadFacet {
             let heldRefusal: Error | undefined;
             // The position a rename moves the holders to, announced once this one is gone.
             let renamedTo: string | undefined;
+            // [#44363] The package of the row the removal addresses, once
+            // resolved: the conflict row below records it; before, not known.
+            let resolvedPackageId: string | null | undefined;
 
             try {
                 const targetState: 'active' | 'draft' = request.state === 'draft' ? 'draft' : 'active';
@@ -781,6 +819,19 @@ export class ProtocolDiffDeleteLoadFacet {
                 // draft discard remove the base's row or draft, as the request
                 // naming that base does, and the dependents' rows stay (the
                 // receipt below names them).
+                //
+                // [#43184, #44156] …and every judgment here that answers a
+                // request naming no package is asked of the rows that count
+                // for one ({@link withoutHiddenRows}): beside an enabled
+                // package's item, never a disabled package's row or draft.
+                const counted = request.packageId == null && !environmentRowPass
+                    ? await withoutHiddenRows(host, singularTypeForRepo, request.name, member)
+                    : host;
+                // [ADR-0150 D3] …and a refusal or a receipt of such a request
+                // names no disabled package among `ids`.
+                const namedNoPackage = request.packageId == null && !environmentRowPass;
+                const hiddenAmong = (ids: ReadonlyArray<string | null>): HiddenHolderOf | undefined => (namedNoPackage
+                    ? hiddenHolderOf(host.engine, singularTypeForRepo, request.name, ids) : undefined);
                 let draftAddress = request.packageId == null && targetState === 'draft'
                     ? await host.packagelessDraftAddress(singularTypeForRepo, request.name, member)
                     : undefined;
@@ -790,45 +841,28 @@ export class ProtocolDiffDeleteLoadFacet {
                 // ({@link bareRemovalTakesEnvironmentRow}).
                 if (draftAddress !== undefined) {
                     const drafts = draftAddress.kind === 'ambiguous'
-                        ? await host.packagelessAddress(singularTypeForRepo, request.name, member, 'draft')
+                        ? await counted.packagelessAddress(singularTypeForRepo, request.name, member, 'draft')
                         : draftAddress.drafts;
                     const holders = draftAddress.kind === 'ambiguous'
                         ? draftAddress.candidates
                         : [...(draftAddress.into !== null ? [draftAddress.into] : []), ...drafts.candidates];
-                    if (await bareRemovalTakesEnvironmentRow(host, {
+                    if (await bareRemovalTakesEnvironmentRow(counted, {
                         type: singularTypeForRepo, name: request.name, state: 'draft', ...memberOption(member),
                     }, drafts, holders)) draftAddress = { kind: 'draft', key: null, into: null, drafts };
                 }
                 if (draftAddress?.kind === 'ambiguous') {
-                    // [#38753] …or the one enabled holder beside a disabled package's draft ({@link soleEnabledRowHolder}).
-                    const base = await packagelessRowHeldBaseAddress(host, singularTypeForRepo, request.name, member)
-                        ?? soleEnabledRowHolder(host, singularTypeForRepo, request.name, member, draftAddress.candidates);
+                    const base = await packagelessRowHeldBaseAddress(counted, singularTypeForRepo, request.name, member);
                     if (base === undefined) {
-                        // [#34346] …naming the holders the read counts where a
-                        // row is bound to a disabled package ({@link disabledRowHoldersRefusal}).
-                        addressRefusal = disabledRowHoldersRefusal(
-                            host, 'delete', request.type, singularTypeForRepo, request.name, member, draftAddress.candidates,
-                        ) ?? packagelessAddressAmbiguityRefusal(
+                        addressRefusal = packagelessAddressAmbiguityRefusal(
                             'delete', request.type, request.name, draftAddress.candidates,
+                            hiddenAmong(draftAddress.candidates),
                         );
                         throw addressRefusal;
                     }
                     request = { ...request, packageId: base };
                     draftAddress = undefined;
-                } else if (draftAddress !== undefined && draftAddress.into !== null && !draftAddress.drafts.unbound) {
-                    // [#38753 (folded delete-receipt finding), #32354] …and
-                    // the draft address of active rows bound to a package that
-                    // counts for nothing (a disabled one), beside the one
-                    // enabled holder the read naming no package serves: the
-                    // discard acts at that holder's address, as without the
-                    // disabled package, never at the disabled package's draft.
-                    const base = soleEnabledRowHolder(host, singularTypeForRepo, request.name, member, [draftAddress.into]);
-                    if (base !== undefined) {
-                        request = { ...request, packageId: base };
-                        draftAddress = undefined;
-                    }
                 }
-                const rowsAtAddress = draftAddress?.drafts ?? await host.packagelessAddress(
+                const rowsAtAddress = draftAddress?.drafts ?? await counted.packagelessAddress(
                     singularTypeForRepo, request.name, member, targetState,
                 );
                 // [#42323, ADR-0150 D3] …and an active delete naming no
@@ -839,38 +873,20 @@ export class ProtocolDiffDeleteLoadFacet {
                 // row, which enabling that package did not bring back.
                 const removesEnvironmentRow = environmentRowPass
                     || (request.packageId == null && draftAddress === undefined && targetState === 'active'
-                        && await bareRemovalTakesEnvironmentRow(host, {
+                        && await bareRemovalTakesEnvironmentRow(counted, {
                             type: singularTypeForRepo, name: request.name, state: 'active', ...memberOption(member),
                         }, rowsAtAddress, rowsAtAddress.candidates));
                 if (removesEnvironmentRow) {
                     // The address is the package-unbound row: no package's row is chosen below.
                 } else if (request.packageId == null && draftAddress === undefined && rowsAtAddress.candidates.length > 1) {
-                    // [#38753] …or the one enabled holder beside a disabled package's row ({@link soleEnabledRowHolder}).
-                    const base = await packagelessRowHeldBaseAddress(host, singularTypeForRepo, request.name, member)
-                        ?? soleEnabledRowHolder(host, singularTypeForRepo, request.name, member, rowsAtAddress.candidates);
+                    const base = await packagelessRowHeldBaseAddress(counted, singularTypeForRepo, request.name, member);
                     if (base === undefined) {
-                        // [#34346, ADR-0150 D3/D5] Rows bound to a disabled
-                        // package too are refused naming the holders the read
-                        // naming no package counts, never the disabled one
-                        // ({@link disabledRowHoldersRefusal}).
-                        addressRefusal = disabledRowHoldersRefusal(
-                            host, 'delete', request.type, singularTypeForRepo, request.name, member, rowsAtAddress.candidates,
-                        ) ?? packagelessAddressAmbiguityRefusal(
-                            'delete', request.type, request.name, rowsAtAddress.candidates,
+                        addressRefusal = packagelessAddressAmbiguityRefusal(
+                            'delete', request.type, request.name, rowsAtAddress.candidates, hiddenAmong(rowsAtAddress.candidates),
                         );
                         throw addressRefusal;
                     }
                     request = { ...request, packageId: base };
-                } else if (request.packageId == null && draftAddress === undefined && rowsAtAddress.candidates.length === 1 && !rowsAtAddress.unbound) {
-                    // [#38753 (folded delete-receipt finding), #32354] …and
-                    // rows bound to ONE package that counts for nothing (a
-                    // disabled one), beside the one enabled holder the read
-                    // naming no package serves: the delete acts at that
-                    // holder's address, as without the disabled package. FROM
-                    // (`main` 645e6b15): it removed the disabled package's
-                    // row, a customization hidden with it.
-                    const base = soleEnabledRowHolder(host, singularTypeForRepo, request.name, member, rowsAtAddress.candidates);
-                    if (base !== undefined) request = { ...request, packageId: base };
                 }
                 // [ADR-0150 D3/D5, red line 2, ruling A] …and the holders the
                 // read naming no package counts, as the save door asks them
@@ -899,11 +915,11 @@ export class ProtocolDiffDeleteLoadFacet {
                 // and the read naming it answered which row it serves.
                 if (request.packageId == null && !environmentRowPass) {
                     const active = targetState === 'draft'
-                        ? await host.packagelessAddress(singularTypeForRepo, request.name, member, 'active')
+                        ? await counted.packagelessAddress(singularTypeForRepo, request.name, member, 'active')
                         : undefined;
                     const holderRefusal = packagelessHolderRefusal(
-                        host, 'delete', request.type, singularTypeForRepo, request.name, member,
-                        active !== undefined && (rowsAtAddress.unbound || active.unbound)
+                        counted, 'delete', request.type, singularTypeForRepo, request.name, member,
+                        active !== undefined
                             ? {
                                 candidates: [...new Set([...rowsAtAddress.candidates, ...active.candidates])],
                                 unbound: rowsAtAddress.unbound,
@@ -917,9 +933,17 @@ export class ProtocolDiffDeleteLoadFacet {
                     }
                     // [#42826] …and, of every type, the discard of a draft
                     // that is still a disabled package's
-                    // ({@link disabledDraftAddressRefusal}).
+                    // ({@link disabledDraftAddressRefusal}), or [#43855] is
+                    // hidden with its disabled holders
+                    // ({@link hiddenWithDisabledHoldersRefusal}). A discard
+                    // that finds no draft keeps its receipt.
                     const disabledRefusal = draftAddress?.kind === 'draft'
                         ? disabledDraftAddressRefusal(host, 'delete', request.type, request.name, draftAddress.key)
+                            ?? hiddenWithDisabledHoldersRefusal(counted, 'delete', request.type, singularTypeForRepo, request.name, {
+                                target: draftAddress.key,
+                                candidates: [...new Set([...rowsAtAddress.candidates, ...(active?.candidates ?? [])])],
+                                unbound: draftAddress.key === null,
+                            })
                         : undefined;
                     if (disabledRefusal) {
                         addressRefusal = disabledRefusal;
@@ -949,12 +973,10 @@ export class ProtocolDiffDeleteLoadFacet {
                     const removesUnboundDraft = targetState === 'draft' && draftAddress !== undefined && draftAddress.kind === 'draft' && draftAddress.key === null;
                     const ownItems = removesUnboundDraft
                         ? undefined
-                        : await ownItemHoldersRefusal(host, singularTypeForRepo, request.name, member);
+                        : await ownItemHoldersRefusal(counted, singularTypeForRepo, request.name, member);
                     if (ownItems) {
-                        addressRefusal = packagelessAddressAmbiguityRefusal(
-                            'delete', request.type, request.name,
-                            ownItems.refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : [])),
-                        );
+                        const holders = ownItems.refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : []));
+                        addressRefusal = packagelessAddressAmbiguityRefusal('delete', request.type, request.name, holders, hiddenAmong(holders));
                         throw addressRefusal;
                     }
                 }
@@ -967,9 +989,10 @@ export class ProtocolDiffDeleteLoadFacet {
                 // bound to, on another object, and left the environment's.
                 const environmentAction = request.packageId == null && targetState === 'active' && rowsAtAddress.unbound
                     && singularTypeForRepo === 'action' && rowsAtAddress.candidates.length > 0
-                    && holdsEnvironmentOwnAction(singularTypeForRepo, await host.readItemActiveRows(singularTypeForRepo, request.name));
+                    && holdsEnvironmentOwnAction(singularTypeForRepo, await counted.readItemActiveRows(singularTypeForRepo, request.name));
                 const packageId: string | null = request.packageId
                     ?? (environmentAction || removesEnvironmentRow ? null : draftAddress !== undefined ? draftAddress.key : rowsAtAddress.packageId);
+                resolvedPackageId = packageId;
                 // [ADR-0150 D2, #34401, #34402] Whether a code-shipped item
                 // sits under THIS address, which the two receipts below claim: a
                 // package's own item of a sealed package-scoped type beside
@@ -1068,12 +1091,14 @@ export class ProtocolDiffDeleteLoadFacet {
                     const remedy = targetState === 'active' && rowsAtAddress.unbound && !ownRowOnly
                         ? await closedEnvironmentRowRemedy(host, { type: singularTypeForRepo, name: request.name, ...memberOption(member) }, receiptPackageId)
                         : '';
+                    const hidden = hiddenAmong([receiptPackageId, ...countedCandidates]);
+                    const boundTo = holderPhrase(receiptPackageId, hidden, `package '${receiptPackageId}'`);
                     return {
                         success: true,
                         reset: false,
                         message: targetState === 'draft'
-                            ? `No pending draft of ${request.type}/${request.name} is bound to package '${receiptPackageId}', so nothing was discarded: ${remainingRowsPhrase(countedCandidates, rowsAtAddress.unbound, 'draft')}.`
-                            : `No row of ${request.type}/${request.name} is bound to package '${receiptPackageId}', so nothing was deleted: ${remainingRowsPhrase(countedCandidates, rowsAtAddress.unbound, 'row')}.${remedy}`,
+                            ? `No pending draft of ${request.type}/${request.name} is bound to ${boundTo}, so nothing was discarded: ${remainingRowsPhrase(countedCandidates, rowsAtAddress.unbound, 'draft', hidden)}.`
+                            : `No row of ${request.type}/${request.name} is bound to ${boundTo}, so nothing was deleted: ${remainingRowsPhrase(countedCandidates, rowsAtAddress.unbound, 'row')}.${remedy}`,
                     };
                 }
                 // [#23495] …and a draft discard naming no package, of an item
@@ -1082,10 +1107,11 @@ export class ProtocolDiffDeleteLoadFacet {
                 // discarded, and the receipt names what remains rather than
                 // claiming no draft exists.
                 if (!current && draftAddress?.kind === 'none' && draftAddress.into !== null && countedCandidates.length > 0) {
+                    const hidden = hiddenAmong([draftAddress.into, ...countedCandidates]);
                     return {
                         success: true,
                         reset: false,
-                        message: `No pending draft of ${request.type}/${request.name} is bound to package '${draftAddress.into}', the package its published rows are bound to and the draft a discard that names no package removes, so nothing was discarded: ${remainingRowsPhrase(countedCandidates, rowsAtAddress.unbound, 'draft')}.`,
+                        message: `No pending draft of ${request.type}/${request.name} is bound to ${holderPhrase(draftAddress.into, hidden, `package '${draftAddress.into}'`)}, the package its published rows are bound to and the draft a discard that names no package removes, so nothing was discarded: ${remainingRowsPhrase(countedCandidates, rowsAtAddress.unbound, 'draft', hidden)}.`,
                     };
                 }
                 if (!current) {
@@ -1142,7 +1168,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 const dropsStorage = host.shouldDropStorage(request.type, request.name, request.dropStorage, targetState);
                 if (dropsStorage && remains) {
                     dropRefusal = host.dropStorageRemainingRowsRefusal(
-                        singularTypeForRepo, request.name, packageId, remainingPackages, unboundRemains,
+                        singularTypeForRepo, request.name, packageId, remainingPackages, unboundRemains, hiddenAmong([packageId, ...remainingPackages]),
                     );
                     throw dropRefusal;
                 }
@@ -1169,6 +1195,19 @@ export class ProtocolDiffDeleteLoadFacet {
                     addressRefusal = disabledPackageRowRemovalRefusal(
                         host, singularTypeForRepo, request.name, packageId, rowsAtAddress.unbound,
                     );
+                    if (addressRefusal) throw addressRefusal;
+                }
+                // [#43855, #37499, ADR-0150 D3] …nor the row stored under no
+                // package that customizes a disabled package's item, of the
+                // types `packagelessHolderRefusal` above declines to judge
+                // ({@link hiddenWithDisabledHoldersRefusal}). FROM (`main`
+                // cce5f1d7): it removed that row, so the next enable served
+                // the item without it. A delete that finds no row keeps its
+                // receipt.
+                if (request.packageId == null && packageId === null && targetState === 'active' && rowsAtAddress.unbound) {
+                    addressRefusal = hiddenWithDisabledHoldersRefusal(host, 'delete', request.type, singularTypeForRepo, request.name, {
+                        target: null, candidates: rowsAtAddress.candidates, unbound: true,
+                    });
                     if (addressRefusal) throw addressRefusal;
                 }
 
@@ -1285,6 +1324,8 @@ export class ProtocolDiffDeleteLoadFacet {
                     type: request.type,
                     name: request.name,
                     organizationId: null,
+                    // [#44363] The package of the row this delete removed.
+                    packageId,
                     operation: 'delete',
                     outcome: 'allowed',
                     code: 'ok',
@@ -1403,14 +1444,18 @@ export class ProtocolDiffDeleteLoadFacet {
                         `${request.type}/${request.name}`,
                         `${request.type}/${request.name} has been modified since you loaded it.`,
                     );
-                    await host.recordOptimisticConflictAudit({
-                        type: request.type,
-                        name: request.name,
-                        operation: 'delete',
-                        ...(request.actor ? { actor: request.actor } : {}),
-                        source: 'protocol.deleteMetaItem',
-                        expectedParent: err.expectedParent,
-                        actualHead: err.actualHead,
+                    // [#44363] The entry with the package of the row the removal addressed.
+                    await host.recordMetadataAudit({
+                        ...host.optimisticConflictAuditEntry({
+                            type: request.type,
+                            name: request.name,
+                            operation: 'delete',
+                            ...(request.actor ? { actor: request.actor } : {}),
+                            source: 'protocol.deleteMetaItem',
+                            expectedParent: err.expectedParent,
+                            actualHead: err.actualHead,
+                        }),
+                        ...(resolvedPackageId !== undefined ? { packageId: resolvedPackageId } : {}),
                     });
                     throw conflict;
                 }
@@ -1481,8 +1526,33 @@ export class ProtocolDiffDeleteLoadFacet {
             // authorized the caller to remove, addressed by the protocol's own
             // `scopedWhere` and then by id. Principal-less, the engine refuses
             // both.
-            const existing = await host.findEnvironmentRow('sys_metadata', { where: scopedWhere, context: { isSystem: true } });
+            //
+            // [#46404, ADR-0150 D3] Every row of the name, then the one this
+            // request addresses ({@link codeOnlyRowToRemove}).
+            const rows = await host.findEnvironmentRows('sys_metadata', { where: scopedWhere, context: { isSystem: true } });
+            const existing = codeOnlyRowToRemove(host.engine, request, rows);
+            const discardsDraft = request.state === 'draft';
+            // What a receipt says remains at this address: rows of the state
+            // removed, never a disabled package's, as the repository path's.
+            const others = rows.filter((row) => row !== existing && (row.state === 'draft') === discardsDraft).map(rowSlotOf);
+            const remaining = countedRowHolders(
+                host, singularTypeForRepo, request.name, [...new Set(others.filter((id): id is string => id !== null))].sort(),
+            );
+            const unboundRemains = others.includes(null);
+            const namedBesideOthers = request.packageId != null && (remaining.length > 0 || unboundRemains);
             if (!existing) {
+                if (namedBesideOthers) {
+                    return {
+                        success: true,
+                        reset: false,
+                        message: discardsDraft
+                            ? `No pending draft of ${request.type}/${request.name} is bound to package '${request.packageId}', so nothing was discarded: ${remainingRowsPhrase(remaining, unboundRemains, 'draft')}.`
+                            : `No row of ${request.type}/${request.name} is bound to package '${request.packageId}', so nothing was deleted: ${remainingRowsPhrase(remaining, unboundRemains, 'row')}.`,
+                    };
+                }
+                if (discardsDraft) {
+                    return { success: true, reset: false, message: `No pending draft for ${request.type}/${request.name}.` };
+                }
                 return {
                     success: true,
                     reset: false,
@@ -1558,9 +1628,18 @@ export class ProtocolDiffDeleteLoadFacet {
                 // path), so there is no cursor to report. That asymmetry is
                 // pre-existing and deliberate — the split does not touch it.
                 ...(legacyDeleteProjection ? { projectionApplied: legacyDeleteProjection } : {}),
-                message: artifactBacked
-                    ? `Customization overlay deleted — ${request.type}/${request.name} reset to artifact default.`
-                    : `Deleted ${singularTypeForRepo} '${request.name}' — it no longer exists.`,
+                //
+                // [#46404] A draft discard, and a delete naming a package
+                // beside another row, say what the repository path says there.
+                message: discardsDraft
+                    ? `Draft discarded${rowSlotOf(existing) !== null ? ` (package=${rowSlotOf(existing)})` : ''} — ${request.type}/${request.name}.`
+                    : namedBesideOthers
+                        ? (artifactBacked
+                            ? `Customization overlay deleted (package=${request.packageId}) — ${request.type}/${request.name} still carries another overlay: ${remainingRowsPhrase(remaining, unboundRemains, 'row')}.`
+                            : `Deleted ${singularTypeForRepo} '${request.name}' (package=${request.packageId}), and it still exists: ${remainingRowsPhrase(remaining, unboundRemains, 'row')}.`)
+                        : artifactBacked
+                            ? `Customization overlay deleted — ${request.type}/${request.name} reset to artifact default.`
+                            : `Deleted ${singularTypeForRepo} '${request.name}' — it no longer exists.`,
             };
         } catch (err: any) {
             // [#8136] Same rule as the repository path's exit above — one

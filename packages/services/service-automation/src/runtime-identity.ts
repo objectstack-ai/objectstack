@@ -3,9 +3,9 @@
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import { AuthzPostureSchema, type AuthzPosture } from '@objectstack/spec/security';
 import type { ExecutionContext, PermissionSetAddressParsed } from '@objectstack/spec/kernel';
-import { markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, type RunCaller } from '@objectstack/core';
+import { appAutomationOwnerOf, carryAdmittedSession, markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, withAppAutomationOwner, withTriggeringRecord, type RunCaller } from '@objectstack/core';
 import { markGuardRefusal } from './guard-refusal.js';
-import { readRootRun } from './root-run.js';
+import { readRootRun, triggeringRecordOfRun } from './root-run.js';
 import { runAgentChain } from './run-agent-chain.js';
 
 /**
@@ -726,7 +726,7 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
     // this run's record writes (`reference_not_found`, as on the user path),
     // while `isSystem` keeps every authorization exemption below. Not an
     // authorable key; see `markFlowWriteReferenceCheck` (@objectstack/core).
-    const elevated = markFlowWriteReferenceCheck<RunDataContext>({
+    const elevated = markFlowWriteReferenceCheck<RunDataContext>(withTriggeringRecord(withAppAutomationOwner<RunDataContext>({
       isSystem: true,
       actor,
       // #5494 — elevation is not anonymity. When the trigger resolved a user
@@ -819,7 +819,11 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
       ...(locale ? { locale } : {}),
       ...(impersonatedBy ? { impersonatedBy } : {}),
       ...(agentChain !== undefined ? { agentChain } : {}),
-    });
+      // Whose flow this run is, beside the run id that says it is a flow's
+      // (`flow-body-owner.ts`): the ledger an app owns takes that app's inserts.
+      // Beside it, the record that set the run off: whose company a record the
+      // run creates is, where nothing nearer says ({@link triggeringRecordOfRun}).
+    }, appAutomationOwnerOf(context)), triggeringRecordOfRun(context)));
     // Wherever the run's own user is not its caller — a decided segment (its
     // user is the decider, attribution only), a run recorded as begun for no
     // caller, in every segment, and a child run of either — the run carries
@@ -827,7 +831,7 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
     // began for, and a run that began for no caller stays unjudged. The run
     // context records the trigger's user (`triggerUserId`, `null` for none)
     // when a decision switches the user.
-    return caller === undefined ? elevated : markRunCaller(elevated, caller);
+    return carryAdmittedSession(context, caller === undefined ? elevated : markRunCaller(elevated, caller));
   }
   if (!context?.userId) {
     // #3760 — FAIL CLOSED. There is no identity to present. Presenting none
@@ -878,7 +882,10 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
   if (locale) out.locale = locale;
   if (impersonatedBy) out.impersonatedBy = impersonatedBy;
   if (agentChain !== undefined) out.agentChain = agentChain;
-  return out;
+  // The session that admitted the person whose request started this run, for
+  // the hooks of the run's writes. A run read back from its stored row carries
+  // none: the mark is never stored.
+  return carryAdmittedSession(context, out);
 }
 
 /**

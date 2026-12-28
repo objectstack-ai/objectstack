@@ -27,6 +27,8 @@
  * yet been normalized.
  */
 
+import { SYNC_PROVENANCE_PREFIX } from './injected-system-columns';
+
 /**
  * Minimal structural shape of a field definition this module needs to judge
  * title-eligibility. Intentionally loose — callers pass `Data.Field`,
@@ -175,11 +177,15 @@ function isNameIshAffix(fieldName: string): boolean {
   );
 }
 
-/** The injected system columns whose type is title-eligible: today the ownership-queue column alone. */
-const INJECTED_TEXT_COLUMNS: ReadonlySet<string> = new Set(['queue']);
-
+/**
+ * Is this one of the platform's injected columns whose type is title-eligible?
+ * Two families are: the ownership `queue` column (ADR-0142 D3), and the
+ * provenance columns of a `managedBy: 'synced'` object (ADR-0153 D4), read by
+ * the prefix `ObjectSchema` reserves for them. Both need `system: true`, which
+ * the injection stamps, so a field an author wrote is never matched.
+ */
 function isInjectedTextColumn(fieldName: string, def: TitleEligibleFieldDef | undefined): boolean {
-  return INJECTED_TEXT_COLUMNS.has(fieldName) && def?.system === true;
+  return def?.system === true && (fieldName === 'queue' || fieldName.startsWith(SYNC_PROVENANCE_PREFIX));
 }
 
 /**
@@ -192,12 +198,13 @@ function isInjectedTextColumn(fieldName: string, def: TitleEligibleFieldDef | un
  */
 function deriveDisplayField(fields: Record<string, TitleEligibleFieldDef> | undefined): string | undefined {
   if (!fields) return undefined;
-  // [ADR-0142 D3] The platform's injected `queue` column is text, so it would
-  // be title-eligible — and the injection places its columns FIRST, so tier 3
-  // would make a queue machine name the title of every object with no
-  // name-ish field. A platform column is never a derived title; an author's
-  // explicit `nameField` still wins above (and an author's own `queue` field,
-  // which carries no `system: true`, is derivable as before).
+  // [ADR-0142 D3, ADR-0153 D4] The platform's injected `queue` and `_sync_*`
+  // columns are text, so they would be title-eligible — and the injection
+  // places its columns FIRST, so tier 3 would make a queue machine name, or the
+  // name of the mapping that pulled the row, the title of every object with no
+  // name-ish field. Neither is ever a derived title; an author's explicit
+  // `nameField` still wins above (and an author's own `queue` field, which
+  // carries no `system: true`, is derivable as before).
   const names = Object.keys(fields).filter((fname) => !isInjectedTextColumn(fname, fields[fname]));
 
   // Tier 1: name-ish exact, in the EXACT priority order (name > title > subject > …)

@@ -135,11 +135,13 @@ export const SysOrganization = ObjectSchema.create({
         { field: 'slug', required: true, defaultFromRow: true },
         { field: 'logo', defaultFromRow: true },
       ],
-      // ADR-0011 identity-actions note, bucket E: exposed by plain declaration.
+      // ADR-0011 identity-actions note, bucket E: exposed, with the
+      // confirmation that bucket leaves to the author (maintainer ruling).
       ai: {
         exposed: true,
         description:
           'Edit this organization\'s name, slug and logo (the record). Changing the slug changes the addresses that name the organization; use rename_organization to change only the name or logo.',
+        requiresConfirmation: true,
       },
     },
     {
@@ -244,15 +246,17 @@ export const SysOrganization = ObjectSchema.create({
         // what this caller may grant ([ADR-0105 D8] `INVITATION_ROLE_OPTIONS`).
         { field: 'email', objectOverride: 'sys_invitation', required: true },
         { field: 'role', objectOverride: 'sys_invitation', required: true, options: [...INVITATION_ROLE_OPTIONS], helpText: MEMBERSHIP_ROLE_PARAM_HELP },
-        // [ADR-0105 D8] Optional placement: unit + positions, both or neither,
+        // [ADR-0105 D8] Optional placement: a unit, with or without positions,
         // narrowed by the console to what this caller may delegate (#39629).
         ...INVITE_PLACEMENT_PARAMS,
       ],
-      // ADR-0011 identity-actions note, bucket E: exposed by plain declaration.
+      // ADR-0011 identity-actions note, bucket E: exposed, with the
+      // confirmation that bucket leaves to the author (maintainer ruling).
       ai: {
         exposed: true,
         description:
           'Invite a person by email address to join this organization (the record) with a role (params: email, role). They join when they accept the invitation. The role options are only the roles the caller may grant.' + ' ' + INVITE_PLACEMENT_AI_CLAUSE,
+        requiresConfirmation: true,
       },
     },
     {
@@ -279,8 +283,13 @@ export const SysOrganization = ObjectSchema.create({
       // hosting organisation's there; the door refuses (409 RESOURCE_CONFLICT).
       visible: 'features.cloudManaged != true',
       requiresFeature: 'multiOrgEnabled',
-      // Names what is lost (#24021's copy half, ruling 6228318638 item 2).
-      confirmText: 'Leave this organization? You will lose access to its system and members.',
+      // Names what is lost (#24021's copy half, ruling 6228318638 item 2), and
+      // what joining again does not bring back: `membership-ended-session.ts`
+      // (plugin-auth) ends these three when the membership ends.
+      confirmText:
+        'Leave this organization? You will lose access to its system and members. '
+        + 'Your API keys, calendar links and connected apps for this organization stop working for good: '
+        + 'if you join again, you must set these up again.',
       successMessage: 'You have left the organization',
       refreshAfter: true,
       // ADR-0011 identity-actions note, bucket C: exposed, and the
@@ -288,7 +297,7 @@ export const SysOrganization = ObjectSchema.create({
       ai: {
         exposed: true,
         description:
-          'Remove the caller from this organization (the record): they lose access to its environments and members. Ask the human to confirm before calling.',
+          'Remove the caller from this organization (the record): they lose access to its environments and members, and their API keys, calendar links and connected apps (OAuth clients, AI assistants included) for this organization are ended for good. Joining again does not restore those. Tell the human this, and ask them to confirm before calling.',
         requiresConfirmation: true,
       },
     },
@@ -333,11 +342,13 @@ export const SysOrganization = ObjectSchema.create({
         { field: 'name', required: true, defaultFromRow: true },
         { field: 'logo', defaultFromRow: true },
       ],
-      // ADR-0011 identity-actions note, bucket E: exposed by plain declaration.
+      // ADR-0011 identity-actions note, bucket E: exposed, with the
+      // confirmation that bucket leaves to the author (maintainer ruling).
       ai: {
         exposed: true,
         description:
           'Rename this organization or change its logo (the record; params: name, optionally logo). The slug stays as it is.',
+        requiresConfirmation: true,
       },
     },
   ],

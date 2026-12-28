@@ -202,13 +202,13 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, packageId, ha
   }
   // The package holding the agent: the one the page addresses (its layered read's, else the address's `?package=`),
   // else the SERVED definition's `_packageId`, never the draft's: a pending draft's `_packageId` is its own row's
-  // address or an echo. The activation door, and the run and runs doors, take this holder as `?package=`, so a name
-  // two packages hold is switched, run and listed as this one.
+  // address or an echo. The activation door, and the run, runs, background and batch doors, take this holder as
+  // `?package=`, so a name two packages hold is switched, run, read and listed as this one.
   const served = typeof baseline?._packageId === 'string' && baseline._packageId !== '' ? baseline._packageId : undefined;
   const heldBy = packageId || served;
   const activation = useAgentActivation(agentName, runTabs, heldBy);
   const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload, readSelection, heldBy);
-  const { state: backgroundState, replace: setBackground } = useAgentBackground(agentName, runTabs, backgroundReload);
+  const { state: backgroundState, replace: setBackground } = useAgentBackground(agentName, runTabs, backgroundReload, heldBy);
   const backgroundIdle = isBackgroundIdle(backgroundState);
   // Coming back to the page while Background is shown reads the status again: its warnings are fixed elsewhere.
   useReloadOnReturn(runTabs && activeTab === 'background', () => setBackgroundReload((k) => k + 1));
@@ -316,7 +316,9 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, packageId, ha
           <React.Suspense fallback={null}>
           <div data-testid="item-tab-panel-background">
             <AgentBackgroundTab
+              key={`${heldBy ?? ''}:${agentName}`}
               agentName={agentName}
+              packageId={heldBy}
               agentLabel={label}
               writeBack={publishedWriteBack ?? writeBack}
               publishedTrigger={publishedTrigger}
@@ -328,8 +330,9 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, packageId, ha
               locale={locale}
             />
             <AgentBatchPanel
-              key={`${agentName}:${publishedWriteBack?.object ?? ''}`}
+              key={`${heldBy ?? ''}:${agentName}:${publishedWriteBack?.object ?? ''}`}
               agentName={agentName}
+              packageId={heldBy}
               writeBack={publishedWriteBack}
               published={!!baseline}
               background={backgroundState}

@@ -1,13 +1,13 @@
 # 多仓协调
 
-- 依赖方向固定:`objectstack`(后端与 `ui/`,`packages/spec` 唯一契约)→ `cloud`、`hotcrm`、`mobile`。
+- 依赖方向固定:`objectstack`(后端与 `ui/`,`packages/spec` 唯一契约)→ `cloud`、`hotcrm`、`mobile`、`hoterp`。
 - 多车道仓 `objectstack`:唯中央分诊产 `domain:*`;type/级照 filing-gate,例外见 triage-duties 自分诊。
-- 单车道仓 `cloud`、`objectos`、`hotcrm`、`mobile`、`www.objectos.ai`;未来新仓默认此类。
+- 单车道仓 `cloud`、`objectos`、`hotcrm`、`mobile`、`hoterp`、`www.objectos.ai`;未来新仓默认此类。
 - 单车道仓 `repo:*` 席自理机械三务,⛔ 不产 `domain:*`;决策卡入本仓收件箱,不落 objectstack。
 - 机械三务 = 自扫 sweep、自打 `type`、自做首触(含 `finding`;业务理由归召唤的总监席)。
 - 新仓登记是一张清单:座位贴、标签、类别归属、门禁盘点、写身份锁移植(deny + hooks)。
 - 新仓三件:加入 `GOVERNED_REPOS`、安装车队 App、宪章住新仓(`lanes/<repo>.md` 仅指针);应用仓无分诊席。
-- 新仓准入只问一句:真需要常设席位吗;hotcrm 宪章住 hotcrm 仓 `docs/PRIORITIES.md`(The seat 节)。
+- 新仓准入只问一句:真需要常设席位吗。
 - 车道可分席(一账号一席):忙时一车道开多席,闲时收归一席;每席独立座位贴。
 - 认领评论带 `Seat:` 行申报本席,同署名;同席认领互斥,他席认领不触发自退。
 - 拆分触发预登记:单轮逼近 fire 周期,或某仓在全序下持续断粮 ⇒ 按仓拆回多席。

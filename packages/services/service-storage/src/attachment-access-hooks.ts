@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { resolveReadableParentIds, withoutOperationPrivateKeys } from '@objectstack/core';
-import type { StandardErrorCode } from '@objectstack/spec/api';
+import type { RegisteredErrorCode, StandardErrorCode } from '@objectstack/spec/api';
 import type {
   EngineSchemaRegistryView,
   IDataEngine,
@@ -217,6 +217,18 @@ function forbid(code: string, message: string, object?: string): never {
   err.status = 403;
   if (object) err.object = object;
   throw err;
+}
+
+/** `409`: `file_id` of an attachment that has versions is written by the new-version door alone. */
+function refuseVersionedFileWrite(row: Record<string, unknown>): never {
+  const code: RegisteredErrorCode = 'ATTACHMENT_HAS_VERSIONS';
+  throw Object.assign(
+    new Error(
+      `Attachment ${row.id} has versions, so its file_id cannot be written directly. Upload the file as a new version: ` +
+        `complete its upload (POST /api/v1/storage/upload/complete) with newVersionOf: { attachmentId: '${row.id}' }.`,
+    ),
+    { code, status: 409, object: 'sys_attachment' },
+  );
 }
 
 /**
@@ -726,6 +738,18 @@ export function installAttachmentAccessHooks(
       }
       data.uploaded_by = uploaderId;
 
+      // The version number is the platform's to write: it says which version the
+      // row's file is. `readonly: true` drops a caller's value on update only, so
+      // a create drops it here, before any gate reads the row.
+      if (Object.prototype.hasOwnProperty.call(data, 'version_number')) {
+        delete data.version_number;
+        logger.warn(
+          '[storage] sys_attachment: dropped version_number from a create that did not come from the storage service, ' +
+            'which alone writes it',
+          { object: 'sys_attachment', operation: 'insert', fields: ['version_number'], userId: uploaderId },
+        );
+      }
+
       const parentObject = data.parent_object;
       const parentId = data.parent_id;
       // Schema requires both — let validation report the miss.
@@ -794,6 +818,17 @@ export function installAttachmentAccessHooks(
       // Mirrors the comment kit's thread re-point rule (#4630).
       const data: any = ctx?.input?.data;
       if (!data || typeof data !== 'object') return;
+
+      // An attachment with versions changes its file only through a new
+      // version (`attachment-new-version.ts`): this write would leave the
+      // number naming one file and the row another. One without versions is
+      // judged as it always was.
+      if (data.file_id !== undefined) {
+        const versioned = rows.find(
+          (row) => row.version_number != null && String(row.file_id ?? '') !== String(data.file_id ?? ''),
+        );
+        if (versioned) refuseVersionedFileWrite(versioned);
+      }
 
       if (data.parent_object === undefined && data.parent_id === undefined) return;
 

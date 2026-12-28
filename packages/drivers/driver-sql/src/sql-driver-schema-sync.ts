@@ -29,7 +29,7 @@
  * module-local; the probe itself (`probeNullSafeUniqueDuplicates`) stays in
  * the class. The other declarations these bodies read are imported from the
  * modules that declare them: `normalizeDeclaredIndex`,
- * `describeMissingIndexColumns`, `GLOBAL_TENANT` and `DeclaredIndexInput`
+ * `describeMissingIndexColumns`, `nullSafeKeyPartSql` and `DeclaredIndexInput`
  * from `schema-drift.ts`, `isUniqueViolationError` from `@objectstack/types`.
  *
  * [#25521 cut 10] The drift pipeline that drives all of the above joined them
@@ -176,7 +176,7 @@ import { dropMysqlColumn, type ColumnDropOp } from './mysql-column-drop.js';
 import { widenIntegerColumn } from './integer-column-widening.js';
 import { readMysqlColumnCatalog, restatedMysqlColumnSql, type MysqlColumnCatalog } from './mysql-column-restatement.js';
 import { detectTextCollationDriftEntries } from './mysql-text-collation-drift.js';
-import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
+import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, COMPANY_KEY_COLUMN, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, isUniqueScopeDeclared, legacyUniqueReplacements, normalizeDeclaredIndex, nullSafeKeyPartSql, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
 import { notRestoredMessage, readSqliteTableIndexes, restoreUndeclaredIndexes, type IndexNotRestored } from './sqlite-rebuild-indexes.js';
 import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
 import { applyTextToVarcharPreflight, convertMysqlTextColumnToVarchar } from './mysql-text-to-varchar.js';
@@ -186,6 +186,7 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { recoverUnencodedJsonText } from './unencoded-json-text.js';
 import { SQLITE_BOOLEAN_TEXT_SPELLINGS } from './sql-driver-sqlite-serialisation.js';
 import { renderExistingTableAdoptionRefusal } from './existing-table-refusal.js';
+import { holdUndeclared } from './held-drift-report.js';
 import { renderDeclaredRenameRefusal } from './declared-rename.js';
 import { aggregandColumnClass } from '@objectstack/core';
 import { FILE_REFERENCE_TYPES, isRuntimeDefaultToken, NUMERIC_VALUE_TYPES, parseAutonumberFormat, resolveAutonumberFormat, type AutonumberToken } from '@objectstack/spec/data';
@@ -323,10 +324,12 @@ export async function applyNullSafeUniquePreflight(this: Pick<SchemaSyncHost, 'l
     const tighten = op.type === 'recreate_index' && op.tightenNullSafeOnly === true;
     // A generic unique recreate (columns differ beyond the key-part form)
     // keeps its pre-ADR-0120 semantics untouched.
-    if (op.type === 'recreate_index' && !tighten) continue;
+    // A company key on either side takes the probe (the note of 2026-12-27 under D4).
+    const company = op.type === 'recreate_index' && op.previous !== undefined;
+    if (op.type === 'recreate_index' && !tighten && !company) continue;
     // …and a PLAIN unique has no tightening shape at all, so only its CREATE
     // reaches the probe (commit 61821e54c).
-    if (!nullSafeKey && op.type !== 'create_index') continue;
+    if (!nullSafeKey && op.type !== 'create_index' && !company) continue;
 
     let duplicates: Array<{ key: string; rows: number }>;
     try {
@@ -346,9 +349,10 @@ export async function applyNullSafeUniquePreflight(this: Pick<SchemaSyncHost, 'l
       if (tighten) {
         d.category = 'safe';
         d.severity = 'warning';
+        const part = nullSafeColumns.includes(COMPANY_KEY_COLUMN) ? 'company' : 'organization';
         d.message =
-          `${op.table}: index '${op.indexName}' tightens to ${signature} — the organization key part becomes ` +
-          `NULL-safe (ADR-0120 D3), so rows without an organization are constrained too. The duplicate ` +
+          `${op.table}: index '${op.indexName}' tightens to ${signature} — the ${part} key part becomes ` +
+          `NULL-safe (ADR-0120 D3), so rows without ${part === 'company' ? 'a company' : 'an organization'} are constrained too. The duplicate ` +
           `pre-flight probe found no conflicting rows: pure tightening, applied by "os migrate apply" ` +
           `(auto-applied at boot under dev autoMigrate: 'safe').`;
       }
@@ -362,7 +366,12 @@ export async function applyNullSafeUniquePreflight(this: Pick<SchemaSyncHost, 'l
     // here and never offer `--allow-destructive` for an op the apply refuses
     // on this data however it is confirmed.
     d.applyLimit = `existing rows already violate the unique key: ${report}`;
-    d.message = nullSafeKey
+    d.message = company || nullSafeColumns.includes(COMPANY_KEY_COLUMN)
+      ? `${op.table}: cannot ${op.type === 'create_index' ? 'create' : 'rebuild'} '${op.indexName}' as ${signature} — existing ` +
+        `rows already violate it: ${report}. The op is BLOCKED: apply re-probes and refuses` +
+        `${op.type === 'create_index' ? ', so the constraint is NOT enforced' : ', and the existing index stays in place'}. ` +
+        `Records without a company count as one group. Resolve the listed rows, then re-run "os migrate plan" (ADR-0120 D4).`
+      : nullSafeKey
       ? `${op.table}: cannot ${tighten ? 'tighten' : 'create'} '${op.indexName}' as ${signature} — existing rows ` +
         `already violate the NULL-safe unique constraint (duplicates the old index wrongly admitted: SQL ` +
         `UNIQUE is NULL-distinct, so it never constrained rows without an organization): ` +
@@ -412,6 +421,9 @@ export async function applyIndexDriftOp(this: Pick<SchemaSyncHost, 'dropIndexIfE
       }
       for (const name of op.dropIndexNames) {
         await this.dropIndexIfExists(op.table, name);
+        // Only a company replacement retires an old key a hash shadow carries,
+        // and that name is not coming back: collect its column, as below.
+        if (op.nullSafeColumns?.includes(COMPANY_KEY_COLUMN) && physicalColumns.has(hashShadowColumnFor(name))) await this.dropOrphanedHashShadowColumn(op.table, name);
       }
       return true;
     }
@@ -435,10 +447,8 @@ export async function applyIndexDriftOp(this: Pick<SchemaSyncHost, 'dropIndexIfE
       // this cleanup would destroy the survivor commit cd1348802's `reusable` branch
       // exists to re-key in place, turning every rebuild into a full
       // regeneration of a STORED generated column — and
-      // `replace_unique_index` cannot reach a shadow at all (its legacy
-      // detection excludes `isHashShadowCarrier`, stated outright in
-      // `diffManagedIndexes` precisely because that op DROPS the legacy
-      // name). "Which caller" is the wrong axis; "is this name coming back"
+      // `replace_unique_index` reaches a shadow on its company arm alone,
+      // which collects it itself. "Which caller" is the wrong axis; "is this name coming back"
       // is the right one, and only the op knows.
       const dropped = await this.dropIndexIfExists(op.table, op.indexName);
       // Applied when EITHER half changed the table. A half-applied migration
@@ -459,16 +469,18 @@ export async function applyIndexDriftOp(this: Pick<SchemaSyncHost, 'dropIndexIfE
       // may be stale, and at no point may a constraint be dropped without
       // its replacement being creatable. Duplicates → refuse, old index
       // untouched.
-      const nullSafe = op.unique && (op.nullSafeColumns?.length ?? 0) > 0;
+      // A company key on either side takes the same guard: its way back to a
+      // wider scope can meet duplicates the company key admitted.
+      const nullSafe = op.unique && ((op.nullSafeColumns?.length ?? 0) > 0 || op.previous !== undefined);
       if (nullSafe) {
         const duplicates = await this.probeNullSafeUniqueDuplicates(
           op.table,
           op.columns,
-          op.nullSafeColumns!,
+          op.nullSafeColumns ?? [],
         );
         if (duplicates.length > 0) {
           this.logDurabilityFailure(
-            `[schema-drift] REFUSING to rebuild '${op.indexName}' on '${op.table}' as a NULL-safe unique — ` +
+            `[schema-drift] REFUSING to rebuild '${op.indexName}' on '${op.table}' as a ${op.nullSafeColumns?.length ? 'NULL-safe ' : ''}unique — ` +
               `${duplicates.length} duplicate group(s) violate it (e.g. ${duplicates[0].key} × ${duplicates[0].rows} rows). ` +
               `The existing index is left in place; deduplicate and re-run "os migrate plan" (ADR-0120 D4).`,
           );
@@ -522,7 +534,9 @@ export async function restoreBareIndexAfterFailedTighten(this: Pick<SchemaSyncHo
   try {
     await this.syncDeclaredIndexes(
       op.table,
-      [{ name: op.indexName, fields: op.columns, unique: op.unique }],
+      [op.previous
+        ? { name: op.indexName, fields: op.previous.columns, unique: op.unique, nullSafeColumns: op.previous.nullSafeColumns }
+        : { name: op.indexName, fields: op.columns, unique: op.unique }],
       new Set(Object.keys(await this.knex(op.table).columnInfo())),
       undefined,
       undefined,
@@ -534,6 +548,16 @@ export async function restoreBareIndexAfterFailedTighten(this: Pick<SchemaSyncHo
     /* the error below reports the state either way */
   }
   const restored = (await this.getExistingIndexNames(op.table)).has(op.indexName);
+  if (op.previous) {
+    this.logDurabilityFailure(
+      `[schema-drift] could not rebuild the unique '${op.indexName}' on '${op.table}' after dropping the old index` +
+        `${restored ? ' — restored the previous one, so the scope metadata declares now is NOT enforced yet' : ' — AND ' +
+        'the restore failed, so the constraint is currently NOT enforced'}. Re-run "os migrate plan" and apply the ` +
+        `reported op (ADR-0120 D4).`,
+      (cause as any)?.message ?? cause,
+    );
+    return;
+  }
   this.logDurabilityFailure(
     `[schema-drift] could not create the NULL-safe unique '${op.indexName}' on '${op.table}' after dropping ` +
       `the old index${restored ? ' — restored the previous bare composite' : ' — AND the restore failed, so the ' +
@@ -1036,7 +1060,6 @@ export async function syncDeclaredIndexes(this: Pick<SchemaSyncHost, 'concurrent
           columns,
           unique,
           nullSafe,
-          globalTenant: GLOBAL_TENANT,
         });
         if (outcome === 'built') existing.add(name);
         continue;
@@ -1142,9 +1165,9 @@ export async function syncDeclaredIndexes(this: Pick<SchemaSyncHost, 'concurrent
               }
               this.logDurabilityFailure(
                 `[sql-driver] cannot create hash-shadow unique index '${name}' on "${tableName}" — ` +
-                  `existing rows violate the NULL-safe key (duplicates the previous void constraint ` +
-                  `admitted: SQL UNIQUE is NULL-distinct, so it never constrained rows without an organization).${report} The constraint '${columns
-                    .map((c) => (nullSafe.has(c) ? `COALESCE(${c}, '${GLOBAL_TENANT}')` : c))
+                  `existing rows violate the NULL-safe key ${nullSafe.has(COMPANY_KEY_COLUMN) ? '(records without a company count as one group)' : `(duplicates the previous void constraint ` +
+                  `admitted: SQL UNIQUE is NULL-distinct, so it never constrained rows without an organization)`}.${report} The constraint '${columns
+                    .map((c) => (nullSafe.has(c) ? nullSafeKeyPartSql(c) : c))
                     .join(', ')}' is NOT enforced until the data is deduplicated: run "os migrate plan" ` +
                   `for the conflicting rows (ADR-0120 D4).`,
                 shadowMsg,
@@ -1284,6 +1307,13 @@ export async function syncDeclaredIndexes(this: Pick<SchemaSyncHost, 'concurrent
  * before its DDL.
  */
 function nullSafeUniqueViolatedLine(tableName: string, name: string, columns: readonly string[]): string {
+  if (columns.includes(COMPANY_KEY_COLUMN)) {
+    return (
+      `[sql-driver] cannot create the unique-per-company index '${name}' on "${tableName}" — existing rows violate it ` +
+      `(records without a company count as one group). The constraint '${columns.join(', ')}' is NOT enforced until the ` +
+      `data is deduplicated: run "os migrate plan" for the conflicting rows (ADR-0120 D4).`
+    );
+  }
   return (
     `[sql-driver] cannot create NULL-safe unique index '${name}' on "${tableName}" — existing rows ` +
     `violate it (duplicates the previous NULL-distinct index admitted: it never constrained rows ` +
@@ -1435,11 +1465,11 @@ async function buildIndexConcurrently(
 }
 
 /** The body of `SqlDriver#createNullSafeUniqueIndex`; the method's docblock there is its contract. */
-export async function createNullSafeUniqueIndex(this: Pick<SchemaSyncHost, 'isMysql' | 'knex' | 'logDurabilityFailure'>, tableName: string, name: string, columns: string[], nullSafe: ReadonlySet<string>): Promise<void> {
+export async function createNullSafeUniqueIndex(this: Pick<SchemaSyncHost, 'createHashShadowUniqueIndex' | 'isMysql' | 'knex' | 'logDurabilityFailure'>, tableName: string, name: string, columns: string[], nullSafe: ReadonlySet<string>): Promise<void> {
   const q = (id: string) => this.knex.ref(id).toQuery();
   const parts = columns.map((c) => {
     if (!nullSafe.has(c)) return q(c);
-    const expr = `COALESCE(${q(c)}, '${GLOBAL_TENANT}')`;
+    const expr = nullSafeKeyPartSql(c, q(c));
     return this.isMysql ? `(${expr})` : expr;
   });
   const sql = `CREATE UNIQUE INDEX ${q(name)} ON ${q(tableName)} (${parts.join(', ')})`;
@@ -1458,6 +1488,30 @@ export async function createNullSafeUniqueIndex(this: Pick<SchemaSyncHost, 'isMy
     const functionalUnsupported =
       this.isMysql && /syntax|functional|not supported|near '\(/i.test(msg) && !isUniqueViolationError(e);
     if (!functionalUnsupported) throw e;
+    if (nullSafe.has(COMPANY_KEY_COLUMN)) {
+      // MariaDB, MySQL before 8.0.13: the same folded key, in the generated
+      // column the hash shadow is (ADR-0120 D1, the note of 2026-12-27). Never
+      // the bare columns: they would exempt every record without a company.
+      let carried = false;
+      let refused: unknown = e;
+      try {
+        carried = await this.createHashShadowUniqueIndex(tableName, name, columns, nullSafe);
+      } catch (shadowErr) {
+        // Existing rows violate it: the caller's own arm reports that.
+        if (isUniqueViolationError(shadowErr)) throw shadowErr;
+        refused = shadowErr;
+      }
+      if (!carried) {
+        this.logDurabilityFailure(
+          `[sql-driver] the unique-per-company index '${name}' on "${tableName}" was NOT built: this server takes no ` +
+            `functional key part, and the generated column that carries the key instead could not be added. The ` +
+            `uniqueness it declares is NOT enforced: duplicate rows are accepted. Fix the cause the server gave, or ` +
+            `upgrade to MySQL >= 8.0.13, then re-run "os migrate plan".`,
+          String((refused as any)?.message ?? refused),
+        );
+      }
+      return;
+    }
     this.logDurabilityFailure(
       `[sql-driver] this MySQL/MariaDB server rejects functional key parts — created '${name}' on ` +
         `"${tableName}" over the BARE columns instead. Rows without an organization are NOT constrained ` +
@@ -1677,14 +1731,26 @@ export async function planMediaColumnMove(this: Pick<SchemaSyncHost, 'dialectNam
 
 /** The body of `SqlDriver#reconcileAndWarnDrift`; the method's docblock there is its contract. */
 export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMigrationEntries' | 'autoMigrate' | 'detectTableDrift' | 'driftWarned' | 'isProductionEnv' | 'isTenantKeyCertified' | 'logger' | 'schemaMode'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[], columns?: IntrospectedColumn[]): Promise<void> {
+  // [#45343] What no declaration explains waits while a host still registers
+  // installed apps (`held-drift-report.ts`); every other entry is reported here.
+  const reportNow = (entries: ManagedDriftEntry[]): Promise<void> => warnDrift.call(this, holdUndeclared(this.driftWarned, tableName, entries, {
+    report: (held) => warnDrift.call(this, held),
+    say: (d, text) => {
+      const k = driftKey(d);
+      if (this.driftWarned.has(k)) return;
+      this.driftWarned.add(k);
+      this.logger.warn(`[schema-drift] ${text}`);
+    },
+  }));
+
   let drift: ManagedDriftEntry[];
   try {
     drift = await this.detectTableDrift(tableName, fields, declaredIndexes, columns);
   } catch (e: any) {
     this.logger.warn(`[schema-drift] could not introspect '${tableName}' for drift detection`, e?.message ?? e);
-    return;
+    return reportNow([]);
   }
-  if (drift.length === 0) return;
+  if (drift.length === 0) return reportNow([]);
 
   const autoOn = this.autoMigrate === 'safe' && this.schemaMode === 'managed';
   if (autoOn && this.isProductionEnv()) {
@@ -1719,6 +1785,11 @@ export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMig
     }
   }
 
+  await reportNow(drift);
+}
+
+/** The boot's line for each drift entry, once per driver. */
+async function warnDrift(this: Pick<SchemaSyncHost, 'driftWarned' | 'isTenantKeyCertified' | 'logger'>, drift: readonly ManagedDriftEntry[]): Promise<void> {
   // [ADR-0131 D10 item 5] An `organization_id` drop is the ownership
   // ceremony's until the database is certified: `--allow-destructive` is
   // refused there, so the line names the ceremony instead. Asked once per
@@ -2780,7 +2851,7 @@ export function registerExternalObject(this: Pick<SchemaSyncHost, 'autoNumberFie
   const dateCols: string[] = [];
   const datetimeCols: string[] = [];
   const timeCols: string[] = [];
-  const autoNumberCols: Array<{ name: string; format: string; tokens: AutonumberToken[]; tenantField: string | null }> = [];
+  const autoNumberCols: Array<{ name: string; format: string; tokens: AutonumberToken[]; tenantField: string | null; unique: boolean }> = [];
 
   const tenantField = this.computeAndRecordTenantField(key, schema);
   if (schema.fields) {
@@ -2809,7 +2880,8 @@ export function registerExternalObject(this: Pick<SchemaSyncHost, 'autoNumberFie
       if (type === 'time') timeCols.push(name);
       if (type === 'auto_number' || type === 'autonumber') {
         const fmt = resolveAutonumberFormat(field);
-        autoNumberCols.push({ name, format: fmt, tokens: parseAutonumberFormat(fmt), tenantField });
+        // [#44558] The remote table's keys are not ours to read here; the field's declaration speaks for them.
+        autoNumberCols.push({ name, format: fmt, tokens: parseAutonumberFormat(fmt), tenantField, unique: isUniqueScopeDeclared(field.unique) });
       }
     }
   }

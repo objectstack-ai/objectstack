@@ -70,11 +70,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "ترويسة Message-ID بعد إزالة الأقواس الزاوية"
       },
       in_reply_to: {
-        label: "In-Reply-To",
+        label: "ردًا على",
         help: "ترويسة In-Reply-To: معرّفات الرسائل التي تردّ عليها هذه الرسالة، مفصولة بمسافات"
       },
       reference_ids: {
-        label: "References",
+        label: "رسائل سلسلة المحادثة",
         help: "ترويسة References: معرّفات رسائل سلسلة المحادثة، مفصولة بمسافات"
       },
       from_address: {
@@ -86,11 +86,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "الاسم المعروض لأول عنوان في From"
       },
       sender_address: {
-        label: "Sender",
+        label: "المرسِل الفعلي",
         help: "ترويسة Sender، عندما تحملها الرسالة"
       },
       reply_to: {
-        label: "Reply-To",
+        label: "الرد إلى",
         help: "عناوين Reply-To مفصولة بفواصل"
       },
       to_addresses: {

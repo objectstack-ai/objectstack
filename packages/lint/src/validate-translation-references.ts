@@ -124,6 +124,8 @@
  * must name an `approval` node (`APPROVAL_NODE_TYPE`), at any depth. A node of
  * another type and an id the flow does not declare are each an orphan, with
  * its own diagnosis — a `screen` node pointed at its `screens.<node_id>.title`.
+ * Under it, `groups.<group>` must name a group the node's request can show by
+ * its written text (`approvalGroupsOf`).
  * The reverse slip, a `screens` or `refusals` key written over an approval
  * node, is pointed at `approvals.<node_id>.label` rather than told only that
  * the node is not a screen.
@@ -167,11 +169,12 @@
  * and are not judged here: `translatePicklist` applies each to the served list
  * whether or not the source authors one, so neither can be an orphan.
  *
- * ── Positions and permission sets: the security catalog ──────────────────
+ * ── Positions, permission sets and queues: the security catalog ──────────
  *
- * `positions.<name>` resolves against `Position.name` and `permissions.<name>`
- * against `PermissionSet.name` — the names `translatePosition` /
- * `translatePermissionSet` look a served document up by. A name no package of
+ * `positions.<name>` resolves against `Position.name`, `permissions.<name>`
+ * against `PermissionSet.name` and `queues.<name>` against `Queue.name` — the
+ * names `translatePosition` / `translatePermissionSet` / `translateQueue` look
+ * a served document up by. A name no package of
  * this stack declares is an orphan, `translation-target-unknown` (`error`),
  * the picklist list face's verdict. The audience anchors (`everyone`, `guest`,
  * `AUDIENCE_ANCHOR_POSITIONS`) are positions the PLATFORM declares in every
@@ -258,7 +261,7 @@
  * is a key whose `COMPOSE_KEY_DISPOSITIONS` disposition puts it inside an
  * ADR-0130 D4 entry's assembled body: `objects` (#19064) plus `views`,
  * `pages`, `actions`, `apps`, `dashboards` and `flows` (#19349),
- * `positions` and `permissions`, `reports`, `books`, and `mappings`.
+ * `positions`, `permissions` and `queues`, `reports`, `books`, and `mappings`.
  *
  * ⚠️ `apps` reads BOTH that carrier and `navigationContributions`, and they
  * answer different questions — what a sibling DECLARES, and what this package
@@ -305,7 +308,7 @@
  *     there, as nothing reads its key. Without `apps` the family is skipped.
  *     Every other family resolves into a collection the snapshot does not
  *     carry — views, pages, forms, stack-level actions, dashboards, flows,
- *     hooks, picklists, positions, reports, mappings, books (whose implicit
+ *     hooks, picklists, positions, queues, reports, mappings, books (whose implicit
  *     per-package book is named by a package id the snapshot never sees) —
  *     and is skipped wholly. Measured on `examples/app-showcase`'s bundle:
  *     the full rule on that snapshot reports 85 orphans the whole stack does
@@ -342,7 +345,9 @@ import {
 import { walkPageComponents } from './page-walk.js';
 import { checkTranslationPackageKeys, declaredPackageIds } from './validate-translation-package-keys.js';
 import { SYSTEM_FIELDS } from './system-fields.js';
+import { withoutTopLevelContext } from './top-level-context.js';
 import { viewObjectName } from './view-walk.js';
+import { approvalGroupsOf } from './approval-groups.js';
 
 /**
  * The `FlowNode.type` a `flows.<name>.screens.*` key addresses.
@@ -673,9 +678,10 @@ interface FlowFacts {
   records: Map<string, Set<string>>;
   /**
    * The ids of the `approval` nodes — the nodes a
-   * `flows.<name>.approvals.<node_id>` key addresses, at any depth.
+   * `flows.<name>.approvals.<node_id>` key addresses, at any depth — each with
+   * the groups its approvers carry, the ones its `groups.<group>` key names.
    */
-  approvals: Set<string>;
+  approvals: Map<string, Set<string>>;
   /**
    * [#22507] The terminal toasts the flow AUTHORS (`successMessage` /
    * `errorMessage` declared as a string) — the only ones a
@@ -749,6 +755,8 @@ interface Universe {
   positions: Set<string>;
   /** Permission-set names (`PermissionSet.name`) a `permissions.<name>` key may name. */
   permissionSets: Set<string>;
+  /** Declared queue names (`Queue.name`) a `queues.<name>` key may name. */
+  queues: Set<string>;
   /** Report names (`Report.name`) a `reports.<name>` key may name. */
   reports: Set<string>;
   /** Import-mapping names (`Mapping.name`) a `mappings.<name>` key may name. */
@@ -1829,7 +1837,7 @@ function buildUniverse(stack: AnyRec): Universe {
     const refusals = new Set<string>();
     const notices = new Set<string>();
     const records = new Map<string, Set<string>>();
-    const approvals = new Set<string>();
+    const approvals = new Map<string, Set<string>>();
     const otherNodes = new Map<string, string>();
     const messages = new Set<string>(FLOW_TERMINAL_MESSAGE_KEYS.filter((key) => typeof flow[key] === 'string'));
     for (const { node } of walkFlowNodes(flow, '')) {
@@ -1843,7 +1851,7 @@ function buildUniverse(stack: AnyRec): Universe {
         if (nodeType === END_NODE_TYPE && isRec(node.config) && node.config.outcome === REFUSED_OUTCOME) {
           refusals.add(nodeId);
         }
-        if (nodeType === APPROVAL_NODE_TYPE) approvals.add(nodeId);
+        if (nodeType === APPROVAL_NODE_TYPE) approvals.set(nodeId, approvalGroupsOf(node.config));
         if (nodeType === SAVE_NOTICE_NODE_TYPE) notices.add(nodeId);
         if (nodeType && RECORD_WRITE_NODE_TYPES.has(nodeType) && !records.has(nodeId)) {
           const marked = new Set<string>();
@@ -1959,9 +1967,9 @@ function buildUniverse(stack: AnyRec): Universe {
     }
   }
 
-  // ── Security catalog: the names `positions.<name>` / `permissions.<name>` may name ──
+  // ── Security catalog: the names `positions.<name>` / `permissions.<name>` / `queues.<name>` may name ──
   //
-  // Both carry disposition `concat` in `COMPOSE_KEY_DISPOSITIONS`, so a
+  // All three carry disposition `concat` in `COMPOSE_KEY_DISPOSITIONS`, so a
   // sibling package's declarations are read through the artifact carrier like
   // every other collection here.
   const namesOf = (collection: string): Set<string> => {
@@ -1975,6 +1983,7 @@ function buildUniverse(stack: AnyRec): Universe {
   const positions = namesOf('positions');
   for (const anchor of AUDIENCE_ANCHOR_POSITIONS) positions.add(anchor);
   const permissionSets = namesOf('permissions');
+  const queues = namesOf('queues');
   // `reports` carries disposition `concat` too, so a sibling's reports resolve.
   const reports = namesOf('reports');
   // `mappings` carries disposition `concat` too, so a sibling's mappings resolve.
@@ -2020,6 +2029,7 @@ function buildUniverse(stack: AnyRec): Universe {
     extendedPicklists,
     positions,
     permissionSets,
+    queues,
     reports,
     mappings,
     books,
@@ -2048,6 +2058,8 @@ export function validateTranslationReferences(
   if (bundles.length === 0) return findings;
 
   const universe = buildUniverse(stack);
+  const packagesOnly = withoutTopLevelContext(stack);
+  const packagesUniverse = packagesOnly === stack ? universe : buildUniverse(packagesOnly);
   const packageIds = declaredPackageIds(stack);
 
   // [#22161] Every `translation-target-unknown` message below is one verdict
@@ -2091,6 +2103,11 @@ export function validateTranslationReferences(
         const objPath = `${base}.objects.${objectName}`;
         const facts = universe.objects.get(objectName);
 
+        // [#45158] Known to a package's run only through what the top level
+        // gives it: a platform object, or one this package extends, is skipped
+        // for the reasons below, as it is with no such entry.
+        if (facts && !packagesUniverse.objects.has(objectName)
+          && (isPlatformProvidedObjectName(objectName) || universe.extended.has(objectName))) continue;
         if (!facts) {
           // [#38623] Under a package closure the snapshot's objects are that
           // closure, and a translation may name an object outside it.
@@ -2673,10 +2690,11 @@ export function validateTranslationReferences(
         });
       }
 
-      // ── positions.<name> / permissions.<name> / reports.<name> / mappings.<name> ──
+      // ── positions.<name> / permissions.<name> / queues.<name> / reports.<name> / mappings.<name> ──
       const namedItemGroups = [
         { group: 'positions', noun: 'position', known: universe.positions, hint: "Match the key to a position's `name`, or drop it." },
         { group: 'permissions', noun: 'permission set', known: universe.permissionSets, hint: "Match the key to a permission set's `name`, or drop it." },
+        { group: 'queues', noun: 'queue', known: universe.queues, hint: "Match the key to a queue's `name`, or drop it." },
         { group: 'reports', noun: 'report', known: universe.reports, hint: "Match the key to a report's `name`, or drop it." },
         { group: 'mappings', noun: 'import mapping', known: universe.mappings, hint: "Match the key to an import mapping's `name`, or drop it." },
       ] as const;
@@ -2895,8 +2913,22 @@ export function validateTranslationReferences(
           }
         }
         // ── flows.<name>.approvals.<node_id> ──────────────────────────────
-        for (const nodeId of Object.keys(asRecord(rawFlow.approvals))) {
-          if (flow.approvals.has(nodeId)) continue;
+        for (const [nodeId, rawStep] of Object.entries(asRecord(rawFlow.approvals))) {
+          const groups = flow.approvals.get(nodeId);
+          if (groups) {
+            for (const group of Object.keys(asRecord(isRec(rawStep) ? rawStep.groups : undefined))) {
+              if (groups.has(group)) continue;
+              orphan(
+                `${inLocale} · flow "${flowName}" · approval step "${nodeId}" · group "${group}"`,
+                `${flowPath}.approvals.${nodeId}.groups.${group}`,
+                `Translations are keyed to approver group "${group}" of approval step "${nodeId}" in flow ` +
+                  `"${flowName}", but the step's request shows no group by that name.` +
+                  suggest(group, groups),
+                `Key it by the \`group\` of an approver or fallback approver; the groups a \`resolveAs\` expression forms have no key.`,
+              );
+            }
+            continue;
+          }
           const nodeType = flow.screens.has(nodeId) ? SCREEN_NODE_TYPE : flow.otherNodes.get(nodeId);
           orphan(
             `${inLocale} · flow "${flowName}" · approval step "${nodeId}"`,
@@ -2909,7 +2941,7 @@ export function validateTranslationReferences(
                   `\`${nodeType}\` node, not an \`approval\`; its label is keyed \`nodes.${nodeId}.label\`.`
                 : `Translations are keyed to approval step "${nodeId}", which flow "${flowName}" declares no ` +
                   `node for, so the step keeps its source-locale label.` +
-                  suggest(nodeId, flow.approvals),
+                  suggest(nodeId, flow.approvals.keys()),
             `Approval-step translations are keyed by the \`id\` of an \`approval\` node.`,
           );
         }

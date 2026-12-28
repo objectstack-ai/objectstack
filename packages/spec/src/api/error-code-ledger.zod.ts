@@ -251,6 +251,7 @@ export const ERROR_CODE_LEDGER = {
     'FORM_NOT_FOUND',
     'FORM_RESOLVE_FAILED',
     'IMPORT_JOB_CREATE_FAILED',
+    'IMPORT_JOB_INTERRUPTED',        // the `code` of an async import job whose worker went away in mid-run; a job's reason, never a response status
     'IMPORT_ROW_FAILED',
     'INTERNAL',
     'INVALID_REQUEST',
@@ -396,6 +397,20 @@ export const ERROR_CODE_LEDGER = {
     // operator acts on, and none of them is a synonym of `RESOURCE_CONFLICT`
     // in the detector's sense or in meaning.
     'ACTION_DISABLED',
+    // [#46424] The two answers of a script action that reached its time limit,
+    // both 500 (`sandbox/quickjs-runner.ts`), each with a `userMessage` in the
+    // caller's language. They split on the one thing that decides whether the
+    // action may be sent again, which the standard `TIMEOUT` does not say:
+    //
+    //   - `ACTION_TIMED_OUT`: stopped, and nothing it wrote is stored. Answered
+    //     only when every write it asked for was in a transaction it opened and
+    //     did not commit. Sending it again is safe for the data.
+    //   - `ACTION_OUTCOME_UNKNOWN`: what it did may stand. It wrote outside a
+    //     transaction of its own, its commit had gone out, or it had sent a mail
+    //     or a timeline entry (`ctx.email.send`, `ctx.activity.append`), which no
+    //     transaction can hold. Read the record before sending it again.
+    'ACTION_OUTCOME_UNKNOWN',
+    'ACTION_TIMED_OUT',
     // [#14451] `POST /packages/:id/duplicate` was handed a source that is not a
     // BASE — a code-loaded or platform/marketplace package. 422 from the
     // `/packages` door (`domains/packages.ts`), refused BEFORE the protocol
@@ -560,6 +575,14 @@ export const ERROR_CODE_LEDGER = {
     // the disable switch covers customer agents only. Refused in either
     // direction before the body is read; nothing is written.
     'PLATFORM_AGENT_NOT_SWITCHABLE',
+    // Second EMITTER of the metadata save door's code
+    // (`@objectstack/metadata-protocol` registers it): 422 on
+    // `POST /security/_activation/webhook/...` when the request switches on a
+    // webhook that names no trigger event
+    // (`domains/catalog-activation-webhook.ts`), the condition its save as
+    // active is refused for, with the same finding in `details.issues`.
+    // Provenance, not identity (see this file's header).
+    'INVALID_METADATA',
     'PROJECT_MEMBERSHIP_REQUIRED',
     'RECORD_GONE',                // share link resolves but the record was deleted
     'ROUTE_NOT_FOUND',
@@ -621,7 +644,9 @@ export const ERROR_CODE_LEDGER = {
   '@objectstack/service-storage': [
     'ATTACHMENT_DELETE_DENIED',
     'ATTACHMENT_DOWNLOAD_DENIED',
+    'ATTACHMENT_HAS_VERSIONS',    // 409: a direct write of `sys_attachment.file_id` on an attachment whose version number is set; its file changes only by uploading a new version
     'ATTACHMENT_PARENT_ACCESS',   // no access to the record the file is attached to
+    'ATTACHMENT_VERSION_CHANGED', // 409: another change to the attachment got ahead of the upload (it names another file by now, or another upload took the next number); the upload stays pending
     'AUTH_REQUIRED',
     'ERR_FILE_CONSTRAINT',
     'ERR_FILE_REFERENCE_COPY',
@@ -634,6 +659,7 @@ export const ERROR_CODE_LEDGER = {
     // declaration. Provenance, not identity (see above).
     'FILES_DISABLED',
     'FILE_DOWNLOAD_DENIED',
+    'FILE_DOWNLOAD_NOT_PERMITTED',   // 403: the caller may read the file and not take a copy: the organization restricts downloads and they only view the record that holds it (#46121)
     'FILE_FIELD_BULK_WRITE_REFUSED', // a multi/predicate update wrote a file id into a file-class field (#7102)
     'FILE_NOT_FOUND',
     'INTERNAL',
@@ -657,6 +683,7 @@ export const ERROR_CODE_LEDGER = {
     'PREVIEW_CONVERTER_TIMEOUT',     // 504: no answer within OS_STORAGE_PREVIEW_TIMEOUT_SECONDS (default 25 s, below the converter's own 30 s so this deadline fires first), counted from sending, queue wait included; recorded only on the file's second timeout in a row (same converter version, counted in process memory) where no other conversion from this process overlapped it; beside another conversion, or the first time, answered and not recorded. Limit: other processes sharing the converter are invisible, so two alone timeouts that both waited behind their work are still recorded
     'PREVIEW_CONVERTER_UNREACHABLE', // 502: no answer about the document: the request never arrived, or the converter or a proxy answered a status that is not the document's (401, 403, 404, 502, 504, …); not recorded
     'PREVIEW_GENERATING',            // 409: the redirecting route only (objectstack#42570): the copy is being made, so there is no link yet; carries Retry-After. `…/preview/url` answers the same state as a 202 success
+    'PREVIEW_LIMIT_REACHED',         // 403: the converter answered 402, whoever runs it counts conversions and this deployment's allowance for the month is used up; stored copies still open; not recorded. Not the standard QUOTA_EXCEEDED: that 429 sends the reader to try later, and here the next step is the download
     'PREVIEW_NOT_CONFIGURED',        // 404: no converter configured (or one that cannot be read) — Office files are download-only; no byte is read
     'PREVIEW_PASSWORD_PROTECTED',    // 422: the converter needs a password to open the document; recorded
     'PREVIEW_SOURCE_TOO_LARGE',      // 413: sys_file.size over OS_STORAGE_PREVIEW_MAX_SOURCE_MB, or unrecorded, judged before a byte is read; judged again on the bytes read
@@ -701,8 +728,8 @@ export const ERROR_CODE_LEDGER = {
     // [#24254] The invitation placement gate's two refusals (ADR-0105 D8), thrown
     // 403 from `beforeCreateInvitation` after the role cap, registered AHEAD of
     // their producer: today both are a bare `FORBIDDEN`, and #24243 stamps these.
-    'INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE', // [#24254] 403: the delegated-administration gate refused the invitation's placement intent (its business unit, or a position's permission sets, lies outside the issuer's `adminScope`, ADR-0090 D12), so no invitation is created; the gate's own verdict, not a failure to reach one
-    'INVITE_PLACEMENT_UNSUPPORTED', // [#24254] 403, fail-closed: the invitation carries placement intent (a business unit and positions) and this deployment has no delegated-administration runtime (plugin-security's `invitation-placement` service) to authorize it, so no invitation is created; the same invitation without placement is unaffected
+    'INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE', // [#24254] 403: the delegated-administration gate refused the invitation's placement intent (its business unit, or a position's permission sets, lies outside the issuer's `adminScope`, ADR-0090 D12), or, for every issuer, the business unit does not exist, is switched off, or belongs to another organization than the invitation's; no invitation is created; the gate's own verdict, not a failure to reach one
+    'INVITE_PLACEMENT_UNSUPPORTED', // [#24254] 403, fail-closed: the invitation carries placement intent (a business unit, with or without positions) and this deployment has no delegated-administration runtime (plugin-security's `invitation-placement` service) to authorize it, so no invitation is created; the same invitation without placement is unaffected
     'INVITE_REQUIRES_EMAIL',
     'INVITE_ROLE_ABOVE_ISSUER',   // [#24082] 403: the requested role grades above the issuer's own (an invitation never confers authority above its issuer)
     'INVALID_REQUEST',
@@ -755,6 +782,7 @@ export const ERROR_CODE_LEDGER = {
   ],
   '@objectstack/plugin-sharing': [
     'AUDIENCE_NOT_ALLOWED',
+    'COMPANY_LIMIT_REACHED',      // [ADR-0117 D9] 403: the write would leave the organization with more companies than it may have (`company-limit-guard.ts`)
     'ELIGIBILITY_UNEVALUABLE',    // [#7861] publicSharing.eligibility would not compile / faulted on the record — refused, never issued past an unanswered policy
     'EXPIRED_OR_REVOKED',
     'EXPIRY_IN_PAST',
@@ -779,6 +807,9 @@ export const ERROR_CODE_LEDGER = {
     'BATCH_ABORTED',              // sibling item in an all-or-nothing publish; it never ran
     'CLONE_DISABLED',
     'COMMIT_NOT_FOUND',
+    // The per-commit revert wrote nothing: an item of the commit was changed
+    // since, and the request made no choice for it (ADR-0067 D3, amended), 409.
+    'COMMIT_REVERT_CONFIRMATION_REQUIRED',
     'CONCURRENT_UPDATE',
     'DESTRUCTIVE_CHANGE',         // change would drop data; needs an explicit opt-in
     // [#23015] The save door's half of "one default record page per object per
@@ -982,12 +1013,28 @@ export const ERROR_CODE_LEDGER = {
     // message names the currency and the date. No 1:1 rate, later rate or empty
     // home amount is stored in its place. Fixed by adding a rate row.
     'ERR_EXCHANGE_RATE_MISSING',
+    // [#45882] A `beforeRestore` hook changed the record a recycle-bin restore
+    // writes back as it was deleted (`restoredRowChangedRefusal`,
+    // `recycle-bin/restore-hooks.ts`). Nothing is restored. The hook needs the
+    // fix, not the caller, so it has no status of its own.
+    'ERR_HOOK_CHANGED_RESTORED_ROW',
     // [#8846] a `before*` hook moved or cleared the id the engine resolved a
     // by-id (or per-row predicate) write against — refused rather than
     // silently writing a different record (`HOOK_TARGET_REBIND_ERROR_CODE`,
     // `hook-target-rebind-errors.ts`), during a write the dispatcher is
     // serving. Same #8087-gate family.
     'ERR_HOOK_TARGET_REBIND',
+    // [#44246] A `beforeUpdate` hook changed the number a by-id update's
+    // `increment` is adding to, or moved the write out of the transaction that
+    // holds the row (`hookBrokeIncrement`, `update-increment.ts`). Nothing is
+    // written. The hook needs the fix, not the caller, so it has no status of its
+    // own, as `ERR_HOOK_TARGET_REBIND` has none.
+    'ERR_HOOK_MOVED_INCREMENT',
+    // [#44246] A by-id update's `increment` would take a number past the bound
+    // the caller gave ("take 3 if there are 3" found 2): 409, nothing written
+    // (`IncrementOutOfBoundsError`). Not CONCURRENT_UPDATE: repeating that call
+    // helps, repeating this one does not until the record changes.
+    'INCREMENT_OUT_OF_BOUNDS',
     // [ADR-0144 Open item 4] A write would store a `record`-mode amount
     // declaring `homeAmount`, and the organization has no usable home currency:
     // `localization.currency` is unset (or holds no ISO 4217 code). 400; the
@@ -1018,6 +1065,13 @@ export const ERROR_CODE_LEDGER = {
     // `unitConfig.unitDimension` the field declares (Open item 9, point 5).
     // Fixed by writing a code of that dimension.
     'ERR_UNIT_DIMENSION_MISMATCH',
+    // [ADR-0158 U7 R2] A quantity declaring `unitConfig.baseQuantity` has no
+    // factor into its base unit: the app wrote none and no ratio connects the
+    // two units (`UnitFactorMissingError`, `base-quantity-projection.ts`). 400,
+    // and the driver is never asked to write the row: no factor of 1 and no
+    // empty base quantity is stored in its place. Fixed by writing the factor
+    // into `baseQuantity.factorField`, or by using a unit with a ratio.
+    'ERR_UNIT_FACTOR_MISSING',
     // [ADR-0158 Open item 11; #35488's carried requirement] A delete of a
     // `sys_unit` row, refused in every context — user, system and automation —
     // before any middleware or hook runs (`delete()`, `engine-delete-and-aggregate.ts`).
@@ -1431,6 +1485,16 @@ export const ERROR_CODE_LEDGER = {
     // the row, and `update` mode or `skipBlankMatchKey` reports it skipped
     // (`ok: true`) under this same code.
     'BLANK_MATCH_KEY',
+    // [#44981] An import row whose write was not confirmed (a lost connection, a
+    // timeout) and whose key the database makes: the row may be stored, and
+    // nothing can tell, so it is not sent again. A row's `code`, never a
+    // response status.
+    'IMPORT_ROW_OUTCOME_UNKNOWN',
+    // [#44963] The rows of an import that brings documents with their lines
+    // (`utils/import-documents.ts`): a document is written whole or not at all.
+    // Row codes, never a response status.
+    'DOCUMENT_REFUSED',           // another row of the same document is at fault, named in the row's `error`
+    'DOCUMENT_ROWS_INVALID',      // the rows of one document do not form one: they disagree, stand apart, have no head, or are too many
     'DUPLICATE_MATCH_KEY',        // [#26133] a row shares its match key with another row of the same import or batch request; none of them is written; 400 on a batch row
     // [#42994] A row matched by a number field whose value the field cannot
     // hold exactly (an integer past 2^53, or a decimal with more digits than a
@@ -2041,6 +2105,20 @@ export const ERROR_CODE_LEDGER = {
     'ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED',
   ],
   '@objectstack/driver-turso': [
+    // [#44542] What a short transaction on a remote database answers when it
+    // did not go through (ADR-0119 D4; `RemoteUnitError`, `remote-unit.ts`).
+    // The first three are 409 and nothing was stored, so the same save can be
+    // sent again (a call that comes after the commit is refused as ended too,
+    // and says so); the last is 500, and the save may be stored. Never 404, 405
+    // or 501: a client reads those as "no transactions here" and saves the
+    // records one by one.
+    'ERR_TRANSACTION_BUSY',
+    'ERR_TRANSACTION_TIME_LIMIT',
+    'ERR_TRANSACTION_ENDED',
+    'ERR_TRANSACTION_OUTCOME_UNKNOWN',
+    // [#44543] 422: another save, with other content, is stored under the key
+    // the caller sent. Nothing of this one was stored.
+    'ERR_IDEMPOTENCY_KEY_REUSED',
     // [#14287] Provenance for the Turso REMOTE transport's unsafe-identifier
     // refusal. Identifiers are INLINED into that transport's SQL (SQLite
     // cannot bind one), so `object`, `field`, the `groupBy` output key, DDL
@@ -2130,7 +2208,7 @@ export const ERROR_CODE_LEDGER = {
     // inside its `PLUGIN_CONTRACT_VIOLATION` envelope at `kernel.use()`. No
     // `status` of its own — it rides that envelope's.
     'PLUGIN_UI_REQUIRED_KEY_MISSING',
-    // The seven `defineStack` refusals (#14552, #15963) — one code per raise
+    // The `defineStack` refusals (#14552, #15963) — one code per raise
     // site, every one `status: 422` (`StackRefusalError`, `stack.zod.ts`), the
     // findings the site collected on `issues`. Raised by `os validate` /
     // `os build` and the `os serve` / `os migrate` host configs, where a throw
@@ -2138,7 +2216,6 @@ export const ERROR_CODE_LEDGER = {
     // call sites under `packages/runtime/src` + `packages/rest/src`).
     'STACK_CAPABILITY_UNKNOWN',                  // `requires` names a token no runtime provides
     'STACK_CROSS_REFERENCE_INVALID',             // items name objects the stack does not define (the ADR-0130 matrix, plus the duplicate-action-key / global-`update` / mapping-transform findings the same aggregate carries)
-    'STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED', // a HIERARCHY permission scope while `requires` omits `hierarchy-security`
     'STACK_NAMESPACE_PREFIX_INVALID',            // an object name lacks the `manifest.namespace` prefix
     // [#20367 ruling B] The provenance refusal of the same family: an input
     // `composeStacks` was handed that no stack producer built (a plain object,
@@ -2155,16 +2232,15 @@ export const ERROR_CODE_LEDGER = {
     // `door: 'none'` on the same reading as the rows around it.
     'STACK_SINGLE_APP_VIOLATION',                // an `app` or `module` package declares more than one app (ADR-0019 D3 as amended)
     'STACK_TRIGGER_CAPABILITY_REQUIRED',         // an auto-launched flow while `requires` omits `triggers` or `automation` (the pair installs its trigger)
-    // [ADR-0131 D6] The eighth `defineStack` refusal, same family and same
+    // [ADR-0131 D6] Another `defineStack` refusal, same family and same
     // reading (`door: 'none'`, `status: 422`): the package permits the
     // `unmanaged` install mode while it carries what an unmanaged install
     // cannot copy — an item of a runtime-uncreatable type, code, an extension
     // of another package's items. Its install-time counterpart is
     // `UNMANAGED_INSTALL_UNCOPYABLE` under `@objectstack/metadata-protocol`.
     'STACK_UNMANAGED_INSTALL_UNCOPYABLE',
-    // [ruling A on #24910] The third declared-capability refusal of the same
+    // [ruling A on #24910] The other declared-capability refusal of the same
     // family and reading (`door: 'none'`, `status: 422`), beside
-    // `STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED` and
     // `STACK_TRIGGER_CAPABILITY_REQUIRED`: a declared webhook while `requires`
     // omits `webhooks` or `realtime`, the pair that dispatches it. One code for
     // every arm; which token is missing is in the finding.

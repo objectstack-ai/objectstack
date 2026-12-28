@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const frObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "Version de pièce jointe",
+    pluralLabel: "Versions de pièces jointes",
+    description: "Les fichiers qu’a eus une pièce jointe, une ligne par version",
+    fields: {
+      id: {
+        label: "ID de version de pièce jointe"
+      },
+      attachment_id: {
+        label: "Pièce jointe",
+        help: "La pièce jointe dont il s’agit d’une version."
+      },
+      version_number: {
+        label: "Version",
+        help: "Augmente à partir de 1 au sein d’une même pièce jointe"
+      },
+      file_id: {
+        label: "Fichier",
+        help: "Le fichier stocké qui contient le contenu de cette version."
+      },
+      file_name: {
+        label: "Nom du fichier"
+      },
+      mime_type: {
+        label: "Type MIME"
+      },
+      size: {
+        label: "Taille (octets)"
+      },
+      uploaded_by: {
+        label: "Téléversé par"
+      },
+      note: {
+        label: "Note",
+        help: "Ce qui a changé dans cette version, écrit par la personne qui l’a envoyée"
+      },
+      created_at: {
+        label: "Créé le"
+      }
+    }
+  },
   sys_file: {
     label: "Fichier système",
     pluralLabel: "Fichiers système",
@@ -105,7 +146,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "Supprimé le",
-        help: "Horodatage de pierre tombale — défini quand la dernière référence sys_attachment à un fichier de portée attachments est retirée ; le TTL du cycle de vie récupère la ligne (et ses octets stockés, via la garde de récupération de sys_file) après le délai de grâce. NULL pour les lignes actives."
+        help: "Date à laquelle le fichier a été marqué pour suppression : au retrait de sa dernière pièce jointe, lorsque le champ de fichier d’un enregistrement a cessé de l’utiliser, ou à son téléversement par un lien tant qu’il n’est ajouté à aucun enregistrement. Après un délai de grâce, le fichier et son contenu sont supprimés. Effacé dès qu’un enregistrement utilise le fichier."
       }
     }
   },

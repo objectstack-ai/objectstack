@@ -4,7 +4,7 @@ navTitle: Kernel & Services
 description: The ObjectKernel runtime — plugin host, event bus, service registry, and the versioned services.* APIs your hooks and plugins call.
 ---
 
-The kernel is ObjectStack's runtime: it loads your metadata artifact, hosts plugins, wires up services, and enforces the lifecycle that keeps the system stable. This module documents the **ObjectOS layer** in practice — the [System Protocol](/docs/protocol/kernel) is its normative spec. If you write hooks or plugins, this is where the capability surface you call — `ctx.api`, `ctx.getService(...)`, and the `services.*` contract they implement — is documented.
+The kernel is ObjectStack's runtime: it loads your metadata artifact, hosts plugins, wires up services, and enforces the lifecycle that keeps the system stable. This module documents the **Kernel layer** in practice — the [System Protocol](/docs/protocol/kernel) is its normative spec. If you write hooks or plugins, this is where the capability surface you call — `ctx.api`, `ctx.getService(...)`, and the `services.*` contract they implement — is documented.
 
 ## How it fits together
 
@@ -33,10 +33,10 @@ The kernel is ObjectStack's runtime: it loads your metadata artifact, hosts plug
   <Card href="/docs/kernel/architecture" title="Kernel Architecture" description="ObjectKernel lifecycle and design" />
   <Card href="/docs/kernel/events" title="Events & Hooks" description="Kernel-level extension points" />
   <Card href="/docs/kernel/services" title="Service Registry" description="How services are registered and resolved" />
-  <Card href="/docs/kernel/services-checklist" title="Kernel Services Checklist" description="Every kernel service at a glance" />
   <Card href="/docs/kernel/runtime-services" title="Runtime Service APIs" description="The services.* surface with versioning guarantees" />
   <Card href="/docs/kernel/contracts" title="Service Contracts" description="The interfaces services implement" />
   <Card href="/docs/kernel/cluster" title="Cluster Semantics" description="Multi-node runtime behavior" />
+  <Card href="/docs/kernel/services-checklist" title="Kernel Services Checklist" description="For platform maintainers: every kernel service slot, its provider and its methods" />
 </Cards>
 
 ## Related

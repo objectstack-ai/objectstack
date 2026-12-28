@@ -9,6 +9,10 @@
 // asked twice: by an evaluation, and by a cold start over the same database,
 // which runs before the server listens. A cold start that read another day
 // would withdraw what the save had granted.
+//
+// An organization that changes its time zone moves the day with no record
+// saved: the shares follow while the server runs, both ways, and a cold start
+// after it agrees.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -162,5 +166,39 @@ describe('a sharing rule that names a day, under a wall', () => {
       await expect.poll(async () => ({ declared: await declared(), stored: await stored() }), { timeout: 20_000, message: `${start} start` })
         .toEqual({ declared: expected, stored: expected });
     }
+  }, 240_000);
+
+  it('a change of time zone moves the shares of the rules that name a day, and no other', async () => {
+    const settings = stack.kernel.getService('settings') as {
+      set(namespace: string, key: string, value: unknown, ctx: Record<string, unknown>): Promise<unknown>;
+    };
+    const rules = stack.kernel.getService('sharingRules') as ISharingRuleService;
+    const [east, west] = ORGANIZATIONS.map(({ slug }) => organizationId[slug]);
+    const setZone = (organization: string, zone: string) =>
+      settings.set('localization', 'timezone', zone, { isSystem: true, tenantId: organization });
+    const recorded = async () => ((await ql.find('sys_sharing_rule_backfill', { where: { rule: DECLARED }, context: SYS })) as any[]).length;
+    expect(await recorded()).toBe(1);
+
+    // A rule that names no day, one of its shares taken away behind its back:
+    // only an evaluation of that rule would write it again.
+    const plain = await rules.defineRule({
+      name: 'odw_east_named', label: 'Named', object: OBJECT, criteria: { name: 'late' },
+      recipientType: 'user', recipientId: String((await ql.findOne('sys_user', { where: { email: 'odw-east@verify.test' }, context: SYS })).id), accessLevel: 'read',
+    }, { isSystem: true, tenantId: east } as never);
+    await rules.evaluateRule(String(plain.id), SYS as never);
+    expect(await shared(String(plain.id))).toEqual(new Set([recordId['odw-east/late']]));
+    await ql.delete('sys_record_share', { where: { source: 'rule', source_id: String(plain.id) }, multi: true, context: SYS });
+
+    // The two organizations trade zones: one day starts later, the other earlier.
+    await setZone(east, ORGANIZATIONS[1].zone);
+    await setZone(west, ORGANIZATIONS[0].zone);
+    const traded = { 'odw-east': [...ORGANIZATIONS[1].before], 'odw-west': [...ORGANIZATIONS[0].before] };
+    await expect.poll(async () => ({ declared: await declared(), stored: await stored(), recorded: await recorded() }), { timeout: 20_000 })
+      .toEqual({ declared: traded, stored: traded, recorded: 1 });
+    expect(await shared(String(plain.id))).toEqual(new Set());
+
+    await stack.stop();
+    await boot();
+    expect({ declared: await declared(), stored: await stored() }).toEqual({ declared: traded, stored: traded });
   }, 240_000);
 });

@@ -141,6 +141,28 @@ describe('[ADR-0168 D2] the access adjustment findings door over HTTP', () => {
     expect(res.body.data.apps).toEqual([{ package: 'com.pin.findings', customizationPackage: 'com.pin.findings.custom', version: '1.0.0' }]);
   }, 60_000);
 
+  it('a cell on a field a customer added to the app\'s object is judged against the object as it is served', async () => {
+    const PAIR = 'com.pin.findings.custom';
+    const field = await as(adminToken, 'PUT', `/meta/object_extension/pinf_account?package=${PAIR}`, {
+      extend: 'pinf_account', fields: { region__c: { type: 'text', label: 'Region' } },
+    });
+    expect(field.status, JSON.stringify(field.body)).toBe(200);
+    const saved = await as(adminToken, 'PUT', '/security/permission-sets/pinf_sales_user/adjustment?package=com.pin.findings', {
+      permissionSet: {
+        objects: { pinf_account: { allowRead: true, allowEdit: true } },
+        fields: { 'pinf_account.region__c': { readable: false, editable: false } },
+      },
+    });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+
+    const res = await as(adminToken, 'GET', DOOR);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.data.findings.filter((f: any) => f.type === 'permission_extension').map((f: any) => [f.class, f.cell, f.value, f.appValue])).toEqual([
+      ['in_force_narrower_than_app', 'fields.pinf_account.region__c.editable', false, true],
+      ['in_force_narrower_than_app', 'fields.pinf_account.region__c.readable', false, true],
+    ]);
+  }, 60_000);
+
   it('refuses a member without manage_metadata (403) and an anonymous caller (401)', async () => {
     expect((await as(memberToken, 'GET', DOOR)).status).toBe(403);
     expect((await as(undefined, 'GET', DOOR)).status).toBe(401);

@@ -94,6 +94,7 @@ The object cells a permission extension changes, each the customer's value
 | **allowCreate** | `boolean` | optional | Create permission |
 | **allowEdit** | `boolean` | optional | Edit permission (requires read on the composed entry) |
 | **allowDelete** | `boolean` | optional | Delete permission (requires read on the composed entry) |
+| **allowDeleteOwn** | `boolean` | optional | Delete, by id, the records of this object the person owns (requires read on the composed entry; never on the `*` entry) |
 | **allowExport** | `boolean` | optional | Export permission |
 | **allowTransfer** | `boolean` | optional | Change record ownership |
 | **allowRestoreOwnDeleted** | `boolean` | optional | Recycle bin: restore the entries the caller deleted |
@@ -101,8 +102,8 @@ The object cells a permission extension changes, each the customer's value
 | **viewAllRecords** | `boolean` | optional | View All Data (bypass sharing) on this object |
 | **modifyAllRecords** | `boolean` | optional | Modify All Data (bypass sharing) on this object |
 | **viewAllFields** | `boolean` | optional | A read vote on every field of this object |
-| **readScope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>` | optional | Read depth: own\|own_and_reports\|unit\|unit_and_below\|org |
-| **writeScope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>` | optional | Write depth: own\|own_and_reports\|unit\|unit_and_below\|org |
+| **readScope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'company' \| 'org'>` | optional | Read depth: own\|own_and_reports\|unit\|unit_and_below\|company\|org |
+| **writeScope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'company' \| 'org'>` | optional | Write depth: own\|own_and_reports\|unit\|unit_and_below\|company\|org |
 
 ### Nested Shape: `PermissionExtension.fields[string]`
 
@@ -149,6 +150,7 @@ The object cells a permission extension changes, each the customer's value
 | **allowCreate** | `boolean` | optional | Create permission |
 | **allowEdit** | `boolean` | optional | Edit permission (requires read on the composed entry) |
 | **allowDelete** | `boolean` | optional | Delete permission (requires read on the composed entry) |
+| **allowDeleteOwn** | `boolean` | optional | Delete, by id, the records of this object the person owns (requires read on the composed entry; never on the `*` entry) |
 | **allowExport** | `boolean` | optional | Export permission |
 | **allowTransfer** | `boolean` | optional | Change record ownership |
 | **allowRestoreOwnDeleted** | `boolean` | optional | Recycle bin: restore the entries the caller deleted |
@@ -156,8 +158,8 @@ The object cells a permission extension changes, each the customer's value
 | **viewAllRecords** | `boolean` | optional | View All Data (bypass sharing) on this object |
 | **modifyAllRecords** | `boolean` | optional | Modify All Data (bypass sharing) on this object |
 | **viewAllFields** | `boolean` | optional | A read vote on every field of this object |
-| **readScope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>` | optional | Read depth: own\|own_and_reports\|unit\|unit_and_below\|org |
-| **writeScope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>` | optional | Write depth: own\|own_and_reports\|unit\|unit_and_below\|org |
+| **readScope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'company' \| 'org'>` | optional | Read depth: own\|own_and_reports\|unit\|unit_and_below\|company\|org |
+| **writeScope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'company' \| 'org'>` | optional | Write depth: own\|own_and_reports\|unit\|unit_and_below\|company\|org |
 
 
 ---

@@ -64,11 +64,13 @@ import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { definitionOf, holderCountOf, isEditableSource } from '../positions/positionsModel.js';
 import { AdministratorCapabilityNotice, carriesAdministratorCapability } from '@object-ui/fields';
 import { PersonalExceptionsSection } from './exceptions/PersonalExceptionsSection.js';
+import { HeaderAssistantGroup } from '../HeaderAssistantGroup.js';
 import { SourceBadge } from '../positions/positionsUi.js';
 import { HeldDeleteDialog } from '../positions/HeldDeleteDialog.js';
 import { MEMBER_PAGE_SIZE, truncatedAnswer } from '../positions/members/membersModel.js';
 import { GRANT_OBJECT, GRANT_SET_FIELD, exceptionRowsOf } from './exceptions/exceptionsModel.js';
 import { joinSentences } from '../positions/PositionPage.js';
+import { joinNames } from '../positions/setupAccessWords.js';
 import { isWriteConflict, refusalSentence } from '../positions/positionWrites.js';
 import { refusedForHierarchyScope, usePermissionSetsCopy, type PermissionSetsC } from './permissionSetsCopy.js';
 import { useOneOrganization } from './organizationScope.js';
@@ -107,6 +109,7 @@ import { UpgradeNoticeBanner } from '../upgradeNotices/UpgradeNoticeBanner.js';
 import { deleteSet, readSetForWrite, writeSetLive } from './permissionSetWrites.js';
 import {
   adjustBaseOf,
+  inForceDefinitionOf,
   adjustableContentOf,
   adjustedCountOf,
   adjustmentOf,
@@ -118,6 +121,7 @@ import {
   setCarriesAdministratorCapability,
 } from './permissionSetAdjustment.js';
 import { refusedCellOf, submitAdjustment, type AdjustmentOutcome } from './permissionSetAdjustmentWrites.js';
+import { useAdjustmentAdvisories } from '../useAdjustmentAdvisories.js';
 import {
   AdjustmentLogTab,
   CompareWithAppDialog,
@@ -149,14 +153,14 @@ export function setPaths(pathname: string, rest: string): { set: string; list: s
 }
 
 function usageLine(set: ServedPermissionSetUsage, c: PermissionSetsC, oneOrganization: boolean): string {
-  const positions = (usedByPositionsOf(set) ?? []).length;
+  const positions = c('page.countPositions', { count: (usedByPositionsOf(set) ?? []).length });
   const people = setHolderCountOf(set);
   const direct = directHolderCountOf(set);
   const guest = anchorsOf(set).includes('guest');
   let line =
     people === null || guest
       ? c('page.usagePositionsOnly', { positions })
-      : c('page.usage', { positions, people });
+      : c('page.usage', { positions, people: c('page.countPeople', { count: people }) });
   if (direct !== null && direct > 0) line += c('page.usageDirect', { n: direct });
   // The scope of the people the line just counted; a line with no such count has none to state.
   if (!oneOrganization && ((people !== null && !guest) || (direct !== null && direct > 0))) line += ` · ${c('page.usageHere')}`;
@@ -236,6 +240,7 @@ export function PermissionSetPage(): React.ReactElement {
   const { c, locale } = usePermissionSetsCopy();
   const navigate = useNavigate();
   const client = useMetadataClient();
+  const announceAdvisories = useAdjustmentAdvisories();
   const sourceOf = useSourceOf();
   const { label: objectLabel } = useObjectLabels();
   const set = data.sets.find((s) => s.name === name);
@@ -243,10 +248,20 @@ export function PermissionSetPage(): React.ReactElement {
   const isAppSet = !!set && sourceOf.set(set).kind === 'app';
   const adjustment = React.useMemo(() => (set ? adjustmentOf(set) : null), [set]);
 
-  // An app's set is drawn as it is in force: the server's composition with the organization's adjustment.
-  const base = React.useMemo<SetDefinition | null>(
-    () => (set ? (isAppSet ? adjustBaseOf(set, adjustment) : (definitionOf(set) as SetDefinition)) : null),
+  // objectstack#41801 — 「调整」 mode.
+  const [adjusting, setAdjusting] = React.useState(false);
+
+  // An app's set is drawn as it is in force: the server's composition with the organization's
+  // adjustment, or nothing where that adjustment cannot be applied (the set then grants nothing).
+  const inForce = React.useMemo<SetDefinition | null>(
+    () => (set ? (isAppSet ? inForceDefinitionOf(set, adjustment) : (definitionOf(set) as SetDefinition)) : null),
     [set, isAppSet, adjustment],
+  );
+  // 「调整」 edits the same definition, except where the adjustment cannot be applied: the edit
+  // then starts from the app's set, so a save of it repairs the set.
+  const base = React.useMemo<SetDefinition | null>(
+    () => (set && isAppSet && adjusting && adjustment?.status === 'unreadable' ? adjustBaseOf(set, adjustment) : inForce),
+    [set, isAppSet, adjusting, adjustment, inForce],
   );
   const appDefinition = React.useMemo(() => (set && isAppSet ? appDefinitionOf(set) : null), [set, isAppSet]);
   const [draft, setDraft] = React.useState<SetDefinition | null>(null);
@@ -255,8 +270,7 @@ export function PermissionSetPage(): React.ReactElement {
   const [dialog, setDialog] = React.useState<
     'edit' | 'similar' | 'template' | 'delete' | 'compare' | 'restoreAll' | 'adjustSave' | null
   >(null);
-  // objectstack#41801 — 「调整」 mode, the door's dry-run answer, and a refusal tied to one cell.
-  const [adjusting, setAdjusting] = React.useState(false);
+  // objectstack#41801 — the door's dry-run answer, and a refusal tied to one cell.
   const [saveCheck, setSaveCheck] = React.useState<SaveCheck | null>(null);
   const [refused, setRefused] = React.useState<AdjustView['refused']>(null);
   const [logKey, setLogKey] = React.useState(0);
@@ -300,7 +314,7 @@ export function PermissionSetPage(): React.ReactElement {
       </div>
     );
   }
-  if (!set || !current || !base) {
+  if (!set || !current || !base || !inForce) {
     return (
       <div className="space-y-3 p-4 sm:p-6" data-testid="permission-set-page-not-found">
         <p className="text-sm">{data.error ?? c('page.notFound', { name })}</p>
@@ -314,6 +328,8 @@ export function PermissionSetPage(): React.ReactElement {
   const source = sourceOf.set(set);
   const editable = canWrite && isEditableSource(source);
   const label = permissionSetLabelOf(set);
+  // The administrator's own words, in the direction they are written in.
+  const description = typeof set.description === 'string' ? set.description.trim().replace(/[。.]+$/u, '') : '';
   const packageId = typeof set._packageId === 'string' && set._packageId ? set._packageId : null;
   const declared = data.declaredCapabilities;
   const canAdjust = canWrite && source.kind === 'app';
@@ -339,11 +355,11 @@ export function PermissionSetPage(): React.ReactElement {
   // adjustment would store, the set the door's `audience_floor` judges. The door still decides,
   // and its refusal is worded in the UI's language below (a guest door's request the page cannot see).
   const guard = dirty ? anchorGuardOf(current, anchorsOf(set), declared) : null;
-  const becameHighBit = dirty && !isHighPrivilege(base, declared) ? highPrivilegeBitOfSet(current, declared) : null;
+  const becameHighBit = dirty && !isHighPrivilege(inForce, declared) ? highPrivilegeBitOfSet(current, declared) : null;
 
   // This edit turns on the capability whose holder counts as an administrator: said before the save, never a block.
   const becameAdministrator =
-    dirty && carriesAdministratorCapability(current.systemPermissions) && !carriesAdministratorCapability(base.systemPermissions);
+    dirty && carriesAdministratorCapability(current.systemPermissions) && !carriesAdministratorCapability(inForce.systemPermissions);
 
   const capabilities: CapabilityRow[] = data.capabilities.map((cap) => ({
     name: cap.name,
@@ -378,20 +394,20 @@ export function PermissionSetPage(): React.ReactElement {
     ...(packageId ? { package: packageId } : {}),
     content: adjustableContentOf(edited),
   });
-  const doorFallback = (status: number) => c('save.failed', { reason: `HTTP ${status}` });
+  const doorFallback = (status: number) => c('write.failed', { reason: `HTTP ${status}` });
 
   /** A refusal: the sentence in the save bar and, when it names a cell, beside that cell. */
   function showRefusal(outcome: Extract<AdjustmentOutcome, { kind: 'refused' }>) {
     const cell = refusedCellOf(outcome.path);
     const message = outcome.reason === 'audience_floor' ? audienceFloorSentence() : outcome.message;
     setRefused(cell ? { key: cellKey(cell.kind, cell.target, cell.cell), message } : null);
-    setSaveError(c('save.failed', { reason: message }));
+    setSaveError(c('write.failed', { reason: message }));
   }
 
   /** objectstack#42594 — the door's `audience_floor` refusal, in the UI's language, by the audience the set is bound to. */
   function audienceFloorSentence(): string {
     const anchors = set ? anchorsOf(set) : [];
-    return c(anchors.includes('everyone') ? 'adj.audienceFloor.everyone' : anchors.includes('guest') ? 'adj.audienceFloor.guest' : 'adj.audienceFloor');
+    return c(anchors.includes('everyone') ? 'adj.audienceFloor.everyone' : anchors.includes('guest') ? 'adj.audienceFloor.guest' : 'adj.audienceFloor.publicPage');
   }
 
   /** 保存 in 「调整」 mode: ask the door what the save would do, then open the save dialog with its answer. */
@@ -413,7 +429,7 @@ export function PermissionSetPage(): React.ReactElement {
       setSaveCheck({ widened: outcome.widened, holders: outcome.holders });
       setDialog('adjustSave');
     } catch (err) {
-      setSaveError(c('save.failed', { reason: refusalSentence(err) }));
+      setSaveError(c('write.failed', { reason: refusalSentence(err) }));
     } finally {
       setSaving(false);
     }
@@ -431,7 +447,10 @@ export function PermissionSetPage(): React.ReactElement {
       showRefusal(outcome);
       return outcome.reason === 'audience_floor' ? audienceFloorSentence() : outcome.message;
     }
-    toast.success(outcome.outcome === 'deleted' ? c('adj.restoreAll.done') : c('adj.save.saved'));
+    // A toast of findings says the save landed, so it stands alone.
+    if (outcome.outcome === 'deleted') toast.success(c('adj.restoreAll.done'));
+    else if (!outcome.advisories) toast.success(c('adj.save.saved'));
+    announceAdvisories('permission_extension', adjustTarget.name, outcome.advisories);
     setAdjusting(false);
     setLogKey((k) => k + 1);
     await data.refresh();
@@ -444,6 +463,7 @@ export function PermissionSetPage(): React.ReactElement {
     const outcome = await submitAdjustment(adjustTarget, appDefinition, { confirmWidening: true }, doorFallback);
     if (outcome.kind !== 'saved') return outcome.message;
     toast.success(c('adj.restoreAll.done'));
+    announceAdvisories('permission_extension', adjustTarget.name, outcome.advisories);
     setAdjusting(false);
     setDraft(null);
     setLogKey((k) => k + 1);
@@ -484,14 +504,14 @@ export function PermissionSetPage(): React.ReactElement {
         } else if (refusedForHierarchyScope(outcome.error)) {
           setSaveError(c('save.scopeNotEnforced'));
         } else {
-          setSaveError(c('save.failed', { reason: refusalSentence(outcome.error) }));
+          setSaveError(c('write.failed', { reason: refusalSentence(outcome.error) }));
         }
         return;
       }
       toast.success(c('save.saved'));
       await data.refresh();
     } catch (err) {
-      setSaveError(c('save.failed', { reason: refusalSentence(err) }));
+      setSaveError(c('write.failed', { reason: refusalSentence(err) }));
     } finally {
       setSaving(false);
     }
@@ -517,6 +537,7 @@ export function PermissionSetPage(): React.ReactElement {
             </Link>
             <span className="text-muted-foreground"> /</span>
           </nav>
+          <HeaderAssistantGroup className="ms-auto shrink-0" />
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <h1 className="text-lg font-semibold" data-testid="permission-set-page-title">
@@ -529,11 +550,11 @@ export function PermissionSetPage(): React.ReactElement {
               className="border-transparent bg-violet-100 text-2xs font-normal text-violet-800 dark:bg-violet-950 dark:text-violet-200"
               data-testid="permission-set-adjusted-badge"
             >
-              {c('adj.badge', { n: adjustedCount })}
+              {c('list.adjusted', { n: adjustedCount })}
             </Badge>
           )}
-          {isHighPrivilege(base, declared) && <HighPrivilegeTag />}
-          <div className="ml-auto flex items-center gap-1.5">
+          {isHighPrivilege(inForce, declared) && <HighPrivilegeTag />}
+          <div className="ms-auto flex items-center gap-1.5">
             {canAdjust && !adjusting && (
               <Button size="sm" onClick={() => setAdjusting(true)} data-testid="permission-set-adjust">
                 {c('adj.adjust')}
@@ -558,7 +579,7 @@ export function PermissionSetPage(): React.ReactElement {
                   <DropdownMenuTrigger asChild>
                     <Button size="sm" variant="outline" data-testid="permission-set-more">
                       {c('page.more')}
-                      <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                      <ChevronDown className="ms-1 h-3.5 w-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
@@ -579,19 +600,20 @@ export function PermissionSetPage(): React.ReactElement {
           </div>
         </div>
         <p className="mt-1 text-sm text-muted-foreground" data-testid="permission-set-page-intro">
-          {[
-            typeof set.description === 'string' ? set.description.trim().replace(/[。.]+$/u, '') : '',
-            source.kind === 'app' && adjustedCount > 0 ? c('adj.intro', { app: source.app, n: adjustedCount }) : '',
-            usageLine(set, c, oneOrganization),
-          ]
-            .filter(Boolean)
-            .join(' · ')}
+          {description && (
+            <>
+              <span dir="auto">{description}</span>
+              {' · '}
+            </>
+          )}
+          {source.kind === 'app' && adjustedCount > 0 && `${c('adj.intro', { app: source.app, n: adjustedCount })} · `}
+          {usageLine(set, c, oneOrganization)}
         </p>
         {source.kind === 'app' && (adjustedCount > 0 || adjustment?.status === 'unreadable') && (
           <p className="mt-1 flex flex-wrap items-center gap-1 text-sm" data-testid="permission-set-adjusted-header">
             {adjustedCount > 0 && (
               <>
-                <span className="text-violet-800 dark:text-violet-200">{c('adj.header', { n: adjustedCount })}</span>
+                <span className="text-violet-800 dark:text-violet-200">{c('adj.header', { count: adjustedCount })}</span>
                 <span className="text-muted-foreground">·</span>
                 <button
                   type="button"
@@ -599,7 +621,7 @@ export function PermissionSetPage(): React.ReactElement {
                   onClick={() => setDialog('compare')}
                   data-testid="permission-set-compare-open"
                 >
-                  {c('adj.compare')}
+                  {c('adj.compare.open')}
                 </button>
               </>
             )}
@@ -612,7 +634,7 @@ export function PermissionSetPage(): React.ReactElement {
                   onClick={() => setDialog('restoreAll')}
                   data-testid="permission-set-restore-all-open"
                 >
-                  {c('adj.restoreAll')}
+                  {c('adj.restoreAll.open')}
                 </button>
               </>
             )}
@@ -683,7 +705,7 @@ export function PermissionSetPage(): React.ReactElement {
           data-testid="permission-set-save-bar"
           role="region"
         >
-          <span className="min-w-0 flex-1">
+          <span className="min-w-0 flex-1 basis-full sm:basis-0">
             {guard ? (
               <span data-testid="permission-set-save-blocked">
                 {c(guard.anchor === 'everyone' ? 'save.blocked' : 'save.blockedGuest', {
@@ -694,9 +716,9 @@ export function PermissionSetPage(): React.ReactElement {
               </span>
             ) : (
               <>
-                {people === null ? c('save.dirtyNoCount') : c(oneOrganization ? 'save.dirty' : 'save.dirtyHere', { n: people })}
+                {people === null ? c('save.dirtyNoCount') : c(oneOrganization ? 'save.dirty' : 'save.dirtyHere', { count: people })}
                 {becameHighBit && (
-                  <b className="ml-1 text-red-700 dark:text-red-300" data-testid="permission-set-became-high">
+                  <b className="ms-1 [unicode-bidi:isolate] text-red-700 dark:text-red-300" data-testid="permission-set-became-high">
                     {c('save.becameHigh', { what: bitWords(becameHighBit, c, objectLabel) })}
                   </b>
                 )}
@@ -712,6 +734,7 @@ export function PermissionSetPage(): React.ReactElement {
           <Button
             size="sm"
             variant="outline"
+            className="ms-auto"
             disabled={saving}
             onClick={() => {
               setDraft(null);
@@ -724,7 +747,7 @@ export function PermissionSetPage(): React.ReactElement {
           </Button>
           {!guard && (
             <Button size="sm" disabled={saving} onClick={() => void (adjusting ? checkAdjustment() : save())} data-testid="permission-set-save">
-              {saving ? c('save.saving') : c('save.save')}
+              {saving ? c('write.working') : c('save.save')}
             </Button>
           )}
         </div>
@@ -771,8 +794,8 @@ export function PermissionSetPage(): React.ReactElement {
           testId="permission-set-delete-confirm"
           title={c('delete.title', { label })}
           body={joinSentences(locale, [
-            ...deleteReach(locale, c, set, {
-              positions: used.map((p) => positionLabel(data.positionsByName, p)).join(c('delete.listSep')),
+            ...deleteReach(c, set, {
+              positions: joinNames(used.map((p) => positionLabel(data.positionsByName, p)), c('delete.listSep')),
               oneOrganization,
             }),
             c('delete.final'),

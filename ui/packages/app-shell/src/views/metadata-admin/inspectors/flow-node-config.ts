@@ -387,7 +387,7 @@ export interface FlowConfigField {
    *     token there, so the picker inserts `{{ x }}` and the inline check flags
    *     a single brace with the double-brace fix. Set on the slots the spec's
    *     `FLOW_NODE_TEXT_SLOTS` names: `notify` `title` / `message` /
-   *     `actionUrl`, `screen` `title` / `description`, `end` `message`, `http`
+   *     `actionUrl` / `dedupKey`, `screen` `title` / `description`, `end` `message`, `http`
    *     `url`, and `http` `headers`, a key/value map whose every value is one
    *     (objectui#12101) — and carried onto a served field of the same key by
    *     `mergeServerFlowFields`, since the published descriptor marks none of
@@ -820,8 +820,19 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
   ],
   create_record: [
     cfg('objectName', 'Object', 'reference', { ref: { kind: 'object' } }),
-    cfg('fields', 'Field values', 'keyValue', { help: 'Field values to write on the new record.' }),
-    cfg('outputVariable', 'Output variable', 'text', { placeholder: 'newRecord' }),
+    // A value slot, as on `loop` and `map` (rendered from the spec's ledger).
+    // Its presence is what makes the node create a list.
+    cfg('collection', 'Create one per item of', 'expression', {
+      placeholder: 'people',
+      help: 'Leave empty to create one record. With a list, one record is created per item, at most 10,000: a CEL expression evaluating to a list (e.g. people), or the items as a JSON array.',
+    }),
+    cfg('iteratorVariable', 'Item variable', 'text', { placeholder: 'item', help: 'With a list: the name of the current item in the field values below.' }),
+    cfg('indexVariable', 'Index variable', 'text', { placeholder: 'index', help: 'With a list: an optional name for the current position, from 0, in the field values below.' }),
+    cfg('fields', 'Field values', 'keyValue', { help: 'Field values to write on the new record. With a list, computed once per item.' }),
+    cfg('outputVariable', 'Output variable', 'text', {
+      placeholder: 'newRecord',
+      help: 'Holds the created record. With a list, holds total, created, refused, ids and refusals.',
+    }),
   ],
   update_record: [
     cfg('objectName', 'Object', 'reference', { ref: { kind: 'object' } }),
@@ -842,6 +853,15 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     cfg('objectName', 'Object', 'reference', { ref: { kind: 'object' } }),
     cfg('filter', 'Filter', 'keyValue', {
       help: 'Field/value pairs to match (e.g. status \u2192 active). Each value is a literal, or a CEL expression. Operator values like {"$ne": null} are preserved.',
+    }),
+    // The query's own sort entries, first row first. The direction is left
+    // unset by a new row and read as ascending (`SortNodeSchema`).
+    cfg('sort', 'Sort', 'objectList', {
+      help: 'The order the records are read in, applied before the limit; each later row decides the ties before it. Leave it out for no particular order.',
+      columns: [
+        { key: 'field', label: 'Field', kind: 'reference', ref: { kind: 'object-field', objectSource: 'objectName' } },
+        { key: 'order', label: 'Direction', kind: 'select', options: enumOptions(['asc', 'desc']) },
+      ],
     }),
     cfg('limit', 'Limit', 'number', { placeholder: '100' }),
     cfg('outputVariable', 'Output variable', 'text', { placeholder: 'records' }),
@@ -1156,6 +1176,26 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
       defaultValue: 'true',
       help: 'When a request of this step is rejected, recalled or abandoned, put the record back to its values before the save that started the approval. Only an approval started by an update of the record has values to put back.',
     }),
+    // [#45520] `defaultValue` mirrors the spec's `.default('platform')`.
+    cfg('outcomeNotice', 'Who tells the submitter the outcome', 'select', {
+      options: [
+        { value: 'platform', label: 'The platform (default)' },
+        { value: 'flow', label: 'This flow' },
+        { value: 'flow_on_approve', label: 'This flow if approved, the platform if rejected' },
+        { value: 'flow_on_reject', label: 'This flow if rejected, the platform if approved' },
+      ],
+      defaultValue: 'platform',
+      help: 'Choose this flow when it sends the submitter its own notice, so that they are not told twice. The platform does not check that the flow really sends something.',
+    }),
+    // [#46496] `defaultValue` mirrors the spec's `.default('submitter')`.
+    cfg('recallBy', 'Who can recall the request', 'select', {
+      options: [
+        { value: 'submitter', label: 'The submitter (default)' },
+        { value: 'record_editors', label: 'The submitter and everyone who can edit the record' },
+      ],
+      defaultValue: 'submitter',
+      help: 'An administrator can always recall a pending request. Choose everyone who can edit the record when a colleague must be able to release it while the submitter is away. Recalling puts the record back to its values before the save that started the approval, and the submitter is told.',
+    }),
     cfg('approvalStatusField', 'Status field', 'reference', {
       ref: { kind: 'object-field', objectSource: '$trigger' },
       placeholder: 'approval_status',
@@ -1341,6 +1381,11 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     // `actionUrl`; a stored `url` shows in the Advanced (JSON) block.
     cfg('actionUrl', 'Click-through URL', 'text', {
       help: 'Explicit link; overrides the one synthesized from Link object/record. Renders {{ }} holes.',
+      refMode: 'hole',
+    }),
+    cfg('dedupKey', 'Send once per', 'text', {
+      placeholder: 'low-stock-{{ record.id }}',
+      help: 'Stops this step from sending the same notification twice. A later run whose text here comes out the same sends nothing to anyone, even if the recipients changed. Add what makes a notification new, such as a date or a status. Leave empty to send on every run.',
       refMode: 'hole',
     }),
   ],

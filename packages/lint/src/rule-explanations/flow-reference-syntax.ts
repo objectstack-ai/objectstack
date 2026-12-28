@@ -7,8 +7,8 @@ import type { RuleExplanation } from '../rule-explanations.js';
 /** Where a flow node reads `{{ }}`, shared by the two wrong-syntax entries. */
 const FLOW_TEXT_SLOTS =
   'Double-brace `{{ }}` is the template dialect of a flow\'s text slots only: a notify `title` / ' +
-  '`message` / `actionUrl`, an http `url` and `headers` values, a screen `title` / `description`, an ' +
-  '`end` `message`.';
+  '`message` / `actionUrl` / `dedupKey`, an http `url` and `headers` values, a screen `title` / ' +
+  '`description`, an `end` `message`.';
 
 /** The literals and every other config value, shared by the two wrong-syntax entries. */
 const FLOW_LITERALS =

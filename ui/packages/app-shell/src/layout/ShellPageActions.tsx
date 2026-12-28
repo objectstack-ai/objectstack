@@ -296,7 +296,7 @@ function ApplessShellPageActionsGroup({ comments, assistantIconOnly }: ShellPage
     <div className="flex shrink-0 items-center gap-0.5" data-testid="shell-page-actions">
       {comments}
       <HelpMenu inApp={false} triggerClassName="h-7 w-7 shrink-0" triggerTestId="shell-page-actions-help" />
-      {aiEnabled && <AssistantTopBarButton iconOnly={assistantIconOnly} className="ml-1" />}
+      {aiEnabled && <AssistantTopBarButton iconOnly={assistantIconOnly} className="ms-1" />}
     </div>
   );
 }
@@ -312,7 +312,7 @@ function ShellPageActionsGroup({ comments, assistantIconOnly }: ShellPageActions
       {comments}
       <HelpMenu inApp appPackageId={appPackageId} triggerClassName="h-7 w-7 shrink-0" triggerTestId="shell-page-actions-help" />
       {/* objectstack#37858 — Ask AI ends the group, so it ends the header's row. */}
-      {aiEnabled && <AssistantTopBarButton iconOnly={assistantIconOnly} className="ml-1" />}
+      {aiEnabled && <AssistantTopBarButton iconOnly={assistantIconOnly} className="ms-1" />}
     </div>
   );
 }

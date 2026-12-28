@@ -129,6 +129,12 @@ callers get byte-identical responses; cache storage unchanged) with an
 escape hatch (D8) — which is the business case for shipping it in the
 current major rather than deferring.
 
+> **Note (2026-12-27).** The sentence above — *a field the caller cannot read does not exist for that
+> caller, on any plane* — speaks of reads and schemas. A write that names a field the caller may not
+> edit is refused with an error that names the field, on purpose
+> (`content/docs/permissions/field-level-security.mdx`, "Why throw instead of silently stripping?").
+> This note adds no rule.
+
 ### What is already in place
 
 - `security.getReadableFields(object, ctx)` (#3547): the authoritative
@@ -369,6 +375,12 @@ complementary by design.
   answers as one, moves an object off the amendment's answer: it is a further
   exception to ruling record 6787890900, recorded here and reviewed against
   every rule above before it ships.
+
+### Amendment (2026-12-27): an action's handler
+
+*Maintainer decision of 2026-12-27 on #46075 (release comment 8124265067).*
+
+**Amendment: an action's handler.** An action is withheld from a caller for what that caller would be served of it: a param, a default value, a `visible` or `disabled` condition, a key of `patch`, the condition of a notice. The source of its handler is not such a position. A handler that runs as the system reads every field of the record, and what it returns to the caller is its author's decision. Anything that runs as the caller (a declarative update, a flow with `runAs: 'user'`, a forwarded `api` call) is held to the caller's field permissions where it reads and writes. The rule of ruling record 6755714726 is unchanged: an action the metadata does not show a caller cannot be run by that caller.
 
 ---
 

@@ -282,6 +282,18 @@ This schema accepts one of the following structures:
 | **session** | `{ id: string; expiresAt: string; token?: string; ipAddress?: string; … }` | ✅ | The session the token was minted from |
 | **user** | `{ id: string; email: string; emailVerified?: boolean; name: string; … }` | ✅ | The signed-in user |
 
+### Nested Shape: `OneTimeTokenVerifyResponse.session`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **id** | `string` | ✅ |  |
+| **expiresAt** | `string` | ✅ |  |
+| **token** | `string` | optional |  |
+| **ipAddress** | `string` | optional |  |
+| **userAgent** | `string` | optional |  |
+| **userId** | `string` | ✅ |  |
+| **screenWatermark** | `{ name?: string; account: string }` | optional | What the console draws over every signed-in page. Present on `GET /auth/get-session` only while the organization has the screen watermark on, on an edition that offers it. In an impersonation session it names the administrator who started it. |
+
 ### Nested Shape: `OneTimeTokenVerifyResponse.user`
 
 | Property | Type | Required | Description |

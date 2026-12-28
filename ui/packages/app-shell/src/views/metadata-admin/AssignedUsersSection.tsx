@@ -520,6 +520,8 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
         if (!a?.user_id || !a?.position) continue;
         const uid = String(a.user_id);
         const position = String(a.position);
+        // One tag for each position, however many departments the person holds it in (objectstack#44073).
+        if (viaByUser.get(uid)?.some((v) => v.kind === 'position' && v.position === position)) continue;
         viaByUser.set(uid, [
           ...(viaByUser.get(uid) ?? []),
           { kind: 'position' as const, position, label: labelByPosition.get(position) },

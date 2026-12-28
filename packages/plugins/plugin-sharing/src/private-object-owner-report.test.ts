@@ -18,8 +18,11 @@ const BUDGET = object('crm_budget', { ownership: 'business_unit' });
 const CLEAN = [
   object('crm_deal', { sharingModel: 'private' }),
   object('crm_stock', { sharingModel: 'public_read', ownership: 'business_unit' }),
-  object('crm_link', { sharingModel: 'private', ownership: 'none' }),
+  object('crm_link', { sharingModel: 'public_read', ownership: 'none' }),
+  object('sys_asset', { sharingModel: 'private', ownership: 'none' }),
 ];
+const LINK = object('crm_link', { sharingModel: 'private', ownership: 'none' });
+const PULLED = object('erp_order', { sharingModel: 'private', managedBy: 'synced' });
 
 describe('[ADR-0117 D1] the load finding of a private object with no readable owner', () => {
   it('names every such object in one warning, with the rule and what to change', () => {
@@ -32,6 +35,16 @@ describe('[ADR-0117 D1] the load finding of a private object with no readable ow
     expect(message).toContain("Declare ownership: 'user'");
     for (const { name } of CLEAN) expect(message).not.toContain(name);
     expect(meta).toEqual({ objects: ['crm_asset', 'crm_budget'] });
+  });
+
+  it('names an object whose records have no owner, each beside the change that clears it', () => {
+    const log = { warn: vi.fn() };
+    expect(reportPrivateObjectsWithoutReadableOwner(engineOf(PULLED, LINK, ASSET, ...CLEAN), log))
+      .toEqual(['crm_asset', 'crm_link', 'erp_order']);
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    const message = String(log.warn.mock.calls[0][0]);
+    expect(message).toMatch(/For 'crm_asset', 'crm_link': Declare ownership: 'user'/);
+    expect(message).toMatch(/For 'erp_order': .*'owner_id' field of its own/);
   });
 
   it('says nothing when no object is in the shape, or there is no registry to read', () => {

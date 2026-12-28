@@ -264,7 +264,7 @@ export function UserAssignedWorkPanel({ userId, agentRow }: UserAssignedWorkPane
               aria-busy={transfer.phase === 'running' || undefined}
               data-testid="user-assigned-work-transfer"
             >
-              {transfer.phase === 'running' && <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />}
+              {transfer.phase === 'running' && <Loader2 className="me-2 size-4 animate-spin" aria-hidden="true" />}
               {transfer.phase === 'running'
                 ? t('console.assignedWork.handingOver')
                 : transfer.phase === 'done' && transfer.report.remaining > 0

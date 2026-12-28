@@ -85,8 +85,11 @@ import { AUDIENCE_ANCHOR_POSITIONS } from '@objectstack/spec/identity';
 import type { PermissionSet } from '@objectstack/spec/security';
 
 import type { VerifyStack } from './harness.js';
+import { closureReason, createClosureOf } from './create-closure.js';
 import { USER_OBJECT, createdIdsFor, deriveCrudCases, fillRelationalRefs, requiredWhenNote } from './derive.js';
 import { declaredCollection } from './artifact-collections.js';
+import { declaredRefusalNote } from './insert-hooks.js';
+import { sampleWriterFor } from './sample-writer.js';
 
 const PROBE_TYPES = new Set(['text', 'textarea', 'string']);
 const MUTATION = 'rls-mutated-by-B';
@@ -396,6 +399,82 @@ export function rlsProbeSecurity(config: any): SecurityPlugin {
   });
 }
 
+/** The `sys_member` rows of a persona; two are enough to tell one from several. */
+async function personaMemberships(
+  ql: any,
+  userId: string,
+  sysCtx: { context: { isSystem: boolean } },
+): Promise<any[]> {
+  return rowsOf(await ql.find('sys_member', { where: { user_id: userId }, limit: 2 }, sysCtx));
+}
+
+/**
+ * What `organization/add-member` answers when there is no organization to join:
+ * the organization plugin is off, or the admin has no active organization.
+ */
+const NO_ORGANIZATION_TO_JOIN = new Set(['NOT_IMPLEMENTED', 'NO_ACTIVE_ORGANIZATION']);
+
+/**
+ * Make a persona that belongs to no organization a member of the admin's.
+ *
+ * Under the `auto` membership policy of a `single` deployment the membership
+ * reconciler has already bound the sign-up, and this does nothing. Under
+ * `invite-only`, or behind an organization wall, a sign-up joins nothing
+ * (ADR-0093 D1): the persona then stands outside the organization that owns
+ * the probe rows, and no grant of its own can be written.
+ *
+ * The way in is the one the platform documents for an administrator, `POST
+ * /auth/organization/add-member` asked by the stack's admin. The policy stays
+ * as the deployment declares it, and no `sys_member` row is written here. The
+ * request names no organization, so the platform takes the admin's active one,
+ * which is where the probe targets are created.
+ *
+ * A stack with no organization to join leaves the persona as it is. Any other
+ * refusal throws, with the platform's own answer.
+ */
+async function joinAdminOrganization(
+  stack: VerifyStack,
+  ql: any,
+  userId: string,
+  sysCtx: { context: { isSystem: boolean } },
+): Promise<void> {
+  if ((await personaMemberships(ql, userId, sysCtx)).length > 0) return;
+  const res = await stack.apiAs(await stack.signIn(), 'POST', '/auth/organization/add-member', {
+    userId,
+    role: 'member',
+  });
+  if (res.status < 300) return;
+  const text = await res.text();
+  let code: unknown;
+  try {
+    code = JSON.parse(text)?.error?.code;
+  } catch {
+    code = undefined;
+  }
+  if (typeof code === 'string' && NO_ORGANIZATION_TO_JOIN.has(code)) return;
+  throw new Error(
+    `verify: cannot make the RLS persona a member of the admin's organization — ` +
+      `POST /auth/organization/add-member answered ${res.status}: ${text}`,
+  );
+}
+
+/**
+ * [ADR-0131 D3/D9] The organization a persona's assignment row belongs to: the
+ * one the persona is a member of, by its sign-up or by
+ * {@link joinAdminOrganization}. A persona with no membership (a stack with no
+ * organization to join) or several names none: the row is written without one,
+ * and its fate is the engine's.
+ */
+async function personaOrganization(
+  ql: any,
+  userId: string,
+  sysCtx: { context: { isSystem: boolean } },
+): Promise<{ organization_id?: string }> {
+  const memberships = await personaMemberships(ql, userId, sysCtx);
+  const organizationId = memberships.length === 1 ? memberships[0]?.organization_id : undefined;
+  return typeof organizationId === 'string' && organizationId !== '' ? { organization_id: organizationId } : {};
+}
+
 /**
  * Sign up the probe persona and GRANT it {@link rlsProbePermissionSet} — the
  * capability the #1994 class actually needs (object read+edit, owner-scoped
@@ -419,24 +498,6 @@ export function rlsProbeSecurity(config: any): SecurityPlugin {
  * Callers must NOT swallow that into a weaker persona silently: run degraded and
  * say so (`RlsProbeDescriptor.degraded`), or fail.
  */
-/**
- * [ADR-0131 D3/D9] The organization a persona's assignment row belongs to: the
- * one the persona is a member of. Under `single` the membership reconciler
- * makes every sign-up a member of the Default Organization, so this is it —
- * the owner the engine would derive. A persona with no membership (a walled
- * boot, where a sign-up joins nothing) or several names none: the row is
- * written without one, and its fate is the engine's.
- */
-async function personaOrganization(
-  ql: any,
-  userId: string,
-  sysCtx: { context: { isSystem: boolean } },
-): Promise<{ organization_id?: string }> {
-  const memberships = rowsOf(await ql.find('sys_member', { where: { user_id: userId }, limit: 2 }, sysCtx));
-  const organizationId = memberships.length === 1 ? memberships[0]?.organization_id : undefined;
-  return typeof organizationId === 'string' && organizationId !== '' ? { organization_id: organizationId } : {};
-}
-
 export async function provisionRlsProbePersona(
   stack: VerifyStack,
   config: any,
@@ -480,6 +541,7 @@ export async function provisionRlsProbePersona(
     );
   }
 
+  await joinAdminOrganization(stack, ql, userId, sysCtx);
   await ql.insert(
     'sys_user_permission_set',
     {
@@ -572,6 +634,7 @@ export async function provisionRlsPositionPersona(
     );
   }
 
+  await joinAdminOrganization(stack, ql, userId, sysCtx);
   await ql.insert(
     'sys_user_position',
     {
@@ -649,7 +712,15 @@ async function establishProbeTargets(
   const objectDefs = new Map<string, any>();
   for (const o of declaredCollection(config, 'objects')) if (o?.name) objectDefs.set(o.name, o);
 
-  for (const c of cases) {
+  const asWriter = await sampleWriterFor(stack, adminToken);
+
+  for (const derived of cases) {
+    // A field the admin may not write is left out of the row, and is no probe
+    // field either: the admin's re-read is the ground truth, and a field
+    // withheld from the admin would read as unchanged whatever a persona did.
+    const def = objectDefs.get(derived.object);
+    const { case: c, blocked } = await asWriter(derived, def);
+    const closure = createClosureOf(def);
     const skip = (detail: string): void => {
       out.push({ object: c.object, skipped: { object: c.object, status: 'skipped', detail } });
     };
@@ -684,14 +755,17 @@ async function establishProbeTargets(
     let target: NonNullable<RlsResult['target']> = 'created';
     let id: string | null = null;
     let createDetail = '';
-    const created = await stack.apiAs(adminToken, 'POST', `/data/${c.object}`, resolved.body);
-    if (created.status < 300) {
+    const created = blocked ? undefined : await stack.apiAs(adminToken, 'POST', `/data/${c.object}`, resolved.body);
+    if (!created) {
+      createDetail = blocked!;
+    } else if (created.status < 300) {
       const cj = (await created.json()) as any;
       const createdId = cj?.id ?? cj?.record?.id;
       if (createdId) id = String(createdId);
       else createDetail = 'admin create returned no id';
     } else {
-      const note = requiredWhenNote(objectDefs.get(c.object), await created.text());
+      const text = await created.text();
+      const note = closure ? closureReason(closure) : declaredRefusalNote(config, c.object, created.status, text) ?? requiredWhenNote(def, text);
       createDetail = `admin create failed (${created.status}${note ? `: ${note}` : ''})`;
     }
     if (!id) {

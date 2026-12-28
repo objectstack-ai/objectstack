@@ -73,6 +73,33 @@ describe('[#41614 N5] a match key is unique only by what the object declares', (
   });
 });
 
+describe("[ADR-0120, note of 2026-12-27] `unique: 'company'` does not say which record is meant", () => {
+  const declaration = (indexes: unknown[] = [], unique: unknown = 'company') => ({
+    name: OBJECT,
+    fields: {
+      erp_ref: { name: 'erp_ref', type: 'text', unique },
+      series: { name: 'series', type: 'text' },
+      owning_company_id: { name: 'owning_company_id', type: 'lookup', reference: 'sys_business_unit' },
+    },
+    indexes,
+  });
+  const refused = expect.objectContaining({ code: 'INVALID_REQUEST', status: 400, message: expect.stringContaining("`unique: 'company'` is not enough") });
+
+  it('refuses a field, and an index over the same fields, each company may hold the value of', () => {
+    expect(() => plan(['erp_ref'], declaration())).toThrow(refused);
+    expect(() => plan([['series', 'erp_ref']], declaration([{ fields: ['series', 'erp_ref'], unique: 'company' }], false))).toThrow(refused);
+  });
+
+  it('takes an index that lists the company column: the row then names the company itself', () => {
+    const keys = [['owning_company_id', 'series']];
+    expect(plan(keys, declaration([{ fields: ['owning_company_id', 'series'], unique: 'company' }], false))?.keySets).toEqual(keys);
+  });
+
+  it('control: the same field unique per organization is a match key', () => {
+    expect(plan(['erp_ref'], declaration([], 'organization'))?.keySets).toEqual([['erp_ref']]);
+  });
+});
+
 describe('[#41614 N6] no declaration to read: matchFields is refused, not waved through', () => {
   it.each([
     ['no declaration at all', undefined],

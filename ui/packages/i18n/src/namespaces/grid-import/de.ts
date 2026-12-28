@@ -2,8 +2,8 @@
  * Deutsch (de) — the lazy `grid-import` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/de.ts`, holding only
- * the `grid.import` group, which `./index.ts` deep-merges into an i18next
- * instance when the import wizard opens.
+ * the `grid.import` and `console.identityImport` groups, which `./index.ts`
+ * deep-merges into an i18next instance when the import wizard opens.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
  *
@@ -64,6 +64,14 @@ const de = {
       validateHint: "Jede Zeile vor dem Import auf dem Server prüfen.",
       validatePassed: "Alle {{ok}} Zeilen sind gültig.",
       validateFailed: "{{ok}} gültig, {{errors}} mit Fehlern.",
+      validateAppMayFill: "Diese leeren Felder füllt die App möglicherweise beim Speichern: {{fields}}. Eine Zeile, in der eines leer bleibt, wird nicht importiert.",
+      documentTemplate: "Vorlage herunterladen: {{name}}",
+      documentRowsNote: "Jede Zeile der Datei ist eine Position ({{lines}}). Die Zeilen, die zu einem Datensatz „{{object}}“ gehören, werden zusammen importiert oder gar nicht.",
+      documentReplaceNote: "Ist ein Datensatz „{{object}}“ aus der Datei schon gespeichert, ersetzen seine Positionen aus der Datei alle gespeicherten. Ohne Positionen in der Datei behält er die gespeicherten.",
+      documentOutcome: "Was der Import tun wird:",
+      documentsRefused: "{{number}} nicht importiert",
+      linesDeleted: "{{number}} gelöscht",
+      documentWithRows: "{{document}} (Zeilen {{from}}–{{to}})",
       errorRowPrefix: "Zeile {{row}}: ",
       referenceNotFound: "Kein passender Datensatz für „{{value}}“",
       referenceAmbiguous: "„{{value}}“ passt zu mehreren Datensätzen — verwenden Sie einen eindeutigen Wert oder die Datensatz-ID",
@@ -101,11 +109,14 @@ const de = {
       errorCount_other: "{{count}} Fehler",
       undoImport: "Import rückgängig machen",
       undoing: "Wird rückgängig gemacht…",
+      undoingProgress: "Wird rückgängig gemacht: {{processed}} von {{total}}…",
+      undoInterrupted: "Das Rückgängigmachen wurde bei {{processed}} von {{total}} Zeilen unterbrochen. Erneutes Rückgängigmachen setzt bei den übrigen Zeilen fort.",
       undoConfirm: "Diesen Import rückgängig machen? Dabei erstellte Datensätze werden gelöscht und aktualisierte Datensätze auf ihre vorherigen Werte zurückgesetzt.",
       reverted: "Rückgängig gemacht",
       undoPartial: "{{count}} Zeilen wurden nicht rückgängig gemacht. Erneutes Rückgängigmachen wiederholt nur diese Zeilen.",
       undoPartial_one: "{{count}} Zeile wurde nicht rückgängig gemacht. Erneutes Rückgängigmachen wiederholt nur diese Zeile.",
       undoPartial_other: "{{count}} Zeilen wurden nicht rückgängig gemacht. Erneutes Rückgängigmachen wiederholt nur diese Zeilen.",
+      undoUnrecorded: "Der Import wurde so weit wie möglich rückgängig gemacht. Er wurde beim Schreiben der Zeilen {{from}} bis {{to}} der Datei abgebrochen, daher können die Datensätze dieser Zeilen noch importierte Werte enthalten. Bitte prüfen Sie sie.",
       jobStatus: {
         pending: "Ausstehend",
         running: "Läuft",
@@ -185,11 +196,14 @@ const de = {
       rowsCorrected_one: "{{count}} Zeile korrigiert",
       rowsCorrected_other: "{{count}} Zeilen korrigiert",
       clickToFix: "— klicken Sie auf eine hervorgehobene Zelle, um sie zu bearbeiten.",
+      cellForRow: '{{field}} in Zeile {{row}}',
       showingRows: "{{shown}} von {{total}} Zeilen angezeigt",
       importing: "Importiere… {{progress}}%",
       importComplete: "Import abgeschlossen",
       importPartial: "Import mit Fehlern abgeschlossen",
       importFailed: "Import fehlgeschlagen",
+      importInterrupted: "Der Import wurde unterbrochen, bevor er abgeschlossen war. Mindestens {{processed}} von {{total}} Zeilen wurden verarbeitet. Bereits geschriebene Zeilen bleiben erhalten; die Zeilen danach wurden möglicherweise nicht importiert.",
+      importInterruptedUndo: "Sie können diesen Import rückgängig machen: Öffnen Sie diesen Dialog erneut, wählen Sie „Verlauf“ und dann „Import rückgängig machen“.",
       imported: "{{count}} importiert",
       skippedCount: "{{count}} übersprungen",
       moreErrors: "…und {{count}} weitere Fehler",
@@ -206,6 +220,57 @@ const de = {
       requiredMark: "*",
       required: "Erforderlich",
       invalidType: "Ungültiger {{type}}",
+    },
+  },
+  console: {
+    identityImport: {
+      policyTitle: "Anmelde-Einrichtung für importierte Benutzer",
+      policy: {
+        auto: "Automatisch (empfohlen)",
+        invite: "Einladungen senden",
+        temporary: "Temporäre Passwörter",
+        none: "Kein Passwort (nur Identität)",
+      },
+      policyHint: {
+        auto: "Erreichbare Benutzer erhalten eine Einladung (E-Mail oder SMS); wer nicht erreichbar ist, erhält ein Einmalpasswort, das NUR EINMAL auf dem Ergebnisbildschirm angezeigt wird. Funktioniert mit und ohne E-Mail-/SMS-Dienst.",
+        invite: "Jeder angelegte Benutzer erhält eine E-Mail zum Setzen des Passworts (oder eine Einladungs-SMS bei Zeilen mit nur Telefonnummer). Erfordert einen konfigurierten E-Mail-/SMS-Dienst — nicht erreichbare Zeilen schlagen fehl.",
+        temporary: "Für Installationen ohne E-Mail/SMS: Jeder angelegte Benutzer erhält ein Einmalpasswort, das NUR EINMAL auf dem Ergebnisbildschirm angezeigt wird. Die erste Anmeldung erzwingt eine Änderung.",
+        none: "Benutzer melden sich zuerst mit einem Telefon-OTP, einem Magic Link oder einem Link zum Zurücksetzen des Passworts an und legen dann ihr eigenes Passwort fest.",
+      },
+      passwordsNote: "Temporäre Passwörter — einmalig angezeigt, nie gespeichert. Speichern Sie sie jetzt; jeder Benutzer muss seines bei der ersten Anmeldung ändern.",
+      passwordsMore: "Weitere Einträge ausgelassen — bitte den Download verwenden.",
+      positionsHint: "Positionen: Ordnen Sie eine Spalte mit Maschinennamen von Positionen zu, mehrere durch Semikolon (;) getrennt. Jede wird wie in Setup zugewiesen; ein Name, den es nicht gibt oder den Sie nicht zuweisen dürfen, wird in seiner Zeile gemeldet, und der Benutzer wird trotzdem angelegt.",
+      businessUnitHint: "Geschäftseinheit: Ordnen Sie eine Spalte mit dem Code oder dem Namen der Geschäftseinheit jedes Benutzers zu. Der Benutzer tritt ihr bei, und die Positionen der Zeile werden dort gehalten. Eine Einheit, die es nicht gibt oder auf die mehrere Einheiten passen, wird in ihrer Zeile gemeldet; Einheit und Positionen werden nicht zugewiesen, und der Benutzer wird trotzdem angelegt.",
+      managerHint: "Vorgesetzte: Ordnen Sie eine Spalte mit der vorgesetzten Person jedes Benutzers zu, per E-Mail-Adresse (oder Telefonnummer, wenn die Telefon-Anmeldung aktiv ist). Vorgesetzte werden verknüpft, wenn alle Zeilen angelegt sind, daher zählt auch eine Person weiter unten in der Datei; eine Person, die nicht gefunden oder nicht verknüpft werden kann, wird in ihrer Zeile gemeldet, und der Benutzer wird trotzdem angelegt.",
+      passwordsDownload: "CSV herunterladen",
+      deliveryTitle: "So meldet sich jeder erstellte Benutzer an",
+      delivery: {
+        email: "E-Mail-Einladung",
+        sms: "SMS-Einladung",
+        temporary: "Einmalpasswort",
+      },
+      notSavedTitle: "Importiert, aber ein Teil der Zeile wurde nicht gespeichert",
+      notSaved: {
+        fields: "Felder",
+        businessUnit: "Geschäftseinheit",
+        positions: "Positionen",
+        manager: "Vorgesetzte",
+        notAllowed: "Sie dürfen dies nicht ändern",
+        duplicate: "der Wert wird bereits verwendet",
+        notFound: "nicht gefunden",
+        ambiguous: "mehrere Geschäftseinheiten passen",
+        switchedOff: "die Geschäftseinheit ist deaktiviert",
+        membershipEnded: "der Benutzer war früher darin und diese Zugehörigkeit ist beendet; ändern Sie dort „Gültig bis“, um ihn wieder zuzuordnen",
+        unitNotAssigned: "die Geschäftseinheit wurde nicht zugewiesen",
+        heldElsewhere: "nicht hinzugefügt: Bis die Datenbank mit „os migrate apply“ aktualisiert ist, kann ein Benutzer eine Position nur in einer Geschäftseinheit innehaben; bereits in einer anderen Geschäftseinheit gehalten",
+        endedWithoutUnit: "nicht hinzugefügt: Bis die Datenbank mit „os migrate apply“ aktualisiert ist, kann ein Benutzer nur eine Zuweisung je Position haben, und die vorhandene, ohne Geschäftseinheit, ist beendet",
+        heldWithoutUnit: "bereits gehalten, ohne Geschäftseinheit",
+        assignmentEnded: "der Benutzer hatte sie früher inne und diese Zuweisung ist beendet; ändern Sie dort „Gültig bis“, um sie erneut zuzuweisen",
+        assignmentNotStarted: "bereits zugewiesen, beginnt aber erst zum Zeitpunkt in „Gültig ab“",
+        laterStepFailed: "der Benutzer hat sie inne, aber ein späterer Schritt nach dem Speichern ist fehlgeschlagen",
+        unreadable: "die Zelle konnte nicht gelesen werden",
+      },
+      ignoredTitle: "Spalten, die der Import nicht gespeichert hat, und Anzahl der Zeilen mit Wert",
     },
   },
 };

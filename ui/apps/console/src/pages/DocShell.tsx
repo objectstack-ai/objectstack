@@ -68,7 +68,7 @@ export function DocShell({
       {renderActions || renderExpand ? (
         <div className="flex items-center gap-2 px-4 pt-3 sm:px-6" data-testid="docs-page-header">
           {renderExpand?.()}
-          <div className="ml-auto">{renderActions?.({})}</div>
+          <div className="ms-auto">{renderActions?.({})}</div>
         </div>
       ) : null}
       {appName && backLink && backTo && !sidebarNav ? (

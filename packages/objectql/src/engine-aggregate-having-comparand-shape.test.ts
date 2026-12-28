@@ -850,11 +850,12 @@ describe('[#20127] having — a { $field, addDays } pair is judged by each aggre
     expect(message).toContain('"placed" is text but "first_due" is date');
   });
 
-  it('a column whose class the declaration cannot tell is not judged — the pair is answered as before', async () => {
-    // `ghost` is declared nowhere, so `min(ghost)` has no class to judge. The
-    // engine keeps the fail-open direction its other declared-type doors take
-    // for what the declaration cannot see; the reference reads no value, so
-    // the ordering is false in every group.
+  it('an aggregation operand the object does not declare is refused before any read — the engine resolves the name first', async () => {
+    // `ghost` is declared nowhere, so `min(ghost)` names no column the
+    // aggregate may read. The engine refuses an unresolvable field up front
+    // (the data door's answer), before the having pair is judged and before
+    // any driver read — a name the declaration cannot see is turned away, not
+    // evaluated.
     const query = offContract({
       ...DT_QUERY,
       aggregations: [...DT_QUERY.aggregations!, { function: 'min', field: 'ghost', alias: 'ghost_min' }],
@@ -862,7 +863,8 @@ describe('[#20127] having — a { $field, addDays } pair is judged by each aggre
     });
     for (const [door, native] of DOORS) {
       const { engine } = await makeEngine(DT_ROWS, native);
-      expect(groups(await engine.aggregate(OBJECT, query)), door).toEqual([]);
+      const err = await refusalOf(() => engine.aggregate(OBJECT, query));
+      expect({ code: err?.code, status: err?.status }, door).toEqual({ code: 'INVALID_FIELD', status: 400 });
     }
   });
 

@@ -11,15 +11,18 @@
  * both addresses, under the named app's `_packageId`. The metadata service
  * holds the booted artifact's items alone, so it held no copy of either app's
  * doc, and the by-name read asked the named app's own slot only where the
- * service had answered another app's copy. A `form` did the same; it is pinned
- * on the kernel with an environment alone, because the other kernel's list
- * read registers a package-less form row under the envelope of the app
- * registered first, which then holds it.
+ * service had answered another app's copy. A `form` did the same.
+ *
+ * [#43916] A `form` is sealed as an app, a page, a dataset, a book and a
+ * mapping are: beside an installed app's own form of the name no read serves
+ * the package-less row, on either kernel. An app that ships no form of the
+ * name is refused (`409`), and the read naming no app answers the form of the
+ * app registered first.
  *
  * CONTROLS, green before the change too: one app in the booted artifact; the
  * read naming no app; an app that ships no item of the name; a `view`, whose
- * package-less row is the app's customization and keeps answering; the one
- * app that ships a form, whose row is bound to it; a disabled app.
+ * package-less row is the app's customization and keeps answering; a
+ * disabled app.
  *
  * The rig is the kernel `createStandaloneStack` composes for a compiled
  * artifact, over a SQLite file, with the dispatcher's own route. An install
@@ -179,20 +182,21 @@ describe.each(KERNELS)('[#43611] a by-name read naming an app, beside a stored i
     for (const answers of [running, restart]) expect(answers).toMatchObject({ alpha: 'stored@alpha', beta: 'stored@beta' });
   }, LIMIT);
 
-  it('CONTROL one app ships the name: its doc answers its own, and its form the row bound to it', async () => {
+  it('CONTROL one app ships the name: its doc answers its own, and [#43916] its form does the same', async () => {
     const doc = await runThenRestart(env, { type: 'doc', ships: [ALPHA] }, [ALPHA, BETA]);
     const expected = { alpha: 'alpha own@alpha', beta: '409 RESOURCE_CONFLICT', gamma: '409 RESOURCE_CONFLICT', none: 'alpha own@alpha' };
     expect({ running: doc.running, restart: doc.restart }).toEqual({ running: expected, restart: expected });
     const form = await runThenRestart(env, { type: 'form', ships: [ALPHA] }, [ALPHA, BETA]);
-    for (const answers of [form.running, form.restart]) expect(answers).toMatchObject({ alpha: 'stored@alpha', none: 'stored@alpha' });
+    expect({ running: form.running, restart: form.restart }).toEqual({ running: expected, restart: expected });
+  }, LIMIT);
+
+  it.each(ORDERS)('form, both apps installed on the running server, $order: each address answers that app\'s own form, and [#43916] no other address answers the stored one', async ({ installs }) => {
+    const { running, restart } = await runThenRestart(env, { type: 'form' }, installs);
+    const first = short(installs[0]);
+    const expected = { alpha: 'alpha own@alpha', beta: 'beta own@beta', gamma: '409 RESOURCE_CONFLICT', none: `${first} own@${first}` };
+    expect({ running, restart }).toEqual({ running: expected, restart: expected });
   }, LIMIT);
 });
-
-it.each(ORDERS)('[#43611] form, a kernel with an environment, both apps installed on the running server, $order: each address answers that app\'s own form', async ({ installs }) => {
-  const { running, restart } = await runThenRestart('env_local', { type: 'form' }, installs);
-  const expected = { alpha: 'alpha own@alpha', beta: 'beta own@beta', gamma: `stored@${short(installs[0])}`, none: `stored@${short(installs[0])}` };
-  expect({ running, restart }).toEqual({ running: expected, restart: expected });
-}, LIMIT);
 
 it('[#43611] CONTROL an object read naming its app answers the definition the registry resolves, never the plain copy a stored row left', async () => {
   const engine = new ObjectQL();

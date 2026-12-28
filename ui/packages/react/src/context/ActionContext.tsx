@@ -16,6 +16,7 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import {
   ActionRunner,
+  withActionRecord,
   type ActionContext as ActionCtx,
   type ActionDef,
   type ActionResult,
@@ -26,6 +27,9 @@ import {
   type ParamCollectionHandler,
   type ResultDialogHandler,
 } from '@object-ui/core';
+import { usePressedRecord } from './ActionRecordContext.js';
+import { usePreviewMode } from './previewModeFlag.js';
+import { useDesignModeHold } from './designModeHold.js';
 import { useActionRunnerDisplayLocale, useActionRunnerTenantCurrency, useActionRunnerTranslator } from './actionRunnerTranslator.js';
 import { useRunnerScopeBindings } from '../hooks/useRunnerScopeBindings.js';
 
@@ -50,8 +54,8 @@ export interface ActionProviderProps {
 }
 
 interface ActionContextValue {
-  /** Execute an action */
-  execute: (action: ActionDef) => Promise<ActionResult>;
+  /** Execute an action; `callContext` is `ActionRunner.execute`'s, for this one dispatch. */
+  execute: (action: ActionDef, callContext?: Partial<ActionCtx>) => Promise<ActionResult>;
   /** Execute multiple actions in chain */
   executeChain: (actions: ActionDef[], mode?: 'sequential' | 'parallel') => Promise<ActionResult>;
   /** Whether an action is currently being executed */
@@ -103,6 +107,8 @@ export const ActionProvider: React.FC<ActionProviderProps> = ({
   const displayLocale = useActionRunnerDisplayLocale();
   // Their no-argument `currency` holes in the tenant default currency.
   const tenantCurrency = useActionRunnerTenantCurrency();
+  // A provider mounted by a block of a design / preview surface (objectstack#46307).
+  const previewing = usePreviewMode();
 
   const runner = useMemo(() => {
     // Normalize the evaluator scope so predicates can use *either* flat
@@ -133,9 +139,11 @@ export const ActionProvider: React.FC<ActionProviderProps> = ({
         r.registerHandler(name, handler);
       });
     }
+    if (previewing) r.holdForPreview();
     return r;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(context)]);
+  }, [JSON.stringify(context), previewing]);
+  useDesignModeHold(runner);
 
   // The roots of the surrounding predicate scope this runner's bag binds —
   // `current_user` (objectui#11242) and `features`, the deployment's public auth
@@ -167,16 +175,16 @@ export const ActionProvider: React.FC<ActionProviderProps> = ({
   }, [runner, scopeKey, subjectPermissions]);
 
   const execute = useCallback(
-    async (action: ActionDef): Promise<ActionResult> => {
+    async (action: ActionDef, callContext?: Partial<ActionCtx>): Promise<ActionResult> => {
       setLoading(true);
       setError(null);
       setResult(null);
 
       try {
-        const actionResult = await runner.execute(action);
+        const actionResult = await (callContext ? runner.execute(action, callContext) : runner.execute(action));
         setResult(actionResult);
         if (!actionResult.success) {
-          setError(actionResult.error || 'Action failed');
+          setError(actionResult.error || translate('actions.failed', { defaultValue: 'Action failed' }));
         }
         return actionResult;
       } catch (err) {
@@ -189,7 +197,7 @@ export const ActionProvider: React.FC<ActionProviderProps> = ({
         setLoading(false);
       }
     },
-    [runner],
+    [runner, translate],
   );
 
   const executeChain = useCallback(
@@ -202,7 +210,7 @@ export const ActionProvider: React.FC<ActionProviderProps> = ({
         const actionResult = await runner.executeChain(actions, mode);
         setResult(actionResult);
         if (!actionResult.success) {
-          setError(actionResult.error || 'Chain failed');
+          setError(actionResult.error || translate('actions.failed', { defaultValue: 'Action failed' }));
         }
         return actionResult;
       } catch (err) {
@@ -215,7 +223,7 @@ export const ActionProvider: React.FC<ActionProviderProps> = ({
         setLoading(false);
       }
     },
-    [runner],
+    [runner, translate],
   );
 
   const updateContext = useCallback(
@@ -242,15 +250,33 @@ ActionProvider.displayName = 'ActionProvider';
  * Returns the shared ActionRunner execute function, loading state, and more.
  *
  * Falls back to a local ActionRunner if no ActionProvider is present.
+ *
+ * `execute` hands on the record this place draws (`PressedRecordProvider`) to
+ * the page an action opens. A caller of `runner.execute` states it itself, or
+ * the page is told there is none.
  */
 export function useAction(): ActionContextValue {
   const ctx = useContext(ActionCtxReact);
+  const pressed = usePressedRecord();
+  const execute = ctx?.execute;
+  // Keyed on the function alone, so it keeps its identity while `loading` and `result` move.
+  const executeHere = useMemo<ActionContextValue['execute'] | undefined>(() => {
+    if (!execute || pressed === undefined) return execute;
+    return (action, callContext) => {
+      const stated = withActionRecord(action, pressed, callContext);
+      return stated ? execute(action, stated) : execute(action);
+    };
+  }, [execute, pressed]);
+  const inPlace = useMemo(
+    () => (ctx && executeHere && executeHere !== ctx.execute ? { ...ctx, execute: executeHere } : ctx),
+    [ctx, executeHere],
+  );
   if (!ctx) {
     // Graceful fallback: create a local runner
     // This allows action components to work even without an ActionProvider
     const runner = new ActionRunner();
     return {
-      execute: (action: ActionDef) => runner.execute(action),
+      execute: (action: ActionDef, callContext?: Partial<ActionCtx>) => runner.execute(action, callContext),
       executeChain: (actions: ActionDef[], mode?: 'sequential' | 'parallel') =>
         runner.executeChain(actions, mode),
       loading: false,
@@ -260,7 +286,7 @@ export function useAction(): ActionContextValue {
       updateContext: (ctx: Partial<ActionCtx>) => runner.updateContext(ctx),
     };
   }
-  return ctx;
+  return inPlace ?? ctx;
 }
 
 /**

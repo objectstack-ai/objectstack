@@ -339,3 +339,33 @@ describe('form renderer — fieldTabs strip at phone width (objectstack#34615)',
     expect(writes).toEqual([]);
   });
 });
+
+describe('form renderer — a server refusal naming a hidden field and a drawn one (objectstack#44660)', () => {
+  it('opens the tab of the drawn field, marks both tabs, says the hidden reason, and lets the next submit through', async () => {
+    const refusal = Object.assign(new Error('Code is taken; Description is too short'), {
+      code: 'VALIDATION_FAILED',
+      httpStatus: 400,
+      fields: [
+        { field: 'status', code: 'invalid', message: 'Code is taken' },
+        { field: 'description', code: 'invalid', message: 'Description is too short' },
+      ],
+    });
+    const onSubmit = vi.fn().mockRejectedValueOnce(refusal).mockResolvedValue(undefined);
+    const { container } = renderTabbedForm({
+      fields: FIELDS.map((f) => (f.name === 'status' ? { ...f, hidden: true } : f)),
+      onSubmit,
+    });
+    fill('subject', 'Outage');
+    fill('description', 'x');
+    submit();
+
+    await waitFor(() => expect(tab(/Detail/)).toHaveAttribute('data-state', 'active'));
+    await waitFor(() => expect(tab(/Basics/).querySelector('.bg-destructive')).toBeTruthy());
+    expect(tab(/Detail/).querySelector('.bg-destructive')).toBeTruthy();
+    expect(container.querySelector('[data-field="description"]')?.textContent).toContain('Description is too short');
+    expect(screen.getByRole('alert').textContent).toContain('Code is taken');
+
+    submit();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+  });
+});

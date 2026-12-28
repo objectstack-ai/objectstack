@@ -36,7 +36,7 @@ import {
   useRecordContext,
   useRecordPagePreferences,
 } from '@object-ui/react';
-import { fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, withObjectUnitCode } from '@object-ui/core';
+import { fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, nullLabelOf, withObjectUnitCode } from '@object-ui/core';
 import { withHomeAmountSource } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import {
@@ -63,12 +63,13 @@ import { RecordFormOpenerContext } from './recordFormOpener';
 import { useDetailTranslation } from './useDetailTranslation';
 import { useSafeFieldLabel } from '@object-ui/react';
 import { NON_EDITABLE_SYSTEM_FIELDS } from './systemFields';
-import { InlineFieldInput } from './InlineFieldInput';
+import { fieldRowPartId, InlineFieldInput } from './InlineFieldInput';
 import { FieldInPlaceEditor, isToggleFieldType, type FieldInPlaceWriter } from './FieldInPlaceEditor';
 import { FieldHistoryButton, fieldHistoryOffered } from './FieldHistory';
 import { headerColorClass } from './headerColor';
+import { holdsLargeImages, LargeImages } from './LargeImages';
 import { DetailsColumnCapContext, framelessSectionColumns, useDefaultRecordPage } from './defaultRecordPage';
-import { hasCellValue } from './emptiness';
+import { fieldRowHasContent, hasCellValue, recordFieldValue } from './emptiness';
 import { ProvisionalRecordContext, provisionalPending } from './provisionalRecord';
 import { RecordPageProvenanceContext } from './recordPageProvenance';
 import { useReportBodyFields } from './recordBodyFields';
@@ -329,6 +330,8 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
    * beside this record (objectui#11815) — the scope the grid reads too.
    */
   const predicateScope = usePredicateScope();
+  // The ids that tie a row's input to its label and its refusal text.
+  const rowIds = React.useId();
   /**
    * The fields of this section being edited in place (objectstack#36475): on
    * the record page's field face a click on an editable value edits that
@@ -464,8 +467,8 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   const provisionalRow = React.useContext(ProvisionalRecordContext);
   const isEmptyValue = React.useCallback((field: DetailViewField) => {
     if (provisionalPending(provisionalRow, field.name)) return false;
-    return !hasCellValue(data?.[field.name] ?? field.value);
-  }, [data, provisionalRow]);
+    return !fieldRowHasContent(data, field, objectSchema?.fields);
+  }, [data, provisionalRow, objectSchema]);
 
   const emptyCount = React.useMemo(
     () => section.fields.filter(isEmptyValue).length,
@@ -604,7 +607,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   if (isEditing && heldFields === null) {
     const savedRow = recordCtx?.data && recordCtx.objectName === objectName ? recordCtx.data : data;
     const filled = section.fields.filter(
-      (field) => provisionalPending(provisionalRow, field.name) || hasCellValue(savedRow?.[field.name] ?? field.value),
+      (field) => provisionalPending(provisionalRow, field.name) || fieldRowHasContent(savedRow, field, objectSchema?.fields),
     );
     const empty = section.fields.length - filled.length;
     const readHidesEmpty =
@@ -643,9 +646,17 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     : 0;
   const layoutFieldCount = heldFieldCount > 1 ? heldFieldCount : visibleFields.length;
 
+  // Pictures the section draws large take the whole row (objectstack#45681).
+  const drawsLargeImages = (field: DetailViewField): boolean =>
+    section.imageSize === 'large'
+    && !isEditing
+    && holdsLargeImages(field.type ?? objectSchema?.fields?.[field.name]?.type, data?.[field.name] ?? field.value);
+
   // Apply auto-layout: infer columns and auto-span wide fields
   const { fields: layoutFields, columns: rawColumns } = applyDetailAutoLayout(
-    visibleFields,
+    section.imageSize === 'large'
+      ? visibleFields.map((field) => (drawsLargeImages(field) ? { ...field, span: 4 } : field))
+      : visibleFields,
     section.columns ?? (heldFieldCount > 1 ? inferDetailColumns(heldFieldCount) : undefined),
     undefined,
     objectSchema?.fields,
@@ -701,6 +712,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     if (objectName && Array.isArray(enrichedField.options) && enrichedField.options.length > 0) {
       enrichedField.options = translateOptions(objectName, field.name, enrichedField.options as any);
     }
+    // The field as its object makes it: a text field a quantity points at reads
+    // by its unit's name and edits in the unit picker, as in the form.
+    const unitCodeField = withObjectUnitCode(enrichedField, field.name, objectSchema?.fields);
 
     // Inline-edit eligibility for THIS field. Mirrors the input-branch gate so
     // the pencil / double-click affordance appears iff the field can actually
@@ -782,6 +796,11 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
         return <Skeleton className="h-4 w-24 max-w-full" data-detail-field-pending="" aria-hidden="true" />;
       }
       const isEmpty = !hasCellValue(value);
+      // objectstack#45528 — a `null` the field's author gave a word reads that
+      // word, before "Set <label>" and before the dash. The row's click still
+      // opens the editor where the field takes one.
+      const nullLabel = nullLabelOf(recordFieldValue(data, field), enrichedField);
+      if (nullLabel !== undefined) return <EmptyValue nullLabel={nullLabel} />;
       // On the record page's field face an empty value the reader can fill in
       // reads "Set <label>", light, and the row's one click opens its editor.
       // Only where a click edits: a read-only field, a field without the
@@ -907,6 +926,10 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
           />
         );
       }
+      // `imageSize: 'large'` (objectstack#45681): every picture, whole.
+      if (drawsLargeImages(field)) {
+        return <LargeImages field={enrichedField as unknown as FieldMetadata} value={value} />;
+      }
       if (resolvedType) {
         const CellRenderer = getCellRenderer(resolvedType);
         // A boolean the viewer cannot edit reads as a WORD, not as the grid's
@@ -937,11 +960,11 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
         // The value is coerced exactly as `TextCellRenderer` coerced it.
         // A unit code field, declared or pointed at by a quantity, reads by its
         // unit's name (ADR-0158); the record says which organization's unit it
-        // is. The editors below keep `enrichedField`.
+        // is.
         if (CellRenderer === TextCellRenderer) {
           return (
             <TextField
-              field={withObjectUnitCode(enrichedField, field.name, objectSchema?.fields) as unknown as FieldMetadata}
+              field={unitCodeField as unknown as FieldMetadata}
               value={String(coerceToSafeValue(value))}
               onChange={ignoreReadOnlyChange}
               dependentValues={data}
@@ -1059,7 +1082,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     // hairline-separated rows inside the section card. The native-feeling
     // settings/detail form for the mobile target. The edit state takes the
     // stacked layout below for every row, so inputs have room.
-    if (isMobile && !frameless && !isEditing) {
+    if (isMobile && !frameless && !isEditing && !drawsLargeImages(field)) {
       return (
         <div
           key={field.name}
@@ -1076,7 +1099,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
           data-detail-field={field.name}
         >
           <span className="text-[15px] text-muted-foreground shrink-0">{fieldLabelText}</span>
-          <span className="text-[15px] text-foreground text-right break-words min-w-0 leading-snug">{displayValue}</span>
+          <span className="text-[15px] text-foreground text-end break-words min-w-0 leading-snug">{displayValue}</span>
         </div>
       );
     }
@@ -1099,7 +1122,10 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     // the read-only ones too: an input takes the column's whole width, with
     // the record form's gap between a label and its input.
     const labelOnTop =
-      frameless && (isEditing || isWideDetailField(enrichedField as DetailViewField, objectSchema?.fields));
+      frameless && (isEditing || drawsLargeImages(field) || isWideDetailField(enrichedField as DetailViewField, objectSchema?.fields));
+    const drawsInput = isEditing && fieldEditable;
+    const labelId = fieldRowPartId(rowIds, field.name, 'label');
+    const refusalId = fieldRowPartId(rowIds, field.name, 'refusal');
     return (
       <div
         key={field.name}
@@ -1128,6 +1154,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             transform, which only Latin text takes, so a translated label and
             an untranslated one beside it read in one style. */}
         <div
+          id={drawsInput || inPlace ? labelId : undefined}
           className={
             frameless
               ? labelOnTop
@@ -1140,10 +1167,10 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
         >
           {fieldLabelText}
         </div>
-        {isEditing && fieldEditable ? (
+        {drawsInput ? (
           <div className={cn('min-h-[44px] sm:min-h-0', frameless && 'min-w-0 flex-1')}>
             <InlineFieldInput
-              field={enrichedField}
+              field={unitCodeField}
               value={value}
               onChange={(v) => onFieldChange?.(field.name, v)}
               dataSource={dataSource}
@@ -1156,6 +1183,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
               // child before anything is saved.
               dependentValues={data}
               compact
+              aria-labelledby={labelId}
+              aria-describedby={serverFieldErrors?.[field.name] ? refusalId : undefined}
+              aria-required={objectDefField?.required === true}
             />
             {/* The SERVER's reason for refusing this field, in place
                 (objectui#6868). Published by `<InlineEditSaveBar>` onto the
@@ -1166,6 +1196,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
                 rule: the server is the validation authority on this surface. */}
             {serverFieldErrors?.[field.name] && (
               <p
+                id={refusalId}
                 role="alert"
                 data-inline-field-hint={field.name}
                 className="mt-1 text-xs text-destructive"
@@ -1217,11 +1248,13 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             {inPlace && inPlaceWriter && (
               <FieldInPlaceEditor
                 name={field.name}
-                field={enrichedField}
+                field={unitCodeField}
                 record={data}
                 writer={inPlaceWriter}
                 toggle={isToggleFieldType(enrichedField.type)}
                 label={fieldLabelText}
+                aria-labelledby={labelId}
+                aria-required={objectDefField?.required === true}
                 onClose={() => closeInPlace(field.name)}
               />
             )}
@@ -1409,7 +1442,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
         </div>
       )}
       {showEmptyToggle && (
-        <div className={cn('-ml-2', renderedFields.length > 0 && 'mt-3')}>
+        <div className={cn('-ms-2', renderedFields.length > 0 && 'mt-3')}>
           <Button
             type="button"
             variant="ghost"
@@ -1418,9 +1451,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             className="h-11 sm:h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
           >
             {showEmptyOverride ? (
-              <EyeOff className="h-3.5 w-3.5 mr-1.5" />
+              <EyeOff className="h-3.5 w-3.5 me-1.5" />
             ) : (
-              <Eye className="h-3.5 w-3.5 mr-1.5" />
+              <Eye className="h-3.5 w-3.5 me-1.5" />
             )}
             {showEmptyOverride
               ? t('detail.hideEmptyFields', { defaultValue: 'Hide empty fields' })
@@ -1441,7 +1474,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   // (objectstack#36269). Forms, the designer preview and every other face
   // keep reading `collapsible`. An untitled section is the grid alone.
   if (frameless) {
-    const titleRow = 'flex min-h-11 sm:min-h-9 w-full items-center justify-between gap-2 py-1.5 text-left text-sm font-medium text-foreground';
+    const titleRow = 'flex min-h-11 sm:min-h-9 w-full items-center justify-between gap-2 py-1.5 text-start text-sm font-medium text-foreground';
     return (
       <ReferenceChipContext.Provider value>
       <section
@@ -1549,7 +1582,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             <CollapsibleTrigger asChild>
               <button
                 type="button"
-                className="flex w-full items-center justify-between text-left rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 after:absolute after:inset-0"
+                className="flex w-full items-center justify-between text-start rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 after:absolute after:inset-0"
               >
                 <span className="flex items-center gap-2">
                   {section.icon && <SectionIcon name={section.icon} />}

@@ -26,6 +26,7 @@ import { PERMISSION_SET_ASSIGNMENT_REF, POSITION_HOLDERS_REF } from '../views/se
 import { RECYCLE_BIN_REF } from '../views/setup/recycleBin.js';
 import { ACCESS_DIRECTORY_REF, ACCESS_OVERVIEW_REF, UPGRADE_NOTICES_REF } from '../views/setup/accessDirectoryRef.js';
 import { PUBLIC_FORMS_REF } from '../views/setup/publicFormsRef.js';
+import { objectCell, viewTypeCell } from '../views/metadata-admin/objectCell.js';
 import {
   isAggregatedViewContainer,
   viewDisplayType,
@@ -35,7 +36,7 @@ import {
 // the console's eager path (its data source), so this adds no eager chunk.
 import { dropServedPicklistOptions } from '@object-ui/data-objectstack';
 import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/browser-safe';
-import { WORKBENCH_HOME_COMPONENT_REF } from '../console/workbench/workbenchApp.js';
+import { WORKBENCH_HOME_COMPONENT_REF, WORKBENCH_PEOPLE_COMPONENT_REF } from '../console/workbench/workbenchApp.js';
 import { RouteMetadataSkeleton } from '../console/ConsoleBootShell.js';
 
 /* -------------------------------------------------------------------------- */
@@ -190,7 +191,7 @@ registerAppComponent({
   label: 'All Metadata Types',
   source: '@object-ui/app-shell',
   component: (props: any) => (
-    <Suspense fallback={<MetadataAdminFallback label="metadata types" />}>
+    <Suspense fallback={<MetadataAdminFallback />}>
       <MetadataDirectoryPage {...props} />
     </Suspense>
   ),
@@ -201,7 +202,7 @@ registerAppComponent({
   label: 'Metadata Resource',
   source: '@object-ui/app-shell',
   component: (props: any) => (
-    <Suspense fallback={<MetadataAdminFallback label="metadata resource" />}>
+    <Suspense fallback={<MetadataAdminFallback />}>
       <MetadataResourceRouter {...props} />
     </Suspense>
   ),
@@ -413,6 +414,17 @@ registerAppComponent({
   component: WorkbenchHomePage,
 });
 
+/** The people directory the workbench's People menu entry mounts (objectstack#39880). */
+const WorkbenchPeoplePage = lazyPage('people directory', () =>
+  import('../console/workbench/WorkbenchPeoplePage.js').then((m) => m.WorkbenchPeoplePage),
+);
+registerAppComponent({
+  ref: WORKBENCH_PEOPLE_COMPONENT_REF,
+  label: 'People',
+  source: '@object-ui/app-shell',
+  component: WorkbenchPeoplePage,
+});
+
 /* -------------------------------------------------------------------------- */
 /* 2) Generic resources — list + JSONSchema-driven form for every type.       */
 /* -------------------------------------------------------------------------- */
@@ -509,12 +521,17 @@ registerMetadataResource({
   domain: 'ui',
   // objectstack#36860 — the columns are the spec's.
   listCells: {
+    object: { render: objectCell },
     type: {
       width: '15%',
       // Expanded ViewItems keep their display type under `config.type`
       // and only the list/form family at the top level — derive it so the
-      // column shows "calendar" / "grid" / "form" instead of "—".
-      render: (_v, item) => viewDisplayType(item) ?? '—',
+      // column names the calendar or the grid, in the reader's language
+      // (objectstack#45396), instead of "—".
+      render: (_v, item) => {
+        const type = viewDisplayType(item);
+        return type === undefined ? '—' : viewTypeCell(type);
+      },
     },
   },
   // ADR-0017 — the framework exposes each view as a canonical first-class

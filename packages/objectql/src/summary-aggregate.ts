@@ -96,6 +96,24 @@ export interface SummaryAggregateEngine {
 }
 
 /**
+ * [ADR-0144 D6, amended] The roll-up channel, for an aggregate whose rows are
+ * matched through `fkField` to `parentIds`: a child amount that follows its
+ * parent's currency through that key is one currency for each parent, which
+ * the record-currency door admits on this channel alone.
+ *
+ * The channel claims "these rows are one parent's", so it rides only when
+ * every id is one concrete id. The functions below are public exports: a
+ * parent id that is an operator object (`{ $ne: null }`) or an empty value
+ * would turn the one-parent premise into a sum across parents, so such a call
+ * asks the aggregate as any caller does, and the door judges it as it judges
+ * any caller.
+ */
+const rollupChannel = (fkField: string, parentIds: readonly unknown[]) =>
+  parentIds.every((id) => (typeof id === 'string' && id !== '') || (typeof id === 'number' && Number.isFinite(id)))
+    ? { [ROLLUP_AGGREGATE_OPTION]: fkField }
+    : undefined;
+
+/**
  * Compute ONE roll-up descriptor's value for ONE parent id.
  *
  * The parent-FK match is ANDed with the descriptor's optional predicate so only
@@ -113,14 +131,6 @@ export async function aggregateSummaryValue(
   execCtx?: unknown,
 ): Promise<unknown> {
   const fkMatch = { [desc.fkField]: parentId };
-  // [ADR-0144 D6, amended] The channel claims "these rows are one parent's",
-  // so it rides only an equality on one concrete id. This function is a public
-  // export: a `parentId` that is an operator object (`{ $ne: null }`) or an
-  // empty value would turn the one-parent premise into a sum across parents,
-  // so such a call asks the aggregate as any caller does, and the
-  // record-currency door judges it as it judges any caller.
-  const id: unknown = parentId;
-  const oneParent = (typeof id === 'string' && id !== '') || (typeof id === 'number' && Number.isFinite(id));
   const where = desc.filter ? { $and: [fkMatch, desc.filter] } : fkMatch;
   const rows = await engine.aggregate(desc.childObject, {
     where,
@@ -130,13 +140,39 @@ export async function aggregateSummaryValue(
       alias: 'value',
     }],
     context: execCtx,
-  // [ADR-0144 D6, amended] The rows are one parent's, through `fkField`: a
-  // child amount that follows that parent's currency through it is one
-  // currency, which the record-currency door admits on this channel alone.
-  }, oneParent ? { [ROLLUP_AGGREGATE_OPTION]: desc.fkField } : undefined);
+  }, rollupChannel(desc.fkField, [parentId]));
   const value = rows?.[0]?.value;
   return value == null ? summaryEmptySetValue(desc.fn) : value;
 }
+
+/**
+ * [#46215] {@link aggregateSummaryValue} of several descriptors for ONE parent,
+ * in one aggregate. `descs` read the same rows ({@link summaryRowsKey}); the
+ * values come back in their order.
+ */
+export async function aggregateSummaryValuesTogether(
+  engine: SummaryAggregateEngine,
+  descs: readonly SummaryDescriptor[],
+  parentId: string,
+  execCtx?: unknown,
+): Promise<unknown[]> {
+  const [{ childObject, fkField, filter }] = descs as [SummaryDescriptor];
+  const fkMatch = { [fkField]: parentId };
+  const rows = await engine.aggregate(childObject, {
+    where: filter ? { $and: [fkMatch, filter] } : fkMatch,
+    aggregations: descs.map((desc, at) => ({
+      function: desc.fn,
+      ...(desc.fn === 'count' ? {} : { field: desc.sourceField }),
+      alias: `value_${at}`,
+    })),
+    context: execCtx,
+  }, rollupChannel(fkField, [parentId]));
+  return descs.map((desc, at) => rows?.[0]?.[`value_${at}`] ?? summaryEmptySetValue(desc.fn));
+}
+
+/** The same for two descriptors that aggregate the same child rows of a parent. */
+export const summaryRowsKey = (desc: SummaryDescriptor): string =>
+  JSON.stringify([desc.childObject, desc.fkField, desc.filter ?? null]);
 
 /**
  * The most parent ids one grouped roll-up aggregate names in its `$in`. A
@@ -161,7 +197,7 @@ export const SUMMARY_GROUPED_AGGREGATE_CHUNK = 500;
  * so the roll-up channel rides this aggregate as it rides the one-parent one:
  * grouped by the master_detail, a child amount that follows its parent's
  * currency is one currency per group. It rides only when every id is one
- * concrete id, for the reason {@link aggregateSummaryValue} gives.
+ * concrete id ({@link rollupChannel}).
  */
 export async function aggregateSummaryValues(
   engine: SummaryAggregateEngine,
@@ -175,7 +211,6 @@ export async function aggregateSummaryValues(
   const alias = desc.fkField === 'value' ? 'summary_value' : 'value';
   for (let start = 0; start < parentIds.length; start += SUMMARY_GROUPED_AGGREGATE_CHUNK) {
     const chunk = parentIds.slice(start, start + SUMMARY_GROUPED_AGGREGATE_CHUNK);
-    const concrete = chunk.every((id: unknown) => (typeof id === 'string' && id !== '') || (typeof id === 'number' && Number.isFinite(id)));
     const fkMatch = { [desc.fkField]: { $in: chunk } };
     const where = desc.filter ? { $and: [fkMatch, desc.filter] } : fkMatch;
     const rows = await engine.aggregate(desc.childObject, {
@@ -187,7 +222,7 @@ export async function aggregateSummaryValues(
         alias,
       }],
       context: execCtx,
-    }, concrete ? { [ROLLUP_AGGREGATE_OPTION]: desc.fkField } : undefined);
+    }, rollupChannel(desc.fkField, chunk));
     for (const row of rows ?? []) {
       const key = row?.[desc.fkField];
       if (key == null || key === '') continue;

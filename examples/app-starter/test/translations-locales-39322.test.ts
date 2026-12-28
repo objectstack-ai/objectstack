@@ -22,6 +22,8 @@ import { StarterTranslationBundle } from '../src/translations/index.js';
 const LOCALES = ['en', 'zh-Hans', 'zh-Hant', 'es', 'ar', 'fr', 'pt-BR', 'ru', 'de', 'ja', 'ko'];
 
 const TRANSLATIONS_DIR = path.resolve(__dirname, '../src/translations');
+/** What `scripts/ci/publish-starter-marketplace.mjs` sends as the listing's long text. */
+const LISTING_DIR = path.resolve(__dirname, '../listing');
 
 /** Every leaf path of a translation entry, as `a.b.c`, sorted. */
 function leafPaths(value: unknown, prefix = ''): string[] {
@@ -42,6 +44,14 @@ describe('Starter locales', () => {
     const files = fs.readdirSync(TRANSLATIONS_DIR).filter((f) => f.endsWith('.translation.ts')).sort();
     expect(files).toEqual(LOCALES.map((tag) => `${tag}.translation.ts`).sort());
     expect(Object.keys(StarterTranslationBundle)).toEqual(LOCALES);
+  });
+
+  it('has one marketplace listing text per locale and nothing else, each its own', () => {
+    const files = fs.readdirSync(LISTING_DIR).sort();
+    expect(files).toEqual(LOCALES.map((tag) => `${tag}.md`).sort());
+    const texts = files.map((file) => fs.readFileSync(path.join(LISTING_DIR, file), 'utf8').trim());
+    expect(texts.every((text) => text.length > 0)).toBe(true);
+    expect(new Set(texts).size).toBe(LOCALES.length);
   });
 
   it('never writes zh-CN', () => {

@@ -214,7 +214,7 @@ export function ObjectViewSwitcherMenu({
                     aria-current={active ? 'true' : undefined}
                     title={view.label}
                     className={cn(
-                        'flex min-w-0 flex-1 items-start gap-2 rounded-sm px-2 py-1.5 text-left text-sm max-sm:min-h-11',
+                        'flex min-w-0 flex-1 items-start gap-2 rounded-sm px-2 py-1.5 text-start text-sm max-sm:min-h-11',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                         active ? 'font-medium text-foreground' : 'text-foreground/90',
                     )}
@@ -224,7 +224,7 @@ export function ObjectViewSwitcherMenu({
                     </span>
                     {/* The whole name, wrapped: a cut name hides what tells two views apart. */}
                     <span className="min-w-0 break-words [overflow-wrap:anywhere]" data-testid="view-switcher-name">{view.label}</span>
-                    {active && <Check className="ml-auto mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                    {active && <Check className="ms-auto mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                 </button>
                 {starButton && (elsewhere
                     ? <FavoriteElsewherePopover elsewhere={elsewhere} onLeave={onClose}>{starButton}</FavoriteElsewherePopover>

@@ -360,6 +360,14 @@ describe('which reports open in the builder (objectstack#36374, opensInBuilder)'
     expect(opensInBuilder({ ...DATASET_REPORT, values: ['a', 'b'] })).toBe(false);
   });
 
+  it('reader filters do not decide: a report opens in the same editor before and after it gets one (objectstack#46552)', () => {
+    const userFilters = { dimensions: ['owner'] };
+    expect(opensInBuilder({ ...DATASET_REPORT, userFilters })).toBe(true);
+    // What the builder has no setting for still keeps the panel, which lists reader filters too.
+    expect(opensInBuilder({ ...DATASET_REPORT, userFilters, values: ['a', 'b'] })).toBe(false);
+    expect(opensInBuilder({ ...DATASET_REPORT, userFilters, type: 'joined' })).toBe(false);
+  });
+
   it('a saved filter opens in the builder when its 「+ Filter」 can hold it, and keeps the panel when not (objectstack#36645)', () => {
     // The rows the builder's filter edits: implicit equality, an operator map, a flat `$and`.
     expect(opensInBuilder({ ...DATASET_REPORT, runtimeFilter: { stage: 'won' } })).toBe(true);

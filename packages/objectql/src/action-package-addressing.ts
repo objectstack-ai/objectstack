@@ -36,6 +36,14 @@ import {
   type PackageScopedRegistry,
   type PackageScopedResolution,
 } from './package-scoped-resolver.js';
+import type { SchemaRegistry } from './registry.js';
+
+/**
+ * The registry the owner-key view reads: `getPackageOwnActions`, where a
+ * registry has it, is every action a package itself ships under a name, one per
+ * object, so the view finds the one on its own key.
+ */
+type ActionScopedRegistry = PackageScopedRegistry & Partial<Pick<SchemaRegistry, 'getPackageOwnActions'>>;
 
 /**
  * The registry, seen through one owner key: the `action` items of each holder
@@ -43,12 +51,22 @@ import {
  * {@link GLOBAL_ACTION_OBJECT_KEY}), and nothing else. Every other type, and
  * the package reads, pass through unchanged.
  */
-export function actionOwnerScopedRegistry(registry: PackageScopedRegistry, ownerKey: string): PackageScopedRegistry {
+export function actionOwnerScopedRegistry(registry: ActionScopedRegistry, ownerKey: string): PackageScopedRegistry {
   const objectLess = isObjectLessActionKey(ownerKey);
   const owns = (item: unknown): boolean => {
     if (item === null || item === undefined || typeof item !== 'object') return false;
     const owner = standaloneActionOwnerKey(item);
     return objectLess ? isObjectLessActionKey(owner) : owner === ownerKey;
+  };
+  // [ADR-0150 D4] Package `packageId`'s action ON this owner key: the one its
+  // package-scoped read answers (its stored row over its own action), else,
+  // where the package ships the name on more than one object, the one it ships
+  // on this key. With one, the package-scoped read is the whole answer.
+  const packageAction = <T>(name: string, packageId: string, member?: string): T | undefined => {
+    const item = registry.getPackageScopedItem<T>('action', name, packageId, member);
+    if (owns(item)) return item;
+    const shipped = registry.getPackageOwnActions?.<T>(name, packageId) ?? [];
+    return shipped.length > 1 ? shipped.find(owns) : undefined;
   };
   return {
     getPackage: (id) => registry.getPackage(id),
@@ -56,12 +74,11 @@ export function actionOwnerScopedRegistry(registry: PackageScopedRegistry, owner
     packageScopedHoldersOf: (type, name, callerPackageId, options) => {
       const holders = registry.packageScopedHoldersOf(type, name, callerPackageId, options);
       if (type !== 'action') return holders;
-      return holders.filter((packageId) => owns(registry.getPackageScopedItem(type, name, packageId)));
+      return holders.filter((packageId) => packageAction(name, packageId) !== undefined);
     },
-    getPackageScopedItem: <T>(type: string, name: string, packageId: string, member?: string) => {
-      const item = registry.getPackageScopedItem<T>(type, name, packageId, member);
-      return type !== 'action' || owns(item) ? item : undefined;
-    },
+    getPackageScopedItem: <T>(type: string, name: string, packageId: string, member?: string) => type === 'action'
+      ? packageAction<T>(name, packageId, member)
+      : registry.getPackageScopedItem<T>(type, name, packageId, member),
     // [ADR-0150 D4] The environment-scoped action ON this owner key: a
     // registry that keeps one package-less action per owner key
     // (`getEnvironmentScopedActions`) is asked for every one of them, never
@@ -98,7 +115,7 @@ export interface ActionPackageQuery {
  * falls through to the object-less holders.
  */
 export function resolveActionByPackage<T = unknown>(
-  registry: PackageScopedRegistry,
+  registry: ActionScopedRegistry,
   query: ActionPackageQuery,
 ): PackageScopedResolution<T> {
   const ask = (ownerKey: string) => resolvePackageScopedName<T>(actionOwnerScopedRegistry(registry, ownerKey), {

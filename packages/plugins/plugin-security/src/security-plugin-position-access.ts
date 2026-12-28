@@ -115,7 +115,7 @@ import type {
 import { objectPermissionGrants, type EffectiveObjectPermission, type PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
-import { recordDepthOver, type HeldPost, type PermissionSetHolding } from './record-depth.js';
+import { depthByPost, recordDepthOver, type HeldPost, type PermissionSetHolding } from './record-depth.js';
 import { PermissionDeniedError } from './errors.js';
 import { EXTERNAL_DEFAULT_PERMISSION_SET } from './objects/default-permission-sets.js';
 import {
@@ -296,6 +296,7 @@ async function objectAccessEntryOf(
   const allowCreate = grants('allowCreate');
   const allowEdit = grants('allowEdit');
   const allowDelete = grants('allowDelete');
+  const allowDeleteOwn = grants('allowDeleteOwn');
   const allowExport = grants('allowExport');
   const allowTransfer = grants('allowTransfer');
   if (!allowRead && !allowCreate && !allowEdit && !allowDelete && !allowExport && !allowTransfer) return undefined;
@@ -307,16 +308,20 @@ async function objectAccessEntryOf(
       (op) => evaluator.checkObjectPermission(op, object, [set], { isPrivate }),
     ))
     .map((set) => set.name);
-  const declaredDepth = (opClass: 'read' | 'write') =>
-    evaluator.getDeclaredScope(opClass, object, [...sets], { isPrivate }) === undefined
-      ? null
-      : recordDepthOver(evaluator, opClass, object, holdings, { isPrivate }).scope;
+  const declaredDepth = (opClass: 'read' | 'write') => {
+    if (evaluator.getDeclaredScope(opClass, object, [...sets], { isPrivate }) === undefined) return null;
+    const { scope } = recordDepthOver(evaluator, opClass, object, holdings, { isPrivate });
+    // The page is about the position, not about one organization's companies: it names the depth as declared.
+    const company = scope !== 'org' && depthByPost(evaluator, opClass, object, holdings, { isPrivate }).some((post) => post.company);
+    return company ? 'company' : scope;
+  };
   return {
     object,
     allowRead,
     allowCreate,
     allowEdit,
     allowDelete,
+    allowDeleteOwn,
     allowExport,
     allowTransfer,
     readScope: allowRead ? declaredDepth('read') : null,
@@ -544,7 +549,7 @@ export async function describeAccessOverview(
       .filter((name) => typeof name === 'string' && name !== '' && name !== GUEST_POSITION && name !== PLATFORM_ADMIN_POSITION),
   )].sort();
 
-  const holders = tenantId && await this.canReadObject('sys_user_position', context)
+  const holders = tenantId && await this.canReadObject('sys_user_position', context, { byGrant: true })
     ? await timed('holders', () => countPositionHolders(this.ql, tenantId, positionNames))
     : new Map<string, number>();
   const positions: AccessOverviewPosition[] = positionNames.map((position) => ({
@@ -575,7 +580,7 @@ export async function describeAccessOverview(
     }
   });
 
-  const exceptions = tenantId && await this.canReadObject('sys_user_permission_set', context)
+  const exceptions = tenantId && await this.canReadObject('sys_user_permission_set', context, { byGrant: true })
     ? await timed('exceptions', () => countExceptionHolders.call(this, tenantId, chips, context))
     : undefined;
 
@@ -606,6 +611,7 @@ function verbsOf(entry: PositionObjectAccessEntry): ObjectAccessVerbs {
     allowCreate: entry.allowCreate,
     allowEdit: entry.allowEdit,
     allowDelete: entry.allowDelete,
+    allowDeleteOwn: entry.allowDeleteOwn,
     allowExport: entry.allowExport,
     allowTransfer: entry.allowTransfer,
     readScope: entry.readScope,
@@ -656,8 +662,8 @@ export async function describeObjectAccess(
     .filter((entry) => typeof entry?.name === 'string' && entry.name !== '');
   const disabled = await readDisabledCatalogNames(this.ql, [], [...new Set(setEntries.map((entry) => entry.name))]);
   const maySetCount = tenantId !== undefined
-    && await this.canReadObject('sys_user_position', context)
-    && await this.canReadObject('sys_user_permission_set', context);
+    && await this.canReadObject('sys_user_position', context, { byGrant: true })
+    && await this.canReadObject('sys_user_permission_set', context, { byGrant: true });
   const reach = await describePermissionSetReach(this.ql, maySetCount ? tenantId : undefined);
   const permissionSets: ObjectAccessPermissionSet[] = [];
   for (const entry of setEntries) {
@@ -690,7 +696,7 @@ export async function describeObjectAccess(
     if (!positionEntries.has(position)) positionEntries.set(position, entry);
   }
   const positionNames = [...positionEntries.keys()].sort();
-  const holders = tenantId && await this.canReadObject('sys_user_position', context)
+  const holders = tenantId && await this.canReadObject('sys_user_position', context, { byGrant: true })
     ? await countPositionHolders(this.ql, tenantId, positionNames)
     : undefined;
   const inForce = await resolvePositionSetsInForce.call(this, positionNames, context);

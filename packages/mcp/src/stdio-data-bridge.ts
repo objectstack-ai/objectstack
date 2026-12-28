@@ -157,6 +157,7 @@ import { apiKeyManagementCredentialRefusal } from '@objectstack/core';
 // [#36689] The disabled-package question `callData` asks of every caller, and
 // the data plane's one refusal for it: ⛔ never a second copy of either.
 import { objectPackageDisabledError, registryObjectPackageDisabled } from '@objectstack/core';
+import { assertObjectFieldsJudgeable } from '@objectstack/core';
 // [#28715] The engine's own reading of "this field declares options" (its
 // `label()` map is built from it), never a second spelling here.
 import { declaresOptions } from '@objectstack/formula';
@@ -371,8 +372,8 @@ export interface StdioDatasetToolsService {
     loadDatasets: (context: unknown) => Promise<readonly unknown[] | { items: readonly unknown[]; warning?: string; translationWarning?: string }>;
     translationLocale?: (context: unknown) => Promise<string | undefined>;
     diagnoseDelegation?: (object: string, context: unknown) => Promise<{ narrowed: boolean; statement?: string } | undefined>;
-    /** [ADR-0149 D3, note of 2026-12-01] One field's authored label and its bundle label for the answer's locale. */
-    readFieldLabel?: (object: string, field: string, context: unknown) => Promise<{ authored?: unknown; translated?: unknown } | undefined>;
+    /** [ADR-0149 D3, note of 2026-12-01] One field's authored label and its bundle label for the answer's locale, [#45539] with its select options in it. */
+    readFieldLabel?: (object: string, field: string, context: unknown) => Promise<{ authored?: unknown; translated?: unknown; options?: ReadonlyArray<{ value?: unknown; label?: unknown }> } | undefined>;
     maxQueryLimit?: number;
   }): {
     readonly definitions: ReadonlyArray<{ name: string; description: string }>;
@@ -903,13 +904,13 @@ async function inServedLocale(sources: ServedLocaleSources, served: readonly Obj
   return Array.isArray(translated) ? (translated as ObjectDef[]) : [...served];
 }
 
-/** [ADR-0149 D3, note of 2026-12-01] A field's `label` on an object definition: `fields` keyed by name, or a list. */
-function datasetFieldLabelOf(def: ObjectDef | undefined, field: string): unknown {
+/** [ADR-0149 D3, note of 2026-12-01] A field of an object definition: `fields` keyed by name, or a list. */
+function datasetFieldOf(def: ObjectDef | undefined, field: string): { label?: unknown; options?: unknown } | undefined {
   const fields = (def as { fields?: unknown } | undefined)?.fields;
   const found = Array.isArray(fields)
     ? fields.find((f) => (f as { name?: unknown } | null)?.name === field)
     : fields && typeof fields === 'object' ? (fields as Record<string, unknown>)[field] : undefined;
-  return found && typeof found === 'object' ? (found as { label?: unknown }).label : undefined;
+  return found && typeof found === 'object' ? found : undefined;
 }
 
 /**
@@ -1064,6 +1065,43 @@ export async function enforceApiExposure(
 }
 
 /**
+ * [undeclared-field-refusal] The MCP data tools' schema-less-object refusal on
+ * this transport, the one {@link enforceApiExposure} already runs as the HTTP
+ * twin runs {@link assertObjectFieldsJudgeableBy}: asked AFTER the
+ * disabled-package and exposure verdicts above, of an object otherwise served.
+ * Judged by the registry definition the engine judges by, read first (as the
+ * relation walk below reads it), the protocol's merged read / copy only when
+ * the registry answers nothing. An object neither read holds passes (the engine
+ * verbs settle existence and answer `404`); one held WITHOUT a resolvable field
+ * set is refused, because no query name can be checked against its columns. A
+ * system caller and an outage fall open, as the exposure gate does.
+ */
+async function assertStdioObjectFieldsJudgeable(
+  reads: StdioObjectReads,
+  object: string,
+  action: string,
+  context: ExecutionContext,
+): Promise<void> {
+  if (context?.isSystem) return;
+  // [#36689 S1] Judge by the source the engine judges by: the registry
+  // definition first (the read the engine and the HTTP gate use, and the
+  // read the relation walk below reads), the protocol's merged read / copy
+  // only when the registry answers nothing. Reading the merged copy first
+  // could pass an object the registry holds with no field set, or whose copy
+  // carries fields the registry does not, leaving the engine to judge nothing.
+  let def: ObjectDef | null | undefined = reads.engineObjectDefinition?.(object);
+  if (!def) {
+    try {
+      def = await readObjectDeclaration(reads, object);
+    } catch (err) {
+      if (isObjectPackageDisabledRefusal(err)) throw err;
+      def = undefined; // an outage falls open, as the exposure gate does
+    }
+  }
+  assertObjectFieldsJudgeable(object, action, def ?? undefined, context);
+}
+
+/**
  * [#22777] A NESTED-RELATION condition in the caller's filter is evaluated on
  * its TARGET object: the engine lowers it by reading the target as the caller
  * (`ObjectQL.lowerRelationConditions`) and keeps the rows whose related record
@@ -1113,6 +1151,13 @@ async function enforceRelationTargetExposure(
   for (const site of relationConditionSites(def?.fields, where)) {
     const position = `${prefix}.${site.field}`;
     await enforceApiExposure(reads, site.target, GATED_ACTIONS.query, context, position);
+    // The engine runs the condition on the target, so a target of the
+    // stored-metadata-body family is asked what a filter of the table itself is
+    // asked below ({@link storedMetadataBodyRefusal}, {@link storedMetadataHashRefusal}),
+    // after its exposure as there. Hoisted declarations: both are defined further down.
+    const familyRefusal = storedMetadataBodyRefusal(site.target, { where: site.condition })
+      ?? storedMetadataHashRefusal(site.target, { where: site.condition });
+    if (familyRefusal) throw familyRefusal;
     await enforceRelationTargetExposure(reads, site.target, site.condition, context, position, depth + 1);
   }
 }
@@ -1125,31 +1170,47 @@ const RELATION_CONDITION_WALK_DEPTH = 8;
 // ---------------------------------------------------------------------------
 
 /**
- * The combinators a filter nests conditions under — exactly the three the
- * filter contract declares (`$and` / `$or` / `$not`), the same set the
- * protocol's data door descends through when it collects the field names a
- * filter evaluates. Any other `$` key names no field of this object.
+ * Every column a filter READS of the object it is asked of: each condition
+ * key's head segment, and the head of every cross-field comparand
+ * (`{ name: { $eq: { $field: 'metadata' } } }` reads `metadata` as surely as a
+ * key does), at any depth. A node is visited as a CONDITION (its non-`$` keys
+ * are columns) or as a COMPARAND (the value under a column key, where only a
+ * `$field` reference is a read), at most once per reading, so a
+ * self-referential in-process filter ends and nothing is left unread: there is
+ * no depth at which the walk stops.
+ *
+ * The protocol data door's collector (`collectFilterReads`,
+ * `@objectstack/metadata-protocol`), which this package cannot import at run
+ * time; `stdio-data-bridge.stored-metadata-comparand.test.ts` holds the two to
+ * the same answer.
  */
-const FILTER_LOGICAL_KEYS: ReadonlySet<string> = new Set(['$and', '$or', '$not']);
-
-/**
- * Every key of a filter that NAMES A FIELD of the object being read, nested
- * combinators descended, structure discarded. A field key's value (an operator
- * bag, or a related object's condition) is not descended into: its keys are not
- * this object's fields. `depth` is a backstop against a self-referential
- * in-process `where`.
- */
-function filterFieldKeys(where: unknown, out: unknown[] = [], depth = 0): unknown[] {
-  if (depth > 32 || !where || typeof where !== 'object' || Array.isArray(where)) return out;
-  for (const [key, value] of Object.entries(where as Record<string, unknown>)) {
-    if (key.startsWith('$')) {
-      if (!FILTER_LOGICAL_KEYS.has(key)) continue;
-      for (const arm of Array.isArray(value) ? value : [value]) filterFieldKeys(arm, out, depth + 1);
+export function filterFieldReads(root: unknown): string[] {
+  const out = new Set<string>();
+  const seenAsCondition = new WeakSet<object>();
+  const seenAsComparand = new WeakSet<object>();
+  const pending: Array<{ node: unknown; condition: boolean }> = [{ node: root, condition: true }];
+  while (pending.length > 0) {
+    const { node, condition } = pending.pop() as { node: unknown; condition: boolean };
+    if (node === null || typeof node !== 'object') continue;
+    const seen = condition ? seenAsCondition : seenAsComparand;
+    if (seen.has(node)) continue;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const member of node) pending.push({ node: member, condition });
       continue;
     }
-    out.push(key);
+    const record = node as Record<string, unknown>;
+    if (!condition && typeof record.$field === 'string') out.add(record.$field.split('.')[0] as string);
+    for (const [key, value] of Object.entries(record)) {
+      if (condition && !key.startsWith('$')) {
+        out.add(key.split('.')[0] as string);
+        pending.push({ node: value, condition: false });
+      } else {
+        pending.push({ node: value, condition });
+      }
+    }
   }
-  return out;
+  return [...out];
 }
 
 /**
@@ -1270,8 +1331,8 @@ export function storedMetadataBodyRefusal(
 
   const aggregations = Array.isArray(opts.aggregations) ? opts.aggregations : [];
   const filterFields = [
-    ...filterFieldKeys(opts.where),
-    ...aggregations.flatMap((a) => filterFieldKeys(a?.filter)),
+    ...filterFieldReads(opts.where),
+    ...aggregations.flatMap((a) => filterFieldReads(a?.filter)),
   ];
   if (filterFields.some(reachesStoredBody)) return make('filter', 'filter');
 
@@ -1374,7 +1435,7 @@ export function storedMetadataHashRefusal(
     if (column) return make('groupBy', column);
   }
   const aggregations = Array.isArray(opts.aggregations) ? opts.aggregations : [];
-  for (const field of [...filterFieldKeys(opts.where), ...aggregations.flatMap((a) => filterFieldKeys(a?.filter))]) {
+  for (const field of [...filterFieldReads(opts.where), ...aggregations.flatMap((a) => filterFieldReads(a?.filter))]) {
     const column = hashColumnOf(field);
     if (column) return make('filter', column);
   }
@@ -1701,6 +1762,7 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
     async query(object, opts) {
       const context = await resolvePrincipal();
       await enforceApiExposure(reads, object, GATED_ACTIONS.query, context);
+      await assertStdioObjectFieldsJudgeable(reads, object, GATED_ACTIONS.query, context);
       // [#22777] …and each nested-relation condition's target, before the engine reads it.
       await enforceRelationTargetExposure(reads, object, opts?.where, context);
       // [latest per group] The partition and order fields are sort keys to
@@ -1814,6 +1876,7 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
     async get(object, id) {
       const context = await resolvePrincipal();
       await enforceApiExposure(reads, object, GATED_ACTIONS.get, context);
+      await assertStdioObjectFieldsJudgeable(reads, object, GATED_ACTIONS.get, context);
       // `null` rather than a throw: `get_record` branches on a nullish record
       // and refuses it with the shared `recordNotFoundError`, the value the
       // HTTP bridge's `get` throws, so the two doors answer one coded 404.
@@ -2004,8 +2067,10 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
   // the object as the principal is served it ({@link callerObjectView}), its
   // authored label, and that object through this transport's `/meta` object
   // translation ({@link inServedLocale}), its bundle label for the locale
-  // `loadDatasets` translates for. A field the principal is not served has no
-  // label; an object not served answers `undefined`.
+  // `loadDatasets` translates for. [#45539] With the field's select options from
+  // that same localized object, by which `query_dataset` names the values of a
+  // filter. A field the principal is not served has neither; an object not
+  // served answers `undefined`. Each object is read once per call.
   if (deps.datasetTools) {
     const service = deps.datasetTools;
     const loadDatasets = async () => {
@@ -2031,14 +2096,29 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
       const sources = defaultLocaleSources(deps.i18n, async () => undefined);
       return sources.requestLocale(await sources.resolveI18nService());
     };
-    const readFieldLabel = async (object: string, field: string) => {
-      const served = (await servedView.getObject(object)) as ObjectDef | undefined;
-      if (!served) return undefined;
-      const [localized] = await inServedLocale({ i18n: deps.i18n, protocol }, [served]);
-      return { authored: datasetFieldLabelOf(served, field), translated: datasetFieldLabelOf(localized, field) };
+    const fieldLabelReader = () => {
+      const pairs = new Map<string, Promise<{ served: ObjectDef; localized: ObjectDef } | undefined>>();
+      const pairOf = async (object: string) => {
+        const served = (await servedView.getObject(object)) as ObjectDef | undefined;
+        if (!served) return undefined;
+        const [localized] = await inServedLocale({ i18n: deps.i18n, protocol }, [served]);
+        return { served, localized };
+      };
+      return async (object: string, field: string) => {
+        const pair = pairs.get(object) ?? pairOf(object);
+        pairs.set(object, pair);
+        const read = await pair;
+        if (!read) return undefined;
+        const localized = datasetFieldOf(read.localized, field);
+        return {
+          authored: datasetFieldOf(read.served, field)?.label,
+          translated: localized?.label,
+          ...(Array.isArray(localized?.options) ? { options: localized.options } : {}),
+        };
+      };
     };
     const executor = (maxQueryLimit?: number) =>
-      service.datasetTools({ loadDatasets, translationLocale, readFieldLabel, ...(maxQueryLimit !== undefined ? { maxQueryLimit } : {}) });
+      service.datasetTools({ loadDatasets, translationLocale, readFieldLabel: fieldLabelReader(), ...(maxQueryLimit !== undefined ? { maxQueryLimit } : {}) });
     bridge.listDatasets = async (input) => executor().listDatasets(input, await resolvePrincipal());
     bridge.queryDataset = async (input, opts) => executor(opts.maxRows).queryDataset(input, await resolvePrincipal());
     bridge.datasetToolDefinitions = () => executor().definitions;
@@ -2125,6 +2205,7 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
       // `list` must not leak row statistics through GROUP BY either. The
       // derivation lives in the spec helpers, so that holds here for free.
       await enforceApiExposure(reads, object, GATED_ACTIONS.aggregate, context);
+      await assertStdioObjectFieldsJudgeable(reads, object, GATED_ACTIONS.aggregate, context);
       // [#22777] …and each nested-relation condition's target, as `query` asks it.
       await enforceRelationTargetExposure(reads, object, opts?.where, context);
       // [#21207] A grouping, filter or aggregate member on a stored metadata

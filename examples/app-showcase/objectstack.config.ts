@@ -23,7 +23,7 @@ import { TaskViews, ProjectViews, InquiryViews, BusinessUnitViews, ContactViews,
 import { ShowcaseApp } from './src/ui/apps/index.js';
 import { FeedbackForm, InquiryContactForm, TaskForm, TaskTabbedForm, TaskWizardForm, TaskSplitForm, TaskQuickForm } from './src/ui/forms/index.js';
 import { ChartGalleryDashboard, OpsDashboard, RevenuePulseDashboard } from './src/ui/dashboards/index.js';
-import { ShowcaseTaskDataset, ShowcaseProjectDataset, ShowcaseInvoiceDataset, ShowcaseAccountDataset } from './src/ui/datasets/index.js';
+import { ShowcaseTaskDataset, ShowcaseProjectDataset, ShowcaseInvoiceDataset, ShowcaseInvoiceLineDataset, ShowcaseAccountDataset } from './src/ui/datasets/index.js';
 import { allReports } from './src/ui/reports/index.js';
 import { ShowcaseProjectBriefContext, ShowcaseTaskNotesContext, ShowcaseTaskNotesKnowledge } from './src/ai/index.js';
 import { RecordContextServicePlugin } from '@objectstack/service-record-context';
@@ -236,7 +236,7 @@ export default defineStack({
   pages: [CapabilityMapPage, StartHerePage, ComponentGalleryPage, ProjectWorkspacePage, ProjectDetailPage, TaskWorkbenchPage, TaskTriagePage, TaskBoardPage, TaskCalendarPage, TaskGalleryPage, TaskSchedulePage, TaskTimelinePage, TaskMapPage, TaskAllViewsPage, ActiveProjectsPage, TaskDetailPage, InvoiceDocumentPage, ReviewQueuePage, NewProjectWizardPage, MyWorkPage, SettingsPage, StylingGalleryPage, CommandCenterPage, CommandCenterJsxPage, CrmWorkbenchPage, TaskDeskPage, PageVariablesPage, ContactFormPage, RenewalsPipelinePage, EmployeesPage],
   dashboards: [ChartGalleryDashboard, OpsDashboard, RevenuePulseDashboard],
   books: allBooks,
-  datasets: [ShowcaseTaskDataset, ShowcaseProjectDataset, ShowcaseInvoiceDataset, ShowcaseAccountDataset],
+  datasets: [ShowcaseTaskDataset, ShowcaseProjectDataset, ShowcaseInvoiceDataset, ShowcaseInvoiceLineDataset, ShowcaseAccountDataset],
   reports: allReports,
   // [ADR-0160] Context packs read by `get_record_context` (src/ai/).
   aiContexts: [ShowcaseProjectBriefContext, ShowcaseTaskNotesContext],

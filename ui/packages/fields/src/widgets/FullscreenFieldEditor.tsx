@@ -57,11 +57,24 @@ import { FullscreenEditor, type FullscreenEditorProps } from '@object-ui/compone
  * (`textarea-`, `richtext-`), distinct from the built-in branch's
  * `form-textarea-`, so a test can still say which render path it found.
  */
-export type FullscreenFieldEditorProps = Omit<FullscreenEditorProps, 'readOnly'>;
+export type FullscreenFieldEditorProps = Omit<FullscreenEditorProps, 'readOnly'> & {
+  /**
+   * The field has a row of its own above the text (the markdown editor's
+   * Visual / Source switch): the button stands at the end of that row instead
+   * of over the text's corner. The row leaves the room (`cornerButton`).
+   */
+  inHeaderRow?: boolean;
+};
 
-export function FullscreenFieldEditor(props: FullscreenFieldEditorProps) {
+export function FullscreenFieldEditor({ inHeaderRow, ...props }: FullscreenFieldEditorProps) {
   // `readOnly` is deliberately not forwarded — it is not in the props type, and
   // the primitive defaults it to false, which is the behaviour both hosts rely
   // on: they have already returned a read-only display before reaching here.
-  return <FullscreenEditor {...props} />;
+  if (!inHeaderRow) return <FullscreenEditor {...props} />;
+  // The dialog portals out, so the button is the only child laid out here.
+  return (
+    <div className="absolute end-0 top-0 size-7 [&>button]:end-0 [&>button]:top-0">
+      <FullscreenEditor {...props} />
+    </div>
+  );
 }

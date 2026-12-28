@@ -31,6 +31,7 @@
 import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
 import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 
 /**
@@ -84,6 +85,8 @@ export class DistinctFacet {
 
     if (filters) {
       this.applyFilters(builder, filters, options);
+      // [ADR-0170 D3] MySQL: the plan of a fixed-read leaf, stated on the top SELECT.
+      hintFixedReadLeafPlan(builder, filters);
     }
 
     // The column the field names on this table — its `external.columnMap`
@@ -144,7 +147,8 @@ export class DistinctFacet {
     } catch (error) {
       throw this.distinctBackendFault(object, field, error, filters);
     }
-    const values = results.map((row: any) => row[column]);
+    // The row's one column. SQLite and MySQL may key it by the table's spelling, which can differ from the map's in case.
+    const values = results.map((row: any) => Object.values(row)[0]);
 
     // Same presentation `find()` gives the column (#3797, #3849) — a caller
     // listing a datetime's values should not get epoch integers here and ISO

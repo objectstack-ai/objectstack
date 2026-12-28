@@ -26,7 +26,7 @@ export const reportForm = defineMetadataForm({
       columns: 2,
       fields: [
         { field: 'name', type: 'text', colSpan: 1, required: true, helpText: 'snake_case unique identifier' },
-        { field: 'label', type: 'text', colSpan: 1, required: true },
+        { field: 'label', type: 'text', colSpan: 1, required: true, helpText: 'The name people see for this report.' },
         // #36447 — without its own hint this row read the shared `I18nLabel`
         // description ("Display label — … inline locale map …").
         { field: 'description', type: 'textarea', colSpan: 2, helpText: 'One sentence on what this report shows, displayed under its name.' },
@@ -76,7 +76,19 @@ export const reportForm = defineMetadataForm({
             },
           ],
         },
+        { field: 'hideZeroRows', label: 'Hide Zero Rows', helpText: 'Leave out the rows whose every number is 0. Totals stay the same.' },
         { field: 'drilldown', helpText: 'Click a summarized row or cell to open the records behind it.' },
+        // #46446 — its one child is declared for the reason the composites below
+        // declare theirs, and in the vocabulary of the rows above.
+        {
+          field: 'userFilters',
+          label: 'Reader Filters',
+          type: 'composite',
+          helpText: 'What people can filter this report by when they read it. Nothing they choose is saved.',
+          fields: [
+            { field: 'dimensions', label: 'Filter By', widget: 'string-tags', helpText: 'Groupings of the data source that point to records, such as a warehouse or an item group. A group also covers the groups below it.' },
+          ],
+        },
       ],
     },
     {
@@ -110,6 +122,7 @@ export const reportForm = defineMetadataForm({
             { field: 'values', label: 'Metrics' },
             { field: 'runtimeFilter', label: 'Runtime Filter', helpText: 'Narrow the rows this block shows, on top of its data source.' },
             { field: 'order', label: 'Sort Order' },
+            { field: 'hideZeroRows', label: 'Hide Zero Rows', helpText: 'Leave out the rows of this block whose every number is 0. Totals stay the same.' },
           ],
         },
       ],
@@ -123,7 +136,86 @@ export const reportForm = defineMetadataForm({
         { field: 'runtimeFilter', widget: 'json', helpText: 'A filter applied whenever the report is shown, on top of the data source’s own conditions.' },
         // #20161 — a `joined` report draws its blocks as tables and refuses a
         // container `chart`, so the control is offered only where it draws.
-        { field: 'chart', type: 'composite', visibleWhen: "data.type != 'joined'", helpText: 'Chart type and settings.' },
+        {
+          field: 'chart',
+          type: 'composite',
+          visibleWhen: "data.type != 'joined'",
+          helpText: 'Chart type and settings.',
+          fields: [
+            // No `options` here or on a series: a form option value cannot carry
+            // the hyphen of `horizontal-bar`, so the console names the types.
+            { field: 'type', label: 'Chart type', helpText: 'How the chart is drawn. A chart needs this, a horizontal axis and a vertical axis.' },
+            { field: 'title', label: 'Title', helpText: 'The heading above the chart.' },
+            { field: 'subtitle', label: 'Subtitle', helpText: 'A smaller line under the heading.' },
+            { field: 'description', label: 'Description for screen readers', helpText: 'What the chart shows, read aloud by a screen reader.' },
+            { field: 'xAxis', label: 'Horizontal axis (group)', helpText: 'Name of the data source dimension the chart is grouped by.' },
+            { field: 'yAxis', label: 'Vertical axis (metric)', helpText: 'Name of the data source measure the chart shows.' },
+            {
+              field: 'series',
+              label: 'Series',
+              type: 'repeater',
+              helpText: 'Changes the look of single series. Each row names the measure it changes, or one value of the split below.',
+              fields: [
+                { field: 'name', label: 'Name', required: true },
+                { field: 'label', label: 'Label' },
+                { field: 'type', label: 'Chart type', helpText: 'Draws this series as bars, a line or an area. Any other type changes nothing.' },
+                { field: 'color', label: 'Color' },
+                { field: 'stack', label: 'Stack group' },
+                { field: 'yAxis', label: 'Side of the axis', options: [
+                  { label: 'Left', value: 'left' },
+                  { label: 'Right', value: 'right' },
+                ] },
+                { field: 'variant', label: 'Role', options: [
+                  { label: 'Main', value: 'primary' },
+                  { label: 'Comparison', value: 'comparison' },
+                ] },
+                { field: 'dashArray', label: 'Dash pattern' },
+                { field: 'opacity', label: 'Opacity' },
+              ],
+            },
+            { field: 'colors', label: 'Colors', helpText: 'The colors of the chart, in the order they are used.' },
+            { field: 'height', label: 'Height (px)', helpText: 'A fixed height in pixels. Left empty, it is 280.' },
+            { field: 'showLegend', label: 'Show legend', helpText: 'Show which color stands for what.' },
+            { field: 'showDataLabels', label: 'Show values', helpText: 'Write the numbers on the chart.' },
+            {
+              field: 'annotations',
+              label: 'Reference lines and bands',
+              type: 'repeater',
+              helpText: 'Lines or bands drawn over the chart, for example a target.',
+              fields: [
+                { field: 'type', label: 'Kind', options: [
+                  { label: 'Line', value: 'line' },
+                  { label: 'Band', value: 'region' },
+                ] },
+                { field: 'axis', label: 'Axis', options: [
+                  { label: 'Horizontal', value: 'x' },
+                  { label: 'Vertical', value: 'y' },
+                ] },
+                { field: 'value', label: 'Value', required: true },
+                { field: 'endValue', label: 'End value' },
+                { field: 'color', label: 'Color' },
+                { field: 'label', label: 'Label' },
+                { field: 'style', label: 'Line style', options: [
+                  { label: 'Solid', value: 'solid' },
+                  { label: 'Dashed', value: 'dashed' },
+                  { label: 'Dotted', value: 'dotted' },
+                ] },
+              ],
+            },
+            {
+              field: 'interaction',
+              label: 'Interaction',
+              type: 'composite',
+              helpText: 'What people can do on the chart.',
+              fields: [
+                { field: 'tooltips', label: 'Show details on hover', helpText: 'Show the numbers under the pointer.' },
+                { field: 'brush', label: 'Range selector', helpText: 'Show a slider under the chart that zooms into a part of it.' },
+              ],
+            },
+            { field: 'seriesBy', label: 'Split by', helpText: 'Name of a second dimension; the chart draws one series for each of its values. It must differ from the horizontal axis. Pie, donut, funnel, treemap and Sankey charts take none.' },
+            { field: 'showEmptyGroups', label: 'Show empty groups', helpText: 'Also show the choices of the horizontal axis that have no records. Works on bar, column, horizontal bar, line, area, radar and combo charts.' },
+          ],
+        },
       ],
     },
     {

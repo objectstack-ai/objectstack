@@ -82,11 +82,15 @@
  * ## Three rules for measuring the set — the part that goes wrong
  *
  * 1. ⛔ **Measure from the handler's ACTUAL read points. Never guess, and
- *    never copy the docs.** The set is not "the filters": it includes paging,
- *    ordering, output format, alias spellings the handler honours, and
- *    anything a middleware reads off the query before the handler runs. A
+ *    never copy the docs or the card.** The set is not "the filters": it
+ *    includes paging, ordering, output format, alias spellings the handler
+ *    honours, and anything a middleware reads off the query before the handler
+ *    runs. A
  *    whitelist that forgets `limit` converts a silent-widening bug into a loud
- *    pagination incident — strictly worse than the defect it fixes.
+ *    pagination incident — strictly worse than the defect it fixes. **Read
+ *    the helpers the handler calls, not just the handler**: the export
+ *    route's `?locale=` is read a frame down, by `extractLocale`, and never
+ *    appears in the handler body.
  * 2. **Declare only what the handler really implements.** When a route reads
  *    an alias but not the canonical spelling (`GET /data/:object/:id` reads
  *    `select`, never the canonical `fields`), the missing spelling stays
@@ -95,6 +99,16 @@
  * 3. **Recognition and arity are different questions** and a name may be
  *    answered differently by each. A multi-valued parameter belongs in the
  *    recognition set and stays out of the multiplicity declaration.
+ *
+ * ## Pin BOTH halves, per route
+ *
+ * - a **refusal** pin: the status, the nested `error.code`, and that **the
+ *   service was never called**;
+ * - a **preservation** pin: **the arguments the service actually received**
+ *   for the names the set accepts.
+ *
+ * Neither half is optional, and a bare status assertion is not a pin: "still
+ * 200" is exactly what the defect looked like.
  *
  * ## ⛔ Routes whose parameter set is genuinely OPEN are excluded — by name
  *

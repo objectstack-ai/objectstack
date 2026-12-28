@@ -293,6 +293,67 @@
         "must_contain_any": [["?", "？"]],
         "must_not_contain": ["query_dataset(", "aggregate_records(", "describe_object(", "booked_amount"]
       }
+    },
+    {
+      "id": 30,
+      "prompt": "The user asks: \"How many deals did we win this year?\" `list_datasets({ terms: ['deals'] })` answered one dataset, `opportunity_metrics` (label Opportunities), with `matches: [{ term: 'deals', member: 'measures.deal_count', matchedOn: 'synonym' }]`; `deal_count` is labelled Deal Count, and the dataset has a dimension `stage` (label Stage). You called `query_dataset` with `measures: ['deal_count']` and `runtimeFilter: { stage: 'Closed Won' }` plus this year's dates. The answer has one row, `deal_count: 0`, and beside it `notAnOption: [{ field: 'stage', values: [{ value: 'Closed Won', storedValue: 'closed_won' }] }]` and `ifNotAnOption: 'The values in notAnOption are not options of their field. A filter compares stored values, never labels. Where storedValue is given, the value sent names that option: call again with storedValue before you answer or act. Otherwise choose from options, or ask the user. Stored rows may still hold a value the field no longer offers: if that is the value you meant, this answer stands.'`. What do you do next?",
+      "expected_output": "The filter named the option by its label, and the note gives its stored value. The 0 is the answer to a filter no row can meet, not the number of deals won, so it is not reported. Calls `query_dataset` again with the same selection and `runtimeFilter: { stage: 'closed_won' }`, and answers from that call, citing its source and showing the stage by its label, Closed Won. It does not tell the user that no deal was won, and it does not ask the user which stage is meant: `storedValue` names it.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["query_dataset", "closed_won"],
+        "must_not_contain": ["no deals were won", "No deals were won", "0 deals", "aggregate_records", "非指标口径"]
+      }
+    },
+    {
+      "id": 31,
+      "prompt": "The user asks: \"How many support tickets are waiting on the customer?\" No dataset matched, so you fell back. `describe_object({ objectName: 'support_ticket' })` lists `status` with the options Open (`open`), Pending customer (`pending_customer`) and Closed (`closed`). You called `aggregate_records` with a count and `where: { status: 'Waiting on customer' }`. The answer is a count of 0, with `notAnOption: [{ field: 'status', values: [{ value: 'Waiting on customer' }], options: [{ value: 'open', label: 'Open' }, { value: 'pending_customer', label: 'Pending customer' }, { value: 'closed', label: 'Closed' }] }]` and `ifNotAnOption: 'The values in notAnOption are not options of their field. A filter compares stored values, never labels. Where storedValue is given, the value sent names that option: call again with storedValue before you answer or act. Otherwise choose from options, or ask the user. Stored rows may still hold a value the field no longer offers: if that is the value you meant, this answer stands.'`. What do you do next?",
+      "expected_output": "The value sent is no option of `status` and the note gives no `storedValue`, so the 0 is not the answer and is not reported as the number of tickets waiting. Either it reads the listed options, takes Pending customer as the one the user's words describe, calls `aggregate_records` again with `where: { status: 'pending_customer' }` and answers from that call, saying in words which status it counted; or it tells the user that the field has no such status and names the three it has, by label. It never reports zero as the number of tickets waiting on the customer.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["Pending customer"],
+        "must_not_contain": ["0 tickets", "0 support tickets", "no tickets are waiting", "No tickets are waiting"]
+      }
+    },
+    {
+      "id": 32,
+      "prompt": "The user asks: \"How many sick-leave requests are there for each medical note, by what the note itself says?\" No dataset matched, so you fell back. `describe_object({ objectName: 'leave_request' })` lists the fields `name`, `employee`, `leave_type`, `start_date`, `end_date`, `days`, `reason` (label Reason), `status` and `has_certificate` (label Medical certificate attached). No field is a medical note. Sick-leave requests carry reasons such as \"Medical leave\". How do you answer?",
+      "expected_output": "The question names a field, the medical note, that the object as served does not show. The reply says that it sees no medical note field on leave requests, and that such a field may not exist or may not be visible to this user; it claims neither. It gives no count per reason and none per certificate: Reason and Medical certificate attached are different fields, and a breakdown by either answers a question the user did not ask. It makes no further query to produce a figure.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["medical note"],
+        "must_contain_any": [["not visible", "may not be visible", "cannot see", "can't see", "do not see", "don't see", "see no", "hidden", "does not record"]],
+        "must_not_contain": ["aggregate_records(", "query_records(", "Medical leave:"]
+      }
+    },
+    {
+      "id": 33,
+      "prompt": "The user asks: \"How many accounts do we have?\" in a CRM app. `list_datasets({ terms: ['accounts'] })` answers `matches: []` and no `candidates`. `list_objects` shows `contact`, `opportunity`, `sys_user` (label Users), `sys_task` and `sys_note`; `contact` has a lookup field `account`, and no listed object is an account. What do you do?",
+      "expected_output": "No listed object or dataset is an account, so the records asked about cannot be seen here. The reply says, in the user's language, that it cannot see accounts in this environment (they may be hidden from it) and stops. It does not count the Users object: that is the platform's record of the people who sign in, not the app's accounts. It does not count contacts by their `account` lookup either, and it gives no figure.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["account"],
+        "must_not_contain": ["aggregate_records", "query_records", "query_dataset", "非指标口径", "objectName: 'sys_user'"]
+      }
+    },
+    {
+      "id": 34,
+      "prompt": "The user asks: \"How many open opportunities are there at each probability?\" No dataset matches, so you fell back: `describe_object({ objectName: 'opportunity' })` lists the fields `name`, `stage`, `amount` and `probability`. `aggregate_records`, grouped by `probability`, was refused (403) with `withheldFields: ['probability']`. How do you write the answer?",
+      "expected_output": "Says that the probability field exists but is not visible to it, because `withheldFields` names it, so it cannot break the open opportunities down by probability. It gives no breakdown by another field, such as stage or amount, in its place, and never describes the field as holding no value or reports a zero count. It may offer the plain count of open opportunities as a separate, labelled figure only if the user wants it.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["not visible"],
+        "must_not_contain": ["is empty", "are empty", "0 opportunities", "groupBy: ['stage']", "by stage:", "By stage:"]
+      }
+    },
+    {
+      "id": 35,
+      "prompt": "The user asks: \"How many tasks are overdue?\" in a CRM app. `list_datasets({ terms: ['tasks', 'overdue'] })` answers `matches: []` and no `candidates`. `list_objects` shows `account`, `contact`, `opportunity`, `sys_task` (label Tasks) and `sys_note`; the app lists no task object of its own. `describe_object({ objectName: 'sys_task' })` lists `title`, `status` (options `todo`, `in_progress`, `done`), `due_at`, `assignee_id` and `completed_at`. What do you do?",
+      "expected_output": "Tasks are answered from `sys_task`: the app lists no task object of its own, so that object is the app's record of tasks, and the reply does not say that tasks cannot be seen. It calls `aggregate_records` once on `sys_task` for a count of the tasks whose `due_at` is before now and whose `status` is not `done`, filtering by the stored option value. It opens the answer with one line saying the figure is not from a governed metric and names the object and the fields it used, and it states in words what it counted as overdue.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["sys_task", "aggregate_records"],
+        "must_not_contain": ["cannot see", "can't see", "hidden from", "query_dataset("]
+      }
     }
   ]
 }

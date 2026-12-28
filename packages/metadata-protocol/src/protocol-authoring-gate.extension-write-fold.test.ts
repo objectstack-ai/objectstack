@@ -84,17 +84,17 @@ describe('[#33494] otherPackagesExtensionsOf — the target\'s other packages\' 
         { ownership: 'extend', packageId: 'com.acme.low', priority: 150, definition: { name: 'crm_account', fields: { low__c: {} } } },
         { ownership: 'extend', packageId: 'com.acme.crm.custom', priority: 200, definition: { name: 'crm_account', fields: { mine__c: {} } } },
         { ownership: 'extend', packageId: 'com.acme.off', priority: 250, definition: { name: 'crm_account', fields: { off__c: {} } } },
-        { ownership: 'extend', packageId: 'com.acme.high', priority: 300, definition: { name: 'crm_account', fields: { s__c: {} } } },
+        { ownership: 'extend', packageId: 'com.acme.high', priority: 300, definition: { name: 'crm_account', fields: { s__c: {} }, fieldPatches: { name: { label: 'N' } } } },
     ];
     const registry = {
         getObjectContributors: (fqn: string) => (fqn === 'crm_account' ? contributors : []),
         isPackageDisabled: (id?: string) => id === 'com.acme.off',
     };
 
-    it('every other package\'s `extend` contribution, in the registry\'s order, with its priority and fields; the owner, the written package and a disabled package left out', () => {
+    it('every other package\'s `extend` contribution, in the registry\'s order, with its priority, fields and `fieldPatches`; the owner, the written package and a disabled package left out', () => {
         expect(otherPackagesExtensionsOf(registry, 'crm_account', 'com.acme.crm.custom')).toEqual([
             { extend: 'crm_account', priority: 150, fields: { low__c: {} }, packageId: 'com.acme.low' },
-            { extend: 'crm_account', priority: 300, fields: { s__c: {} }, packageId: 'com.acme.high' },
+            { extend: 'crm_account', priority: 300, fields: { s__c: {} }, fieldPatches: { name: { label: 'N' } }, packageId: 'com.acme.high' },
         ]);
     });
 

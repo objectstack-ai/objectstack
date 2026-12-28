@@ -52,9 +52,10 @@ import type { ConsolePageHeaderProps } from '../PageHeader';
 // nothing from `@object-ui/layout` is rendered here.
 import type { PageHeaderComponentProps as LayoutPageHeaderProps } from '@object-ui/layout';
 
-// The line is drawn in the row in a window under 768px; from there up it is
-// read behind the info icon (objectstack#43766,
-// `PageHeader.pageBar-43766.test.tsx`). So the window here is 700px wide.
+// The line is drawn under the title row in a window under 768px
+// (objectstack#44686); from there up it is read behind the info icon
+// (objectstack#43766, `PageHeader.pageBar-43766.test.tsx`). So the window here
+// is 700px wide.
 const realWidth = window.innerWidth;
 const setWindowWidth = (value: number) =>
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value });
@@ -70,13 +71,10 @@ describe('the secondary line renders from `subtitle`', () => {
     const line = screen.getByText('Everything your team owns');
 
     expect(h1?.textContent).toBe('Accounts');
-    // A `<p>`, in the same title row as the `<h1>`, positioned after it —
-    // i.e. the line a reader sees beside the title (one row since
-    // objectui#12423; it sat under the title before), not a stray node parked
-    // elsewhere in the header that happens to carry the text.
+    // A `<p>` positioned after the title: the line a reader sees under it, not
+    // a stray node parked elsewhere in the header that happens to carry the text.
     expect(line.tagName).toBe('P');
     expect(header.contains(line)).toBe(true);
-    expect(line.parentElement).toBe(h1?.parentElement);
     expect(
       Boolean(h1!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING),
     ).toBe(true);
@@ -88,18 +86,11 @@ describe('the secondary line renders from `subtitle`', () => {
     expect(container.querySelector('p')).toBeNull();
   });
 
-  it('keeps the line reachable from the `sm` breakpoint up', () => {
-    // The class contract, pinned as a string because happy-dom evaluates no
-    // Tailwind: `hidden sm:block` is "hidden on phones, shown from 640px up";
-    // below `sm` the header draws its icon, title and actions only. Dropping
-    // the `sm:block` half would leave a bare `hidden` — an element that passes
-    // every DOM assertion above while being invisible at every width. That is
-    // the failure this case exists to catch; it is not a claim about computed
-    // style, which nothing in this environment can measure.
+  it('hides the line at no phone width', () => {
+    // Pinned as a class, because this environment evaluates no Tailwind: the
+    // line carried `hidden sm:block`, so no phone drew it (objectstack#44686).
     render(<PageHeader title="Accounts" subtitle="Everything your team owns" />);
-    const line = screen.getByText('Everything your team owns');
-    expect(line.className).toContain('hidden');
-    expect(line.className).toContain('sm:block');
+    expect(screen.getByText('Everything your team owns').className.split(/\s+/)).not.toContain('hidden');
   });
 });
 

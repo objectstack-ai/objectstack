@@ -444,6 +444,15 @@ const READS: Readonly<Record<string, ReadRow>> = {
     reads: 'top-level',
     why: 'as in compile.ts: handed to `judgeDeclaredCapabilities` beside `artifactPackages(config)`, which applies the same top-level-else-bodies rule for the capability advisories.',
   },
+  // ── a view container's binding ─────────────────────────────────────────
+  'utils/stack-collections.ts :: stack.views': {
+    reads: 'top-level',
+    why: '`stateViewContainerObjects` states the containers of `stack.manifest` and of every `packages[i].manifest` body in the same pass, so the top level is one of the places it reads. That top level is the union when `authoringRuleUnionStack` calls it (the folded stack, or a stack with no bodies to fold), and one package body when `runPerPackageAuthoringRules` calls it on `packageBodyAsStack`. Pinned on package bodies in `artifact-packages.test.ts` and `view-container-names.test.ts`.',
+  },
+  'utils/view-container-names.ts :: stack.views': {
+    reads: 'top-level',
+    why: '`findUnboundViewContainers` judges every `packages[]` body\'s own `views` first (`artifactPackages`), then the top level\'s, so each finding is located where its entry is written.',
+  },
   // ── os diff / os doctor / os generate / os migrate meta (#22288) ───────
   'commands/diff.ts :: beforeConfig': {
     reads: 'resolved',
@@ -464,6 +473,11 @@ const READS: Readonly<Record<string, ReadRow>> = {
     reads: 'resolved',
     evidence: [{ code: 'const stack = authoringRuleUnionStack(config) as any;' }],
     why: 'the types, client and migration generators fold the loaded config on entry; `stackBindingCandidates` binds its own `stack` to the fold too.',
+  },
+  'utils/app-object-types.ts :: stack': {
+    reads: 'resolved',
+    evidence: [{ in: 'commands/generate.ts', code: 'lines.push(...appObjectTypeLines(stack, objects, recordTypeName, {' }],
+    why: 'its one caller is the types generator, which hands it the stack it folded on entry. Pinned on a two-package stack in `generate-types-app-objects.test.ts`.',
   },
   'utils/scaffold-permission-note.ts :: stack': {
     reads: 'resolved',

@@ -41,14 +41,19 @@
  *      binding shape as a list chart, but it arrives through the untyped
  *      `properties` bag.
  *
- * Not covered HERE, and deliberately so: the react `<ObjectChart>` block. It is
- * OBJECT-bound (`objectName` + an inline `aggregate`), so its result rows are
- * keyed by the RAW FIELD NAMES rather than by a measure name — the opposite
- * convention, which would make `chart-measure-unknown`'s message a lie. It also
- * arrives as JSX rather than config, so it needs the TypeScript compiler this
- * rule has no business loading. It is checked by `validate-react-page-props`
- * instead, against the naming convention `chartAggregateResultKeys`
- * (`@objectstack/spec/ui`) now pins down (#3701).
+ * Not covered HERE: the react `<ObjectChart>` block. It arrives as JSX rather
+ * than config, so it needs the TypeScript compiler this rule has no business
+ * loading. The block binds two ways, and they fare differently:
+ *
+ *   - OBJECT-bound (`objectName` + an inline `aggregate`): its result rows are
+ *     keyed by the RAW FIELD NAMES rather than by a measure name — the opposite
+ *     convention, which would make `chart-measure-unknown`'s message a lie. It
+ *     is checked by `validate-react-page-props` instead, against the naming
+ *     convention `chartAggregateResultKeys` (`@objectstack/spec/ui`) pins down
+ *     (#3701).
+ *   - DATASET-bound (`dataset` + `dimensions` + `values`): the same binding
+ *     shape as the surfaces above, and NO rule reads it. A dataset or member
+ *     the stack does not declare passes. That is a gap, not a decision.
  *
  * ## Which positions are BINDINGS, and which are presentation (#15575)
  *

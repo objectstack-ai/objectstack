@@ -68,7 +68,7 @@ export function SchemaUpgradeFindings({ plan, refused = false, door = 'controlPl
           <p className="text-muted-foreground">{t('marketplace.install.schemaUpgrade.intro')}</p>
         </div>
       </div>
-      <ul className="list-disc space-y-1 pl-6">
+      <ul className="list-disc space-y-1 ps-6">
         {plan.findings.map((f, i) => (
           <li key={i} data-testid="schema-upgrade-finding" className="break-words">
             {schemaUpgradeFindingText(f, t)}

@@ -22,11 +22,15 @@
  * divider; for a read-only package's app it is 「Open APP in Studio」 behind an
  * eye (#27356 row 12).
  *
+ * On a phone an app that has areas (objectstack#46242) reads 「App / Area」 where
+ * the pill shows a name, and the sheet lists the areas under the app.
+ *
  * One app, on a host's request (objectui#12913): when the runtime config asks
  * for it (`hideSingleAppSwitcher`) and the viewer's list holds exactly one
  * active, un-hidden app, the pill is the app's glyph and name with no
  * dropdown. Every other viewer, and every runtime that does not ask, gets the
- * pill above.
+ * pill above. On a phone an app with areas keeps the pill there too: its sheet
+ * is the only way from one area to another.
  * @module
  */
 
@@ -57,6 +61,10 @@ import { GO_HOME_SHORTCUT, shortcutKeycaps } from '../chrome/advertisedShortcuts
 import { isSingleAppSwitcherHidden } from '../runtime-config.js';
 import { AppMark } from './AppMark.js';
 import { PhoneAppList } from './PhoneAppList.js';
+import { AppAreaName, useAreaLabel } from './MenuAppAreas.js';
+import { hasAreas } from './appAreas.js';
+import { useOpenAppAreas } from './OpenAppAreasContext.js';
+import { useAreaNavigation } from './useAreaNavigation.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 
 /**
@@ -138,9 +146,18 @@ export function AppSwitcher({
   // so a key read back here names the app it was made for (objectstack#43614).
   const activeApp = matchAppBySegment(apps.filter((a: any) => a.active !== false), activeAppName) || activeApps[0];
 
+  const published = useOpenAppAreas();
+  const areaNavigation = useAreaNavigation();
+  const areaLabel = useAreaLabel();
+
   if (!activeApp) return null;
 
   const appLabelText = appLabel(activeApp);
+  // The sidebar's areas of the app this pill names: while an app is being
+  // opened the two may not agree yet.
+  const openAreas =
+    published && hasAreas(published.areas) && isSameApp(published.app, activeApp) ? published : null;
+  const activeArea = openAreas?.areas.find((area) => area.id === openAreas.activeAreaId);
 
   // objectui#12913 — the host asked for no switcher, and there is nothing to
   // switch to: the viewer is served one active, un-hidden app, counted off the
@@ -149,7 +166,7 @@ export function AppSwitcher({
   // stand in the pill's place, with no dropdown; the product mark is still the
   // way home. Below `sm` the name is for assistive technology only, as the
   // pill's glyph-alone form is.
-  if (isSingleAppSwitcherHidden() && activeApps.length === 1) {
+  if (isSingleAppSwitcherHidden() && activeApps.length === 1 && !(phone && openAreas)) {
     return (
       <span
         data-testid="app-switcher-single-app"
@@ -173,7 +190,7 @@ export function AppSwitcher({
         <button
           type="button"
           data-testid="app-switcher-trigger"
-          title={appLabelText}
+          title={activeArea ? `${appLabelText} / ${areaLabel(activeArea)}` : appLabelText}
           aria-haspopup="dialog"
           aria-expanded={sheetOpen}
           onClick={() => setSheetOpen(true)}
@@ -183,7 +200,7 @@ export function AppSwitcher({
           {showNameOnPhone ? (
             <>
               <span data-testid="app-switcher-phone-name" className="truncate whitespace-nowrap text-[17px] font-semibold">
-                {appLabelText}
+                {activeArea ? <AppAreaName app={appLabelText} area={areaLabel(activeArea)} /> : appLabelText}
               </span>
               <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             </>
@@ -201,6 +218,9 @@ export function AppSwitcher({
           <PhoneAppList
             variant="sheet"
             activeAppName={activeAppName}
+            openAreas={openAreas}
+            areaNavigation={areaNavigation}
+            onAreaOpened={() => setSheetOpen(false)}
             onPick={(app) => {
               setSheetOpen(false);
               if (!isSameApp(app, activeApp)) onAppChange(appAddressSegment(apps, app) ?? app.name);

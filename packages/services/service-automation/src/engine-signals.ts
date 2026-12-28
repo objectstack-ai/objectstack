@@ -77,10 +77,11 @@ export class FlowRefusalSignal {
         /**
          * The rendered reason, already interpolated against the live variables
          * of the run that produced it — the author's `end` `message`, or the
-         * child run's own `refusalMessage` passed through. `undefined` only
-         * when the refusal carried none, which `EndConfigSchema`'s refinement
-         * refuses at the flow parse — recorded honestly rather than filled in
-         * with invented text.
+         * child run's own `refusalMessage` passed through. `undefined`
+         * when it names a value a failed step owed (`closingTextOwes`), or when
+         * the refusal carried none, which `EndConfigSchema`'s refinement refuses
+         * at the flow parse — recorded honestly rather than filled in with
+         * invented text.
          */
         readonly message?: string,
     ) {}

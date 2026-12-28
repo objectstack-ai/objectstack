@@ -7,7 +7,7 @@
  * ## The fact this module exists for
  *
  * `applySystemFields` (the ObjectQL registry) injects `organization_id`,
- * `owner_id`, `owning_business_unit_id` and the audit `*_by` lookups into every
+ * `owner_id`, `owning_company_id` and the audit `*_by` lookups into every
  * object that has not opted out — **including federated ones** (ADR-0015
  * `external`). But `Engine.syncObjectSchema` returns EARLY for a federated
  * object and issues no DDL: the remote schema is owned externally. So for a federated
@@ -17,7 +17,7 @@
  * ```
  *   showcase_ext_customer (external → remote table `customers`)
  *     registered fields: organization_id, created_at, created_by, updated_at,
- *                        updated_by, owner_id, owning_business_unit_id,
+ *                        updated_by, owner_id, owning_company_id,
  *                        name, email, region, lifetime_value
  *     remote columns:    name, email, region, lifetime_value  (+ the remote pk)
  * ```

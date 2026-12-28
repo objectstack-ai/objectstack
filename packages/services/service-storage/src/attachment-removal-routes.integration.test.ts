@@ -48,268 +48,30 @@
  */
 
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
-import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import type { RouteHandler } from '@objectstack/spec/contracts';
-import type { EngineQueryOptions } from '@objectstack/spec/data';
-import { ObjectQL } from '@objectstack/objectql';
-import { SqlDriver } from '@objectstack/driver-sql';
-import { StorageServicePlugin } from './storage-service-plugin.js';
-import { installDefaultOrganization, DEFAULT_ORGANIZATION_ID } from './default-organization.testkit.js';
+import { apiExposureDenialReason, type EngineQueryOptions } from '@objectstack/spec/data';
 import { ATTACHMENT_REMOVE_ROUTE, ATTACHMENT_RENAME_ROUTE } from './attachment-removal-routes.js';
-
-const ORG = DEFAULT_ORGANIZATION_ID;
-const SYS = { isSystem: true } as const;
-const CASE = 'door_case';
-/** Uploads the attachments under test. */
-const ALICE = 'u_alice';
-/** Another member who edits the same case. */
-const BOB = 'u_bob';
-/** A member who cannot read the case. */
-const CAROL = 'u_carol';
-/** A member who reads the case but cannot edit it. */
-const DAVE = 'u_dave';
-const READ_OPS = new Set(['find', 'findOne', 'count', 'aggregate']);
-
-const silentLogger = () => ({
-  info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn(),
-  trace: vi.fn(), fatal: vi.fn(), child() { return this; },
-});
-
-type Answer = { status: number; body: any };
-
-/** The booted door stack: one engine, the routes the plugin mounted, and the case. */
-interface DoorStack {
-  engine: ObjectQL;
-  routes: Map<string, RouteHandler>;
-  services: Map<string, unknown>;
-  rootDir: string;
-  caseId: string;
-}
-
-/**
- * Boot the stack every `describe` below runs over. `sys_user` is registered
- * with one row per member, so an attachment read can expand its uploader, and
- * a read middleware refuses DAVE every user row: the fixture's stand-in for a
- * reader without user-read rights.
- */
-async function bootDoorStack(opts: { httpServer?: boolean } = {}): Promise<DoorStack> {
-  const routes = new Map<string, RouteHandler>();
-  const services = new Map<string, unknown>();
-  let rootDir: string;
-  let engine: ObjectQL;
-  let caseId: string;
-  rootDir = join(tmpdir(), `os-attachment-removal-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-  await fs.mkdir(rootDir, { recursive: true });
-
-  engine = new ObjectQL({ logger: silentLogger() } as never);
-  engine.registerDriver(new SqlDriver({
-    client: 'better-sqlite3',
-    connection: { filename: ':memory:' },
-    useNullAsDefault: true,
-  }) as never, true);
-  await engine.init();
-
-  // The real engine, except that a read of an object this fixture never
-  // registered (the permission store the caller resolution consults)
-  // answers empty.
-  const dataEngine = new Proxy(engine, {
-    get(target, prop) {
-      if (prop === 'find') {
-        return (object: string, query?: EngineQueryOptions, options?: unknown) =>
-          target.getSchema(object) ? target.find(object, query, options as never) : Promise.resolve([]);
-      }
-      const value = Reflect.get(target, prop, target);
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
-
-  const phases = new Map<string, Array<() => unknown>>();
-  const mount = (m: string) => (path: string, handler: RouteHandler) => { routes.set(`${m}:${path}`, handler); };
-  const ctx = {
-    logger: silentLogger(),
-    registerService: (name: string, svc: unknown) => { services.set(name, svc); },
-    getService: <T>(name: string): T => {
-      if (!services.has(name)) throw new Error(`service '${name}' not registered`);
-      return services.get(name) as T;
-    },
-    hook: (event: string, fn: () => unknown) => { phases.set(event, [...(phases.get(event) ?? []), fn]); },
-  };
-  ctx.registerService('objectql', dataEngine);
-  // [#36506] `httpServer: false` is the hosted tenant kernel's shape: no
-  // `http-server`, so nothing is mounted and the doors are the
-  // `file-attachments` service's member.
-  if (opts.httpServer !== false) ctx.registerService('http-server', {
-    get: mount('GET'), post: mount('POST'), put: mount('PUT'), delete: mount('DELETE'), patch: mount('PATCH'),
-    use: vi.fn(),
-    listen: vi.fn().mockResolvedValue(undefined),
-    close: vi.fn().mockResolvedValue(undefined),
-  });
-  ctx.registerService('manifest', { register: (manifest: unknown) => engine.registerApp(manifest as never) });
-  ctx.registerService('auth', {
-    api: {
-      getSession: async ({ headers }: { headers: Headers }) => {
-        const userId = headers.get('x-test-user');
-        return userId ? { user: { id: userId }, session: { activeOrganizationId: ORG } } : undefined;
-      },
-    },
-  });
-  // The case's two members edit it; the outsider does not.
-  ctx.registerService('sharing', {
-    checkEdit: async (object: string, _id: string, context: { userId?: string }) => {
-      if (object !== CASE) return 'abstain';
-      return context.userId === ALICE || context.userId === BOB ? 'allow' : 'deny';
-    },
-  });
-
-  const plugin = new StorageServicePlugin({ adapter: 'local', local: { rootDir }, bindToSettings: false });
-  await plugin.init(ctx as never);
-
-  engine.registerApp({
-    id: 'com.objectstack.test.attachment-removal',
-    name: 'Attachment removal',
-    version: '1.0.0',
-    type: 'plugin',
-    scope: 'system',
-    objects: [{
-      name: CASE,
-      label: 'Case',
-      enable: { files: true },
-      fields: { name: { name: 'name', type: 'text' } },
-    }],
-  } as never);
-  await engine.syncSchemas();
-  await installDefaultOrganization(engine);
-  // Each caller is a current member of the organization its session names
-  // (ADR-0093 D8.1, as amended). Data at rest, seeded through the driver.
-  engine.registry.registerObject(
-    {
-      name: 'sys_member', label: 'Member', managedBy: 'better-auth',
-      fields: { user_id: { type: 'text', label: 'User' }, organization_id: { type: 'text', label: 'Organization' }, role: { type: 'text', label: 'Role' } },
-    },
-    '@objectstack/service-storage',
-  );
-  await engine.syncSchemas();
-  for (const userId of [ALICE, BOB, CAROL, DAVE]) {
-    await engine.getDriverForObject('sys_member')!.create('sys_member', { id: `mem_${userId}`, user_id: userId, organization_id: ORG, role: 'member' });
-  }
-  // The members' user rows, so an attachment read can expand its uploader.
-  engine.registry.registerObject(
-    {
-      name: 'sys_user', label: 'User', nameField: 'name',
-      fields: { name: { type: 'text', label: 'Name' }, email: { type: 'text', label: 'Email' } },
-    },
-    '@objectstack/service-storage',
-  );
-  await engine.syncSchemas();
-  for (const [userId, name] of [[ALICE, 'Alice Uploader'], [BOB, 'Bob Editor'], [CAROL, 'Carol Outsider'], [DAVE, 'Dave Reader']]) {
-    await engine.getDriverForObject('sys_user')!.create('sys_user', { id: userId, name, email: `${userId}@door.test`, organization_id: ORG });
-  }
-
-  // Record visibility, as the fixture stands it in: the outsider reads no case.
-  engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
-    const c = op.context;
-    if (READ_OPS.has(op.operation) && c && !c.isSystem && c.userId === CAROL && op.ast) {
-      const none = { id: '__no_case__' };
-      op.ast.where = op.ast.where ? { $and: [op.ast.where, none] } : none;
-    }
-    return next();
-  }, { object: CASE });
-  // The object's edit grant, as the fixture stands it in: BOB and DAVE hold
-  // one on `sys_attachment` (the member baseline carries read and create
-  // only); a caller's update without it is refused here, ahead of the
-  // attachment update gate, as plugin-security's CRUD check refuses it.
-  engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
-    const c = op.context;
-    if (op.operation === 'update' && c && !c.isSystem && c.userId !== BOB && c.userId !== DAVE) {
-      const err: any = new Error(`Permission denied: no edit grant on sys_attachment for ${c.userId}`);
-      err.code = 'PERMISSION_DENIED';
-      err.status = 403;
-      throw err;
-    }
-    return next();
-  }, { object: 'sys_attachment' });
-  // User-read rights, as the fixture stands them in: DAVE reads no user row.
-  engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
-    const c = op.context;
-    if (READ_OPS.has(op.operation) && c && !c.isSystem && c.userId === DAVE && op.ast) {
-      const none = { id: '__no_user__' };
-      op.ast.where = op.ast.where ? { $and: [op.ast.where, none] } : none;
-    }
-    return next();
-  }, { object: 'sys_user' });
-
-  await plugin.start(ctx as never);
-  for (const fn of phases.get('kernel:ready') ?? []) await fn();
-  for (const fn of phases.get('kernel:bootstrapped') ?? []) await fn();
-
-  caseId = String((await engine.insert(CASE, { name: 'the case', organization_id: ORG }, { context: SYS })).id);
-  return { engine, routes, services, rootDir, caseId };
-}
-
-async function stopDoorStack(stack: DoorStack | undefined): Promise<void> {
-  try { await stack?.engine.destroy(); } catch { /* already torn down */ }
-  if (stack?.rootDir) await fs.rm(stack.rootDir, { recursive: true, force: true });
-}
-
-/** One request on a door the plugin mounted; the session is whatever `x-test-user` names (none for `null`). */
-async function callDoor(
-  stack: DoorStack,
-  method: 'DELETE' | 'PATCH',
-  id: string,
-  user: string | null,
-  extra: { body?: unknown; query?: Record<string, string> } = {},
-): Promise<Answer> {
-  const route = method === 'DELETE' ? ATTACHMENT_REMOVE_ROUTE : ATTACHMENT_RENAME_ROUTE;
-  const handler = stack.routes.get(`${method}:${route}`);
-  if (!handler) throw new Error(`no route ${method} ${route}`);
-  const res: any = {
-    _status: 200, _json: undefined,
-    json(data: unknown) { res._json = data; return res; },
-    send() { return res; },
-    status(code: number) { res._status = code; return res; },
-    header() { return res; },
-  };
-  await handler(
-    {
-      params: { id },
-      query: extra.query ?? {},
-      headers: user === null ? {} : { 'x-test-user': user },
-      method,
-      path: `/api/v1/attachments/${id}`,
-      ...('body' in extra ? { body: extra.body } : {}),
-    } as never,
-    res,
-  );
-  return { status: res._status, body: res._json };
-}
-
-/** The reads and seeds every `describe` below makes over its stack. */
-function doorFixture(stack: () => DoorStack) {
-  return {
-    attachmentRow: (id: string) =>
-      stack().engine.findOne('sys_attachment', { where: { id }, context: SYS } satisfies EngineQueryOptions),
-    fileRow: (id: string) =>
-      stack().engine.findOne('sys_file', { where: { id }, context: SYS } satisfies EngineQueryOptions),
-    /** An `attachments`-scope upload `owner` committed, as the presigned upload leaves it. */
-    seedFile: async (id: string, owner: string) => {
-      await stack().engine.insert('sys_file', {
-        id, key: `attachments/${id}.txt`, name: `${id}.txt`, scope: 'attachments',
-        status: 'committed', owner_id: owner, organization_id: ORG,
-      }, { context: SYS });
-    },
-    /** Attach `fileId` to the case AS `user`: the attach rule judges it and stamps the uploader. */
-    attachAs: async (user: string, fileId: string): Promise<string> => {
-      const row = await stack().engine.insert(
-        'sys_attachment',
-        { parent_object: CASE, parent_id: stack().caseId, file_id: fileId, file_name: `${fileId}.txt` },
-        { context: { userId: user, tenantId: ORG } },
-      );
-      return String(row.id);
-    },
-  };
-}
+import {
+  ALICE,
+  BOB,
+  CAROL,
+  CASE,
+  DAVE,
+  ERIN,
+  ORG,
+  OTHER_ORG,
+  SYS,
+  bootDoorStack,
+  callDoor,
+  doorFixture,
+  silentLogger,
+  stopDoorStack,
+  type Answer,
+  type DoorStack,
+} from './__tests__/attachment-door-stack.testkit.js';
+import { createSysFileReapGuard, findFileHolder, findHeldFiles } from './attachment-lifecycle.js';
+import { deleteVersionRowsOf } from './attachment-version-rows.js';
+import { SystemAttachmentVersion } from './objects/index.js';
+import { startFakeConverter, type FakeConverter } from './preview-converter.testkit.js';
 
 describe('the uploader removes an attachment they uploaded, and nobody else does', () => {
   let stack: DoorStack;
@@ -587,5 +349,247 @@ describe('[#36506] with no http.server, the file-attachments member serves the r
     const res = await member()(new Request('http://tenant.example/api/v1/attachments/a_1', { method: 'GET' }));
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ success: false, error: { code: 'ENDPOINT_NOT_FOUND' } });
+  });
+});
+
+/**
+ * #46141 — a `sys_attachment_version` row holds its file, and carries the read
+ * rule of the attachment's parent record. Every case runs over the real engine
+ * and the doors the plugin mounted. No door writes a version row yet, so the
+ * rows here are written as the system, as that door will.
+ */
+describe('[#46141] a file only a version row names is kept, and read by whoever reads the record', () => {
+  const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const DOORS = ['', '/url', '/preview', '/preview/url'] as const;
+  let stack: DoorStack;
+  let converter: FakeConverter;
+  const { attachAs, attachmentRow, fileRow } = doorFixture(() => stack);
+  const VERSION = 'sys_attachment_version';
+
+  beforeAll(async () => {
+    converter = await startFakeConverter();
+    stack = await bootDoorStack({ preview: { converterUrl: converter.url }, posture: 'isolated' });
+  });
+
+  afterAll(async () => {
+    await stopDoorStack(stack);
+    await converter?.close();
+  });
+
+  const storage = () => stack.services.get('storage') as { upload(key: string, bytes: Buffer): Promise<void> };
+  /** A committed Office file with bytes, ALICE's unless named. */
+  const seedDocx = async (id: string, organizationId = ORG) => {
+    const bytes = Buffer.from('PK\u0003\u0004 a pretend office document');
+    await storage().upload(`attachments/${id}.docx`, bytes);
+    await stack.engine.insert('sys_file', {
+      id, key: `attachments/${id}.docx`, name: `${id}.docx`, mime_type: DOCX, size: bytes.length, scope: 'attachments',
+      status: 'committed', owner_id: ALICE, organization_id: organizationId,
+    }, { context: SYS });
+  };
+  const addVersion = async (attachmentId: string, versionNumber: number, fileId: string, organizationId = ORG) =>
+    stack.engine.insert(VERSION, { attachment_id: attachmentId, version_number: versionNumber, file_id: fileId, file_name: `${fileId}.docx` },
+      { context: { isSystem: true, tenantId: organizationId } });
+  const versionsOf = (attachmentId: string) =>
+    stack.engine.find(VERSION, { where: { attachment_id: attachmentId }, context: SYS } satisfies EngineQueryOptions) as Promise<Array<Record<string, unknown>>>;
+  /** Move the attachment to `fileId`, its version `versionNumber`, as the system. */
+  const moveTo = (attachmentId: string, fileId: string, versionNumber: number) =>
+    stack.engine.update('sys_attachment', { file_id: fileId, version_number: versionNumber }, { where: { id: attachmentId }, context: SYS });
+  /** An attachment ALICE uploaded, now at version 2: `<name>_v1` is named by its version row alone. */
+  const versioned = async (name: string) => {
+    const [oldFile, newFile] = [`${name}_v1`, `${name}_v2`];
+    await seedDocx(oldFile);
+    await seedDocx(newFile);
+    const attachmentId = await attachAs(ALICE, oldFile);
+    await addVersion(attachmentId, 1, oldFile);
+    await addVersion(attachmentId, 2, newFile);
+    await moveTo(attachmentId, newFile, 2);
+    return { attachmentId, oldFile, newFile };
+  };
+  const statusOf = async (id: string) => (await fileRow(id))?.status;
+
+  /** One GET on a file door, asked again while the preview copy is being made. */
+  const open = async (door: (typeof DOORS)[number], fileId: string, user: string): Promise<Answer> => {
+    const handler = stack.routes.get(`GET:/api/v1/storage/files/:fileId${door}`);
+    if (!handler) throw new Error(`no route for ${door}`);
+    for (let asked = 0; asked < 500; asked += 1) {
+      const answer: Answer = { status: 200, body: undefined };
+      const res: any = {
+        json(data: unknown) { answer.body = data; return res; },
+        send() { return res; },
+        status(code: number) { answer.status = code; return res; },
+        header() { return res; },
+      };
+      await handler({ params: { fileId }, query: {}, headers: { 'x-test-user': user }, method: 'GET', path: `/api/v1/storage/files/${fileId}${door}` } as never, res);
+      if (answer.status !== 202 && answer.body?.error?.code !== 'PREVIEW_GENERATING') return answer;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error('the preview never settled');
+  };
+
+  it('moving the attachment to a new file does not tombstone the file its version row names', async () => {
+    const { attachmentId, oldFile, newFile } = await versioned('keep');
+    expect(await attachmentRow(attachmentId)).toMatchObject({ file_id: newFile, version_number: 2 });
+    expect(await statusOf(oldFile)).toBe('committed');
+    expect(await statusOf(newFile)).toBe('committed');
+    // The rows carry the organization of the attachment they belong to.
+    const { organization_id: organizationId } = (await attachmentRow(attachmentId)) as Record<string, unknown>;
+    expect(organizationId).toBe(ORG);
+    expect((await versionsOf(attachmentId)).map((row) => row.organization_id)).toEqual([ORG, ORG]);
+  });
+
+  it('CONTROL a re-point of an attachment with no version row tombstones the prior file, as before', async () => {
+    await seedDocx('plain_old');
+    await seedDocx('plain_new');
+    const attachmentId = await attachAs(ALICE, 'plain_old');
+    await stack.engine.update('sys_attachment', { file_id: 'plain_new' }, { where: { id: attachmentId }, context: SYS });
+    expect(await statusOf('plain_old')).toBe('deleted');
+    expect(await statusOf('plain_new')).toBe('committed');
+  });
+
+  it('every file door serves an old version to a reader of the record, and refuses everybody else', async () => {
+    const { oldFile } = await versioned('read');
+    for (const door of DOORS) {
+      // DAVE reads the record and uploaded nothing.
+      const served = await open(door, oldFile, DAVE);
+      expect(served.status, `${door || '/'} ${JSON.stringify(served.body)}`).toBe(door === '' || door === '/preview' ? 302 : 200);
+      for (const refused of [CAROL, ERIN]) {
+        const answer = await open(door, oldFile, refused);
+        expect(answer.status, `${door || '/'} as ${refused}`).toBe(403);
+        expect(answer.body.error.code, `${door || '/'} as ${refused}`).toBe('ATTACHMENT_DOWNLOAD_DENIED');
+      }
+    }
+  });
+
+  it('CONTROL the caller refused above reads an old version on a record of their own organization', async () => {
+    const otherCase = String((await stack.engine.insert(CASE, { name: 'elsewhere', organization_id: OTHER_ORG }, { context: SYS })).id);
+    await seedDocx('other_v1', OTHER_ORG);
+    await seedDocx('other_v2', OTHER_ORG);
+    const row = await stack.engine.insert('sys_attachment',
+      { parent_object: CASE, parent_id: otherCase, file_id: 'other_v2', file_name: 'other.docx' }, { context: { isSystem: true, tenantId: OTHER_ORG } });
+    await addVersion(String(row.id), 1, 'other_v1', OTHER_ORG);
+    expect((await open('/url', 'other_v1', ERIN)).status).toBe(200);
+    expect((await open('/url', 'other_v1', DAVE)).status).toBe(403);
+  });
+
+  it('a tombstoned old version is served, and the reap guard restores it instead of deleting it', async () => {
+    const { oldFile } = await versioned('reap');
+    const tombstone = { status: 'deleted', deleted_at: '2026-01-01T00:00:00.000Z' };
+    await seedDocx('reap_free');
+    for (const id of [oldFile, 'reap_free']) await stack.engine.update('sys_file', tombstone, { where: { id }, context: SYS });
+    expect((await open('/url', oldFile, DAVE)).status).toBe(200);
+
+    const guard = createSysFileReapGuard(stack.engine as never, () => storage() as never, silentLogger());
+    const rows = [(await fileRow(oldFile)) as Record<string, unknown>, (await fileRow('reap_free')) as Record<string, unknown>];
+    // CONTROL the tombstone nothing names is confirmed in the same sweep.
+    expect(await guard('sys_file', rows)).toEqual(['reap_free']);
+    expect(await fileRow(oldFile)).toMatchObject({ status: 'committed', deleted_at: null });
+  });
+
+  it('a file field that names an old version gets a copy, and the version keeps its own file', async () => {
+    const { attachmentId, oldFile } = await versioned('copy');
+    const saved = await stack.engine.insert(CASE, { name: 'copied', evidence: oldFile, organization_id: ORG }, { context: { userId: ALICE, tenantId: ORG } });
+    const owned = (await stack.engine.find('sys_file', { where: { ref_object: CASE, ref_id: String(saved.id) }, context: SYS })) as Array<Record<string, unknown>>;
+    expect(owned).toHaveLength(1);
+    expect(owned[0].id).not.toBe(oldFile);
+    expect((await fileRow(oldFile))?.ref_object ?? null).toBeNull();
+    expect((await versionsOf(attachmentId)).map((row) => row.file_id)).toContain(oldFile);
+  });
+
+  it.each(['by id', 'by predicate'])('a delete %s removes the version rows and tombstones what nothing else holds', async (how) => {
+    const name = how === 'by id' ? 'del' : 'delp';
+    for (const file of ['a', 'b', 'shared']) await seedDocx(`${name}_${file}`);
+    const attachmentId = await attachAs(ALICE, `${name}_b`);
+    // Three rows: one file twice (a restored version), and one another attachment names.
+    await addVersion(attachmentId, 1, `${name}_a`);
+    await addVersion(attachmentId, 2, `${name}_shared`);
+    await addVersion(attachmentId, 3, `${name}_a`);
+    const other = await attachAs(ALICE, `${name}_shared`);
+    const tombstones: string[] = [];
+    const update = stack.engine.update.bind(stack.engine);
+    const spy = vi.spyOn(stack.engine, 'update').mockImplementation((async (object: string, data: any, options: any) => {
+      if (object === 'sys_file' && data.status === 'deleted') tombstones.push(String(options?.where?.id ?? data.id));
+      return update(object, data, options);
+    }) as never);
+    try {
+      await stack.engine.delete('sys_attachment', how === 'by id'
+        ? { where: { id: attachmentId }, context: SYS }
+        : { where: { file_id: `${name}_b` }, multi: true, context: SYS });
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(await versionsOf(attachmentId)).toEqual([]);
+    expect(tombstones.sort()).toEqual([`${name}_a`, `${name}_b`]);
+    expect(await statusOf(`${name}_a`)).toBe('deleted');
+    expect(await statusOf(`${name}_b`)).toBe('deleted');
+    expect(await statusOf(`${name}_shared`)).toBe('committed');
+    expect(await attachmentRow(other)).toMatchObject({ file_id: `${name}_shared` });
+    // Asked again it finds nothing.
+    expect(await deleteVersionRowsOf(stack.engine as never, silentLogger(), { id: attachmentId, organization_id: ORG })).toEqual([]);
+  });
+
+  it('version rows that could not be deleted are said, and keep their files', async () => {
+    const { attachmentId, oldFile, newFile } = await versioned('stuck');
+    const logger = silentLogger();
+    const failing = {
+      find: stack.engine.find.bind(stack.engine), getObject: stack.engine.getObject.bind(stack.engine),
+      delete: async () => { throw new Error('database is locked'); },
+    };
+    const named = await deleteVersionRowsOf(failing as never, logger, { id: attachmentId, organization_id: ORG });
+    expect(named.sort()).toEqual([oldFile, newFile]);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn.mock.calls[0][0]).toContain('database is locked');
+    expect(await findFileHolder(stack.engine as never, oldFile, {})).toBe('attachment-version');
+  });
+
+  it('the batched hold question answers what the single one does, for each kind of holder', async () => {
+    const { oldFile, newFile } = await versioned('batch');
+    await seedDocx('batch_free');
+    const rows: Array<Record<string, unknown>> = [
+      { id: oldFile }, { id: newFile }, { id: 'batch_free' }, { id: 'batch_owned', ref_object: CASE, ref_id: 'c1' },
+    ];
+    const single = await Promise.all(rows.map((row) => findFileHolder(stack.engine as never, String(row.id), row)));
+    expect(single).toEqual(['attachment-version', 'attachment', null, 'field-owner']);
+    const held = await findHeldFiles(stack.engine as never, rows);
+    expect(rows.map((row) => held.has(String(row.id)))).toEqual(single.map((holder) => holder !== null));
+  });
+
+  it('a caller cannot write version_number, on a create or on an update', async () => {
+    await seedDocx('number');
+    const row = await stack.engine.insert('sys_attachment',
+      { parent_object: CASE, parent_id: stack.caseId, file_id: 'number', file_name: 'number.docx', version_number: 9 },
+      { context: { userId: ALICE, tenantId: ORG } });
+    expect((await attachmentRow(String(row.id)))?.version_number ?? null).toBeNull();
+    await stack.engine.update('sys_attachment', { version_number: 7, file_name: 'renamed.docx' },
+      { where: { id: String(row.id) }, context: { userId: BOB, tenantId: ORG } });
+    const after = await attachmentRow(String(row.id));
+    expect(after?.file_name).toBe('renamed.docx');
+    expect(after?.version_number ?? null).toBeNull();
+  });
+
+  it('the version object is written by the engine only, and no generic data operation reaches it', () => {
+    expect(SystemAttachmentVersion).toMatchObject({ managedBy: 'engine-owned', access: { default: 'private' } });
+    for (const operation of ['get', 'list', 'create', 'update', 'delete', 'bulk', 'export', 'import']) {
+      expect(apiExposureDenialReason(SystemAttachmentVersion.enable, operation), operation).toBe('api-disabled');
+    }
+    expect(stack.engine.getObject(VERSION)).toMatchObject({ enable: { apiEnabled: false } });
+  });
+
+  it('two rows of one attachment cannot carry one version number', async () => {
+    const { attachmentId, oldFile } = await versioned('unique');
+    await expect(addVersion(attachmentId, 2, oldFile)).rejects.toThrow();
+    expect(await versionsOf(attachmentId)).toHaveLength(2);
+  });
+
+  // Last: it drops the table of this stack.
+  it('where the table was not created yet, every rule answers as if no attachment had versions', async () => {
+    const { attachmentId, oldFile, newFile } = await versioned('early');
+    await (stack.engine.getDriverForObject('sys_file') as unknown as { execute(sql: string): Promise<unknown> }).execute(`DROP TABLE ${VERSION}`);
+    expect(await findFileHolder(stack.engine as never, newFile, {})).toBe('attachment');
+    expect(await findFileHolder(stack.engine as never, oldFile, {})).toBeNull();
+    expect((await open('/url', newFile, DAVE)).status).toBe(200);
+    expect((await open('/url', newFile, CAROL)).status).toBe(403);
+    await stack.engine.delete('sys_attachment', { where: { id: attachmentId }, context: SYS });
+    expect(await statusOf(newFile)).toBe('deleted');
   });
 });

@@ -53,7 +53,7 @@ import {
     resolvePackageScopedName,
     type PackageScopedRegistry,
 } from '@objectstack/objectql';
-import type { Plugin, PluginContext } from '@objectstack/core';
+import { storedInEnvironment, type Plugin, type PluginContext } from '@objectstack/core';
 import { readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import type {
     MetadataAuthoringGateContext,
@@ -61,6 +61,7 @@ import type {
     MutationProjectionReport,
 } from '@objectstack/metadata-protocol';
 import { applyConversionsToStoredItem } from '@objectstack/spec';
+import { sourcedMappingFindings } from '@objectstack/spec/data';
 import type { IAutomationService, IJobService, IObjectQLEngine } from '@objectstack/spec/contracts';
 import { postureEnforcesWall } from '@objectstack/spec/security';
 import { isPullOnlyJob, JobSchema, type JobParsed } from '@objectstack/spec/system';
@@ -230,10 +231,12 @@ export class StoredPullJobsPlugin implements Plugin {
     }
 
     /**
-     * What a scheduled job's every run would be refused for: no such mapping, or
-     * one with no source. Said and not refused, because a mapping can go away
-     * after the job is saved, and a package copy writes its jobs before its
-     * mappings; the run itself is refused by name until the mapping is there.
+     * What stands between a scheduled job and its rows: no such mapping, one
+     * with no source, one that could not be saved today (stored before the
+     * door judged it, or its target changed since), or a connector nothing
+     * registers. Said and not refused, because each can change after the job is
+     * saved, and a package copy writes its jobs before its mappings; the run
+     * itself is refused by name until then.
      */
     private async mappingNotice(job: JobParsed, packageId: string | undefined): Promise<string | undefined> {
         const mapping = job.pull?.mapping;
@@ -244,7 +247,32 @@ export class StoredPullJobsPlugin implements Plugin {
                 + 'publish that mapping, or correct `pull.mapping`.';
         }
         const judged = judgeJobPull(job, { mappings: [found] });
-        return judged.binds ? undefined : `each run is refused: ${judged.refusal}`;
+        if (!judged.binds) return `each run is refused: ${judged.refusal}`;
+        // The door's own judgement, over every object this host serves.
+        const objects = await this.readObjects(found);
+        const wrong = sourcedMappingFindings(found, (name) => objects.get(name)).map((finding) => finding.message);
+        const { connector } = (found.connectorSource ?? {}) as { connector?: unknown };
+        const registered = this.service<IAutomationService>('automation')?.getConnectorDescriptors?.();
+        if (typeof connector === 'string' && registered !== undefined && !registered.some((known) => known.name === connector)) {
+            wrong.push(`Mapping '${mapping}' pulls from connector '${connector}', which is not registered, so each run is refused: `
+                + 'declare it as a `connectors[]` entry with provider `rest` or `openapi`, or correct the name.');
+        }
+        return wrong.length === 0 ? undefined : `its mapping needs a look before it runs: ${wrong.join(' ')}`;
+    }
+
+    /** The objects a sourced mapping names, as the pull reads them. */
+    private async readObjects(mapping: Record<string, unknown>): Promise<Map<string, Record<string, unknown>>> {
+        const { object } = (mapping.datasourceSource ?? {}) as { object?: unknown };
+        const protocol = this.service<JobStoreProtocol>('protocol');
+        const objects = new Map<string, Record<string, unknown>>();
+        for (const name of [mapping.targetObject, object]) {
+            if (typeof name !== 'string') continue;
+            try {
+                const item = (await protocol?.getMetaItem?.({ type: 'object', name }) as { item?: unknown } | undefined)?.item;
+                if (item && typeof item === 'object') objects.set(name, item as Record<string, unknown>);
+            } catch { /* not found: said as an object nobody defines */ }
+        }
+        return objects;
     }
 
     /** The mapping a pull of this job reads, by the pull's own rule (`connector-pull.ts`, step 1). */
@@ -311,6 +339,7 @@ export class StoredPullJobsPlugin implements Plugin {
                     mapping,
                     organization,
                     ...(packageId !== undefined ? { callerPackageId: packageId } : {}),
+                    owner: storedInEnvironment(packageId),
                 }),
                 job.retryPolicy || job.timeoutMs ? { retryPolicy: job.retryPolicy, timeoutMs: job.timeoutMs } : undefined,
             );

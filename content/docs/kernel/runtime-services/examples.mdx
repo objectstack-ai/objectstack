@@ -19,7 +19,7 @@ The examples below therefore use the channel each runtime surface is really hand
 A hook context is built key by key by the engine and carries **no `services` key**, so
 `ctx.services?.sharing?.canEdit(…)` there evaluates to `undefined` — and a guard written on
 it (`if (!ok) throw new Error('PERMISSION_DENIED')`) rejects **every** write instead of
-checking anything ([#5720](https://github.com/objectstack-ai/objectstack/issues/5720)).
+checking anything.
 
 </Callout>
 

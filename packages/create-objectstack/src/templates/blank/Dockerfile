@@ -10,7 +10,7 @@
 # Docs: https://objectstack.ai/docs/deployment/self-hosting
 
 # ── Build stage: compile TypeScript metadata to the artifact ─────────
-FROM node:22-slim AS build
+FROM node:24-slim AS build
 WORKDIR /app
 # Installs from the lockfile this project carries, so commit it: scaffolding
 # writes pnpm-lock.yaml when it installs with pnpm, package-lock.json with npm.

@@ -371,6 +371,29 @@ describe('#31696 two packages\' flows of one name — both armed, each its own',
         expect((await engine.executeSlot(P2, 'f')).success).toBe(true);
         expect(ran).toEqual(['p2']);
     });
+
+    it('[M1] the refusal ends when a re-sync keeps the lone flow as it is, once the refused holder is gone', () => {
+        engine.registerTrigger({ type: 'record_change', start: () => undefined, stop: () => undefined } as unknown as FlowTrigger);
+        const arm = { source: 'package', packageId: P2, holder: P2 } as const;
+        const held = engine.registerFlow('f', triggered('f', 'p2'), arm);
+        registry.registerItem('flow', { ...triggered('f', 'p2'), _packageId: P2 }, 'name' as never, P2);
+        const refusedHolder = () => {
+            registry.registerItem('flow', { ...leaf('f', 'p1'), _packageId: P1 }, 'name' as never, P1);
+            loaderSets.f = [P2, P1];
+        };
+        refusedHolder();
+        engine.recordFlowRefusal('f', new Error('refused: p1 body'));
+        expect(engine.getFlowRegistration('f')).toMatchObject({ state: 'refused' });
+        expect(engine.getActiveTriggerBindings()).toEqual([]);
+
+        registry.unregisterItemsByPackage(P1);
+        loaderSets.f = [P2];
+        expect(engine.registerFlow('f', triggered('f', 'p2'), arm, { keepUnchanged: true }), 'kept').toBe(held);
+        expect(engine.getActiveTriggerBindings(), 'and armed again').toHaveLength(1);
+        // Installed again, its body not judged yet: the old refusal is not this one's.
+        refusedHolder();
+        expect(engine.getFlowRegistration('f')).toEqual({ state: 'registered' });
+    });
 });
 
 describe('#31696 the activation ledger per slot (epic red line 1)', () => {

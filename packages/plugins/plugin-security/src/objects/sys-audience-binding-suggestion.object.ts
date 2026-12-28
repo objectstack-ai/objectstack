@@ -174,7 +174,11 @@ export const SysAudienceBindingSuggestion = ObjectSchema.create({
       required: false,
       defaultValue: false,
       readonly: true,
-      description: 'True when a manage_metadata holder accepted or dismissed the suggestion for the whole deployment. Only an accepted row with this flag widens the everyone anchor; a row resolved without it was observed, or decided by a tenant administrator before the acceptance was deployment-level, and is re-opened unless the baseline already names the set.',
+      description:
+        'True when someone allowed to manage metadata accepted or dismissed the suggestion for the whole ' +
+        'deployment. Only an accepted row with this flag widens the “Everyone” position; a row resolved ' +
+        'without it was observed, or decided by a tenant administrator before the acceptance was ' +
+        'deployment-level, and is re-opened unless the baseline already names the set.',
     }),
 
     resolved_by: Field.lookup('sys_user', {

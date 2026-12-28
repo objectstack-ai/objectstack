@@ -428,10 +428,13 @@ export function registerDefaultMetadataSchemas(): void {
   // form's order. `instructions` is required, so the spec's create seed
   // fills it with stand-in English to validate; the create form starts it
   // empty under the row's placeholder instead, and a blank one refuses the save.
+  // The identifier is suggested from the display name, as every other type a
+  // builder names here does (objectstack#44775).
   registerMetadataResource({
     type: 'agent',
     createSeedPlaceholders: ['instructions'],
     createFields: ['label', 'name', 'role', 'description', 'active', 'instructions', 'skills', 'writeBack'],
+    createDerive: [{ from: 'label', to: 'name', transform: 'slugify', untilUserEdits: true }],
   });
 
   // objectstack#26649 — two locales of one template are two members of one

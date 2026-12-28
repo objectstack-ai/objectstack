@@ -33,6 +33,8 @@
  * canvas, which still answer through `pointerWithin`.
  */
 
+// The source loads these on demand; loading them here keeps that out of a test's time limit.
+import '@objectstack/spec/kernel';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -340,6 +342,22 @@ describe.each([1280, 480] as const)('the arrow keys step in reading order at %ip
     await keyboardMove('Phone', ['ArrowUp', 'ArrowLeft']);
     expect(said()).toBe('Phone moved to Contact, position 1 of 2.');
     expect(layoutOfLastCommit()).toEqual({ contact: ['phone', 'email'], '': ['name', 'industry'] });
+  });
+});
+
+describe.each([
+  { dir: 'ltr', later: 'ArrowRight', earlier: 'ArrowLeft' },
+  { dir: 'rtl', later: 'ArrowLeft', earlier: 'ArrowRight' },
+] as const)('the left and right keys in a $dir page (objectstack#44676)', ({ dir, later, earlier }) => {
+  afterEach(() => document.documentElement.removeAttribute('dir'));
+
+  it('step to the place on that side', async () => {
+    document.documentElement.setAttribute('dir', dir);
+    renderDesigner(1280);
+    expect(await keyboardMove('Phone', [later])).toEqual(['Phone is over Contact, position 2 of 2.']);
+    expect(layoutOfLastCommit().contact).toEqual(['email', 'phone']);
+    expect(await keyboardMove('Phone', [earlier])).toEqual(['Phone is over Contact, position 1 of 2.']);
+    expect(layoutOfLastCommit().contact).toEqual(['phone', 'email']);
   });
 });
 

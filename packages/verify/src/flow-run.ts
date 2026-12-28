@@ -264,7 +264,7 @@ type RuntimeState = ReturnType<AutomationEngine['getFlowRuntimeStates']>[number]
 const confinedEngines = new WeakMap<object, { refused: ConfinedRefusal[] }>();
 
 /** One write the confinement refused. */
-interface ConfinedRefusal {
+export interface ConfinedRefusal {
   object: string;
   datasource: string;
   operation: ObservedWrite['operation'];
@@ -275,15 +275,18 @@ interface ConfinedRefusal {
  * the node's own step, a container's, or a `subflow` / `map` node's, whose
  * error text carries the child's. Captures the stopped node's id and type.
  */
-const OUTBOUND_SENTENCE = /verify --flow does not execute outbound nodes: '([^']+)' \(([^)]+)\)/;
+const OUTBOUND_SENTENCE = /does not execute outbound nodes: '([^']+)' \(([^)]+)\)/;
 
 /** How a failing step's message is recognised as the confinement's refusal (the engine wraps the node's code). */
-const CONFINEMENT_SENTENCE = /a flow run writes to the ephemeral stack only/;
+const CONFINEMENT_SENTENCE = /run writes to the ephemeral stack only/;
+
+/** The command these refusals name, unless the caller is another one (`./item-run.ts`). */
+const FLOW_COMMAND = 'verify --flow';
 
 /** The refusal the confinement throws: the ADR-0112 pair, and the object and datasource named. */
-function confinementRefusal(object: string, datasource: string, operation: string): Error {
+function confinementRefusal(command: string, object: string, datasource: string, operation: string): Error {
   const error = new Error(
-    `verify --flow: a flow run writes to the ephemeral stack only, and '${object}' routes to datasource ` +
+    `${command}: ${command === FLOW_COMMAND ? 'a flow run' : 'a run'} writes to the ephemeral stack only, and '${object}' routes to datasource ` +
       `'${datasource}', which is not the in-memory database this run booted — the ${operation} was refused before ` +
       'that datasource was called.',
   ) as Error & { code: string; status: number; statusCode: number; confinedObject: string };
@@ -304,7 +307,7 @@ function datasourceOf(ql: ObjectQL, object: string): string {
  * ephemeral datasource's name, or `undefined` when the engine names no default
  * driver (then nothing can be judged, and the run is not started).
  */
-function confineToEphemeral(ql: ObjectQL, refused: ConfinedRefusal[]): string | undefined {
+export function confineToEphemeral(ql: ObjectQL, refused: ConfinedRefusal[], command = FLOW_COMMAND): string | undefined {
   const defaultName = ql.getDefaultDriverName();
   const ephemeral = defaultName ? ql.getDriverByName(defaultName) : undefined;
   if (!defaultName || !ephemeral) return undefined;
@@ -320,7 +323,7 @@ function confineToEphemeral(ql: ObjectQL, refused: ConfinedRefusal[]): string | 
     if (ql.getDriverForObject(op.object) === ephemeral) return next();
     const datasource = datasourceOf(ql, op.object);
     sink.refused.push({ object: op.object, datasource, operation: op.operation as ConfinedRefusal['operation'] });
-    throw confinementRefusal(op.object, datasource, op.operation);
+    throw confinementRefusal(command, op.object, datasource, op.operation);
   });
   return defaultName;
 }
@@ -329,7 +332,7 @@ function confineToEphemeral(ql: ObjectQL, refused: ConfinedRefusal[]): string | 
 const OUTBOUND_NODE_TYPES: readonly string[] = ['http', 'connector_action', 'notify', 'script'];
 
 /** One outbound node the run reached, and that the stand-in did not execute. */
-interface OutboundStop {
+export interface OutboundStop {
   nodeId: string;
   nodeType: string;
 }
@@ -344,7 +347,11 @@ const standInEngines = new WeakMap<object, { types: string[]; stopped: OutboundS
  * Replace each outbound executor the engine registered with a stand-in that
  * executes nothing. Once per engine; answers the types it stands in for.
  */
-function standInOutbound(automation: FlowRunAutomation, stopped: OutboundStop[]): string[] {
+export function standInOutbound(
+  automation: Pick<AutomationEngine, 'getRegisteredNodeTypes' | 'getActionDescriptor' | 'registerNodeExecutor'>,
+  stopped: OutboundStop[],
+  command = FLOW_COMMAND,
+): string[] {
   const held = standInEngines.get(automation);
   if (held) {
     held.stopped = stopped;
@@ -367,7 +374,7 @@ function standInOutbound(automation: FlowRunAutomation, stopped: OutboundStop[])
           // author's handler for a call that was never made.
           errorClass: 'guard',
           error:
-            `verify --flow does not execute outbound nodes: '${node.id}' (${type}) would call out of the process, ` +
+            `${command} does not execute outbound nodes: '${node.id}' (${type}) would call out of the process, ` +
             'so it was not run, and nothing that depends on it is proven',
         };
       },
@@ -484,7 +491,7 @@ export async function runFlowProof(stack: VerifyStack, config: any, request: Flo
   // 1. The automation service the app's composition holds.
   let automation: FlowRunAutomation;
   try {
-    automation = stack.kernel.getService<FlowRunAutomation>('automation');
+    automation = await stack.kernel.getServiceAsync<FlowRunAutomation>('automation');
   } catch (e) {
     if (!isServiceNotRegisteredError(e)) throw e;
     report.firstFailure = {

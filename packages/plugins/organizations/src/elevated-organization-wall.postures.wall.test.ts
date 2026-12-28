@@ -158,17 +158,31 @@ describe('single: a system flow run for a person outside every organization', ()
     expect(await ql.find('sys_member', { where: { user_id: user.id } }, SYS)).toEqual([]);
   });
 
-  it('the flow reads nothing of a tenant-scoped object', async () => {
-    const r = await answer(await stack.apiAs(outsider, 'POST', `/actions/${TASK}/eop_flow_read`, { params: {} }));
-    expect(r.status, JSON.stringify(r.body)).toBe(200);
+  /** A run that is this person's, started beneath the doors: the engine is handed their request's own context. */
+  const runAsOutsider = async (flow: 'eop_sys_read' | 'eop_sys_write'): Promise<any> => {
+    const context = { ...((await stack.contextFor(outsider)) as Record<string, unknown>), object: TASK, event: 'manual', params: {} };
+    return ((await stack.kernel.getServiceAsync('automation')) as any).execute(flow, context);
+  };
+
+  it('no door starts it for them by name', async () => {
+    for (const action of ['eop_flow_read', 'eop_flow_write']) {
+      const r = await answer(await stack.apiAs(outsider, 'POST', `/actions/${TASK}/${action}`, { params: {} }));
+      expect([r.status, r.body?.error?.code], action).toEqual([403, 'PERMISSION_DENIED']);
+    }
+    expect(await noteSeen('seen-flow')).toBeUndefined();
+  });
+
+  it('a run that is theirs reads nothing of a tenant-scoped object', async () => {
+    const r = await runAsOutsider('eop_sys_read');
+    expect(r.success, JSON.stringify(r)).toBe(true);
     expect(await noteSeen('seen-flow')).toBe('0');
   });
 
-  it('the flow’s write is refused 403 naming the missing membership, and nothing is written', async () => {
-    const r = await answer(await stack.apiAs(outsider, 'POST', `/actions/${TASK}/eop_flow_write`, { params: {} }));
-    expect(r.status, JSON.stringify(r.body)).toBeGreaterThanOrEqual(400);
-    expect(JSON.stringify(r.body)).toContain('PERMISSION_DENIED');
-    expect(JSON.stringify(r.body)).toContain('no current membership');
+  it('its write is refused naming the missing membership, and nothing is written', async () => {
+    const r = await runAsOutsider('eop_sys_write');
+    expect(r.success, JSON.stringify(r)).toBe(false);
+    expect(JSON.stringify(r)).toContain('PERMISSION_DENIED');
+    expect(JSON.stringify(r)).toContain('no current membership');
     const [t1] = await ql.find(TASK, { where: { name: 'T1' }, limit: 1 }, SYS);
     expect(t1.touched ?? null).toBeNull();
   });

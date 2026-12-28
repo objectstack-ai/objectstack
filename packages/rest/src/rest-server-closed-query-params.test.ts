@@ -35,6 +35,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Paid at collection: a first load inside a case would count against its timeout.
+import '@objectstack/objectql';
 // `.js` on purpose — NodeNext resolution requires the extension, and this
 // package's TEST_DEBT ceiling has no margin for another TS2835 (#7248).
 import {
@@ -362,6 +364,11 @@ describe('#7606 §2 — GET /data/:object/export', () => {
             const { exportRows } = boot();
             const baseline = name === 'template' ? {} : { format: 'csv' };
             const answer = await exportRows({ ...baseline, [name]: validValue[name] ?? 'title' });
+            if (name === 'mappingName') {
+                // [#44963] Recognised, and meaningful beside `template=true` only: its own 400 says so.
+                expect(String(answer.body?.error?.message)).toContain('it takes template=true beside it');
+                continue;
+            }
             expect(
                 answer.status,
                 `"${name}" is declared supported but was refused: `

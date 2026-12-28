@@ -45,11 +45,14 @@ import { UnsupportedDialectEmissionError } from './dialect-emission-refusal.js';
 import type { Knex } from 'knex';
 import { currentPerfTiming, perfNow } from '@objectstack/observability';
 import type { PerfTiming } from '@objectstack/observability';
+import { serveByArrival } from './connection-line.js';
 import { withExactMysqlIntegers, withExactSqliteIntegers } from './exact-integer-read.js';
+import { withLockWaitLimits } from './sql-driver-lock-wait-limit.js';
 import { resolveSqliteAbsentFileTarget } from './sql-driver-top-level.js';
 import type { SqliteAbsentFileMode } from './sql-driver-top-level.js';
 import { SqlDriverStatics as SqlDriver } from './sql-driver.js';
 import type { SqlDriver as SqlDriverClass } from './sql-driver.js';
+import { pgZoneName } from './pg-zone-names.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link ClassHeadFacet} read — every one of
@@ -149,7 +152,9 @@ export class ClassHeadFacet {
 
   /** The body of `SqlDriver#dateBucketSql`; the method's docblock there is its contract. */
   static dateBucketSql(this: Pick<ClassHeadHost, 'buildDateBucketExpr' | 'knex'>, objectName: string, field: string, granularity: DateGranularityValue, timezone?: string): string | null {
-    const bucket = this.buildDateBucketExpr(field, granularity, objectName, field, timezone);
+    // [#46605] Under the name the server knows the zone by, as `aggregate` binds it.
+    const zone = timezone === undefined ? undefined : pgZoneName(this.knex, timezone);
+    const bucket = this.buildDateBucketExpr(field, granularity, objectName, field, zone);
     return bucket ? this.knex.raw(bucket.sql, bucket.bindings).toQuery() : null;
   }
 
@@ -260,7 +265,9 @@ export class ClassHeadFacet {
     const pinned = SqlDriver.withPostgresCalendarDayAsText(
       SqlDriver.withMysqlCalendarDayAsText(SqlDriver.withUtcSession(bounded)),
     );
-    return SqlDriver.MYSQL_EMIT_CLIENTS.has(SqlDriver.clientSpelling(knexConfig)) ? withExactMysqlIntegers(pinned) : pinned;
+    const client = SqlDriver.clientSpelling(knexConfig);
+    if (SqlDriver.POSTGRES_EMIT_CLIENTS.has(client)) return withLockWaitLimits(pinned, 'postgres');
+    return SqlDriver.MYSQL_EMIT_CLIENTS.has(client) ? withLockWaitLimits(withExactMysqlIntegers(pinned), 'mysql') : pinned;
   }
 
   /**
@@ -501,8 +508,13 @@ export class ClassHeadFacet {
    * carries `?` placeholders — the bindings live separately and are NEVER
    * recorded) is additionally captured so the admin-only detail payload can list
    * the slowest queries by shape. Literal row values never enter the collector.
+   *
+   * [#45653] The constructor calls this once, over the knex instance it just
+   * built, so the order of the line for that instance's connections is set here
+   * too ({@link serveByArrival}). SQLite keeps the pool's own order.
    */
-  static installQueryTiming(this: Pick<ClassHeadHost, 'knex'>): void {
+  static installQueryTiming(this: Pick<ClassHeadHost, 'isSqlite' | 'knex'>): void {
+    if (!this.isSqlite) serveByArrival(this.knex.client?.pool);
     // uid → { start, collector }, populated only while a collector is active,
     // and always removed when the query settles (bounded by in-flight queries).
     const inflight = new Map<string, { t0: number; timing: PerfTiming }>();

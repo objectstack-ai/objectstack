@@ -41,8 +41,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "المؤسسة التي ينتمي إليها هذا المنح."
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "تطبيق مجموعة الأذونات",
+        help: "التطبيق الذي تأتي منه مجموعة الأذونات. يذكره المنح للاختيار بين تطبيقات توفّر مجموعة بالاسم نفسه؛ وإلا فتملؤه المنصة. يكون فارغًا عندما تكون المجموعة منشأة هنا، أو عندما يوفّر أكثر من تطبيق مجموعة بهذا الاسم ولا يذكر المنح أيًا منها."
       },
       granted_by: {
         label: "مَن منحه",
@@ -132,7 +132,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       delegated_from: {
         label: "مفوَّض من",
-        help: "المفوِّض الذي يحمل هذا الصف صلاحيته (职务代理). الصف الذي ضُبط فيه delegated_from لا يمكن تفويضه بدوره ولا تجديده ذاتيًا — تُقطع السلاسل في الاتجاهين."
+        help: "الشخص الذي يحمل هذا الإسناد صلاحياته أثناء نيابة غيره عنه. لا يمكن للنائب تفويضها من جديد ولا تجديدها بنفسه."
       },
       last_certified_at: {
         label: "آخر اعتماد في",
@@ -195,7 +195,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       deployment_decision: {
         label: "قرار على مستوى النشر",
-        help: "يكون true عندما يقبل شخص يملك manage_metadata الاقتراح أو يتجاهله للنشر بأكمله. لا يوسّع منصب «الجميع» إلا صف مقبول يحمل هذه العلامة؛ أما الصف المعالَج من دونها فقد رصده النظام، أو قرره مسؤول المستأجر قبل أن يصبح القبول على مستوى النشر، ويُعاد فتحه ما لم يكن الإعداد الأساسي يتضمن المجموعة بالفعل."
+        help: "يكون true عندما يقبل شخص مسموح له بإدارة البيانات الوصفية الاقتراح أو يتجاهله للنشر بأكمله. لا يوسّع منصب «الجميع» إلا صف مقبول يحمل هذه العلامة؛ أما الصف المعالَج من دونها فقد رصده النظام، أو قرره مسؤول المستأجر قبل أن يصبح القبول على مستوى النشر، ويُعاد فتحه ما لم يكن الإعداد الأساسي يتضمن المجموعة بالفعل."
       },
       resolved_by: {
         label: "عولج بواسطة",

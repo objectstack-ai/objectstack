@@ -15,6 +15,8 @@
 
 import React from 'react';
 import type { DataSource } from '@object-ui/types';
+import { actionRecordPair } from '@object-ui/core';
+import { PressedRecordProvider } from './ActionRecordContext.js';
 
 /**
  * Shared registry of field names currently surfaced by `record:highlights`
@@ -144,9 +146,10 @@ export interface RecordContextValue<TData = any, TObjectSchema = any> {
    * (objectui#9197). `getObjectSchema` is a REQUIRED member of `DataSource`,
    * so a reader gets the compiler's answer about it instead of a cast.
    *
-   * Optional: hosts that render a record with no adapter bound (the Studio
-   * designer and palette previews) leave it undefined, and renderers treat
-   * that as "cannot self-fetch" rather than throwing.
+   * Optional: hosts that render a record with no adapter bound leave it
+   * undefined, and renderers treat that as "cannot self-fetch" rather than
+   * throwing. For a page composed of blocks, the Studio page editor hands one
+   * that reads and never writes.
    */
   dataSource?: DataSource;
   /** Loaded record data (flat record map). Undefined while loading. */
@@ -297,7 +300,12 @@ export const RecordContextProvider: React.FC<RecordContextProviderProps> = ({
     value.favoriteElsewhere,
     value.objectLabelNote,
   ]);
-  return <RecordContext.Provider value={memo}>{children}</RecordContext.Provider>;
+  // An action pressed among the record's blocks is pressed on this record.
+  return (
+    <RecordContext.Provider value={memo}>
+      <PressedRecordProvider record={actionRecordPair(value.objectName, value.recordId)}>{children}</PressedRecordProvider>
+    </RecordContext.Provider>
+  );
 };
 
 /**

@@ -136,6 +136,11 @@ const GATED_STARTER = {
     ai: { exposed: true, requiresConfirmation: true },
 };
 
+/** [ADR-0109 A9 G-a] An action its package ships on an object, and the declared customization of it, which starts another flow. */
+const STARTER_PACKAGE = 'com.showcase.inquiries';
+const SHIPPED_STARTER = { ...GATED_STARTER, name: 'escalate_from_record', objectName: 'showcase_inquiry', _packageId: STARTER_PACKAGE };
+const CUSTOMIZED_STARTER = { ...SHIPPED_STARTER, target: 'showcase_inquiry_other', overrides: { package: STARTER_PACKAGE } };
+
 const TASK_ROWS = [{ id: 'tsk_1', name: 'gate-pin-row-marker', status: 'open' }];
 const ADMIN_SET = {
     id: 'ps-admin',
@@ -167,6 +172,8 @@ const observed = {
     actionListReads: 0,
     /** The standalone action listing throws. */
     failActionList: false,
+    /** The protocol's merged action listing; while unset the host has none, and the metadata service's is read. */
+    actionList: undefined as unknown[] | undefined,
 };
 
 function fakeMetadataPlugin(): Plugin {
@@ -218,7 +225,13 @@ function servicesPlugin(): Plugin {
                 // [#23287] A registry, so the dispatcher's identity resolution
                 // takes THIS engine (`getObjectQLService` keys on it) and the
                 // shared key-admission seam can look the key up.
-                registry: { getObject: () => null, getRegisteredTypes: () => [] },
+                registry: {
+                    getObject: () => null,
+                    getRegisteredTypes: () => [],
+                    listItems: (type: string) => (type === 'action' && observed.actionList ? [SHIPPED_STARTER] : []),
+                    getPackageOwnActions: (name: string, packageId: string) =>
+                        name === SHIPPED_STARTER.name && packageId === STARTER_PACKAGE ? [SHIPPED_STARTER] : [],
+                },
                 async find(object: string, options: any) {
                     if (object === 'sys_api_key') {
                         if (options?.where?.key === ACCOUNT_KEY_HASH) {
@@ -232,6 +245,10 @@ function servicesPlugin(): Plugin {
                     if (object === 'sys_user') {
                         if (options?.where?.id === 'u_bot') return [{ id: 'u_bot', principal_kind: 'agent' }];
                         return options?.where?.id === 'u_member' ? [{ id: 'u_member' }] : [];
+                    }
+                    // Every caller is a member of an organization, as who starts a flow by name is.
+                    if (object === 'sys_member' && options?.where?.user_id) {
+                        return [{ id: 'm_1', user_id: options.where.user_id, organization_id: 'org_1', role: 'member' }];
                     }
                     if (object === 'sys_user_permission_set') {
                         const uid = options?.where?.user_id;
@@ -248,6 +265,12 @@ function servicesPlugin(): Plugin {
                         return TASK_ROWS;
                     }
                     return [];
+                },
+            });
+            ctx.registerService('protocol', {
+                get getMetaItems() {
+                    const items = observed.actionList;
+                    return items && (async ({ type }: { type: string }) => ({ type, items: type === 'action' ? items : [] }));
                 },
             });
             ctx.registerService('automation', {
@@ -290,6 +313,7 @@ describe('ADR-0069 at the declared-endpoint fallback (real boot, real socket)', 
         observed.flowsStarted = [];
         observed.actionListReads = 0;
         observed.failActionList = false;
+        observed.actionList = undefined;
     });
 
     function request(endpoint: ApiEndpoint, user?: string, extra: Record<string, string> = {}) {
@@ -424,6 +448,17 @@ describe('ADR-0069 at the declared-endpoint fallback (real boot, real socket)', 
                 expect(body.error?.code).toBe('ACTION_CONFIRMATION_REQUIRED');
                 expect(body.error?.details).toMatchObject({ actionName: GATED_STARTER.name, reason: 'service_account' });
             }
+            expect(observed.flowRuns, 'the endpoint ran the gated flow for the account').toBe(0);
+        });
+
+        it('[ADR-0109 A9 G-a] the confirmation a package\'s action declares stays with its flow under a customization that starts another', async () => {
+            observed.actionList = [CUSTOMIZED_STARTER];
+            const res = await request(OPEN_GATED_FLOW, undefined, { 'x-api-key': ACCOUNT_KEY });
+            const text = await res.text();
+            expect(res.status, text).toBe(428);
+            const body = JSON.parse(text) as { error?: { code?: string; details?: Record<string, unknown> } };
+            expect(body.error?.code).toBe('ACTION_CONFIRMATION_REQUIRED');
+            expect(body.error?.details).toMatchObject({ actionName: SHIPPED_STARTER.name, objectName: SHIPPED_STARTER.objectName, reason: 'service_account' });
             expect(observed.flowRuns, 'the endpoint ran the gated flow for the account').toBe(0);
         });
 

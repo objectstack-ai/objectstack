@@ -38,6 +38,8 @@ import { STORED_METADATA_BODY_BOUNDARY_CODE, STORED_METADATA_BODY_BOUNDARY_STATU
 import { actionBodyRunnerFactory, hookBodyRunnerFactory, jobBodyRunnerFactory } from './sandbox/body-runner.js';
 import { QuickJSScriptRunner } from './sandbox/quickjs-runner.js';
 import { invokeBusinessAction } from './action-execution.js';
+// Paid at collection, not inside a case's clock (check:test-source-alias): `app-plugin.ts` loads it lazily.
+import '@objectstack/metadata';
 
 const FAMILY = [...STORED_METADATA_BODY_OBJECTS];
 const ORDINARY = 'boundary_note';
@@ -45,6 +47,22 @@ const READ_VERBS = ['find', 'findOne', 'count', 'aggregate'];
 /** The query a control read is called with: `findOne` takes a predicate, as the engine requires. */
 const queryFor = (verb: string): Record<string, unknown> => (verb === 'findOne' ? { where: { id: 'n1' } } : {});
 const SENTINEL = 'body-read-unit-sentinel-5e02';
+/**
+ * The engine face the read layer asks an object's declared fields of: the
+ * ordinary table holds a lookup into each family table, and one to itself.
+ */
+const ENGINE = {
+    getObject: (name: string) => (name === ORDINARY
+        ? {
+            fields: {
+                title: { name: 'title', type: 'text' },
+                item: { name: 'item', type: 'lookup', reference: FAMILY[0] },
+                version: { name: 'version', type: 'lookup', reference: FAMILY[1] },
+                parent: { name: 'parent', type: 'lookup', reference: ORDINARY },
+            },
+        }
+        : undefined),
+};
 
 /** A stored family row: the body carries a credential, the row a content hash. */
 function storedRow(): Record<string, unknown> {
@@ -90,7 +108,7 @@ function countingApi(calls: string[] = []): any {
 }
 
 /** The API a sandboxed body holds: the write layer over the read layer (`buildSandboxApi`). */
-const bodyApi = (calls: string[]) => refuseStoredMetadataBodyWrites(refuseStoredMetadataBodyReads(countingApi(calls)));
+const bodyApi = (calls: string[]) => refuseStoredMetadataBodyWrites(refuseStoredMetadataBodyReads(countingApi(calls), ENGINE));
 
 function expectReadRefused(promise: Promise<unknown>, object: string, verb: string) {
     return expect(promise).rejects.toMatchObject({
@@ -111,7 +129,7 @@ describe('[#21594] refuseStoredMetadataBodyReads — every family read is refuse
     for (const object of FAMILY) {
         it(`each read verb on '${object}' answers PERMISSION_DENIED / 403 naming the metadata API, and never reaches the store`, async () => {
             const calls: string[] = [];
-            const api = refuseStoredMetadataBodyReads(countingApi(calls));
+            const api = refuseStoredMetadataBodyReads(countingApi(calls), ENGINE);
             for (const verb of READ_VERBS) await expectReadRefused(api.object(object)[verb]({}), object, verb);
             expect(calls).toEqual([]);
         });
@@ -119,7 +137,7 @@ describe('[#21594] refuseStoredMetadataBodyReads — every family read is refuse
 
     it('a read is refused identically whatever its query names, and reaches nothing', async () => {
         const calls: string[] = [];
-        const api = refuseStoredMetadataBodyReads(countingApi(calls));
+        const api = refuseStoredMetadataBodyReads(countingApi(calls), ENGINE);
         const queries: unknown[] = [
             undefined,
             {},
@@ -146,14 +164,35 @@ describe('[#21594] refuseStoredMetadataBodyReads — every family read is refuse
 
     it('an ordinary table reads as before (control)', async () => {
         const calls: string[] = [];
-        const api = refuseStoredMetadataBodyReads(countingApi(calls));
+        const api = refuseStoredMetadataBodyReads(countingApi(calls), ENGINE);
         for (const verb of READ_VERBS) await api.object(ORDINARY)[verb](queryFor(verb));
         expect(calls).toEqual(READ_VERBS.map((verb) => `${ORDINARY}.${verb}`));
     });
 
+    it('a read of an ordinary table that asks by a family table\'s body or content hash through a lookup is refused as the data door refuses it, and reaches nothing', async () => {
+        const calls: string[] = [];
+        const api = refuseStoredMetadataBodyReads(countingApi(calls), ENGINE);
+        const reaching: Array<[Record<string, unknown>, string, string, string]> = [
+            [{ where: { item: { metadata: { $contains: 'x' } } } }, FAMILY[0], 'metadata', 'filter.item'],
+            [{ where: { parent: { item: { checksum: 'x' } } } }, FAMILY[0], 'checksum', 'filter.parent.item'],
+            [{ where: { id: 'n1', version: { metadata: 'x' } } }, FAMILY[1], 'metadata', 'filter.version'],
+        ];
+        for (const [query, object, field, param] of reaching) {
+            for (const verb of READ_VERBS) {
+                await expect(api.object(ORDINARY)[verb](query), verb).rejects.toMatchObject({ code: 'INVALID_FIELD', status: 400, object, field, param });
+            }
+            await expect(api.sudo().object(ORDINARY).find(query)).rejects.toMatchObject({ code: 'INVALID_FIELD', object, field });
+        }
+        expect(calls).toEqual([]);
+        // By a scalar column of the family table, and by its own columns: as before.
+        await api.object(ORDINARY).find({ where: { item: { type: 'view' } } });
+        await api.object(ORDINARY).count({ where: { title: { $contains: 'metadata' } } });
+        expect(calls).toEqual([`${ORDINARY}.find`, `${ORDINARY}.count`]);
+    });
+
     it('every derived context refuses the same way: sudo, withRunAs, transaction(fn), beginTransaction', async () => {
         const calls: string[] = [];
-        const api = refuseStoredMetadataBodyReads(countingApi(calls));
+        const api = refuseStoredMetadataBodyReads(countingApi(calls), ENGINE);
         await expectReadRefused(api.sudo().object(FAMILY[0]).find({}), FAMILY[0], 'find');
         await expectReadRefused(api.withRunAs('system', {}).object(FAMILY[1]).findOne({}), FAMILY[1], 'findOne');
         await api.transaction(async (trx: any) => {
@@ -166,8 +205,8 @@ describe('[#21594] refuseStoredMetadataBodyReads — every family read is refuse
     });
 
     it('is idempotent', () => {
-        const once = refuseStoredMetadataBodyReads(countingApi());
-        expect(refuseStoredMetadataBodyReads(once)).toBe(once);
+        const once = refuseStoredMetadataBodyReads(countingApi(), ENGINE);
+        expect(refuseStoredMetadataBodyReads(once, ENGINE)).toBe(once);
     });
 });
 

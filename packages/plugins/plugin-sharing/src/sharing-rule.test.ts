@@ -1817,7 +1817,10 @@ describe('#8710 — a deactivated position confers no sharing-rule shares', () =
       return find(object, opts);
     };
     const rule = await rules.defineRule(RULE, SYS);
-    expect(await rules.evaluateRule(rule.id, SYS)).toMatchObject({ expandedUsers: 1, grantsCreated: 1 });
+    // The grant is written and stands; the pass cannot confirm it while the
+    // ledger cannot be read, so it rejects.
+    await expect(rules.evaluateRule(rule.id, SYS)).rejects.toMatchObject({ name: 'RulePassUnconfirmedError', rule: RULE.name });
+    expect(shareRecipients()).toEqual(['u_cfo']);
   });
 
   it('a ledger read that fails rejects a withdrawal that asks for it, and withdraws nothing either way', async () => {
@@ -1866,7 +1869,9 @@ describe('#8710 — a deactivated position confers no sharing-rule shares', () =
     // The ruling accepts the extra read but asks for it cached per evaluator
     // pass. Both halves are the assertion: within one pass two rules naming
     // the same position pay one read; ACROSS passes the verdict is re-read, or
-    // a deactivation would take effect late — its own defect.
+    // a deactivation would take effect late — its own defect. Each rule that
+    // wrote a grant then confirms it with a reading of its own, made after its
+    // last grant, so it never answers from a memo: one read per such rule.
     const find = engine.find.bind(engine);
     let ledgerReads = 0;
     (engine as any).find = async (object: string, opts?: any) => {
@@ -1877,14 +1882,15 @@ describe('#8710 — a deactivated position confers no sharing-rule shares', () =
     await rules.defineRule({ ...RULE, name: 'cfo_won_deals_2', label: 'CFO — won deals (2)' }, SYS);
 
     await rules.evaluateAllForRecord('opportunity', 'opp1', SYS);
-    expect(ledgerReads).toBe(1);
+    expect(ledgerReads).toBe(1 + 2);
     // One share row PER RULE: `grant` upserts per (record, recipient, rule),
     // so the second rule writes its own row beside the first one's.
     expect(shareRecipients()).toEqual(['u_cfo', 'u_cfo']);
 
     switchCfo(false);
     await rules.evaluateAllForRecord('opportunity', 'opp1', SYS);
-    expect(ledgerReads).toBe(2);
+    // Only withdrawals here, which nothing confirms: one read for both rules.
+    expect(ledgerReads).toBe(1 + 2 + 1);
     expect(shareRecipients()).toEqual([]);
   });
 });

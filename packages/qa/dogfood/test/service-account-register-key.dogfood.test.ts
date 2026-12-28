@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 20 — one showcase boot for the whole file, its auth and data doors driven in process; no timer is waited out
+// test-budget: 20 — spawns the real producer once per single-cause fixture: one showcase boot for the whole file, its auth and data doors driven in process; no timer is waited out; slowest CI reading 8.05 s (scheduled run 51840539085) x 1.25, rounded up
 
 /**
  * [ADR-0151 D1/D4] Registering an AI service account and minting its key,

@@ -1097,7 +1097,7 @@ export function createObjectQLAdapterFactory(
         return engineWithTx.transaction(async () => cb(wrappedAdapter as never));
       },
     },
-    adapter: () => withValidationErrorMapping({
+    adapter: ({ getFieldName }) => withValidationErrorMapping({
       create: async <T extends Record<string, any>>(
         { model, data, select: _select }: { model: string; data: T; select?: string[] },
       ): Promise<T> => {
@@ -1174,8 +1174,21 @@ export function createObjectQLAdapterFactory(
           where ? convertWhere(model, bridged ? remapWhere(where) : where) : {},
         );
 
+        // better-auth's factory maps the names in `where`, `data` and `select`
+        // to the object's declared columns before this adapter runs, and hands
+        // the model name already mapped — but it leaves the sort name for the
+        // adapter to name, so it arrives as the vendor's own field key (e.g.
+        // `createdAt`). Name the sort column as the object declares it through
+        // the vendor's `getFieldName`, so `find` is asked to order by a column
+        // the object holds; the bridge below still applies where the model
+        // name itself was not mapped.
         const orderBy = sortBy
-          ? [{ field: bridged ? camelToSnake(sortBy.field) : sortBy.field, order: sortBy.direction as 'asc' | 'desc' }]
+          ? [{
+              field: bridged
+                ? camelToSnake(getFieldName({ model, field: sortBy.field }))
+                : getFieldName({ model, field: sortBy.field }),
+              order: sortBy.direction as 'asc' | 'desc',
+            }]
           : undefined;
 
         // [#42399] Every declared column but the formula fields, which

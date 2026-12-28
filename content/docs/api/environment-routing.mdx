@@ -98,7 +98,7 @@ Both plugins read the switch through one function,
 exactly when that plugin's own environment scoping is on —
 `api.api.enableProjectScoping` for the REST API plugin,
 `scoping.enableProjectScoping` for the dispatcher's plugin. `false` is the
-ADR-0135 D9 opt-out, for a host whose environment-native auth is the
+opt-out, for a host whose environment-native auth is the
 membership.
 
 <Callout type="info">
@@ -183,7 +183,7 @@ That sends `X-Environment-Id: env_prod` on unscoped requests.
 The open-source `HttpDispatcher` only parses the scoped URL for an
 environment-id hint (`extractEnvironmentIdFromPath`) and forwards it via
 `prepareResolverHints`. Actual resolution is owned by the host's
-`KernelResolver` (`resolveKernel`, per ADR-0006 Phase 5), which resolves the
+`KernelResolver` (`resolveKernel`), which resolves the
 environment in this order:
 
 1. `:environmentId` from `/api/v1/environments/:environmentId/...`
@@ -207,7 +207,7 @@ one, so they are intentionally excluded from data-plane resolution.
 3. Replace `OS_PROJECT_ID` with `OS_ENVIRONMENT_ID`.
 4. Store runtime rows under `environment_id`.
 5. Replace the SDK `client.project(id)` call with `client.environment(id)`. It
-   was a compatibility method name until ADR-0006 D2; there is no alias, so the
+   was a compatibility method name in earlier releases; there is no alias, so the
    old spelling does not resolve.
 
 ---

@@ -176,22 +176,27 @@ export const SECURITY_CBP_MASTER_REFERENCE_HIDDEN_EXPLANATION: RuleExplanation =
 
 export const SECURITY_PRIVATE_NO_READABLE_OWNER_EXPLANATION: RuleExplanation = {
   rule: 'security-private-no-readable-owner',
-  covers: 'why a private object cannot be owned by a business unit yet',
+  covers: 'why an object whose records have no owner cannot be private',
   paragraphs: [
     '`sharingModel: \'private\'` means the owner of a record plus the people it is shared with, so a private ' +
-      'object needs an owner the platform can read. `ownership: \'user\'` (the default) gives every record one, ' +
-      '`owner_id`. `ownership: \'business_unit\'` says the owner is a unit, named by ' +
-      '`owning_business_unit_id` (ADR-0117 D1), and that is not an owner the platform can read yet.',
-    'So the two together are refused where an object is saved live or published (Studio, the metadata API, ' +
-      'MCP) and by `os validate`, `os build` and `os lint`. The pair is allowed again when the platform can ' +
-      'read the owning unit of a record. A draft still saves.',
+      'object needs an owner the platform can read: the record\'s `owner_id`. `ownership: \'user\'` (the ' +
+      'default) gives every record one. `ownership: \'org\'` and `\'none\'` declare a record with no owner, and ' +
+      '`ownership: \'business_unit\'` says the owner is a unit (ADR-0117), which is not an owner the platform ' +
+      'can read. An object the platform manages (`managedBy: ' +
+      '\'synced\'`, for one) or one with `systemFields: false` gets no `owner_id` either, unless it declares ' +
+      'that field itself.',
+    'So `private` on such an object is refused where it is saved live or published (Studio, the metadata ' +
+      'API, MCP) and by `os validate`, `os build` and `os lint`. A draft still saves.',
     'Choose by who should read the records. For one person and the people they share with, declare ' +
-      '`ownership: \'user\'`. For every member who holds read on the object, keep `ownership: ' +
-      '\'business_unit\'` and declare \'public_read\' or \'public_read_write\'. For a detail whose access ' +
-      'follows its master, declare \'controlled_by_parent\'.',
-    'An object already stored or installed with the pair keeps loading, and the server names it in a warning ' +
-      'at start; its next publish is refused until one of the two keys changes. An object owned by a unit ' +
-      'that declares no `sharingModel` is the `security-owd-unset` error, whose fix line names the same choices.',
+      '`ownership: \'user\'`, or give a managed object an `owner_id` field of its own (a lookup to ' +
+      '`sys_user`). For every member who holds read on the object, keep it without an owner and declare ' +
+      '\'public_read\' or \'public_read_write\'. For a detail whose access follows its master, declare ' +
+      '\'controlled_by_parent\'. An external member (a portal customer, a partner) reads a record without ' +
+      'an owner only by a row rule in a permission set they hold, whichever model you choose.',
+    'An object already stored or installed that way keeps loading, and the server names it in a warning ' +
+      'at start; its next publish is refused until one of the keys changes. An object that would have no ' +
+      'owner and declares no `sharingModel` is the `security-owd-unset` error, whose fix line names the same ' +
+      'choices. A platform object (`sys_` name or `isSystem`) is judged only when a business unit owns it.',
   ],
 };
 
@@ -211,8 +216,10 @@ export const SECURITY_SYNCED_PRIVATE_UNREADABLE_EXPLANATION: RuleExplanation = {
     'There are two ways out. Declare `sharingModel: \'public_read\'` (recommended): every member who ' +
       'holds `allowRead` reads the pulled rows. Or keep \'private\' and declare a sharing rule that grants ' +
       'read to the members who should see the rows.',
+    'Judged only on a synced object that declares an `owner_id` field of its own. Without one, \'private\' ' +
+      'is an error whether or not a sharing rule grants read (`os explain security-private-no-readable-owner`).',
     'Not judged here: an object with no `sharingModel` (that is the `security-owd-unset` error, whose fix ' +
-      'line for a synced object names the same two ways out), any model other than \'private\', and a ' +
+      'line for such an object names the same two ways out), any model other than \'private\', and a ' +
       'permission set\'s read depth (`readScope: \'org\'`, `viewAllRecords`), which also reaches owner-less ' +
       'rows. A sharing rule another installed package declares is not visible to this stack; if one ' +
       'grants read, ignore the warning.',
@@ -382,6 +389,24 @@ export const SECURITY_CROSS_SET_FIELD_REOPEN_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const SECURITY_COMPANY_SCOPE_NO_COMPANY_EXPLANATION: RuleExplanation = {
+  rule: 'security-company-scope-no-company',
+  covers: 'where the record scope `company` has no effect',
+  paragraphs: [
+    'The record scope `company` reaches the records marked with a company of the position that grants it ' +
+      '(ADR-0117 D6). The mark is the platform column `owning_company_id`, which an object carries exactly where ' +
+      'it carries `owner_id`: its records belong to people (`ownership: \'user\'`, or none declared) and are ' +
+      'stored here. On an object with another `ownership`, or one whose records are held in another system, no ' +
+      'record names a company, so the scope adds nothing.',
+    'Where the records do belong to people, declare `ownership: \'user\'`, and each new record is marked with a ' +
+      'company. Where they have an owner and are held in another system, use `org` if the holders should reach ' +
+      'every record, or a sharing rule for some of them: with fewer than two companies `company` reads as `org` ' +
+      'there too, so the set stops reaching those records when the second company is created. Where they have no ' +
+      'owner, leave the scope out: a record scope decides nothing on them.',
+    'The finding is a `warning` and no door refuses the set. An object that another package provides is not judged.',
+  ],
+};
+
 export const SECURITY_UPDATE_POLICY_NO_CHECK_EXPLANATION: RuleExplanation = {
   rule: 'security-update-policy-no-check',
   covers: 'why a caller-keyed update policy should declare a check',
@@ -426,6 +451,14 @@ export const SECURITY_ROLLUP_SOURCE_UNREADABLE_EXPLANATION: RuleExplanation = {
       '`requiredPermissions` refuse the read unless the set\'s `systemPermissions` hold every listed ' +
       'capability. View All and Modify All do not lift the capability gate, so a set holding them on the ' +
       'child is still reported for a gated child object or field.',
+    'A computed child field is judged by what it is computed from as well. A field that declares an ' +
+      '`expression` is not served to a reader who may not read a field the expression reads: on its own ' +
+      'record, through another computed field, or on the record it reads through a reference. A stored ' +
+      'computed field is still computed with the platform\'s rights, whoever saves, so the roll-up over it ' +
+      'adds up every row. A set in that position is reported as a set whose own entry hides the field is, ' +
+      'and the finding names the field or the object that withholds it. Read off the metadata: the fields ' +
+      'the expression names on its record, and one step through a reference to an object this stack ' +
+      'defines. An expression that does not parse is not judged.',
     'Reported for each permission set and each summary field the set can see: it reads the parent object ' +
       'and the summary field through all three gates. A set that cannot see the column is not reported. A ' +
       '`count` reads no value, so its `field` is not judged; the fields its `filter` tests are. Only the ' +
@@ -468,7 +501,16 @@ export const SECURITY_ROLLUP_SOURCE_ROW_SCOPED_EXPLANATION: RuleExplanation = {
       'rows and are reported. Only the policy\'s presence is judged, never its predicate: whether a ' +
       'predicate admits every row a parent\'s roll-up reads depends on the data. A policy that lists ' +
       '`positions` narrows the rows of those holders only, and the note names them. Record sharing ' +
-      '(`sharingModel`, `readScope`) is not read.',
+      '(`sharingModel`, `readScope`) on the child is not read.',
+    'Also reported where the aggregated child field is a stored computed field that reads a linked record ' +
+      '(`record.<reference>.<field>`) and the set reads only some rows of that linked object. A stored ' +
+      'computed field holds a copy of what it read, computed with the platform\'s rights whoever saves, and ' +
+      'every reader of the field is served that copy, also for a linked record that is not shared with them. ' +
+      'The roll-up adds those copies up for every child row. The linked rows count as narrowed by a row ' +
+      'policy read as above for the linked object, or by its sharing model: private in effect, without View ' +
+      'All or Modify All on it in the set. A read of the reference\'s `id` alone copies nothing and is not ' +
+      'reported, and neither is a `formula` field, which is computed on each read for its reader. The ' +
+      'child\'s own row policy is reported first, one note for each set and summary field.',
     'If the roll-up should not be visible to the narrowed reader, hide the summary column for the set with ' +
       '`fields: { \'<object>.<summary>\': { readable: false } }`. That entry hides it from every holder of the ' +
       'set, and a co-held set with no entry does not restore it; declare `readable: true` on it in the sets ' +

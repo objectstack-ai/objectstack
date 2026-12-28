@@ -140,6 +140,14 @@ describe('what a save writes', () => {
     ]);
   });
 
+  it('a rename keeps where the stored entry\'s rows lead (objectstack#46178)', () => {
+    const recordLink = { recordId: 'company' };
+    const def = account({ relatedLists: [{ list: 'contact', recordLink }] });
+    const { objects, catalog } = catalogOf(def);
+    const renamed = editRecordTabsDraft(initialRecordTabsDraft(def, objects, catalog), { kind: 'rename', id: 'contact.account', label: 'People' });
+    expect(recordTabsEntries(renamed, def.relatedLists, catalog)).toContainEqual({ list: 'contact', label: 'People', recordLink });
+  });
+
   it('keeps an entry naming a list not offered after the entry it followed; 审批 / 动态 where the list names them', () => {
     const def = account({ relatedLists: ['contact', 'note', 'sys_approval_request', 'opportunity', 'sys_activity', 'sys_attachment'] });
     const { objects, catalog } = catalogOf(def);

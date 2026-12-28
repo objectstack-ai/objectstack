@@ -41,8 +41,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "A organização à qual esta concessão pertence."
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "App do conjunto de permissões",
+        help: "O app de onde vem o conjunto de permissões. Uma concessão o indica para escolher entre apps que fornecem um conjunto de mesmo nome; caso contrário, a plataforma o preenche. Vazio quando o conjunto foi criado aqui, ou quando mais de um app fornece um conjunto com esse nome e a concessão não indica nenhum."
       },
       granted_by: {
         label: "Concedido por",
@@ -132,7 +132,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       delegated_from: {
         label: "Delegado por",
-        help: "O delegante cuja autoridade esta linha carrega (职务代理). Uma linha com delegated_from preenchido não é ela mesma delegável nem autorrenovável — as cadeias são cortadas nos dois sentidos."
+        help: "A pessoa cuja autoridade esta atribuição carrega enquanto alguém a substitui. O substituto não pode delegá-la de novo nem renová-la."
       },
       last_certified_at: {
         label: "Última certificação em",
@@ -195,7 +195,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       deployment_decision: {
         label: "Decisão para a implantação",
-        help: "True quando alguém com manage_metadata aceitou ou dispensou a sugestão para toda a implantação. Só uma linha aceita com esta marca amplia o cargo \"Todos\"; uma linha resolvida sem ela foi observada pelo sistema, ou decidida por um administrador do locatário antes de a aceitação valer para toda a implantação, e é reaberta a menos que a configuração de base já inclua o conjunto."
+        help: "True quando alguém autorizado a gerenciar metadados aceitou ou dispensou a sugestão para toda a implantação. Só uma linha aceita com esta marca amplia o cargo \"Todos\"; uma linha resolvida sem ela foi observada pelo sistema, ou decidida por um administrador do locatário antes de a aceitação valer para toda a implantação, e é reaberta a menos que a configuração de base já inclua o conjunto."
       },
       resolved_by: {
         label: "Resolvida por",

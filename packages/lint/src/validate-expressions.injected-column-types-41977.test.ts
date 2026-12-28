@@ -306,14 +306,84 @@ describe('an object\'s own predicates over an injected column get the declared f
     expect(build).toHaveLength(1);
     expect(atDoor('object', obj)).toEqual(build);
   });
+});
 
-  it('⭐ CONTROL — a sharing rule, which no runtime door judges, gains no type finding on an injected column', () => {
-    const sharingRule = {
-      name: 'probe_share', label: 'Probe', object: account.name, type: 'criteria', condition: 'record.created_at > 5',
+// A sharing rule's condition is judged with the types of the columns the
+// platform adds, as with a declared field's. No runtime door takes the rule, so
+// the build is the one place asked. The twin of each column is declared under
+// another name with the same type, and the two findings are compared whole.
+describe('a sharing rule\'s condition over an injected column gets the declared field\'s verdict at the build', () => {
+  const synced = { ...account, managedBy: 'synced', sharingModel: 'public_read' };
+  const datetime = (label: string) => ({ type: 'datetime', label });
+  const text = (label: string) => ({ type: 'text', label });
+  const TWINS: Record<string, [name: string, def: Rec]> = {
+    created_at: ['opened_at', datetime('Opened')],
+    updated_at: ['edited_at', datetime('Edited')],
+    _sync_pulled_at: ['pulled_at', datetime('Pulled')],
+    _sync_deleted_at: ['removed_at', datetime('Removed')],
+    queue: ['lane', text('Lane')],
+    _sync_external_id: ['ext_key', text('Ext')],
+    _sync_source: ['ext_origin', text('Origin')],
+    _sync_run_id: ['ext_pull', text('Pull')],
+    _sync_source_package: ['ext_package', text('Package')],
+  };
+  const toTwin = (value: string) => Object.entries(TWINS).reduce((out, [column, [name]]) => out.replaceAll(new RegExp(`\\b${column}\\b`, 'g'), name), value);
+  const judged = (condition: string, base: Rec): Found[] => atBuild({
+    objects: [base],
+    sharingRules: [{
+      name: 'probe_share', label: 'Probe', object: account.name, type: 'criteria', condition,
       accessLevel: 'read', sharedWith: { type: 'position', value: 'rep' },
-    };
-    expect(atBuild({ objects: [account], sharingRules: [sharingRule] })).toEqual([]);
-    const declared = withFields(authored);
-    expect(atBuild({ objects: [declared], sharingRules: [{ ...sharingRule, condition: 'record.opened_at > 5' }] })).toHaveLength(1);
+    }],
+  });
+  const declaredBase = { ...account, fields: { ...account.fields, ...Object.fromEntries(Object.values(TWINS)) } };
+  /** The column's findings, after asserting the declared twin earns the same ones. */
+  const asTwin = (condition: string, base: Rec): Found[] => {
+    const found = judged(condition, base);
+    expect(found.map((f) => ({ ...f, message: toTwin(f.message) })), condition).toEqual(judged(toTwin(condition), declaredBase));
+    return found;
+  };
+
+  const DATES: Array<[column: string, base: Rec]> = [
+    ['created_at', account], ['updated_at', account], ['_sync_pulled_at', synced], ['_sync_deleted_at', synced],
+  ];
+  for (const [column, base] of DATES) {
+    it(`⭐ LIT — \`${column}\` ordered against a number is refused, as a declared datetime is, in every spelling`, () => {
+      for (const condition of [
+        ...['<', '<=', '>', '>='].map((op) => `record.${column} ${op} 5`),
+        `5 < record.${column}`,
+        `!(record.${column} < 5)`,
+        `record.name == 'x' || record.${column} > 5`,
+        `record.${column} > record.amount`,
+      ]) {
+        expect(asTwin(condition, base).map((f) => [f.severity, f.where]), condition).toEqual([['error', "sharingRule 'probe_share' (crm_account) condition"]]);
+        expect(validateExpression('predicate', condition, {
+          objectName: account.name, fields: ['name', 'amount', column], fieldTypes: { name: 'text', amount: 'number', [column]: 'datetime' },
+          scope: 'record', filterCompiled: true,
+        }).errors.map((e) => e.code), condition).toEqual(['date-number-ordering']);
+      }
+    });
+
+    it(`⭐ CONTROL — \`${column}\` ordered against a date written as text, or compared for equality, is accepted`, () => {
+      for (const condition of [`record.${column} > '2026-01-01'`, `record.${column} < '2026-01-01T00:00:00Z'`, `record.${column} != null`]) {
+        expect(asTwin(condition, base), condition).toEqual([]);
+      }
+    });
+  }
+
+  const TEXTS: Array<[column: string, base: Rec]> = [
+    ['queue', account], ['_sync_external_id', synced], ['_sync_source', synced], ['_sync_run_id', synced], ['_sync_source_package', synced],
+  ];
+  for (const [column, base] of TEXTS) {
+    it(`⭐ LIT — \`${column}\` ordered against a number is a warning, as a declared text field is; compared with text it is accepted`, () => {
+      for (const op of ['<', '>']) {
+        expect(asTwin(`record.${column} ${op} 5`, base).map((f) => f.severity), op).toEqual(['warning']);
+      }
+      expect(asTwin(`record.${column} == 'support'`, base)).toEqual([]);
+    });
+  }
+
+  it('⭐ CONTROL — the authored field wins, and an object that opts out of the audit columns has none to type', () => {
+    expect(judged('record.created_at > 5', withFields({ created_at: { type: 'number', label: 'Opened' } }))).toEqual([]);
+    expect(judged('record.created_at > 5', { ...account, systemFields: { audit: false } }).filter((f) => f.message.startsWith('date ordered'))).toEqual([]);
   });
 });

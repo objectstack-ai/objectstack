@@ -82,7 +82,7 @@ import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { Check, CheckCircle2, Circle, Copy, Plus } from 'lucide-react';
 import { ComponentRegistry, formatDate, formatDateTime, getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
-import { SchemaRenderer, selectElementApiPath, useConfigBagEvaluator, type ElementApiPending } from '@object-ui/react';
+import { SchemaRenderer, selectElementApiPath, useConfigBagEvaluator, usePreviewMode, type ElementApiPending } from '@object-ui/react';
 import {
   Avatar,
   AvatarFallback,
@@ -146,9 +146,17 @@ function kindOf(value: unknown): string {
  * The binding's own error face and title (`SchemaRenderer`'s
  * `ElementApiDataSourcePanel`), drawn by a block that finds a list it cannot
  * read: the binding answered, but not with what the block was told to draw.
+ *
+ * As on that panel, the person who uses the page reads the title, in the page's
+ * language. `message` names the block's key and is for the person who builds the
+ * page: it goes to the console log, and only a design or preview surface draws it.
  */
 function BlockReadError({ message, className, testId }: { message: string; className?: string; testId: string }) {
   const { t } = useObjectTranslation();
+  const designing = usePreviewMode();
+  React.useEffect(() => {
+    console.warn(`[ObjectUI] ${message}`);
+  }, [message]);
   return (
     <div
       className={cn('my-2 rounded border border-red-500 bg-red-50 p-4 text-red-500', className)}
@@ -158,7 +166,7 @@ function BlockReadError({ message, className, testId }: { message: string; class
       <p className="font-medium">
         {t('element.component.apiUnreadable', { defaultValue: 'This component’s API data source could not be read' })}
       </p>
-      <p className="mt-1 text-sm">{message}</p>
+      {designing && <p className="mt-1 text-sm">{message}</p>}
     </div>
   );
 }
@@ -516,7 +524,7 @@ export function TileGridBlock({ schema, className }: BlockRendererProps) {
   const letterFallback = props.fallback === 'letter';
   return (
     <div
-      className={cn(gridClasses ? cn(gridClasses, 'gap-1') : '-ml-2 flex flex-wrap gap-1', className)}
+      className={cn(gridClasses ? cn(gridClasses, 'gap-1') : '-ms-2 flex flex-wrap gap-1', className)}
       data-testid="tile-grid-block"
     >
       {items.map((item, index) => {
@@ -912,7 +920,7 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
               ))}
               {actions && (
                 <TableCell
-                  className={cn(OBJECT_GRID_COMPACT_CELL_CLASS, 'w-px text-right')}
+                  className={cn(OBJECT_GRID_COMPACT_CELL_CLASS, 'w-px text-end')}
                   data-testid={`row-table-actions-${rowIndex}`}
                 >
                   <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} objectActions={objectActions} fallback={fallback} />
@@ -937,7 +945,7 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
                 />
               </div>
               {actions && (
-                <div className="-my-2 -mr-2 shrink-0" data-testid={`row-table-card-actions-${rowIndex}`}>
+                <div className="-my-2 -me-2 shrink-0" data-testid={`row-table-card-actions-${rowIndex}`}>
                   <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} objectActions={objectActions} fallback={fallback} face="card" part="menu" />
                 </div>
               )}

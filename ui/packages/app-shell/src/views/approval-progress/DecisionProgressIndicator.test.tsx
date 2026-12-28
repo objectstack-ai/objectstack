@@ -121,6 +121,21 @@ describe('DecisionProgressIndicator — the decision_progress shapes (objectui#1
     expect(production.parentElement).toBe(bar.nextElementSibling);
   });
 
+  it('names a group by the label the server gives it, else by its key', async () => {
+    await renderIndicator({
+      behavior: 'per_group',
+      got: 0,
+      need: 2,
+      groups: [
+        { group: 'finance', label: '财务', got: 0, need: 1, satisfied: false },
+        { group: 'legal', got: 0, need: 1, satisfied: false },
+      ],
+    });
+    expect(screen.getByText('财务 0/1')).toBeTruthy();
+    expect(screen.getByText('legal 0/1')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('finance');
+  });
+
   it('a tally past a dozen decisions is one continuous fill, not hairline ticks', async () => {
     const bar = await renderIndicator({ behavior: 'unanimous', got: 5, need: 20 });
 

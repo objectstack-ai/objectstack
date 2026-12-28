@@ -2,8 +2,8 @@
  * 日本語 (ja) — the lazy `grid-import` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/ja.ts`, holding only
- * the `grid.import` group, which `./index.ts` deep-merges into an i18next
- * instance when the import wizard opens.
+ * the `grid.import` and `console.identityImport` groups, which `./index.ts`
+ * deep-merges into an i18next instance when the import wizard opens.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
  *
@@ -64,6 +64,14 @@ const ja = {
       validateHint: "インポート前に全行をサーバーで検査します。",
       validatePassed: "{{ok}} 行すべてが有効です。",
       validateFailed: "有効 {{ok}} 行、エラー {{errors}} 行。",
+      validateAppMayFill: "次の空欄は、保存時にアプリが入力する場合があります: {{fields}}。空欄のまま残った行はインポートされません。",
+      documentTemplate: "テンプレートをダウンロード: {{name}}",
+      documentRowsNote: "ファイルの各行が明細（{{lines}}）1 件です。同じ「{{object}}」に属する行はまとめてインポートされ、1 行でも誤りがあると全体がインポートされません。",
+      documentReplaceNote: "ファイル内の「{{object}}」がすでに登録されている場合、登録済みの明細はすべてファイルの明細に置き換わります。ファイルに明細がないものは、登録済みの明細を保持します。",
+      documentOutcome: "インポートの内容:",
+      documentsRefused: "未インポート {{number}} 件",
+      linesDeleted: "{{number}} 件を削除",
+      documentWithRows: "{{document}}（{{from}}～{{to}} 行目）",
       errorRowPrefix: "{{row}} 行目: ",
       referenceNotFound: "「{{value}}」に一致するレコードがありません",
       referenceAmbiguous: "「{{value}}」は複数のレコードに一致します — 一意の値かレコード ID を使用してください",
@@ -101,11 +109,14 @@ const ja = {
       errorCount_other: "エラー {{count}} 件",
       undoImport: "インポートを取り消す",
       undoing: "取り消し中…",
+      undoingProgress: "取り消し中 {{processed}}/{{total}}…",
+      undoInterrupted: "取り消しは {{total}} 行中 {{processed}} 行で中断しました。もう一度取り消すと、残りの行から続けます。",
       undoConfirm: "このインポートを取り消しますか？作成されたレコードは削除され、更新されたレコードは以前の値に戻されます。",
       reverted: "取り消し済み",
       undoPartial: "{{count}} 行を取り消せませんでした。もう一度取り消すと、これらの行だけを再試行します。",
       undoPartial_one: "{{count}} 行を取り消せませんでした。もう一度取り消すと、この行だけを再試行します。",
       undoPartial_other: "{{count}} 行を取り消せませんでした。もう一度取り消すと、これらの行だけを再試行します。",
+      undoUnrecorded: "インポートを可能な範囲で取り消しました。ファイルの {{from}}～{{to}} 行目の書き込み中にインポートが中断されたため、これらの行のレコードにはインポートした値が残っている可能性があります。確認してください。",
       jobStatus: {
         pending: "待機中",
         running: "実行中",
@@ -185,11 +196,14 @@ const ja = {
       rowsCorrected_one: "{{count}} 行が修正されました",
       rowsCorrected_other: "{{count}} 行が修正されました",
       clickToFix: "— ハイライトされたセルをクリックしてインラインで修正。",
+      cellForRow: '{{row}} 行目の{{field}}',
       showingRows: "{{total}} 行中 {{shown}} 行を表示",
       importing: "インポート中… {{progress}}%",
       importComplete: "インポート完了",
       importPartial: "インポートは完了しましたが、エラーがあります",
       importFailed: "インポートに失敗しました",
+      importInterrupted: "インポートは完了前に中断されました。{{total}} 行中、少なくとも {{processed}} 行を処理しました。書き込み済みの行はそのまま残ります。それ以降の行はインポートされていない可能性があります。",
+      importInterruptedUndo: "このインポートは取り消せます。このダイアログをもう一度開き、「履歴」から「インポートを取り消す」を選んでください。",
       imported: "{{count}} 件インポートされました",
       skippedCount: "{{count}} 件スキップされました",
       moreErrors: "…他 {{count}} 件のエラー",
@@ -206,6 +220,57 @@ const ja = {
       requiredMark: "*",
       required: "必須",
       invalidType: "無効な{{type}}",
+    },
+  },
+  console: {
+    identityImport: {
+      policyTitle: "インポートしたユーザーのサインイン設定",
+      policy: {
+        auto: "自動（推奨）",
+        invite: "招待を送信",
+        temporary: "仮パスワード",
+        none: "パスワードなし（ID のみ）",
+      },
+      policyHint: {
+        auto: "連絡可能なユーザーには招待（メールまたは SMS）を送信し、連絡できないユーザーにはワンタイムパスワードを発行して結果画面に一度だけ表示します。メール／SMS サービスの有無にかかわらず利用できます。",
+        invite: "作成された全ユーザーにパスワード設定メール（電話番号のみの行には招待 SMS）を送信します。メール／SMS サービスの設定が必要で、連絡できない行は失敗します。",
+        temporary: "メール／SMS のないシステム向け: 作成された全ユーザーにワンタイムパスワードを発行し、結果画面に一度だけ表示します。初回サインイン時に変更が必須です。",
+        none: "ユーザーはまず電話 OTP、マジックリンク、またはパスワード再設定リンクでサインインし、その後自分でパスワードを設定します。",
+      },
+      passwordsNote: "仮パスワード — 一度だけ表示され、保存されません。今すぐ保存してください。各ユーザーは初回サインイン時に変更する必要があります。",
+      passwordsMore: "以降のエントリは省略されました — ダウンロードをご利用ください。",
+      positionsHint: "役職：役職のマシン名の列をマッピングできます（複数は「;」で区切ります）。各役職は Setup と同じルールで割り当てられます。存在しない役職や割り当て権限のない役職はその行にエラーとして表示され、ユーザーは作成されます。",
+      businessUnitHint: "ビジネスユニット：各ユーザーのビジネスユニットのコードまたは名前の列をマッピングできます。ユーザーはそのユニットに所属し、行の役職もそこで割り当てられます。存在しない、または複数のユニットが一致する場合はその行に表示され、ユニットも役職も割り当てられませんが、ユーザーは作成されます。",
+      managerHint: "上司：各ユーザーの上司を示す列をマッピングできます（メールアドレス、電話番号ログインが有効な場合は電話番号）。上司はすべての行の取り込み後に関連付けられるため、ファイルの後方にいる上司も有効です。見つからない、または関連付けできない上司はその行にエラーとして表示され、ユーザーは作成されます。",
+      passwordsDownload: "CSV をダウンロード",
+      deliveryTitle: "作成した各ユーザーのサインイン方法",
+      delivery: {
+        email: "メール招待",
+        sms: "SMS 招待",
+        temporary: "ワンタイムパスワード",
+      },
+      notSavedTitle: "取り込みましたが、行の一部は保存されませんでした",
+      notSaved: {
+        fields: "項目",
+        businessUnit: "ビジネスユニット",
+        positions: "役職",
+        manager: "上司",
+        notAllowed: "変更する権限がありません",
+        duplicate: "この値はすでに使用されています",
+        notFound: "見つかりません",
+        ambiguous: "複数のビジネスユニットが一致します",
+        switchedOff: "ビジネスユニットは無効になっています",
+        membershipEnded: "ユーザーは以前このビジネスユニットに所属していましたが、その所属は終了しています。再び所属させるには「有効終了日」を変更してください",
+        unitNotAssigned: "ビジネスユニットが割り当てられませんでした",
+        heldElsewhere: "追加されていません。「os migrate apply」でデータベースを更新するまで、ユーザーは 1 つの役職に 1 つのビジネスユニットでしか就けません。すでに別のビジネスユニットで割り当て済みです",
+        endedWithoutUnit: "追加されていません。「os migrate apply」でデータベースを更新するまで、ユーザーは 1 つの役職につき 1 つの割り当てしか持てません。ビジネスユニットの指定がない既存の割り当ては終了しています",
+        heldWithoutUnit: "すでに割り当て済みですが、ビジネスユニットの指定がありません",
+        assignmentEnded: "ユーザーは以前この役職に就いていましたが、その割り当ては終了しています。再び割り当てるには「有効終了」を変更してください",
+        assignmentNotStarted: "すでに割り当て済みですが、「有効開始」の日時になるまで始まりません",
+        laterStepFailed: "ユーザーはこの役職に就いていますが、保存後の処理が失敗しました",
+        unreadable: "セルを読み取れませんでした",
+      },
+      ignoredTitle: "保存されなかった列と、値があった行数",
     },
   },
 };

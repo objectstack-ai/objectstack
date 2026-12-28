@@ -35,6 +35,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Pay the lint graph's first load at collection: the protocol imports it inside a function body.
+import '@objectstack/lint';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 
@@ -321,5 +323,65 @@ describe('searchAll — a readable object is searched only on the fields the cal
         const caught = await rejection(() => protocol.searchAll({ q: 'Acme', context: MEMBER }));
         expect(caught).toBe(injected);
         expect(readCalls).toEqual([]);
+    });
+});
+
+// [#44973] The excerpt used to come from the first searchable field holding ANY
+// one typed word, so a search by mobile number showed the phone beside the hit.
+describe('searchAll — the excerpt comes from the field that holds the most of the typed words', () => {
+    const PHONE = '+1-628-377-7311';
+    const MOBILE = '+1-628-377-7312';
+    const contact: FixtureObject = {
+        name: 'contact',
+        label: 'contact',
+        fields: {
+            name: { name: 'name', label: 'Name', type: 'text' },
+            phone: { name: 'phone', label: 'Phone', type: 'phone' },
+            mobile: { name: 'mobile', label: 'Mobile', type: 'phone' },
+        },
+        searchableFields: ['name', 'phone', 'mobile'],
+    };
+    const ROW = { id: 'c1', name: 'Ada Lin', phone: PHONE, mobile: MOBILE };
+
+    async function excerptOf(
+        q: string,
+        opts: { row?: Record<string, unknown>; queryable?: string[]; searchableFields?: string[] } = {},
+    ): Promise<string | undefined> {
+        const { protocol } = harness({
+            readable: 'all',
+            objects: [{ ...contact, searchableFields: opts.searchableFields ?? contact.searchableFields }],
+            rows: { contact: [opts.row ?? ROW] },
+            ...(opts.queryable ? { getQueryableFields: async () => opts.queryable } : {}),
+        });
+        const result = await protocol.searchAll({ q, context: MEMBER });
+        // The hit itself never depends on which excerpt is chosen.
+        expect(result.hits.map((h) => [h.id, h.title])).toEqual([['c1', 'Ada Lin']]);
+        return result.hits[0].snippet;
+    }
+
+    it.each<[label: string, q: string, expected: string | undefined]>([
+        ['every word in the later field wins over some in the earlier one', '628 377 7312', MOBILE],
+        ['every word in the earlier field', '628 377 7311', PHONE],
+        ['one word held by one field', '7312', MOBILE],
+        ['one word held by both: the first in searchableFields order', '628', PHONE],
+        ['a tie of different words: the first in searchableFields order', 'ada 7312', 'Ada Lin'],
+        ['a repeated word counts once', 'ada Ada 7312 628', MOBILE],
+        ['letter case does not count against a field', 'ADA LIN 628', 'Ada Lin'],
+        ['a word after the eighth still counts', '1 1- 1-6 62 628 28 8- 377 7312', MOBILE],
+        ['a companion hit: no field holds the word', 'hnkj', undefined],
+    ])('%s', async (_label, q, expected) => {
+        expect(await excerptOf(q)).toBe(expected);
+    });
+
+    it('the tie follows searchableFields, not the order the fields are declared in', async () => {
+        expect(await excerptOf('628', { searchableFields: ['mobile', 'phone', 'name'] })).toBe(MOBILE);
+    });
+
+    it('a field withheld from the caller neither decides nor fills the excerpt', async () => {
+        // The double hands the withheld value back in the row, so these pins
+        // hold the choice itself, not the engine's stripping.
+        const queryable = ['id', 'name', 'phone'];
+        expect(await excerptOf('628 377 7312', { queryable })).toBe(PHONE);
+        expect(await excerptOf('7312', { queryable })).toBeUndefined();
     });
 });

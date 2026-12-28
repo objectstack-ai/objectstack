@@ -10,11 +10,11 @@
  * A keystroke in a master-detail header reaches the header's form even when
  * the page has other work pending at that instant (objectstack#28471).
  *
- * The form host's `input` listener (the scrape that feeds the line grids'
- * `parent`) runs BEFORE React's root listener, because the host sits inside
- * the React root. In a browser, the microtask checkpoint between those two
- * listeners flushed the scrape's update, which was sync priority, together
- * with the page's pending default-priority work. That render repainted the
+ * An `input` listener between the header and the React root runs BEFORE React's
+ * root listener. The form host had one, which fed the line grids' `parent`. In
+ * a browser, the microtask checkpoint between the two listeners flushed its
+ * update, which was sync priority, together with the page's pending
+ * default-priority work. That render repainted the
  * header input with its old controlled value, React's value tracker then saw
  * no change, and the keystroke never reached react-hook-form: the live
  * showcase page's Create failed "Project Name is required" with no request.
@@ -26,7 +26,7 @@
  * pending work is a page re-render scheduled just before the keystroke.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, act } from '@testing-library/react';
 import React from 'react';
 import { flushSync } from 'react-dom';
 import { registerAllFields } from '@object-ui/fields';
@@ -40,7 +40,9 @@ const INV_SCHEMA = { name: 'inv', fields: { status: { type: 'text', label: 'Stat
 
 const SCHEMA = {
   objectName: 'inv',
-  mode: 'create',
+  // A stored line: the lock the case reads is not judged on a new one (objectstack#45082).
+  mode: 'edit',
+  recordId: 'inv1',
   fields: ['status'],
   details: [
     {
@@ -57,7 +59,8 @@ const SCHEMA = {
 function dataSource() {
   return {
     getObjectSchema: vi.fn().mockResolvedValue(INV_SCHEMA),
-    find: vi.fn().mockResolvedValue({ data: [] }),
+    findOne: vi.fn().mockResolvedValue({ id: 'inv1', status: 'draft' }),
+    find: vi.fn().mockResolvedValue({ data: [{ id: 'l1', inv: 'inv1', product: 'Widget', qty: 6 }] }),
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
@@ -116,12 +119,10 @@ describe('MasterDetailForm — a header keystroke is never dropped (objectstack#
     const { container } = render(<Page ds={dataSource()} />);
     const status = await waitFor(() => {
       const el = container.querySelector('input[name="status"]') as HTMLInputElement | null;
-      if (!el) throw new Error('header not ready');
+      if (el?.value !== 'draft') throw new Error('header not ready');
       return el;
     });
     const qty = () => screen.getAllByLabelText('Qty')[0] as HTMLInputElement;
-    // A line (the grid draws no trailing entry row, objectstack#35507).
-    fireEvent.click(await waitFor(() => screen.getByTestId('line-items-add')));
     await waitFor(() => expect(qty().disabled).toBe(false));
 
     // The element right under the React root container: above the form host,
