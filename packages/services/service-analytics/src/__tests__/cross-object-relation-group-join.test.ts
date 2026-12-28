@@ -23,8 +23,8 @@
  * - the read scope and the tenant wall hold on the joined parent: a hidden
  *   parent never contributes its attribute, another tenant's parent never
  *   joins;
- * - the bind limit: 33,000 distinct FKs answered `DATABASE_ERROR` / 500 on the
- *   FK-expand (`too many SQL variables`) and answer 200 joined;
+ * - the bind limit: 33,000 distinct FKs, more than SQLite binds one by one,
+ *   answer the same rows on the FK-expand and joined;
  * - the base relation field's field-level read: a caller who may not read
  *   `line.opportunity` is refused the same 403 with the join wired as without
  *   it, and the engine itself refuses that caller a relation group request
@@ -296,10 +296,12 @@ describe('the bind limit: a lookup dimension over more distinct FKs than the dia
 
   const QUERY = { cube: dataset.name, dimensions: ['stage'], measures: ['line_count'] } as AnalyticsQuery;
 
-  it(`${N} distinct FKs: the FK-expand's id read is refused by the database (DATABASE_ERROR / 500)`, async () => {
+  it(`${N} distinct FKs: the FK-expand's id list is one bound value, and it answers the same rows`, async () => {
     const expanded = await pluginService(engine, false);
-    const err = await expanded.query(QUERY, ADMIN_A).then(() => null, (e: Error & { code?: string; status?: number }) => e);
-    expect({ code: err?.code, status: err?.status }).toEqual({ code: 'DATABASE_ERROR', status: 500 });
+    const { rows } = await expanded.query(QUERY, ADMIN_A);
+    expect(Object.fromEntries(rows.map((r) => [String(r.stage), Number(r.line_count)]))).toEqual({
+      won: N / 3, lost: N / 3, open: N / 3,
+    });
   });
 
   it(`${N} distinct FKs: joined, one statement, every line in its stage`, async () => {
