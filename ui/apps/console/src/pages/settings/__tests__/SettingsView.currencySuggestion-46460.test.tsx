@@ -148,7 +148,7 @@ describe('SettingsView: an empty default currency shows a suggestion that is not
     expect(note()).toHaveTextContent(say(COPY.currencySuggestedNote, 'CNY'));
     expect(note()).toHaveTextContent('not saved');
     // The first save can be final at once, and the line beside Confirm says so.
-    expect(note()).toHaveTextContent('If one is stored already, it is fixed from the moment you save.');
+    expect(note()).toHaveTextContent('If one has been entered already, it cannot be changed from the moment you save.');
     expect(confirm()).toHaveTextContent(say(COPY.currencySuggestedConfirm, 'CNY'));
     // A suggestion is not an edit: no unsaved bar, and nothing was written.
     expect(screen.queryByTestId('settings-unsaved-count')).toBeNull();

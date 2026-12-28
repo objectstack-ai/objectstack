@@ -184,11 +184,13 @@ describe('first-run checklist: a default currency nobody chose yet (objectstack#
   const note = (editor: HTMLElement) =>
     within(editor.querySelector<HTMLElement>('[data-settings-key="currency"]')!).queryByTestId('settings-field-note');
 
-  it('the suggestion fills the field, and the line under it says it is not saved and when the currency becomes fixed', () => {
+  it('the suggestion fills the field, and the line under it says when the currency can no longer be changed; the form\'s own line says it is not saved', () => {
     serve(saved(null), undefined, { browser: { language: 'zh-CN' }, locale: NO_LANGUAGE, specifiers: DECLARED });
     const editor = openForm();
     expect(field(editor, 'Default currency').value).toBe('CNY');
-    expect(note(editor)?.textContent).toBe(COPY.currencySuggestedNote.replace('{{currency}}', 'CNY'));
+    expect(note(editor)?.textContent).toBe(COPY.currencyUnsetNote);
+    expect(note(editor)?.textContent).not.toContain('not saved');
+    expect(within(editor).getByText(en.console.firstRunChecklist.organizationBasics.prefilled)).toBeTruthy();
     expect(putBodies()).toEqual([]);
   });
 

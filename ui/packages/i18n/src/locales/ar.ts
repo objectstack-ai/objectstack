@@ -3002,9 +3002,9 @@ const ar = {
       // objectstack#46460 — under a default currency that can still change: the
       // suggestion is not saved, and when the currency becomes fixed. Unset, the
       // first save can be final at once, so both unset lines say so.
-      currencySuggestedNote: '{{currency}} اقتراح بحسب لغتك ولم يُحفظ بعد. بعد الحفظ تصبح العملة الافتراضية ثابتة فور تخزين سعر صرف أو سجل في كائن فيه مبالغ محوَّلة. وإذا كان مثل هذا السجل مخزَّنًا من قبل، فإنها تصبح ثابتة من لحظة الحفظ.',
-      currencyUnsetNote: 'بعد الحفظ تصبح العملة الافتراضية ثابتة فور تخزين سعر صرف أو سجل في كائن فيه مبالغ محوَّلة. وإذا كان مثل هذا السجل مخزَّنًا من قبل، فإنها تصبح ثابتة من لحظة الحفظ.',
-      currencyChangeableNote: 'يمكن تغيير العملة الافتراضية إلى أن يُخزَّن أول سعر صرف أو أول سجل في كائن فيه مبالغ محوَّلة. وبعد ذلك تصبح ثابتة.',
+      currencySuggestedNote: '{{currency}} اقتراح بحسب لغتك ولم يُحفظ بعد. بعد حفظ العملة الافتراضية لا يمكن تغييرها متى أُدخل سعر صرف أو سجل فيه مبالغ محوَّلة. وإذا كان قد أُدخل شيء من ذلك من قبل، فلا يمكن تغييرها من لحظة الحفظ.',
+      currencyUnsetNote: 'بعد حفظ العملة الافتراضية لا يمكن تغييرها متى أُدخل سعر صرف أو سجل فيه مبالغ محوَّلة. وإذا كان قد أُدخل شيء من ذلك من قبل، فلا يمكن تغييرها من لحظة الحفظ.',
+      currencyChangeableNote: 'يمكن تغيير العملة الافتراضية إلى أن يُدخَل سعر صرف أو سجل فيه مبالغ محوَّلة. وبعد ذلك لا يمكن تغييرها.',
       currencySuggestedConfirm: 'تأكيد {{currency}}',
       savedBeneathPin: "توجد أيضًا قيمة محفوظة هنا. تظل قيمة متغير البيئة سارية، وتعود القيمة المحفوظة إذا أُزيل المتغير.",
       clearSaved: "مسح القيمة المحفوظة",
@@ -3047,7 +3047,7 @@ const ar = {
     },
     firstRunChecklist: {
       title: "جهّز نظامك",
-      description: "ما ينبغي إعداده قبل أن يبدأ زملاؤك. يمكن تغيير كل عنصر لاحقًا في الإعداد.",
+      description: "ما ينبغي إعداده قبل أن يبدأ زملاؤك. يمكن تغيير كل عنصر لاحقًا في الإعداد، ما عدا العملة الافتراضية.",
       progress: "اكتمل {{done}} من {{total}}",
       dismiss: "إخفاء القائمة",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.

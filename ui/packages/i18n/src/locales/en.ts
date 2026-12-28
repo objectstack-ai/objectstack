@@ -3108,9 +3108,9 @@ const en = {
       // objectstack#46460 — under a default currency that can still change: the
       // suggestion is not saved, and when the currency becomes fixed. Unset, the
       // first save can be final at once, so both unset lines say so.
-      currencySuggestedNote: '{{currency}} is a suggestion from your language and is not saved yet. Once saved, the default currency is fixed as soon as an exchange rate, or a record in an object with converted amounts, is stored. If one is stored already, it is fixed from the moment you save.',
-      currencyUnsetNote: 'Once saved, the default currency is fixed as soon as an exchange rate, or a record in an object with converted amounts, is stored. If one is stored already, it is fixed from the moment you save.',
-      currencyChangeableNote: 'The default currency can be changed until the first exchange rate, or the first record in an object with converted amounts, is stored. From then on it is fixed.',
+      currencySuggestedNote: '{{currency}} is a suggestion from your language and is not saved yet. After you save the default currency, it cannot be changed once an exchange rate, or a record with converted amounts, has been entered. If one has been entered already, it cannot be changed from the moment you save.',
+      currencyUnsetNote: 'After you save the default currency, it cannot be changed once an exchange rate, or a record with converted amounts, has been entered. If one has been entered already, it cannot be changed from the moment you save.',
+      currencyChangeableNote: 'The default currency can be changed until an exchange rate, or a record with converted amounts, is entered. After that it cannot be changed.',
       currencySuggestedConfirm: 'Confirm {{currency}}',
       // The clear under a pinned row that has a value stored beneath the pin
       // (objectstack#30665): it clears the saved value, never "deletes" it, and
@@ -3188,7 +3188,7 @@ const en = {
     // that is done shows its value alone, so it has no `done` line here.
     firstRunChecklist: {
       title: 'Get your system ready',
-      description: 'What to set up before your colleagues start. Every item can be changed later in Setup.',
+      description: 'What to set up before your colleagues start. Every item except the default currency can be changed later in Setup.',
       progress: '{{done}} of {{total}} done',
       dismiss: 'Hide checklist',
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.

@@ -2802,9 +2802,9 @@ const fr = {
       // objectstack#46460 — under a default currency that can still change: the
       // suggestion is not saved, and when the currency becomes fixed. Unset, the
       // first save can be final at once, so both unset lines say so.
-      currencySuggestedNote: '{{currency}} est une suggestion d’après votre langue et n’est pas encore enregistrée. Une fois enregistrée, la devise par défaut est fixée dès qu’un taux de change, ou un enregistrement dans un objet à montants convertis, est stocké. S’il en existe déjà un, elle est fixée dès l’enregistrement.',
-      currencyUnsetNote: 'Une fois enregistrée, la devise par défaut est fixée dès qu’un taux de change, ou un enregistrement dans un objet à montants convertis, est stocké. S’il en existe déjà un, elle est fixée dès l’enregistrement.',
-      currencyChangeableNote: 'La devise par défaut peut être modifiée jusqu’à ce que le premier taux de change, ou le premier enregistrement dans un objet à montants convertis, soit stocké. Elle est ensuite fixée.',
+      currencySuggestedNote: '{{currency}} est une suggestion d’après votre langue et n’est pas encore enregistrée. Une fois enregistrée, la devise par défaut ne peut plus être modifiée dès qu’un taux de change, ou un enregistrement avec des montants convertis, a été saisi. S’il en existe déjà un, elle ne peut plus être modifiée dès l’enregistrement.',
+      currencyUnsetNote: 'Une fois enregistrée, la devise par défaut ne peut plus être modifiée dès qu’un taux de change, ou un enregistrement avec des montants convertis, a été saisi. S’il en existe déjà un, elle ne peut plus être modifiée dès l’enregistrement.',
+      currencyChangeableNote: 'La devise par défaut peut être modifiée tant qu’aucun taux de change ni aucun enregistrement avec des montants convertis n’a été saisi. Ensuite, elle ne peut plus être modifiée.',
       currencySuggestedConfirm: 'Confirmer {{currency}}',
       savedBeneathPin: "Une valeur est aussi enregistrée ici. La valeur de la variable d'environnement reste en vigueur ; la valeur enregistrée s'appliquera de nouveau si la variable est retirée.",
       clearSaved: "Effacer la valeur enregistrée",
@@ -2847,7 +2847,7 @@ const fr = {
     },
     firstRunChecklist: {
       title: "Préparez votre système",
-      description: "Ce qu’il faut configurer avant que vos collègues commencent. Chaque élément peut être modifié plus tard dans Configuration.",
+      description: "Ce qu’il faut configurer avant que vos collègues commencent. Chaque élément, sauf la devise par défaut, peut être modifié plus tard dans Configuration.",
       progress: "{{done}} sur {{total}} terminés",
       dismiss: "Masquer la liste",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.

@@ -2806,9 +2806,9 @@ const es = {
       // objectstack#46460 — under a default currency that can still change: the
       // suggestion is not saved, and when the currency becomes fixed. Unset, the
       // first save can be final at once, so both unset lines say so.
-      currencySuggestedNote: '{{currency}} es una sugerencia según su idioma y aún no está guardada. Una vez guardada, la moneda predeterminada queda fija en cuanto se almacena un tipo de cambio o un registro en un objeto con importes convertidos. Si ya hay uno almacenado, queda fija desde el momento en que guarde.',
-      currencyUnsetNote: 'Una vez guardada, la moneda predeterminada queda fija en cuanto se almacena un tipo de cambio o un registro en un objeto con importes convertidos. Si ya hay uno almacenado, queda fija desde el momento en que guarde.',
-      currencyChangeableNote: 'La moneda predeterminada puede cambiarse hasta que se almacene el primer tipo de cambio o el primer registro en un objeto con importes convertidos. A partir de entonces queda fija.',
+      currencySuggestedNote: '{{currency}} es una sugerencia según su idioma y aún no está guardada. Una vez guardada, la moneda predeterminada no se puede cambiar en cuanto se haya introducido un tipo de cambio o un registro con importes convertidos. Si ya se ha introducido alguno, no se puede cambiar desde el momento en que guarde.',
+      currencyUnsetNote: 'Una vez guardada, la moneda predeterminada no se puede cambiar en cuanto se haya introducido un tipo de cambio o un registro con importes convertidos. Si ya se ha introducido alguno, no se puede cambiar desde el momento en que guarde.',
+      currencyChangeableNote: 'La moneda predeterminada se puede cambiar hasta que se introduzca un tipo de cambio o un registro con importes convertidos. Después ya no se puede cambiar.',
       currencySuggestedConfirm: 'Confirmar {{currency}}',
       savedBeneathPin: "También hay un valor guardado aquí. El valor de la variable de entorno sigue vigente; el guardado vuelve a aplicarse si se quita la variable.",
       clearSaved: "Borrar el valor guardado",
@@ -2851,7 +2851,7 @@ const es = {
     },
     firstRunChecklist: {
       title: "Prepare su sistema",
-      description: "Lo que conviene configurar antes de que empiecen sus compañeros. Cada elemento se puede cambiar más tarde en Configuración.",
+      description: "Lo que conviene configurar antes de que empiecen sus compañeros. Cada elemento, salvo la moneda predeterminada, se puede cambiar más tarde en Configuración.",
       progress: "{{done}} de {{total}} completados",
       dismiss: "Ocultar lista",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.

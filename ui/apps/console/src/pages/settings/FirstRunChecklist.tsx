@@ -168,14 +168,19 @@ function currentValue(resolved: ResolvedSettingValue): string {
   return value === null || value === undefined ? '' : String(value);
 }
 
-/** The line under the basics form's currency while it can still change; see {@link currencyChoiceNote}. */
+/**
+ * The line under the basics form's currency while it can still change; see
+ * {@link currencyChoiceNote}. The form's own line above Save already says that
+ * suggested values are not saved, so this one says only what is particular to
+ * the currency: when it can no longer be changed.
+ */
 function currencyNote(
   field: ChecklistField,
   shown: string,
   t: (key: string, options?: Record<string, unknown>) => string,
 ): string | undefined {
   if (field.key !== CURRENCY_KEY) return undefined;
-  return currencyChoiceNote({ set: field.set, suggestion: field.offer, shown, pinned: !!field.resolved.locked }, t);
+  return currencyChoiceNote({ set: field.set, shown, pinned: !!field.resolved.locked }, t);
 }
 
 /** One row of the list: its mark, its title and line, its action, and an optional editor below. */

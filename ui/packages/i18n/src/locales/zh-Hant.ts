@@ -2625,9 +2625,9 @@ const zhHant = {
       // objectstack#46460 — under a default currency that can still change: the
       // suggestion is not saved, and when the currency becomes fixed. Unset, the
       // first save can be final at once, so both unset lines say so.
-      currencySuggestedNote: '{{currency}} 是根據您的語言給出的建議，尚未儲存。預設貨幣儲存後，一旦存入匯率，或在帶換算金額的物件中存入記錄，即告固定。如果此類記錄已經存在，則從儲存的那一刻起固定。',
-      currencyUnsetNote: '預設貨幣儲存後，一旦存入匯率，或在帶換算金額的物件中存入記錄，即告固定。如果此類記錄已經存在，則從儲存的那一刻起固定。',
-      currencyChangeableNote: '在存入第一條匯率，或在帶換算金額的物件中存入第一條記錄之前，預設貨幣還可以修改，此後即固定。',
+      currencySuggestedNote: '{{currency}} 是按你的語言給出的建議，還沒有儲存。預設貨幣儲存後，只要錄入過匯率或帶換算金額的記錄，就不能再改。如果已經錄入過，儲存後馬上不能改。',
+      currencyUnsetNote: '預設貨幣儲存後，只要錄入過匯率或帶換算金額的記錄，就不能再改。如果已經錄入過，儲存後馬上不能改。',
+      currencyChangeableNote: '在錄入匯率或帶換算金額的記錄之前，預設貨幣還可以改。錄入之後就不能再改。',
       currencySuggestedConfirm: '確認使用 {{currency}}',
       savedBeneathPin: '此處還儲存著一個值。環境變數的值仍然生效；移除該變數後，儲存的值會重新生效。',
       clearSaved: '清除儲存的值',
@@ -2670,7 +2670,7 @@ const zhHant = {
     },
     firstRunChecklist: {
       title: '完成初始設定',
-      description: '同事開始使用之前，先設定好這幾項。每一項之後都可以在系統設定中修改。',
+      description: '同事開始使用之前，先設定好這幾項。除預設貨幣外，每一項之後都可以在系統設定中修改。',
       progress: '已完成 {{done}}/{{total}}',
       dismiss: '隱藏清單',
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.

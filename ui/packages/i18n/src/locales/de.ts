@@ -2738,9 +2738,9 @@ const de = {
       // objectstack#46460 — under a default currency that can still change: the
       // suggestion is not saved, and when the currency becomes fixed. Unset, the
       // first save can be final at once, so both unset lines say so.
-      currencySuggestedNote: '{{currency}} ist ein Vorschlag anhand Ihrer Sprache und noch nicht gespeichert. Nach dem Speichern steht die Standardwährung fest, sobald ein Wechselkurs oder ein Datensatz in einem Objekt mit umgerechneten Beträgen gespeichert ist. Ist ein solcher bereits gespeichert, steht sie ab dem Speichern fest.',
-      currencyUnsetNote: 'Nach dem Speichern steht die Standardwährung fest, sobald ein Wechselkurs oder ein Datensatz in einem Objekt mit umgerechneten Beträgen gespeichert ist. Ist ein solcher bereits gespeichert, steht sie ab dem Speichern fest.',
-      currencyChangeableNote: 'Die Standardwährung kann geändert werden, bis der erste Wechselkurs oder der erste Datensatz in einem Objekt mit umgerechneten Beträgen gespeichert ist. Danach steht sie fest.',
+      currencySuggestedNote: '{{currency}} ist ein Vorschlag anhand Ihrer Sprache und noch nicht gespeichert. Nach dem Speichern lässt sich die Standardwährung nicht mehr ändern, sobald ein Wechselkurs oder ein Datensatz mit umgerechneten Beträgen erfasst wurde. Wurde bereits einer erfasst, lässt sie sich ab dem Speichern nicht mehr ändern.',
+      currencyUnsetNote: 'Nach dem Speichern lässt sich die Standardwährung nicht mehr ändern, sobald ein Wechselkurs oder ein Datensatz mit umgerechneten Beträgen erfasst wurde. Wurde bereits einer erfasst, lässt sie sich ab dem Speichern nicht mehr ändern.',
+      currencyChangeableNote: 'Die Standardwährung lässt sich ändern, bis ein Wechselkurs oder ein Datensatz mit umgerechneten Beträgen erfasst wird. Danach lässt sie sich nicht mehr ändern.',
       currencySuggestedConfirm: '{{currency}} bestätigen',
       savedBeneathPin: "Hier ist zusätzlich ein Wert gespeichert. Der Wert der Umgebungsvariable bleibt wirksam; der gespeicherte gilt wieder, sobald die Variable entfernt wird.",
       clearSaved: "Gespeicherten Wert leeren",
@@ -2783,7 +2783,7 @@ const de = {
     },
     firstRunChecklist: {
       title: "System einrichten",
-      description: "Was Sie einrichten sollten, bevor Ihre Kollegen loslegen. Jeder Punkt lässt sich später in Setup ändern.",
+      description: "Was Sie einrichten sollten, bevor Ihre Kollegen loslegen. Jeder Punkt außer der Standardwährung lässt sich später in Setup ändern.",
       progress: "{{done}} von {{total}} erledigt",
       dismiss: "Checkliste ausblenden",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.

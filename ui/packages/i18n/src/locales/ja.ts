@@ -2740,9 +2740,9 @@ const ja = {
       // objectstack#46460 — under a default currency that can still change: the
       // suggestion is not saved, and when the currency becomes fixed. Unset, the
       // first save can be final at once, so both unset lines say so.
-      currencySuggestedNote: '{{currency}} はお使いの言語からの提案で、まだ保存されていません。既定の通貨は、保存後、為替レートまたは換算金額を持つオブジェクトのレコードが保存された時点で固定されます。そのようなレコードがすでにある場合は、保存した時点で固定されます。',
-      currencyUnsetNote: '既定の通貨は、保存後、為替レートまたは換算金額を持つオブジェクトのレコードが保存された時点で固定されます。そのようなレコードがすでにある場合は、保存した時点で固定されます。',
-      currencyChangeableNote: '既定の通貨は、最初の為替レート、または換算金額を持つオブジェクトの最初のレコードが保存されるまで変更できます。それ以降は固定されます。',
+      currencySuggestedNote: '{{currency}} はお使いの言語からの提案で、まだ保存されていません。既定の通貨は、保存した後、為替レートまたは換算金額のあるレコードが入力されると変更できなくなります。すでに入力されている場合は、保存した時点で変更できなくなります。',
+      currencyUnsetNote: '既定の通貨は、保存した後、為替レートまたは換算金額のあるレコードが入力されると変更できなくなります。すでに入力されている場合は、保存した時点で変更できなくなります。',
+      currencyChangeableNote: '既定の通貨は、為替レートまたは換算金額のあるレコードが入力されるまで変更できます。入力された後は変更できません。',
       currencySuggestedConfirm: '{{currency}} で確定',
       savedBeneathPin: "ここにも値が保存されています。環境変数の値が引き続き有効で、変数を削除すると保存された値が再び適用されます。",
       clearSaved: "保存された値をクリア",
@@ -2785,7 +2785,7 @@ const ja = {
     },
     firstRunChecklist: {
       title: "システムの準備",
-      description: "同僚が使い始める前に設定しておく項目です。どの項目も後から「セットアップ」で変更できます。",
+      description: "同僚が使い始める前に設定しておく項目です。既定の通貨を除き、どの項目も後から「セットアップ」で変更できます。",
       progress: "{{total}} 件中 {{done}} 件完了",
       dismiss: "チェックリストを非表示",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.

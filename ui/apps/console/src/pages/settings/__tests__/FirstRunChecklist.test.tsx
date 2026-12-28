@@ -1751,7 +1751,7 @@ describe('rows that are done are folded away, so the card keeps the screen for t
 
 describe('above Home\'s page, two rows left or fewer: the card folds to one line', () => {
   const card = () => screen.getByTestId('first-run-checklist');
-  const DESCRIPTION = 'What to set up before your colleagues start. Every item can be changed later in Setup.';
+  const DESCRIPTION = 'What to set up before your colleagues start. Every item except the default currency can be changed later in Setup.';
   /** Mail delivers and a colleague is in: only the basics are left. */
   function onlyBasicsLeft() {
     mailValues = DELIVERING_MAIL();

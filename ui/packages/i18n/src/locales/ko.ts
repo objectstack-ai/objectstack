@@ -2738,9 +2738,9 @@ const ko = {
       // objectstack#46460 — under a default currency that can still change: the
       // suggestion is not saved, and when the currency becomes fixed. Unset, the
       // first save can be final at once, so both unset lines say so.
-      currencySuggestedNote: '{{currency}}은(는) 사용 중인 언어를 바탕으로 한 제안이며 아직 저장되지 않았습니다. 기본 통화는 저장한 뒤 환율이 저장되거나 환산 금액이 있는 개체에 레코드가 저장되는 즉시 고정됩니다. 그런 레코드가 이미 있으면 저장하는 순간부터 고정됩니다.',
-      currencyUnsetNote: '기본 통화는 저장한 뒤 환율이 저장되거나 환산 금액이 있는 개체에 레코드가 저장되는 즉시 고정됩니다. 그런 레코드가 이미 있으면 저장하는 순간부터 고정됩니다.',
-      currencyChangeableNote: '기본 통화는 첫 환율이 저장되거나 환산 금액이 있는 개체에 첫 레코드가 저장되기 전까지 변경할 수 있습니다. 그 이후에는 고정됩니다.',
+      currencySuggestedNote: '{{currency}}은(는) 사용 중인 언어를 바탕으로 한 제안이며 아직 저장되지 않았습니다. 기본 통화는 저장한 뒤 환율이나 환산 금액이 있는 레코드가 입력되면 변경할 수 없습니다. 이미 입력되어 있다면 저장하는 즉시 변경할 수 없습니다.',
+      currencyUnsetNote: '기본 통화는 저장한 뒤 환율이나 환산 금액이 있는 레코드가 입력되면 변경할 수 없습니다. 이미 입력되어 있다면 저장하는 즉시 변경할 수 없습니다.',
+      currencyChangeableNote: '기본 통화는 환율이나 환산 금액이 있는 레코드가 입력되기 전까지 변경할 수 있습니다. 입력된 뒤에는 변경할 수 없습니다.',
       currencySuggestedConfirm: '{{currency}} 확인',
       savedBeneathPin: "여기에도 값이 저장되어 있습니다. 환경 변수 값이 계속 적용되며, 변수를 제거하면 저장된 값이 다시 적용됩니다.",
       clearSaved: "저장된 값 지우기",
@@ -2783,7 +2783,7 @@ const ko = {
     },
     firstRunChecklist: {
       title: "시스템 준비하기",
-      description: "동료가 사용을 시작하기 전에 설정해 둘 항목입니다. 모든 항목은 나중에 설정에서 변경할 수 있습니다.",
+      description: "동료가 사용을 시작하기 전에 설정해 둘 항목입니다. 기본 통화를 제외한 모든 항목은 나중에 설정에서 변경할 수 있습니다.",
       progress: "{{total}}개 중 {{done}}개 완료",
       dismiss: "체크리스트 숨기기",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
