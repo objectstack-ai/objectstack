@@ -227,6 +227,16 @@ function blobTexts(root, shas) {
   return texts;
 }
 
+/**
+ * In a CI clone (`scripts/ci/fetch-history.sh`, `--filter=blob:none`) the base
+ * side of a diff is not there, and `cat-file` fetches each blob it misses in a
+ * request of its own. `git diff` asks for all it misses in one, so it goes
+ * first; its output is not read. In a complete clone it only costs the diff.
+ */
+function fetchDiffBlobs(root, base, head) {
+  git(root, ['diff', '--numstat', '--no-renames', base, head]);
+}
+
 /** The nearest directory above `file` that holds a tracked manifest, or null for a file only the root owns. */
 function manifestDir(file, manifests) {
   for (let dir = path.posix.dirname(file); dir !== '.'; dir = path.posix.dirname(dir)) if (manifests.has(`${dir}/package.json`)) return dir;
@@ -253,6 +263,7 @@ export function classifyDiff({ root = REPO_ROOT, base, head = 'HEAD' }) {
   const comparable = ({ file, dir, oldMode, mode, status }) =>
     dir !== null && !TEST_FILE.test(file) && COMMENTED_SOURCE.test(file) && status === 'M' && oldMode === mode && mode.startsWith('100');
   const naming = stemsNamedInCode(root, [...new Set(changes.filter((c) => c.dir && TEST_FILE.test(c.file)).map((c) => stemOf(c.file)))]);
+  if (changes.some(comparable)) fetchDiffBlobs(root, base, head);
   const texts = blobTexts(root, [...new Set(changes.filter(comparable).flatMap((c) => [c.oldSha, c.sha]))]);
   const files = [];
   for (const change of changes) {
