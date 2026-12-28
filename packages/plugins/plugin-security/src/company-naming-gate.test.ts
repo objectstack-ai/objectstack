@@ -82,10 +82,11 @@ async function boot({ record = { id: 'a1', owner_id: 'u9', owning_company_id: 'e
   const plugin = new SecurityPlugin({ fallbackPermissionSet: 'member_default' });
   await plugin.init(ctx);
   await plugin.start(ctx);
-  const run = async (opCtx: any): Promise<'reached'> => {
+  const run = async (opCtx: any, inside?: () => Promise<unknown>): Promise<'reached'> => {
     let reached = false;
     await middleware(opCtx, async () => {
       reached = true;
+      await inside?.();
       const seam = opCtx.postHookWriteImageCheck;
       if (seam) { seam.honoured = true; await seam.evaluate([]); }
     });
@@ -93,14 +94,18 @@ async function boot({ record = { id: 'a1', owner_id: 'u9', owning_company_id: 'e
     return 'reached';
   };
   const as = (userId: string, more: Row = {}) => ({ userId, tenantId: 'org-1', positions: [], permissions: [], ...more });
+  const moving = (who: string, to: string, more: Row = {}) => ({
+    object: 'account', operation: 'update', data: { owning_company_id: to }, options: { where: { id: 'a1' }, [MOVE_OWNING_COMPANY]: true }, context: as(who, more),
+  });
   return {
     find,
     hide: () => { visible = false; },
     create: (who: string, data: unknown, more: Row = {}, object = 'account') => run({ object, operation: 'insert', data, options: {}, context: as(who, more) }),
     createAs: (context: unknown, data: unknown, object = 'account') => run({ object, operation: 'insert', data, options: {}, context }),
-    move: (who: string, to: string, more: Row = {}) => run({
-      object: 'account', operation: 'update', data: { owning_company_id: to }, options: { where: { id: 'a1' }, [MOVE_OWNING_COMPANY]: true }, context: as(who, more),
-    }),
+    move: (who: string, to: string, more: Row = {}) => run(moving(who, to, more)),
+    /** The move an app's own code makes as the caller, from inside a create of theirs. */
+    moveInACreate: (who: string, to: string) =>
+      run({ object: 'account', operation: 'insert', data: { name: 'n' }, options: {}, context: as(who) }, () => run(moving(who, to))),
     preview: (who: string, rows: Row[], more: Row = {}) => preview('account', 'insert', as(who, more), rows, rows),
   };
 }
@@ -202,8 +207,12 @@ describe('[#46272] the companies a move goes between', () => {
   });
 
   it('answers not found for a record the caller cannot read', async () => {
-    const { move, hide } = await boot();
+    const { move, moveInACreate, hide } = await boot();
+    expect(await refusal(moveInACreate('chen', 'south'))).toMatchObject(DENIED);
     hide();
-    expect(await refusal(move('chen', 'south'))).toMatchObject({ code: 'RECORD_NOT_FOUND' });
+    expect(await refusal(move('chen', 'south'))).toMatchObject({ code: 'RECORD_NOT_FOUND', status: 404 });
+    // The row question the middleware puts to a write the caller addressed is not
+    // put to one inside it, so here the step's own read gives the answer.
+    expect(await refusal(moveInACreate('chen', 'south'))).toMatchObject({ code: 'RECORD_NOT_FOUND', status: 404 });
   });
 });
