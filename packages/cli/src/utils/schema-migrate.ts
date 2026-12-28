@@ -81,6 +81,7 @@ import {
   TELEMETRY_DATASOURCE,
 } from './telemetry-datasource.js';
 import { oneShotEnvCredentials } from './one-shot-env-credentials.js';
+import { NamedDatabaseGuardPlugin } from './named-database-guard.js';
 
 export type { PendingSchemaWork };
 
@@ -1138,6 +1139,8 @@ export async function bootSchemaStack(
      * `databaseUrl` resolves the declaration itself and needs nothing here.
      */
     databaseUrlDatasource?: string;
+    /** [#46604] `databaseUrl` was resolved from the project (`StandaloneStackConfig.databaseUrlFromProject`); same one caller. */
+    databaseUrlFromProject?: boolean;
     /**
      * Service plugins to register after the data stack (driver/metadata/
      * objectql/app) and before start — e.g. `os migrate files-to-references`
@@ -1406,6 +1409,7 @@ export async function bootSchemaStack(
     projectRoot,
     ...(opts.databaseUrl ? { databaseUrl: opts.databaseUrl } : {}),
     ...(opts.databaseUrlDatasource ? { databaseUrlDatasource: opts.databaseUrlDatasource } : {}),
+    ...(opts.databaseUrlFromProject ? { databaseUrlFromProject: true } : {}),
   };
   const resolvedDatabase = resolveStandaloneDatabase(databaseInput);
 
@@ -1598,6 +1602,11 @@ export async function bootSchemaStack(
   ) {
     await kernel.use(new DeclaredDatasourceConnectionPlugin({ readOnlyProbe: opts.readOnlyProbe === true }) as any);
   }
+  // [#46604] Last, so it judges the installed mapping: refuses, before the
+  // first table is touched, to report one database and change another.
+  await kernel.use(new NamedDatabaseGuardPlugin(
+    (a, b) => distinctDatabaseDrivers([a as SqlDriverLike, b as SqlDriverLike]).length === 1,
+  ) as any);
   await runtime.start();
 
   // #13332 — the kernel bootstrap is over, and with it the window the

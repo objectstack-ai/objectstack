@@ -11,6 +11,7 @@ import {
 } from '@objectstack/service-datasource';
 import type { SqliteAbsentFileMode } from '@objectstack/driver-sql';
 import { contributeCodeDatasourceNames } from './code-datasource-names.js';
+import { recordOperatorNamedDatabase } from './operator-named-database.js';
 
 /**
  * DefaultDatasourcePlugin — the `default` datasource as a DECLARATION
@@ -122,6 +123,15 @@ export interface DefaultDatasourcePluginOptions {
    * `--database`): that URL brings its own credentials.
    */
   credentialDatasource?: string;
+  /**
+   * The URL this `default` opens, when an OPERATOR named it (`--database`,
+   * `OS_DATABASE_URL`, a host's own `databaseUrl`). It then wins over the
+   * default datasource the project declares: `AppPlugin` routes what a
+   * `{ default: true }` mapping rule covers here (`operator-named-database.ts`).
+   * ⛔ Never set for a URL the project itself resolved to: its declared
+   * default, or its default database file. Never printed: it carries its password.
+   */
+  operatorNamedUrl?: string;
 }
 
 export class DefaultDatasourcePlugin implements Plugin {
@@ -140,6 +150,7 @@ export class DefaultDatasourcePlugin implements Plugin {
   private readonly sqliteAbsentFile?: SqliteAbsentFileMode;
   private readonly factory?: IDatasourceDriverFactory;
   private readonly credentialDatasource?: string;
+  private readonly operatorNamedUrl?: string;
   /** The init()-time local connection service — held for destroy()'s teardown. */
   private connection?: DatasourceConnectionService;
 
@@ -149,6 +160,7 @@ export class DefaultDatasourcePlugin implements Plugin {
     this.sqliteAbsentFile = opts.sqliteAbsentFile;
     this.factory = opts.factory;
     this.credentialDatasource = opts.credentialDatasource;
+    this.operatorNamedUrl = opts.operatorNamedUrl;
   }
 
   private record(): ConnectableDatasource {
@@ -170,6 +182,12 @@ export class DefaultDatasourcePlugin implements Plugin {
     // it as the admin door does. Before the connect, which may throw: whatever
     // the connect's outcome, `start()` still lists `default` as code below.
     contributeCodeDatasourceNames(ctx, ['default']);
+
+    // [#46604] Before the connect as well: a degraded boot must not send the
+    // objects to the declared datasource because the named one did not open.
+    const operatorNamed = this.operatorNamedUrl === undefined
+      ? undefined
+      : recordOperatorNamedDatabase(ctx, this.operatorNamedUrl);
 
     // The credential slot of the datasource this `default` was declared as.
     // Same switch and same derivation as every other code datasource; the
@@ -214,6 +232,7 @@ export class DefaultDatasourcePlugin implements Plugin {
       ...(credentialDatasource !== undefined ? { credentialDatasource } : {}),
       context: { origin: 'code', trigger: 'declared-auto' },
     });
+    if (operatorNamed) operatorNamed.opened = result.status === 'connected';
     if (result.status === 'skipped-no-infra') {
       // A kernel with no data engine has nothing to connect a driver INTO —
       // not an error (metadata-only hosts exist), but worth a trace.
