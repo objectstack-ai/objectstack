@@ -181,6 +181,7 @@ const de = {
     serverFault: 'Die Aktion wurde wegen eines Fehlers auf dem Server nicht abgeschlossen. Versuchen Sie es erneut. Wenn es weiterhin fehlschlägt, wenden Sie sich an Ihren Administrator.',
     recordStillLoading: 'Dieser Datensatz wird noch geladen. Versuchen Sie es in einem Moment erneut.',
     notRunInPreview: 'Aktionen werden nur auf der echten Seite ausgeführt, nicht in dieser Vorschau.',
+    notRunInDesignMode: 'Diese Aktion wird im Designmodus nicht ausgeführt.',
     serviceUnavailable: 'Diese Aktion benötigt einen Dienst, der in diesem System nicht verfügbar ist. Wenden Sie sich an Ihren Administrator.',
     printInBrowser: 'Das Drucken in eine Datei ist hier nicht eingerichtet, deshalb wurde diese Seite geöffnet: Drucken Sie sie aus Ihrem Browser.',
     selectExactlyOneRow: 'Diese Aktion gilt für einen einzelnen Datensatz – wählen Sie genau eine Zeile aus.',

@@ -11,7 +11,7 @@
 import { Routes, Route, Navigate, matchRoutes, useNavigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense, useMemo, createElement, type ComponentType, type ReactNode } from 'react';
 import { useAssistant } from '../assistant/assistantBus.js';
-import { LazyModalForm } from '../views/lazyFormSurfaces.js';
+import { DesignModeRecordForm } from '../views/designModeRecords.js';
 import { RecordFormOpening } from './RecordFormOpening.js';
 import { ConsoleFormOwnerLine } from '../views/consoleFormOwnerLine.js';
 import { FormCompanyFieldHost } from '../views/consoleFormCompanyField.js';
@@ -2013,7 +2013,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
             // objectstack#35403 — an edit draws the record's owner read-only,
             // with Change Owner beside it where the caller may transfer it.
             <ConsoleFormOwnerLine>
-            <LazyModalForm
+            <DesignModeRecordForm
               key={`${formObjectDef.name}:${editingRecord?.id || 'new'}`}
               lockedBy={formLockedBy}
               // The definition this host already holds, so the dialog opens at
@@ -2102,7 +2102,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
               dataSource={formDataSource ?? undefined}
             >
               <RouteSlotShown onShownChange={setRecordFormCodeDrawn} />
-            </LazyModalForm>
+            </DesignModeRecordForm>
             </ConsoleFormOwnerLine>
           )}
       </ConsoleLayout>

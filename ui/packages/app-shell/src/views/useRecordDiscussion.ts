@@ -37,6 +37,7 @@ import type { TranslateFn } from '@object-ui/i18n';
 import type { DataSource, FeedItem, Mention, Reaction } from '@object-ui/types';
 import { useObjectPresence } from '../hooks/useObjectPresence.js';
 import type { RecordPageComments } from './recordPagePayload.js';
+import { useDesignModeActive } from '../layout/designMode.js';
 
 /**
  * The discussion feed of a record that has none. A module-level constant, not
@@ -694,7 +695,9 @@ export function useRecordDiscussion({
   verdictsWanted,
 }: RecordDiscussionInput) {
   const perms = usePermissions();
-  const previewing = usePreviewMode();
+  // Nor in the app's Design mode, where nothing on the page is saved (objectstack#46438).
+  const inDesignMode = useDesignModeActive();
+  const previewing = usePreviewMode() || inDesignMode;
   // The discussion rows, stored PER RECORD (objectui#3268): every write,
   // fetched or optimistic, goes into the slice of the record it belongs to,
   // and a mount reads only its current record's slice.
