@@ -5,8 +5,13 @@
  *
  * A type whose file says what its one stored item says needs its row, and its
  * case in `synced-types.test.ts`, which holds every row to the round trip D2
- * asks of a type. Two types are stored in another form than their file, list
- * views and translations; `documents.ts` maps those.
+ * asks of a type. The row's `type` is also the name the server's doors know it
+ * by, and its place in the table is the order in which items are saved, and
+ * deleted backwards.
+ *
+ * Two types are stored in another form than their file: `documents.ts` maps
+ * list views and translations, and the modules that read and write files know
+ * that a translation file holds its value under the language.
  */
 
 export interface SyncedTypeRow {
