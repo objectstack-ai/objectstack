@@ -251,7 +251,9 @@ export class ApproverCompanyLevels {
 
   /** The top of the tree `company` is in; of every tree with companies when it names neither one of them nor a top. */
   private async groupTopsOf(company: string | null): Promise<string[]> {
-    const groups = await (this.groups ??= this.readGroups());
+    // A read that failed is not kept: the next record asks again.
+    this.groups ??= this.readGroups().catch((err) => { this.groups = undefined; throw err; });
+    const groups = await this.groups;
     const all = [...groups.keys()];
     if (company === null) return all;
     if (groups.has(company)) return [company];

@@ -176,7 +176,7 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
   },
   'approval-service/approver-reresolution.ts · lookUpAgain · pending.includes(refOf(entry))': {
     role: 'slot-vs-slot',
-    why: 'is an entry\'s own address on the slate, so that it asked no person; no caller identity is involved',
+    why: 'is an entry\'s own address on the slate, which stands for its holders already; no caller identity is involved',
   },
   'approval-service/approver-reresolution.ts · lookUpAgain · pending.filter((slot) => !open.slots.has(slot) || slot in fresh)': {
     role: 'slot-vs-slot',

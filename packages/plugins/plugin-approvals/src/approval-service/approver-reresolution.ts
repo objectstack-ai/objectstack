@@ -64,7 +64,7 @@ import { APPROVALS_HOOK_PACKAGE } from '../lifecycle-hooks.js';
 import type { ApprovalActors } from './approval-actors.js';
 import type { ApprovalDisplay } from './approval-display.js';
 import type { ApprovalNotifier } from './approval-notifier.js';
-import { BY_COMPANY_SNAPSHOT_KEY, subjectOfRequest, type ApproverCompanyLevels } from './approver-company-levels.js';
+import { BY_COMPANY_SNAPSHOT_KEY, groupedBy, subjectOfRequest, type ApproverCompanyLevels } from './approver-company-levels.js';
 import { ADMIN_RESCUE_GROUP } from './approver-directory.js';
 import { openGroupsOf, replaceSlots, type SlotSnapshot } from './approver-groups.js';
 import type { ApproverHolders } from './approver-holders.js';
@@ -124,7 +124,7 @@ interface NewSlate {
 
 /** The slots of a step by where they came from. */
 interface Placed {
-  /** The position entries that asked `slots`. */
+  /** The position entries that asked `slots`, less those whose address is on the slate. */
   readonly specs: Set<StepApprover>;
   readonly slots: Set<string>;
   /** Those that a position entry may have asked, or another one. */
@@ -156,12 +156,12 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   // An escalation takes the slots handed on before it with all the others.
   const handOffs = acts.slice(escalatedAt + 1).filter((a) => a.action === 'reassign');
   const byHand = new Set(handOffs.map((a) => String(a.reassign_to ?? '')));
-  const handedTo = new Map(handOffs.map((a) => [String(a.reassign_from ?? ''), String(a.reassign_to ?? '')]));
-  /** Who got the slot `slot` handed on, and whoever they handed it on to. */
+  const handedBy = groupedBy(handOffs, (a) => String(a.reassign_from ?? ''));
+  /** Everyone who got a slot `slot` handed on, and whoever they handed it on to. */
   const receiversOf = (slot: string): string[] => {
-    const receivers: string[] = [];
-    for (let at = handedTo.get(slot); at && at !== slot && !receivers.includes(at); at = handedTo.get(at)) receivers.push(at);
-    return receivers;
+    const reached = new Set([slot]);
+    for (const at of reached) for (const a of handedBy.get(at) ?? []) reached.add(String(a.reassign_to ?? ''));
+    return [...reached].filter((at) => at && at !== slot);
   };
 
   const declared = stepApproversOf(cfg);
@@ -198,6 +198,10 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     return { slate: [...new Set(slate)].filter((slot) => !submitter.includes(slot)), groups };
   };
 
+  const refOf = ({ spec }: StepApprover): string => approverOriginRef(String(spec.type), spec.value);
+  /** Its position is on the slate as an address: that slot already goes to whoever the record's company leads to. */
+  const addressed = (entry: StepApprover): boolean =>
+    pending.includes(refOf(entry)) && !byHand.has(refOf(entry)) && !there.has(entry.position!);
   const holding = new Map<string, Promise<string[]>>();
   const holds = (position: string, slot: string): Promise<boolean> => {
     if (!holding.has(position)) holding.set(position, deps.holders.expandPositionUsers(position, org));
@@ -210,12 +214,9 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
    */
   const cameFrom = async (list: readonly StepApprover[], slot: string, opened: boolean): Promise<StepApprover[] | 'doubt' | 'strange'> => {
     const groups = openGroupsOf(cfg, slot);
-    const refOf = ({ spec }: StepApprover): string => approverOriginRef(String(spec.type), spec.value);
     const possible = list.filter((entry) => {
       if (groups.length && !groups.includes(entry.spec.group)) return false;
-      if (origins && entry.recordsOrigin && (entry.position || entry.spec.type === 'queue')) return !!origins[slot]?.includes(refOf(entry));
-      // Its address on the slate: it was held by nobody, so it asked nobody.
-      return !entry.position || there.has(entry.position) || !pending.includes(refOf(entry));
+      return !origins || !entry.recordsOrigin || !(entry.position || entry.spec.type === 'queue') || !!origins[slot]?.includes(refOf(entry));
     });
     if (!possible.length) return 'strange';
     // An entry for another organization that is known to have asked them keeps them.
@@ -236,7 +237,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
       const from = await cameFrom(list, slot, opened);
       if (typeof from === 'string') placed[from].add(slot);
       else if (from.length) placed.slots.add(slot);
-      if (typeof from !== 'string') for (const entry of from) placed.specs.add(entry);
+      if (typeof from !== 'string') for (const entry of from) if (!addressed(entry)) placed.specs.add(entry);
     }
     return placed;
   };
@@ -257,11 +258,16 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
       const { slate } = await slateOf(declared.approvers.filter((entry) => !entry.position && !crossing.has(entry)).map(({ spec }) => spec));
       if (people.some((slot) => slate.includes(slot))) lists = [declared.approvers];
     }
+    // It did not open on a list that has no entry of a group somebody's slot counts for.
+    lists = lists.filter((list) => people.every((slot) => {
+      const groups = openGroupsOf(cfg, slot);
+      return !groups.length || list.some(({ spec }) => groups.includes(spec.group));
+    }));
     let strange = people;
     for (const list of lists) {
       const placed = await placeIn(list, lists.length === 1);
       step = [...step, ...list];
-      if (placed.specs.size) {
+      if (placed.slots.size) {
         open = await placeIn(list, true);
         strange = [...open.strange];
         break;
@@ -271,7 +277,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     }
     for (const slot of strange) open.doubt.add(slot);
   }
-  if (!open.specs.size && !open.doubt.size) return unchanged;
+  if (!open.slots.size && !open.doubt.size) return unchanged;
 
   const looked = await slateOf([...open.specs].map(({ spec }) => spec));
   const others = [...open.slots, ...open.doubt].every((slot) => looked.slate.includes(slot))
@@ -282,16 +288,31 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
 
   /** The new slots with the groups they count for. */
   let fresh: Record<string, string[]> = {};
-  /** They approved, or handed their slot on, for every group they are found for now. */
+  /**
+   * They approved, or handed their slot on, for every group they are found for
+   * now. A slot being looked up is not decided yet, whatever its person
+   * approved before.
+   */
   const signed = (slot: string): boolean => {
-    const counted = [...(approved.has(slot) ? [slot] : []), ...receiversOf(slot)];
-    if (!counted.length || !cfg.__approverGroups) return counted.length > 0;
-    const groups = new Set(counted.flatMap((by) => [...(cfg.__approverGroups[by] ?? []), ...openGroupsOf(cfg, by)]));
+    const groupsOf: Record<string, string[]> | undefined = cfg.__approverGroups;
+    const receivers = receiversOf(slot);
+    const asked = open.slots.has(slot);
+    if (!groupsOf) return receivers.length > 0 || (approved.has(slot) && !asked);
+    const waiting = asked ? openGroupsOf(cfg, slot) : [];
+    const groups = new Set([
+      ...(approved.has(slot) ? groupsOf[slot] ?? [] : []).filter((group) => !waiting.includes(group)),
+      ...receivers.flatMap((by) => [...(groupsOf[by] ?? []), ...openGroupsOf(cfg, by)]),
+    ]);
     return (looked.groups[slot] ?? []).every((group) => groups.has(group));
   };
   for (const slot of looked.slate) if (!signed(slot)) fresh[slot] = looked.groups[slot] ?? [];
+  /** The groups of the step's own position entries. Another group of a slot is another entry's, and stays with it. */
+  const ofPositions = new Set(step.filter((entry) => entry.position && !crossing.has(entry)).map(({ spec }) => spec.group));
   for (const slot of open.slots) {
-    if (others.slate.includes(slot)) fresh[slot] = [...new Set([...(fresh[slot] ?? []), ...(others.groups[slot] ?? [])])];
+    const stays = openGroupsOf(cfg, slot).filter((group) => !ofPositions.has(group));
+    if (stays.length || others.slate.includes(slot)) {
+      fresh[slot] = [...new Set([...(fresh[slot] ?? []), ...stays, ...(others.groups[slot] ?? [])])];
+    }
   }
   let replaced = [...open.slots];
   let next = [...new Set([...pending.filter((slot) => !open.slots.has(slot) || slot in fresh), ...Object.keys(fresh)])];
@@ -338,11 +359,14 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   const added = next.filter((slot) => !pending.includes(slot));
   if (!added.length && next.length === pending.length) return { ...unchanged, nodeConfig: stamped, unplaced };
   replaceSlots(stamped as SlotSnapshot, replaced, fresh, approved);
-  const kept = Object.fromEntries(Object.entries(origins ?? {}).filter(([slot]) => !replaced.includes(slot)));
-  const labels = { ...cfg[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY], ...newLabels };
-  const slotOrigins = approverOriginsOnSlate({ ...kept, ...newOrigins }, next);
-  stamped[APPROVER_ORIGINS_SNAPSHOT_KEY] = slotOrigins;
-  stamped[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY] = originLabelsFor(labels, slotOrigins);
+  // While somebody is not placed, a later pass reads the origins again: what the request stored stays as it
+  // was stored, and a request that stored none gets none, for a map without somebody says another entry asked them.
+  if (origins || !unplaced.length) {
+    const kept = Object.fromEntries(Object.entries(origins ?? {}).filter(([slot]) => unplaced.length || !replaced.includes(slot)));
+    const slotOrigins = approverOriginsOnSlate({ ...newOrigins, ...kept }, next);
+    stamped[APPROVER_ORIGINS_SNAPSHOT_KEY] = slotOrigins;
+    stamped[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY] = originLabelsFor({ ...cfg[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY], ...newLabels }, slotOrigins);
+  }
   return { next, added, nodeConfig: stamped, unplaced };
 }
 
@@ -428,10 +452,10 @@ export async function reresolvePositionSteps(deps: ReresolutionDeps, organizatio
   }
   for (const request of listed) {
     const org = request.organization_id;
-    if (!levelsOf.has(org)) levelsOf.set(org, await deps.holders.companyLevels(org));
-    const levels = levelsOf.get(org);
-    if (!levels) continue;
     try {
+      if (!levelsOf.has(org)) levelsOf.set(org, await deps.holders.companyLevels(org));
+      const levels = levelsOf.get(org);
+      if (!levels) continue;
       const { changed, unplaced } = await reresolve(deps, request, levels);
       if (changed) report.changed++;
       if (!unplaced.length) {
@@ -482,7 +506,9 @@ export function bindCompanyStructureHook(engine: HookEngine, lookUpAgain: Positi
     const { previous } = ctx ?? {};
     const unit = ctx?.result && typeof ctx.result === 'object' ? ctx.result : ctx?.input?.data;
     const changed = (column: string) => (previous?.[column] ?? null) !== (unit?.[column] ?? null);
-    if (!['kind', 'parent_business_unit_id', 'organization_id'].some(changed)) return;
+    const company = [previous, unit].some((row) => row?.kind === 'company');
+    // A unit that is new has nothing below it; one that moves can have companies there.
+    if (!(company && changed('kind')) && !(previous && ['parent_business_unit_id', 'organization_id'].some(changed))) return;
     const organizations = new Set<string>([unit?.organization_id, previous?.organization_id].filter(Boolean).map(String));
     for (const organization of organizations.size ? organizations : [undefined]) {
       try {
