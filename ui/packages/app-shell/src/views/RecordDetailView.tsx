@@ -22,7 +22,7 @@ import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
 import { ActionProvider, AdapterCtx, useAdapter, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, usePreviewMode, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
-import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, ownRowDeleteOf, refusalToast, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
+import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, ownRowDeleteOf, refusalToast, relatedLineOrder, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
 import { useRecordPresence, PresenceAvatars } from '@object-ui/collaboration';
 import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, RotateCw, Printer, FileText, CheckCircle2, Inbox, X } from 'lucide-react';
@@ -2976,9 +2976,11 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
       const expandable = buildExpandFields(childDef?.fields as any).filter((f) => f !== field);
       return perms?.isLoaded ? expandable.filter((f) => perms.checkField(child, f, 'read')) : expandable;
     };
+    const lineOrder = (child: string, field: string) =>
+      relatedLineOrder(objects.find((o: any) => o?.name === child), field, objectName);
     return JSON.stringify({
       expand: JSON.parse(pageRecordExpand) as string[],
-      related: recordPageRelatedLists(effectivePage, assignedPage ? undefined : childRelations, relatedExpand),
+      related: recordPageRelatedLists(effectivePage, assignedPage ? undefined : childRelations, relatedExpand, lineOrder),
       explain,
       fieldAccess: recordPageAsksFieldAccess(dataSource),
       approvals: true,

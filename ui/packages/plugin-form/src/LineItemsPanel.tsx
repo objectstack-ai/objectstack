@@ -41,7 +41,7 @@ import { useRepeatableSave } from './useRepeatableSave';
 import { fieldWriteGate, lineFieldAccess } from './fieldWriteGate';
 import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
-import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
+import { sameRelatedRows, useMetadataSelector, useRelatedReader } from '@object-ui/react';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { totalsToCorrect } from './storedTotals';
 import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, offGridDependentColumns, parentHandLockHolds } from './deriveMasterDetail';
@@ -53,12 +53,15 @@ import {
   filterRefusalSubject,
   toFilterNodeSafely,
   convertSortToQueryParams,
+  defaultListViewSort,
+  documentLineOrder,
   relatedCreateVisible,
   resolveAffordance,
   readWithheldFieldNames,
   refersToWithheldField,
   omitFilterFieldsNamed,
   withheldNamesLeftOut,
+  type ObjectWithListViews,
   type SchemaLike,
 } from '@object-ui/core';
 import { WithheldFieldsNotice } from '@object-ui/components';
@@ -183,7 +186,9 @@ export interface LineItemsPanelSchema {
   filter?: any[] | Record<string, any>;
   /**
    * Load order for the child rows — the spec's `SortConfig[]`. Without one the
-   * rows arrive in storage order. The legacy `"line_no desc"` clause is RETIRED
+   * rows come in the order of a document's lines (`documentLineOrder`): the
+   * child's default list view's sort, else their position field, else the order
+   * they were created in. The legacy `"line_no desc"` clause is RETIRED
    * (objectui#8221): `convertSortToQueryParams` refuses it out loud.
    */
   sort?: Array<{ field?: string; order?: 'asc' | 'desc' }>;
@@ -509,7 +514,17 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   const filterScope = useFilterScope();
   const scopeFilter = useResolvedFilter(schema.filter, filterScope);
   const filterKey = JSON.stringify(scopeFilter ?? null);
-  const sortKey = JSON.stringify(schema.sort ?? null);
+  // objectstack#46624 — a panel with no usable `sort` reads the lines in the order
+  // every surface reads a document's lines in.
+  // The object registry holds the child's list views; ⛔ reading
+  // `metadata.objects` starts that whole read, so only once it is there.
+  const listedChild = useMetadataSelector((metadata) =>
+    ((metadata.getTypeStatus?.('object') ?? 'ready') === 'ready'
+      ? (metadata.objects.find((object: any) => object?.name === schema.childObject) as ObjectWithListViews | undefined)
+      : undefined));
+  const order = convertSortToQueryParams(schema.sort)
+    ?? convertSortToQueryParams(documentLineOrder(childSchema ?? listedChild, defaultListViewSort(listedChild ?? childSchema)));
+  const sortKey = JSON.stringify(order);
   const listFilterResult = useMemo(
     () => toFilterNodeSafely(scopeFilter),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on CONTENT, see above
@@ -535,7 +550,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     [withheld, scopeFilter],
   );
   const orderBy = useMemo(
-    () => convertSortToQueryParams(schema.sort),
+    () => order,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on CONTENT, see above
     [sortKey],
   );
