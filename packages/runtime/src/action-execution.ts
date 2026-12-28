@@ -53,10 +53,10 @@ import { FORWARD_CREDENTIAL_HEADER, withForwardCredential, type ForwardAgentProv
 import { MCP_OAUTH_SCOPE_ACTIONS, MCP_OAUTH_SCOPE_DATA_READ, MCP_OAUTH_SCOPE_DATA_WRITE, MCP_OAUTH_SCOPE_METADATA_WRITE } from '@objectstack/spec/ai';
 // The one constructor of app-authored code's system context, which carries the
 // app-automation elevation mark — see `buildActionExecutionContext`.
-import { appAuthoredSystemContext, carryAdmittedSession } from '@objectstack/core';
+import { appAuthoredSystemContext } from '@objectstack/core';
 // Managing API keys is a signed-in-session act: the one rule this door's
 // per-object gate asks beside the exposure decision, shared with `RestServer`.
-import { apiKeyManagementCredentialRefusal } from '@objectstack/core';
+import { apiKeyManagementCredentialRefusal, carryAdmittedSession } from '@objectstack/core';
 import { operationUserMessage, type UserMessageCaller } from '@objectstack/core';
 import {
     PackageScopedNameRefusedError,
