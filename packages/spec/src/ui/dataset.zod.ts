@@ -450,6 +450,52 @@ export const DatasetMeasureDurationSchema = lazySchema(() => strictObject({
 }));
 
 /**
+ * [#46444] The aggregates a balance measure takes: each has a true zero for
+ * "nothing yet", so the balance before the first record is a number.
+ */
+const DATASET_BALANCE_AGGREGATES: readonly string[] = ['sum', 'count'];
+
+/**
+ * [#46444] A balance measure: everything up to one end of the period the
+ * reader chose, instead of what falls within it. A stock at the start and at
+ * the end of a month, the opening and the closing balance of an account.
+ *
+ * - `at: 'end'` reads every record through the last day of the period.
+ * - `at: 'start'` reads every record before its first day.
+ *
+ * So the balance at the start, plus the same measure without `balance`, is the
+ * balance at the end, whatever the period: a preset, two dates, one date, or
+ * none ("all time": the start is 0 and the end is everything).
+ *
+ * The period is the one on `dimension`, a dimension of this dataset declared
+ * `type: 'date'`: a report's `dateRange`, or the date conditions of a dashboard
+ * or a widget filter on the same field. Every other filter and the grouping
+ * hold as for any measure. A record with no date is in no period, so a balance
+ * reads it only when no period is chosen.
+ */
+export const DatasetMeasureBalanceSchema = lazySchema(() => strictObject({
+  surface: 'this balance-measure spec',
+  history: DATASET_HISTORY,
+  aliases: {
+    when: 'at',
+    position: 'at',
+    offset: 'at',
+    point: 'at',
+    field: 'dimension',
+    dateField: 'dimension',
+    dateDimension: 'dimension',
+    timeDimension: 'dimension',
+  },
+}, {
+  at: z.enum(['start', 'end'])
+    .describe('Which end of the period the balance is taken at: `start` reads every record before its first day, `end` every record through its last day.')
+    .meta({ title: 'At' }),
+  dimension: SnakeCaseIdentifierSchema.optional()
+    .describe('The date dimension of this dataset whose period is meant (declared `type: \'date\'`); omitted = the dataset\'s one date dimension.')
+    .meta({ title: 'Date Dimension' }),
+}));
+
+/**
  * Measure — an aggregatable value (e.g. "revenue = sum(amount)"). Defined ONCE
  * here; every presentation references it by name.
  */
@@ -488,6 +534,12 @@ export const DatasetMeasureSchema = lazySchema(() => strictObject({
     // [#25778] The column-pair measure.
     elapsed: 'duration',
     timeBetween: 'duration',
+    // [#46444] The balance at one end of the period, by the words of other tools.
+    cumulative: 'balance',
+    runningTotal: 'balance',
+    rollingWindow: 'balance',
+    openingBalance: 'balance',
+    closingBalance: 'balance',
     // [#26602] Which direction is good news. `betterWhen` is the spelling the
     // card that asked for the key proposed.
     betterWhen: 'polarity',
@@ -652,6 +704,16 @@ export const DatasetMeasureSchema = lazySchema(() => strictObject({
     'Time between two datetime columns of each record ({ from, to, unit }), reduced by `aggregate` '
     + '(avg / min / max / sum). Records with either instant null are excluded. Replaces `field`.',
   ).meta({ title: 'Duration' }),
+  /**
+   * [#46444] Balance measure: everything before the reader's period
+   * (`at: 'start'`) or through its last day (`at: 'end'`), for a `sum` or a
+   * `count`. See {@link DatasetMeasureBalanceSchema}.
+   */
+  balance: DatasetMeasureBalanceSchema.optional().describe(
+    'Read everything up to one end of the chosen period instead of what falls within it ({ at, dimension? }): '
+    + '`at: "start"` is every record before its first day, `at: "end"` every record through its last day. '
+    + 'For `sum` and `count`. A stock or an account balance at the start and end of a report.',
+  ).meta({ title: 'Balance' }),
   /** [ADR-0149 D1] See {@link DatasetMemberSynonymsSchema}. */
   synonyms: DatasetMemberSynonymsSchema.optional().meta({ title: 'Synonyms' }),
   /** [ADR-0149 D1, M1 ruled A] A business definition, never a prompt. */
@@ -717,6 +779,29 @@ export const DatasetMeasureSchema = lazySchema(() => strictObject({
         message:
           'a duration measure answers a number of `duration.unit`s, not an amount of money — delete `currency`. '
           + 'Decimals and grouping go in `format` (e.g. "0.0").',
+      });
+    }
+  }
+
+  // [#46444] A balance is a sum or a count of records up to a day. A derived
+  // measure has no records of its own, and its operands may be balances.
+  if (measure.balance) {
+    if (measure.derived !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['balance'],
+        message:
+          'a `derived` measure takes no `balance`: it combines other measures and reads no record itself. Declare '
+          + '`balance` on the measures it names in `of`.',
+      });
+    } else if (measure.duration !== undefined || (measure.aggregate !== undefined && !DATASET_BALANCE_AGGREGATES.includes(measure.aggregate))) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['balance'],
+        message:
+          `\`balance\` goes with \`aggregate\` ${DATASET_BALANCE_AGGREGATES.join(' or ')} over a field or over rows, not with `
+          + `${measure.duration !== undefined ? 'a `duration`' : `"${measure.aggregate}"`}: only those two have a zero for "no record yet". `
+          + 'Delete `balance`, or make the measure a `sum` or a `count`.',
       });
     }
   }
@@ -962,6 +1047,31 @@ export const DatasetSchema = lazySchema(() => strictObject({
   }
   // [ADR-0149 D1] Member vocabulary: description length, synonym uniqueness.
   checkDatasetVocabulary([['dimensions', ds.dimensions], ['measures', ds.measures]], ctx);
+  // [#46444] A balance names one date dimension, or the dataset has exactly one.
+  const dateDimensions = ds.dimensions.filter((d) => d.type === 'date').map((d) => d.name);
+  for (const [i, m] of ds.measures.entries()) {
+    if (!m.balance) continue;
+    const named = m.balance.dimension;
+    const declared = dateDimensions.length > 0 ? `Its date dimensions are: ${dateDimensions.join(', ')}.` : 'It declares none.';
+    if (named !== undefined && !dateDimensions.includes(named)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['measures', i, 'balance', 'dimension'],
+        message:
+          `balance measure "${m.name}" names the dimension "${named}", which this dataset does not declare with `
+          + `\`type: 'date'\`. ${declared}`,
+      });
+    } else if (named === undefined && dateDimensions.length !== 1) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['measures', i, 'balance'],
+        message:
+          `balance measure "${m.name}" needs to know which date the period is on, and this dataset does not declare `
+          + `exactly one dimension with \`type: 'date'\`. ${declared} `
+          + (dateDimensions.length > 1 ? 'Name one in `balance.dimension`.' : 'Declare one over the date field.'),
+      });
+    }
+  }
   // Derived measures may only reference OTHER measures declared in this dataset.
   for (const m of ds.measures) {
     // [#25778] A duration measure's aggregate and column pair are judged on the
@@ -1024,6 +1134,7 @@ export function defineDataset(dataset: Dataset): Dataset {
 export type DatasetDimension = z.input<typeof DatasetDimensionSchema>;
 export type DatasetMeasure = z.input<typeof DatasetMeasureSchema>;
 export type DatasetMeasureDuration = z.input<typeof DatasetMeasureDurationSchema>;
+export type DatasetMeasureBalance = z.input<typeof DatasetMeasureBalanceSchema>;
 export type DatasetDurationUnit = z.input<typeof DatasetDurationUnit>;
 export type DatasetMeasurePolarity = z.input<typeof DatasetMeasurePolarity>;
 /** [ADR-0149 D1] A dataset member's `synonyms`: the words a question is matched against. */

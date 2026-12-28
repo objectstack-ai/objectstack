@@ -181,6 +181,8 @@
     "DatasetDurationUnit (const)",
     "DatasetDurationUnit (type)",
     "DatasetMeasure (type)",
+    "DatasetMeasureBalance (type)",
+    "DatasetMeasureBalanceSchema (const)",
     "DatasetMeasureDuration (type)",
     "DatasetMeasureDurationSchema (const)",
     "DatasetMeasurePolarity (const)",

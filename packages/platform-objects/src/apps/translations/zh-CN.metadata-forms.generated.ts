@@ -3856,6 +3856,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "时长",
         helpText: "度量每条记录两个日期时间字段之间的时长。"
       },
+      "measures.balance": {
+        label: "余额",
+        helpText: "统计所选期间开始之前，或截至期间最后一天的全部记录，而不只是期间内的记录。用于求和和计数，例如月初和月末的库存。"
+      },
       "measures.synonyms": {
         label: "同义词",
         helpText: "人们提问时对这个度量的叫法（如 收入、销售额、revenue），用逗号分隔，可中英混写。由数据集 AI 工具匹配，从不显示。最多 20 个，每个最多 60 个字符；同一数据集里一个词只能对应一个成员"

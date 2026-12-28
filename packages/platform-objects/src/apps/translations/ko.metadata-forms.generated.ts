@@ -3856,6 +3856,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "지속 시간",
         helpText: "각 레코드의 두 날짜/시간 필드 사이의 시간을 측정합니다."
       },
+      "measures.balance": {
+        label: "잔액",
+        helpText: "선택한 기간 안의 레코드만이 아니라, 기간이 시작되기 전 또는 마지막 날까지의 모든 레코드를 집계합니다. 월초와 월말의 재고처럼 합계와 개수에 사용합니다."
+      },
       "measures.synonyms": {
         label: "동의어",
         helpText: "질문에서 이 측정값을 가리킬 때 쓰는 말(예: 수익, 매출, revenue). 쉼표로 구분하며 여러 언어를 섞어도 됩니다. 데이터셋 AI 도구가 일치 여부를 판단하며 화면에는 표시되지 않습니다. 최대 20개, 각 60자 이내. 한 단어는 이 데이터셋의 한 멤버에만 대응할 수 있습니다"

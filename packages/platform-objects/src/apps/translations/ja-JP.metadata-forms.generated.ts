@@ -3856,6 +3856,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "所要時間",
         helpText: "各レコードの 2 つの日時項目の間の時間を測ります。"
       },
+      "measures.balance": {
+        label: "残高",
+        helpText: "選択した期間内のレコードだけでなく、期間の開始前、または最終日までのすべてを集計します。月初や月末の在庫など、合計と件数に使います。"
+      },
       "measures.synonyms": {
         label: "同義語",
         helpText: "質問でこのメジャーを指すときに使われる言葉（例: 売上、売上高、revenue）。カンマ区切りで、複数の言語を混ぜてもかまいません。データセット AI ツールが照合し、画面には表示されません。最大 20 個、各 60 文字まで。1 つの語はこのデータセット内の 1 つのメンバーにしか対応できません"
