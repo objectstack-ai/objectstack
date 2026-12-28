@@ -7,12 +7,14 @@
  *
  * A table belongs to the set when its name holds a value of a record AND its
  * rows are served per reader by a rule of its own. The second half is what a
- * boot can answer: `hasObjectMiddleware(name)` says whether a rule is
- * registered for the table by name. So every catalogued platform table that
- * answers `true` here is a member of the set, or is named below as weighed,
- * with the name field that was weighed and the reason it holds no value of a
- * record. A table that gains such a rule, or changes its name field, fails
- * this file until it is weighed.
+ * boot can answer, in two ways: `hasObjectMiddleware(name)` says whether a
+ * rule is registered for the table by name, and `enable.apiEnabled: false`
+ * says the table has no data door, so only its own service's routes serve it.
+ * Every catalogued platform table that answers either way here is a member of
+ * the set, or is named below as weighed, with the name field that was weighed
+ * and the reason it holds no value of a record. A table that gains such a
+ * rule, loses its data door, or changes its name field, fails this file until
+ * it is weighed.
  *
  * The showcase boot with the audit plugin: the stack of this suite that
  * carries the most platform packages (approvals, automation, messaging,
@@ -40,6 +42,38 @@ const MEMBERS_BY_NAME: Record<string, string> = {
   sys_metadata_history: 'name',
 };
 
+/** Members with no data door: table → the name field the set's reasons give. */
+const MEMBERS_NO_DOOR: Record<string, string> = {
+  sys_attachment_version: 'file_name',
+  sys_channel_user_link: 'external_display_name',
+  sys_user_device: 'name',
+};
+
+/** No data door, weighed and left out: table → [the name field weighed, why it holds no value of a record]. */
+const WEIGHED_NO_DOOR: Record<string, [string, string]> = {
+  sys_approval_token: ['id', 'an id'],
+  sys_channel_account: ['display_name', 'the workspace name the chat app reports, a label of an organization\'s configuration'],
+  sys_connector_connection: ['connector_name', 'the connector name as authored'],
+  sys_connector_credential: ['ref', 'a key a declaration chose'],
+  sys_flow_credential: ['flow_name', 'the flow name as authored'],
+  sys_jwks: ['id', 'an id'],
+  sys_lifecycle_state: ['id', 'an id'],
+  sys_oauth_access_token: ['id', 'an id'],
+  sys_oauth_client_assertion: ['id', 'an id'],
+  sys_oauth_client_resource: ['id', 'an id'],
+  sys_oauth_consent: ['id', 'an id'],
+  sys_oauth_refresh_token: ['id', 'an id'],
+  sys_oauth_resource: ['name', 'the name an administrator gave the resource, a label of an organization\'s configuration'],
+  sys_recycle_bin: ['record_id', 'an id'],
+  sys_seed_landed_key: ['seed_key', 'a key a declaration chose'],
+  sys_sharing_rule_backfill: ['rule', 'the rule name as authored'],
+  sys_sharing_rule_pass: ['rule', 'the rule name as authored'],
+  sys_write_receipt: ['id', 'an id'],
+};
+
+/** Ordinary records the module names as weighed: a person's text, served by the grant and the sharing model alone. */
+const ORDINARY = ['sys_note', 'sys_task'];
+
 /** Weighed and left out: table → [the name field weighed, why it holds no value of a record]. */
 const WEIGHED: Record<string, [string, string]> = {
   sys_approval_action: ['display_title', 'the action word and the step label as authored'],
@@ -63,11 +97,13 @@ describe('the own-read-name set against the platform catalogue', () => {
   let stack: VerifyStack;
   let ql: any;
   let withRule: string[] = [];
+  let noDoor: string[] = [];
 
   beforeAll(async () => {
     stack = await bootShowcase({ extraPlugins: [new AuditPlugin()] });
     ql = await stack.kernel.getServiceAsync('objectql');
     withRule = [...PLATFORM_PROVIDED_OBJECT_NAMES].filter((name) => ql.hasObjectMiddleware(name)).sort();
+    noDoor = [...PLATFORM_PROVIDED_OBJECT_NAMES].filter((name) => ql.getSchema(name)?.enable?.apiEnabled === false).sort();
   }, 300_000);
 
   afterAll(async () => {
@@ -90,13 +126,32 @@ describe('the own-read-name set against the platform catalogue', () => {
     expect([...Object.keys(MEMBERS_BY_NAME), ...Object.keys(WEIGHED)].filter((name) => !withRule.includes(name))).toEqual([]);
   });
 
-  it('a member with no rule by name on this boot is in the set by its own reasons: sent mail, and no other', () => {
-    expect([...OWN_READ_NAME_OBJECTS].filter((name) => !withRule.includes(name)).sort()).toEqual(['sys_email']);
+  it('every catalogued table with no data door is a member of the set or is named as weighed', () => {
+    expect(noDoor).toEqual(expect.arrayContaining(['sys_attachment_version', 'sys_oauth_access_token', 'sys_user_device']));
+    const unweighed = noDoor.filter((name) => !OWN_READ_NAME_OBJECTS.has(name) && !(name in WEIGHED_NO_DOOR));
+    expect(unweighed, 'weigh each: add it to OWN_READ_NAME_OBJECTS, or to WEIGHED_NO_DOOR here and to the module\'s list, with its reason').toEqual([]);
+    expect(Object.keys(WEIGHED_NO_DOOR).filter((name) => OWN_READ_NAME_OBJECTS.has(name))).toEqual([]);
+    expect(Object.keys(MEMBERS_NO_DOOR).filter((name) => !OWN_READ_NAME_OBJECTS.has(name))).toEqual([]);
+    expect([...Object.keys(MEMBERS_NO_DOOR), ...Object.keys(WEIGHED_NO_DOOR)].filter((name) => !noDoor.includes(name))).toEqual([]);
+  });
+
+  it('a member with neither a rule by name nor a missing door on this boot is in the set by its own reasons: sent mail, and no other', () => {
+    expect([...OWN_READ_NAME_OBJECTS].filter((name) => !withRule.includes(name) && !noDoor.includes(name)).sort()).toEqual(['sys_email']);
+  });
+
+  it('the ordinary records the module names as weighed carry no rule by name and have a data door', () => {
+    for (const name of ORDINARY) {
+      expect(ql.getSchema(name), name).toBeTruthy();
+      expect(OWN_READ_NAME_OBJECTS.has(name), name).toBe(false);
+      expect(withRule.includes(name) || noDoor.includes(name), name).toBe(false);
+    }
   });
 
   it('each table is named by the field that was weighed', () => {
     const named = (name: string) => resolveDisplayField(ql.getSchema(name));
     for (const [name, field] of Object.entries(MEMBERS_BY_NAME)) expect(named(name), name).toBe(field);
     for (const [name, [field]] of Object.entries(WEIGHED)) expect(named(name), name).toBe(field);
+    for (const [name, field] of Object.entries(MEMBERS_NO_DOOR)) expect(named(name), name).toBe(field);
+    for (const [name, [field]] of Object.entries(WEIGHED_NO_DOOR)) expect(named(name), name).toBe(field);
   });
 });

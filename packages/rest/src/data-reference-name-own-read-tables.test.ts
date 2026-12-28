@@ -51,6 +51,9 @@ const TARGETS: Array<[string, unknown, Record<string, unknown>, string]> = [
     parent_object: 'orn_vault', parent_id: 'row_orn_vault', file_id: 'f_orn', file_name: `${TEXT} file.txt`, mime_type: 'text/plain', size: 1,
   }, 'file_name'],
   ['sys_email', SysEmail, { subject: `${TEXT} email`, from_address: 'a@example.test', to_addresses: 'b@example.test' }, 'subject'],
+  ['sys_attachment_version', titled('sys_attachment_version', 'file_name'), { file_name: `${TEXT} version.txt` }, 'file_name'],
+  ['sys_user_device', titled('sys_user_device', 'name'), { name: `${TEXT} device` }, 'name'],
+  ['sys_channel_user_link', titled('sys_channel_user_link', 'external_display_name'), { external_display_name: `${TEXT} chat name` }, 'external_display_name'],
   ['sys_mail_message', titled('sys_mail_message', 'subject'), { subject: `${TEXT} mail` }, 'subject'],
   ['sys_mail_association', titled('sys_mail_association', 'matched_address'), { matched_address: `${TEXT}@example.test` }, 'matched_address'],
   ['sys_inbox_message', titled('sys_inbox_message', 'title'), { title: `${TEXT} inbox` }, 'title'],
@@ -178,10 +181,11 @@ describe('referenceNameVisible — a table whose name its own read alone serves 
     expect(TARGETS.map(([table]) => table).filter((table) => OWN_READ_NAME_OBJECTS.has(table)))
       .toEqual([
         'sys_activity', 'sys_comment', 'sys_comment_reaction', 'sys_attachment',
-        'sys_email', 'sys_mail_message', 'sys_mail_association', 'sys_inbox_message',
+        'sys_email', 'sys_attachment_version', 'sys_user_device', 'sys_channel_user_link',
+        'sys_mail_message', 'sys_mail_association', 'sys_inbox_message',
       ]);
     expect(STORED_ITEM_TABLES.every(([table]) => OWN_READ_NAME_OBJECTS.has(table))).toBe(true);
-    expect(OWN_READ_NAME_OBJECTS.size).toBe(10);
+    expect(OWN_READ_NAME_OBJECTS.size).toBe(13);
   });
 
   it('a reference into a stored metadata table keeps the stored id: it is never expanded, and no name is read', async () => {

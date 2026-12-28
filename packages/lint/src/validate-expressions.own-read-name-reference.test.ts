@@ -33,8 +33,9 @@ const TABLES = [...OWN_READ_NAME_OBJECTS].filter((table) => !STORED_METADATA_BOD
 describe('a referenceNameVisible reference into a table whose name its own read alone serves', () => {
   it('the tables asked here are the set without the stored metadata tables, whose reference is refused outright', () => {
     expect(TABLES.sort()).toEqual([
-      'sys_activity', 'sys_attachment', 'sys_comment', 'sys_comment_reaction',
-      'sys_email', 'sys_inbox_message', 'sys_mail_association', 'sys_mail_message',
+      'sys_activity', 'sys_attachment', 'sys_attachment_version', 'sys_channel_user_link',
+      'sys_comment', 'sys_comment_reaction', 'sys_email', 'sys_inbox_message',
+      'sys_mail_association', 'sys_mail_message', 'sys_user_device',
     ]);
   });
 

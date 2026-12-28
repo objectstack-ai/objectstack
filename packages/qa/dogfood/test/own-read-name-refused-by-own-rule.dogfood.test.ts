@@ -18,6 +18,10 @@
  * with the floor name `Record #<id>`, and the activity row of a change of the
  * lookup names the row by its id. The control is an ordinary private object,
  * which keeps the key's answer: its name.
+ *
+ * One table of the set has no data door, `sys_attachment_version`: the data
+ * door does not expand a reference into it and the activity row keeps its id,
+ * so the rule is asked of an engine read as the member.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -42,6 +46,8 @@ const MEMBER_EMAIL = 'member@own-read-name.verify.test';
 
 /** The tables asked here: each is refused to the member by its own rule. */
 const TABLES = ['sys_attachment', 'sys_comment', 'sys_comment_reaction', 'sys_mail_association', 'sys_inbox_message'] as const;
+/** A table of the set with no data door. */
+const NO_DOOR = 'sys_attachment_version';
 /** An ordinary private object: the control. */
 const ORDINARY = 'att_secret';
 const fieldOf = (table: string) => `ref_${table}`;
@@ -55,7 +61,7 @@ const buildNote = () => ObjectSchema.create({
   enable: { trackHistory: true },
   fields: {
     name: Field.text({ label: 'Name', required: true }),
-    ...Object.fromEntries([...TABLES, ORDINARY].map((table) => [
+    ...Object.fromEntries([...TABLES, NO_DOOR, ORDINARY].map((table) => [
       fieldOf(table),
       Field.lookup(table, { label: `Ref ${table}`, referenceNameVisible: true, trackHistory: true }),
     ])),
@@ -67,6 +73,7 @@ describe('a row refused by its table\'s own rule is named by its id, through the
   let ql: any;
   let rootDir = '';
   let member = '';
+  let memberContext: Row = {};
   let note = '';
   const target: Record<string, string> = {};
   const get = async (path: string) => {
@@ -105,6 +112,7 @@ describe('a row refused by its table\'s own rule is named by its id, through the
     const memberId = String((await one('sys_user', { email: MEMBER_EMAIL })).id);
     const organizationId = (await one('sys_member', { user_id: memberId })).organization_id;
     const organization = organizationId ? { organization_id: organizationId } : {};
+    memberContext = { userId: memberId, tenantId: organizationId, permissions: [attFixtureBaselineSet.name], positions: [] };
     const insert = async (object: string, data: Row) => String((await ql.insert(object, { ...organization, ...data }, { context: SYS })).id);
 
     // Parents only the administrator reads: both objects are private and owned by the administrator.
@@ -113,6 +121,9 @@ describe('a row refused by its table\'s own rule is named by its id, through the
     target[ORDINARY] = secret;
     target.sys_attachment = await insert('sys_attachment', {
       parent_object: ORDINARY, parent_id: secret, file_id: 'f_own_read_name', file_name: `${TEXT}file.txt`, mime_type: 'text/plain', size: 1, uploaded_by: adminId,
+    });
+    target[NO_DOOR] = await insert(NO_DOOR, {
+      attachment_id: target.sys_attachment, version_number: 1, file_id: 'f_own_read_name_v1', file_name: `${TEXT}version.txt`, mime_type: 'text/plain', size: 1, uploaded_by: adminId,
     });
     target.sys_comment = await insert('sys_comment', { thread_id: `cmt_private:${thread}`, body: `${TEXT}comment`, author_id: adminId });
     target.sys_comment_reaction = await insert('sys_comment_reaction', { comment_id: target.sys_comment, emoji: `${TEXT}reaction`, user_id: adminId });
@@ -162,6 +173,21 @@ describe('a row refused by its table\'s own rule is named by its id, through the
     });
   }
 
+  it(`${NO_DOOR} has no data door: an engine read as the member is served the reference by id and the floor name, and the data door serves the stored id`, async () => {
+    expect(OWN_READ_NAME_OBJECTS.has(NO_DOOR)).toBe(true);
+    expect(ql.getSchema(NO_DOOR)?.enable?.apiEnabled).toBe(false);
+    const rows: Row[] = await ql.find(NOTE, { where: { id: note }, expand: { [fieldOf(NO_DOOR)]: { object: NO_DOOR } }, context: memberContext });
+    expect(rows[0]?.[fieldOf(NO_DOOR)]).toEqual({ id: target[NO_DOOR], name: `Record #${target[NO_DOOR]}`, readRefused: true });
+    const record = await get(`/data/${NOTE}/${note}?expand=${fieldOf(NO_DOOR)}`);
+    expect(record.status).toBe(200);
+    expect(record.body.record[fieldOf(NO_DOOR)]).toBe(target[NO_DOOR]);
+  });
+
+  it('CONTROL an engine read as the member keeps the key\'s answer for an ordinary private object: its name and id', async () => {
+    const rows: Row[] = await ql.find(NOTE, { where: { id: note }, expand: { [fieldOf(ORDINARY)]: { object: ORDINARY } }, context: memberContext });
+    expect(rows[0]?.[fieldOf(ORDINARY)]).toEqual({ id: target[ORDINARY], name: `${TEXT}ordinary`, readRefused: true });
+  });
+
   it('CONTROL an ordinary private object keeps the key\'s answer: its name and id', async () => {
     const record = await get(`/data/${NOTE}/${note}?expand=${fieldOf(ORDINARY)}`);
     expect(record.body.record[fieldOf(ORDINARY)]).toEqual({ id: target[ORDINARY], name: `${TEXT}ordinary`, readRefused: true });
@@ -186,7 +212,8 @@ describe('a row refused by its table\'s own rule is named by its id, through the
     const served = await get(`/data/sys_activity?$filter=${filter}`);
     expect(served.status).toBe(200);
     const text = JSON.stringify(served.body);
-    for (const part of ['file.txt', 'comment', 'reaction', 'inbox']) expect(text, part).not.toContain(`${TEXT}${part}`);
+    for (const part of ['file.txt', 'version.txt', 'comment', 'reaction', 'inbox']) expect(text, part).not.toContain(`${TEXT}${part}`);
+    expect(stored).toContain(target[NO_DOOR]);
     expect(text).not.toContain(`${TEXT.toLowerCase()}@`);
   });
 });
