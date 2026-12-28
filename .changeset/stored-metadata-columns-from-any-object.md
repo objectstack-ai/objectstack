@@ -19,5 +19,5 @@ Metadata-protocol: none — no metadata key, accepted value or served document c
 
 - **Who this reaches.** No object that ships with the platform declares a reference field into either table, and `os validate`, `os build` and the object save door refuse one. It reaches an object that a plugin registers with the engine in code.
 - **The answer.** The refusal names the stored table as its `object` and the column as its `field`, and its message names the place in the query. A column counts as named wherever the query reads it, at any depth. A query that reaches through more than 8 related objects is refused with `INVALID_QUERY` (400); the engine answers 3.
-- **Every door.** The data API, a host handler's and a body's reads, the automation record nodes (a read, and an update or a delete by condition), the MCP data tools and analytics queries give the same answer for the same query.
+- **Every door.** The data API, a host handler's and a body's queries and the automation record nodes (each a read, and an update or a delete by condition), the MCP data tools and analytics queries give the same answer for the same query.
 - **Unchanged.** A condition by a scalar column of a stored table, on the table or through a reference field, is answered as before. The stored rows are unchanged; this is a rule of the read.

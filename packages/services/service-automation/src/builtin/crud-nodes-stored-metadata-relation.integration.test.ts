@@ -162,6 +162,24 @@ describe('a flow node whose filter reaches a stored metadata table through a loo
     }
   }
 
+  it('a data engine that answers no object itself is read by its registry: the same refusal', async () => {
+    // The field maps come from the engine's `getObject`, or from its registry where it answers none.
+    const own = vi.spyOn(ql, 'getObject').mockReturnValue(undefined);
+    try {
+      const before = await note();
+      for (const type of ['get_record', 'update_record', 'delete_record'] as const) {
+        const shape = REACHING[0]!;
+        const run = await runWatched(flow(`rel_reg_${seq++}`, 'system', type, shape.filter(HELD)));
+        expect(run.res.success, type).toBe(false);
+        expect(String(run.res.error), type).toContain(`'sys_metadata' by '${shape.column}' (filter.item)`);
+        expect(run.asked, `${type}: the engine was asked`).toBe(0);
+      }
+      expect(await note()).toEqual(before);
+    } finally {
+      own.mockRestore();
+    }
+  });
+
   it('control: a filter by a scalar column of the stored table beneath the lookup runs on all three nodes', async () => {
     const byType: Filter = { item: { type: 'view' } };
     const read = await runWatched(flow(`rel_ok_${seq++}`, 'system', 'get_record', byType));

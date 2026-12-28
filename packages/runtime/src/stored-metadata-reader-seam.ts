@@ -142,12 +142,13 @@ function searchSchemaOf(object: string, engine: unknown): StoredMetadataSearchSc
 }
 
 /**
- * Refuse a read of `object` that evaluates a family column THROUGH a reference
+ * Refuse a call on `object` that evaluates a family column THROUGH a reference
  * field: a condition beneath a lookup, at any hop, or in an `expand` entry.
  * The engine runs such a condition on the related object, elevated here as
  * every read of these contexts is, so the family's rule is asked at this seam
- * as it is for a read of the table itself. The door's own function, fed the
- * field maps of the engine's registry (the ones the door reads).
+ * as it is for a read of the table itself. A write verb's condition is put to
+ * it as a read's is. The door's own function, fed the field maps of the
+ * engine's registry (the ones the door reads).
  */
 function refuseStoredMetadataEvaluateThroughRelation(object: string, query: unknown, engine: unknown): void {
   const refusal = storedMetadataRelationEvaluateRefusal(object, query, (name) => {
@@ -262,20 +263,49 @@ export const WRITE_RETURN_VERBS: ReadonlySet<PropertyKey> = new Set([
 const SERVED_THROUGH_SEAM = Symbol.for('objectstack.runtime.storedMetadataReaderSeam');
 
 /**
- * The repository of an object OUTSIDE the family, with each read verb asked
- * whether its query evaluates a family column through a reference field
- * ({@link refuseStoredMetadataEvaluateThroughRelation}) before it runs. A read
- * that reaches none is handed on untouched and answers by reference; every
- * other verb is the repository's own.
+ * The conditions a write verb's call hands the engine, each as the query the
+ * relation refusal reads: `update(data, options)` and `delete(options)` carry
+ * one in their options (`where`, or the `filter` alias the engine folds into
+ * it), `updateEach(entries)` one per entry. Every other write verb of the
+ * engine's repository addresses its row by id or carries no condition, and
+ * answers none.
  */
-function guardReadsThroughRelation(objectName: string, repo: unknown, engine: unknown): unknown {
+function writeConditionsOf(prop: PropertyKey, args: readonly unknown[]): unknown[] {
+  const conditionOf = (options: unknown): unknown =>
+    (isPlainRecord(options) ? { where: options.where, filter: options.filter } : undefined);
+  if (prop === 'update') return [conditionOf(args[1])];
+  if (prop === 'delete') return [conditionOf(args[0])];
+  if (prop === 'updateEach' && Array.isArray(args[0])) {
+    return args[0].map((entry: unknown) => (isPlainRecord(entry) ? { where: entry.where } : undefined));
+  }
+  return [];
+}
+
+/**
+ * The repository of an object OUTSIDE the family, with each verb that carries
+ * a condition asked whether it evaluates a family column through a reference
+ * field ({@link refuseStoredMetadataEvaluateThroughRelation}) before it runs:
+ * the read verbs by their query, and the write verbs by their condition
+ * ({@link writeConditionsOf}), since the rows a write matches answer its
+ * condition as a read does. A call that reaches none is handed on untouched
+ * and answers by reference; every other verb is the repository's own.
+ */
+function guardConditionsThroughRelation(objectName: string, repo: unknown, engine: unknown): unknown {
   if (repo === null || typeof repo !== 'object') return repo;
   return new Proxy(repo as Record<PropertyKey, unknown>, {
     get(target, prop) {
       const value = Reflect.get(target, prop, target);
       if (typeof value !== 'function') return value;
+      if (WRITE_RETURN_VERBS.has(prop)) {
+        // `async` so a refusal leaves as a rejected promise, as every verb's does.
+        return async (...args: unknown[]) => {
+          for (const condition of writeConditionsOf(prop, args)) {
+            refuseStoredMetadataEvaluateThroughRelation(objectName, condition, engine);
+          }
+          return value.apply(target, args);
+        };
+      }
       if (!ROW_SERVING_READS.has(prop) && prop !== COUNT_READ) return value.bind(target);
-      // `async` so a refusal leaves as a rejected promise, as every verb's does.
       return async (query?: unknown, ...rest: unknown[]) => {
         refuseStoredMetadataEvaluateThroughRelation(objectName, query, engine);
         return value.call(target, query, ...rest);
@@ -285,7 +315,7 @@ function guardReadsThroughRelation(objectName: string, repo: unknown, engine: un
 }
 
 function serveRepository(objectName: string, repo: unknown, engine: unknown): unknown {
-  if (!isStoredMetadataBodyObject(objectName)) return guardReadsThroughRelation(objectName, repo, engine);
+  if (!isStoredMetadataBodyObject(objectName)) return guardConditionsThroughRelation(objectName, repo, engine);
   if (repo === null || typeof repo !== 'object') return repo;
   return new Proxy(repo as Record<PropertyKey, unknown>, {
     get(target, prop) {
@@ -408,12 +438,13 @@ const BODY_READS_REFUSED = Symbol.for('objectstack.runtime.storedMetadataBodyRea
  * is called and before its query is looked at, so a refused read reaches no
  * row and answers the same whatever its filter, sort, grouping, search or
  * projection names. Every other verb is handed on (the write layer above has
- * already refused it). Any other object's repository reads as before, bar a
- * read that evaluates a family column through a reference field
- * ({@link guardReadsThroughRelation}): the door's refusal for that query.
+ * already refused it). Any other object's repository reads and writes as
+ * before, bar a read, or a write by condition, that evaluates a family column
+ * through a reference field ({@link guardConditionsThroughRelation}): the
+ * door's refusal for that query.
  */
 function refuseBodyRepositoryReads(objectName: string, repo: unknown, engine: unknown): unknown {
-  if (!isStoredMetadataBodyObject(objectName)) return guardReadsThroughRelation(objectName, repo, engine);
+  if (!isStoredMetadataBodyObject(objectName)) return guardConditionsThroughRelation(objectName, repo, engine);
   if (repo === null || typeof repo !== 'object') return repo;
   return new Proxy(repo as Record<PropertyKey, unknown>, {
     get(target, prop) {
@@ -434,10 +465,10 @@ function refuseBodyRepositoryReads(objectName: string, repo: unknown, engine: un
  * body) holds, with every read of a stored-metadata family table refused: for
  * an app-authored body, the family is reached through the metadata API only,
  * so a body is served nothing of it — neither the stored row nor a projection
- * of it. Every other object reads as before, except that a read reaching a
- * family table through a reference field may not evaluate its body or
- * content-hash columns there, as at every other door (`engine` answers the
- * field maps that walk reads).
+ * of it. Every other object reads and writes as before, except that a read,
+ * or a write by condition, reaching a family table through a reference field
+ * may not evaluate its body or content-hash columns there, as at every other
+ * door (`engine` answers the field maps that walk reads).
  *
  * Applied at the same ONE place as the write layer, beneath it
  * (`buildSandboxApi`): a host code handler's `ctx.api` is not a body's and is
