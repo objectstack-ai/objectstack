@@ -45,7 +45,7 @@ vi.mock('../../../providers/AdapterProvider', async (importOriginal) => {
 
 import { ReportPreview } from './ReportPreview';
 import { DashboardPreview } from './DashboardPreview';
-import { datasetDraftsSource } from './canvasDataSource';
+import { datasetDraftsFetch, datasetDraftsSource } from './canvasDataSource';
 
 /** The dataset-query bodies the adapter posted. */
 let posted: Array<Record<string, unknown>> = [];
@@ -206,5 +206,20 @@ describe('the report preview reads its reader filters in the world of its querie
     renderFiltered(false);
     await waitFor(() => expect(urls.some((u) => u.includes('/meta/dataset/draft_sales'))).toBe(true));
     expect(urls.some((u) => u.includes('preview=draft'))).toBe(false);
+  });
+
+  it('asks for the draft where a dataset definition is read, and nowhere else', async () => {
+    urls.length = 0;
+    const draftsFetch = datasetDraftsFetch(apiFetch);
+    await draftsFetch('/api/v1/meta/dataset/draft_sales');
+    await draftsFetch('/api/v1/meta/dataset/draft_sales?callerPackage=crm');
+    await draftsFetch('/api/v1/meta/object/sale');
+    await draftsFetch('/api/v1/data/region?top=50');
+    expect(urls).toEqual([
+      '/api/v1/meta/dataset/draft_sales?preview=draft',
+      '/api/v1/meta/dataset/draft_sales?callerPackage=crm&preview=draft',
+      '/api/v1/meta/object/sale',
+      '/api/v1/data/region?top=50',
+    ]);
   });
 });

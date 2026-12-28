@@ -394,12 +394,14 @@ than 1,000 records shows a message in place of the numbers, never a part of them
 **What a reader sees depends on what they may open.** A picker lists the records the reader has access
 to, and what is below a choice is counted only as far as they can open it. A dimension has no picker for
 a reader who may not read a field on its path or the object it points to. A reader who may not read the
-`tree` field gets the chosen record alone. A line under each picker says what a choice counts.
+`tree` field gets the chosen records alone. A line under each picker says what a choice counts.
 
 A `joined` report refuses `userFilters`, because its blocks may bind different datasets.
 
-In the report's **Edit** panel the setting is **Reader filters**, a list picked from the dimensions that
-point to records.
+In the report panel the setting is **Reader filters**, a list picked from the dimensions that point to
+records. Studio shows the panel for every report. In the app, **Edit** opens a report with one metric and
+no reader filters in the report builder, which has no such setting: add its first filter in Studio, and
+from then on **Edit** opens the panel.
 
 ## Making a report reachable
 

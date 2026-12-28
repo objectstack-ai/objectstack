@@ -761,7 +761,7 @@ export function ReportDefaultInspector({
               // No filter left is no key, as a report that never had one stores.
               onCommit={(next) => onPatch({ userFilters: next.length > 0 ? { ...userFilters, dimensions: next } : undefined })}
             />
-            <p className="text-[10px] leading-snug text-muted-foreground" data-testid="report-user-filters-hint">
+            <p className="text-3xs leading-snug text-muted-foreground" data-testid="report-user-filters-hint">
               {tr('engine.inspector.report.userFiltersHint')}
             </p>
           </div>

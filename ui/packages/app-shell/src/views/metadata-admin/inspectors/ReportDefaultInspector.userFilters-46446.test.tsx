@@ -89,6 +89,12 @@ describe('ReportDefaultInspector — reader filters', () => {
     expect(first).toHaveBeenCalledWith({ userFilters: { dimensions: ['warehouse'] } });
   });
 
+  it('keeps what else the key holds', () => {
+    const onPatch = renderPanel({ userFilters: { dimensions: ['warehouse', 'item_group'], later: true } });
+    fireEvent.click(within(list()).getByRole('button', { name: 'Remove Item group' }));
+    expect(onPatch).toHaveBeenLastCalledWith({ userFilters: { dimensions: ['warehouse'], later: true } });
+  });
+
   it('removing the last one removes the key', () => {
     const onPatch = renderPanel({ userFilters: { dimensions: ['warehouse', 'item_group'] } });
     fireEvent.click(within(list()).getByRole('button', { name: 'Remove Item group' }));
