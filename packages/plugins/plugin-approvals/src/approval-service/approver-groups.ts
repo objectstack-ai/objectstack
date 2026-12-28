@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { openPlacesOf, type ApprovalsAsked } from './excluded-places.js';
+import { approvalsAskedAfter, openPlacesOf, type ApprovalsAsked, type CountedStep } from './excluded-places.js';
 import { parseJson } from './parse-json.js';
 
 /**
@@ -138,12 +138,22 @@ function handOnSlots(
  * node-config snapshot with the slots of `leavers` moved to `to`
  * ({@link handOnSlots}), or nothing where no slot moves. A snapshot that does
  * not parse is left as it is.
+ *
+ * [#46497] `leftOff` are people the hand-over named beside `to` and the step
+ * does not let approve: what the step asks is counted with them.
  */
 export function handedOnSnapshot(
-  nodeConfigJson: unknown, leavers: readonly string[], to: readonly string[], options: { withOpenPlaces?: boolean } = {},
+  nodeConfigJson: unknown, leavers: readonly string[], to: readonly string[],
+  { withOpenPlaces = false, leftOff = [] }: { withOpenPlaces?: boolean; leftOff?: readonly string[] } = {},
 ): { node_config_json?: string } {
-  const snapshot = parseJson<SlotSnapshot | null>(nodeConfigJson, null);
-  return snapshot && handOnSlots(snapshot, leavers, to, options.withOpenPlaces === true) ? { node_config_json: JSON.stringify(snapshot) } : {};
+  const snapshot = parseJson<(SlotSnapshot & CountedStep) | null>(nodeConfigJson, null);
+  const before = leftOff.length ? structuredClone(snapshot) : null;
+  if (!snapshot || !handOnSlots(snapshot, leavers, to, withOpenPlaces)) return {};
+  if (before && handOnSlots(before, leavers, [...to, ...leftOff], withOpenPlaces)) {
+    const asked = approvalsAskedAfter(snapshot, before.__approverGroups!, leftOff, { kept: snapshot.__approvalsAsked });
+    if (asked) snapshot.__approvalsAsked = asked;
+  }
+  return { node_config_json: JSON.stringify(snapshot) };
 }
 
 /**

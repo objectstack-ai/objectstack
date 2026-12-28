@@ -34,6 +34,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import {
   bindSecurityCatalogReader, createMemoryI18n, type SecurityCatalogEntry, type SecurityCatalogReader,
 } from '@objectstack/core';
+import { SysBusinessUnit, SysBusinessUnitMember } from '@objectstack/platform-objects/identity';
 import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { ApprovalsTranslations } from './translations/index.js';
@@ -153,6 +154,12 @@ describe('[#46497] excludeUsersInFields keeps the people the record names from a
     }
   };
 
+  /** The step's time is up. */
+  const overdue = async (id: string) => {
+    await engine.update('sys_approval_request', { id, created_at: new Date(now - 10 * 3600_000).toISOString() }, { context: SYSTEM } as any);
+    await svc.runEscalations();
+  };
+
   beforeAll(async () => {
     engine = new ObjectQL();
     engine.registerDriver(new SqlDriver({
@@ -160,18 +167,31 @@ describe('[#46497] excludeUsersInFields keeps the people the record names from a
     }), true);
     await engine.init();
     const defs = [
-      objectDef('sys_user', ['name', 'email']),
+      objectDef('sys_user', ['name', 'email', 'manager_id']),
       objectDef('sys_member', ['user_id', 'organization_id', 'role']),
       objectDef('sys_user_position', ['user_id', 'position', 'organization_id']),
       objectDef('sys_user_permission_set', ['user_id', 'permission_set', 'organization_id']),
-      objectDef('change_order', ['title', 'engineer', 'co_authors']),
+      objectDef('sys_team', ['name', 'organization_id']),
+      objectDef('sys_team_member', ['team_id', 'user_id']),
+      SysBusinessUnit, SysBusinessUnitMember,
+      objectDef('change_order', ['title', 'engineer', 'co_authors', 'owner_id']),
       ...(await packageObjects()),
     ];
     for (const def of defs) engine.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
     await engine.syncSchemas();
-    await relaxTenantColumns(engine, ['sys_user', 'change_order']);
+    await relaxTenantColumns(engine, ['sys_user', 'change_order', 'sys_team_member']);
     bindSecurityCatalogReader(engine, catalogServing(['organization_admin', 'organization_admin_no_bypass']));
-    for (const u of USERS) await engine.insert('sys_user', u, { context: SYSTEM } as any);
+    for (const u of USERS) {
+      await engine.insert('sys_user', { ...u, ...(u.id === 'u_sub' ? { manager_id: 'u_eng' } : {}) }, { context: SYSTEM } as any);
+    }
+    await engine.insert('sys_team', { id: 'team_design', name: 'Design', organization_id: ORG }, { context: SYSTEM } as any);
+    await engine.insert('sys_business_unit', { id: 'unit_design', name: 'Design', kind: 'department', active: true, organization_id: ORG }, { context: SYSTEM } as any);
+    for (const user_id of ['u_eng', 'u_carol']) {
+      await engine.insert('sys_team_member', { id: `tm_${user_id}`, team_id: 'team_design', user_id }, { context: SYSTEM } as any);
+      await engine.insert('sys_business_unit_member', {
+        id: `bm_${user_id}`, business_unit_id: 'unit_design', user_id, organization_id: ORG,
+      }, { context: SYSTEM } as any);
+    }
     const members = [...USERS.map((u) => [u.id, ORG, 'member']), ['u_eng', SOLO_ORG, 'owner'], ['u_sub', SOLO_ORG, 'member'], ['u_bob', SOLO_ORG, 'member']];
     for (const [i, [user_id, organization_id, role]] of members.entries()) {
       await engine.insert('sys_member', { id: `m_${i}`, user_id, organization_id, role }, { context: SYSTEM } as any);
@@ -193,6 +213,7 @@ describe('[#46497] excludeUsersInFields keeps the people the record names from a
       engine: engine as any,
       clock: { now: () => new Date(now += 1000) },
       logger: { warn: (line: string) => { warned.push(line); }, info: () => {}, error: () => {}, debug: () => {} } as any,
+      ownershipQueues: () => ({ expandMembers: async (name: string) => (name === 'design' ? ['u_eng', 'u_carol'] : []) }),
     });
     svc.attachMessaging({ emit: (async (input: any) => { sent.push(input); }) as any });
   });
@@ -252,6 +273,34 @@ describe('[#46497] excludeUsersInFields keeps the people the record names from a
       // Nobody is told they stand in for somebody when the slot is not theirs.
       expect((await actionsOf(row.id)).map((a) => a.action)).toEqual(['submit', 'comment']);
       expect(sent.flatMap((e) => e.audience)).toEqual(['u_bob']);
+    });
+
+    it.each<[string, any, string[]]>([
+      ['user', user('u_eng'), []],
+      ['field', { type: 'field', value: 'engineer' }, []],
+      ['manager', { type: 'manager', value: 'owner_id' }, []],
+      ['expression', { type: 'expression', value: 'current.engineer' }, []],
+      ['position', position('review'), ['u_alice']],
+      ['team', { type: 'team', value: 'team_design' }, ['u_carol']],
+      ['department', { type: 'department', value: 'unit_design' }, ['u_carol']],
+      ['queue', { type: 'queue', value: 'design' }, ['u_carol']],
+      ['org_membership_level', { type: 'org_membership_level', value: 'member' }, USERS.map((u) => u.id).filter((id) => id !== 'u_eng').sort()],
+    ])('takes them off whom a `%s` approver names', async (_type, approver, left) => {
+      const slate = async (extra: Record<string, unknown> = {}) =>
+        [...(await open([approver], extra, { record: { owner_id: 'u_sub' } })).pending_approvers].sort();
+      expect(await slate({ excludeUsersInFields: undefined })).toEqual([...left, 'u_eng'].sort());
+      expect(await slate()).toEqual(left.length ? left : ['u_admin', 'u_owner']);
+    });
+
+    it('takes them off approvers an earlier decision picked', async () => {
+      const key = `CO_${seq += 1}`;
+      await engine.insert('change_order', { id: key, title: key, engineer: 'u_eng' }, { context: SYSTEM } as any);
+      const row: any = await svc.openNodeRequest({
+        object: 'change_order', recordId: key, runId: `run_${key}`, nodeId: 'second', flowName: 'change_order_approval',
+        config: { approvers: [{ type: 'expression', value: 'vars.first.next_reviewers' }], behavior: 'first_response', ...ENGINEER } as any,
+        submitterId: 'u_sub', record: { id: key }, organizationId: ORG, variables: { first: { next_reviewers: ['u_eng', 'u_carol'] } },
+      }, as('u_sub'));
+      expect(row.pending_approvers).toEqual(['u_carol']);
     });
 
     it('reads several fields, a field with several people, and an email in one', async () => {
@@ -358,6 +407,17 @@ describe('[#46497] excludeUsersInFields keeps the people the record names from a
       expect((await approve(row.id, 'u_owner', ADMIN)).request.status).toBe('approved');
     });
 
+    it('…through a link, and through an agent that acts for them', async () => {
+      const row = await open([user('u_bob')]);
+      await put(row.id, 'u_eng');
+      const { approve: link } = await svc.issueActionTokens(row.id, 'u_eng');
+      expect(await svc.redeemActionToken(link)).toMatchObject({ ok: false });
+      const agent = { ...as('u_eng'), principalKind: 'agent', onBehalfOf: { userId: 'u_eng', principalKind: 'human' }, performedBy: { clientId: 'client' } };
+      await expect(svc.decide(row.id, { decision: 'approve', actorId: 'u_eng' } as any, agent)).rejects.toThrow(/^FORBIDDEN: 'u_eng' is somebody/);
+      expect((await rowOf(row.id)).status).toBe('pending');
+      expect((await actionsOf(row.id)).map((a) => a.action)).toEqual(['submit']);
+    });
+
     it('…also once the field names somebody else, whom it does not keep out', async () => {
       const row = await open([position('review')]);
       await engine.update('change_order', { id: row.record_id, engineer: 'u_alice' }, { context: SYSTEM } as any);
@@ -408,6 +468,12 @@ describe('[#46497] excludeUsersInFields keeps the people the record names from a
       const comment = async (id: string) => (await actionsOf(id)).find((a) => a.action === 'escalate')?.comment;
       expect(await comment(shared.id)).toContain('people this step does not let approve were left off the new slate');
       expect(await comment(alone.id)).toContain('not applied: the step does not let anyone the target names approve');
+    });
+
+    it('an escalation that approves by itself still does: nobody decides there', async () => {
+      const row = await open([user('u_eng'), user('u_bob')], { escalation: { timeoutHours: 1, action: 'auto_approve', notifySubmitter: false } });
+      await overdue(row.id);
+      expect((await rowOf(row.id)).status).toBe('approved');
     });
 
     it('tells a page whom it cannot hand the request to, and only a person who can hand it on', async () => {
@@ -536,6 +602,64 @@ describe('[#46497] excludeUsersInFields keeps the people the record names from a
       await svc.reassign(row.id, { actorId: 'u_sub', to: 'u_bob' } as any, as('u_sub', [], SOLO_ORG));
       expect((await approve(row.id, 'u_bob', [], SOLO_ORG)).finalized).toBe(false);
       expect(await slateOf(row.id)).toEqual([]);
+    });
+
+    describe('counted on whichever slate decides', () => {
+      /** Nobody holds this position, so the approvers name nobody of their own accord. */
+      const UNSTAFFED = [position('unstaffed')];
+      const onto = (...fallbackApprovers: any[]) => ({ onEmptyApprovers: 'fallback', fallbackApprovers });
+
+      it('two approvals of a fallback of two: an administrator is asked for the one who was taken off', async () => {
+        const row = await open(UNSTAFFED, { behavior: 'quorum', minApprovals: 2, ...onto(user('u_eng'), user('u_bob')) });
+        expect([...row.pending_approvers].sort()).toEqual(['u_admin', 'u_bob', 'u_owner']);
+        expect(await notesOf(row.id)).toEqual([`${REMOVED}; this organization's administrators decide in their place.`]);
+        expect((await approve(row.id, 'u_bob')).finalized).toBe(false);
+        expect((await approve(row.id, 'u_owner')).request.status).toBe('approved');
+      });
+
+      it('a fallback group with nobody else in it: the administrators stand in it, not the others of the fallback', async () => {
+        const row = await open(UNSTAFFED, { behavior: 'per_group', ...onto(user('u_eng', 'engineering'), user('u_bob', 'finance')) });
+        expect((await configOf(row.id)).__approverGroups).toEqual({ u_bob: ['finance'], u_owner: ['engineering'], u_admin: ['engineering'] });
+        expect((await approve(row.id, 'u_bob')).finalized).toBe(false);
+        expect((await approve(row.id, 'u_admin')).request.status).toBe('approved');
+      });
+
+      it('a fallback nobody is left on: the administrators decide for every group of it', async () => {
+        const row = await open(UNSTAFFED, { behavior: 'per_group', ...onto(user('u_eng', 'engineering'), position('lead_engineer', 'design')) });
+        expect((await configOf(row.id)).__approverGroups).toEqual(Object.fromEntries(['u_owner', 'u_admin'].map((id) => [id, ['engineering', 'design']])));
+        expect((await approve(row.id, 'u_admin')).request.status).toBe('approved');
+      });
+
+      it('two approvals of two administrators: the place stays open and the request says so', async () => {
+        const row = await open(UNSTAFFED, { behavior: 'quorum', minApprovals: 2 }, { record: { engineer: 'u_owner' } });
+        expect(row.pending_approvers).toEqual(['u_admin']);
+        expect(await notesOf(row.id)).toContain(PLACE);
+        expect((await approve(row.id, 'u_admin')).finalized).toBe(false);
+        expect((await notesOf(row.id)).at(-1)).toBe(NO_ONE);
+        await svc.reassign(row.id, { actorId: 'u_owner', to: 'u_carol' } as any, as('u_owner', ADMIN));
+        expect((await approve(row.id, 'u_carol')).request.status).toBe('approved');
+      });
+
+      it('CONTROL: a fallback, or administrators, the record names nobody of are counted as before', async () => {
+        for (const extra of [onto(user('u_alice'), user('u_bob')), {}]) {
+          const row = await open(UNSTAFFED, { behavior: 'quorum', minApprovals: 2, ...extra });
+          expect(row.pending_approvers).toHaveLength(2);
+          for (const key of ['__approvalsAsked', '__standIns']) expect((await configOf(row.id))[key], key).toBeUndefined();
+        }
+      });
+
+      it('a position an escalation hands the step to: its number stays, and the open place is told', async () => {
+        const row = await open([user('u_bob'), user('u_carol')], {
+          behavior: 'quorum', minApprovals: 2, escalation: { timeoutHours: 1, action: 'reassign', escalateTo: 'review', notifySubmitter: false },
+        });
+        await overdue(row.id);
+        expect(await slateOf(row.id)).toEqual(['u_alice']);
+        expect((await actionsOf(row.id)).find((a) => a.action === 'escalate')?.comment).toMatch(
+          /were left off the new slate\. The step asks for more approvals than the people left on it can give\.$/,
+        );
+        expect((await approve(row.id, 'u_alice')).finalized).toBe(false);
+        expect((await notesOf(row.id)).at(-1)).toBe(NO_ONE);
+      });
     });
 
     it('a slate replaced as a whole decides for every group the step asked', async () => {

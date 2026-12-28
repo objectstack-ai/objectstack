@@ -907,13 +907,14 @@ group has nobody, `onEmptyApprovers` says who decides in their place:
 | `onEmptyApprovers` | A place somebody was taken out of |
 |:---|:---|
 | `admin_rescue` (default) | The organization's administrators are asked for it. |
-| `fallback` | The `fallbackApprovers` are asked for it, and the administrators where that names nobody. |
+| `fallback` | The `fallbackApprovers` are asked for it, and the administrators where that names nobody, or where the place is one of the `fallbackApprovers`' own. |
 | `fail` | The step does not open. |
 
 - One person never counts as two of the approvals a `quorum` step asks. In a
   `per_group` step somebody may stand in two groups, and then one approval of
   theirs counts for both, as it does for anybody named in two groups.
-- Where nobody can take the place, it stays open. The timeline says so, and the
+- Where nobody can take the place, it stays open: one among the administrators, for
+  example, or among the people an escalation hands the step to. The timeline says so, and the
   request does not pass on the approvals of the people who are left: an
   administrator reassigns it to somebody who can approve it.
 - `unanimous`, and `quorum` without `minApprovals`, ask everybody who may approve:

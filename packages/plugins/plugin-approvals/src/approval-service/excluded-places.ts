@@ -12,6 +12,13 @@
  * never lowered to the people who are left, and one person never counts for
  * two of it.
  *
+ * The slate counted is the one that decides with these people on it: the
+ * approvers, or where those name nobody the fallback approvers, or where those
+ * name nobody the administrators. A second look-up of the positions counts the
+ * same way, and so does an escalation that hands the step to a position. A
+ * place open among the fallback approvers goes on to the administrators; one
+ * open among the administrators, or after an escalation, stays open.
+ *
  *  - `quorum` with `minApprovals`: that number, at most the places there were;
  *  - `per_group`: the same for every group somebody was taken out of;
  *  - every step that asks "all" (`unanimous`, a `quorum` without a number), and

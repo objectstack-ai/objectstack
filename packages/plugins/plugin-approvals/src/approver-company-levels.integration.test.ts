@@ -925,6 +925,60 @@ describe('a second look-up of a step that keeps people named by the record from 
     expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_boss'))).request.status).toBe('approved');
   });
 
+  // The position leads nobody to the record once the second company counts, so the step goes one route on.
+  const LEFT_BEHIND = { mgr: [['m_a', 'deptA']], clerk: [['m_b', 'coB']] } as Parameters<typeof boot>[1];
+
+  it('⭐ two approvals of a fallback of two stay two: the administrators are asked for the one left off', async () => {
+    const { rig, request, makeSecond } = await openedFor('m_b', LEFT_BEHIND, POSITION('mgr'), {
+      behavior: 'quorum', minApprovals: 2, onEmptyApprovers: 'fallback',
+      fallbackApprovers: [{ type: 'user', value: 'm_b' }, { type: 'user', value: 'u_named' }],
+    });
+    expect((await rig.stored(request.id)).slate).toEqual(['m_a']);
+    await makeSecond();
+    const now = await rig.stored(request.id);
+    expect(rig.errors).toEqual([]);
+    expect(now.slate).toEqual(['u_boss', 'u_named']);
+    expect(now.cfg.__approvalsAsked).toEqual({ total: 2 });
+    expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_named'))).finalized).toBe(false);
+    expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_boss'))).request.status).toBe('approved');
+  });
+
+  it('⭐ a fallback group with nobody else in it is filled by the administrators', async () => {
+    const { rig, request, makeSecond } = await openedFor('m_b', LEFT_BEHIND, POSITION('mgr'), {
+      behavior: 'per_group', onEmptyApprovers: 'fallback',
+      fallbackApprovers: [{ type: 'user', value: 'm_b', group: 'line' }, { type: 'user', value: 'u_named', group: 'legal' }],
+    });
+    await makeSecond();
+    const now = await rig.stored(request.id);
+    expect(rig.errors).toEqual([]);
+    expect(now.cfg.__approverGroups).toEqual({ u_named: ['legal'], u_boss: ['line'] });
+    expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_named'))).finalized).toBe(false);
+    expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_boss'))).request.status).toBe('approved');
+  });
+
+  it('⭐ …also where the step opened on its fallback and the position there leads to nobody else now', async () => {
+    const { rig, request, makeSecond } = await openedFor('m_b', { mgr: [['m_a', 'deptA'], ['m_b', 'coB']] }, POSITION('unstaffed'), {
+      behavior: 'per_group', onEmptyApprovers: 'fallback', fallbackApprovers: LINE_AND_LEGAL,
+    });
+    expect((await rig.stored(request.id)).slate).toEqual(['m_a', 'u_named']);
+    await makeSecond();
+    const now = await rig.stored(request.id);
+    expect(rig.errors).toEqual([]);
+    expect(now.cfg.__approverGroups).toEqual({ u_named: ['legal'], u_boss: ['line'] });
+    expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_named'))).finalized).toBe(false);
+  });
+
+  it('⭐ two approvals of two administrators: the place stays open, and the timeline says so', async () => {
+    const { rig, request, makeSecond } = await openedFor('m_b', LEFT_BEHIND, POSITION('mgr'), { behavior: 'quorum', minApprovals: 2 });
+    await rig.insert('sys_user_permission_set', { user_id: 'm_b', permission_set: 'organization_admin' });
+    await makeSecond();
+    const now = await rig.stored(request.id);
+    expect(rig.errors).toEqual([]);
+    expect(now.slate).toEqual(['u_boss']);
+    expect((await rig.actions(request.id, 'comment')).at(-1)?.comment).toMatch(/The step asks for more approvals than the people left on it can give\.$/);
+    expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_boss'))).finalized).toBe(false);
+  });
+
   it('keeps the slate of a request that does not say who they are, and reports it', async () => {
     const { rig, request, makeSecond } = await openedFor(
       'm_b', { mgr: [['m_a', 'deptA'], ['m_b', 'coB']] }, POSITION('mgr'), { behavior: 'unanimous' },

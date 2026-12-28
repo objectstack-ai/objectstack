@@ -136,6 +136,9 @@ export type PositionStepSource = (organizationId?: string) => Promise<Reresoluti
 const COMMENT = 'The organization has more than one company now, so the approvers of a position on this step were '
   + 'looked up again by the company of the record.';
 
+/** Added to it where the people the record's fields keep out leave a place that nobody can take. */
+const PLACE_OPEN = ' The step asks for more approvals than the people left on it can give.';
+
 /** When a request that was not looked up, or not in full, is looked up next: what {@link bindCompanyStructureHook} hears, and the start. */
 const TRIED_AGAIN = 'It is tried again at the next start, and when a company is added, a unit becomes a company or stops being '
   + 'one, or a unit moves';
@@ -160,6 +163,13 @@ interface NewSlate {
   readonly unplaced: string[];
   /** The positions somebody handed a slot to by hand and that nobody holds for the record: it waits on nobody. */
   readonly unheld: string[];
+}
+
+/** Whom a list of approvers names now, with the groups each counts for; `takenOff` has those of the people the record's fields keep out. */
+interface LookedUp {
+  slate: string[];
+  groups: Record<string, string[]>;
+  takenOff: Record<string, string[]>;
 }
 
 /** The slots of a step by where they came from. */
@@ -258,12 +268,14 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
 
   /** {@link slateOf} of `approvers` one by one: one that cannot be answered as it is written names nobody. A failed read throws. */
   const slateOfAnswerable = async (approvers: readonly Record<string, any>[]) => {
-    const all = { slate: [] as string[], groups: {} as Record<string, string[]> };
+    const all: LookedUp = { slate: [], groups: {}, takenOff: {} };
     for (const approver of approvers) {
       try {
-        const { slate, groups } = await slateOf([approver]);
-        all.slate = [...new Set([...all.slate, ...slate])];
-        for (const [slot, of] of Object.entries(groups)) all.groups[slot] = [...new Set([...(all.groups[slot] ?? []), ...of])];
+        const found = await slateOf([approver]);
+        all.slate = [...new Set([...all.slate, ...found.slate])];
+        for (const part of ['groups', 'takenOff'] as const) {
+          for (const [slot, of] of Object.entries(found[part])) all[part][slot] = [...new Set([...(all[part][slot] ?? []), ...of])];
+        }
       } catch (err) {
         if (!(err instanceof UnanswerableApproverError)) throw err;
         deps.transitions.logger?.warn?.(
@@ -332,6 +344,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
 
   let step: readonly StepApprover[] = [];
   let open = nothingPlaced();
+  let onFallback = false;
   if (escalatedAt >= 0) {
     const held = [...new Set(people.flatMap((slot) => openGroupsOf(cfg, slot)))];
     step = (held.length ? held : ['#0']).map((group) => ({
@@ -358,6 +371,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
       if (placed.slots.size) {
         open = await placeIn(list, true);
         strange = [...open.strange];
+        onFallback = list === declared.fallback;
         break;
       }
       for (const slot of placed.doubt) open.doubt.add(slot);
@@ -424,9 +438,15 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     const left = withNewSlots();
     return !deps.isSatisfied(left, left.__approverGroups ? Object.keys(left.__approverGroups) : [...new Set([...named, ...next])], approved);
   };
-  /** Whom the step's `onEmptyApprovers` names where nobody is left: its fallback, else the organization's administrators. */
-  const slateInstead = async (): Promise<{ slate: string[]; groups: Record<string, string[]> }> => {
-    if (cfg.onEmptyApprovers === 'fallback') {
+  /**
+   * Whom the step's `onEmptyApprovers` names where nobody is left: its
+   * fallback, else the organization's administrators. `emptied` is a fallback
+   * that named only people the record's fields keep out; `pastFallback` asks
+   * the administrators alone.
+   */
+  const slateInstead = async (pastFallback = false): Promise<LookedUp & { from: 'fallback' | 'administrators'; emptied?: LookedUp }> => {
+    let emptied: LookedUp | undefined;
+    if (cfg.onEmptyApprovers === 'fallback' && !pastFallback) {
       // An expression the step did not answer as it opened; one that reads flow variables cannot be, no request stores them.
       const unanswered = (cfg.fallbackApprovers ?? []).flatMap((spec: any, at: number) => {
         if (spec?.type !== 'expression' || elsewhere.has(spec.organization) || cfg.__resolvedFrom?.[`fallback:expression#${at}`]) return [];
@@ -434,20 +454,24 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
         return read.ok && read.roots.includes('vars') ? [] : [{ ...spec, group: spec.group || `#${at}` }];
       });
       const fallback = await slateOfAnswerable([...declared.fallback.filter((entry) => !crossing.has(entry)).map(({ spec }) => spec), ...unanswered]);
-      if (slateNamesAPerson(fallback.slate)) return fallback;
+      if (slateNamesAPerson(fallback.slate)) return { ...fallback, from: 'fallback' };
+      if (Object.keys(fallback.takenOff).length) emptied = fallback;
     }
     const administrators = await deps.holders.organizationAdministrators(org);
     if ('failure' in administrators) throw new Error(`the organization's administrators could not be read: ${administrators.failure}`);
-    return slateOf(
+    const found = await slateOf(
       administrators.ids.map((value) => ({ type: 'user', value, group: ADMIN_RESCUE_GROUP })), false,
     );
+    return { ...found, from: 'administrators', emptied };
   };
   // [#46497] The places the step had with the people its record's fields keep out, and what it goes on asking.
-  const asked = approvalsAskedAfter(
+  let asked = approvalsAskedAfter(
     cfg, { ...withNewSlots().__approverGroups as ApproverGroups | undefined, ...looked.takenOff }, Object.keys(looked.takenOff),
     { kept: cfg[APPROVALS_ASKED_SNAPSHOT_KEY] },
   );
   let replacedByOthers = false;
+  /** The open places are the fallback's own: they go to the administrators, not to the others of the fallback. */
+  let shortOnFallback = onFallback;
   // A slot handed by hand to a position that has holders for the record is open: the step waits on them.
   if (!slateNamesAPerson(next) && handedPositions.length === unheld.length && !await waitsOnPosition()) {
     // Everyone found has approved, or whoever got their slot has, and nothing is open: they are asked again.
@@ -458,7 +482,8 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
       }
     }
     let found: { slate: string[]; groups: Record<string, string[]> } = { slate: Object.keys(again), groups: again };
-    if (!slateNamesAPerson(found.slate)) found = await slateInstead();
+    let instead: Awaited<ReturnType<typeof slateInstead>> | undefined;
+    if (!slateNamesAPerson(found.slate)) found = instead = await slateInstead();
     if (slateNamesAPerson(found.slate)) {
       // The slot an entry naming another organization left is no part of this look-up, and one handed on by hand stays: both beside them.
       const addressed = pending.flatMap((slot) => {
@@ -471,6 +496,14 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
       next = [...new Set([...stay, ...found.slate])];
       fresh = Object.fromEntries(found.slate.filter((slot) => !stay.includes(slot)).map((slot) => [slot, found.groups[slot] ?? []]));
       replacedByOthers = true;
+      // The slate that would have decided with these people on it is the one counted, as when a step opens.
+      const counted = instead?.emptied ?? instead;
+      if (!asked && counted) {
+        const before = structuredClone(stamped);
+        replaceSlots(before, replaced, { ...counted.groups, ...counted.takenOff }, approved);
+        asked = approvalsAskedAfter(cfg, before.__approverGroups ?? {}, Object.keys(counted.takenOff), { everyGroup: !!instead!.emptied });
+        shortOnFallback = !!asked && instead!.from === 'fallback';
+      } else shortOnFallback = false;
     }
   }
 
@@ -479,7 +512,8 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     nodeConfig[APPROVALS_ASKED_SNAPSHOT_KEY] = asked;
     const open = openPlacesOf(nodeConfig);
     if (open) {
-      const instead = replacedByOthers ? Object.keys(fresh) : (await slateInstead()).slate.filter((slot) => !slot.includes(':'));
+      const instead = replacedByOthers && !shortOnFallback ? Object.keys(fresh)
+        : (await slateInstead(shortOnFallback)).slate.filter((slot) => !slot.includes(':'));
       // Somebody who approved already gives no second approval for the same place.
       const people = instead.filter((slot) => !approved.has(slot));
       fillPlaces(nodeConfig, open, people);
@@ -529,7 +563,7 @@ async function reresolve(
     await engine.insert('sys_approval_action', await deps.display.actionRow(raw, {
       id: uid('aact'), request_id: raw.id, organization_id: org,
       step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'comment',
-      actor_id: null, comment: COMMENT, created_at: at,
+      actor_id: null, comment: COMMENT + (openPlacesOf(nodeConfig) ? PLACE_OPEN : ''), created_at: at,
     }), { context });
     for (const approver of added.filter((slot) => !slot.includes(':'))) {
       await deps.notifier.notify({

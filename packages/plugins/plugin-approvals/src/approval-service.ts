@@ -3929,8 +3929,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     /** The slates an exclusion took somebody off, for the route note; and those the record's people were taken off. */
     const excludedFrom = new Set<'approvers' | 'fallback' | 'administrators'>();
     const usersExcludedFrom = new Set<'approvers' | 'fallback' | 'administrators'>();
-    /** Every slot an exclusion took off a slate, and the places of the primary slate with the record's people still on it. */
+    /** Every slot an exclusion took off a slate. */
     const takenOff = new Set<string>();
+    /**
+     * The slate that would have decided with the record's people on it, and its
+     * places then: a slate is looked at only where the one before it names
+     * nobody, so it is the first of them these people were taken off.
+     */
+    let countedOn: 'approvers' | 'fallback' | 'administrators' | undefined;
     let placesBefore: Record<string, string[]> | undefined;
     const withoutExcluded = (
       slate: string[], from: 'approvers' | 'fallback' | 'administrators', slateGroups: Record<string, string[]>,
@@ -3947,7 +3953,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       if (users.length) {
         excludedFrom.add(from);
         usersExcludedFrom.add(from);
-        if (from === 'approvers') placesBefore = { ...slateGroups };
+        if (!countedOn) {
+          countedOn = from;
+          placesBefore = Object.fromEntries(Object.entries(slateGroups).filter(([slot]) => kept.includes(slot)));
+        }
         for (const slot of users) {
           delete slateGroups[slot];
           takenOff.add(slot);
@@ -4193,9 +4202,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#46497] What the step asks is counted before the people its record names
     // were taken off, and the places they leave are filled by the same
     // `onEmptyApprovers` route (`approval-service/excluded-places.ts`).
+    const slateReplaced = slateSource !== countedOn;
     const asked = placesBefore && approvalsAskedAfter(
       input.config, placesBefore, Object.keys(placesBefore).filter((slot) => slotsName(excludedSlots, slot)),
-      { everyGroup: slateSource !== 'approvers' },
+      { everyGroup: slateReplaced },
     );
     /** The people on the slate only because somebody was taken off it, and which slate they come from. */
     let standIns: string[] = [];
@@ -4203,12 +4213,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (asked) {
       const places: SlotSnapshot = { __approverGroups: groups, __approvalsAsked: asked };
       // The whole slate was replaced: whoever decides instead stands in every group the step asked.
-      if (asked.groups && (slateSource === 'fallback' || slateSource === 'administrators')) {
+      if (asked.groups && slateReplaced && (slateSource === 'fallback' || slateSource === 'administrators')) {
         standIns = [...approvers];
         for (const slot of standIns) groups[slot] = Object.keys(asked.groups);
       }
       let open = openPlacesOf(places);
-      if (open && slateSource === 'approvers') {
+      // A place open among the approvers or the fallback approvers goes one route on; among the administrators it stays open.
+      if (open && !slateReplaced && slateSource !== 'administrators') {
         const emptyPolicy = input.config.onEmptyApprovers ?? 'admin_rescue';
         if (emptyPolicy === 'fail') {
           throw new Error(
@@ -4219,7 +4230,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           );
         }
         const declared = input.config.fallbackApprovers;
-        const found = emptyPolicy === 'fallback' && Array.isArray(declared) && declared.length
+        const found = slateSource === 'approvers' && emptyPolicy === 'fallback' && Array.isArray(declared) && declared.length
           ? (await expandFallback(declared, {})).filter((slot) => !slot.includes(':'))
           : [];
         standInsFrom = found.length ? 'fallback' : 'administrators';
@@ -8956,7 +8967,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // the submitter alone hands it to no one, so the slate stays and is told
     // the SLA lapsed, as for a target that resolves to no one.
     let submitterLeftOff = false;
-    let excludedLeftOff = false;
+    let leftOff: string[] = [];
     if (action === 'reassign' && escalatees.length) {
       const submitterSlots = await this.actors.excludedSubmitterSlots(
         parseJson<{ excludeSubmitter?: unknown } | null>(raw.node_config_json, null), raw.submitter_id,
@@ -8966,8 +8977,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // [#46497] And never onto the people its `excludeUsersInFields` keeps out.
       const excluded = await slotsOfUsers(this.excludedUsersDeps, excludedUserIdsOf(raw));
       escalatees = kept.filter((slot) => !slotsName(excluded, slot));
-      excludedLeftOff = escalatees.length !== kept.length;
+      leftOff = kept.filter((slot) => slotsName(excluded, slot));
     }
+    /** What the escalation writes of the tally's snapshot on `row`: the number the step asks is counted with those left off. */
+    const handedOn = (row: any) =>
+      handedOnSnapshot(row.node_config_json, pendingSlateOf(row), escalatees, { withOpenPlaces: true, leftOff });
     // The action this sweep TAKES: a reassign with no one to hand to notifies.
     const taken = action === 'reassign' && !escalatees.length ? 'notify' : action;
 
@@ -8983,9 +8997,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       actor_id: null,
       comment: `${action}${escalateTo ? ` → ${escalateTo}` : ''}`
         + (unresolved !== undefined ? `${ESCALATION_NOT_APPLIED}${unresolved} The pending approvers were kept and notified.` : '')
-        + (excludedLeftOff
+        + (leftOff.length
           ? escalatees.length
             ? ' — people this step does not let approve were left off the new slate.'
+              + (openPlacesOf(parseJson<SlotSnapshot>(handedOn(raw).node_config_json, {}))
+                ? ' The step asks for more approvals than the people left on it can give.' : '')
             : `${ESCALATION_NOT_APPLIED}the step does not let anyone the target names approve. The pending approvers were kept `
               + 'and notified.'
           : submitterLeftOff
@@ -9012,7 +9028,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // approvers hold the slots of everyone pending on the row claimed.
           await claimTransition(this.transitions, row, {
             ...slate,
-            ...handedOnSnapshot(row.node_config_json, pendingSlateOf(row), escalatees, { withOpenPlaces: true }),
+            ...handedOn(row),
           });
           break;
         } catch (err) {

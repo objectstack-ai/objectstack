@@ -81,6 +81,16 @@ describe('a hand-on and the open places', () => {
     expect(groupsAfter({ withOpenPlaces: true })).toEqual({ u_carol: ['finance', 'engineering'] });
   });
 
+  it('to several people, some left off: counted with them, whatever the step asked before', () => {
+    const handOn = (step: object, leftOff: string[]) => JSON.parse(handedOnSnapshot(
+      JSON.stringify({ ...step, __approverGroups: { u_bob: ['#0'] } }), ['u_bob'], ['u_alice'], { withOpenPlaces: true, leftOff },
+    ).node_config_json!);
+    expect(handOn({ behavior: 'quorum', minApprovals: 2 }, ['u_eng']).__approvalsAsked).toEqual({ total: 2 });
+    expect(handOn({ behavior: 'per_group', minApprovals: 2 }, ['u_eng']).__approvalsAsked).toEqual({ groups: { '#0': 2 } });
+    expect(handOn({ behavior: 'quorum', minApprovals: 2 }, [])).not.toHaveProperty('__approvalsAsked');
+    expect(handOn({ behavior: 'unanimous' }, ['u_eng'])).not.toHaveProperty('__approvalsAsked');
+  });
+
   it('of one slot does not', () => {
     expect(groupsAfter({})).toEqual({ u_carol: ['finance'] });
   });
