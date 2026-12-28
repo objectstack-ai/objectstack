@@ -29,8 +29,10 @@ import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarnes
 
 const PACKAGE = 'com.qa.owd';
 const L = (key: string) => t(key, 'en-US');
-const PUBLIC_READ = L('engine.studio.settings.sharingPublicRead');
-const PUBLIC_READ_WRITE = L('engine.studio.settings.sharingPublicReadWrite');
+const OWNER = L('engine.studio.settings.whoOwner');
+const EVERYONE = L('engine.studio.settings.whoEveryone');
+const PUBLIC_READ = [EVERYONE, OWNER] as const;
+const PUBLIC_READ_WRITE = [EVERYONE, EVERYONE] as const;
 const WAIT = { timeout: 4000 };
 
 type Body = Record<string, unknown>;
@@ -152,12 +154,19 @@ function anotherAdminPublishes(server: Server, name: string, sharingModel: strin
   return version;
 }
 
-async function pick(name: string, option: string): Promise<void> {
+/** Answer a row's two questions, who can see and then who can edit, each only where the answer differs. */
+async function pick(name: string, [see, edit]: readonly [string, string]): Promise<void> {
   await screen.findByTestId(`owd-row-${name}`, undefined, WAIT);
-  fireEvent.keyDown(screen.getByTestId(`owd-internal-${name}`), { key: 'ArrowDown' });
-  fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: option }));
+  for (const [dial, option] of [[`owd-internal-${name}`, see], [`owd-edit-${name}`, edit]] as const) {
+    if (screen.getByTestId(dial).textContent === option) continue;
+    fireEvent.keyDown(screen.getByTestId(dial), { key: 'ArrowDown' });
+    fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: option }));
+  }
   await screen.findByTestId(`owd-dirty-${name}`);
 }
+
+/** The answers a row shows. */
+const shown = (name: string) => [screen.getByTestId(`owd-internal-${name}`).textContent, screen.getByTestId(`owd-edit-${name}`).textContent];
 
 const sharingOf = (server: Server, name: string) => server.published.get(name)?.sharingModel;
 const UNPUBLISHED_DRAFT = L('engine.studio.unpublishedDraft');
@@ -208,7 +217,7 @@ describe('the OWD overview — two Saves over one object are not last-writer-win
     expect(server.resets).toEqual(['a_alpha']);
     expect(server.drafts.size).toBe(0);
     expect(screen.getByTestId('owd-dirty-a_alpha')).toBeInTheDocument();
-    expect(screen.getByTestId('owd-internal-a_alpha')).toHaveTextContent(PUBLIC_READ_WRITE);
+    expect(shown('a_alpha')).toEqual(PUBLIC_READ_WRITE);
   });
 
   it('"reload" reads the other admin\'s value back, and the next Save is pinned to it', async () => {
@@ -216,7 +225,7 @@ describe('the OWD overview — two Saves over one object are not last-writer-win
     fireEvent.click(screen.getByTestId('draft-conflict-reload'));
     await waitFor(() => expect(screen.queryByTestId('draft-conflict-dialog')).toBeNull(), WAIT);
     await waitFor(() => expect(screen.queryByTestId('owd-dirty-a_alpha')).toBeNull(), WAIT);
-    expect(screen.getByTestId('owd-internal-a_alpha')).toHaveTextContent(PUBLIC_READ);
+    expect(shown('a_alpha')).toEqual(PUBLIC_READ);
     expect(server.drafts.size).toBe(0);
 
     await pick('a_alpha', PUBLIC_READ_WRITE);
@@ -322,7 +331,7 @@ describe('the OWD overview — a reload in a pass of several rows (objectstack#3
 
     // Alpha reads back the other admin's value; Beta keeps its edit, unsaved.
     await waitFor(() => expect(screen.queryByTestId('owd-dirty-a_alpha')).toBeNull(), WAIT);
-    expect(screen.getByTestId('owd-internal-a_alpha')).toHaveTextContent(PUBLIC_READ);
+    expect(shown('a_alpha')).toEqual(PUBLIC_READ);
     expect(screen.getByTestId('owd-dirty-b_beta')).toBeInTheDocument();
     expect(sharingOf(server, 'a_alpha')).toBe('public_read');
     expect(sharingOf(server, 'b_beta')).toBe('public_read');
@@ -342,7 +351,7 @@ describe('the OWD overview — a reload in a pass of several rows (objectstack#3
     await answer('reload');
 
     await waitFor(() => expect(screen.queryByTestId('owd-dirty-b_beta')).toBeNull(), WAIT);
-    expect(screen.getByTestId('owd-internal-b_beta')).toHaveTextContent(PUBLIC_READ);
+    expect(shown('b_beta')).toEqual(PUBLIC_READ);
     expect(screen.getByTestId('owd-dirty-a_alpha')).toBeInTheDocument();
 
     // Beta's reload cleared every pin the guard held; Alpha's next publish is still its own load's.
@@ -367,7 +376,7 @@ describe('the OWD overview — a reload in a pass of several rows (objectstack#3
     expect(server.resets).toEqual([]);
     expect(server.drafts.get('a_alpha')?.sharingModel).toBe('public_read_write');
     await waitFor(() => expect(screen.queryByTestId('owd-dirty-a_alpha')).toBeNull(), WAIT);
-    expect(screen.getByTestId('owd-internal-a_alpha')).toHaveTextContent(PUBLIC_READ_WRITE);
+    expect(shown('a_alpha')).toEqual(PUBLIC_READ_WRITE);
     expect(within(screen.getByTestId('owd-row-a_alpha')).getByText(UNPUBLISHED_DRAFT)).toBeInTheDocument();
     expect(sharingOf(server, 'a_alpha')).toBe('public_read');
 

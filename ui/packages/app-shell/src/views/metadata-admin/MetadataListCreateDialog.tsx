@@ -10,7 +10,7 @@
  *    (`ensureCustomizationPackage`, ADR-0146 D3): its id, and for an object
  *    its namespace, come from that answer, never from a spelling here.
  *  - An object asks for its record sharing (the organization-wide default,
- *    `OWD_CREATE_MODELS`), and once live joins the menu of its package's one
+ *    who can see and who can edit), and once live joins the menu of its package's one
  *    app (`addNewObjectToAppMenu`); in a pair, whose package has no app, the
  *    menu of the base's app Studio was opened from, else of the base's one
  *    app (objectstack#40373).
@@ -32,8 +32,9 @@ import { customizationNamespace } from '@objectstack/spec/browser-safe';
 import { CreateItemDialog } from '../studio-design/CreateItemDialog.js';
 import { CreateTakenNotice, findTakenIdentifier } from '../studio-design/StudioPillarKit.js';
 import { StudioPicker } from '../studio-design/StudioPicker.js';
-import { OWD_CREATE_MODELS, OWD_DEFAULT, type OwdCreateModel } from '../studio-design/owd-sharing.js';
-import { OWD_OPTION_DESC_KEY, OWD_OPTION_LABEL_KEY } from '../studio-design/DataPillarHelpers.js';
+import type { CustomSharingModel } from '@objectstack/spec/data';
+import { VISIBILITY_AUDIENCES } from '../defaultVisibilityChoices.js';
+import { OWD_DEFAULT, OWD_DESC_KEYS, owdEditOptions, owdSeeOptions } from '../studio-design/owd-sharing.js';
 import { buildFlowSkeleton, buildObjectSkeleton } from '../studio-design/skeletons.js';
 import { ensureCustomizationPackage, prefixObjectName } from '../studio-design/packages-io.js';
 import { fetchPackageSummaries } from '../studio-design/packageSummaryRead.js';
@@ -104,7 +105,10 @@ function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated
   const client = useMetadataClient();
   const [syncing, setSyncing] = React.useState(false);
   React.useEffect(() => { if (!open) setSyncing(false); }, [open]);
-  const [owd, setOwd] = React.useState<OwdCreateModel>(OWD_DEFAULT);
+  const [owd, setOwd] = React.useState<CustomSharingModel>(OWD_DEFAULT);
+  const say = (key: string) => t(key, locale);
+  // A new object is owned by a person, so its records name a company.
+  const editOptions = owdEditOptions(owd, VISIBILITY_AUDIENCES, say);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<StudioRefusal | null>(null);
   // objectstack#36904 — `at`: the package the create writes to holds the
@@ -279,18 +283,31 @@ function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated
           {/* The object's record sharing (OWD): without it the object is
               refused at publish by `security-owd-unset`. The gloss is the
               Settings tab's own string for each model. */}
-          <label className="block">
-            <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.data.owdLabel', locale)}</span>
-            <StudioPicker
-              value={owd}
-              options={OWD_CREATE_MODELS.map((m) => ({ value: m, label: t(OWD_OPTION_LABEL_KEY[m], locale) }))}
-              onPick={(m) => setOwd(m as OwdCreateModel)}
-              className="h-auto rounded px-2 py-1 text-[12px]"
-              testId="create-object-owd"
-            />
-            <span className="mt-1 block text-[11px] text-muted-foreground">{t(OWD_OPTION_DESC_KEY[owd], locale)}</span>
+          <div>
+            <label className="block">
+              <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.settings.sharingModel', locale)}</span>
+              <StudioPicker
+                value={owd}
+                options={owdSeeOptions(owd, VISIBILITY_AUDIENCES, say)}
+                onPick={(m) => setOwd(m as CustomSharingModel)}
+                className="h-auto rounded px-2 py-1 text-[12px]"
+                testId="create-object-owd"
+              />
+            </label>
+            <label className="mt-2 block">
+              <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.settings.sharingEdit', locale)}</span>
+              <StudioPicker
+                value={owd}
+                options={editOptions}
+                onPick={(m) => setOwd(m as CustomSharingModel)}
+                className="h-auto rounded px-2 py-1 text-[12px]"
+                testId="create-object-owd-edit"
+              />
+            </label>
+            <span className="mt-1 block text-[11px] text-muted-foreground">{t(OWD_DESC_KEYS[owd], locale)}</span>
+            <span className="mt-1 block text-[11px] text-muted-foreground">{t('engine.studio.settings.whoCompanyNote', locale)}</span>
             <span className="mt-1 block text-[11px] text-muted-foreground">{t('engine.studio.data.owdHint', locale)}</span>
-          </label>
+          </div>
         </>
       }
       onSubmit={({ label, name }) => void create(label, name)}

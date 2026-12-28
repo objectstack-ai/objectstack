@@ -427,7 +427,7 @@ describe('the sharing overview: a never-published object with a dirty row', () =
     );
     const row = await screen.findByTestId('owd-row-crm_account', undefined, { timeout: 8000 });
     expect(within(row).getByTestId('studio-ai-draft-discard')).toHaveAttribute('title', en(DELETE_TITLE));
-    await pickOwd('owd-internal-crm_account', en('engine.studio.settings.sharingPublicRead'));
+    await pickOwd('owd-internal-crm_account', en('engine.studio.settings.whoEveryone'));
     fireEvent.click(within(screen.getByTestId('owd-row-crm_account')).getByTestId('studio-ai-draft-discard'));
     expect(confirmSpy).toHaveBeenCalledWith(en('engine.studio.owd.aiDraftDiscardConfirmUnsavedUnpublished'));
     expect(confirmSpy).not.toHaveBeenCalledWith(en(DELETE_CONFIRM));

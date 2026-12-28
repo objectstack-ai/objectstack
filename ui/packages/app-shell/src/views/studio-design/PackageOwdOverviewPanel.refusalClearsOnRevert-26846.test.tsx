@@ -18,8 +18,8 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const REFUSAL = 'object/crm_memo: a controlled_by_parent object needs exactly one required master_detail field';
 const CBP = t('engine.studio.settings.sharingControlledByParent', 'en-US');
-const PRIVATE = t('engine.studio.settings.sharingPrivate', 'en-US');
-const PUBLIC_READ = t('engine.studio.settings.sharingPublicRead', 'en-US');
+const PRIVATE = t('engine.studio.settings.whoOwner', 'en-US');
+const PUBLIC_READ = t('engine.studio.settings.whoEveryone', 'en-US');
 
 function makeClient() {
   const body = { name: 'crm_memo', label: 'Memo', sharingModel: 'private', fields: {} };

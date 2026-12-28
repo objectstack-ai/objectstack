@@ -43,6 +43,9 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.owd.chip': '记录共享模型：{value}',
   'perm.owd.private': '只有负责人能看',
   'perm.owd.public_read': '所有人能看',
+  'perm.owd.company_read': '本公司能看',
+  'perm.owd.company_read_write': '本公司能看和改',
+  'perm.owd.public_read_company_write': '所有人能看，本公司能改',
   'perm.owd.public_read_write': '所有人都能看和改',
   'perm.owd.controlled_by_parent': '跟随所属的主记录',
   'perm.bulk.read': '只读',
@@ -2602,20 +2605,35 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.settings.relatedListsColumnCount': '{count} 列',
   'engine.studio.settings.sharing': '谁能看到哪些记录',
   'engine.studio.settings.sharingHint': '记录可见范围的起点;岗位和共享规则在此基础上再放宽',
-  'engine.studio.settings.sharingModel': '共享方式 —— 谁能查看和编辑别人负责的记录',
+  'engine.studio.settings.sharingModel': '谁能看它的记录',
+  'engine.studio.settings.sharingEdit': '谁能改',
+  'engine.studio.settings.whoOwner': '只有负责人',
+  'engine.studio.settings.whoCompany': '本公司',
+  'engine.studio.settings.whoEveryone': '所有人',
+  'engine.studio.settings.whoCompanyNote':
+    '只有一家公司的话，不用管「本公司」，它等于所有人。有多家公司时，指记录所属公司的人。',
   'engine.studio.settings.sharingUnset': '(未设置 —— 发布会被拒绝)',
   'engine.studio.settings.sharingPrivate': '只有负责人能看',
   'engine.studio.settings.sharingPublicRead': '所有人能看',
+  'engine.studio.settings.sharingCompanyRead': '本公司能看',
+  'engine.studio.settings.sharingCompanyReadWrite': '本公司能看和改',
+  'engine.studio.settings.sharingPublicReadCompanyWrite': '所有人能看，本公司能改',
   'engine.studio.settings.sharingPublicReadWrite': '所有人都能看和改',
   'engine.studio.settings.sharingControlledByParent': '跟随所属的主记录',
   'engine.studio.settings.sharingDescUnset':
-    '未设置 —— 该对象无法发布。不设置时实际效果等同于「只有负责人能看」,但这一项必须明确选择,不能留空。请选择一项 —— 选「只有负责人能看」效果不变,只是变成了有意的选择。',
+    '未设置 —— 该对象无法发布。不设置时实际效果等同于「只有负责人能看」,但这一项必须明确选择,不能留空。请选择一项 —— 选「只有负责人」效果不变,只是变成了有意的选择。',
   'engine.studio.settings.sharingDescPrivate':
     '只有负责人(以及经岗位或共享规则授权的用户)能访问记录。此时查看 / 编辑权限只作用于自己负责的记录。',
   'engine.studio.settings.sharingDescPublicRead':
     '组织内每个用户都能查看所有记录;只有负责人能编辑。',
   'engine.studio.settings.sharingDescPublicReadWrite':
     '组织内每个用户都能查看和编辑所有记录。',
+  'engine.studio.settings.sharingDescCompanyRead':
+    '记录所属公司的每个用户都能查看;只有负责人能编辑。',
+  'engine.studio.settings.sharingDescCompanyReadWrite':
+    '记录所属公司的每个用户都能查看和编辑。',
+  'engine.studio.settings.sharingDescPublicReadCompanyWrite':
+    '组织内每个用户都能查看所有记录;记录所属公司的用户能编辑。',
   'engine.studio.settings.sharingDescControlledByParent':
     '谁能看到这条记录,跟随它所属的主记录(经主从关系)。',
   'engine.studio.settings.cbpRefusalSeveralRequiredMasters':
@@ -2758,9 +2776,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.data.labelPlaceholder': '显示名(如:报修工单)',
   'engine.studio.data.idPlaceholder': '标识符(如:repair_ticket)',
   // [`7a90afdf9`] 新建对象对话框的第三项。此前只问两项,产出的对象会被发布门拒绝。
-  'engine.studio.data.owdLabel': '谁能看到哪些记录',
   'engine.studio.data.owdHint':
-    '发布必填,之后可在“设置 → 谁能看到哪些记录”中修改。「只有负责人能看」与未设置时运行时的实际行为一致。',
+    '发布必填,之后可在“设置 → 谁能看它的记录”中修改。「只有负责人」与未设置时运行时的实际行为一致。',
   'engine.studio.data.newObject': '新建对象',
   'engine.studio.data.readOnlyPackage': '此包为只读——请切换到或新建一个可写的包后再添加对象',
   'engine.studio.data.firstObjectTitle': '从第一个对象开始',
@@ -4286,7 +4303,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.owd.description':
     '本包每个对象「谁能看到哪些记录」的设置 —— 在一屏里核对并批量修改。点「保存」后改动立即生效，与对象「设置」页一致。',
   'engine.studio.owd.colObject': '对象',
-  'engine.studio.owd.colInternal': '谁能看到哪些记录',
+  'engine.studio.owd.colInternal': '谁能看',
+  'engine.studio.owd.colEdit': '谁能改',
   'engine.studio.owd.none': '本包未声明任何对象。',
   'engine.studio.owd.loadFailed': '加载本包对象失败。',
   'engine.studio.owd.unsaved': '未保存',

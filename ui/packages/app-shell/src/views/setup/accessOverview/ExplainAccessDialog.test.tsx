@@ -563,6 +563,22 @@ describe('[#41802] an adjusted answer is marked as adjusted', () => {
     expect(say(opened, '商机', 'update').lines[0]).toBe('来自：岗位「销售代表」 → 权限集「CRM 销售用户」（本组织已调整；应用默认：不允许）。');
   });
 
+  it('own company is named where it opens records to this person for this operation, and nowhere else', () => {
+    const reach = (operation: ExplainDecision['operation'], model: string, effect: 'private' | 'read' | 'public', posture?: 'EXTERNAL') => {
+      const d = structuredClone(SEED.position);
+      d.operation = operation;
+      if (posture) d.principal.posture = posture;
+      layerOf(d, 'owd_baseline').owd = { model, effect };
+      layerOf(d, 'depth').scope = undefined;
+      return say(ExplainDecisionSchema.parse(d), '客户', operation as 'read').lines.join('');
+    };
+    expect(reach('read', 'company_read', 'private')).toContain('本公司可查看');
+    expect(reach('update', 'company_read', 'private')).toContain('仅负责人');
+    expect(reach('update', 'public_read_company_write', 'private')).toContain('所有人可查看，本公司可编辑');
+    expect(reach('delete', 'company_read_write', 'private')).toContain('仅负责人');
+    expect(reach('read', 'company_read', 'private', 'EXTERNAL')).toContain('仅负责人');
+  });
+
   it('R1: with no provenance in the report, the phase-1 sentences stand unchanged', () => {
     expect(say(SEED.denied, '商机', 'update').lines.join('')).not.toContain('本组织');
     expect(say(SEED.position, '商机', 'update').lines.join('')).not.toContain('本组织');

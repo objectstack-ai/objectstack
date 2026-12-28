@@ -265,7 +265,7 @@ describe('StudioDesignSurface — a draft the server refuses to read is not "no 
 
     await openSettings();
     expect(await screen.findByTestId('owd-internal-select', undefined, { timeout: 8000 })).toHaveTextContent(
-      t('engine.studio.settings.sharingPrivate', 'en-US'),
+      t('engine.studio.settings.whoOwner', 'en-US'),
     );
     expect(screen.queryByText(t('engine.studio.refusal.draftUnreadable', 'en-US'))).toBeNull();
   });

@@ -136,7 +136,7 @@ afterEach(() => {
 async function changeSharingAndSave(client: MetadataClient): Promise<void> {
   render(<StudioSaveHarness><PackageOwdOverviewPanel client={client} packageId={PKG} locale="en-US" /></StudioSaveHarness>);
   await screen.findByTestId('owd-row-acme_account');
-  await pickOwd('owd-internal-acme_account', t('engine.studio.settings.sharingPublicRead', 'en-US'));
+  await pickOwd('owd-internal-acme_account', t('engine.studio.settings.whoEveryone', 'en-US'));
   fireEvent.click(await screen.findByTestId('studio-save'));
   await waitFor(() => expect(puts).toHaveLength(1));
 }

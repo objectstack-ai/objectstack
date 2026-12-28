@@ -70,7 +70,7 @@ const OBJECTS = (): Record<string, Body> => ({
   p_ext: { name: 'p_ext', label: 'Ext', sharingModel: 'public_read_write' },
 });
 
-const DIALS = ['owd-internal-p_int', 'owd-internal-p_ext'] as const;
+const DIALS = ['owd-internal-p_int', 'owd-edit-p_int', 'owd-internal-p_ext', 'owd-edit-p_ext'] as const;
 
 async function renderPanel(objects: Record<string, Body> = OBJECTS(), readOnly?: boolean) {
   const server = makeServer(objects);
@@ -117,8 +117,10 @@ describe('the OWD overview dials are the shared Select (objectui#11865)', () => 
       shown[id] = trigger.textContent ?? '';
     }
     expect(shown).toEqual({
-      'owd-internal-p_int': en('engine.studio.settings.sharingPublicRead'),
-      'owd-internal-p_ext': en('engine.studio.settings.sharingPublicReadWrite'),
+      'owd-internal-p_int': en('engine.studio.settings.whoEveryone'),
+      'owd-edit-p_int': en('engine.studio.settings.whoOwner'),
+      'owd-internal-p_ext': en('engine.studio.settings.whoEveryone'),
+      'owd-edit-p_ext': en('engine.studio.settings.whoEveryone'),
     });
   });
 
@@ -142,15 +144,18 @@ const SAVED = (name: string, body: Body) =>
  */
 const WRITES: ReadonlyArray<readonly [string, string, string | null]> = [
   ['owd-internal-p_int', en('engine.studio.settings.sharingUnset'), SAVED('p_int', { name: 'p_int', label: 'Int' })],
-  ['owd-internal-p_int', en('engine.studio.settings.sharingPrivate'), SAVED('p_int', { name: 'p_int', label: 'Int', sharingModel: 'private' })],
-  ['owd-internal-p_int', en('engine.studio.settings.sharingPublicRead'), null],
-  ['owd-internal-p_int', en('engine.studio.settings.sharingPublicReadWrite'), SAVED('p_int', { name: 'p_int', label: 'Int', sharingModel: 'public_read_write' })],
+  ['owd-internal-p_int', en('engine.studio.settings.whoOwner'), SAVED('p_int', { name: 'p_int', label: 'Int', sharingModel: 'private' })],
+  ['owd-internal-p_int', en('engine.studio.settings.whoCompany'), SAVED('p_int', { name: 'p_int', label: 'Int', sharingModel: 'company_read' })],
+  ['owd-internal-p_int', en('engine.studio.settings.whoEveryone'), null],
   ['owd-internal-p_int', en('engine.studio.settings.sharingControlledByParent'), SAVED('p_int', { name: 'p_int', label: 'Int', sharingModel: 'controlled_by_parent' })],
+  ['owd-edit-p_int', en('engine.studio.settings.whoOwner'), null],
+  ['owd-edit-p_int', en('engine.studio.settings.whoCompany'), SAVED('p_int', { name: 'p_int', label: 'Int', sharingModel: 'public_read_company_write' })],
+  ['owd-edit-p_int', en('engine.studio.settings.whoEveryone'), SAVED('p_int', { name: 'p_int', label: 'Int', sharingModel: 'public_read_write' })],
 ];
 
 describe('every option saves what the native dial saved', () => {
-  it('the table covers every option of the dial, in the order it lists them', async () => {
-    for (const id of ['owd-internal-p_int']) {
+  it('the table covers every option of a row’s dials, in the order each lists them', async () => {
+    for (const id of ['owd-internal-p_int', 'owd-edit-p_int']) {
       await renderPanel();
       const listed = (await openDial(id)).map((o) => o.textContent);
       expect(listed, id).toEqual(WRITES.filter(([d]) => d === id).map(([, label]) => label));
@@ -213,7 +218,7 @@ describe('the keyboard alone picks', () => {
     fireEvent.keyDown(screen.getByTestId('owd-internal-p_int'), { key: 'Enter' });
     const listbox = await screen.findByRole('listbox');
     fireEvent.keyDown(
-      within(listbox).getByRole('option', { name: en('engine.studio.settings.sharingPrivate') }),
+      within(listbox).getByRole('option', { name: en('engine.studio.settings.whoOwner') }),
       { key: 'Enter' },
     );
     fireEvent.click(saveButton()!);

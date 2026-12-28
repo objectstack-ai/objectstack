@@ -492,20 +492,27 @@ customization package does are in
 
 ## Change who sees an app's records by default
 
-Every object an installed app ships declares who sees its records by default:
-only the owner (`private`), everyone reads and the owner edits
-(`public_read`), or everyone reads and edits (`public_read_write`). You can set
-that default tighter or wider than the app's for your deployment, without
-copying the object and without editing the app.
+Every object an installed app ships answers two questions for its records by
+default: who can see them, and who can edit them. Each answer is the owner,
+the record's own company, or everyone. You can set that default tighter or wider
+than the app's for your deployment, without copying the object and without
+editing the app.
 
 **Setup → Access & Sharing → Access Overview.** The **Who sees records by
 default** column shows each object's value, and **Change** on a row opens the
-three choices with the current one and the app's marked. Saving takes the
-`manage_metadata` capability; without it the page shows the values and offers
-no change, and a [delegated admin](/docs/permissions/delegated-administration)
+two questions side by side, with the current answers and the app's marked. Who
+can edit is never wider than who can see: the wider answers are switched off.
+Saving takes the `manage_metadata` capability; without it the page shows the
+values and offers no change, and a [delegated admin](/docs/permissions/delegated-administration)
 does not operate it. Record access follows the saved value at once, and your
 value stays in force whatever a later version of the app declares.
 
+- **"Own company" is for a group.** It is the people of the company a record
+  belongs to: everyone who is a member of one of that company's business
+  units. With one company you can leave it alone, because it then means
+  everyone. With several, sharing, a view-all grant or a wider record access
+  in someone's permission set still adds to it, as it adds to "owner". It is
+  not offered on an object whose records name no company.
 - **A widening is confirmed.** The dialog says what the change does to who
   sees and edits the records, and a widening saves only after you tick the
   confirmation.

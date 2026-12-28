@@ -26,13 +26,10 @@ import { StudioSaveHarness } from './__tests__/studioSaveHarness';
 
 const en = (key: string) => t(key, 'en-US');
 
-/** What each dial lists an OWD value under; the dials are the shared Select (objectui#11865). */
-const OWD_LABEL: Record<string, string> = {
-  '': en('engine.studio.settings.sharingUnset'),
-  private: en('engine.studio.settings.sharingPrivate'),
-  public_read: en('engine.studio.settings.sharingPublicRead'),
-  public_read_write: en('engine.studio.settings.sharingPublicReadWrite'),
-};
+/** What the "who can see" dial says; the dials are the shared Select (objectui#11865). */
+const UNSET = en('engine.studio.settings.sharingUnset');
+const OWNER = en('engine.studio.settings.whoOwner');
+const EVERYONE = en('engine.studio.settings.whoEveryone');
 
 /** Pick a dial's option by its label, through the trigger, as a user does. */
 async function pickOwd(testId: string, label: string): Promise<void> {
@@ -108,8 +105,12 @@ describe('PackageOwdOverviewPanel — list render', () => {
     await screen.findByTestId('owd-row-crm_account');
     expect(screen.getByTestId('owd-row-crm_contact')).toBeTruthy();
     expect(screen.getByTestId('owd-row-crm_case')).toBeTruthy();
-    expect(screen.getByTestId('owd-internal-crm_account').textContent).toBe(OWD_LABEL.public_read_write);
-    expect(screen.getByTestId('owd-internal-crm_contact').textContent).toBe(OWD_LABEL.private);
+    expect(screen.getByTestId('owd-internal-crm_account').textContent).toBe(EVERYONE);
+    expect(screen.getByTestId('owd-edit-crm_account').textContent).toBe(EVERYONE);
+    expect(screen.getByTestId('owd-internal-crm_contact').textContent).toBe(OWNER);
+    // Who can edit is never wider than who can see, so there is nothing to choose.
+    expect(screen.getByTestId('owd-edit-crm_contact').textContent).toBe(OWNER);
+    expect(screen.getByTestId('owd-edit-crm_contact')).toBeDisabled();
   });
 
   it('includes draft-only objects from listDrafts', async () => {
@@ -131,7 +132,7 @@ describe('PackageOwdOverviewPanel — edit → per-object draft', () => {
     expect(screen.queryByTestId('studio-save')).toBeNull();
 
     // Widen crm_contact private → public_read.
-    await pickOwd('owd-internal-crm_contact', OWD_LABEL.public_read);
+    await pickOwd('owd-internal-crm_contact', EVERYONE);
     expect(screen.getByTestId('owd-dirty-crm_contact')).toBeTruthy();
     expect(screen.getByTestId('studio-save')).toBeEnabled();
 
@@ -148,7 +149,7 @@ describe('PackageOwdOverviewPanel — edit → per-object draft', () => {
     const server = freshServer();
     renderPanel(server);
     await screen.findByTestId('owd-row-crm_account');
-    await pickOwd('owd-internal-crm_account', OWD_LABEL['']);
+    await pickOwd('owd-internal-crm_account', UNSET);
     fireEvent.click(await screen.findByTestId('studio-save'));
     await waitFor(() => expect(server.saved.length).toBe(1));
     expect('sharingModel' in server.saved[0].body).toBe(false);
@@ -240,16 +241,16 @@ describe('PackageOwdOverviewPanel — onDirtyChange contract (objectui#2600)', (
     await screen.findByTestId('owd-row-crm_contact');
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
 
-    await pickOwd('owd-internal-crm_contact', OWD_LABEL.public_read);
+    await pickOwd('owd-internal-crm_contact', EVERYONE);
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
 
     // Reverting the edit back to the baseline reports clean again.
-    await pickOwd('owd-internal-crm_contact', OWD_LABEL.private);
+    await pickOwd('owd-internal-crm_contact', OWNER);
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
 
     // Dirty again, then unmount — a deliberately-discarded panel must clear
     // the host's guard by itself (same contract as PermissionMatrixEditPage).
-    await pickOwd('owd-internal-crm_contact', OWD_LABEL.public_read);
+    await pickOwd('owd-internal-crm_contact', EVERYONE);
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
     unmount();
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
@@ -261,7 +262,7 @@ describe('PackageOwdOverviewPanel — onDirtyChange contract (objectui#2600)', (
     renderPanel(server, { onDirtyChange });
     await screen.findByTestId('owd-row-crm_contact');
 
-    await pickOwd('owd-internal-crm_contact', OWD_LABEL.public_read);
+    await pickOwd('owd-internal-crm_contact', EVERYONE);
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
 
     fireEvent.click(await screen.findByTestId('studio-save'));

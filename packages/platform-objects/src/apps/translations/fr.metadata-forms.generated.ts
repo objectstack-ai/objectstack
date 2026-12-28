@@ -572,7 +572,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Visibilité par défaut des enregistrements à l’échelle de l’organisation pour les utilisateurs internes. Un objet personnalisé qui l’omet est résolu en private à l’exécution (ADR-0090 D1).",
         options: {
           private: "Privé — propriétaire uniquement",
+          company_read: "Lecture par sa société — sa société lit, le propriétaire écrit",
+          company_read_write: "Lecture/écriture par sa société — sa société lit et écrit",
           public_read: "Lecture publique — tout le monde lit, le propriétaire écrit",
+          public_read_company_write: "Lecture publique, écriture par sa société — tout le monde lit, sa société écrit",
           public_read_write: "Lecture/écriture publique — tout le monde lit et écrit",
           controlled_by_parent: "Contrôlé par le parent — dérivé de l'enregistrement maître"
         }

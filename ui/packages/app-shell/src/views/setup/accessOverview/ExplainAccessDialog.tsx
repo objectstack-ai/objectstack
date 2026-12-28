@@ -30,6 +30,7 @@ import { useAuth } from '@object-ui/auth';
 import { useLocalization, useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter, useMetadata } from '@object-ui/react';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import { defaultVisibilityReach, isCompanySharingModel, isCustomSharingModel } from '@objectstack/spec/data';
 import type { ExplainDecision } from '@objectstack/spec/security';
 import { membershipOrganization } from '../../metadata-admin/organization-members.js';
 import { readCandidates, type MemberPerson } from '../positions/members/membersReads.js';
@@ -37,7 +38,7 @@ import { calendarZone, endDayOf } from '../positions/members/membersModel.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
 import { joinNames } from '../positions/setupAccessWords.js';
 import { useAccessOverviewCopy, type AccessOverviewC, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
-import { isWidening, sharingCopyKey, visibilityWidth } from './accessOverviewModel.js';
+import { isWidening, sharingCopyKey } from './accessOverviewModel.js';
 
 /** The operations the dialog offers, in the mockup's order (导出 last, #41642). */
 export const EXPLAIN_OPERATIONS = ['read', 'create', 'update', 'delete', 'export'] as const;
@@ -145,7 +146,7 @@ function owdMark(owd: Owd | undefined, w: ExplainWording): string {
   if (!owd?.adjusted || !owd.appDefault) return '';
   const app = w.c(sharingCopyKey(owd.appDefault));
   const widened =
-    owd.model !== null && visibilityWidth(owd.appDefault) >= 0 && isWidening(owd.appDefault, owd.model);
+    owd.model !== null && isCustomSharingModel(owd.appDefault) && isWidening(owd.appDefault, owd.model);
   return w.c(widened ? 'explain.adj.owdWidenedMark' : 'explain.adj.owdMark', { app });
 }
 
@@ -193,6 +194,18 @@ function rowRulesOf(d: ExplainDecision): 'limits' | 'mayLimit' | 'none' {
   return d.readFilter == null || isOrganizationWallOnly(d.readFilter) ? 'none' : 'limits';
 }
 
+/**
+ * Whether "own company" in the declared default opens records to this person for
+ * this operation. `effect` is only what is left without it. It opens reading and
+ * editing, never a delete, and nothing to an external member.
+ */
+function opensToOwnCompany(d: ExplainDecision, owd: Owd): boolean {
+  if (!isCompanySharingModel(owd.model) || d.principal.posture === 'EXTERNAL') return false;
+  const { read, write } = defaultVisibilityReach(owd.model);
+  if (d.operation === 'read' || d.operation === 'export') return read === 1;
+  return d.operation === 'update' && write === 1;
+}
+
 /** "能编辑哪些记录：…": the records an allowed operation reaches, from the row rules, the bypass, the depth and the baseline. */
 function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
   const verb = w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey);
@@ -218,7 +231,7 @@ function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
     });
   }
   if (!owd) return null;
-  const owdKey = sharingCopyKey(
+  const owdKey = opensToOwnCompany(d, owd) ? sharingCopyKey(owd.model!) : sharingCopyKey(
     owd.effect === 'private'
       ? 'private'
       : owd.effect === 'read'

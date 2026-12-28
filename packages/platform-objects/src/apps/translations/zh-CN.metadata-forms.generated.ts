@@ -572,7 +572,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "面向内部用户的组织级默认记录可见性（OWD）。自定义对象若不声明，运行时按 private 处理（ADR-0090 D1）。",
         options: {
           private: "私有 — 仅所有者",
+          company_read: "本公司只读 — 本公司可读，所有者可写",
+          company_read_write: "本公司读写 — 本公司可读可写",
           public_read: "公开只读 — 所有人可读，所有者可写",
+          public_read_company_write: "公开只读，本公司可写 — 所有人可读，本公司可写",
           public_read_write: "公开读写 — 所有人可读可写",
           controlled_by_parent: "由父记录控制 — 继承自主记录"
         }

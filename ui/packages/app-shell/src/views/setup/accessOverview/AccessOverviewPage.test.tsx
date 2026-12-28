@@ -26,6 +26,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { loadSetupAccessCatalogue } from '@object-ui/i18n/namespaces/setup-access';
 import { accessOverviewCopy } from './accessOverviewCopy.js';
 import { installServedBundle, loadServedVocabulary, type ServedVocabulary } from '../__tests__/accessVocabularyServed.js';
+import { visibilityPairOf } from '../../defaultVisibilityChoices.js';
 import { ShellSidebarExpandSlotContext } from '../../../layout/shellPageActionsSlot.js';
 import { explainPickerGroups, isShownSystemRow as isShownSystemRowOf, type AccessOverviewAnswer, type AccessOverviewRow } from './accessOverviewModel.js';
 
@@ -514,8 +515,11 @@ describe('[#41795] who sees records by default, set through the default visibili
   async function change(object: string, to: string) {
     fireEvent.click(within(row(object)).getByTestId('access-overview-owd-edit'));
     const dialog = await screen.findByTestId('owd-dialog');
-    const choice = within(dialog).getAllByTestId('owd-choice').find((el) => el.getAttribute('data-value') === to)!;
-    fireEvent.click(within(choice).getByRole('radio'));
+    const { see, edit } = visibilityPairOf(to)!;
+    for (const [side, audience] of [['owd-see-choice', see], ['owd-edit-choice', edit]] as const) {
+      const choice = within(dialog).getAllByTestId(side).find((el) => el.getAttribute('data-value') === audience)!;
+      fireEvent.click(within(choice).getByRole('radio'));
+    }
     return dialog;
   }
 
@@ -694,7 +698,7 @@ describe('[#41795] who sees records by default, set through the default visibili
     act(() => body.focus());
     expect(body).toHaveFocus();
 
-    fireEvent.click(within(dialog).getAllByRole('radio')[1]!);
+    fireEvent.click(within(within(dialog).getAllByTestId('owd-edit-choice')[0]!).getByRole('radio'));
     fireEvent.click(within(dialog).getByTestId('owd-save'));
     await within(dialog).findByTestId('owd-confirm');
     for (const id of ['owd-consequence', 'owd-impact']) {
@@ -704,6 +708,37 @@ describe('[#41795] who sees records by default, set through the default visibili
     for (const id of ['owd-confirm-needed', 'owd-confirm', 'owd-cancel', 'owd-save']) {
       expect(body).not.toContainElement(within(dialog).getByTestId(id));
     }
+  });
+
+  it('two questions, owner first; who can edit offers nothing wider than who can see, and comes down with it', async () => {
+    fakeDoor(SEED);
+    await openPage();
+    const dialog = await change('crm_account', 'public_read_write');
+    const choices = (side: 'see' | 'edit') => within(dialog).getAllByTestId(`owd-${side}-choice`).map((el) => {
+      const radio = within(el).getByRole('radio') as HTMLInputElement;
+      return `${el.getAttribute('data-value')}${radio.checked ? ' *' : ''}${radio.disabled ? ' off' : ''}`;
+    });
+    expect(within(dialog).getByRole('radiogroup', { name: '谁能看' })).toBe(within(dialog).getByTestId('owd-see'));
+    expect(within(dialog).getByRole('radiogroup', { name: '谁能改' })).toBe(within(dialog).getByTestId('owd-edit'));
+    expect(within(dialog).getByTestId('owd-notes')).toHaveTextContent('只有一家公司的话，不用管「本公司」，它等于所有人。');
+    expect(choices('edit')).toEqual(['owner', 'company', 'everyone *']);
+
+    fireEvent.click(within(within(dialog).getAllByTestId('owd-see-choice')[1]!).getByRole('radio'));
+    expect(choices('see')).toEqual(['owner', 'company *', 'everyone']);
+    expect(choices('edit')).toEqual(['owner', 'company *', 'everyone off']);
+    fireEvent.click(within(dialog).getByTestId('owd-save'));
+    await waitFor(() => expect(puts()).toEqual([{ url: `${DOOR}/crm_account`, body: { sharingModel: 'company_read_write' } }]));
+    expect(within(cell('crm_account')).getByTestId('access-overview-owd-value')).toHaveTextContent('本公司可编辑');
+  });
+
+  it('a change that widens one side and tightens the other says so, and is confirmed', async () => {
+    fakeDoor([{ ...SEED[0]!, effective: 'company_read_write', adjusted: true }, ...SEED.slice(1)]);
+    await openPage();
+    const dialog = await change('crm_opportunity', 'public_read');
+    const said = within(dialog).getByTestId('owd-consequence');
+    expect(said).toHaveTextContent('这次修改一边放宽，一边收紧。');
+    expect(said).not.toHaveTextContent('这是放宽。');
+    expect(within(dialog).getByTestId('owd-confirm')).toBeInTheDocument();
   });
 
   it('S6, S7 and a platform object take no picker and say why; 跟随「商机」 moves to the 商机 row', async () => {
@@ -853,7 +888,7 @@ describe('[#44018] two objects under one label', () => {
     fireEvent.click(await within(row('crm_contact')).findByTestId('access-overview-owd-edit'));
     const dialog = await screen.findByTestId('owd-dialog');
     expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent('联系人（HotCRM） · 默认谁能看到记录');
-    fireEvent.click(within(dialog).getAllByRole('radio')[1]!);
+    fireEvent.click(within(within(dialog).getAllByTestId('owd-see-choice').at(-1)!).getByRole('radio'));
     fireEvent.click(within(within(dialog).getByTestId('owd-confirm')).getByRole('checkbox'));
     fireEvent.click(within(dialog).getByTestId('owd-save'));
     await waitFor(() => expect(held.success).toHaveBeenCalledWith('已保存，「联系人（HotCRM）」的默认可见范围是「所有人可查看」'));
