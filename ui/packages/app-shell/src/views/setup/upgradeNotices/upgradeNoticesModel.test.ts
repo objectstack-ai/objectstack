@@ -8,6 +8,7 @@
  */
 
 import { beforeAll, describe, expect, it } from 'vitest';
+import { CUSTOM_SHARING_MODELS } from '@objectstack/spec/data';
 // The server's rule itself, read from its source: the console has no dependency on this server package.
 import {
   ACCESS_ADJUSTMENT_CLASSES,
@@ -163,6 +164,13 @@ describe('[#41804] each notice class says its sentence (zh, the design\'s words)
   it('S8: the app tightened the default visibility; the customer\'s wider value stays', () => {
     expect(say(f({ class: 'in_force_wider_than_app', type: 'object_extension', name: 'crm_account', cell: 'sharingModel', value: 'public_read', appValue: 'private' })))
       .toBe('「客户」的默认可见范围：应用 4.1.0 的默认是「仅负责人」。你的设置是「所有人可查看」，仍在生效，比应用默认更宽。');
+  });
+
+  it('every value of a default visibility is said in words, none as it is stored', () => {
+    for (const value of CUSTOM_SHARING_MODELS) {
+      const said = say(f({ class: 'in_force_wider_than_app', type: 'object_extension', name: 'crm_account', cell: 'sharingModel', value, appValue: 'private' }));
+      expect(said, value).not.toContain(value);
+    }
   });
 
   it('S9: the app widened it; the customer\'s narrower value stays', () => {

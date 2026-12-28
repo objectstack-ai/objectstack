@@ -4,9 +4,12 @@
  * Around a page's "not found" or "no access": when the page was opened because
  * it was the last one open in the app (objectstack#46560, `useAppOpenings`),
  * nobody asked for this very page, so the app's landing opens instead. An
- * address a person followed or typed keeps its answer, and so does a page the
- * person has had on the screen since (`shown`): the history entry still carries
- * the mark when its record is deleted, here or by somebody else.
+ * address a person followed or typed keeps its answer.
+ *
+ * `stays` keeps the answer of an address that carries the mark, for a face that
+ * is not about the remembered page being gone: a record or a dashboard the
+ * person has had on the screen since, a view inside the page (a drawer), or an
+ * app that did not answer.
  *
  * @module
  */
@@ -18,13 +21,13 @@ import { Navigate, useLocation } from 'react-router-dom';
 export const REMEMBERED_PAGE_STATE = 'rememberedPageOf';
 
 export interface RememberedPageFallbackProps {
-  /** Whether the page has drawn its content since it was opened: then `children` stand. */
-  shown?: boolean;
+  /** Whether `children` stand, although the page was opened from memory. */
+  stays?: boolean;
   children: ReactNode;
 }
 
-export function RememberedPageFallback({ shown = false, children }: RememberedPageFallbackProps) {
+export function RememberedPageFallback({ stays = false, children }: RememberedPageFallbackProps) {
   const state = useLocation().state as Record<string, unknown> | null | undefined;
   const app = state?.[REMEMBERED_PAGE_STATE];
-  return typeof app === 'string' && !shown ? <Navigate to={app} replace /> : <>{children}</>;
+  return typeof app === 'string' && !stays ? <Navigate to={app} replace /> : <>{children}</>;
 }

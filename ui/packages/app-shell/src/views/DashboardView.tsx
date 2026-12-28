@@ -362,11 +362,13 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
     if (!dashboardsSettled || access.checking) {
       return <SkeletonDashboard />;
     }
+    // Withdrawn while it was open: said here, not answered by the app's landing.
+    const dashboardShown = lastShown.current?.name === dashboardName;
     // Refused: said as a permission refusal, and in the server's own sentence,
     // which names the dashboard. ⛔ Not "not found": the dashboard exists.
     if (access.refusal) {
       return (
-        <RememberedPageFallback>
+        <RememberedPageFallback stays={dashboardShown}>
           <div className="h-full flex items-center justify-center p-8">
             <Empty data-testid="dashboard-access-denied">
               <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
@@ -380,7 +382,7 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
       );
     }
     return (
-      <RememberedPageFallback>
+      <RememberedPageFallback stays={dashboardShown}>
         <div className="h-full flex items-center justify-center p-8">
           <Empty>
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">

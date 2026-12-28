@@ -4519,6 +4519,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     return withPhoneBar(
       <NotFoundState
         testId="object-not-found"
+        stays={embedded}
         icon={Database}
         title={t('empty.objectNotFound')}
         description={t('console.objectView.objectNotFoundDescription', { objectName })}
@@ -4559,15 +4560,15 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // A write deleted the record (`recordDeleted`): it is missing, and no body
   // is drawn, so none of its readers asks the server for it again.
   // Its way out is the object's own list, then Home.
-  // One this page has shown keeps this answer, also when it was opened from
-  // memory (`RememberedPageFallback`).
-  const recordShown = recordDeleted || pageRecordFor === routeRecordKey;
+  // The answer stands on a page opened from memory too (`RememberedPageFallback`)
+  // for a record this view has shown, and in a drawer, which is not that page.
+  const answerStays = embedded || recordDeleted || pageRecordFor === routeRecordKey;
   if (pageRecordStatus === 'missing' || recordDeleted) {
     const listName = servedObjectPluralLabel(objectDef, language, objectPluralLabel);
     return withPhoneBar(
       <NotFoundState
         testId="record-not-found"
-        shown={recordShown}
+        stays={answerStays}
         icon={Database}
         title={t('empty.recordNotFound', { defaultValue: 'Record not found' })}
         description={t('empty.recordNotFoundDescription', {
@@ -4630,7 +4631,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // reasoning as the app-level `appAccessDenied` screen in `AppContent`.
   if (pageRecordStatus === 'forbidden') {
     return withPhoneBar(
-      <RememberedPageFallback shown={recordShown}>
+      <RememberedPageFallback stays={answerStays}>
         <div className="flex h-full items-center justify-center p-4">
           <Empty data-testid="record-access-denied">
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">

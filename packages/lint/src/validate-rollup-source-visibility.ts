@@ -126,7 +126,8 @@
  * field involved but only some ROWS of the linked object, the roll-up still
  * sums what every linked row gave. The rows are narrowed by the same two
  * row-policy sources as the child's below, read for the linked object, or by
- * its sharing model: `private` in effect (`effectiveSharingModelOf`), without
+ * its sharing model: `private` in effect (`effectiveSharingModelOf`, which
+ * answers it for a read of the reader's own company too), without
  * View All / Modify All on it in the set. A read of the reference's `id` alone
  * copies nothing, so it is not judged, and neither is a `formula` field, which
  * is computed on each read for its reader. The remedy is the same field entry.
@@ -173,6 +174,7 @@
  */
 
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
+import { declaredSharingModel, isCompanySharingModel } from '@objectstack/spec/data';
 import { objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
 import { walkFilterFieldKeys } from './filter-walk.js';
 import { indexServedObjectGraph, objectsAsServed, recordsOf } from './object-graph.js';
@@ -537,7 +539,8 @@ function rowsNarrowedBy(set: AnyRec, obj: ObjectView): string | undefined {
     }
   }
   if (!viewAll && effectiveSharingModelOf(obj.def) === 'private') {
-    return `the private sharing model of object "${obj.name}", without View All on it,`;
+    const model = isCompanySharingModel(declaredSharingModel(obj.def)) ? 'own-company' : 'private';
+    return `the ${model} sharing model of object "${obj.name}", without View All on it,`;
   }
   return undefined;
 }

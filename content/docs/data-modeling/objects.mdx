@@ -493,6 +493,9 @@ lookup to `sys_business_unit` of your own. Its name may be
 objects with a user or business-unit owner and never wrote. An upgraded database keeps that column and
 any value in it, a field you declare under the name takes both over, and
 `os migrate plan` does not list the column while nothing declares it.
+After the upgrade, run [`os migrate meta --stored`](/docs/deployment/cli#os-migrate-meta---stored):
+it lists the stored row rules, views and flows that still name the column on an
+object that does not declare it.
 
 ### Lifecycle bucket (`managedBy`)
 
