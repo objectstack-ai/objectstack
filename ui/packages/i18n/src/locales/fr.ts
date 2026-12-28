@@ -4651,6 +4651,7 @@ const fr = {
       productHome: "Accueil {{product}}",
       addApp: 'Ajouter une application',
       areasOf: 'Zones de {{app}}',
+      lastPage: 'Dernière page : « {{page}} »',
     },
     activityFeed: {
       title: "Activité récente",
@@ -5017,6 +5018,14 @@ const fr = {
         targetLine: "Ligne d’objectif",
         targetLabel: "Objectif",
         secondLayerTableOnly: "Ce graphique trace le premier regroupement ; le second figure dans les valeurs calculées.",
+      },
+      readerFilters: {
+        label: "Filtres du lecteur",
+        add: "Ajouter un filtre",
+        remove: "Retirer ce filtre",
+        hint: "Ce que chacun peut filtrer en lisant ce rapport. Seuls les regroupements qui renvoient à des enregistrements sont proposés. Si les enregistrements ont un champ arborescent, un choix inclut tout ce qui se trouve en dessous. Les choix ne sont pas enregistrés.",
+        none: "Cette source de données n’a aucun regroupement qui renvoie à des enregistrements : il n’y a donc rien à filtrer.",
+        cleared: "Les filtres du lecteur ont été retirés, car ils appartenaient à la source de données précédente.",
       },
       missing: {
         source: "Choisissez une source de données",

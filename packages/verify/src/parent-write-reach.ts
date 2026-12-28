@@ -156,7 +156,7 @@ import { SecurityPlugin, securityDefaultPermissionSets, appSecurityPluginOptions
 import { declaredCollection } from './artifact-collections.js';
 import { USER_OBJECT, deriveCrudCases, fillRelationalRefs, fixtureBody, requiredWhenNote, type CrudCase } from './derive.js';
 import type { VerifyStack } from './harness.js';
-import { declaredPositionNames, provisionRlsPositionPersona } from './rls.js';
+import { declaredPositionNames, joinAdminOrganization, provisionRlsPositionPersona } from './rls.js';
 
 /**
  * ADR-0055's amendment: the write gate walks at most `CBP_MAX_CHAIN_DEPTH`
@@ -783,17 +783,24 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
   const crud = new Map<string, CrudCase>(deriveCrudCases(config).map((c) => [c.object, c]));
   const objectDefs = new Map<string, any>();
   for (const o of declaredCollection(config, 'objects')) if (o?.name) objectDefs.set(o.name, o);
-  const hasOwnerColumn = (object: string): boolean => {
+  const hasColumn = (object: string, column: string): boolean => {
     try {
-      return 'owner_id' in ((stack.metadata.object(object) as any)?.fields ?? {});
+      return column in ((stack.metadata.object(object) as any)?.fields ?? {});
     } catch {
       return false;
     }
   };
+  const hasOwnerColumn = (object: string): boolean => hasColumn(object, 'owner_id');
 
   // ── The principals ────────────────────────────────────────────────────────
   const ownerToken = await stack.signUp(OWNER_EMAIL);
   const ownerId = String((await stack.contextFor(ownerToken)).userId);
+  // The owner and the verifier personas are members of the admin's
+  // organization, by the RLS family's own step, and every system write below
+  // names that organization on its record: behind an organization wall the
+  // engine derives none for a system write, and refuses one that names none.
+  const ql = await stack.kernel.getServiceAsync<any>('objectql');
+  const organization = await joinAdminOrganization(stack, ql, ownerId);
   const personas: RunningPersona[] = [];
   const notRun: ParentWriteReachPersona[] = [];
 
@@ -821,10 +828,11 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
     const base: ParentWriteReachPersona = { name: v.name, kind: 'verifier', label: v.email, status: 'run' };
     try {
       const first = await stack.signUp(v.email, VERIFIER_PASSWORD);
-      const userId = (await stack.contextFor(first)).userId;
+      const userId = String((await stack.contextFor(first)).userId);
       // [ADR-0131 D4] The grant names its set; the set itself is registered at
       // boot by `parentWriteReachSecurity`, never written as a row.
-      await stack.seed('sys_user_permission_set', [{ user_id: userId, permission_set: v.set }]);
+      const membership = await joinAdminOrganization(stack, ql, userId);
+      await stack.seed('sys_user_permission_set', [{ user_id: userId, permission_set: v.set, ...membership }]);
       const token = await stack.signIn(v.email, VERIFIER_PASSWORD);
       const me = await effectivePermissions(stack, token);
       if (!me.sets.includes(v.set)) {
@@ -873,7 +881,12 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
     const refs = (c.relationalRefs ?? []).filter((r) => !(r.field in overrides));
     const { body, missing } = fillRelationalRefs({ ...c, relationalRefs: refs }, ids);
     if (missing) return { reason: missing };
-    const row = { ...fixtureBody(body, objectDefs.get(object), ++counter, FIXTURE_TAG), ...overrides, ...(hasOwnerColumn(object) ? { owner_id: owner } : {}) };
+    const row = {
+      ...fixtureBody(body, objectDefs.get(object), ++counter, FIXTURE_TAG),
+      ...overrides,
+      ...(hasOwnerColumn(object) ? { owner_id: owner } : {}),
+      ...(hasColumn(object, 'organization_id') ? organization : {}),
+    };
     try {
       const [written] = await stack.seed(object, [row]);
       return written?.id != null ? { id: String(written.id) } : { reason: `the seed of ${object} returned no id` };

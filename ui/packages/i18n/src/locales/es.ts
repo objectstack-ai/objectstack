@@ -4655,6 +4655,7 @@ const es = {
       productHome: "Inicio de {{product}}",
       addApp: 'Añadir aplicación',
       areasOf: 'Áreas de {{app}}',
+      lastPage: 'Última página: «{{page}}»',
     },
     activityFeed: {
       title: "Actividad reciente",
@@ -5021,6 +5022,14 @@ const es = {
         targetLine: "Línea objetivo",
         targetLabel: "Objetivo",
         secondLayerTableOnly: "Este gráfico dibuja la primera agrupación; la segunda está en los valores calculados.",
+      },
+      readerFilters: {
+        label: "Filtros del lector",
+        add: "Añadir un filtro",
+        remove: "Quitar este filtro",
+        hint: "Por qué puede filtrar este informe quien lo lee. Solo aparecen las agrupaciones que apuntan a registros. Si los registros tienen un campo de árbol, una elección incluye todo lo que está por debajo. Lo que se elige no se guarda.",
+        none: "Este origen de datos no tiene ninguna agrupación que apunte a registros, así que no hay nada por lo que filtrar.",
+        cleared: "Los filtros del lector se han quitado porque pertenecían al origen de datos anterior.",
       },
       missing: {
         source: "Elige un origen de datos",

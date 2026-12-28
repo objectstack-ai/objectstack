@@ -24,7 +24,10 @@
  * - the filter under the data source is `runtimeFilter` (objectstack#36645),
  *   keyed by fields of the dataset's object. The host draws and writes it (see
  *   `ReportBuilderProps.filter`); this module only clears it when the data
- *   source changes, since the old dataset's fields mean nothing on the new one.
+ *   source changes, since the old dataset's fields mean nothing on the new one;
+ * - the reader filters are `userFilters.dimensions` (objectstack#46552), names
+ *   of the bound dataset's dimensions. Which dimensions qualify is the host's
+ *   rule (`ReportBuilderProps.readerFilterDimensions`).
  *
  * No function here reads the network: the host hands in the dataset catalog
  * and the bound dataset's members, so the builder is drawable in a test and in
@@ -249,6 +252,20 @@ export function pickDataset(
   if (measure) out.values = [measure];
   else delete out.values;
   return reconcile(out, members, 'metric');
+}
+
+/** The dimensions the report's reader may filter by (`userFilters.dimensions`), in the order they are drawn. */
+export function readerFilterNames(report: ReportDraft): string[] {
+  const names = (report.userFilters as { dimensions?: unknown } | null | undefined)?.dimensions;
+  return Array.isArray(names) ? [...new Set(names.filter((n): n is string => typeof n === 'string' && n !== ''))] : [];
+}
+
+/** Set them. None left is no key, as a report that never had one stores. */
+export function setReaderFilters(report: ReportDraft, names: string[]): ReportDraft {
+  const out: ReportDraft = { ...report };
+  if (names.length > 0) out.userFilters = { ...(report.userFilters as object | null | undefined), dimensions: names };
+  else delete out.userFilters;
+  return out;
 }
 
 /**

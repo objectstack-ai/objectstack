@@ -16,6 +16,7 @@
  * among them: they were written here, and they fill the cache
  * `readActiveOverlayRows` and `readItemActiveRows` read. [#44842] Those two also
  * wait for the same read when one is in flight (`shareOverlayRead`).
+ * `activeRowsOfBoot` (#46671) was written here as well.
  * `servedVersionToken` (#44842) was written here too: it states an item's
  * `version` from the rows `readItemActiveRows` answered.
  *
@@ -43,6 +44,7 @@
  * surface does not move.
  */
 
+import { isBootReadMemoOn, readOncePerBoot } from '@objectstack/core';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { StoredOverlayRow } from './item-lock.js';
 import { OVERLAY_MEMBER_COLUMN, overlayMemberValue } from './migrations/overlay-index.js';
@@ -73,6 +75,31 @@ export interface StoredOverlayReadHost {
     readonly engine: ObjectStackProtocolImplementation['engine'];
     findEnvironmentRows: ObjectStackProtocolImplementation['findEnvironmentRows'];
     convertStoredItem: ObjectStackProtocolImplementation['convertStoredItem'];
+}
+
+/** [#46671] The boot memo of the active stored rows; `assembleMetadataProtocol` arms it. */
+export const ACTIVE_ROWS_BOOT_MEMO = 'com.objectstack.metadata-protocol.active-rows-boot-memo';
+
+/**
+ * [#46671] A type's active rows out of ONE read of every type's, while a boot
+ * keeps it: a boot lists some fifteen types one after another, and nearly each
+ * was asked twice, once per spelling. `undefined` outside a boot, and for an
+ * engine the overlay cache does not cover. The key carries the generation that
+ * cache is judged by, so a peer's write retires both at once.
+ */
+async function activeRowsOfBoot(
+    this: Pick<StoredOverlayReadHost, 'engine' | 'findEnvironmentRows'>,
+    request: { type: string; packageId?: string },
+    generation: number | undefined,
+): Promise<any[] | undefined> {
+    if (generation === undefined || !isBootReadMemoOn(this.engine, ACTIVE_ROWS_BOOT_MEMO)) return undefined;
+    const all = await readOncePerBoot(this.engine, ACTIVE_ROWS_BOOT_MEMO, `generation:${generation}`,
+        async () => await this.findEnvironmentRows('sys_metadata', { where: { state: 'active' }, context: { isSystem: true } }) ?? []);
+    const of = (type: string) => all.filter((row) => row?.type === type && (!request.packageId || row?.package_id === request.packageId));
+    const asked = of(request.type);
+    if (asked.length > 0) return asked;
+    const alt = otherCollectionSpelling(request.type);
+    return alt ? of(alt) : asked;
 }
 
 /** The body of `ObjectStackProtocolImplementation#readActiveOverlayRows`; the method's docblock there is its contract. */
@@ -145,7 +172,7 @@ export async function readActiveOverlayRows(
     } else {
         // [#44842] A caller that finds this read in flight waits for it.
         records = await shareOverlayRead(this.engine, overlayCacheKey, overlayCacheEpoch, async () => {
-            const rows = await queryActive();
+            const rows = await activeRowsOfBoot.call(this, request, overlayCacheEpoch) ?? await queryActive();
             // ⭐ An EMPTY row set is cached too, and that is the main point
             // rather than an edge case: the empty result is what triggers the
             // alt-type retry above, so "no overlay rows for this type" is the

@@ -1085,6 +1085,15 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
       }).filter((r) => r === SECURITY_PRIVATE_NO_READSCOPE),
     ).toEqual([]);
   });
+
+  it('stays silent on an own-company read: the holder reads their company, not only their own records', () => {
+    for (const sharingModel of ['company_read', 'company_read_write', 'public_read_company_write']) {
+      expect(rulesOf({
+        objects: [{ name: 'expense', sharingModel }],
+        permissions: [{ name: 'finance_user', objects: { expense: { allowRead: true } } }],
+      }), sharingModel).toEqual([]);
+    }
+  });
 });
 
 // ── Rule: security-master-detail-ungranted (framework#2700) ───────────

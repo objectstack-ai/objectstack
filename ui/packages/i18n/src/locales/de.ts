@@ -4546,6 +4546,7 @@ const de = {
       productHome: "{{product}} Startseite",
       addApp: 'App hinzufügen',
       areasOf: 'Bereiche von {{app}}',
+      lastPage: 'Zuletzt bei „{{page}}“',
     },
     activityFeed: {
       title: "Letzte Aktivitäten",
@@ -4905,6 +4906,14 @@ const de = {
         targetLine: "Ziellinie",
         targetLabel: "Ziel",
         secondLayerTableOnly: "Dieses Diagramm zeigt die erste Gruppierung; die zweite steht in den berechneten Werten.",
+      },
+      readerFilters: {
+        label: "Filter für Leser",
+        add: "Filter hinzufügen",
+        remove: "Diesen Filter entfernen",
+        hint: "Wonach Personen diesen Bericht beim Lesen filtern können. Es werden nur Gruppierungen aufgeführt, die auf Datensätze verweisen. Haben die Datensätze ein Baumfeld, umfasst eine Auswahl alles darunter. Die Auswahl wird nicht gespeichert.",
+        none: "Diese Datenquelle hat keine Gruppierung, die auf Datensätze verweist. Es gibt also nichts zum Filtern.",
+        cleared: "Die Filter für Leser wurden entfernt, weil sie zur vorherigen Datenquelle gehörten.",
       },
       missing: {
         source: "Wählen Sie eine Datenquelle",

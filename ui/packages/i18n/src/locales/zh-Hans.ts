@@ -2104,6 +2104,14 @@ const zh = {
         targetLabel: '目标',
         secondLayerTableOnly: '这种图只画第一层分组，第二层在计算值里。',
       },
+      readerFilters: {
+        label: '使用者筛选',
+        add: '添加筛选项',
+        remove: '去掉这个筛选项',
+        hint: '使用者看报表时可以按什么筛选。这里只列出指向记录的分组。记录有「树形关系」字段时，选中一条会包含它下面的全部。所选内容不会保存。',
+        none: '这个数据来源没有指向记录的分组，所以没有可以筛选的内容。',
+        cleared: '使用者筛选已清掉，因为它们属于原来的数据来源。',
+      },
       missing: {
         source: '选一个数据来源',
         noMeasures: '这个数据来源没有可用的指标',
@@ -4675,6 +4683,7 @@ const zh = {
       productHome: '{{product}} 首页',
       addApp: '添加应用',
       areasOf: '{{app}} 的模块',
+      lastPage: '上次在“{{page}}”',
     },
     systemNav: {
       systemSettings: '系统设置',

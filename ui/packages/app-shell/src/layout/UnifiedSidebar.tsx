@@ -113,7 +113,7 @@ import { resolveAiApiBase } from '../hooks/aiApiBase.js';
 import { useDesignModeActive } from './designMode.js';
 import type { DesignModeAreas } from './designModeAreas.js';
 import { areaAddressesRoute, electSidebarArea, pickedArea, type SidebarAreaRoute } from './sidebarAreaElection.js';
-import { areasAsDrawn, areasOnAppAddress, hasAreas, landingAreaId, visibleAppAreas, type OpenAppAreas } from './appAreas.js';
+import { appMenus, areasAsDrawn, areasOnAppAddress, hasAreas, landingAreaId, visibleAppAreas, type OpenAppAreas } from './appAreas.js';
 import { pageToRemember, readAreaMemory, rememberArea } from './areaPages.js';
 import { useAreaPageScope } from './useAreaNavigation.js';
 import { usePublishOpenAppAreas } from './OpenAppAreasContext.js';
@@ -538,9 +538,19 @@ export function UnifiedSidebar({
     [activeAppKey, areaUserId, areaOrgId],
   );
 
+  // Every menu a page can be remembered for: the areas, or the one menu of an
+  // app without any (objectstack#46560). The workbench is the home, which
+  // opens on its first page.
+  const drawnMenus =
+    context === 'app' && !isWorkbenchApp(activeApp)
+      ? areas.length > 0
+        ? drawnAreas
+        : areasAsDrawn(appMenus([], readableAppNavigation), areaGates)
+      : [];
+
   // Of the entries, not the areas alone: one that is judged late (it waits for a
   // read) can be the open page's, in an area other entries had shown already.
-  const drawnEntryIds = JSON.stringify(drawnAreas.map((area) => [area.id, area.navigation.map((entry) => entry.id)]));
+  const drawnEntryIds = JSON.stringify((areas.length > 0 ? drawnAreas : drawnMenus).map((area) => [area.id, area.navigation.map((entry) => entry.id)]));
   const statePick = pickedArea(location.state);
 
   // Re-elect when the app, the entries drawn or the route changes. The
@@ -553,8 +563,8 @@ export function UnifiedSidebar({
   React.useEffect(() => {
     const id = electArea(activeAreaId);
     setAreaChoice((prev) => (prev.appKey === activeAppKey && prev.id === id ? prev : { appKey: activeAppKey, id }));
-    const elected = drawnAreas.find((area) => area.id === id);
-    if (elected && areaRoute && activeAppKey && hasAreas(visibleAreas) && areaAddressesRoute(elected, areaRoute)) {
+    const elected = areas.length > 0 ? drawnMenus.find((area) => area.id === id) : drawnMenus[0];
+    if (elected && areaRoute && activeAppKey && areaAddressesRoute(elected, areaRoute)) {
       rememberArea(
         { userId: areaUserId, orgId: areaOrgId },
         activeAppKey,

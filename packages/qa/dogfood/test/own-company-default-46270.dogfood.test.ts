@@ -165,6 +165,19 @@ describe('[#46270] own company in the default visibility', () => {
     expect(res.status, await res.clone().text()).toBeLessThan(300);
   };
 
+  /** Who a change of the default of `object` moves, as the preview before the save answers it: `lost` and `gained` per person. */
+  const preview = async (object: string, sharingModel: string) => {
+    const res = await stack.apiAs(admin, 'POST', '/security/access-impact', { sharingModel: { object, sharingModel }, limit: 200 });
+    const text = await res.text();
+    expect(res.status, text).toBe(200);
+    const said = JSON.parse(text).data as { people: Array<{ userId: string; lost: any; gained: any }> };
+    return Object.fromEntries(PEOPLE.map((person) => {
+      const answer = said.people.find((one) => one.userId === id[person]);
+      const line = (side: any) => side?.records.map((r: any) => `${r.from}>${r.to}`).join() || null;
+      return [person, { lost: line(answer?.lost), gained: line(answer?.gained) }];
+    }));
+  };
+
   beforeAll(async () => {
     stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], {
       security: new SecurityPlugin({
@@ -200,6 +213,9 @@ describe('[#46270] own company in the default visibility', () => {
     expect(await whoChanges(ORDER, 'ann')).toEqual(PEOPLE);
     expect(await whoChanges(QUOTE, 'ann')).toEqual(['ann']);
     expect(await whoChanges(NOTICE, 'ann')).toEqual(['ann']);
+    // So the preview says "everyone" of it, to every person the same.
+    for (const line of Object.values(await preview(ORDER, 'private'))) expect(line).toEqual({ lost: 'public>private', gained: null });
+    for (const line of Object.values(await preview(QUOTE, 'public_read'))) expect(line).toEqual({ lost: null, gained: null });
   }, 240_000);
 
   it('with one company an agent changes what it changes on `private`, not what it changes under "everyone"', async () => {
@@ -239,6 +255,21 @@ describe('[#46270] own company in the default visibility', () => {
     expect(await whoReads(NOTICE, 'ann')).toEqual(PEOPLE);
     expect(await whoChanges(NOTICE, 'ann')).toEqual(['ann']);
   }, 240_000);
+
+  it('⭐ the preview says of each person what the doors above answer them', async () => {
+    const IN_A_COMPANY = ['ann', 'amy', 'sam', 'both', 'head'];
+    const each = (inCompany: object, free: object) => ({ ...Object.fromEntries(IN_A_COMPANY.map((person) => [person, inCompany])), free });
+    const none = { lost: null, gained: null };
+    expect(await preview(CUSTOMER, 'public_read')).toEqual(each({ lost: 'read_company_write>read', gained: null }, none));
+    expect(await preview(QUOTE, 'private')).toEqual(each({ lost: 'company_read>private', gained: null }, none));
+    expect(await preview(QUOTE, 'public_read')).toEqual(each({ lost: null, gained: 'company_read>read' }, { lost: null, gained: 'private>read' }));
+    // Fewer read and more change: one line on both sides, and for one in no company only the loss.
+    expect(await preview(NOTICE, 'company_read_write')).toEqual(each(
+      { lost: 'read>company_read_write', gained: 'read>company_read_write' }, { lost: 'read>private', gained: null },
+    ));
+    // Nothing was saved: the default is what it was.
+    expect(await reads('free', NOTICE, 'ann')).toBe(true);
+  }, 120_000);
 
   it('⭐ a colleague may change the record and nothing beyond it: not delete it, not give it away, not share it', async () => {
     for (const object of [CUSTOMER, ORDER]) {
@@ -351,13 +382,17 @@ describe('[#46270] own company in the default visibility', () => {
       expect(await givesAway('amy', object), `${object}, by a colleague it is shared with for editing`).toBe(true);
       await ql.delete('sys_record_share', { where: { object_name: object, record_id: recordId, recipient_id: id.amy }, multi: true, ...SYS });
 
-      // Another company asks for the same grant, and is refused the same way.
+      // Another company asks for the same grant, and is refused the same way. A move needs both companies to be the
+      // person's (#46272), so here both belong to South as well: what stops the colleague is that own company opens no move.
       const move = async (person: string) => {
         const answer = await call(person, 'POST', `/data/${object}/move-company`, { ids: [recordId], companyId: 'ocd_south' });
         return [answer.json?.updated, answer.json?.failures?.[0]?.code, (await stored(object, recordId)).owning_company_id];
       };
+      const also = await Promise.all(['amy', 'ann'].map((person) =>
+        ql.insert('sys_business_unit_member', { user_id: id[person], business_unit_id: 'ocd_south', is_primary: false, organization_id: organization }, SYS)));
       expect(await move('amy')).toEqual([0, 'PERMISSION_DENIED', 'ocd_east']);
       expect(await move('ann')).toEqual([1, undefined, 'ocd_south']);
+      for (const member of also) await ql.delete('sys_business_unit_member', { where: { id: member.id }, ...SYS });
       await put(object, {});
       // And so does a queue, at the endpoint that changes the owner and in a plain update.
       const enqueue = async (person: string, path: string, method: string) => {
