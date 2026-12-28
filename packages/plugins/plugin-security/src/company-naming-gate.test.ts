@@ -45,8 +45,12 @@ async function boot({ record = { id: 'a1', owner_id: 'u9', owning_company_id: 'e
   let preview: any;
   /** What the caller itself reads of the record; the system always reads it. */
   let visible = true;
-  const holds = (row: Row, where: Row = {}) => Object.entries(where).every(([key, want]) =>
-    (want !== null && typeof want === 'object' ? (want.$in ?? []).includes(row[key]) : (row[key] ?? null) === want));
+  const holds = (row: Row, where: Row = {}) => Object.entries(where).every(([key, want]) => {
+    if (key.startsWith('$')) throw new Error(`mock find: the ${key} combinator is not implemented`);
+    if (want === null || typeof want !== 'object') return (row[key] ?? null) === want;
+    if (Object.keys(want).join() !== '$in') throw new Error(`mock find: unsupported operator in ${JSON.stringify(where)}`);
+    return want.$in.includes(row[key]);
+  });
   const find = vi.fn(async (object: string, query: any) => (tables[object] ?? []).filter((row) => holds(row, query?.where)));
   const services: Record<string, any> = {
     manifest: { register: vi.fn() },

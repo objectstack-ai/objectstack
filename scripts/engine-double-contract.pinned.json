@@ -5382,6 +5382,11 @@
       "pinned": 5
     },
     {
+      "file": "packages/plugins/plugin-security/src/company-naming-gate.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-security/src/controlled-by-parent-chain.test.ts",
       "verb": "findOne",
       "pinned": 1
