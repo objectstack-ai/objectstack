@@ -143,7 +143,7 @@ import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { useRelatedCardTitleField } from './relatedCardTitle';
 import { useRelatedDeleteCopy } from './relatedDeleteCopy';
 import { RelatedRowLinkCell, drawsOwnLink, rowLinkFieldOf, useRelatedRowLink } from './relatedRowLink';
-import { bareReferences, readReferenceNames, referenceReadsOf, type ReferenceAnswers } from './referenceNameRead';
+import { bareReferences, readReferenceNames, referenceReadsOf, withSettlement, type ReferenceAnswers } from './referenceNameRead';
 import { detectStatusField } from '@object-ui/types';
 
 export interface RelatedListProps {
@@ -2826,7 +2826,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     for (const task of tasks) {
       const { fieldName, target } = task;
       void readReferenceNames(dataSource!, task, (answers) => {
-        if (!cancelled) setNameAnswers((prev) => ({ ...prev, [target]: { ...prev[target], ...answers } }));
+        if (!cancelled) setNameAnswers((prev) => withSettlement(prev, target, answers));
       }).then((names) => {
         if (!cancelled) setLookupLabels((prev) => ({ ...prev, [fieldName]: { ...prev[fieldName], ...names } }));
       });

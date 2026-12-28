@@ -11,16 +11,12 @@
  * bare id, and what its cells may take from the answer (objectstack#46374).
  *
  * The server leaves a bare id where the reader may not open the record, so on
- * such a list every row holds one. The read asks for all of them; an id that
- * an answered and complete read did not name is one the reader's own read would
- * not name either. So is every id of a read the server refused because this
- * reader may not read the object: the same permission decides the read of one
- * record. Any other outcome (the read failed, was refused for another reason,
- * was cut short, or does not say that it is complete) settles nothing, and the
+ * such a list every row holds one. The read asks for all of them, and
+ * `readReferencedRecords` says which ids its answer settles; for any other the
  * cell reads for itself.
  */
 
-import { rememberReadRecords, type ReferenceReadStateOf } from '@object-ui/fields';
+import { readReferencedRecords, rememberReadRecords, type ReferenceReadStateOf } from '@object-ui/fields';
 import type { DataSource } from '@object-ui/types';
 import { isExpandableFieldType } from '@object-ui/core';
 import { resolveRelatedLookupLabel } from './relatedRowLink';
@@ -56,32 +52,24 @@ export function bareReferences({ fields, rows, drawn }: {
     if (!target) continue;
     const ids = new Set<string | number>();
     for (const row of rows) {
-      const v = row?.[fieldName];
-      if ((typeof v === 'string' && v) || typeof v === 'number') ids.add(v);
+      // A field that holds several gives every bare id it holds (objectstack#46434),
+      // but for persons: their cells draw what the row carries.
+      const held = row?.[fieldName];
+      for (const v of Array.isArray(held) && def.type !== 'user' ? held : [held]) {
+        if ((typeof v === 'string' && v) || typeof v === 'number') ids.add(v);
+      }
     }
     if (ids.size > 0) found.push({ fieldName, target, person: def.type === 'user', ids: [...ids] });
   }
   return found;
 }
 
-/** What one read settled about each id. `absent`: the reader may not open it, or it is gone. `open`: the cell reads as it does alone. */
-export type ReferenceSettlement = Record<string, 'absent' | 'open'>;
-
-/** Whether a result says of itself that it holds every record that matched, each under its id. */
-function isComplete(result: any, records: readonly any[]): boolean {
-  if (!result || typeof result !== 'object' || result.hasMore === true) return false;
-  if (!records.every((record) => record?.id || record?._id)) return false;
-  if (typeof result.total === 'number') return result.total <= records.length;
-  return result.hasMore === false;
-}
-
 /**
- * The server's own word that this reader may not read the object. ⛔ Never the
- * bare status 403, which a proxy, an ended session or another gate answers too.
+ * What one read settled about each id. `absent`: the reader may not open it, or
+ * it is gone. `named`: the read brought the record. `open`: it settled nothing,
+ * so the cell reads as it does alone.
  */
-function refusesTheObject(err: unknown): boolean {
-  return (err as { code?: unknown } | null | undefined)?.code === 'PERMISSION_DENIED';
-}
+export type ReferenceSettlement = Record<string, 'absent' | 'named' | 'open'>;
 
 /**
  * Read the names of `ids`, in one request. Never rejects.
@@ -102,20 +90,11 @@ export async function readReferenceNames(
   const definition: Promise<any> = typeof dataSource.getObjectSchema === 'function'
     ? dataSource.getObjectSchema(target).catch(() => undefined)
     : Promise.resolve(undefined);
-  let records: any[];
-  try {
-    const result: any = await dataSource.find(target, { $filter: { id: { $in: ids } }, $top: ids.length });
-    records = Array.isArray(result) ? result : result?.data || [];
-    const named = new Set(records.map((record) => String(record?.id || record?._id)));
-    const complete = isComplete(result, records);
-    for (const id of ids) answers[String(id)] = complete && !named.has(String(id)) ? 'absent' : 'open';
-  } catch (err: unknown) {
-    const refused = refusesTheObject(err);
-    if (!refused) console.warn(`[RelatedList] Failed to resolve lookups for ${fieldName}:`, err);
-    for (const id of ids) answers[String(id)] = refused ? 'absent' : 'open';
-    onSettled(answers);
-    return {};
-  }
+  const answer = await readReferencedRecords(dataSource, target, ids);
+  if (answer.state === 'open' && answer.error) console.warn(`[RelatedList] Failed to resolve lookups for ${fieldName}:`, answer.error);
+  const records: any[] = answer.records;
+  const named = new Set(records.map((record) => String(record?.id || record?._id)));
+  for (const id of ids) answers[String(id)] = named.has(String(id)) ? 'named' : answer.state === 'open' ? 'open' : 'absent';
   // The records are kept as the cells' own reads would keep them, so a cell
   // draws from one, or is copied, without a read of its own. Until the
   // definition is there they are named by the one the page already holds.
@@ -133,6 +112,17 @@ export async function readReferenceNames(
 
 /** What the list has learned so far: object -> id -> answer. */
 export type ReferenceAnswers = Record<string, ReferenceSettlement>;
+
+/**
+ * The answers of one more read of `target`, added to the others. Two columns may
+ * name the same record, each with a read of its own: one that settled nothing
+ * takes away nothing another has settled (objectstack#46434).
+ */
+export function withSettlement(known: ReferenceAnswers, target: string, answers: ReferenceSettlement): ReferenceAnswers {
+  const settled = { ...known[target] };
+  for (const [id, answer] of Object.entries(answers)) if (answer !== 'open' || !settled[id]) settled[id] = answer;
+  return { ...known, [target]: settled };
+}
 
 /** What a cell under the list is told about one record; see `ReferenceReadsContext`. */
 export function referenceReadsOf(asked: readonly BareReferences[], answers: ReferenceAnswers): ReferenceReadStateOf {

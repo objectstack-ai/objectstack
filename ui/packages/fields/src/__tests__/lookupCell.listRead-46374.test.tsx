@@ -13,23 +13,24 @@
  * the list has nothing to say.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { LookupCellRenderer, ReferenceReadsContext, rememberReadRecords, type ReferenceReadState } from '../index';
 
 afterEach(cleanup);
-const FIELD = { name: 'bill', type: 'lookup', reference: 'bill' } as never;
+const FIELD = { name: 'bill', type: 'lookup', reference: 'bill' };
 const pending = () => document.querySelectorAll('[data-slot="pending-reference"]').length;
 
-function cell(state: ReferenceReadState, value: unknown, record: unknown = { id: 'any', name: 'Read by the cell' }) {
+function cell(state: ReferenceReadState, value: unknown, field: object = {}) {
+  const record = { id: 'any', name: 'Read by the cell' };
   const findOne = vi.fn(async () => record);
   const dataSource = { find: vi.fn(), findOne, getObjectSchema: async () => undefined } as never;
   const ui = (now: ReferenceReadState) => (
     <SchemaRendererProvider dataSource={dataSource}>
       <ReferenceReadsContext.Provider value={(object) => (object === 'bill' ? now : undefined)}>
-        <LookupCellRenderer value={value} field={FIELD} />
+        <LookupCellRenderer value={value} field={{ ...FIELD, ...field } as never} />
       </ReferenceReadsContext.Provider>
     </SchemaRendererProvider>
   );
@@ -68,6 +69,16 @@ describe('[#46374] a lookup cell under a list that reads the names', () => {
     expect(pending()).toBe(1);
     turn('absent');
     await waitFor(() => expect(screen.getByText('Restricted record')).toBeInTheDocument());
+    expect(findOne).not.toHaveBeenCalled();
+  });
+
+  // objectstack#46434 — the list keeps the records it read under no display field.
+  it.each([['one record', 'w5'], ['several, this one first', ['w5', 'w6']]])('a cell with a display field of its own draws from the record the list read, and reads none: %s', async (_kind, value) => {
+    const { findOne, turn } = cell('pending', value, { displayField: 'code' });
+    rememberReadRecords('bill', [{ id: 'w5', name: 'PB-5', code: 'C-5' }, { id: 'w6', name: 'PB-6', code: 'C-6' }]);
+    turn(undefined);
+    expect(await screen.findByText('C-5')).toBeInTheDocument();
+    await act(async () => {});
     expect(findOne).not.toHaveBeenCalled();
   });
 });

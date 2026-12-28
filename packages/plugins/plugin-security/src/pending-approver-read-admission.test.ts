@@ -21,7 +21,12 @@
 //      wait on them;
 //   4. [#44501 · ruling 8067048813] the details directly under that record, for
 //      an approver whose sets grant no read on the detail object: read only,
-//      one level, for the step's life.
+//      one level, for the step's life;
+//   5. a step on a record whose own sharing model decides who reads it opens
+//      no write of a detail that declares READ on it, and no share link, for
+//      an approver whose sets do grant those writes; whoever reads the record
+//      by another right keeps them. The record itself, its other details and
+//      its shares are `pending-approver-record-writes.test.ts`'s.
 //
 // The approvals service is a stand-in: it vouches for what the test says, as
 // `ApprovalService.pendingApproverReadGrants` does from the slate (pinned in
@@ -29,16 +34,13 @@
 // `approval-pending-approver-no-object-read-39485`).
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
-import { SqlDriver } from '@objectstack/driver-sql';
-import { resolveThrownHttpError } from '@objectstack/types';
+import type { ObjectQL } from '@objectstack/objectql';
 import type { FilterCondition } from '@objectstack/spec/data';
-import { SharingService, SysRecordShare, buildSharingMiddleware } from '@objectstack/plugin-sharing';
-import { SecurityPlugin } from './security-plugin.js';
+import { ShareLinkService, SysRecordShare, SysShareLink } from '@objectstack/plugin-sharing';
 import { defaultPermissionSets } from './objects/index.js';
 import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
-import { wireEngineSecuritySource } from './engine-security-source.testkit.js';
-import { installDefaultOrganization, DEFAULT_ORGANIZATION_ID } from './default-organization.testkit.js';
+import { DEFAULT_ORGANIZATION_ID } from './default-organization.testkit.js';
+import { bootApprovals, closeEngines, grantsOf, outcome, textField, type ApprovalsFixture, type Harness } from './__tests__/pending-approver.testkit.js';
 
 const SYS = { isSystem: true } as const;
 const OPEN = 'qa_open_order';
@@ -53,8 +55,6 @@ const ctxOf = (userId: string, extra: Record<string, unknown> = {}) =>
   ({ userId, positions: [], permissions: [NO_ORDER.name], tenantId: DEFAULT_ORGANIZATION_ID, ...extra });
 const APPROVER = ctxOf('u_approver');
 const STRANGER = ctxOf('u_stranger');
-
-const grantsOf = (entries: Array<[string, string[]]>) => new Map<string, readonly string[]>(entries);
 
 describe('[#39485] pendingApproverReadAdmission — the one judgment', () => {
   const vouching = (grants = grantsOf([['o1', ['req_1']], ['o2', ['req_2', 'req_1']]])) => {
@@ -99,15 +99,11 @@ describe('[#39485] pendingApproverReadAdmission — the one judgment', () => {
   });
 });
 
-const engines: ObjectQL[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
-  while (engines.length) {
-    try { await engines.pop()?.destroy(); } catch { /* noop */ }
-  }
+  await closeEngines();
 });
 
-const textField = (name: string) => ({ name, type: 'text' });
 const ORDERS: any[] = [
   { name: OPEN, label: 'Open order', sharingModel: 'public_read', fields: { name: textField('name') } },
   { name: CLOSED, label: 'Closed order', sharingModel: 'private', fields: { name: textField('name') } },
@@ -117,87 +113,12 @@ const seedOrders = async (engine: ObjectQL) => {
     for (const id of ROWS) await engine.insert(object, { id, name: `${object} ${id}`, owner_id: 'u_submitter', organization_id: DEFAULT_ORGANIZATION_ID }, { context: SYS });
   }
 };
-interface Fixture { permissions: any[]; objects: any[]; seed: (engine: ObjectQL) => Promise<void>; posture: 'single' | 'isolated' }
-
-/**
- * A real ObjectQL over SQLite with the real `SecurityPlugin`, and an
- * `approvals` stand-in vouching for `vouched` (object → record id → request
- * ids) for the approver alone, as the service does for a person on the slate.
- */
-async function boot({ permissions = PERMISSIONS, objects = ORDERS, seed = seedOrders, posture = 'single' }: Partial<Fixture> = {}) {
-  const engine = new ObjectQL();
-  engine.registerDriver(
-    new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }),
-    true,
-  );
-  await engine.init();
-  engine.registerApp({
-    id: 'com.objectstack.qa.pending-approver-read-admission',
-    name: 'Pending approver read admission',
-    version: '1.0.0',
-    type: 'plugin',
-    scope: 'system',
-    objects,
-  } as any);
-  await engine.syncSchemas();
-  await installDefaultOrganization(engine as any);
-  engines.push(engine);
-
-  const vouched: Record<string, Map<string, readonly string[]>> = {
-    [OPEN]: grantsOf([['o1', ['req_open']]]),
-    [CLOSED]: grantsOf([['o1', ['req_closed']]]),
-  };
-  const approvals = {
-    pendingApproverReadGrants: vi.fn(async (object: string, context: any) =>
-      String(context?.userId) === 'u_approver' ? (vouched[object] ?? new Map()) : new Map()),
-  };
-  let security: any;
-  let sharing: SharingService | undefined;
-  const services: Record<string, unknown> = {
-    manifest: { register: vi.fn() },
-    objectql: engine,
-    approvals,
-    ...(posture === 'isolated' ? { 'org-scoping': { name: 'com.objectstack.org-scoping' }, tenancy: { posture } } : {}),
-    // The real sharing service, which ORs the same vouched ids into its read
-    // filter (#26180): the composition a real stack runs.
-    get sharing() { return sharing; },
-    metadata: {
-      get: async (type: string, name: string) =>
-        (type === 'permission' ? permissions.find((p: any) => p.name === name)
-          : type === 'position' || type === 'capability' ? undefined
-          : engine.getSchema(name)) ?? null,
-      list: async (type: string) => (type === 'permission' ? permissions : []),
-    },
-  };
-  const ctx: any = {
-    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-    hook: vi.fn(),
-    registerService: (name: string, impl: any) => { if (name === 'security') security = impl; },
-    getService: (name: string) => {
-      if (!(name in services)) throw new Error(`service not registered: ${name}`);
-      return services[name];
-    },
-  };
-  const plugin = new SecurityPlugin({ fallbackPermissionSet: NO_ORDER.name });
-  await plugin.init(ctx);
-  await plugin.start(ctx);
-  wireEngineSecuritySource(engine, () => plugin);
-  sharing = new SharingService({ engine: engine as any, securityService: () => security, approvals: () => approvals });
-  engine.registerMiddleware(buildSharingMiddleware(sharing, ctx.logger) as any, { object: '*' } as any);
-  vi.spyOn((engine as any).logger, 'warn').mockImplementation(() => undefined);
-  await seed(engine);
-  return { engine, plugin, security, approvals, vouched };
-}
-
-type Harness = Awaited<ReturnType<typeof boot>>;
-
-async function outcome<T>(run: () => Promise<T>): Promise<{ status: number; code?: string; value?: T }> {
-  try {
-    return { status: 200, value: await run() };
-  } catch (e) {
-    const r = resolveThrownHttpError(e);
-    return { status: r.status, code: r.code };
-  }
+/** {@link bootApprovals} over this file's own objects; a step waits on `o1` of each order object. */
+async function boot(fixture: Partial<ApprovalsFixture> = {}): Promise<Harness> {
+  const h = await bootApprovals({ permissions: PERMISSIONS, objects: ORDERS, seed: seedOrders, fallbackPermissionSet: NO_ORDER.name, ...fixture });
+  h.vouched[OPEN] = grantsOf([['o1', ['req_open']]]);
+  h.vouched[CLOSED] = grantsOf([['o1', ['req_closed']]]);
+  return h;
 }
 
 /** Every door's answer for `context` on `object`. */
@@ -328,7 +249,7 @@ const REQUEST_VIEW_ALL = { name: 'qa_pa_request_view_all', label: 'Request View 
 const ALL_VIEW_ALL = { name: 'qa_pa_all_view_all', label: 'All View All', objects: { [ACCOUNT]: { allowRead: true, viewAllRecords: true }, [REQUEST]: { ...CRUD, viewAllRecords: true } } };
 
 const master = (name: string, reference: string) => ({ name, type: 'master_detail', required: true, reference });
-const REVIEW_FIXTURE: Partial<Fixture> = {
+const REVIEW_FIXTURE: Partial<ApprovalsFixture> = {
   permissions: [...PERMISSIONS, HOLDER, WRITER, NOTE_HOLDER, LINE_HOLDER, MEMO_HOLDER, REQUEST_VIEW_ALL, ALL_VIEW_ALL],
   objects: [
     SysRecordShare,
@@ -358,7 +279,7 @@ const REVIEW_FIXTURE: Partial<Fixture> = {
     await put(TAG, { id: 'g_loose', owner_id: 'u_approver' });
   },
 };
-const bootReview = async (pending = true, over: Partial<Fixture> = {}) => {
+const bootReview = async (pending = true, over: Partial<ApprovalsFixture> = {}) => {
   const h = await boot({ ...REVIEW_FIXTURE, ...over });
   if (pending) h.vouched[REQUEST] = grantsOf([['r_review', ['req_review']]]);
   return h;
@@ -839,4 +760,130 @@ describe('[#44501] the details directly under the record under review, with no g
     h.approvals.pendingApproverReadGrants.mockImplementation(async () => { throw new Error('approver index unavailable'); });
     await refusedByEveryDoor(h, LINE, { ...NONE }, 'the service fails');
   });
+});
+
+// ── a step on a record that is read by its own sharing model ────────────────
+//
+//   qa_pw_<model>         the record: private, public_read or public_read_write, open to share links
+//   qa_pw_<model>_memo    controlled_by_parent → record, `writeRequiresMasterRead`
+//   qa_pw_<model>_task    controlled_by_parent → record, `ownerMayEdit`; the approver owns t_review
+//
+// `d_review` is someone else's and the step waits on it; `d_own` is the
+// approver's; `d_shared` and `d_ruled` reach them by a share and by a rule.
+const MODELS = ['private', 'public_read', 'public_read_write'] as const;
+const reviewed = (model: string) => `qa_pw_${model}`;
+const memoOf = (record: string) => `${record}_memo`;
+const taskOf = (record: string) => `${record}_task`;
+const onDetails = (record: Record<string, boolean> | null, detail: Record<string, boolean>) =>
+  Object.fromEntries(MODELS.map(reviewed).flatMap((r) => [...(record ? [[r, record]] : []), [memoOf(r), detail], [taskOf(r), detail]]));
+const DETAIL_WRITER = { name: 'qa_pw_detail_writer', label: 'Every right on the details, none on the record', objects: onDetails(null, CRUD) };
+const RECORD_READER = { name: 'qa_pw_record_reader', label: 'Every right on the details, read on the record', objects: onDetails({ allowRead: true }, CRUD) };
+const DETAIL_CREATOR = { name: 'qa_pw_detail_creator', label: 'Create on the details alone', objects: onDetails(null, { allowCreate: true }) };
+const RECORD_VIEW_ALL = { name: 'qa_pw_record_view_all', label: 'View All on the record', objects: onDetails({ allowRead: true, viewAllRecords: true }, CRUD) };
+
+const bootReviewed = async (waitingOn: readonly string[]) => {
+  const h = await boot({
+    permissions: [...PERMISSIONS, DETAIL_WRITER, RECORD_READER, DETAIL_CREATOR, RECORD_VIEW_ALL],
+    objects: [SysRecordShare, SysShareLink, ...MODELS.flatMap((model) => {
+      const record = reviewed(model);
+      const detail = (name: string, controlledByParent: Record<string, boolean>) =>
+        ({ name, label: name, sharingModel: 'controlled_by_parent', sharing: { controlledByParent }, fields: { name: textField('name'), record: master('record', record) } });
+      return [
+        { name: record, label: record, sharingModel: model, publicSharing: { enabled: true }, fields: { name: textField('name') } },
+        detail(memoOf(record), { writeRequiresMasterRead: true }),
+        detail(taskOf(record), { ownerMayEdit: true }),
+      ];
+    })],
+    seed: async (engine) => {
+      const put = (object: string, row: Record<string, unknown>) =>
+        engine.insert(object, { owner_id: 'u_submitter', organization_id: DEFAULT_ORGANIZATION_ID, name: String(row.id), ...row }, { context: SYS });
+      for (const record of MODELS.map(reviewed)) {
+        for (const id of ['review', 'own', 'shared', 'ruled']) {
+          await put(record, { id: `d_${id}`, owner_id: id === 'own' ? 'u_approver' : 'u_submitter' });
+          await put(memoOf(record), { id: `m_${id}`, record: `d_${id}` });
+          await put(memoOf(record), { id: `m_${id}_2`, record: `d_${id}` });
+          await put(taskOf(record), { id: `t_${id}`, record: `d_${id}`, owner_id: 'u_approver' });
+        }
+      }
+      for (const source of ['manual', 'rule']) {
+        await engine.insert('sys_record_share', {
+          id: `s_${source}`, object_name: reviewed('private'), record_id: source === 'rule' ? 'd_ruled' : 'd_shared', recipient_type: 'user',
+          recipient_id: 'u_approver', access_level: 'read', source, organization_id: DEFAULT_ORGANIZATION_ID,
+        }, { context: SYS });
+      }
+    },
+  });
+  for (const record of MODELS.map(reviewed)) h.vouched[record] = grantsOf(waitingOn.map((id) => [id, [`req_${id}`]]));
+  const links = new ShareLinkService({ engine: h.engine as any });
+  const mint = (object: string, recordId: string, context: any) => links.createLink({ object, recordId }, context).then((link) => link.record_id);
+  const stored = async (record: string) => Object.fromEntries(await Promise.all([record, memoOf(record), taskOf(record), 'sys_share_link'].map(async (object) =>
+    [object, (await h.engine.find(object, { context: SYS })).map((r: any) => `${r.id && object !== 'sys_share_link' ? r.id : r.record_id}=${r.name ?? ''}/${r.record ?? ''}`).sort()])));
+  return { ...h, mint, stored };
+};
+type Reviewed = Awaited<ReturnType<typeof bootReviewed>>;
+
+/** The writes of the details of the record `id` that declare READ on it, and a share link to it; the last two leave no detail of `id`. */
+const writesThatNeedTheRecord = (record: string, id: string, ctx: any): Record<string, (h: Reviewed) => Promise<unknown>> => {
+  const [memo, task, key] = [memoOf(record), taskOf(record), id.slice(2)];
+  return {
+    'edit a memo': (h) => h.engine.update(memo, { id: `m_${key}`, name: 'x' }, { context: ctx }),
+    'edit the memos by condition': (h) => h.engine.update(memo, { name: 'y' }, { where: { record: id }, multi: true, context: ctx } as any),
+    'add a memo': (h) => h.engine.insert(memo, { id: 'm_new', name: 'x', record: id }, { context: ctx }),
+    'add memos in one call': (h) => h.engine.insert(memo, [{ id: 'm_a', name: 'x', record: id }, { id: 'm_b', name: 'x', record: id }] as any, { context: ctx }),
+    'edit a task they own': (h) => h.engine.update(task, { id: `t_${key}`, name: 'x' }, { context: ctx }),
+    'mint a share link': (h) => h.mint(record, id, ctx),
+    'move a memo away': (h) => h.engine.update(memo, { id: `m_${key}_2`, record: 'd_own' }, { context: ctx }),
+    'move a memo under it': (h) => h.engine.update(memo, { id: 'm_own_2', record: id }, { context: ctx }),
+    'delete a memo': (h) => h.engine.delete(memo, { where: { id: `m_${key}` }, context: ctx }),
+    'delete the memos by condition': (h) => h.engine.delete(memo, { where: { record: id }, multi: true, context: ctx } as any),
+  };
+};
+
+describe('a step on a record opens its read, and no write that needs READ on it', () => {
+  for (const [model, sets] of [
+    ['private', [DETAIL_WRITER, RECORD_READER, DETAIL_CREATOR]],
+    ['public_read', [DETAIL_WRITER, DETAIL_CREATOR]],
+    ['public_read_write', [DETAIL_WRITER, DETAIL_CREATOR]],
+  ] as const) {
+    for (const set of sets) {
+      it(`${model} record, ${set.label.toLowerCase()}: each write answers as if no step waited, and nothing lands`, async () => {
+        const [record, ctx] = [reviewed(model), holding(set.name)];
+        const [waiting, none] = [await bootReviewed(['d_review']), await bootReviewed([])];
+        expect(await waiting.engine.findOne(record, { where: { id: 'd_review' }, context: ctx }), 'the scene: the step opens the read').toMatchObject({ id: 'd_review' });
+        const before = await waiting.stored(record);
+        for (const [what, write] of Object.entries(writesThatNeedTheRecord(record, 'd_review', ctx))) {
+          const [a, b] = [await outcome(() => write(waiting)), await outcome(() => write(none))];
+          // By id, "not found" becomes "refused": the row is one they now read. The memo of their own record is not.
+          if (b.status === 404 && what !== 'move a memo under it') expect.soft([a.status, a.code], what).toEqual([403, 'PERMISSION_DENIED']);
+          else expect.soft(a, what).toEqual(b);
+          expect.soft(await waiting.stored(record), `${what}: stored`).toEqual(before);
+        }
+        const explained = async (h: Reviewed) => {
+          const answer = (await h.plugin.explainAccessForCaller({ object: memoOf(record), operation: 'update', recordId: 'm_review' }, ctx)) as any;
+          return [answer.allowed, answer.record?.visible];
+        };
+        expect.soft(await explained(waiting), 'explain says what the write door says').toEqual(await explained(none));
+      });
+    }
+  }
+
+  for (const [right, model, id, set] of [
+    ['they own it', 'private', 'd_own', RECORD_READER],
+    ['it is shared with them', 'private', 'd_shared', RECORD_READER],
+    ['a sharing rule opens it', 'private', 'd_ruled', RECORD_READER],
+    ['they hold View All', 'private', 'd_review', RECORD_VIEW_ALL],
+    ['its model opens it to whoever holds read', 'public_read', 'd_review', RECORD_READER],
+    ['its model opens it to whoever holds read', 'public_read_write', 'd_review', RECORD_READER],
+  ] as const) {
+    it(`who reads the ${model} record by another right (${right}) keeps every write, a step waiting on them or not`, async () => {
+      const [record, ctx] = [reviewed(model), holding(set.name)];
+      const [waiting, none] = [await bootReviewed([id]), await bootReviewed([])];
+      for (const [what, write] of Object.entries(writesThatNeedTheRecord(record, id, ctx))) {
+        const [a, b] = [await outcome(() => write(waiting)), await outcome(() => write(none))];
+        expect([a.status, a.code, b.status, b.code], what).toEqual([200, undefined, 200, undefined]);
+        expect(await waiting.stored(record), `${what}: stored`).toEqual(await none.stored(record));
+      }
+      expect((await waiting.stored(record)).sys_share_link, 'the link was minted').toHaveLength(1);
+    });
+  }
 });

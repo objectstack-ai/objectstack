@@ -158,9 +158,11 @@ function declareFace(face: 'local' | 'remote'): void {
         expect(await count(1000)).toBe(3);
       });
 
-      // SQLite binds 32,766 values to one statement.
-      it('longer than one statement can bind is refused by the database, never answered in part', async () => {
-        await expect(count(33_000)).rejects.toThrow();
+      // SQLite binds 32,766 values to one statement. The local face sends a long
+      // list as one value; the remote compiler still sends one value per unit.
+      it('longer than one statement can bind is answered in full or refused, never answered in part', async () => {
+        if (face === 'local') expect(await count(33_000)).toBe(3);
+        else await expect(count(33_000)).rejects.toThrow();
       });
     });
 

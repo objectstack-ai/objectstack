@@ -257,6 +257,9 @@ export const PortalCatalogue = definePermissionSet({
   while the step waits on them. For that time every pending approver, external or
   not, also reads the `controlled_by_parent` detail rows directly under that
   record, read only, even where no permission set grants them the detail object.
+  The step does not open a write of the record, of those details or of the
+  record's shares, nor a share link to it: each is answered as if no step waited
+  on them. Whoever reads the record by another right keeps those.
 - The server names, in one warning at start, each object without an owner that
   an external member holds read on with no row rule.
 

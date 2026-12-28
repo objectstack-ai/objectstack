@@ -5330,7 +5330,7 @@ export class SchemaRegistry {
 
   /**
    * Merge editable manifest fields (name / description / version /
-   * dependencies) into an installed package — the in-memory half of
+   * dependencies / syncable) into an installed package — the in-memory half of
    * `PATCH /packages/:id`.
    *
    * Only the human-editable fields are touched: `id` is identity (never
@@ -5351,7 +5351,7 @@ export class SchemaRegistry {
    */
   updatePackageManifest(
     id: string,
-    patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string> },
+    patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string>; syncable?: boolean },
   ): InstalledPackage | undefined {
     // [#33949 codemod] The body moved to `registry-packages.ts` (see `PackagesHost`).
     return PackagesFacet.updatePackageManifest.call(packagesHost.of(this), id, patch);

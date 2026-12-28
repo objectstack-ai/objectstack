@@ -14,6 +14,6 @@ feat(driver-sql): a transaction can hold a lock named by an object
 - PostgreSQL takes a transaction-level advisory lock: one statement when it is free. A request waits up to the bound its caller gives, and then fails with `LOCK_CONFLICT` (409), which can be sent again.
 - Its bound and its turn-taking read the two-number form of `pg_advisory_xact_lock` alone. The one-number locks that `@objectstack/metadata-protocol` takes for its own writes, and any other of that form, wait as they did.
 - SQLite and Turso in local mode need no lock and send nothing.
-- MySQL, SQL Server, Oracle, CockroachDB and a remote or replicated Turso database answer `undefined`: they do not keep the order.
+- MySQL 8.0.1 or later locks a row of a table of its own; its entry in this same release says how. An older MySQL, MariaDB, TiDB, SQL Server, Oracle, CockroachDB and a remote or replicated Turso database answer `undefined`: they do not keep the order.
 
 A driver that leaves the member out needs no change. Nothing in the platform asks for the lock yet.

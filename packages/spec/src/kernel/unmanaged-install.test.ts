@@ -59,6 +59,10 @@ describe('the unmanaged-install key classification is total against the three sc
     expect(UNMANAGED_INSTALL_KEY_DISPOSITIONS.installModes).toBe('door');
   });
 
+  it('sets `syncable` aside: a copy has no files yet, so its base declares nothing about them (ADR-0171 D1)', () => {
+    expect(UNMANAGED_INSTALL_KEY_DISPOSITIONS.syncable).toBe('door');
+  });
+
   it('copies `translations` (converted), and leaves `data` to the door', () => {
     expect(UNMANAGED_INSTALL_KEY_DISPOSITIONS.translations).toBe('converted');
     expect(UNMANAGED_INSTALL_KEY_DISPOSITIONS.data).toBe('door');
