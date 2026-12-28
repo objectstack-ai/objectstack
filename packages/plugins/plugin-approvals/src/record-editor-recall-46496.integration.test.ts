@@ -234,7 +234,9 @@ describe("recallBy 'record_editors': whoever may edit the record takes the reque
       await svc.comment(request.id, { actorId: APPROVER, comment: 'A private word.' } as any, asUser(APPROVER));
       expect((await svc.listActions(request.id, asUser(APPROVER))).length).toBeGreaterThan(0);
       expect(await svc.listActions(request.id, asUser(COLLEAGUE))).toEqual([]);
-      const [action] = await engine.find('sys_approval_action', { where: { request_id: request.id }, context: SYSTEM } as any);
+      const [action] = await engine.find('sys_approval_action', {
+        where: { request_id: request.id }, context: SYSTEM,
+      } satisfies EngineQueryOptions);
       expect(await svc.authorizeFileRead(action.id, asUser(APPROVER))).toBe(true);
       expect(await svc.authorizeFileRead(action.id, asUser(COLLEAGUE))).toBe(false);
 

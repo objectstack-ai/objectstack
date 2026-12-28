@@ -383,6 +383,10 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
 
   const [actions, setActions] = React.useState<ApprovalActionLite[]>([]);
   const [actionsLoading, setActionsLoading] = React.useState(false);
+  // objectstack#46496 — a colleague who may take the request back because they
+  // may edit the record is served no history of it. An empty timeline would tell
+  // them that nothing happened, so the part is left out until they are served one.
+  const historyWithheld = pendingRequest?.viewer?.can_recall_as_editor === true && actions.length === 0;
   const [reminding, setReminding] = React.useState(false);
   const previewing = usePreviewMode();
   const inDesignMode = useDesignModeActive();
@@ -677,12 +681,14 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
         {/* Merged action timeline — the approval story the record's own audit
             history cannot tell (the engine mirrors fields as `runAs:'system'`,
             and decisions live in sys_approval_action, not record history). */}
-        <div>
-          <div className="text-xs text-muted-foreground mb-2">
-            {tr('history', 'Activity')}
+        {!historyWithheld && (
+          <div>
+            <div className="text-xs text-muted-foreground mb-2">
+              {tr('history', 'Activity')}
+            </div>
+            <ApprovalActionTimeline actions={actions} loading={actionsLoading} stepText={actionStepText} />
           </div>
-          <ApprovalActionTimeline actions={actions} loading={actionsLoading} stepText={actionStepText} />
-        </div>
+        )}
       </div>
     </div>
   );
