@@ -446,10 +446,6 @@ it: it opens and closes nothing. On these objects the name `owning_company_id`
 is the platform's, so declaring a field of your own under it is refused, and an
 object extension may never add one.
 
-A [sharing rule](/docs/permissions/sharing-rules) that shares only within the
-record's company (`withinRecordCompany`) does read it: for such a rule the company
-decides which holders of its position get the record.
-
 The platform stores no department on a record: which department a record belongs
 to is read from where its owner is now. To record a unit on your rows, declare a
 lookup to `sys_business_unit` of your own. Its name may be
@@ -457,6 +453,10 @@ lookup to `sys_business_unit` of your own. Its name may be
 objects with a user or business-unit owner and never wrote. An upgraded database keeps that column and
 any value in it, a field you declare under the name takes both over, and
 `os migrate plan` does not list the column while nothing declares it.
+
+A [sharing rule](/docs/permissions/sharing-rules) can read `owning_company_id`:
+one that shares only within the record's company (`withinRecordCompany`) gives a
+record to those holders of its position who cover that company.
 
 ### Lifecycle bucket (`managedBy`)
 
