@@ -1,8 +1,8 @@
 ---
-"@objectstack/metadata-core": minor
-"@objectstack/metadata-protocol": minor
+"@objectstack/metadata-core": patch
+"@objectstack/metadata-protocol": patch
 "@objectstack/objectql": patch
-"@objectstack/cli": minor
+"@objectstack/cli": patch
 ---
 
 Clause-②: yes (widening)
