@@ -363,7 +363,7 @@ export type {
  */
 export type { ChatbotEnhancedMessage } from './ChatbotEnhanced';
 
-// Re-export the vendored Vercel AI Elements (MIT, src/elements/) so app
+// Re-export the vendored Vercel AI Elements (Apache-2.0, src/elements/) so app
 // authors who want to compose their own chat surface don't have to reach
 // into deep paths. Wrappers (e.g. ConsoleFloatingChatbot) should consume
 // these instead of dropping back to the legacy primitives.

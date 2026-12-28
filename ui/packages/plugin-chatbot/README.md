@@ -890,5 +890,5 @@ lazy-loadable chunks.
 Apache-2.0 © ObjectStack Inc.
 
 Third-party code shipped under `src/elements/`:
-- **Vercel AI Elements** — MIT © Vercel, Inc.
+- **Vercel AI Elements** — Apache-2.0, Copyright 2023 Vercel, Inc.
 - **shadcn/ui** primitives (`button-group`, `input-group`) — MIT © shadcn.
