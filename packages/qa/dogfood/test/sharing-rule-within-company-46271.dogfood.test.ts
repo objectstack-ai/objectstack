@@ -220,6 +220,49 @@ describe('[#46271] a sharing rule within the record\'s company', () => {
     expect(await ql.find('sys_sharing_rule', { where: { name: 'wco_refused' }, ...SYS })).toEqual([]);
   });
 
+  // The console writes these copies: `cloneRecordOf` in `ui/packages/app-shell/src/views/metadata-admin/sharing-rule-catalog.ts`,
+  // whose own test pins that the record carries the option.
+  it('a copy of a declared rule keeps the records of East from the holder at South, by the record the console\'s Clone writes and by its New form', async () => {
+    const eastern = await create(DEAL, 'wco_east');
+    const southern = await create(DEAL, 'wco_south');
+    const read = async (path: string) => {
+      const res = await stack.apiAs(admin, 'GET', path);
+      const answer = await res.json() as any;
+      return { status: res.status, body: answer?.data ?? answer };
+    };
+    // What the console reads the option from: the served rule, and the declaration when none is served.
+    const served = (await read('/sharing/rules/wco_deals_within')).body;
+    expect(served).toMatchObject({ recipient_type: 'position', recipient_id: POSITION, within_record_company: true });
+    const { body: listed } = await read('/meta/sharing_rule');
+    const declared = ((listed.items ?? listed) as any[]).find((item) => item.name === 'wco_deals_within');
+    expect(declared.sharedWith).toMatchObject({ type: 'position', value: POSITION, withinRecordCompany: true });
+
+    const door = '/security/_activation/sharing_rule/wco_deals_within';
+    await asAdmin('POST', door, { enabled: false });
+    try {
+      expect((await read('/sharing/rules/wco_deals_within')).status).toBe(404);
+      expect(await whoReaches(DEAL, eastern)).toEqual([]);
+      const copy = {
+        name: 'wco_deals_copy', label: 'Deals (copy)', object_name: served.object_name, criteria_json: JSON.stringify(served.criteria),
+        recipient_type: served.recipient_type, recipient_id: served.recipient_id, access_level: served.access_level,
+      };
+      const reachedBy = async (option: Record<string, unknown>) => {
+        const made = await asAdmin('POST', '/data/sys_sharing_rule', { ...copy, ...option });
+        const id = made.data?.id ?? made.record?.id ?? made.id;
+        const reached = [await whoReaches(DEAL, eastern), await whoReaches(DEAL, southern)];
+        await asAdmin('DELETE', `/data/sys_sharing_rule/${id}`);
+        return reached;
+      };
+      expect(await reachedBy({ within_record_company: true })).toEqual([['anna', 'chen'], ['bill', 'chen']]);
+      // The New form takes its values from the page's address, so the option arrives as text.
+      expect(await reachedBy({ within_record_company: 'true' })).toEqual([['anna', 'chen'], ['bill', 'chen']]);
+      // What a copy that lost the option does.
+      expect(await reachedBy({})).toEqual([[...HOLDERS], [...HOLDERS]]);
+    } finally {
+      await asAdmin('POST', door, { enabled: true });
+    }
+  });
+
   it('a value that is not a boolean is refused before anything is written, and a rule that has the option keeps it', async () => {
     const eastern = await create(OFFER, 'wco_east');
     const save = async (name: string, option: Record<string, unknown>) => {

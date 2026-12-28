@@ -26,6 +26,9 @@
  * field this caller may not read, a secret or password (its read answers a
  * placeholder), and a masked value (`138****5678`).
  *
+ * One kind of value is carried although the form does not list it: a switch
+ * that narrows whom the record gives access to ({@link NARROWING_SWITCHES}).
+ *
  * An empty field of the source is left out, so the form's own default fills
  * it, as the server's clone does with a stored `null`.
  */
@@ -60,6 +63,20 @@ interface FieldDef {
   defaultValue?: unknown;
   [key: string]: unknown;
 }
+
+/**
+ * Switches, by object, that narrow whom a record gives access to and that its
+ * create form does not list. A copy without one would give access to more
+ * people than its source, and nothing on the form would say so.
+ *
+ * Named one by one: a field's definition does not tell a setting from what the
+ * system or a person recorded about this one record (`certified_by` of
+ * `sys_user_position`), which a copy must not claim. An entry goes when the
+ * create form lists the field, since it is then carried like any other.
+ */
+const NARROWING_SWITCHES: Readonly<Record<string, readonly string[]>> = {
+  sys_sharing_rule: ['within_record_company'],
+};
 
 /** Types whose value is a record id, served as the record when it is expanded. */
 const REFERENCE_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail', 'user', 'tree']);
@@ -205,6 +222,10 @@ export function buildRecordDuplicate(opts: {
     if (!kept()) continue;
     const value = storedValue(def, held);
     if (!isEmpty(value)) values[name] = value;
+  }
+
+  for (const name of NARROWING_SWITCHES[object.name] ?? []) {
+    if (defs[name] && source[name] === true && createKeepsField(object, object.name, name, perms)) values[name] = true;
   }
 
   const title = getRecordDisplayName(object, source);

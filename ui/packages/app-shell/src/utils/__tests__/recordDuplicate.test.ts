@@ -179,6 +179,23 @@ describe('buildRecordDuplicate', () => {
     expect(values).toHaveProperty('name');
   });
 
+  // objectstack#46271: the form does not list the option, and a copy without it shares with more people.
+  it('carries the option of a sharing rule that keeps it within the record\'s company, and only when it is on', () => {
+    const fields = {
+      label: { type: 'text' },
+      recipient_type: { type: 'select', options: [{ value: 'position' }] },
+      within_record_company: { type: 'boolean', hidden: true, defaultValue: false },
+      other_switch: { type: 'boolean', hidden: true },
+    };
+    const source = { id: 's1', label: 'Deals', recipient_type: 'position', within_record_company: true, other_switch: true };
+    const rule = { object: { name: 'sys_sharing_rule', fields }, source };
+    expect(build(rule).values).toEqual({ label: 'Deals', recipient_type: 'position', within_record_company: true });
+    expect(build({ ...rule, source: { ...source, within_record_company: false } }).values)
+      .toEqual({ label: 'Deals', recipient_type: 'position' });
+    // Any other object keeps the rule: what the form does not list is not copied.
+    expect(build({ ...rule, object: { name: 'repair_order', fields } }).values).not.toHaveProperty('within_record_company');
+  });
+
   it('reads fields served as an array', () => {
     const fields = Object.entries(ORDER.fields as Record<string, object>).map(([name, def]) => ({ name, ...def }));
     expect(build({ object: { ...ORDER, fields } })).toEqual(build());
