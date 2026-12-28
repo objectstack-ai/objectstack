@@ -19,7 +19,7 @@ const CODED = 'record_unit_coded';
 /** What an application's own code does to an update before it is written. */
 const moves = async (ctx: any) => { if (ctx.input.data.stage === 'moved') ctx.input.data.unit_id = SOUTH; };
 
-for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
+for (const database of DATABASES) {
   describe.skipIf(!database.url)(`[ADR-0172] the saves that count and the rules that are served · ${database.id}`, () => {
     let t: RecordUnitDatabase;
     const boot = async (options: UnitDatabaseOptions = {}) => {

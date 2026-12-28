@@ -25,7 +25,7 @@ import { DATABASES, DECLARED, declaredRule, RULE, type UnitDatabaseOptions, type
 
 const LEVELS = ['read', 'edit'];
 
-for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
+for (const database of DATABASES) {
   describe.skipIf(!database.url)(`[ADR-0172 D2] a save beside the write of a rule · ${database.id}`, () => {
     const waits = database.id !== 'sqlite';
     let t: RecordUnitDatabase;
@@ -187,23 +187,28 @@ for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
       for (const server of [t.one, t.other]) (server.driver as any).objectLockFor = () => async () => answer(server);
     };
 
-    it.runIf(waits)('without the lock the same orders leave a row the rule does not give, so the lock is what keeps them', async () => {
-      const left: string[] = [];
-      for (const ruleWrite of ['switched off', 'deleted', 'given another field', 'moved to another object']) {
-        await begin(RULE_WRITES[ruleWrite]!);
-        lockAnswers(() => ({ lock: 'not-needed' }));
-        const open = await openWith(t.other, () => SAVES['an update that moves the record']!.write(t.other));
-        // It can still wait for a row that the save removed: what it then misses is the row the save wrote.
-        const second = watched(RULE_WRITES[ruleWrite]!.write(t.one));
-        await pause(REACHES_THE_LOCK_MS);
-        await open.commit();
-        await second.done;
-        const { given, had } = await rows('d_old');
-        if (had.some((row) => !given.includes(row))) left.push(ruleWrite);
-        await t.close();
-      }
-      expect(left).toEqual(['switched off', 'deleted', 'given another field', 'moved to another object']);
-      await boot();
-    }, 60_000);
+    // MySQL finds the row of a save that was first by itself: its delete waits for each row in its way and then reads on.
+    it.runIf(waits).each(database.id === 'mysql' ? ['the rule write'] : ['the save', 'the rule write'])(
+      'without the lock the same orders leave a row the rule does not give, so the lock is what keeps them: %s first', async (first) => {
+        const CHANGES = ['switched off', 'deleted', 'given another field', 'moved to another object'];
+        const left: string[] = [];
+        for (const ruleWrite of CHANGES) {
+          await begin(RULE_WRITES[ruleWrite]!);
+          lockAnswers(() => ({ lock: 'not-needed' }));
+          const save = (server: UnitServer) => SAVES['an update that moves the record']!.write(server);
+          const change = (server: UnitServer) => RULE_WRITES[ruleWrite]!.write(server);
+          const open = await openWith(t.other, () => (first === 'the save' ? save : change)(t.other));
+          // It can still wait for a row that the first one removed: what it then misses is the change it did not read.
+          const second = watched((first === 'the save' ? change : save)(t.one));
+          await pause(REACHES_THE_LOCK_MS);
+          await open.commit();
+          await second.done;
+          const { given, had } = await rows('d_old');
+          if (had.some((row) => !given.includes(row))) left.push(ruleWrite);
+          await t.close();
+        }
+        expect(left).toEqual(CHANGES);
+        await boot();
+      }, 60_000);
   });
 }

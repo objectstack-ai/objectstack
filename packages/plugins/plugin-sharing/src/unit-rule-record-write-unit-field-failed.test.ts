@@ -24,8 +24,10 @@ const SHORT_MS = 300;
 /** The bound of twelve writes that are to share one: far enough from twelve of them for a slow machine. */
 const ONCE_MS = 1_000;
 const SETTLE_FAILED = `a save of '${DEAL}' is stored`;
+// A lock waits at least a whole second on MySQL, and a case here asks for several.
+vi.setConfig({ testTimeout: 30_000 });
 
-for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
+for (const database of DATABASES) {
   describe.skipIf(!database.url)(`[ADR-0172 D2] rows that cannot follow · ${database.id}`, () => {
     // One lock for the file: on SQLite nothing else writes beside an open transaction.
     const onRows = database.id !== 'sqlite';
