@@ -251,6 +251,58 @@ in place of `field`:
 - Comparing each record's duration against a value held on another object (an
   SLA target per ticket type, say) is not part of it.
 
+### Balance measures
+
+A stock report shows the quantity at the start of the period, what moved in it,
+and the quantity at its end. A measure reads only the records of the period, so
+the first and the last need `balance`:
+
+```ts
+dimensions: [
+  { name: 'item', field: 'item', type: 'lookup' },
+  { name: 'posted_on', field: 'posted_on', type: 'date' },
+],
+measures: [
+  { name: 'opening_qty', aggregate: 'sum', field: 'quantity', balance: { at: 'start' } },
+  { name: 'moved_qty', aggregate: 'sum', field: 'quantity' },
+  { name: 'closing_qty', aggregate: 'sum', field: 'quantity', balance: { at: 'end' } },
+]
+```
+
+- `at: 'start'` reads every record before the first day of the period, and
+  `at: 'end'` every record through its last day. The opening plus the movement is
+  always the closing.
+- The period is the one the reader chose: the report's `dateRange`, or the
+  dashboard's and the widget's date conditions on the same field. Stated twice,
+  the narrower one holds, as it does for every other measure.
+
+  | The period | `at: 'start'` | `at: 'end'` |
+  | :--- | :--- | :--- |
+  | A start and an end | Before the start | Through the end |
+  | An end only | `0` | Through the end |
+  | A start only | Before the start | Every record that has a date |
+  | None ("All time") | `0` | Every record, with or without a date |
+
+- `dimension` names the date the period is on, one of the dataset's
+  `type: 'date'` dimensions. Leave it out when the dataset has exactly one. With
+  none or several, a balance that names no dimension is refused when the dataset
+  is parsed.
+- `aggregate` is `sum` or `count`. A measure `filter` and the grouping work as for
+  any measure, and a `derived` measure can name balances in `of`. A group with
+  only earlier records is still a line: 40 at the start, nothing moved, 40 at
+  the end.
+- A `compareTo` column and a total take the balance at the ends of their own
+  period.
+- A click on a balance opens the records it read, not those of the period.
+- A balance cannot be split by its own date: a stock at the end of each month is
+  not offered yet. Such a selection, and a condition on that date which is not a
+  plain bound (inside `$or` or `$not`, a single day, or another field of the
+  record as the bound), is refused with
+  `400 DATASET_INVALID` naming the measure.
+- Only a dataset query computes it. A query of the cube
+  (`POST /analytics/query`) that names a balance measure is refused with
+  `400 INVALID_FIELD`.
+
 ### Creating one in Studio
 
 A package author does not have to leave the Studio to get a dataset over the

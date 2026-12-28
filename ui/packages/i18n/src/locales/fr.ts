@@ -4208,6 +4208,7 @@ const fr = {
     },
     saveFailed: 'Certaines modifications n’ont pas été enregistrées : {{reason}}',
     editorOpen: 'Enregistrez ou abandonnez vos modifications du tableau de bord ou du rapport avant de passer en mode conception.',
+    nothingChangedHere: 'Rien ne peut être modifié ici en mode Conception.',
     menu: {
       title: 'Menu',
       addItem: 'Ajouter un élément de menu',

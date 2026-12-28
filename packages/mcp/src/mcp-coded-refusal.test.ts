@@ -992,23 +992,25 @@ describe('run_action / resume_run: a throw answers what the /actions door answer
       expect([door.code, door.declaredCode, door.status]).toEqual([error.code, error.declaredCode, error.status]);
     });
 
-    it(`${site.tool}: an action body that timed out answers the door's 500 INTERNAL_ERROR with the sentence naming the action and its limit`, async () => {
+    it(`${site.tool}: an action body that timed out answers the door's 500 ACTION_TIMED_OUT with both of its sentences`, async () => {
       const log = vi.spyOn(console, 'error').mockImplementation(() => {});
       // The shape `QuickJSScriptRunner` raises for an action that ran out of
       // time (`@objectstack/runtime`'s `sandboxed-action-crash-is-a-fault.test.ts`
       // measures it on a real run and on the HTTP door): the operator line in
-      // `.message`, the caller sentence in `innerMessage`, a declared 500, no code.
-      const sentence = "Action 'demo_leave_body' timed out: it exceeded its 50 ms time limit and was stopped.";
+      // `.message`, the developer sentence in `innerMessage`, a declared 500, the
+      // code, and the person's sentence in `userMessage`.
+      const sentence = "Action 'demo_leave_body' timed out: it exceeded its 50 ms time limit and was stopped. Nothing it wrote was saved.";
+      const userMessage = '“Request leave” took too long and was stopped. Nothing was saved. Please try again.';
       const thrown = () => Object.assign(
         new Error("action 'demo_leave_body' exceeded CPU budget of 50ms (after 3 pump iterations)"),
-        { name: 'SandboxError', innerMessage: sentence, status: 500 },
+        { name: 'SandboxError', innerMessage: sentence, status: 500, code: 'ACTION_TIMED_OUT', userMessage },
       );
       const result = await callTool(site, thrown());
       expect(result.isError).toBe(true);
       const { error } = JSON.parse(String(result.content[0].text));
-      expect(error).toEqual({ code: 'INTERNAL_ERROR', message: sentence, status: 500 });
+      expect(error).toEqual({ code: 'ACTION_TIMED_OUT', message: sentence, status: 500, userMessage });
       const door = actionsDoorAnswerOf(thrown());
-      expect(error).toEqual({ code: door.code, message: door.message, status: door.status });
+      expect(error).toEqual({ code: door.code, message: door.message, status: door.status, userMessage: door.userMessage });
       // The operator line reaches the log, and never the tool result.
       expect(log).toHaveBeenCalledTimes(1);
       expect(String(result.content[0].text)).not.toContain('pump iterations');

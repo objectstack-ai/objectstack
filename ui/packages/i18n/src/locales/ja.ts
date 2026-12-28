@@ -4112,6 +4112,7 @@ const ja = {
     },
     saveFailed: '一部の変更が保存されませんでした：{{reason}}',
     editorOpen: 'デザインモードに入る前に、ダッシュボードまたはレポートの変更を保存するか破棄してください。',
+    nothingChangedHere: 'デザインモードではここで変更を行うことはできません。',
     menu: {
       title: 'メニュー',
       addItem: 'メニュー項目を追加',

@@ -4110,6 +4110,7 @@ const ko = {
     },
     saveFailed: '일부 변경 사항이 저장되지 않았습니다: {{reason}}',
     editorOpen: '디자인 모드로 들어가기 전에 대시보드나 보고서의 변경 사항을 저장하거나 취소하세요.',
+    nothingChangedHere: '디자인 모드에서는 여기서 아무것도 변경할 수 없습니다.',
     menu: {
       title: '메뉴',
       addItem: '메뉴 항목 추가',
