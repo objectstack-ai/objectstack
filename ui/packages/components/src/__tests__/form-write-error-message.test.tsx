@@ -26,6 +26,8 @@ import { I18nProvider } from '@object-ui/i18n';
 // cold transform is billed to `hookTimeout`, which is why this carried a raised
 // timeout. See object-ui/no-dynamic-import-in-test-hook (objectui#3010/#3021).
 import '../renderers';
+// The renderers load it on first use; paid here, not inside a case.
+import '@object-ui/react-runtime';
 
 const SCHEMA = {
   type: 'form',
