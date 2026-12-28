@@ -317,7 +317,9 @@ export const ImportRequestSchema = lazySchema(() => z.object({
       'import that carry the same key (the key set each row is matched by, with its cell values ' +
       'as coerced, so an option label and its value are one key) all fail with ' +
       '`DUPLICATE_MATCH_KEY`, naming every row that carries it, and none of them is written, on a ' +
-      'dry run as on the import: keep one row per key. Where the key is unique inside a company, a row whose ' +
+      'dry run as on the import: keep one row per key. A key that is unique inside a company is matched in the ' +
+      'company of the row, the one a create of the row would get, and the company is part of the key: one ' +
+      'number in two companies is two records. Where the key is unique inside a company, a row whose ' +
       'company comes from a record that an earlier row creates is read only in its turn: of two such rows the ' +
       'first is written and the later one fails with `DUPLICATE_MATCH_KEY`. A row whose value for a key field is an object ' +
       'or an array (a JSON row can carry one) fails with `NON_SCALAR_MATCH_KEY`: it is never matched and ' +

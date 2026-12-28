@@ -8,6 +8,8 @@
 //   ├─ Finance (department)   head
 //   ├─ East (company)         zhang, li
 //   └─ South (company)        chen
+//
+// `both` is of East, and a member of South as well: only they may name either.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
@@ -82,7 +84,7 @@ const baseline = PermissionSetSchema.parse({
   fields: { [`${HIDDEN}.${CO}`]: { readable: false, editable: false } },
 });
 
-const PEOPLE = { zhang: 'imc_east', li: 'imc_east', chen: 'imc_south', head: 'imc_finance' } as const;
+const PEOPLE = { zhang: 'imc_east', li: 'imc_east', chen: 'imc_south', head: 'imc_finance', both: 'imc_east' } as const;
 type Person = keyof typeof PEOPLE;
 
 let stack: VerifyStack;
@@ -120,7 +122,7 @@ const clear = async (...of: string[]) => { for (const object of of) await ql.del
 const unit = (id: string, name: string, kind: string, parent?: string) => ql.insert('sys_business_unit', {
   id, name, kind, active: true, organization_id: organization, ...(parent ? { parent_business_unit_id: parent } : {}),
 }, SYS);
-const belongs = (who: Person) => ql.insert('sys_business_unit_member', { user_id: userId[who], business_unit_id: PEOPLE[who], is_primary: true }, SYS);
+const belongs = (who: Person, to: string = PEOPLE[who]) => ql.insert('sys_business_unit_member', { user_id: userId[who], business_unit_id: to, is_primary: to === PEOPLE[who] }, SYS);
 /** One import job, waited for. */
 const job = async (who: Person, object: string, rows: Row[]) => {
   const { jobId } = await ok(who, 'POST', `/data/${object}/import/jobs`, { format: 'json', writeMode: 'upsert', matchFields: ['no'], rows });
@@ -184,7 +186,8 @@ describe('[#44091] an import finds the record of the row\'s own company', () => 
       await ql.update('sys_business_unit', { id: 'imc_east', parent_business_unit_id: 'imc_group' }, SYS);
       await unit('imc_south', 'South', 'company', 'imc_group');
       await unit('imc_finance', 'Finance', 'department', 'imc_group');
-      for (const who of ['li', 'chen', 'head'] as const) await belongs(who);
+      for (const who of ['li', 'chen', 'head', 'both'] as const) await belongs(who);
+      await belongs('both', 'imc_south');
       contract['East deal'] = (await ok('zhang', 'POST', `/data/${CONTRACT}`, { name: 'East deal' })).id;
       contract['South deal'] = (await ok('chen', 'POST', `/data/${CONTRACT}`, { name: 'South deal' })).id;
     });
@@ -200,7 +203,7 @@ describe('[#44091] an import finds the record of the row\'s own company', () => 
       ['a saved mapping', { matchFields: undefined, writeMode: undefined, mappingName: 'imc_invoices' }, ({ no, title, [CO]: company }: Row) => ({ No: no, Title: title, Company: company ?? '' })],
     ] as const)('%s: one file with both companies\' rows updates each company\'s own', async (_how, more, spell) => {
       await three();
-      const done = await load('zhang', INVOICE, [
+      const done = await load('both', INVOICE, [
         { no: 'INV-001', [CO]: 'South', title: 'S' }, { no: 'INV-001', [CO]: 'East', title: 'E' }, { no: 'INV-002', [CO]: 'South', title: 'S2' },
       ].map(spell), more);
       expect(said(done), JSON.stringify(done.results)).toEqual(['updated', 'updated', 'created']);
@@ -246,17 +249,17 @@ describe('[#44091] an import finds the record of the row\'s own company', () => 
     it('a job does the same, and its undo puts each company\'s record back', async () => {
       await three();
       const before = await held(INVOICE);
-      const done = await job('zhang', INVOICE, [{ no: 'INV-001', [CO]: 'South', title: 'S' }, { no: 'INV-001', title: 'E' }, { no: 'INV-8', [CO]: 'South', title: 'S8' }]);
+      const done = await job('both', INVOICE, [{ no: 'INV-001', [CO]: 'South', title: 'S' }, { no: 'INV-001', title: 'E' }, { no: 'INV-8', [CO]: 'South', title: 'S8' }]);
       expect(said(done), JSON.stringify(done.results)).toEqual(['updated', 'updated', 'created']);
       expect(await held(INVOICE)).toEqual(['east/INV-001: E', 'none/INV-001: old', 'south/INV-001: S', 'south/INV-8: S8']);
-      expect(await ok('zhang', 'POST', `/data/import/jobs/${done.jobId}/undo`)).toMatchObject({ deleted: 1, restored: 2, failed: 0 });
+      expect(await ok('both', 'POST', `/data/import/jobs/${done.jobId}/undo`)).toMatchObject({ deleted: 1, restored: 2, failed: 0 });
       expect(await held(INVOICE)).toEqual(before);
     });
 
     it('documents with lines: one number under each other in two companies is two orders', async () => {
       await clear(ORDER);
       await put(ORDER, [['imc_east', 'O-1'], ['imc_south', 'O-1']]);
-      const done = await load('zhang', ORDER, [], orders(['No,Company,Title,Product', 'O-1,South,S,Bolt', ',,,Nut', 'O-1,East,E,Washer', 'O-1,,,Screw', 'O-2,South,S2,Pin']));
+      const done = await load('both', ORDER, [], orders(['No,Company,Title,Product', 'O-1,South,S,Bolt', ',,,Nut', 'O-1,East,E,Washer', 'O-1,,,Screw', 'O-2,South,S2,Pin']));
       expect(done.documents, JSON.stringify(done.results)).toMatchObject({ total: 3, created: 1, updated: 2, failed: 0 });
       expect(await held(ORDER)).toEqual(['east/O-1: E', 'south/O-1: S', 'south/O-2: S2']);
       const lines = async (company: string, no: string) => {
@@ -346,13 +349,23 @@ describe('[#44091] an import finds the record of the row\'s own company', () => 
       expect(await held(SHOWN)).toEqual(['east/INV-001: old', 'none/INV-001: old', 'south/INV-001: old']);
     });
 
+    it('a new row that names a company the person does not reach is refused as the create is, and one that names none is of the person\'s own', async () => {
+      await three();
+      const create = await send(token.zhang, 'POST', `/data/${INVOICE}`, { no: 'INV-404', [CO]: 'imc_south' });
+      expect([create.status, create.body.code ?? create.body.error?.code]).toEqual([403, 'PERMISSION_DENIED']);
+      const done = await load('zhang', INVOICE, [{ no: 'INV-404', [CO]: 'South', title: 'S' }, { no: 'INV-404', title: 'E' }]);
+      expect(said(done), JSON.stringify(done.results)).toEqual(['PERMISSION_DENIED', 'created']);
+      expect(done.results[0]).toMatchObject({ ok: false, field: CO });
+      expect(await held(INVOICE)).toEqual(['east/INV-001: old', 'east/INV-404: E', 'none/INV-001: old', 'south/INV-001: old']);
+    });
+
     it('a record the person cannot read is not there: a row answers what its plain create answers', async () => {
       await clear(PRIVATE);
       await put(PRIVATE, [['imc_south', 'INV-001', 'chen'], ['imc_east', 'INV-002', 'li']]);
       const rows: Row[] = [
         // East's own file: South's number is new, and nothing says that South has it.
         { no: 'INV-001', title: 'E' },
-        // Held by a colleague, then by another company the row names.
+        // Held by a colleague, then by a company the row names and the person does not reach: refused before anybody asks for the number.
         { no: 'INV-002' }, { no: 'INV-001', [CO]: 'South' },
       ];
       const seen = (done: Row) => done.results.map(({ id: _id, ...r }: Row) => r);
@@ -364,7 +377,7 @@ describe('[#44091] an import finds the record of the row\'s own company', () => 
       };
       const upsert = await answers({});
       expect(upsert).toEqual(await answers({ writeMode: 'insert', matchFields: undefined }));
-      expect(upsert[1]!.map((r: Row) => r.code ?? r.action)).toEqual(['created', 'UNIQUE_VIOLATION', 'UNIQUE_VIOLATION']);
+      expect(upsert[1]!.map((r: Row) => r.code ?? r.action)).toEqual(['created', 'UNIQUE_VIOLATION', 'PERMISSION_DENIED']);
       // An update has no create to answer: a number South holds and one it does not read alike.
       const [taken, free] = seen(await load('zhang', PRIVATE, [{ no: 'INV-001', [CO]: 'South' }, { no: 'INV-404', [CO]: 'South' }], { writeMode: 'update' }));
       expect({ ...taken, row: 0 }).toEqual({ ...free, row: 0 });

@@ -84,9 +84,10 @@
  * the same language. `{{label}}` is the key set by field LABEL (`Email`,
  * `Supplier + Type`), never the API names, and `{{rows}}` the row numbers that
  * carry the key, both filled by the runner.
- * `import_match_key_already_written` has the same code and names: the row's
- * company was known only after an earlier row had written the record, so that
- * row stays written and this one alone is refused.
+ * `import_match_key_already_written` has the same code and the same
+ * `{{label}}`, and no `{{rows}}`: an earlier row of the import had written the
+ * record before this one was matched with it, so that row stays written and this
+ * one alone is refused.
  *
  * `import_blank_match_key` and `import_multi_value_match_key` are its two
  * other ROW refusals, in the same row report and read the same way. The first

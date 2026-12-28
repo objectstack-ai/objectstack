@@ -453,7 +453,8 @@ Each line of this table is a case of its own, not a row of one file:
 - **A row whose company comes from a record that an earlier row creates** (its lookup names that
   record) is read only in its turn. Where another row has the same number in that company, the first
   of the two is written and the later one fails with `DUPLICATE_MATCH_KEY`. A dry run creates
-  nothing, so there the lookup finds no record and the row fails for that.
+  nothing, so there the lookup finds no record and the row fails for that, and the other row of
+  that number answers `updated` or `created`.
 
 - **A row without a company** matches only a record without a company. So in an organization that
   keeps no companies the import works as it does for a field that is unique in the organization.

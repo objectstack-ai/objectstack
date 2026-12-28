@@ -1495,7 +1495,7 @@ export const ERROR_CODE_LEDGER = {
     // Row codes, never a response status.
     'DOCUMENT_REFUSED',           // another row of the same document is at fault, named in the row's `error`
     'DOCUMENT_ROWS_INVALID',      // the rows of one document do not form one: they disagree, stand apart, have no head, or are too many
-    'DUPLICATE_MATCH_KEY',        // [#26133] a row shares its match key with another row of the same import or batch request; none of them is written, but for an earlier row the import had written before the company of this one was known; 400 on a batch row
+    'DUPLICATE_MATCH_KEY',        // [#26133] a row shares its match key with another row of the same import or batch request; none of them is written, but for an earlier row the import had written before this one was found to be the same record (its company was known only then, or another key set of the import matched it); 400 on a batch row
     // [#42994] A row matched by a number field whose value the field cannot
     // hold exactly (an integer past 2^53, or a decimal with more digits than a
     // double carries), or by any field sent a JSON number past 2^53: rounded,
