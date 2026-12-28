@@ -1,0 +1,745 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import { createHash, randomBytes } from 'node:crypto';
+import { inflateRawSync } from 'node:zlib';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CAPABILITY_PROVIDERS } from '@objectstack/core';
+import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { defineStack } from '@objectstack/spec';
+import { EMBEDDER_SERVICE } from '@objectstack/spec/contracts';
+import { Field, ObjectSchema } from '@objectstack/spec/data';
+import { PermissionSetSchema } from '@objectstack/spec/security';
+import { HttpDispatcher } from '@objectstack/runtime';
+import { bootStack, type VerifyStack } from '@objectstack/verify';
+
+type Row = Record<string, any>;
+const SYS = { context: { isSystem: true } } as const;
+const APP = 'com.dogfood.record-ways';
+
+const ACCOUNT = 'rwc_account';
+const LINK = 'rwc_link';
+const OPEN = 'rwc_open';
+const SCOPED = 'rwc_scoped';
+const RULED = 'rwc_ruled';
+const OBJECTS = [OPEN, SCOPED, RULED] as const;
+type Obj = (typeof OBJECTS)[number];
+
+const KEYS = ['east', 'south', 'none', 'group'] as const;
+type Key = (typeof KEYS)[number];
+const WEIGHT: Record<Key, number> = { east: 1, south: 2, none: 4, group: 8 };
+const PEOPLE = ['colleague', 'rep', 'manager', 'finance'] as const;
+type Person = (typeof PEOPLE)[number];
+
+const soon = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+const text = (label: string) => Field.text({ label });
+const nameOf = (object: Obj, key: Key) => `needle ${object} ${key}`;
+const COLUMN = 'owning_company_id';
+const COMPANY: Record<Person, string | null> = { colleague: 'rwc_east', rep: 'rwc_south', manager: 'rwc_south', finance: null };
+const flowOf = (object: Obj, kind: 'list' | 'show' | 'mark' | 'all') => `${object}_${kind}`;
+
+const objectOf = (name: Obj, sharingModel: string) => ObjectSchema.create({
+  name, label: name, sharingModel: sharingModel as never,
+  enable: { searchable: true, apiEnabled: true, files: true, feeds: true },
+  publicSharing: { enabled: true, allowedAudiences: ['link_only'], allowedPermissions: ['view'] } as never,
+  fields: {
+    name: Field.text({ label: 'Name', required: true, searchable: true }), note: text('Note'), stage: text('Stage'),
+    weight: Field.number({ label: 'Weight' }), starts_at: Field.datetime({ label: 'Starts' }), ends_at: Field.datetime({ label: 'Ends' }),
+    account: Field.lookup(ACCOUNT, { label: 'Account' }), tender: Field.boolean({ label: 'Tender' }),
+  },
+  listViews: {
+    calendar: {
+      label: 'Calendar', type: 'calendar', data: { provider: 'object', object: name }, columns: ['name'],
+      calendar: { startDateField: 'starts_at', endDateField: 'ends_at', titleField: 'name' },
+    },
+  },
+  actions: [{
+    name: `${name}_open`, label: 'Open', type: 'script', locations: ['record_page'], ai: { exposed: true, description: 'Answers the id of the record that the person started it on.' },
+    body: { language: 'js', source: 'return { opened: ctx.recordId };' },
+  }],
+} as never);
+
+const edge = (source: string, target: string) => ({ id: `${source}_${target}`, source, target });
+const cel = (source: string) => ({ dialect: 'cel', source });
+const flowsOf = (object: Obj) => [
+  ...(['list', 'all'] as const).map((kind) => ({
+    name: flowOf(object, kind), label: 'List', type: kind === 'all' ? 'screen' : 'autolaunched', status: 'active', runAs: kind === 'all' ? 'system' : 'user', variables: [{ name: 'found', type: 'list', isOutput: true }],
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'get', type: 'get_record', label: 'Get', config: { objectName: object, limit: 50, outputVariable: 'found' } },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [edge('start', 'get'), edge('get', 'end')],
+  })),
+  {
+    name: flowOf(object, 'show'), label: 'Show', type: 'screen', status: 'active', runAs: 'user', variables: [{ name: 'found', type: 'list' }],
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'get', type: 'get_record', label: 'Get', config: { objectName: object, limit: 50, outputVariable: 'found' } },
+      { id: 'ask', type: 'screen', label: 'Ask', config: { title: 'Ask', fields: [{ name: 'why', label: 'Why', type: 'text' }] } },
+      { id: 'seen', type: 'screen', label: 'Seen', config: { title: 'Records', fields: [{ name: 'seen', label: 'Seen', type: 'text', defaultValue: cel('found') }] } },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [edge('start', 'ask'), edge('ask', 'get'), edge('get', 'seen'), edge('seen', 'end')],
+  },
+  {
+    name: flowOf(object, 'mark'), label: 'Mark', type: 'autolaunched', status: 'active', runAs: 'user', variables: [{ name: 'note', type: 'text', isInput: true }, { name: 'target', type: 'text', isInput: true }],
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'mark', type: 'update_record', label: 'Mark', config: { objectName: object, filter: { id: cel('target') }, fields: { note: cel('note') } } },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [edge('start', 'mark'), edge('mark', 'end')],
+  },
+];
+const endpointsOf = (object: Obj) => [{
+  name: `${object}_run`, path: `/api/v1/apps/rwc/${object}/run`, method: 'POST', summary: 'run', description: 'A declared endpoint over a flow.', type: 'flow', target: `${object}_list`, authRequired: true,
+}, ...(['find', 'get', 'create', 'update', 'delete'] as const).map((operation) => ({
+  name: `${object}_${operation}`, path: `/api/v1/apps/rwc/${object}/${operation}`, method: { find: 'GET', get: 'GET', create: 'POST', update: 'PATCH', delete: 'DELETE' }[operation],
+  summary: operation, description: 'A declared endpoint over the data.', type: 'object_operation', objectParams: { object, operation }, authRequired: true,
+}))];
+const datasetOf = (object: Obj) => ({
+  name: `${object}_ds`, label: object, object,
+  dimensions: [{ name: 'name', label: 'Name', field: 'name', type: 'string' }],
+  measures: [{ name: 'total', label: 'Total', aggregate: 'sum', field: 'weight' }],
+});
+
+const SIDE = ['sys_comment', 'sys_attachment', 'sys_activity', 'sys_business_unit', 'sys_import_job'];
+const setOf = (name: string, bits: Row) => PermissionSetSchema.parse({ name, label: name, objects: Object.fromEntries(OBJECTS.map((o) => [o, bits])) });
+const all = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, allowTransfer: true, allowExport: true };
+const baseline = PermissionSetSchema.parse({
+  name: 'rwc_everybody', label: 'Own records', objects: {
+    ...Object.fromEntries([...OBJECTS, ACCOUNT, LINK].map((o) => [o, all])), ...Object.fromEntries(SIDE.map((o) => [o, { allowRead: true, allowCreate: o === 'sys_comment', allowEdit: o === 'sys_attachment' }])),
+  },
+});
+const manager = setOf('rwc_manager', { ...all, readScope: 'company', writeScope: 'company' });
+const finance = setOf('rwc_finance_read', { allowRead: true, allowExport: true, readScope: 'org' });
+
+const app = defineStack({
+  manifest: { id: APP, namespace: 'rwc', version: '0.0.0', type: 'app', name: 'Record ways', description: 'Two companies.' },
+  requires: Object.keys(CAPABILITY_PROVIDERS).filter((token) => token !== 'push'),
+  objects: [
+    ObjectSchema.create({ name: ACCOUNT, label: 'Account', sharingModel: 'public_read_write', fields: { name: text('Name') } }),
+    ObjectSchema.create({
+      name: LINK, label: 'Link', sharingModel: 'public_read_write',
+      fields: { name: text('Name'), ...Object.fromEntries(OBJECTS.map((o) => [`to_${o}`, Field.lookup(o, { label: o })])) } as never,
+      actions: OBJECTS.map((o) => ({
+        name: `${o}_walk`, label: 'Walk', type: 'flow', target: `${o}_show`, locations: ['record_page'],
+        ai: { exposed: true, description: 'Asks one screen and then shows the records the person reads.' },
+      })) as never,
+    }),
+    objectOf(OPEN, 'company_read_write'), objectOf(SCOPED, 'private'), objectOf(RULED, 'private'),
+  ],
+  permissions: [manager],
+  positions: [{ name: 'rwc_manager_post', label: 'Manager', permissionSets: [manager.name] }, { name: 'rwc_seller', label: 'Seller', permissionSets: [] }],
+  flows: OBJECTS.flatMap(flowsOf),
+  apis: OBJECTS.flatMap(endpointsOf),
+  datasets: OBJECTS.map(datasetOf),
+  aiContexts: OBJECTS.map((object) => ({ name: `${object}_brief`, label: object, object, fields: ['name'] })),
+  pages: OBJECTS.map((object) => ({
+    name: `${object}_print`, label: object, type: 'record', object, kind: 'full', isDefault: true, print: { paperSize: 'A4' },
+    regions: [{ name: 'main', components: [{ type: 'record:details', properties: { sections: [{ name: 's', label: 'S', columns: 1, fields: ['name'] }] } }] }],
+  })),
+} as never);
+
+const embedder = {
+  name: 'com.dogfood.fixed-embedder', version: '0.0.0',
+  init: async (ctx: any) => ctx.registerService(EMBEDDER_SERVICE, { id: 'fixed', dimensions: 1, embed: async (texts: string[]) => texts.map(() => [1]) }),
+};
+
+const UNIT: Record<Person | 'owner', string> = { owner: 'rwc_east_sales', colleague: 'rwc_east_sales', rep: 'rwc_south', manager: 'rwc_south', finance: 'rwc_finance' };
+const DETAIL = process.env.OS_TEST_RECORD_WAYS_DETAIL === '1' && !process.env.CI;
+
+let stack: VerifyStack;
+let ql: any;
+let organization: string;
+let dispatcher: HttpDispatcher;
+/** Two companies, or one. */
+let apart = true;
+const token: Record<string, string> = {};
+const userId: Record<string, string> = {};
+const ids = {} as Record<Obj, Record<Key, string>>;
+const account = 'rwc_account_1';
+
+/** Every door this file went through, as it was spelled. */
+const walked = new Set<string>();
+interface Answer { status: number; text: string; json: any }
+const answerOf = async (res: Response): Promise<Answer> => {
+  const said = await res.text();
+  let json: any;
+  try { json = JSON.parse(said); } catch { json = undefined; }
+  return { status: res.status, text: said, json: json?.data ?? json };
+};
+const throughDispatcher = async (person: string, method: string, path: string, body?: unknown): Promise<Answer> => {
+  walked.add(`dispatcher ${method} ${path}`);
+  const request = new Request(`http://tenant.example/api/v1${path}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${token[person]}` } });
+  try {
+    const { result, response } = await dispatcher.dispatch(method, path, body, {}, { request });
+    return await answerOf(result instanceof Response ? result : Response.json(response!.body, { status: response!.status }));
+  } catch (err: any) {
+    // A refusal is thrown to the host, which writes it.
+    if (!err.status && !err.statusCode) throw err;
+    return { status: err.status ?? err.statusCode, text: err.message, json: undefined };
+  }
+};
+const call = async (person: string | undefined, method: string, path: string, body?: unknown): Promise<Answer> =>
+  walked.add(`${method} ${path}`) && answerOf(await stack.raw(path.startsWith('/api') ? path : `/api/v1${path}`, {
+    method, headers: { 'content-type': 'application/json', ...(person ? { authorization: `Bearer ${token[person]}` } : {}) },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  }));
+const tool = async (person: string, name: string, args: Row): Promise<Answer> => {
+  walked.add(`mcp ${name}`);
+  const res = await stack.raw('/api/v1/mcp', {
+    method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token[person]}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  });
+  const rpc = JSON.parse(await res.text());
+  const said = String(rpc?.result?.content?.[0]?.text ?? JSON.stringify(rpc));
+  let json: any;
+  try { json = JSON.parse(said); } catch { json = undefined; }
+  return { status: rpc?.result?.isError || json?.error ? 400 : 200, text: said, json };
+};
+
+/** The records an answer carries, by their name or id. A refusal carries none, whatever it echoes. */
+const inText = (object: Obj, said: string): Key[] => KEYS.filter((key) => said.includes(ids[object][key]) || said.includes(nameOf(object, key)));
+const listed = (object: Obj, answer: Answer): Key[] => {
+  if (answer.status !== 200) throw new Error(`answered ${answer.status}: ${answer.text.slice(0, 300)}`);
+  return inText(object, answer.text);
+};
+const weighed = (sum: unknown): Key[] => KEYS.filter((key) => (Number(sum ?? 0) & WEIGHT[key]) !== 0);
+/**
+ * A door that takes one record is asked, for each person and object, about one
+ * record the rule gives and one it refuses. Which ones moves on with every
+ * question, so each door meets every record; a list, a sum and a batch are
+ * always asked about all four.
+ */
+let sample: readonly Key[] = KEYS;
+let sampled = false;
+const each = async (opens: (key: Key) => Promise<boolean>): Promise<Key[]> => {
+  sampled = true;
+  const open: Key[] = [];
+  for (const key of sample) if (await opens(key)) open.push(key);
+  return open;
+};
+const sheets = (zip: Buffer): string => {
+  let said = '';
+  for (let at = zip.indexOf('PK\x01\x02', 0, 'latin1'); at >= 0; at = zip.indexOf('PK\x01\x02', at + 4, 'latin1')) {
+    const [size, local] = [zip.readUInt32LE(at + 20), zip.readUInt32LE(at + 42)];
+    const from = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+    const body = zip.subarray(from, from + size);
+    said += zip.readUInt16LE(at + 10) === 8 ? inflateRawSync(body).toString('utf8') : body.toString('utf8');
+  }
+  return said;
+};
+
+const uri = encodeURIComponent;
+const by = (person: Person, method: string, path: (object: Obj, id: string) => string, body?: (object: Obj, id: string) => unknown) =>
+  (object: Obj) => each(async (key) => (await call(person, method, path(object, ids[object][key]), body?.(object, ids[object][key]))).status === 200);
+
+interface Way { (person: Person, object: Obj): Promise<Key[] | number>; among?: readonly Key[] }
+/** A way that answers for these records alone. */
+const among = (keys: readonly Key[], way: Way): Way => Object.assign((person: Person, object: Obj) => way(person, object), { among: keys });
+const inline = (object: Obj) => { const { name: _n, label: _l, ...rest } = datasetOf(object); return { ...rest, name: `${object}_draft`, label: 'Draft' }; };
+const selection = { dimensions: ['name'], measures: ['total'] };
+/** What one request answers for all three objects is asked once a person. */
+const heard = new Map<string, Promise<Answer>>();
+const once = (person: Person, door: string, ask: () => Promise<Answer>): Promise<Answer> => {
+  const key = `${apart} ${person} ${door}`;
+  if (!heard.has(key)) heard.set(key, ask());
+  return heard.get(key)!;
+};
+/** The four spellings of one flow door, the qualified ones included; they take turns. */
+let turn = 0;
+const spelled = (...ways: string[]) => ways[turn++ % ways.length]!;
+const triggers = (flow: string) => spelled(`/automation/${flow}/trigger`, `/automation/trigger/${flow}`, `/automation/rwc/${flow}/trigger`, `/automation/trigger/rwc/${flow}`);
+const READS: Record<string, Way> = {
+  list: async (p, o) => listed(o, await call(p, 'GET', `/data/${o}?limit=50`)),
+  'list total': async (p, o) => Number((await call(p, 'GET', `/data/${o}?$top=1&$count=true`)).json.total),
+  'record by id': (p, o) => by(p, 'GET', (x, id) => `/data/${x}/${id}`)(o),
+  query: async (p, o) => listed(o, await call(p, 'POST', `/data/${o}/query`, { where: { stage: 'open' }, fields: ['id', 'name'] })),
+  'related list': async (p, o) => listed(o, await call(p, 'GET', `/data/${o}?account=${account}`)),
+  lookup: async (p, o) => listed(o, await call(p, 'GET', `/data/${o}?search=needle&$select=id,name&$top=20`)),
+  board: async (p, o) => weighed((await call(p, 'POST', `/data/${o}/query`, { groupBy: ['stage'], aggregations: [{ function: 'sum', field: 'weight', alias: 'w' }] })).json.records?.[0]?.w),
+  count: async (p, o) => Number((await call(p, 'POST', `/data/${o}/query`, { aggregations: [{ function: 'count', alias: 'n' }] })).json.records?.[0]?.n),
+  calendar: async (p, o) => listed(o, await call(p, 'GET', `/data/${o}?$filter=${uri(JSON.stringify({ starts_at: { $gte: soon(0), $lt: soon(30) } }))}`)),
+  gantt: async (p, o) => listed(o, await call(p, 'GET', `/data/${o}?$orderby=starts_at&$expand=account&$top=100`)),
+  'record page': (p, o) => by(p, 'POST', (x, id) => `/data/${x}/${id}/page`, () => ({}))(o),
+  'related on a record page': async (p, o) => listed(o, await call(p, 'POST', `/data/${ACCOUNT}/${account}/page`, { related: [{ object: o, field: 'account', top: 10 }] })),
+  'reference on another record': async (p, o) => {
+    const answer = await once(p, 'references', () => call(p, 'GET', `/data/${LINK}?$expand=${OBJECTS.map((x) => `to_${x}`).join(',')}`));
+    return KEYS.filter((key) => answer.text.includes(nameOf(o, key)));
+  },
+  'export csv': async (p, o) => listed(o, await call(p, 'GET', `/data/${o}/export?format=csv`)),
+  'export json': async (p, o) => listed(o, await call(p, 'POST', `/data/${o}/export`, { format: 'json' })),
+  'export xlsx': async (p, o) => {
+    const res = await stack.raw(`/api/v1/data/${o}/export?format=xlsx`, { headers: { authorization: `Bearer ${token[p]}` } });
+    expect(res.status).toBe(200);
+    return inText(o, sheets(Buffer.from(await res.arrayBuffer())));
+  },
+  search: async (p, o) => listed(o, await call(p, 'GET', `/search?q=needle&objects=${o}`)),
+  'search page': async (p, o) => listed(o, await once(p, 'search page', () => call(p, 'GET', '/search?q=needle&limit=100'))),
+  analytics: async (p, o) => weighed((await call(p, 'POST', '/analytics/query', { cube: o, measures: ['weight_sum'] })).json.rows?.[0]?.weight_sum),
+  dataset: async (p, o) => listed(o, await call(p, 'POST', '/analytics/dataset/query', { datasetName: `${o}_ds`, selection })),
+  'report draft': async (p, o) => listed(o, await call(p, 'POST', '/analytics/dataset/query', { dataset: inline(o), selection })),
+  dashboard: async (p, o) => listed(o, await call(p, 'POST', '/analytics/dataset/query/batch', { queries: [{ datasetName: `${o}_ds`, selection }] })),
+  print: (p, o) => each(async (key) => {
+    const { status } = await call(p, 'POST', '/print/records', { app: APP, object: o, recordId: ids[o][key], page: `${o}_print` });
+    expect([404, 503]).toContain(status);
+    return status === 503;
+  }),
+  'share link': (p, o) => each(async (key) => {
+    const made = await call(p, 'POST', '/share-links', { object: o, recordId: ids[o][key] });
+    if (made.status !== 201) return false;
+    const seen = await call(undefined, 'GET', `/share-links/${made.json.token}/resolve`);
+    expect(listed(o, seen)).toEqual([key]);
+    expect((await call(p, 'GET', `/share-links?object=${o}&recordId=${ids[o][key]}`)).json).toHaveLength(1);
+    expect((await call(p, 'DELETE', `/share-links/${made.json.id}`)).status).toBe(200);
+    return true;
+  }),
+  comments: async (p, o) => listed(o, await once(p, 'comments', () => call(p, 'GET', '/data/sys_comment?limit=200'))),
+  'comment threads': async (p, o) => listed(o, await call(p, 'POST', '/comments/threads/query', { object: o })),
+  attachments: async (p, o) => listed(o, await call(p, 'GET', `/data/sys_attachment?limit=200&parent_object=${o}`)),
+  activity: async (p, o) => listed(o, await call(p, 'GET', `/data/sys_activity?limit=200&object_name=${o}`)),
+  'attachment versions': (p, o) => by(p, 'GET', (x, id) => `/attachments/att_${id}/versions`)(o),
+  'calendar feed': async (p, o) => {
+    const made = await call(p, 'POST', '/calendar-feeds', { object: o, view: 'calendar' });
+    expect(made.status, made.text).toBe(201);
+    const seen = await call(undefined, 'GET', `${new URL(made.json.url, 'http://x').pathname}`);
+    return listed(o, seen);
+  },
+  'comment on a record': (p, o) => each(async (key) => (await call(p, 'POST', '/data/sys_comment', { thread_id: `${o}:${ids[o][key]}`, body: 'said' })).status === 201),
+  'comment resolved': (p, o) => each(async (key) => {
+    const door = `/comments/cmt_${ids[o][key]}/resolution`;
+    if ((await call(p, 'PUT', door, { resolved: true })).status !== 200) return false;
+    return (await call(p, 'PUT', door, { resolved: false })).status === 200;
+  }),
+  lock: (p, o) => by(p, 'GET', (x, id) => `/data/${x}/${id}/lock`)(o),
+  locks: async (p, o) => {
+    const { json } = await call(p, 'POST', `/data/${o}/locks`, { recordIds: KEYS.map((key) => ids[o][key]) });
+    return KEYS.filter((_, i) => json.records[i].locked !== null);
+  },
+  'field access': (p, o) => by(p, 'GET', (x, id) => `/data/${x}/${id}/field-access`)(o),
+  explanation: (p, o) => each(async (key) => (await call(p, 'POST', '/security/explain', { object: o, operation: 'read', recordId: ids[o][key] })).json?.record?.visible === true),
+  'flow as the person': async (p, o) => listed(o, await call(p, 'POST', triggers(flowOf(o, 'list')), { params: {} })),
+  'screen as the person': async (p, o) => {
+    const flow = flowOf(o, 'show');
+    const { runId } = (await call(p, 'POST', triggers(flow), { params: {} })).json;
+    const run = spelled(`/automation/${flow}/runs/${runId}`, `/automation/rwc/${flow}/runs/${runId}`);
+    const answer = await call(p, 'POST', `${run}/resume`, { inputs: { why: 'x' } });
+    expect(listed(o, await call(p, 'GET', `${run}/screen`))).toEqual(listed(o, answer));
+    // The records on it are those of the person who started it, and nobody else opens it.
+    for (const other of PEOPLE) if (other !== p) expect((await call(other, 'GET', `${run}/screen`)).status).toBe(403);
+    return listed(o, answer);
+  },
+  'declared find': async (p, o) => listed(o, await call(p, 'GET', `/api/v1/apps/rwc/${o}/find`)),
+  'declared flow': async (p, o) => listed(o, await call(p, 'POST', `/api/v1/apps/rwc/${o}/run`, {})),
+  'declared get': (p, o) => by(p, 'GET', (x, id) => `/api/v1/apps/rwc/${x}/get?id=${id}`)(o),
+  'action on a record': (p, o) => by(p, 'POST', (x, id) => `/actions/${x}/${x}_open/${id}`, () => ({}))(o),
+  'import match': async (p, o) => {
+    const { json, text: said, status } = await call(p, 'POST', `/data/${o}/import`, { format: 'json', writeMode: 'update', matchFields: ['name'], dryRun: true, rows: KEYS.map((key) => ({ name: nameOf(o, key), note: 'dry' })) });
+    expect(status, said).toBe(200);
+    return KEYS.filter((_, i) => json.results[i].action === 'updated');
+  },
+  'mcp query_records': async (p, o) => listed(o, await tool(p, 'query_records', { objectName: o })),
+  'mcp get_record': (p, o) => each(async (key) => (await tool(p, 'get_record', { objectName: o, recordId: ids[o][key] })).status === 200),
+  'mcp get_record_context': (p, o) => each(async (key) => (await tool(p, 'get_record_context', { objectName: o, recordId: ids[o][key] })).status === 200),
+  'mcp aggregate_records': async (p, o) => weighed((await tool(p, 'aggregate_records', { objectName: o, aggregations: [{ function: 'sum', field: 'weight', alias: 'w' }] })).json.rows?.[0]?.w),
+  'mcp query_dataset': async (p, o) => listed(o, await tool(p, 'query_dataset', { datasetName: `${o}_ds`, selection })),
+  'mcp run_action': (p, o) => each(async (key) => (await tool(p, 'run_action', { objectName: o, actionName: `${o}_open`, recordId: ids[o][key] })).status === 200),
+  'mcp read_file': (p, o) => each(async (key) => (await tool(p, 'read_file', { objectName: o, recordId: ids[o][key], attachmentId: `att_${ids[o][key]}` })).status === 200),
+  'mcp search_knowledge': async (p, o) => listed(o, await once(p, 'knowledge', () => tool(p, 'search_knowledge', { query: 'needle', topK: 20 }))),
+  'mcp resume_run': async (p, o) => {
+    const begun = await tool(p, 'run_action', { objectName: LINK, actionName: `${o}_walk`, recordId: 'link_south' });
+    const { runId, screen } = begun.json?.result ?? begun.json ?? {};
+    return listed(o, await tool(p, 'resume_run', { runId, values: { why: 'x' }, screenNodeId: screen?.nodeId }));
+  },
+  'dispatcher list': async (p, o) => listed(o, await throughDispatcher(p, 'GET', `/data/${o}`)),
+  'dispatcher query': async (p, o) => listed(o, await throughDispatcher(p, 'POST', `/data/${o}/query`, { where: { stage: 'open' } })),
+  'dispatcher get': (p, o) => each(async (key) => (await throughDispatcher(p, 'GET', `/data/${o}/${ids[o][key]}`)).status === 200),
+  file: (p, o) => each(async (key) => (await call(p, 'GET', `/storage/files/file_${ids[o][key]}`)).status === 302),
+  'file preview': (p, o) => each(async (key) => /PREVIEW/.test((await call(p, 'GET', `/storage/files/file_${ids[o][key]}/preview`)).json?.error?.code ?? '')),
+  'file preview url': (p, o) => each(async (key) => /PREVIEW/.test((await call(p, 'GET', `/storage/files/file_${ids[o][key]}/preview/url`)).json?.error?.code ?? '')),
+  'preview of a unit that is no company any more': among(['east', 'south'], async (p, o) => {
+    const { json } = await call(p, 'POST', '/data/sys_business_unit/company-change/preview', { changes: ['rwc_east', 'rwc_south'].map((unitId) => ({ unitId, kind: 'division' })) });
+    const counted = (json.groups as Row[]).filter((group) => (group.objects as Row[]).some((row) => row.object === o && row.count === 1));
+    return (['east', 'south'] as const).filter((key) => counted.some((group) => group.from?.id === `rwc_${key}`));
+  }),
+  'file url': (p, o) => by(p, 'GET', (_, id) => `/storage/files/file_${id}/url`)(o),
+  'approval lock': (p, o) => by(p, 'GET', (x, id) => `/approvals/records/${x}/${id}/lock`)(o),
+  'approval locks': async (p, o) => {
+    const { json } = await call(p, 'POST', `/approvals/records/${o}/locks`, { recordIds: idList(o) });
+    return KEYS.filter((_, i) => json.records[i].locked !== null);
+  },
+  'assigned work': async (p, o) => {
+    let found = 0;
+    for (const from of ['owner', 'rep']) {
+      const { json } = await call(p, 'GET', `/security/users/${userId[from]}/assigned-work`);
+      found += (json.objects as Row[]).find((row) => row.object === o)?.count ?? 0;
+    }
+    return found;
+  },
+  'preview of a move': async (p, o) => 4 - (await call(p, 'POST', `/data/${o}/move-company/preview`, { ids: idList(o) })).json.unavailable,
+  clone: async (p, o) => {
+    const keys = await each(async (key) => (await call(p, 'POST', `/data/${o}/${ids[o][key]}/clone`, { overrides: { name: 'copy' } })).status === 201);
+    // The copy is the person's: it stands in their company, not in that of the record it was made from.
+    if (apart) for (const copy of await store(o, { name: 'copy' })) expect(copy[COLUMN]).toBe(COMPANY[p]);
+    await restore(o);
+    return keys;
+  },
+};
+
+
+const shareRows = {} as Record<Obj, Row[]>;
+const rows = {} as Record<Obj, Row[]>;
+const store = async (table: string, where: Row = {}): Promise<Row[]> => ql.find(table, { where, limit: 500, ...SYS });
+const snapshot = async () => {
+  for (const object of OBJECTS) {
+    rows[object] = await store(object);
+    shareRows[object] = await store('sys_record_share', { object_name: object });
+  }
+};
+/** Put the four records and their shares back to what the scene says, below every hook. */
+const restore = async (object: Obj) => {
+  for (const [table, want, where] of [[object, rows[object], {}], ['sys_record_share', shareRows[object], { object_name: object }]] as const) {
+    const driver = ql.getDriverForObject(table);
+    const have = new Map((await store(table, where)).map((row) => [String(row.id), row]));
+    for (const row of want) {
+      const now = have.get(String(row.id));
+      have.delete(String(row.id));
+      if (!now) await driver.create(table, row);
+      else if (now.owner_id !== row.owner_id || now.owning_company_id !== row.owning_company_id) {
+        await driver.update(table, row.id, { owner_id: row.owner_id, owning_company_id: row.owning_company_id });
+      }
+    }
+    for (const id of have.keys()) await driver.delete(table, id);
+  }
+  // A record that was taken away left its reference empty.
+  for (const key of KEYS) await ql.getDriverForObject(LINK).update(LINK, `link_${key}`, { [`to_${object}`]: ids[object][key] });
+};
+const keysWhere = async (object: Obj, holds: (row: Row | undefined) => boolean) => {
+  const now = new Map((await store(object)).map((row) => [String(row.id), row]));
+  return KEYS.filter((key) => holds(now.get(ids[object][key])));
+};
+const idList = (object: Obj) => KEYS.map((key) => ids[object][key]);
+const perKey = async (object: Obj, send: (id: string) => Promise<unknown>) => { await each(async (key) => Boolean(await send(ids[object][key]))); };
+
+let marks = 0;
+/** One door that updates: what is stored afterwards is what is judged. */
+const lands = (send: (person: Person, object: Obj, note: string) => Promise<unknown>): Way => async (person, object) => {
+  const note = `note ${++marks}`;
+  await send(person, object, note);
+  return keysWhere(object, (row) => row?.note === note);
+};
+const loose = { options: { atomic: false, continueOnError: true } };
+const importJob = async (p: string, o: Obj, note: string) => {
+  const made = await call(p, 'POST', `/data/${o}/import/jobs`, { format: 'json', writeMode: 'update', matchFields: ['id'], rows: idList(o).map((id) => ({ id, note })) });
+  expect(made.status, made.text).toBe(201);
+  const id = made.json.jobId;
+  await expect.poll(async () => (await call(p, 'GET', `/data/import/jobs/${id}`)).json?.status, { timeout: 10_000, interval: 10 }).toMatch(/succeeded|failed/);
+  return id;
+};
+const CHANGES: Record<string, Way> = {
+  'by id': lands((p, o, note) => perKey(o, (id) => call(p, 'PATCH', `/data/${o}/${id}`, { note }))),
+  updateMany: lands((p, o, note) => call(p, 'POST', `/data/${o}/updateMany`, { records: idList(o).map((id) => ({ id, data: { note } })), ...loose })),
+  batch: lands((p, o, note) => call(p, 'POST', `/data/${o}/batch`, { operation: 'update', records: idList(o).map((id) => ({ id, data: { note } })), ...loose })),
+  'cross-object batch': lands((p, o, note) => perKey(o, (id) => call(p, 'POST', '/batch', { operations: [{ object: o, action: 'update', id, data: { note } }] }))),
+  import: lands((p, o, note) => call(p, 'POST', `/data/${o}/import`, { format: 'json', writeMode: 'update', matchFields: ['id'], rows: idList(o).map((id) => ({ id, note })) })),
+  'import job': lands(importJob),
+  'undo of an import': async (p, o) => {
+    const [before, after] = [`before ${++marks}`, `after ${marks}`];
+    const driver = ql.getDriverForObject(o);
+    for (const id of idList(o)) await driver.update(o, id, { note: before });
+    const id = await importJob('admin', o, after);
+    expect(await keysWhere(o, (row) => row?.note === after)).toEqual([...KEYS]);
+    await call(p, 'POST', `/data/import/jobs/${id}/undo`);
+    return keysWhere(o, (row) => row?.note === before);
+  },
+  'flow as the person': lands((p, o, note) => perKey(o, (id) => call(p, 'POST', `/automation/${flowOf(o, 'mark')}/trigger`, { params: { note, target: id } }))),
+  'declared update': lands((p, o, note) => perKey(o, (id) => call(p, 'PATCH', `/api/v1/apps/rwc/${o}/update?id=${id}`, { note }))),
+  'mcp update_record': lands((p, o, note) => perKey(o, (id) => tool(p, 'update_record', { objectName: o, recordId: id, data: { note } }))),
+  'mcp create_upload_link': (p, o) => each(async (key) => {
+    const { json } = await tool(p, 'create_upload_link', { objectName: o, recordId: ids[o][key], attachments: true });
+    const link = String(json?.url ?? json?.uploadUrl ?? '');
+    if (!link) return false;
+    const sent = await stack.raw(new URL(link).pathname, { method: 'PUT', headers: { authorization: `Bearer ${token[p]}`, 'content-type': 'text/plain', 'x-file-name': 'n.txt' }, body: 'x' });
+    if (sent.status >= 300) throw new Error(`the link answered ${sent.status} ${await sent.text()}`);
+    return true;
+  }),
+  'attach a file': (p, o) => each(async (key) => {
+    const { json } = await call(p, 'POST', '/storage/upload/presigned', { filename: 'n.txt', mimeType: 'text/plain', size: 1, scope: 'attachments' });
+    const put = await stack.raw(String(json.uploadUrl).replace(/^https?:\/\/[^/]+/, ''), { method: 'PUT', headers: json.headers ?? { 'content-type': 'text/plain' }, body: 'x' });
+    expect(put.status).toBeLessThan(300);
+    return (await call(p, 'POST', '/storage/upload/complete', { fileId: json.fileId, attachTo: { parentObject: o, parentId: ids[o][key] } })).status === 200;
+  }),
+  'dispatcher update': lands((p, o, note) => perKey(o, (id) => throughDispatcher(p, 'PATCH', `/data/${o}/${id}`, { note }))),
+  explanation: (p, o) => each(async (key) => (await call(p, 'GET', `/security/explain?object=${o}&operation=update&recordId=${ids[o][key]}`)).json?.record?.visible === true),
+};
+
+const taken = (holds: (row: Row | undefined) => boolean, send: (person: Person, object: Obj) => Promise<unknown>): Way => async (person, object) => {
+  await send(person, object);
+  const keys = await keysWhere(object, holds);
+  await restore(object);
+  return keys;
+};
+const gone = (send: (person: Person, object: Obj) => Promise<unknown>) => taken((row) => row === undefined, send);
+const REMOVES: Record<string, Way> = {
+  'by id': gone((p, o) => perKey(o, (id) => call(p, 'DELETE', `/data/${o}/${id}`))),
+  deleteMany: gone((p, o) => call(p, 'POST', `/data/${o}/deleteMany`, { ids: idList(o), ...loose })),
+  batch: gone((p, o) => call(p, 'POST', `/data/${o}/batch`, { operation: 'delete', records: idList(o).map((id) => ({ id })), ...loose })),
+  'cross-object batch': gone((p, o) => perKey(o, (id) => call(p, 'POST', '/batch', { operations: [{ object: o, action: 'delete', id }] }))),
+  'declared delete': gone((p, o) => perKey(o, (id) => call(p, 'DELETE', `/api/v1/apps/rwc/${o}/delete?id=${id}`))),
+  'mcp delete_record': gone((p, o) => perKey(o, (id) => tool(p, 'delete_record', { objectName: o, recordId: id, confirm: true }))),
+  'mcp delete_records': gone((p, o) => tool(p, 'delete_records', { objectName: o, where: {}, confirm: true })),
+  'dispatcher delete': gone((p, o) => perKey(o, (id) => throughDispatcher(p, 'DELETE', `/data/${o}/${id}`))),
+  'share by hand': async (p, o) => {
+    const keys = await each(async (key) => {
+      const made = await call(p, 'POST', `/data/${o}/${ids[o][key]}/shares`, { recipientType: 'user', recipientId: userId.admin, accessLevel: 'read' });
+      return made.status < 300;
+    });
+    await restore(o);
+    return keys;
+  },
+  'share withdrawn': async (p, o) => {
+    const keys = await each(async (key) => {
+      const id = `shr_${key}`;
+      await ql.insert('sys_record_share', { id, object_name: o, record_id: ids[o][key], recipient_type: 'user', recipient_id: userId.admin, access_level: 'read', source: 'manual', organization_id: organization }, SYS);
+      await call(p, 'DELETE', `/data/${o}/${ids[o][key]}/shares/${id}`);
+      return (await store('sys_record_share', { id })).length === 0;
+    });
+    await restore(o);
+    return keys;
+  },
+  'list of shares': (p, o) => by(p, 'GET', (x, id) => `/data/${x}/${id}/shares`)(o),
+};
+const handed = (send: (person: Person, object: Obj, to: string) => Promise<unknown>) =>
+  taken((row) => row?.owner_id === userId.finance, (p, o) => send(p, o, userId.finance!));
+const GIVES: Record<string, Way> = {
+  'change owner': handed((p, o, ownerId) => perKey(o, (id) => call(p, 'POST', `/data/${o}/${id}/change-owner`, { ownerId }))),
+  'change owner of many': handed((p, o, ownerId) => call(p, 'POST', `/data/${o}/change-owner`, { ids: idList(o), ownerId })),
+  'by id': handed((p, o, owner_id) => perKey(o, (id) => call(p, 'PATCH', `/data/${o}/${id}`, { owner_id }))),
+  updateMany: handed((p, o, owner_id) => call(p, 'POST', `/data/${o}/updateMany`, { records: idList(o).map((id) => ({ id, data: { owner_id } })), ...loose })),
+  import: handed((p, o, owner_id) => call(p, 'POST', `/data/${o}/import`, { format: 'json', writeMode: 'update', matchFields: ['id'], rows: idList(o).map((id) => ({ id, owner_id })) })),
+  'assigned work': handed(async (p, o, toUserId) => {
+    for (const from of ['owner', 'rep']) await call(p, 'POST', `/security/users/${userId[from]}/assigned-work/transfer`, { toUserId, objects: [o] });
+  }),
+};
+
+const agent = (person: Person) => `agent ${person}`;
+const AGENT_READS: Record<string, Way> = {
+  'agent query_records': async (p, o) => listed(o, await tool(agent(p), 'query_records', { objectName: o })),
+  'agent get_record': (p, o) => each(async (key) => (await tool(agent(p), 'get_record', { objectName: o, recordId: ids[o][key] })).status === 200),
+  'agent aggregate_records': async (p, o) => weighed((await tool(agent(p), 'aggregate_records', { objectName: o, aggregations: [{ function: 'sum', field: 'weight', alias: 'w' }] })).json.rows?.[0]?.w),
+};
+const AGENT_CHANGES: Record<string, Way> = {
+  'agent update_record': lands((p, o, note) => perKey(o, (id) => tool(agent(p), 'update_record', { objectName: o, recordId: id, data: { note } }))),
+};
+const AGENT_REMOVES: Record<string, Way> = {
+  'agent delete_record': gone((p, o) => perKey(o, (id) => tool(agent(p), 'delete_record', { objectName: o, recordId: id, confirm: true }))),
+};
+/** A create that names a company: the two it is asked with, and the row that is stored. */
+const made = (send: (person: Person, object: Obj, data: Row) => Promise<unknown>): Way => async (person, object) => {
+  const keys: Key[] = [];
+  for (const key of ['east', 'south'] as const) {
+    const name = `made ${++marks}`;
+    await send(person, object, { name, [COLUMN]: `rwc_${key}` });
+    const [row] = await store(object, { name });
+    if (row?.[COLUMN] === `rwc_${key}`) keys.push(key);
+  }
+  await restore(object);
+  return keys;
+};
+const MAKES: Record<string, Way> = {
+  create: made((p, o, data) => call(p, 'POST', `/data/${o}`, data)),
+  createMany: made((p, o, data) => call(p, 'POST', `/data/${o}/createMany`, [data])),
+  batch: made((p, o, data) => call(p, 'POST', `/data/${o}/batch`, { operation: 'create', records: [{ data }] })),
+  'cross-object batch': made((p, o, data) => call(p, 'POST', '/batch', { operations: [{ object: o, action: 'create', data }] })),
+  import: made((p, o, data) => call(p, 'POST', `/data/${o}/import`, { format: 'json', writeMode: 'insert', rows: [data] })),
+  'declared create': made((p, o, data) => call(p, 'POST', `/api/v1/apps/rwc/${o}/create`, data)),
+  'mcp create_record': made((p, o, data) => tool(p, 'create_record', { objectName: o, data })),
+  'agent create_record': made((p, o, data) => tool(agent(p), 'create_record', { objectName: o, data })),
+  'dispatcher create': made((p, o, data) => throughDispatcher(p, 'POST', `/data/${o}`, data)),
+};
+const EMAIL = (person: string) => `rwc-${person}@verify.test`;
+const PASSWORD = 'Rwc-Pass-123';
+async function mint(person: string): Promise<string> {
+  const REDIRECT = 'http://127.0.0.1:33418/callback';
+  const scope = 'openid profile email offline_access data:read data:write actions:execute';
+  const post = (path: string, body: unknown, headers: Row = {}) => stack.api(`/auth${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const resource = ((await stack.kernel.getServiceAsync('auth')) as any).getMcpResourceUrl();
+  const client = await (await post('/oauth2/register', {
+    client_name: 'record ways', redirect_uris: [REDIRECT], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', application_type: 'native', scope,
+  })).json() as Row;
+  const signed = await post('/sign-in/email', { email: EMAIL(person), password: PASSWORD });
+  const cookie = signed.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+  const verifier = randomBytes(32).toString('base64url');
+  const asked = new URLSearchParams({
+    client_id: client.client_id, redirect_uri: REDIRECT, response_type: 'code', scope, state: 'st', resource,
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+  });
+  const to = (await stack.api(`/auth/oauth2/authorize?${asked}`, { headers: { cookie }, redirect: 'manual' })).headers.get('location') ?? '';
+  const agreed = await (await post('/oauth2/consent', { accept: true, oauth_query: to.slice(to.indexOf('?')) }, { cookie, origin: 'http://localhost:3000' })).json() as Row;
+  const code = new URL(agreed.redirect_uri ?? agreed.url).searchParams.get('code')!;
+  const answer = await (await stack.api('/auth/oauth2/token', {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: client.client_id, code_verifier: verifier, resource }).toString(),
+  })).json() as Row;
+  return answer.access_token;
+}
+
+type Verb = 'read' | 'change' | 'remove' | 'give' | 'agent change' | 'make' | 'move';
+/** Nobody here reaches two companies, so no record goes from one to the other. */
+const MOVES: Record<string, Way> = {
+  'move to the other company': async (p, o) => {
+    const companyId = COMPANY[p] === 'rwc_east' ? 'rwc_south' : 'rwc_east';
+    const stood = await keysWhere(o, (row) => row?.[COLUMN] === companyId);
+    await call(p, 'POST', `/data/${o}/move-company`, { ids: idList(o), companyId });
+    const stands = await keysWhere(o, (row) => row?.[COLUMN] === companyId);
+    await restore(o);
+    return stands.filter((key) => !stood.includes(key));
+  },
+};
+
+function rule(person: Person, object: Obj, key: Key, verb: Verb): boolean {
+  const own = person === 'rep' && key === 'south';
+  const inSouth = !apart || key === 'south' || key === 'group';
+  const inEast = !apart || key === 'east' || key === 'group';
+  const byDefault = object === OPEN && (!apart || (person === 'colleague' ? inEast : person !== 'finance' && inSouth));
+  const byScope = person === 'manager' && inSouth;
+  const byRule = object === RULED && key === 'east' && (person === 'rep' || person === 'manager');
+  const byPosition = object === RULED && (!apart || (person === 'colleague' && key === 'east')) && (person === 'colleague' || person === 'rep');
+  if (verb === 'make') return key === 'east' ? person === 'colleague' || !apart : key === 'south' && apart && (person === 'rep' || person === 'manager');
+  if (verb === 'agent change') return own;
+  if (verb === 'move') return false;
+  if (verb === 'read') return own || byPosition || byDefault || byScope || byRule || person === 'finance';
+  if (verb === 'change') return own || byDefault || byScope || byRule;
+  if (verb === 'give') return own || byScope || byRule || (byDefault && !apart);
+  return own || byScope;
+}
+const expected = (p: Person, o: Obj, verb: Verb) => KEYS.filter((key) => rule(p, o, key, verb));
+
+type Ways = Record<string, Way>;
+/** Every way, asked by the four people about the three objects, against the rule. */
+async function wrongs(ways: Ways, verb: Verb, pairs: ReadonlyArray<readonly [Person, Obj]>): Promise<string[]> {
+  const wrong: string[] = [];
+  for (const [name, way] of Object.entries(ways)) {
+    const t = Date.now();
+    for (const [person, object] of pairs) {
+      const among = way.among ?? KEYS;
+      const given = expected(person, object, verb);
+      const refused = KEYS.filter((key) => !given.includes(key));
+      turn += 1;
+      sample = [given[turn % given.length], refused[turn % refused.length]].filter((key): key is Key => key !== undefined);
+      sampled = false;
+      const got = await way(person, object).catch((err: Error) => `threw ${err.message.slice(0, 400)}`);
+      const want = given.filter((key) => among.includes(key) && (!sampled || sample.includes(key)));
+      const same = typeof got === 'number' ? got === want.length : JSON.stringify([...got].sort()) === JSON.stringify([...want].sort());
+      if (!same) wrong.push(`${name}: ${person}, ${object}: got ${JSON.stringify(got)}, the rule gives ${JSON.stringify(want)}`);
+    }
+    if (DETAIL) console.log('WAYTIME', name, Date.now() - t);
+  }
+  return wrong;
+}
+const everyPair = PEOPLE.flatMap((person) => OBJECTS.map((object) => [person, object] as const));
+const HINT = 'Which way, who and what is local only: set OS_TEST_RECORD_WAYS_DETAIL=1 and run this file alone (see its header).';
+async function agree(ways: Ways, verb: Verb, pairs: ReadonlyArray<readonly [Person, Obj]> = everyPair) {
+  const wrong = await wrongs(ways, verb, pairs);
+  expect(wrong.length, DETAIL ? `\n${wrong.join('\n')}\n` : `answers that are not what the rule gives. ${HINT}`).toBe(0);
+}
+
+beforeAll(async () => {
+  Object.assign(process.env, { OS_PRINT_BROWSER_ENDPOINT: 'ws://127.0.0.1:9', OS_PRINT_CONSOLE_URL: 'http://127.0.0.1:9/_console', OS_OIDC_PROVIDER_ENABLED: 'true', OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://127.0.0.1:9' });
+  stack = await bootStack(app as never, {
+    companies: 'any-number', extraPlugins: [embedder],
+    security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, baseline, finance], fallbackPermissionSet: baseline.name }),
+  });
+  dispatcher = new HttpDispatcher(stack.kernel as never);
+  const passages = new Map<string, Row>();
+  const knowledge: any = await stack.kernel.getServiceAsync('knowledge');
+  const files: any = await stack.kernel.getServiceAsync('file-storage');
+  token.admin = await stack.signIn();
+  ql = await stack.kernel.getServiceAsync('objectql');
+  organization = String((await ql.find('sys_organization', { limit: 1, ...SYS }))[0].id);
+  userId.admin = (await ql.findOne('sys_user', { where: {}, orderBy: [{ field: 'created_at', order: 'asc' }], ...SYS })).id;
+  const own = { organization_id: organization };
+  for (const [id, kind, parent] of [
+    ['rwc_group', 'division', null], ['rwc_finance', 'department', 'rwc_group'], ['rwc_east', 'company', 'rwc_group'],
+    ['rwc_east_sales', 'department', 'rwc_east'], ['rwc_south', 'company', 'rwc_group'],
+  ] as const) await ql.insert('sys_business_unit', { id, name: id, kind, parent_business_unit_id: parent, active: true, ...own }, SYS);
+  for (const [person, unit] of Object.entries(UNIT)) {
+    const email = EMAIL(person);
+    token[person] = await stack.signUp(email, PASSWORD);
+    userId[person] = (await ql.findOne('sys_user', { where: { email }, ...SYS })).id;
+    await ql.insert('sys_business_unit_member', { user_id: userId[person], business_unit_id: unit, is_primary: true, ...own }, SYS);
+  }
+  await ql.insert('sys_user_position', { user_id: userId.manager, position: 'rwc_manager_post', business_unit_id: 'rwc_south', ...own }, SYS);
+  for (const person of ['colleague', 'rep'] as const) await ql.insert('sys_user_position', { user_id: userId[person], position: 'rwc_seller', ...own }, SYS);
+  await ql.insert('sys_user_permission_set', { user_id: userId.finance, permission_set: finance.name, ...own }, SYS);
+
+  await ql.insert(ACCOUNT, { id: account, name: 'Account', ...own }, SYS);
+  for (const object of OBJECTS) {
+    ids[object] = {} as Record<Key, string>;
+    for (const [i, key] of KEYS.entries()) {
+      const made = await call(key === 'south' ? 'rep' : 'owner', 'POST', `/data/${object}`, {
+        name: nameOf(object, key), stage: 'open', weight: WEIGHT[key], tender: key === 'east', account,
+        starts_at: soon(i + 1), ends_at: soon(i + 1.1),
+      });
+      expect(made.status, made.text).toBe(201);
+      ids[object][key] = String(made.json.id ?? made.json.record.id);
+    }
+    const driver = ql.getDriverForObject(object);
+    await driver.update(object, ids[object].none, { owning_company_id: null });
+    await driver.update(object, ids[object].group, { owning_company_id: 'rwc_group' });
+    for (const key of KEYS) {
+      const id = ids[object][key];
+      await files.upload(`rwc/${id}`, Buffer.from('x'), { contentType: 'text/plain' });
+      await ql.insert('sys_comment', { id: `cmt_${id}`, thread_id: `${object}:${id}`, body: nameOf(object, key), author_id: userId.owner, ...own }, SYS);
+      await ql.insert('sys_file', { id: `file_${id}`, key: `rwc/${id}`, name: 'a.txt', mime_type: 'text/plain', size: 1, status: 'committed', scope: 'attachments', ...own }, SYS);
+      await ql.insert('sys_attachment', { id: `att_${id}`, parent_object: object, parent_id: id, file_id: `file_${id}`, file_name: 'a.txt', mime_type: 'text/plain', size: 1, ...own }, SYS);
+    }
+  }
+  for (const person of PEOPLE) token[agent(person)] = await mint(person);
+  // A store that answers every passage it was given: what is left out is the service's doing.
+  knowledge.registerAdapter('every_passage', {
+    id: 'every_passage', upsert: async (docs: Row[]) => docs.forEach((d) => passages.set(d.id, d)), delete: async (gone: string[]) => gone.forEach((id) => passages.delete(id)),
+    search: async () => [...passages.values()].map((d) => ({ ...d, chunkId: `${d.id}#0`, documentId: d.id, snippet: d.content, score: 1 })), size: () => passages.size,
+  });
+  for (const object of OBJECTS) {
+    knowledge.registerSource({ name: `${object}_src`, label: object, adapter: 'every_passage', source: { kind: 'object', object, content: ['name'] } });
+    await knowledge.reindexSource(`${object}_src`);
+  }
+  for (const key of KEYS) await ql.insert(LINK, { id: `link_${key}`, name: `link ${key}`, ...Object.fromEntries(OBJECTS.map((o) => [`to_${o}`, ids[o][key]])), ...own }, SYS);
+  const byPost = await call('admin', 'POST', '/sharing/rules', {
+    name: 'rwc_by_post', label: 'By post', object: RULED, criteria: { stage: 'open' }, recipientType: 'position', recipientId: 'rwc_seller', withinRecordCompany: true, accessLevel: 'read',
+  });
+  expect(byPost.status, byPost.text).toBeLessThan(300);
+  const shared = await call('admin', 'POST', '/sharing/rules', {
+    name: 'rwc_tenders', label: 'Tenders', object: RULED, criteria: { tender: true }, recipientType: 'business_unit', recipientId: 'rwc_south', accessLevel: 'edit',
+  });
+  expect(shared.status, shared.text).toBe(201);
+  await snapshot();
+}, 120_000);
+afterAll(async () => { await stack?.stop?.(); });
+
+const REST: ReadonlyArray<[string, Ways, Verb]> = [
+  ['change', CHANGES, 'change'], ['remove', REMOVES, 'remove'], ['give away', GIVES, 'give'], ['make', MAKES, 'make'],
+  ['move', MOVES, 'move'], ['read, by an agent', AGENT_READS, 'read'], ['change, by an agent', AGENT_CHANGES, 'agent change'], ['remove, by an agent', AGENT_REMOVES, 'agent change'],
+];
+
+describe('two companies: every way answers what the rule gives', () => {
+  it('read', () => agree(READS, 'read'), 90_000);
+  it.each(REST)('%s', (_, ways, verb) => agree(ways, verb), 60_000);
+});
+
+describe('one company', () => {
+  // One pair for each reason to reach a record: the default, the scope, the rule.
+  const pairs = [['colleague', OPEN], ['manager', SCOPED], ['rep', RULED]] as const;
+  beforeAll(async () => {
+    apart = false;
+    await ql.update('sys_business_unit', { id: 'rwc_south', kind: 'division' }, SYS);
+    await expect.poll(async () => (await store('sys_record_share', { object_name: RULED })).length, { timeout: 10_000, interval: 50 }).toBe(9);
+    await snapshot();
+  });
+  // With one company a unit that stops being one is told of no company, so there is nothing to count.
+  const { 'preview of a unit that is no company any more': _, ...reads } = READS;
+  it('read', () => agree(reads, 'read', pairs), 60_000);
+  it.each(REST)('%s', (_, ways, verb) => agree(ways, verb, pairs), 60_000);
+});
