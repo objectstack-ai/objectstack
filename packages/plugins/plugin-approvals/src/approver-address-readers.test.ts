@@ -186,9 +186,13 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: 'the slots it adds, new slate against old',
   },
+  'approval-service/approver-reresolution.ts · lookUpAgain · pending.filter((slot) => left.includes(slot) || byHand.has(slot))': {
+    role: 'slot-vs-slot',
+    why: '[ADR-0105 D9] the slots an entry naming another organization left, and those handed on by hand; no caller identity is involved',
+  },
   'approval-service/approver-reresolution.ts · lookUpAgain · pending.filter((slot) => !stay.includes(slot))': {
     role: 'slot-vs-slot',
-    why: '[ADR-0105 D9] the slate less the slots an entry naming another organization left',
+    why: 'the slate less those',
   },
   'approval-service/platform-slot-reach.ts · platformSlotReach · approver: PLATFORM_ADMIN_ADDRESS': {
     role: 'slot-vs-slot',

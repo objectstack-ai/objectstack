@@ -224,11 +224,9 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
 
   const refOf = ({ spec }: StepApprover): string => approverOriginRef(String(spec.type), spec.value);
   /** Its position is on the slate as an address, for its group: that slot already goes to whoever the record's company leads to. */
-  const hasAddress = (entry: StepApprover): boolean => {
-    const address = refOf(entry);
-    return pending.includes(address) && !byHand.has(address) && !there.has(entry.position!)
-      && (!cfg.__approverGroups || openGroupsOf(cfg, address).includes(entry.spec.group));
-  };
+  const hasAddress = (entry: StepApprover): boolean =>
+    pending.includes(refOf(entry)) && !byHand.has(refOf(entry)) && !there.has(entry.position!)
+    && (!cfg.__approverGroups || openGroupsOf(cfg, refOf(entry)).includes(entry.spec.group));
   const holding = new Map<string, Promise<string[]>>();
   const holds = (position: string, slot: string): Promise<boolean> => {
     if (!holding.has(position)) holding.set(position, deps.holders.expandPositionUsers(position, org));
@@ -365,12 +363,11 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
    */
   const waitsOnPosition = async (): Promise<boolean> => {
     if (!next.length) return false;
-    const named = new Set([...looked.slate, ...others.slate]);
-    if (!slateNamesAPerson([...named])) for (const slot of (await slateOfOthers()).slate) named.add(slot);
-    if (!slateNamesAPerson([...named])) return false;
+    const named = [...looked.slate, ...(await slateOfOthers()).slate];
+    if (!slateNamesAPerson(named)) return false;
     const left = structuredClone(stamped);
     replaceSlots(left, replaced, fresh, approved);
-    return !deps.isSatisfied(left, left.__approverGroups ? Object.keys(left.__approverGroups) : [...named], approved);
+    return !deps.isSatisfied(left, left.__approverGroups ? Object.keys(left.__approverGroups) : [...new Set([...named, ...next])], approved);
   };
   if (!slateNamesAPerson(next) && !await waitsOnHandOff() && !await waitsOnPosition()) {
     // Everyone found has approved, or whoever got their slot has, and nothing is open: they are asked again.
