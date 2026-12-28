@@ -4071,6 +4071,7 @@ const de = {
     },
     saveFailed: 'Einige Änderungen wurden nicht gespeichert: {{reason}}',
     editorOpen: 'Speichern oder verwerfen Sie zuerst Ihre Änderungen am Dashboard oder Bericht, dann wechseln Sie in den Designmodus.',
+    nothingChangedHere: 'Im Designmodus lässt sich hier nichts ändern.',
     menu: {
       title: 'Menü',
       addItem: 'Menüeintrag hinzufügen',

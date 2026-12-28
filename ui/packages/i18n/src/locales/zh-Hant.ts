@@ -4212,6 +4212,7 @@ const zhHant = {
     },
     saveFailed: '部分改動沒有儲存：{{reason}}',
     editorOpen: '請先儲存或取消儀表盤、報表的修改，再進入設計模式。',
+    nothingChangedHere: '設計模式下不能在這裡做任何更改。',
     menu: {
       title: '選單',
       addItem: '新增選單項',
