@@ -52,7 +52,9 @@ const HARNESS_PACKAGE = 'com.objectstack.audit.test.audit-log-predicate-guard';
 const SYS = { isSystem: true } as const;
 const MASKED_READER = { userId: 'u_alg_masked', tenantId: 'org_1', positions: ['org_member'] };
 const UNSERVED_READER = { userId: 'u_alg_unserved', tenantId: 'org_1', positions: ['org_member'] };
-const CONTROL = { userId: 'u_alg_control', tenantId: 'org_1', positions: ['org_member'] };
+// An author: a query over the snapshots that names no parent can match a row about a stored
+// metadata item, which a caller who may not author metadata is refused (`ledger-stored-item-rows`).
+const CONTROL = { userId: 'u_alg_control', tenantId: 'org_1', positions: ['org_member'], systemPermissions: ['manage_metadata'] };
 
 /** Synthetic values. */
 const V = {
@@ -292,8 +294,11 @@ describe('[#21154] a query over the ledger snapshots by a reader withheld a pare
     const readable = security.getReadableFields;
     delete security.getReadableFields;
     try {
-      expect((await find(UNSERVED_READER, contains('new_value', V.unserved2, null))).length).toBeGreaterThan(0);
-      expect(await find(UNSERVED_READER, contains('new_value', V.none, null))).toHaveLength(0);
+      expect((await find(UNSERVED_READER, contains('new_value', V.unserved2))).length).toBeGreaterThan(0);
+      expect(await find(UNSERVED_READER, contains('new_value', V.none))).toHaveLength(0);
+      // With no parent named, the same holds for a caller who may author metadata.
+      expect((await find(CONTROL, contains('new_value', V.unserved2, null))).length).toBeGreaterThan(0);
+      expect(await find(CONTROL, contains('new_value', V.none, null))).toHaveLength(0);
     } finally {
       security.getReadableFields = readable;
     }
