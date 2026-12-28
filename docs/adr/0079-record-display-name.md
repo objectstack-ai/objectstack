@@ -458,16 +458,16 @@ on #46116. Items 1 to 4 of the addendum of 2026-10-18 keep governing
 5. The acting user, the acting user's permissions and the clock in a stored expression remain those
    of the write.
 6. A `formula` field is unchanged: computed on each read, under the reader's own permissions.
-7. Which linked records the hop may read follows the reference. A write that is not a system write
-   may set a `master_detail`, `lookup` or `user` field only to a record the writer's own read returns
-   (the write's reference check, #29029), so a hop through one of them reads the linked record as it
-   stands. A reference of any other type is not held that way; today that is `tree`. A hop through it
-   reads the linked record only when the writer's own read returns that record. The read asks for
-   the record alone, so a field of it the writer may not read is still computed (item 1). A linked
-   record that read does not return computes blank, as one that does not exist does. So a value read
-   through a tree parent that is not shared with the writer is stored blank. An update by condition
-   stores a computed value only when its patch moves that value (#24619), so a value it does not
-   move stays as stored. The limit is on that writer's write: a system write, the repair run
-   included, reads the parent whatever is shared. One plan can hold both kinds of hop; each
-   reference decides for itself. A reference type added later is read the same way until the
-   reference check holds it to the writer's read.
+7. Which linked records the hop may read follows the reference. A link the write itself sets
+   counts only when the writer's own read returns the linked record: the write's reference check
+   (#29029) decides which references the write sets, and the hop reads a record that read does not
+   return as one that does not exist, so the write answers as it does for a missing record. The
+   read asks for the record alone, so a field of it the writer may not read is still computed
+   (item 1). A `master_detail`, `lookup` or `user` link that already stands is read as it stands.
+   A `tree` parent is read only when the writer's own read returns it, also when it already
+   stands: a parent stored before the reference check held `tree` to the writer's read (#46423)
+   was not checked against what its writer may read. So a value read through a tree parent that
+   is not shared with the writer is stored blank. An update by condition stores a computed value
+   only when its patch moves that value (#24619), so a value it does not move stays as stored.
+   One plan can hold both kinds of hop; each reference decides for itself. A reference type added
+   later is read as `tree` is.

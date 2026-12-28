@@ -376,13 +376,14 @@ export class SecurityResolversFacet {
    * reads a hop is a stored one ({@link FormulaPlanEntry.stored}); a plan
    * holding a `formula` hop too is read under the context it came with.
    *
-   * Which rows that read may return follows the reference. The write's
-   * reference check holds a `master_detail`, `lookup` or `user` value to the
-   * writer's own read, so such a hop reads the row as it stands. A reference
-   * of any other type (`tree` today) is not held that way: its hop reads the
-   * rows the writer's own read returns, and a row that read does not return
-   * computes blank, as a row that does not exist does. The loader decides it
-   * per reference ({@link resolveOneHopRelated}), so one plan can hold both.
+   * Which rows that read may return follows the reference. A link the write
+   * itself sets counts only when the writer's own read returns the linked row;
+   * the caller says which rows it does not return (`NamedReferenceReads`). A
+   * `master_detail`, `lookup` or `user` link that already stands is read as it
+   * stands. A `tree` parent is read only when the writer's own read returns
+   * it, also when it already stands. A row that read does not return computes
+   * blank, as a row that does not exist does. The loader decides it per
+   * reference ({@link resolveOneHopRelated}), so one plan can hold both.
    *
    * The same door either way, so nothing else differs: the read set is the
    * named, declared fields; a hop into a stored metadata body is not read; and
@@ -432,7 +433,7 @@ export class SecurityResolversFacet {
     // the stored-metadata-body refusal hold for it as they do for a formula.
     // The loader is handed the write's own context beside the mark: it reads
     // the value with the platform's rights, and it asks the writer's own read
-    // which rows, for a reference the write's reference check does not hold.
+    // which rows, for a reference it does not read as the link stands.
     if (storedOnly) markStoredExpressionHops(wanted);
     const lookup = wanted.size > 0
       ? await this.resolveOneHopRelated(schema, wanted, rows, context, 'caller')

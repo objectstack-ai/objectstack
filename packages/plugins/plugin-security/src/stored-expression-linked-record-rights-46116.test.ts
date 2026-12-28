@@ -668,7 +668,7 @@ describe('which rows the hop may read follows the reference: a tree parent', () 
     expect(await engine.findOne(FOLDER, { where: { id: 'f_mine' }, context: clerk } as never)).not.toHaveProperty('parent_budget');
   });
 
-  it('a system write reads the parent whatever is shared, and a writer the parent is shared with stores its value', async () => {
+  it('a system write stores the value, and so does a writer the parent is shared with', async () => {
     const { engine } = await boot({ way: 'row-not-shared', clerkSet: folderClerkSet() });
     await seedFolders(engine);
     await engine.insert(FOLDER, [{ id: 'f_sys', name: 'by the system', shared: true, parent: 'f_closed' }], { context: sys() } as never);

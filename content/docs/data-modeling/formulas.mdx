@@ -796,14 +796,19 @@ limit for a `tree` parent (below).
 - No save is refused, and no stored value is replaced by blank, because the
   person saving may not read a field. A linked record that does not exist
   still computes blank.
-- A save that sets a `lookup`, `master_detail` or `user` field to a record the
-  person saving may not read is refused as before, by the check on the
-  reference. A `tree` parent is not checked that way, so there is one limit: a
-  value read through a tree parent that is not shared with the person saving
-  is stored blank. A field of the parent they may not read does not blank it.
-  An update by a condition stores a value only when it changes one, so it
-  leaves a value it does not change as stored. The next save by someone the
-  parent is shared with computes the value.
+- A link the save itself sets counts only when the person saving may read the
+  linked record. A save that sets a reference to a record they may not read is
+  refused as before, by the check on the reference, and it answers as it does
+  for a record that does not exist. A link that already stands is read as it
+  stands, also when the save sends it again.
+- There is one limit, for a `tree` parent: a value read through a tree parent
+  that is not shared with the person saving is stored blank. A parent stored
+  by an earlier release was not checked against what the person who set it may
+  read, so the platform does not read through it for them. A field of the
+  parent they may not read does not blank the value. An update by a condition
+  stores a value only when it changes one, so it leaves a value it does not
+  change as stored. The next save by someone the parent is shared with
+  computes the value.
 - `current_user`, `can()` and the clock in a stored expression are those of the
   save.
 - A `formula` field is different. It is computed on each read, with the
