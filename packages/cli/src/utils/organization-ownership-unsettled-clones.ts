@@ -31,13 +31,14 @@ export interface UnsettledClone {
 
 /**
  * The rows of `owned` (the administrator's own) that hold a clone's name of a
- * `declared` name with no switch row (`switched`). A declared name that is
+ * `candidates` name with no switch row (`switched`). A `declared` name that is
  * itself a clone's name of another is that item's own, never a clone.
  */
 export function unsettledClones(
   owned: ReadonlyArray<{ id: string; name: string }>,
-  declared: Iterable<string>,
+  candidates: readonly string[],
   switched: ReadonlySet<string>,
+  declared: readonly string[] = candidates,
 ): UnsettledClone[] {
   const names = new Set(declared);
   const out: UnsettledClone[] = [];
@@ -45,7 +46,7 @@ export function unsettledClones(
     const suffix = /_custom(?:_([2-9]|[1-9]\d+))?$/.exec(name);
     if (!suffix || names.has(name)) continue;
     const n = suffix[1] ? Number(suffix[1]) : 1;
-    const from = [...names].filter((base) => cloneNameOf(base, n) === name);
+    const from = candidates.filter((base) => cloneNameOf(base, n) === name);
     // Two declared names cut to one clone name: which one it was is not known, so each is named.
     for (const base of from) if (!switched.has(base)) out.push({ id, clone: name, declared: base });
   }

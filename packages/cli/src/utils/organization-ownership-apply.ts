@@ -468,6 +468,12 @@ export interface CeremonyCheckpoint {
    * between the two accepts the same choice and finishes.
    */
   metadataChoicesApplied?: string[];
+  /**
+   * The steps an earlier run stopped at and none has finished since, kept
+   * across a new digest, which starts `completed` over
+   * ({@link stepsAnEarlierRunStoppedAt}).
+   */
+  stoppedAt?: CeremonyStep[];
 }
 
 /**
@@ -831,12 +837,8 @@ interface Run {
   verifiedTemplateIds: Set<string>;
   /** The checkpoint this run writes into (set once the ledger is read). */
   checkpoint?: CeremonyCheckpoint;
-  /**
-   * The steps an earlier run of the ceremony on this database did not finish:
-   * empty when none ran. Read from the ledger as it was stored, whatever plan
-   * it was recorded under.
-   */
-  unfinished?: ReadonlySet<CeremonyStep>;
+  /** The steps an earlier run stopped at ({@link stepsAnEarlierRunStoppedAt}); a step none reached is not one. */
+  stoppedAt?: ReadonlySet<CeremonyStep>;
   /** This apply's `history-renumber` verified `event_seq` and version uniqueness environment-wide. */
   historyVerified?: boolean;
 }
@@ -3270,8 +3272,10 @@ async function freeName(run: Run, table: string, base: string, taken: Set<string
 
 /**
  * The clones of `names` a stopped run left in `table` with their declaration
- * still on ({@link unsettledClones}). Only when an earlier run did not finish
- * `step`, and only under `single`, the one posture a clone is made under.
+ * still on ({@link unsettledClones}). Only when an earlier run stopped AT
+ * `step`: one that stopped before it renamed nothing here, so a clone's name is
+ * the administrator's own choice. And only under `single`, the one posture a
+ * clone is made under.
  */
 async function clonesOfStoppedRun(
   run: Run,
@@ -3279,10 +3283,11 @@ async function clonesOfStoppedRun(
   type: string,
   table: string,
   names: readonly string[],
+  declared: readonly string[],
   isClone: (row: Record<string, unknown>) => boolean = () => true,
   columns: readonly string[] = [],
 ): Promise<UnsettledClone[]> {
-  if (!run.unfinished?.has(step) || run.opts.posture !== 'single' || names.length === 0) return [];
+  if (!run.stoppedAt?.has(step) || run.opts.posture !== 'single' || names.length === 0) return [];
   const cols = await columnsOf(run, table);
   if (!cols?.has('managed_by') || !cols.has('name')) return [];
   const { sql } = databaseFor(run, table);
@@ -3294,7 +3299,7 @@ async function clonesOfStoppedRun(
     const rows = await readAll(run, activations, ['name'], { text: `${asql.q('metadata_type', activations)} = ?`, params: [type] });
     for (const row of rows) switched.add(String(row.name));
   }
-  return unsettledClones(owned.filter(isClone).map((r) => ({ id: String(r.id), name: String(r.name) })), names, switched);
+  return unsettledClones(owned.filter(isClone).map((r) => ({ id: String(r.id), name: String(r.name) })), names, switched, declared);
 }
 
 // ── Step 2e: declared webhooks (18.x step 5a; ADR-0131 D2, D10 fate 2) ──────
@@ -3409,7 +3414,7 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
   const seeded = predicateSql(sql, table, cols, [{ column: 'managed_by', in: SEEDED_PROVENANCE }]);
   const select = ['name', 'managed_by', 'customized', 'active', 'label', 'object_name', 'triggers', 'url', 'method', 'description', 'definition_json', 'headers_secret', 'signing_secret'];
   const rows = await readAll(run, table, select.filter((c) => cols.has(c)), seeded);
-  const resumed = run.unfinished?.has(step) === true && run.opts.declaredWebhooks !== undefined;
+  const resumed = run.stoppedAt?.has(step) === true && run.opts.declaredWebhooks !== undefined;
   if (rows.length === 0 && !resumed) return { step, status: 'done', summary, blockers: [], notes };
 
   if (!run.opts.declaredWebhooks) {
@@ -3450,7 +3455,7 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
   // What a run that stopped between a clone and its switch still owes. The
   // clone's own definition names it, which a webhook written by hand does not.
   const left = await clonesOfStoppedRun(
-    run, step, 'webhook', table, [...declared.keys()],
+    run, step, 'webhook', table, [...declared.keys()], [...declared.keys()],
     (row) => webhookDefinition(row)?.name === row.name, cols.has('definition_json') ? ['definition_json'] : [],
   );
   for (const { id, clone, declared: name } of left) {
@@ -3908,8 +3913,14 @@ async function runDeclaredRuleCopies(run: Run): Promise<StepReport> {
       for (const row of rows) copies.push({ physical, cols, id: String(row.id), name: String(row.name) });
     }
   }
+  // A clone took its declared name with it, so a name a row still holds has none.
+  const standing = new Set<string>();
+  if (run.stoppedAt?.has(step)) {
+    for (const { physical } of tables) for (const row of await readAll(run, physical, ['name'])) standing.add(String(row.name));
+  }
+  const vacated = names.filter((name) => !standing.has(name));
   const left: UnsettledClone[] = [];
-  for (const { physical } of tables) left.push(...(await clonesOfStoppedRun(run, step, 'sharing_rule', physical, names)));
+  for (const { physical } of tables) left.push(...(await clonesOfStoppedRun(run, step, 'sharing_rule', physical, vacated, names)));
   if (copies.length === 0 && left.length === 0) return { step, status: 'done', summary, blockers: [], notes };
   if (run.opts.posture !== 'single') {
     return blockedStep(step, summary, [
@@ -4256,15 +4267,15 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
   for (const warning of before.warnings) opts.onWarning?.(warning);
 
   const stored = await opts.ledger.read();
-  run.unfinished = new Set(
-    CEREMONY_STEPS.some((s) => stored?.completed?.[s]) ? CEREMONY_STEPS.filter((s) => !stored?.completed?.[s]) : [],
-  );
+  const stoppedAt = stepsAnEarlierRunStoppedAt(stored);
+  run.stoppedAt = new Set(stoppedAt);
   // The applied choices outlive a new digest: their rows are already resolved.
   const applied = stored?.metadataChoicesApplied?.length ? { metadataChoicesApplied: [...stored.metadataChoicesApplied] } : {};
+  const carried = { ...applied, ...(stoppedAt.length ? { stoppedAt } : {}) };
   const checkpoint: CeremonyCheckpoint =
     stored && stored.ceremony === 'ADR-0131 D10' && stored.inventoryDigest === before.inventoryDigest
-      ? { ceremony: 'ADR-0131 D10', inventoryDigest: before.inventoryDigest, shapeGeneration: ORGANIZATION_OWNERSHIP_SHAPE_GENERATION, completed: { ...stored.completed }, ...applied }
-      : { ceremony: 'ADR-0131 D10', inventoryDigest: before.inventoryDigest, shapeGeneration: ORGANIZATION_OWNERSHIP_SHAPE_GENERATION, completed: {}, ...applied };
+      ? { ceremony: 'ADR-0131 D10', inventoryDigest: before.inventoryDigest, shapeGeneration: ORGANIZATION_OWNERSHIP_SHAPE_GENERATION, completed: { ...stored.completed }, ...carried }
+      : { ceremony: 'ADR-0131 D10', inventoryDigest: before.inventoryDigest, shapeGeneration: ORGANIZATION_OWNERSHIP_SHAPE_GENERATION, completed: {}, ...carried };
   await validateMetadataChoices(run, new Set(checkpoint.metadataChoicesApplied ?? []));
   refuseUnreviewedChoices(run.plan, opts);
   run.checkpoint = checkpoint;
@@ -4480,6 +4491,17 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
   };
 }
 
+/**
+ * The steps an earlier run stopped at and none has finished: the first one the
+ * stored checkpoint does not record, since the steps run in order, and those it
+ * carried from a checkpoint a new digest superseded.
+ */
+function stepsAnEarlierRunStoppedAt(stored: CeremonyCheckpoint | null): CeremonyStep[] {
+  if (!stored) return [];
+  const first = CEREMONY_STEPS.find((s) => !stored.completed[s]);
+  return CEREMONY_STEPS.filter((s) => !stored.completed[s] && (s === first || stored.stoppedAt?.includes(s)));
+}
+
 /** Parse a checkpoint from the ledger row's `details`, or `null` when it holds none. */
 export function checkpointFromDetails(details: unknown): CeremonyCheckpoint | null {
   let parsed: unknown = details;
@@ -4493,11 +4515,13 @@ export function checkpointFromDetails(details: unknown): CeremonyCheckpoint | nu
   const cp = (parsed as { checkpoint?: unknown } | null)?.checkpoint as CeremonyCheckpoint | undefined;
   if (!cp || cp.ceremony !== 'ADR-0131 D10' || typeof cp.inventoryDigest !== 'string' || typeof cp.completed !== 'object') return null;
   const applied = Array.isArray(cp.metadataChoicesApplied) ? cp.metadataChoicesApplied.filter((x): x is string => typeof x === 'string') : [];
+  const stoppedAt = Array.isArray(cp.stoppedAt) ? CEREMONY_STEPS.filter((s) => cp.stoppedAt!.includes(s)) : [];
   return {
     ceremony: cp.ceremony,
     inventoryDigest: cp.inventoryDigest,
     ...(typeof cp.shapeGeneration === 'number' ? { shapeGeneration: cp.shapeGeneration } : {}),
     completed: { ...cp.completed },
     ...(applied.length ? { metadataChoicesApplied: applied } : {}),
+    ...(stoppedAt.length ? { stoppedAt } : {}),
   };
 }

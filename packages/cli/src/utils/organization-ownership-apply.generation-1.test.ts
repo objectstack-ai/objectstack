@@ -38,6 +38,7 @@ import { buildOrganizationOwnershipPlan, inventoryDigest } from './organization-
 import {
   applyOrganizationOwnership,
   CEREMONY_STEPS,
+  checkpointFromDetails,
   DECLARED_WEBHOOK_REF_PREFIX,
   reviewedConflictsOf,
   type ApplyExecutor,
@@ -80,7 +81,7 @@ function executor(): ApplyExecutor {
       return db.prepare(sql).all(...(params as unknown[])) as Record<string, unknown>[];
     },
     async execute(sql, params = []) {
-      if (refused?.test(sql)) throw new Error('refused by the database');
+      if (refused?.test(`${sql} ${params.join(' ')}`)) throw new Error('refused by the database');
       writes.push(sql);
       db.prepare(sql).run(...(params as unknown[]));
     },
@@ -510,26 +511,84 @@ describe('ownership shape generation 1 — the ceremony steps an 18.0 database o
     expect(switches()).toEqual(SETTLED);
   });
 
-  it('5a/5c ⭐ a clone an earlier release left with its declaration on: the re-run switches the declaration off, and says so', async () => {
+  // What an earlier release left when the database refused a switch: each copy of that step renamed, no switch written.
+  const RENAMED_WEBHOOK = `
+    UPDATE sys_webhook SET name = 'lead_scored_custom', managed_by = 'admin', customized = 0,
+      definition_json = json_remove(json_set(definition_json, '$.name', 'lead_scored_custom'), '$._provenance', '$._packageId', '$._packageVersion') WHERE id = 'whk_edited';`;
+  const RENAMED_RULES = `
+    UPDATE sys_sharing_rule SET name = name || '_custom', managed_by = 'admin', customized = 0 WHERE id IN ('rule_custom', 'rule_collides');`;
+  /** An earlier run the database stopped at the first switch of `type`. */
+  const stopAt = async (type: 'webhook' | 'sharing_rule') => {
     const l = ledger();
-    refused = /INSERT INTO "sys_metadata_activation"/;
+    refused = new RegExp(`INSERT INTO "sys_metadata_activation".* ${type} `);
     await expect(apply(l)).rejects.toThrow('The write to sys_metadata_activation failed');
     refused = null;
-    // The state that release left: each copy renamed, no switch written.
-    db.exec(`
-      UPDATE sys_webhook SET name = 'lead_scored_custom', managed_by = 'admin', customized = 0,
-        definition_json = json_remove(json_set(definition_json, '$.name', 'lead_scored_custom'), '$._provenance', '$._packageId', '$._packageVersion') WHERE id = 'whk_edited';
-      UPDATE sys_sharing_rule SET name = name || '_custom', managed_by = 'admin', customized = 0 WHERE id IN ('rule_custom', 'rule_collides');
+    return l;
+  };
+  const recovered = (report: OrganizationOwnershipApplyReport, name: string) =>
+    step(report, name).notes.filter((n) => n.includes('the clone an earlier run made'));
+
+  it('5a ⭐ a webhook clone an earlier release left with its declaration on: the re-run switches the declaration off, and says so', async () => {
+    const l = await stopAt('webhook');
+    db.exec(`${RENAMED_WEBHOOK}
       -- The administrator's own, under a clone's name: its definition does not name it.
       INSERT INTO sys_webhook (id, name, managed_by, customized, active, definition_json) VALUES ('whk_own', 'task_changed_custom', 'admin', 0, 1, '{"timeoutMs":5}');
     `);
     const report = await apply(l);
     expect(report.complete).toBe(true);
     expect(switches()).toEqual(SETTLED);
-    expect(step(report, 'declared-webhooks').notes.filter((n) => n.includes('lead_scored_custom is the clone an earlier run made'))).toHaveLength(1);
-    expect(step(report, 'declared-rule-copies').notes.filter((n) => n.includes('is the clone an earlier run made'))).toHaveLength(2);
+    expect(recovered(report, 'declared-webhooks')).toEqual([expect.stringContaining('lead_scored_custom')]);
+  });
+
+  it('5c ⭐ rule clones an earlier release left with their declarations on: the re-run switches those off, and says so', async () => {
+    const l = await stopAt('sharing_rule');
+    db.exec(RENAMED_RULES);
+    const report = await apply(l);
+    expect(report.complete).toBe(true);
+    expect(switches()).toEqual(SETTLED);
+    expect(recovered(report, 'declared-rule-copies')).toHaveLength(2);
     // The stale grant under the declared rule's name goes with its switch, as on a first run.
     expect(rows(`SELECT id FROM sys_record_share ORDER BY id`).map((r) => r.id)).toEqual(['grant_custom', 'grant_own']);
+  });
+
+  it('5c the stop is remembered across a new inventory digest whose first run stops at an earlier step', async () => {
+    const l = await stopAt('sharing_rule');
+    db.exec(RENAMED_RULES);
+    await l.write({ ...l.stored()!, inventoryDigest: 'superseded' }, { complete: false, blocking: 0, advisory: 0 });
+    refused = /INSERT INTO "sys_platform_setting_audit"|DELETE FROM "sys_email"|UPDATE "sys_webhook"/;
+    db.exec(`INSERT INTO sys_setting_audit VALUES ('aud_late', '2026-10-19T12:00:03Z', '${ORG}', 'auth', 'x', 'global', 'set', 'fnv32:4', 0)`);
+    await expect(apply(l)).rejects.toThrow('refused by the database');
+    expect(l.stored()!.stoppedAt).toEqual(['declared-rule-copies']);
+    expect(Object.keys(l.stored()!.completed)).not.toContain('sibling-moves');
+    // As the command reads it back from the ledger row.
+    expect(checkpointFromDetails({ checkpoint: l.stored() })?.stoppedAt).toEqual(['declared-rule-copies']);
+    refused = null;
+    expect((await apply(l)).complete).toBe(true);
+    expect(switches()).toEqual(SETTLED);
+  });
+
+  it('5c CONTROL a run that stopped before the rule step made no rule clone: the administrator\'s own rule under such a name switches nothing off', async () => {
+    db.exec(`DELETE FROM sys_sharing_rule WHERE id <> 'rule_own'; UPDATE sys_sharing_rule SET name = 'share_custom_custom'`);
+    const l = await stopAt('webhook');
+    db.exec(RENAMED_WEBHOOK);
+    const report = await apply(l);
+    expect(report.complete).toBe(true);
+    expect(switches()).toEqual({ deal_won: 1, lead_scored: 0 });
+    expect(recovered(report, 'declared-rule-copies')).toEqual([]);
+    expect(rows(`SELECT id FROM sys_record_share WHERE source_id = 'share_custom'`)).toHaveLength(1);
+  });
+
+  it('5c CONTROL a declared rule whose stored copy still stands was not cloned, though the run stopped in the rule step', async () => {
+    db.exec(`
+      UPDATE sys_sharing_rule SET customized = 0 WHERE id = 'rule_custom';
+      INSERT INTO sys_sharing_rule VALUES ('rule_named', '${ORG}', 'share_custom_custom', 'crm_deal', 'admin', 0);
+    `);
+    const l = await stopAt('sharing_rule');
+    db.exec(`UPDATE sys_sharing_rule SET name = 'share_collides_custom' WHERE id = 'rule_collides'`);
+    const report = await apply(l);
+    expect(report.complete).toBe(true);
+    expect(switches()).toEqual({ deal_won: 1, lead_scored: 0, share_collides: 0 });
+    expect(recovered(report, 'declared-rule-copies')).toEqual([expect.stringContaining('share_collides_custom')]);
   });
 
   it('5a/5c CONTROL on a first run, an administrator\'s own item under a clone\'s name switches nothing off', async () => {
