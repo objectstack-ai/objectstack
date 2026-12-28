@@ -7,12 +7,15 @@
  * is what that language reads, so a patched label changed nothing there.
  */
 
-// The source loads this lazily; pay that load at collection, not inside a case's clocked window.
+// The source loads these lazily; pay that load at collection, not inside a case's clocked window.
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, renderHook, act } from '@testing-library/react';
-import { I18nProvider, createI18n } from '@object-ui/i18n';
+import { I18nProvider, createI18n, useSafeFieldLabel, withSourceLanguage } from '@object-ui/i18n';
 
 vi.mock('../useMetadata', () => ({
   useMetadataClient: () => ({
@@ -173,6 +176,53 @@ describe('ObjectFieldInspector — a translated base field label is the pair tra
     expect(onPatch).not.toHaveBeenCalled();
   });
 
+  it('in the source language, a name typed letter by letter goes to the field whole (objectstack#46634)', () => {
+    // The package ships an English translation equal to the field's own label.
+    // Judged against the text being typed, the second letter was no longer the
+    // field's: the box went back to the old name and the rest was staged.
+    const sink = { ...sinkOf({ locale: 'en', source: true }), savedLabel: () => 'Lead Source' };
+    const instance = i18nFor('en', { crm: { fields: { crm_opportunity: { lead_source: 'Lead Source' } } } });
+    function Host() {
+      const [draft, setDraft] = React.useState<Record<string, unknown>>(OBJECT);
+      return (
+        <I18nProvider instance={instance}>
+          <FieldDisplayTranslationContext.Provider value={sink}>
+            <BaseFieldDisplayPatchContext.Provider value>
+              <ObjectFieldInspector
+                type="object"
+                name="crm_opportunity"
+                draft={draft}
+                selection={{ kind: 'field', id: 'lead_source' }}
+                onPatch={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
+                onClearSelection={vi.fn()}
+                onSelectionChange={vi.fn()}
+                readOnly={false}
+                locale="en-US"
+              />
+            </BaseFieldDisplayPatchContext.Provider>
+          </FieldDisplayTranslationContext.Provider>
+        </I18nProvider>
+      );
+    }
+    render(<Host />);
+    for (const letter of ['O', 'r', 'i', 'g', 'i', 'n']) {
+      const typed = labelInput().value === 'Lead Source' ? letter : labelInput().value + letter;
+      fireEvent.change(labelInput(), { target: { value: typed } });
+    }
+    expect(labelInput().value).toBe('Origin');
+    expect(sink.stage).not.toHaveBeenCalled();
+  });
+
+  it('tells no source language reader that a changed label is not what they see (objectstack#46634)', () => {
+    const bundle = { crm: { fields: { crm_opportunity: { lead_source: 'Shipped name' } } } };
+    renderInspector({ language: 'en', bundle: withSourceLanguage(bundle, 'en'), sink: null });
+    expect(screen.queryByTestId('field-label-translation-hint')).toBeNull();
+    cleanup();
+    // Another language still reads the package's translation, and is told so.
+    renderInspector({ bundle: withSourceLanguage(ZH_BUNDLE, 'en'), sink: null });
+    expect(screen.getByTestId('field-label-translation-hint').textContent).toContain('线索来源');
+  });
+
   it('a field of the object’s own package (not display-patch mode) is never routed', () => {
     const sink = sinkOf({ locale: 'zh-CN', source: false });
     const { onPatch } = renderInspector({ sink, patchOnly: false });
@@ -212,6 +262,26 @@ describe('useRoutedOptionLabels (objectstack#39470)', () => {
       { kind: 'option', option: { value: 'referral', label: 'Referral' } },
     ]);
     expect(sink.stage).toHaveBeenCalledWith('crm_opportunity', 'lead_source', { options: { web: '官网' } });
+  });
+
+  it('in the source language, an option typed letter by letter stays the field’s own (objectstack#46634)', () => {
+    const sink = {
+      ...sinkOf({ locale: 'en', source: true }),
+      savedLabel: (_field: string, option?: string) => (option === 'web' ? 'Web' : 'Referral'),
+    };
+    const instance = i18nFor('en', { crm: { fields: { crm_opportunity: {} }, fieldOptions: { crm_opportunity: { lead_source: { web: 'Web' } } } } });
+    const typed: Row[] = [{ kind: 'option', option: { value: 'web', label: 'O' } }, ROWS[1]];
+    const { result } = renderHook(
+      () => useRoutedOptionLabels({ active: true, objectName: 'crm_opportunity', fieldName: 'lead_source', rows: typed }),
+      {
+        wrapper: ({ children }: { children: React.ReactNode }) => (
+          <I18nProvider instance={instance}>
+            <FieldDisplayTranslationContext.Provider value={sink}>{children}</FieldDisplayTranslationContext.Provider>
+          </I18nProvider>
+        ),
+      },
+    );
+    expect(result.current).toBeNull();
   });
 
   it('is not routed without a host buffer', () => {
@@ -348,5 +418,63 @@ describe('the pair translation write (objectstack#39470)', () => {
     expect(client.save.mock.calls[0][1]).toBe('crm_opportunity_fields_zh_cn');
     expect(client.save.mock.calls[0][3]).toMatchObject({ packageId: 'com.hotcrm.custom' });
     expect(result.current.dirty).toBe(false);
+  });
+
+  describe('what the page shows once a name is saved (objectstack#46634)', () => {
+    async function savedPage(answers: Record<string, unknown>[]) {
+      const loadLanguage = vi.fn(async (_lang: string) => structuredClone(answers.length > 1 ? answers.shift()! : answers[0]));
+      const readLocales = vi.fn().mockResolvedValue({ codes: ['en', 'zh-CN'], defaultLocale: 'en', sourceLocale: 'en' });
+      const instance = createI18n({ defaultLanguage: 'zh-CN', detectBrowserLanguage: false });
+      const client = clientDouble();
+      const { result } = renderHook(
+        () => ({
+          buffer: useFieldDisplayTranslationBuffer({
+            active: true, label: 'Opportunity', order: 2, pairFor: async () => 'com.hotcrm.custom', client, locale: 'zh-CN', readLocales,
+          }),
+          labels: useSafeFieldLabel(),
+        }),
+        {
+          wrapper: ({ children }: { children: React.ReactNode }) => (
+            <I18nProvider instance={instance} loadLanguage={loadLanguage}>{children}</I18nProvider>
+          ),
+        },
+      );
+      const shown = () => result.current.labels.fieldLabel('crm_opportunity', 'lead_source', 'Lead Source');
+      const web = () => result.current.labels.fieldOptionLabel('crm_opportunity', 'lead_source', 'web', 'Web');
+      await vi.waitFor(() => expect(result.current.buffer.sink.language).not.toBeNull());
+      await vi.waitFor(() => expect(shown()).not.toBe('Lead Source'));
+      const save = async (edit: Parameters<FieldDisplayTranslationSink['stage']>[2]) => {
+        act(() => result.current.buffer.sink.stage('crm_opportunity', 'lead_source', edit));
+        await act(async () => { await result.current.buffer.save(); });
+      };
+      return { loadLanguage, shown, web, save };
+    }
+    const bundle = (label?: string, web?: string) => ({
+      app: {
+        fields: { crm_opportunity: label ? { lead_source: label } : { other: 'x' } },
+        fieldOptions: { crm_opportunity: { lead_source: web ? { web } : {} } },
+      },
+    });
+
+    it('is the new name and the new option at once, with nothing read again', async () => {
+      const page = await savedPage([bundle('线索来源', '网站')]);
+      expect([page.shown(), page.web()]).toEqual(['线索来源', '网站']);
+      await page.save({ label: '客户来源', options: { web: '官网' } });
+      expect([page.shown(), page.web()]).toEqual(['客户来源', '官网']);
+      expect(page.loadLanguage).toHaveBeenCalledTimes(1);
+    });
+
+    it('is the package’s translation again for a name taken off: that language, and no other, is read once more', async () => {
+      const page = await savedPage([bundle('客户来源', '官网'), bundle('线索来源', '网站')]);
+      await page.save({ label: null, options: { web: null } });
+      expect([page.shown(), page.web()]).toEqual(['线索来源', '网站']);
+      expect(page.loadLanguage.mock.calls).toEqual([['zh-CN'], ['zh-CN']]);
+    });
+
+    it('is the field’s own name for a name taken off that the package does not translate', async () => {
+      const page = await savedPage([bundle('客户来源', '官网'), bundle()]);
+      await page.save({ label: null, options: { web: null } });
+      expect([page.shown(), page.web()]).toEqual(['Lead Source', 'Web']);
+    });
   });
 });

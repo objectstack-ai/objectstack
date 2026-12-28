@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch, TokenStorage } from '@object-ui/auth';
 import { AdapterCtx } from '@object-ui/react';
-import { useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
+import { recordServedObjects, useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import { installSettleSignalGlobal, withSettleSignal } from '../observability/settleSignal.js';
 import { emitWriteWarning, type TranslateFn } from './writeWarningToast.js';
 import { emitSaveAdvisories } from './saveAdvisoryToast.js';
@@ -52,9 +52,11 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
   // switch), so read `t` through a ref instead of capturing it — otherwise a
   // user who switches language mid-session keeps getting the old locale, and
   // adding `t` to the effect deps would tear down and rebuild the adapter.
-  const { t } = useObjectTranslation();
+  const { t, i18n } = useObjectTranslation();
   const tRef = useRef(t);
   tRef.current = t;
+  const i18nRef = useRef(i18n);
+  i18nRef.current = i18n;
   // Same one-time-registration reasoning as `t` above: read the label resolver
   // through a ref so a language switch relabels the next toast without
   // rebuilding the adapter.
@@ -63,15 +65,22 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
   fieldLabelRef.current = fieldLabel;
 
   useEffect(() => {
+    // The label lookups read the served definitions (objectstack#46634).
+    // Subscribed before anyone holds the adapter, so no read goes unheard.
+    const keepServedObjects = (a: ObjectStackAdapter) =>
+      a.onObjectsServed?.(({ language, objects }) => recordServedObjects(i18nRef.current, language, objects));
+
     if (externalAdapter) {
+      const unsubscribe = keepServedObjects(externalAdapter);
       setAdapter(externalAdapter);
-      return;
+      return unsubscribe;
     }
 
     const abandoned = new AbortController();
     let unsubscribeWriteWarning: (() => void) | undefined;
     let unsubscribeSaveAdvisory: (() => void) | undefined;
     let unsubscribeMetadataReadWarning: (() => void) | undefined;
+    let unsubscribeObjectsServed: (() => void) | undefined;
     const readWarningToasts: Array<string | number> = [];
 
     // Expose window.__objectui.{pendingRequests,idle,whenIdle} so an automated
@@ -130,6 +139,8 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
           if (id !== undefined) readWarningToasts.push(id);
         });
 
+        unsubscribeObjectsServed = keepServedObjects(a);
+
         await readBootDiscovery({
           baseUrl,
           fetch: send,
@@ -161,6 +172,7 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
       unsubscribeWriteWarning?.();
       unsubscribeSaveAdvisory?.();
       unsubscribeMetadataReadWarning?.();
+      unsubscribeObjectsServed?.();
       // The warning is about the page this provider served. When the session
       // ends, the same 401 that raised it takes the visitor to the login page,
       // where it would cover the sign-in card.

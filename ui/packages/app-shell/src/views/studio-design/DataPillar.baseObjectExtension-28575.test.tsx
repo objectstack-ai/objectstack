@@ -142,9 +142,11 @@ vi.mock('./packages-io', async (importOriginal) => {
   return { ...mod, fetchPackages: vi.fn(async () => []) };
 });
 
+/** The console's adapter: the object read its labels come from. */
+const adapter = { getObjectSchema: vi.fn(async (_name: string) => null) };
 vi.mock('@object-ui/react', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@object-ui/react')>();
-  return { ...mod, useAdapter: () => ({}) };
+  return { ...mod, useAdapter: () => adapter };
 });
 
 vi.mock('@object-ui/plugin-view', async (importOriginal) => {
@@ -393,6 +395,9 @@ describe('Studio adds a field to a read-only base object as an extension in its 
       { timeout: 8000 },
     );
     expect(saves().filter(([t]) => t === 'object')).toEqual([]);
+    // Once it is live, the console reads the object again: its labels come from that read (objectstack#46634).
+    await waitFor(() => expect(adapter.getObjectSchema).toHaveBeenCalledWith(OBJECT), { timeout: 8000 });
+    expect(adapter.getObjectSchema.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(mockClient.publish.mock.invocationCallOrder.at(-1)!);
     // Shown with the patch applied, and still the base's field (its api name stays).
     expect(cardOf('Company')).toHaveLength(1);
   });

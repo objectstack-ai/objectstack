@@ -3070,6 +3070,21 @@ export interface MetadataReadWarningEvent {
 /** Event listener type for metadata read-warning events. */
 export type MetadataReadWarningListener = (event: MetadataReadWarningEvent) => void;
 
+/**
+ * Object definitions a `/meta/object` read or an app bundle served
+ * (objectstack#46634), as the server answered them. Subscribe via
+ * {@link ObjectStackAdapter.onObjectsServed}. ⛔ Read them, never edit them:
+ * they are the ones the reader that asked is handed.
+ */
+export interface ObjectsServedEvent {
+  /** The language the request asked in, so an answer that lands after a switch is not taken for the new one's. */
+  language: string;
+  objects: readonly unknown[];
+}
+
+/** Event listener type for served object definitions. */
+export type ObjectsServedListener = (event: ObjectsServedEvent) => void;
+
 // Re-export FileUploadResult from types for consumers
 export type { FileUploadResult } from '@object-ui/types';
 
@@ -3886,6 +3901,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   // the opposite direction — those two describe a write that succeeded, this
   // one a read that did not happen.
   private metadataReadWarningListeners = new Set<MetadataReadWarningListener>();
+  // Subscribers registered via onObjectsServed() (objectstack#46634).
+  private objectsServedListeners = new Set<ObjectsServedListener>();
 
   constructor(config: {
     /**
@@ -3948,6 +3965,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       () => this.recordPagesAnswered(),
     );
     this.installBundledItemReads();
+    this.installObjectListReport();
     this.autoReconnect = config.autoReconnect ?? true;
     this.maxReconnectAttempts = config.maxReconnectAttempts ?? 3;
     this.reconnectDelay = config.reconnectDelay ?? 1000;
@@ -5047,6 +5065,61 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
+   * Subscribe to every object definition the server serves through this
+   * adapter: a by-name read, a list read of its client, an app bundle
+   * (objectstack#46634). Returns an unsubscribe function. A definition
+   * answered from a cache was reported when it was read, and is not again.
+   */
+  onObjectsServed(callback: ObjectsServedListener): () => void {
+    this.objectsServedListeners.add(callback);
+    return () => {
+      this.objectsServedListeners.delete(callback);
+    };
+  }
+
+  /** Notify the {@link onObjectsServed} subscribers, isolated like {@link emitWriteWarning}. */
+  private emitObjectsServed(language: string, objects: readonly unknown[]): void {
+    const named = objects.filter((object) => object && typeof object === 'object');
+    if (named.length === 0) return;
+    for (const listener of this.objectsServedListeners) {
+      try {
+        listener({ language, objects: named });
+      } catch (err) {
+        console.warn('ObjectStackAdapter: objects-served listener error', err);
+      }
+    }
+  }
+
+  /**
+   * The language a metadata request sent now asks in: the client's own locale
+   * when one is set, else `<html lang>`, which the host's authenticated fetch
+   * states as `Accept-Language`.
+   */
+  private requestLanguage(): string {
+    return this.client.getLocale() ?? (typeof document === 'undefined' ? '' : document.documentElement.lang);
+  }
+
+  /**
+   * Report the object lists this adapter's client reads (app-shell's
+   * `MetadataProvider`: the registry, a package's, a set of names) to
+   * {@link onObjectsServed}. The answer is handed on untouched. Same wrap
+   * shape and bound as {@link installViewListShare}.
+   */
+  private installObjectListReport(): void {
+    const meta = this.client.meta;
+    const original = meta.getItems.bind(meta);
+    meta.getItems = ((...args: Parameters<typeof original>) => {
+      if (args[0] !== 'object' || this.objectsServedListeners.size === 0) return original(...args);
+      const language = this.requestLanguage();
+      return original(...args).then((answer) => {
+        const items = Array.isArray(answer) ? answer : (answer as { items?: unknown } | null | undefined)?.items;
+        if (Array.isArray(items)) this.emitObjectsServed(language, items);
+        return answer;
+      });
+    }) as typeof meta.getItems;
+  }
+
+  /**
    * Install the ONE emitter for the metadata save door (#4237).
    *
    * ## Why this seam, and what it covers
@@ -5256,9 +5329,11 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     await this.connect();
     // The client's conditional read: a `304` is answered as `notModified`,
     // any other refusal rejects (the store reads that as no bundle).
+    const language = this.requestLanguage();
     const answer = await this.client.meta.getAppBundle(appId, etag ? { ifNoneMatch: etag } : undefined);
     if (answer.notModified) return { status: 'unchanged' };
     const items = indexAppBundle(answer.data);
+    this.emitObjectsServed(language, [...(items.get('object')?.values() ?? [])].map((entry) => entry.item));
     // A bundle holding a member whose field visibility the server could not
     // settle is served `no-store` with no validator: it answers the reads
     // that waited on it and is not kept.
@@ -6687,12 +6762,15 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * {@link loadAppBundle}).
    */
   private async fetchObjectSchemaFresh(objectName: string): Promise<unknown> {
+    const language = this.requestLanguage();
     const bundled = await this.appBundles.read('object', objectName);
     const body: any = bundled ? structuredClone(bundled.envelope) : await this.requestObjectSchema(objectName);
     // Unwrap defensively across server/SDK response shapes: the standard
     // `{ success, data }` envelope, an `{ item }` wrapper, or the bare item.
     const data = body && typeof body === 'object' && 'success' in body && 'data' in body ? body.data : body;
     const item = data && typeof data === 'object' && 'item' in data ? data.item : data;
+    // A bundled answer was reported when its bundle landed (objectstack#46634).
+    if (!bundled) this.emitObjectsServed(language, [item]);
     // [#5729] Carry the ENVELOPE's per-column sortability projection
     // (objectstack#10235) across the unwrap that just discarded it.
     //
