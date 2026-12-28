@@ -4584,8 +4584,8 @@ export function registerObjectTools(
               .string()
               .optional()
               .describe(
-                'site flow_condition only: the flow\'s start condition, when the expression is an edge or `decision` ' +
-                'branch condition after it. Omit it for the start condition itself.',
+                'site flow_condition only: for an edge or `decision` condition, the flow\'s start condition (`\'true\'` ' +
+                'if none). Omitted: judged as the start condition and as one after it.',
               ),
             // [#33176] The third fact the gate reads off the flow.
             variables: z

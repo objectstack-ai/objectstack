@@ -1163,6 +1163,29 @@ describe("judgeAuthoredSiteExpression gives what the save's other rules say (#46
     expect(ids(entry('edge', label, after))).toEqual([F_LABEL]);
   });
 
+  // A flow with no start condition: `'true'` names the position, and the answer is the save's.
+  it("`startCondition: 'true'` asks about a condition of a flow that has no start condition", () => {
+    const at = { startCondition: 'true' };
+    const dateEquality = 'record.due == today()';
+    const bare = "stage == 'Closed Lost'";
+    const shadowing = { variables: [{ name: 'stage', type: 'text' }] };
+    const swept = { kind: 'time_relative' as const };
+    for (const slot of ['decision', 'edge'] as const) {
+      // `added` puts no start condition on the hand-written flow.
+      expect(added(slot, dateEquality), slot).toEqual([]);
+      expect(entry(slot, dateEquality, at), slot).toEqual([]);
+      expect(added(slot, bare, shadowing), slot).toEqual([]);
+      expect(entry(slot, bare, { ...shadowing, ...at }), slot).toEqual([]);
+      const label = added(slot, "record.stage == 'Closed Lost'", swept);
+      expect(ids(label), slot).toEqual([F_LABEL]);
+      expect(entry(slot, "record.stage == 'Closed Lost'", { ...swept, ...at }), slot).toEqual(label);
+    }
+    // Left out, each of the first two gets what the save says of a start condition.
+    expect(entry('edge', dateEquality)).toEqual(added('start', dateEquality));
+    expect(entry('edge', dateEquality).map(([severity, rule]) => [severity, rule])).toEqual([['warning', DATE_START]]);
+    expect(ids(entry('edge', bare, shadowing))).toEqual([F_LABEL]);
+  });
+
   it('a field the caller is not served is not judged, so no answer names its values', () => {
     const { stage: _hidden, ...fields } = DEAL.fields;
     for (const at of ['validation', 'flow_condition'] as const) {

@@ -55,6 +55,7 @@ const AUTHORED_FIELDS = {
   first: { type: 'text', label: 'First' },
   kind: { type: 'select', label: 'Kind', options: [{ value: 'clean', label: 'Clean' }] },
   stage: { type: 'radio', label: 'Stage', options: [{ value: 'draft', label: 'Draft' }] },
+  due: { type: 'date', label: 'Due' },
   // Bound to a shared picklist: authored with no `options`.
   tier: { type: 'select', label: 'Tier', picklist: 'qa_tiers' },
 };
@@ -222,7 +223,7 @@ describe("validate_expression refuses a choice field compared with an option's l
       type: 'object',
       item: object([{ name: 'r', type: 'script', message: 'm', condition, ...(severity ? { severity } : {}) }]),
     }).errors;
-  const saveFlow = (slot: 'start' | 'decision' | 'edge', condition: string) =>
+  const saveFlowVerdict = (slot: 'start' | 'decision' | 'edge', condition: string) =>
     runRuntimeAuthoringRules({
       type: 'flow',
       item: {
@@ -238,7 +239,8 @@ describe("validate_expression refuses a choice field compared with an option's l
         ],
       },
       context: { objects: [object()] },
-    }).errors;
+    });
+  const saveFlow = (...at: Parameters<typeof saveFlowVerdict>) => saveFlowVerdict(...at).errors;
   const refusals = (errors: Array<{ code?: string; rule?: string }>) => errors.map((e) => e.code ?? e.rule);
   const said = (found: Array<{ message: string; hint: string }>) => found.map((f) => `${f.message}. ${f.hint}`);
 
@@ -284,6 +286,21 @@ describe("validate_expression refuses a choice field compared with an option's l
     const r = await judge('flow_condition', 'record.first != null && today() == today()');
     expect(r.ok).toBe(true);
     expect(refusals(r.warnings)).toContain('flow-time-relative-antipattern');
+  });
+
+  it("a date equality on an edge or a `decision` carries that warning too without `startCondition`; with `'true'` the answer is the save's", async () => {
+    const expression = 'record.due == today()';
+    const omitted = await judge('flow_condition', expression);
+    expect({ ok: omitted.ok, errors: omitted.errors }).toEqual({ ok: true, errors: [] });
+    expect(refusals(omitted.warnings)).toEqual(['flow-time-relative-antipattern']);
+    expect(refusals(saveFlowVerdict('start', expression).advisories)).toEqual(['flow-time-relative-antipattern']);
+
+    const asked = await judge('flow_condition', expression, { startCondition: 'true' });
+    expect({ ok: asked.ok, errors: asked.errors, warnings: asked.warnings }).toEqual({ ok: true, errors: [], warnings: [] });
+    for (const slot of ['decision', 'edge'] as const) {
+      const { errors, advisories } = saveFlowVerdict(slot, expression);
+      expect({ errors, advisories }, slot).toEqual({ errors: [], advisories: [] });
+    }
   });
 
   it('a bridge that serves no definition answers as before', async () => {

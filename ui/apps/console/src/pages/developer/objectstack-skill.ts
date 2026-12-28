@@ -169,8 +169,9 @@ create/update payload.
   At a \`flow_condition\` the verdict is the runtime publish gate's, the one a
   flow saved through MCP meets: \`os validate\` also judges bare names and
   unbound roots over the whole flow, so write \`record.<field>\`, and pass the
-  flow's \`startCondition\` for an edge or \`decision\` condition after it
-  (without it, the condition is also judged as the start condition), and
+  flow's \`startCondition\` for an edge or \`decision\` condition after it,
+  \`'true'\` where the flow has none (omitted, the condition is judged both as
+  the start condition and as one after it, and gets the findings of either), and
   its declared \`variables\`: the shadowed-read warning, and the binding of a
   bare name to the variable rather than the field, need them at a
   \`flow_condition\`. Pass \`field\` (formula) to be judged as that field: its type, and the formula

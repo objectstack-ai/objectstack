@@ -215,10 +215,12 @@ export interface ExprIssue {
   path?: string;
   /**
    * The rule id the finding is reported under, when it is not the pass's
-   * own `expression-invalid`: set only by the stored-expression input member
-   * (`stored-expression-inputs.ts`), whose two findings each carry an id of
-   * their own so `os explain` can name them. Absent, the finding is
-   * `expression-invalid`.
+   * own `expression-invalid`. Two places set it: the stored-expression input
+   * member (`stored-expression-inputs.ts`), whose two findings each carry an
+   * id of their own so `os explain` can name them; and [#46630]
+   * `judgeAuthoredSiteExpression` (`authored-site-expression.ts`), on every
+   * finding of the save's rules it runs beside this walk. Absent, the finding
+   * is `expression-invalid`.
    */
   rule?: string;
 }

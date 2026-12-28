@@ -53,7 +53,10 @@
  * added to either door is carried by construction. A finding is the
  * expression's own when the probe with a constant in its place does not have
  * it, the gate's own differential, so what a rule says about the probe itself
- * (its one-edge flow, an object it is not handed) never comes back.
+ * (its one-edge flow, an object it is not handed) never comes back. The limit
+ * of that: the constant is `true`, so a rule that speaks about a constant
+ * condition is not heard when the expression is `true` itself. No rule of
+ * either door does today.
  */
 
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
@@ -111,11 +114,16 @@ export interface AuthoredSiteExpression {
    * presumes what the start condition proves at every condition downstream,
    * so a guard written there holds here. Absent: the judged condition is the
    * start condition itself, or follows none. The walk answers both alike;
-   * [#46630] two of the save's other rules do not, so both positions are
-   * judged and what either refuses is refused: a label on a time-relative
-   * flow is refused past the start condition only, and one a bare read
-   * compares on a record-change flow whose variable shares the field's name
-   * is refused at the start condition only.
+   * [#46630] the save's other rules do not, so both positions are judged and
+   * every finding of either is given, a warning as well as a refusal. The save
+   * tells the two apart in three cases: a label on a time-relative flow is
+   * refused past the start condition only; one a bare read compares on a
+   * record-change flow whose variable shares the field's name is refused at
+   * the start condition only; and a date equality on a record-change flow is
+   * warned about (`flow-time-relative-antipattern`) at the start condition
+   * only. To ask about a condition of a flow that has no start condition, hand
+   * `'true'`: it proves nothing downstream and no rule speaks of it, so the
+   * answer is the save's.
    */
   startCondition?: string;
   /**
