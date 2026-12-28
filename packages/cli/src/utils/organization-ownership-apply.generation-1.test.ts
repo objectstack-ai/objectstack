@@ -60,6 +60,7 @@ import '@objectstack/plugin-security';
 import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';
+import '@objectstack/spec/automation';
 import '@objectstack/spec/migrations';
 
 const ORG = 'org_default';
