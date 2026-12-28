@@ -4212,6 +4212,7 @@ const zh = {
     },
     saveFailed: '部分改动没有保存：{{reason}}',
     editorOpen: '请先保存或取消仪表盘、报表的修改，再进入设计模式。',
+    nothingChangedHere: '设计模式下不能在这里做任何更改。',
     menu: {
       title: '菜单',
       addItem: '添加菜单项',

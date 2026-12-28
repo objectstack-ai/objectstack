@@ -4354,6 +4354,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       name: {
         label: "名称"
       },
+      package_id: {
+        label: "包 ID"
+      },
       operation: {
         label: "操作",
         options: {

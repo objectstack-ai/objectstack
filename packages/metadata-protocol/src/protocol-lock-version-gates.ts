@@ -57,6 +57,7 @@ import { disabledDraftAddressRefusal } from './protocol-save.js';
 import { resolveItemLockLazily } from './item-lock.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { ConflictError, pairsOf } from '@objectstack/metadata-core';
+import { ENVIRONMENT_HISTORY_MARK } from '@objectstack/metadata';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { evaluateLockForDelete, evaluateLockForWrite } from '@objectstack/spec/kernel';
 import type { MetadataLock } from '@objectstack/spec/kernel';
@@ -245,6 +246,10 @@ export async function recordMetadataAudit(
             // canonical, and a fold here would make the assert unfalsifiable.
             type: entry.type,
             name: entry.name,
+            // [#44363] The item's package; the environment mark for the
+            // package-less row; NULL when the writer did not know it.
+            package_id: entry.packageId === undefined ? null
+                : entry.packageId === null ? ENVIRONMENT_HISTORY_MARK : entry.packageId,
             operation: entry.operation,
             outcome: entry.outcome,
             code: entry.code,
@@ -302,6 +307,8 @@ export async function lockWriteRefusal(
             type: args.type,
             name: args.name,
             organizationId: null,
+            // [#44363] The package the write named; unnamed, not known here.
+            ...(args.packageId !== undefined ? { packageId: args.packageId } : {}),
             operation: args.operation,
             outcome: 'denied',
             // adr0112-ok: D6b — persisted audit column, its own vocabulary
@@ -369,6 +376,8 @@ export async function assertLockAllowsDelete(
         type: args.type,
         name: args.name,
         organizationId: null,
+        // [#44363] The package the delete named; unnamed, not known here.
+        ...(args.packageId !== undefined ? { packageId: args.packageId } : {}),
         operation: 'delete',
         outcome: 'denied',
         // adr0112-ok: D6b — persisted audit column, its own vocabulary

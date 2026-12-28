@@ -4354,6 +4354,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       name: {
         label: "Name"
       },
+      package_id: {
+        label: "Paket-ID"
+      },
       operation: {
         label: "Vorgang",
         options: {

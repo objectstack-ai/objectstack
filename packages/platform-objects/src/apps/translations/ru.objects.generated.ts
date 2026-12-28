@@ -4354,6 +4354,9 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       name: {
         label: "Имя"
       },
+      package_id: {
+        label: "ID пакета"
+      },
       operation: {
         label: "Операция",
         options: {

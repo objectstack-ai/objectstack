@@ -403,6 +403,7 @@ describe('AnalyticsResultResponseSchema', () => {
       { close_date: { field: 'close_date', gte: '2026-07-01', lt: '2026-10-01' } },
     ],
     compareDrillRanges: [{ close_date: { field: 'close_date', gte: '2025-04-01', lt: '2025-07-01' } }, {}],
+    balanceDrillRanges: [{ closing: { close_date: { field: 'close_date', lt: '2026-07-01' } }, dated: { close_date: { field: 'close_date' } }, all: {} }, {}],
   };
 
   it('should preserve all of the bucket\'s drill-through sidecars on a drillable dataset answer', () => {
@@ -412,10 +413,11 @@ describe('AnalyticsResultResponseSchema', () => {
     expect(resp.data.drillRawTotals).toEqual([[{}], [{ account: 'acc_1' }, { account: 'acc_2' }]]);
     expect(resp.data.drillRanges).toEqual(drillable.drillRanges);
     expect(resp.data.compareDrillRanges).toEqual(drillable.compareDrillRanges);
+    expect(resp.data.balanceDrillRanges).toEqual(drillable.balanceDrillRanges);
 
     // Optional: a cube query answer, and a non-drillable dataset answer, carry none.
     const bare = AnalyticsResultResponseSchema.parse({ success: true, data: { rows: [], fields: [] } });
-    for (const key of ['dimensionFields', 'drillRawRows', 'drillRawTotals', 'drillRanges', 'compareDrillRanges', 'drillScopes']) {
+    for (const key of ['dimensionFields', 'drillRawRows', 'drillRawTotals', 'drillRanges', 'compareDrillRanges', 'balanceDrillRanges', 'drillScopes']) {
       expect(key in bare.data).toBe(false);
     }
   });

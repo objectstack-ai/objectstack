@@ -275,6 +275,80 @@ for (const database of DATABASES) {
      * So in every row and on every database it is stored before the pass begins its next page.
      * And the first save ends although the second's pass has not begun.
      */
+    describe('two writes of one rule', () => {
+      /** The rule before both, each write, and the unit and level of the row stored between them; what is left of that row. */
+      const BOTH: Record<string, { before?: Record<string, unknown>; first: Record<string, unknown>; second: Record<string, unknown>; unit?: string; level?: string; left?: string }> = {
+        'on, then off': { before: { active: false }, first: { active: true }, second: { active: false } },
+        'to another unit, then to a third': { first: { recipient_id: 'bu_2' }, second: { recipient_id: 'bu_3' }, unit: 'bu_2' },
+        'to another unit, then back': { first: { recipient_id: 'bu_2' }, second: { recipient_id: UNIT }, unit: 'bu_2' },
+        'to another condition, then back': { first: { criteria_json: '{"stage":"closed"}' }, second: { criteria_json: '{"stage":"open"}' } },
+        'raised, then lowered': { first: { access_level: 'edit' }, second: { access_level: 'read' }, level: 'edit', left: 'read' },
+      };
+      const HOW = {
+        'by its id': (data: Record<string, unknown>) => t.one.ql.update('sys_sharing_rule', { id: RULE, ...data }, { context: SYSTEM } as never),
+        'by a condition': (data: Record<string, unknown>) =>
+          t.one.ql.update('sys_sharing_rule', data, { where: { object_name: DEAL }, multi: true, context: SYSTEM } as never),
+      };
+      const bootTwo = async (before?: Record<string, unknown>) => {
+        await boot();
+        // What the writes alone leave: no pass follows them.
+        for (const server of [t.one, other]) server.ql.unregisterHooksByPackage(server.modules.RULE_REBIND_TRIGGER_PACKAGE);
+        await t.unit(1, 'bu_2');
+        await t.unit(1, 'bu_3');
+        await t.deals(1);
+        await t.rule(before);
+      };
+
+      it.each(Object.keys(BOTH).flatMap((what) => (Object.keys(HOW) as Array<keyof typeof HOW>).map((how) => [what, how] as const)))(
+        '%s, the second %s: it withdraws what the first gave', async (what, how) => {
+          const { before, first, second, unit = UNIT, level = 'read', left } = BOTH[what]!;
+          await bootTwo(before);
+          let release!: () => void;
+          const released = new Promise<void>((resolve) => { release = resolve; });
+          let written!: () => void;
+          const inFlight = new Promise<void>((resolve) => { written = resolve; });
+          const one = watched(other.ql.transaction(async () => {
+            await saveRule(first);
+            // As a save stores it under the rule as it is now.
+            await other.ql.insert('sys_record_share', {
+              id: 'share_1', object_name: DEAL, record_id: 'd00000', recipient_type: 'business_unit', recipient_id: unit,
+              access_level: level, source: 'rule', source_id: RULE, organization_id: ORG,
+            } as never, { context: SYSTEM } as never);
+            written();
+            await released;
+          }, SYSTEM as never));
+          await Promise.race([inFlight, one.done]);
+          // It reads the rule as it was before the first write, and waits for that one with its own.
+          const two = watched(t.sent(() => HOW[how]({ ...second, label: 'Second' })));
+          await pause(REACHES_THE_LOCK_MS);
+          expect(two.state.ended).toBe(false);
+          release();
+          await one.done;
+          await two.done;
+          expect((await t.read('sys_sharing_rule', { id: RULE }))[0]).toMatchObject({ label: 'Second' });
+          expect((await t.rowsOf()).map((row) => row.access_level)).toEqual(left ? [left] : []);
+        }, 60_000,
+      );
+
+      it.each([
+        ['an update', () => saveRule({ active: false })],
+        ['a delete', () => other.ql.delete('sys_sharing_rule', { where: { id: RULE }, context: SYSTEM } as never)],
+      ])('%s fails when the stored rule cannot be read under its lock, and changes nothing', async (_what, write) => {
+        await bootTwo();
+        await t.evaluate();
+        const [rule, rows] = [await t.read('sys_sharing_rule'), await t.rowsOf()];
+        expect(rows).toHaveLength(1);
+        const driver = other.driver as any;
+        const find = driver.find.bind(driver);
+        driver.find = async (object: string, query: unknown, options: any) => {
+          if (object === 'sys_sharing_rule' && options?.lockRows) throw new Error('refused by the test');
+          return find(object, query, options);
+        };
+        await expect(write()).rejects.toThrow('refused by the test');
+        expect([await t.read('sys_sharing_rule'), await t.rowsOf()]).toEqual([rule, rows]);
+      }, 60_000);
+    });
+
     describe('a second save on the server that runs the pass of the first', () => {
       const OTHER_RULE = 'srule_other';
       it.each([

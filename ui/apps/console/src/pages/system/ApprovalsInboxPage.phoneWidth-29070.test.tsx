@@ -220,4 +220,17 @@ describe('the inline confirmation does not re-render the rows (objectstack#29070
     fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(approvalsApiStub.approve).toHaveBeenCalledWith('req_0', { actor_id: 'u_1' }));
   });
+
+  it('objectstack#46474: held whole, as in the app\'s Design mode, no key opens a decision', async () => {
+    renderInbox();
+    await cardFor('Invoice 0');
+    document.body.firstElementChild!.setAttribute('inert', '');
+    for (const key of ['j', 'a', 'r']) fireEvent.keyDown(window, { key });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    // CONTROL: the same keys, once the page is let go.
+    document.body.firstElementChild!.removeAttribute('inert');
+    fireEvent.keyDown(window, { key: 'j' });
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+  });
 });

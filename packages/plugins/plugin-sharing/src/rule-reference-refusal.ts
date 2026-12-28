@@ -57,6 +57,7 @@ import { BUILTIN_MEMBERSHIP_ROLES } from '@objectstack/spec';
 import { parseCriteria } from './rule-criteria.js';
 import { sameCriteria } from './rule-criteria-option-label.js';
 // The service imports this module too: safe, because neither calls the other while loading.
+import { EXPAND_AS_COLUMN } from './record-unit-rule.js';
 import { fieldHoldsUsers } from './sharing-rule-service.js';
 import type { SharingEngine } from './sharing-service.js';
 import { TeamGraphService, probeMembership } from './team-graph.js';
@@ -68,6 +69,8 @@ export interface RuleReferences {
   readonly object?: unknown;
   readonly recipientType?: unknown;
   readonly recipientId?: unknown;
+  /** The width of a rule that takes its business unit from a field of the record (`record-unit-rule.ts`). */
+  readonly expandAs?: unknown;
   readonly criteria?: unknown;
   /** The organization the write leaves the rule in, or `null` when none is known. */
   readonly organizationId: string | null;
@@ -75,7 +78,7 @@ export interface RuleReferences {
 
 /** Why a rule is refused, under the `sys_sharing_rule` column it is about. */
 export interface RuleReferenceRefusal {
-  readonly field: 'object_name' | 'recipient_id' | 'criteria_json';
+  readonly field: 'object_name' | 'recipient_id' | 'criteria_json' | typeof EXPAND_AS_COLUMN;
   readonly message: string;
 }
 
@@ -91,6 +94,7 @@ export function storedRuleReferences(row: Record<string, unknown>): RuleReferenc
     object: row.object_name,
     recipientType: row.recipient_type,
     recipientId: row.recipient_id,
+    expandAs: row[EXPAND_AS_COLUMN],
     criteria: row.criteria_json,
     organizationId: text(row.organization_id),
   };
@@ -120,8 +124,18 @@ export async function ruleReferenceRefusal(
 
   const type = text(next.recipientType);
   const recipient = text(next.recipientId);
+  // An empty column says no more than a missing one.
+  const expandAs = next.expandAs || null;
+  const sameWidth = stored !== undefined && (stored.expandAs || null) === expandAs;
+  if (expandAs !== null && (objectMoved || !sameWidth || stored!.recipientType !== type || stored!.recipientId !== recipient)) {
+    return {
+      field: EXPAND_AS_COLUMN,
+      message: `${EXPAND_AS_COLUMN} cannot be set: this version does not serve a rule that takes its business unit from a field `
+        + 'of the record, so the rule would share nothing. Name the business unit on the rule itself.',
+    };
+  }
   if (type !== null && recipient !== null) {
-    const kept = stored !== undefined && stored.recipientType === type && stored.recipientId === recipient;
+    const kept = sameWidth && stored!.recipientType === type && stored!.recipientId === recipient;
     const moved = type === 'field'
       ? objectMoved
       : stored !== undefined && next.organizationId !== null && next.organizationId !== stored.organizationId;

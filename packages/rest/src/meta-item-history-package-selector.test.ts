@@ -67,6 +67,8 @@ function boot(options: { refuse?: boolean; real?: boolean; caller?: Record<strin
         rollbackMetaItem: answer({ success: true, version: 'v', seq: 2, restoredFromVersion: 1 }),
         // [#33308] The diff door, pinned in its own describe below.
         diffMetaItem: answer({ type: 'flow', name: 'shared_flow', fromVersion: 1, toVersion: 3, added: [], removed: [], changed: [] }),
+        // [#44363] The audit door, pinned in its own describe below.
+        auditMetaItem: answer({ type: 'flow', name: 'shared_flow', events: [] }),
     };
     // The real protocol judges the selector; only the plain read the history
     // door asks first (its read-refusal gate) is answered by the stub.
@@ -407,4 +409,40 @@ describe('a named-package current read that refuses `not-held-by-qualifier` re-r
             expect(answer.status, JSON.stringify(answer.body)).toBe(409);
         });
     }
+});
+
+/**
+ * [#44363, ruling A 8095983439] The audit door's two-holder `409` names its
+ * holders in `details.candidates`, as the history and diff doors' does — the
+ * one remedy a caller has until the door reads by package. Both places the
+ * refusal can come from: the protocol's audit read, and the current-document
+ * read the door judges a gated type (`dashboard`, `app`, `book`, …) by first.
+ */
+describe('the audit door\'s two-holder 409 names its holders (#44363)', () => {
+    const AUDIT = `${ITEM}/audit`;
+
+    it('REFUSAL — the protocol\'s two-holder refusal is a 409 naming every holder in `details.candidates`', async () => {
+        const { drive } = boot({ refuse: true });
+        const answer = await drive('GET', AUDIT, {});
+        expect(answer.status, JSON.stringify(answer.body)).toBe(409);
+        expect([...(answer.body?.details?.candidates ?? [])].map((c: any) => c.packageId).sort(), JSON.stringify(answer.body))
+            .toEqual(['com.acme.alpha.custom', 'com.acme.beta.custom']);
+    });
+
+    it('REFUSAL — a dashboard whose current read is the two-holder refusal answers 409 naming every holder', async () => {
+        const { protocol, drive } = boot();
+        protocol.getMetaItem.mockImplementation(() => Promise.reject(twoHolderRefusal()));
+        const answer = await drive('GET', AUDIT, {}, {}, { type: 'dashboard', name: 'shared_board' });
+        expect(answer.status, JSON.stringify(answer.body)).toBe(409);
+        expect([...(answer.body?.details?.candidates ?? [])].map((c: any) => c.packageId).sort(), JSON.stringify(answer.body))
+            .toEqual(['com.acme.alpha.custom', 'com.acme.beta.custom']);
+        expect(protocol.auditMetaItem).not.toHaveBeenCalled();
+    });
+
+    it('CONTROL — a one-holder name is served as before', async () => {
+        const { protocol, drive } = boot();
+        const answer = await drive('GET', AUDIT, {});
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+        expect(protocol.auditMetaItem).toHaveBeenCalledTimes(1);
+    });
 });

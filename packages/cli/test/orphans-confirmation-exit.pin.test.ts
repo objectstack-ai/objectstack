@@ -3,12 +3,13 @@
 /**
  * PIN — every command outside `os migrate` whose writing mode waits for a
  * `--yes` confirmation (`os db orphans --delete`, `os secret orphans --delete`,
- * `os secret rewrap --apply`), run without it, writes nothing, exits 1 and
- * names `--yes`.
+ * `os secret rewrap --apply`, and `os pull` where it writes to a server that is
+ * not on this machine), run without it, writes nothing, exits 1 and names
+ * `--yes`.
  *
  * The sibling of `migrate-confirmation-exit.pin.test.ts`, whose population is
  * read from `src/commands/migrate/**` only. These commands delete or re-write
- * rows behind the same `[y/N]` prompt and follow the same rule: a run that did
+ * rows, or write to a remote server, behind the same `[y/N]` prompt and follow the same rule: a run that did
  * not get its confirmation (stdin is no terminal, no `--yes`) is a refused run
  * and exits 1, so a script, CI job or cron reading `$?` never takes it for a
  * run that did its work. Before the fix the text face printed `Aborted — …`
@@ -35,7 +36,8 @@
  * delete or write is observed), the orphan-detail plan's audit read, the
  * secret reference union for `secret orphans` (`secret rewrap` runs the real
  * one over the fake engine, with its real planner, executor and local crypto
- * provider), and the prompt's readline. `process.stdin.isTTY` is set by each
+ * provider), the server `os pull` talks to (a fake `fetch`), and the prompt's
+ * readline. `isTTY` of stdin and stdout is set by each
  * run, never inherited from the runner.
  *
  * ## Tier
@@ -313,15 +315,38 @@ function arrangeSecretRewrap(): void {
   });
 }
 
+/** `os pull`: a package made in a remote server's Studio, whose first pull marks it `syncable: true` there. */
+function arrangePull(): void {
+  const id = 'com.acme.pin';
+  const project = mkdtempSync(join(SCRATCH, 'project-'));
+  vi.spyOn(process, 'cwd').mockReturnValue(project);
+  const manifest = { id, namespace: 'pin', version: '1.0.0', type: 'app', name: 'Pin' };
+  vi.stubGlobal('fetch', async (url: string, init?: { method?: string }) => {
+    const path = new URL(url).pathname.replace('/api/v1', '');
+    if (init?.method && init.method !== 'GET') seams.written.push(`${init.method} ${path}`);
+    const data = path === `/packages/${id}` ? { manifest, writable: true }
+      : path === '/auth/me/permissions' ? { systemPermissions: ['manage_metadata'] }
+        : path.endsWith('/export') ? { ...manifest } : { items: [], drafts: [] };
+    return new Response(JSON.stringify({ success: true, data }), { status: 200 });
+  });
+}
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 interface Member {
   /** The writing run, without its confirmation. */
   argv: string[];
   /** The mode writes an export first (`--export PATH` is appended), and the refusal must leave none. */
   exports: boolean;
+  /** The command has no `--json` face. */
+  textOnly?: true;
   arrange: () => void;
 }
 
 const ROSTER: Record<string, Member> = {
+  pull: { argv: ['com.acme.pin', '--url', 'https://pin.example.com', '--token', 'pin-key'], exports: false, textOnly: true, arrange: arrangePull },
   'db orphans': { argv: ['--delete'], exports: true, arrange: arrangeDbOrphans },
   'secret orphans': { argv: ['--delete', '--no-declared-datasources'], exports: true, arrange: arrangeSecretOrphans },
   'secret rewrap': { argv: ['--apply', '--no-declared-datasources'], exports: false, arrange: arrangeSecretRewrap },
@@ -359,8 +384,8 @@ async function drive(id: string, argv: string[], opts: { tty: boolean }): Promis
     vi.spyOn(process.stdout, 'write').mockImplementation(write),
     vi.spyOn(process.stderr, 'write').mockImplementation(write),
   ];
-  const tty = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
-  Object.defineProperty(process.stdin, 'isTTY', { value: opts.tty, configurable: true, writable: true });
+  const ttys = [process.stdin, process.stdout].map((stream) => ({ stream, was: Object.getOwnPropertyDescriptor(stream, 'isTTY') }));
+  for (const { stream } of ttys) Object.defineProperty(stream, 'isTTY', { value: opts.tty, configurable: true, writable: true });
   process.exitCode = undefined;
   let exit: number;
   try {
@@ -371,8 +396,10 @@ async function drive(id: string, argv: string[], opts: { tty: boolean }): Promis
     exit = (error as { oclif: { exit: number } }).oclif.exit;
   } finally {
     for (const spy of spies) spy.mockRestore();
-    if (tty) Object.defineProperty(process.stdin, 'isTTY', tty);
-    else delete (process.stdin as { isTTY?: boolean }).isTTY;
+    for (const { stream, was } of ttys) {
+      if (was) Object.defineProperty(stream, 'isTTY', was);
+      else delete (stream as { isTTY?: boolean }).isTTY;
+    }
     process.exitCode = OUTER_EXIT_CODE;
   }
   return { exit, output: chunks.join('\n').replace(SGR, '') };
@@ -408,8 +435,8 @@ describe('the population: every non-migrate command that declares --yes', () => 
     expect(POPULATION, 'discovered from the command classes\' flags').toEqual(Object.keys(ROSTER).sort());
   });
 
-  it('the census today: three commands outside migrate declare --yes', () => {
-    expect(POPULATION).toEqual(['db orphans', 'secret orphans', 'secret rewrap']);
+  it('the census today: four commands outside migrate declare --yes', () => {
+    expect(POPULATION).toEqual(['db orphans', 'pull', 'secret orphans', 'secret rewrap']);
   });
 });
 
@@ -427,7 +454,7 @@ describe('a non-interactive run without --yes writes nothing, writes no export, 
     expect(seams.prompts, 'a non-interactive run never prompts').toEqual([]);
   }, RUN_TIMEOUT);
 
-  it.each(Object.entries(ROSTER))('%s — --json face: exit 1, confirmation_required', async (id, member) => {
+  it.each(Object.entries(ROSTER).filter(([, member]) => !member.textOnly))('%s — --json face: exit 1, confirmation_required', async (id, member) => {
     member.arrange();
     const { argv, exportPath } = argvOf(member, '--json');
 
