@@ -96,6 +96,7 @@ const outsideATransaction = (object: string, which: string): Error =>
 function mysqlRefusal(object: string, why: Exclude<MysqlObjectLockFailure, 'fault'>, cause: unknown): Error {
   if (why === 'wait-ended') return waitEnded(object, cause);
   if (why === 'not-our-transaction') return outsideATransaction(object, 'a transaction that beginTransaction() opened and that is still open');
+  if (why === 'wrong-engine') return refusal('LOCK_CONFLICT', 409, `The lock of "${object}" could not be taken. ${(cause as Error).message} This operation was not carried out.`, cause);
   return refusal('LOCK_CONFLICT', 409,
     `The lock of "${object}" could not be taken, because its row in ${OBJECT_LOCK_TABLE} was gone. The row is made again ` +
       'for the next request. This operation was not carried out and can be sent again.', cause);

@@ -9,15 +9,22 @@
  * keeps for nothing else. InnoDB serves the requests for one row in turn, so a
  * write of a rule gets it under saves that keep coming.
  *
- * ## The rows are made once, and no request makes one
+ * ## The rows are made once, and a request adds none of its own
  *
  * A row made at the first request for its object would be made inside a save: in
  * that save's own transaction it keeps the other saves out to the commit and can
  * end two of them in a deadlock, and on a second connection it can wait for the
  * pool the saves have emptied. So the table is made with its
  * {@link OBJECT_LOCK_ROWS} rows when the schema is, and an object takes the row
- * its number falls on. Two objects can fall on one row, which costs a wait and
- * nothing else.
+ * its number falls on. Where the start did not make it, the first request makes
+ * the whole table, on a connection of its own. Two objects can fall on one row,
+ * which costs a wait and nothing else.
+ *
+ * The table has to be an InnoDB table. Its engine is read when the table is
+ * looked for, and a table of any other is refused like a missing one. The answer
+ * is a refusal and not `undefined`, because `objectLockFor` answers at once and
+ * the engine takes a statement to read; and each request looks again, so nothing
+ * has to be restarted once the table is put right.
  *
  * ⛔ Neither the table's name, nor the count of rows, nor the number may change,
  * not even between releases: a server that locks another row for the same name
@@ -86,26 +93,37 @@ export function ensureObjectLockTable(knex: Knex): Promise<void> {
   return made;
 }
 
+const WRONG_ENGINE = 'OBJECT_LOCK_TABLE_ENGINE';
+
+async function lookAtTable(knex: Knex): Promise<{ n: unknown; engine: string | null }> {
+  return (await knex.raw(
+    `select count(*) as n, (select engine from information_schema.tables where table_schema = database() and table_name = '${OBJECT_LOCK_TABLE}') as engine from ${OBJECT_LOCK_TABLE}`,
+  ))[0][0];
+}
+
 async function makeTable(knex: Knex): Promise<void> {
   // Looked at first: an account that may not create tables is fine where the table is there.
-  let rows = 0;
-  try {
-    rows = Number((await knex.raw(`select count(*) as n from ${OBJECT_LOCK_TABLE}`))[0][0].n);
-  } catch (error) {
+  const found = await lookAtTable(knex).catch(async (error: unknown) => {
     if (codeOf(error) !== 'ER_NO_SUCH_TABLE') throw error;
     await knex.raw(`create table if not exists ${OBJECT_LOCK_TABLE} (number int not null primary key) engine = InnoDB`);
+    // Looked at again: another server, or a person, may have made it first.
+    return lookAtTable(knex);
+  });
+  if (found.engine?.toLowerCase() !== 'innodb') {
+    throw Object.assign(new Error(`The table ${OBJECT_LOCK_TABLE} uses the storage engine ${found.engine} and has to use InnoDB.`), { code: WRONG_ENGINE });
   }
-  if (rows >= OBJECT_LOCK_ROWS) return;
+  if (Number(found.n) >= OBJECT_LOCK_ROWS) return;
   // One statement, so the rows are there all or not at all. Another server may be making them too.
   const all = Array.from({ length: OBJECT_LOCK_ROWS }, (_, number) => `(${number})`).join(',');
   await knex.raw(`insert into ${OBJECT_LOCK_TABLE} (number) values ${all} on duplicate key update number = number`);
 }
 
 /** Why a request got no answer. `fault` is any other error of the database. */
-export type MysqlObjectLockFailure = 'not-our-transaction' | 'no-row' | 'wait-ended' | 'fault';
+export type MysqlObjectLockFailure = 'not-our-transaction' | 'no-row' | 'wrong-engine' | 'wait-ended' | 'fault';
 
 const FAILURES: ReadonlyMap<unknown, MysqlObjectLockFailure> = new Map([
   ['ER_NO_SUCH_TABLE', 'no-row'],
+  [WRONG_ENGINE, 'wrong-engine'],
   ['ER_LOCK_WAIT_TIMEOUT', 'wait-ended'],
   // A limit on the time of a SELECT.
   ['ER_QUERY_TIMEOUT', 'wait-ended'],

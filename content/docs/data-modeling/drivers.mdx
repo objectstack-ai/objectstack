@@ -797,7 +797,9 @@ On MySQL:
   (`schemaMode: 'external'`).
 - The table is made with its rows when the platform sets up its schema. For an account
   that may not create tables, make it beforehand, and the driver adds the rows:
-  `CREATE TABLE _objectstack_object_lock (number INT NOT NULL PRIMARY KEY)`.
+  `CREATE TABLE _objectstack_object_lock (number INT NOT NULL PRIMARY KEY) ENGINE=InnoDB`.
+- The table must use InnoDB. The driver checks this. With any other storage engine, a
+  request fails with `LOCK_CONFLICT`, and the start logs a warning that names the engine.
 - Never change or empty the table. A request that finds no row fails with
   `LOCK_CONFLICT`, and the next one makes the rows again.
 - Two objects can share a row. They then wait for each other, and nothing else changes.

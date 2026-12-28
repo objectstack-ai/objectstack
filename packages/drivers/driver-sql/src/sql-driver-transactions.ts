@@ -263,6 +263,8 @@ async function watchTransaction(trx: Knex.Transaction, level: IsolationLevel | u
  * transaction.
  */
 export async function openMysqlTransaction(trx: Knex.Transaction): Promise<{ readonly level?: IsolationLevel } | undefined> {
+  // Any other knex would take a connection from the pool here, and nobody would give it back.
+  if (!trx.isTransaction) return undefined;
   const watch = guards.get(await trx.client.acquireConnection())?.watch;
   return watch?.endedByDdl ? undefined : watch;
 }

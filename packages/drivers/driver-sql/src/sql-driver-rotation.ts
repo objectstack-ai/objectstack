@@ -818,7 +818,7 @@ export class RotationFacet {
     // [#45965] MySQL's table of object locks, now for the same reason. Only what asks for the lock needs it, so a failure stops no start.
     if (this.isMysql && !this.deferredDdl && mysqlGivesObjectLocks(this.knex)) {
       await ensureObjectLockTable(this.knex).catch((error: unknown) => {
-        this.logger.warn(`[driver-sql] The table ${OBJECT_LOCK_TABLE} could not be made: what takes the lock of an object fails until it is there.`, { error: String(error) });
+        this.logger.warn(`[driver-sql] The table ${OBJECT_LOCK_TABLE} is not ready: what takes the lock of an object fails until it is.`, { error: String(error) });
       });
     }
   }

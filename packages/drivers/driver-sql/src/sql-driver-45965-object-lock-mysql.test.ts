@@ -116,7 +116,7 @@ declareDialectCell(MYSQL_CELL, 'the lock of an object on MySQL (#45965)', (cell)
       drivers.push(next);
       try {
         const sent = await sentBy(4, () => next.initObjects([{ name: T, fields: { status: { type: 'string' } } }]));
-        expect(sent.filter((sql) => sql.includes(OBJECT_LOCK_TABLE))).toEqual([`select count(*) as n from ${OBJECT_LOCK_TABLE}`]);
+        expect(sent.filter((sql) => sql.includes(OBJECT_LOCK_TABLE))).toEqual([expect.stringMatching(/^select count/)]);
         const again = await sentBy(4, () => next.initObjects([{ name: T, fields: { status: { type: 'string' } } }]));
         expect(again.filter((sql) => sql.includes(OBJECT_LOCK_TABLE))).toEqual([]);
       } finally {
@@ -157,6 +157,32 @@ declareDialectCell(MYSQL_CELL, 'the lock of an object on MySQL (#45965)', (cell)
       expect(await rowsNow()).toBe(OBJECT_LOCK_ROWS);
     });
 
+    it.each(['MyISAM', 'MEMORY'])('one of the storage engine %s is refused, the start says so, and it serves once it is InnoDB', async (engine) => {
+      await drivers[0]!.execute(`drop table ${OBJECT_LOCK_TABLE}`);
+      await drivers[0]!.execute(`create table ${OBJECT_LOCK_TABLE} (number int not null primary key) engine = ${engine}`);
+      const next = new SqlDriver(cell.config());
+      const warn = vi.fn();
+      (next as any).logger = { ...(next as any).logger, warn };
+      await next.connect();
+      const ask = async () => {
+        const trx = await next.beginTransaction({ isolationLevel: 'read_committed' });
+        try { return await next.objectLockFor(T)!({ mode: 'exclusive', transaction: trx, waitMs: 0 }); } finally { await next.rollback(trx); }
+      };
+      const says = `uses the storage engine ${engine} and has to use InnoDB`;
+      try {
+        await next.initObjects([{ name: T, fields: { status: { type: 'string' } } }]);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(OBJECT_LOCK_TABLE), { error: expect.stringContaining(says) });
+        await expect(ask()).rejects.toMatchObject({ code: 'LOCK_CONFLICT', status: 409, message: expect.stringContaining(says) });
+        await expect(ask(), 'every time').rejects.toMatchObject({ code: 'LOCK_CONFLICT' });
+        expect(await rowsNow(), 'no row is added to it').toBe(0);
+        await drivers[0]!.execute(`alter table ${OBJECT_LOCK_TABLE} engine = InnoDB`);
+        expect(await ask()).toEqual(HELD);
+        expect(await rowsNow()).toBe(OBJECT_LOCK_ROWS);
+      } finally {
+        await next.disconnect();
+      }
+    });
+
     it('a start that cannot make it goes on and says so', async () => {
       await drivers[0]!.execute(`drop table ${OBJECT_LOCK_TABLE}`);
       const next = new SqlDriver(cell.config());
@@ -186,6 +212,10 @@ declareDialectCell(MYSQL_CELL, 'the lock of an object on MySQL (#45965)', (cell)
     await expect(take(0, undefined, 'shared')).rejects.toMatchObject(refused);
     const foreign = await knexOf(drivers[0]!).transaction({ isolationLevel: 'repeatable read' });
     try { await expect(take(0, foreign, 'shared')).rejects.toMatchObject(refused); } finally { await foreign.rollback(); }
+    const { pool } = knexOf(drivers[0]!).client as { pool: { numUsed(): number } };
+    const used = pool.numUsed();
+    await expect(take(0, knexOf(drivers[0]!), 'shared'), 'a knex that is no transaction').rejects.toMatchObject(refused);
+    expect(pool.numUsed(), 'and no connection is kept').toBe(used);
     const ended = await begin(1);
     await ended.raw(`alter table ${T} comment = 'x'`);
     await expect(take(1, ended, 'shared')).rejects.toMatchObject(refused);
