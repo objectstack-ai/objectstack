@@ -4675,7 +4675,7 @@ const zhHant = {
       productHome: '{{product}} 首頁',
       addApp: '新增應用',
       areasOf: '{{app}} 的模組',
-      lastPage: '上次在「{{page}}」',
+      lastPage: '上次在“{{page}}”',
     },
     systemNav: {
       systemSettings: '系統設定',

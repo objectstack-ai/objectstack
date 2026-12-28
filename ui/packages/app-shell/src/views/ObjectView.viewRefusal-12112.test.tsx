@@ -100,6 +100,7 @@ vi.mock('./MetadataInspector', () => ({
 }));
 vi.mock('./RecordDetailView', () => ({ RecordDetailView: () => null }));
 
+import { REMEMBERED_PAGE_STATE } from '../components/RememberedPageFallback';
 import { ObjectView } from './ObjectView';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 
@@ -156,7 +157,7 @@ function makeDataSource() {
  * is drawn. The split pane beside the list retired (objectstack#28915), so a
  * record opens in the drawer over the full list.
  */
-function openView(viewId: string, access: Record<string, unknown>, opts: { recordOpen?: boolean } = {}) {
+function openView(viewId: string, access: Record<string, unknown>, opts: { recordOpen?: boolean; state?: object } = {}) {
   const probeMetaItemAccess = vi.fn(async () => access);
   const objects = OBJECTS;
   render(
@@ -164,8 +165,9 @@ function openView(viewId: string, access: Record<string, unknown>, opts: { recor
       <AdapterCtx.Provider value={{ probeMetaItemAccess } as never}>
         <MePermissionsProvider initialPermissions={PERMISSIONS}>
           <ExpressionProvider user={{ id: 'u_author', name: 'Author' }}>
-            <MemoryRouter initialEntries={[`/apps/clm/${OBJECT_NAME}/view/${viewId}${opts.recordOpen ? '?recordId=r1' : ''}`]}>
+            <MemoryRouter initialEntries={[{ pathname: `/apps/clm/${OBJECT_NAME}/view/${viewId}`, search: opts.recordOpen ? '?recordId=r1' : '', state: opts.state }]}>
               <Routes>
+                <Route path="/apps/clm" element={<h1>Landing</h1>} />
                 <Route
                   path="/apps/:appName/:objectName/view/:viewId"
                   element={<ObjectView dataSource={makeDataSource()} objects={objects} onEdit={() => {}} />}
@@ -204,6 +206,12 @@ describe('objectui#12112 — a refused list view, opened by name, says it was re
     const menu = screen.getByTestId('list-view-switcher-menu');
     expect(menu.querySelectorAll('[data-testid^="view-switcher-row-"]').length).toBeGreaterThan(0);
     expect(menu.querySelector('[aria-current]')).toBeNull();
+  });
+
+  it('gives way to the landing when it was opened as the last page of its app (objectstack#46560)', async () => {
+    openView('clm_contract.legal_review', { verdict: 'denied', message: REFUSAL }, { state: { [REMEMBERED_PAGE_STATE]: '/apps/clm' } });
+    expect(await screen.findByRole('heading', { name: 'Landing' })).toBeInTheDocument();
+    expect(screen.queryByTestId('view-access-denied')).toBeNull();
   });
 
   it('the same refusal with a record open, where the list sits under the record drawer', async () => {
