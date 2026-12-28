@@ -34,6 +34,7 @@ import { recoverableLazy } from './recoverableLazy.js';
 import { formatAddress, type AddressValue } from './widgets/address-format.js';
 import { referenceRecordCache, referenceRecordKey, heldReferenceRecord } from './widgets/referenceRecordCache.js';
 import { ReferenceReadsContext } from './widgets/referenceReadsContext.js';
+import { batchReferenceReads, type ReferenceReadBatches } from './widgets/referenceBatches.js';
 import { getPersonInitials } from './widgets/personDisplay.js';
 import { deriveHexBadgePalette } from './hexBadgePalette.js';
 import { BADGE_COLOR_MAP, OptionBadge, resolveColorName, type HexColorAppearance } from './OptionBadge.js';
@@ -311,7 +312,7 @@ function useLookupName(
   const store = React.useContext(MetadataStoreCtx);
   const [, force] = React.useState(0);
   const listRead = React.useContext(ReferenceReadsContext);
-  const asked = referenceTo && (typeof value === 'string' || typeof value === 'number')
+  const asked = referenceTo && value !== '' && (typeof value === 'string' || typeof value === 'number')
     ? listRead?.(referenceTo, value)
     : undefined;
 
@@ -330,8 +331,10 @@ function useLookupName(
     : '';
 
   React.useEffect(() => {
-    if (!isResolvable || asked !== undefined) return;
+    if (!isResolvable) return;
     const existing = lookupNameCache.get(cacheKey);
+    if (asked === 'pending' && existing?.state !== 'ok' && existing?.state !== 'refused') listRead?.ask?.(referenceTo!, value as string | number, displayField);
+    if (asked !== undefined) return;
     if (existing && existing.state !== 'pending' && (existing as any).promise == null) return;
     if (existing?.state === 'pending') return;
 
@@ -379,7 +382,7 @@ function useLookupName(
     })();
 
     lookupNameCache.set(cacheKey, { state: 'pending', promise });
-  }, [cacheKey, isResolvable, asked, referenceTo, value, dataSource, store]);
+  }, [cacheKey, isResolvable, asked, listRead, displayField, referenceTo, value, dataSource, store]);
 
   if (asked === 'absent') return { state: 'absent' };
   const unanswered: LookupNameAnswer = asked === 'pending' ? { state: 'pending' } : undefined;
@@ -391,6 +394,34 @@ function useLookupName(
   const name = resolveLookupRecordName(entry.record, entry.schema, displayField, policy, referenceTo);
   return name ? { state: 'named', name } : undefined;
 }
+
+/**
+ * Reads the records the lookup cells under it name, many in one request
+ * (objectstack#46431). A list puts it round its rows. Without it each cell
+ * whose record came as a bare id, because the reader may not open it, sends a
+ * read of its own.
+ *
+ * The cells drawn in one pass ask together, so rows that are drawn later, as a
+ * long list is scrolled, cost one request per pass. What the read settles goes
+ * where a cell keeps the answer of its own read. An id it does not settle is
+ * left to its cell. Under a list that already answers for its cells (a related
+ * list) this adds nothing.
+ */
+export function ReferenceReads({ children }: { children?: React.ReactNode }): React.ReactElement {
+  const above = React.useContext(ReferenceReadsContext);
+  const dataSource = React.useContext(_SchemaRendererContext)?.dataSource;
+  const store = React.useContext(MetadataStoreCtx);
+  const batches = React.useMemo(
+    () => (typeof dataSource?.find === 'function'
+      ? batchReferenceReads(dataSource, (objectName) => fetchRefObjectSchema(dataSource, objectName, store))
+      : NO_REFERENCE_READS),
+    [dataSource, store],
+  );
+  const reads = React.useSyncExternalStore(batches.subscribe, batches.current, batches.current);
+  return <ReferenceReadsContext.Provider value={above ?? reads}>{children}</ReferenceReadsContext.Provider>;
+}
+
+const NO_REFERENCE_READS: ReferenceReadBatches = { subscribe: () => () => {}, current: () => null };
 
 /**
  * The name a reference cell shows for one value, as text: what copying the cell
@@ -5479,6 +5510,7 @@ export * from './widgets/TextAreaField.js';
 export * from './widgets/RichTextField.js';
 export * from './widgets/LookupField.js';
 export * from './widgets/referenceReadsContext.js';
+export { readReferencedRecords, type ReferenceBatchAnswer } from './widgets/referenceBatchRead.js';
 export { rememberReadRecords } from './widgets/referenceRecordCache.js';
 export * from './widgets/CapabilityMultiSelectField.js';
 export * from './widgets/AdministratorCapabilityNotice.js';

@@ -113,6 +113,7 @@ import {
   type SearchFieldMeta,
 } from '@objectstack/spec/browser-safe';
 import { usePermissions } from '@object-ui/permissions';
+import { ReferenceReads } from '@object-ui/fields';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
 import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns, useRelatedFieldChoices, type ObjectGridComponentProps, type RelatedColumnFace } from '@object-ui/plugin-grid';
 import { useGroupedGridLoad, type GroupedGridHostedFetch } from './groupedGridLoad';
@@ -9846,6 +9847,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             onRowClick={navigation.handleClick}
           />
         ) : (
+          // objectstack#46431 — one read of the records the cells name, not one per row.
+          <ReferenceReads>
           <GridFieldAuthoringProvider value={gridAuthoring}>
           <SchemaRenderer
             schema={viewComponentSchema}
@@ -10047,6 +10050,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               : {})}
           />
           </GridFieldAuthoringProvider>
+          </ReferenceReads>
         )}
       </div>
 

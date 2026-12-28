@@ -23,7 +23,14 @@ import * as React from 'react';
 export type ReferenceReadState = 'pending' | 'absent' | undefined;
 
 /** The answer of the list a cell stands in for record `id` of `objectName`. */
-export type ReferenceReadStateOf = (objectName: string, id: string | number) => ReferenceReadState;
+export interface ReferenceReadStateOf {
+  (objectName: string, id: string | number): ReferenceReadState;
+  /**
+   * Set by a list that learns its ids from its cells (`ReferenceReads`): a cell
+   * told `pending` says here which record it waits for.
+   */
+  ask?: (objectName: string, id: string | number, displayField?: string) => void;
+}
 
 /**
  * Provided by a list that reads the names of its referenced records in one
