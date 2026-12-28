@@ -713,7 +713,7 @@ export function navigationNames(navigation: unknown, pick: (item: Record<string,
 }
 
 /** {@link navigationNames} over an app's `navigation` and every `areas[].navigation`. */
-function appEntryNames(app: Record<string, unknown> | undefined, pick: (item: Record<string, unknown>) => unknown): string[] {
+export function appEntryNames(app: Record<string, unknown> | undefined, pick: (item: Record<string, unknown>) => unknown): string[] {
   const areas: unknown[] = Array.isArray(app?.areas) ? app.areas : [];
   return [
     ...navigationNames(app?.navigation, pick),
