@@ -57,7 +57,20 @@ export function openTransactionKind(engine: unknown, threaded?: unknown): OpenTr
 }
 
 /** A unit entry as the engine's ambient store and its unit ledger hold it. */
-interface UnitEntry extends SavepointHandles { transaction?: unknown; scope?: unknown; savepoint?: boolean }
+interface UnitEntry extends SavepointHandles { transaction?: unknown; scope?: unknown; savepoint?: boolean; separate?: boolean }
+
+/**
+ * [ADR-0172 D2] Is the ambient unit the savepoint of a write that named a handle the
+ * ambient store does not hold, or inside one? {@link openTransactionKind} answers
+ * `'joined'` there, because the savepoint stands in for that handle. But nothing may
+ * tell the engine when the transaction around it ends. So on an object where a hook
+ * asks with `'savepoint'` every update there asks (`opensAfterAbortUnit`), whatever it
+ * carries, and the hook settles its work in the write.
+ */
+export function inSeparateTransaction(engine: unknown): boolean {
+  const unit = (engine as TransactionJoinableEngine | undefined)?.txStore?.getStore();
+  return unit?.transaction !== undefined && unit.separate === true;
+}
 
 interface TransactionJoinableEngine {
   txStore?: { getStore(): UnitEntry | undefined; run?<R>(entry: UnitEntry, body: () => R): R };

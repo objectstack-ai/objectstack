@@ -26,7 +26,7 @@ const SHARE_TABLE = 'sys_record_share';
 /** The part of the engine the answers are read from. */
 export interface RecordUnitEngine {
   getSchema?(object: string): unknown;
-  getDriverForObject?(object: string): Pick<IDataDriver, 'objectLockFor'> | undefined;
+  getDriverForObject?(object: string): Pick<IDataDriver, 'name' | 'objectLockFor'> | undefined;
   canRequireTransaction?(object: string): boolean;
 }
 

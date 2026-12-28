@@ -192,3 +192,35 @@ describe('[#44793] rows read again before the write', () => {
     expect(reachOf(OPEN, given.map(row), schema, idLimit)).toBe(OPEN);
   });
 });
+
+describe('[ADR-0172 D2] an update whose hook has to follow every row it writes (`matchedOnly`)', () => {
+  const late = (s: ReturnType<typeof scene>) => s.store.set('late', { id: 'late', is_low: false });
+
+  it('past the ids one statement binds, a row that came to match is left alone', async () => {
+    const plain = scene(5, [], LOCKS, { idLimit: 2 });
+    late(plain);
+    expect((await plain.run()).result).toBe(6); // written, and its hooks do not run
+    const s = scene(5, ['r1'], LOCKS, { idLimit: 2, matchedOnly: true });
+    late(s);
+    const out = await s.run();
+    expect(out.result).toBe(4);
+    expect(ids(out.written)).toEqual(['r0', 'r2', 'r3', 'r4']);
+    expect(s.store.get('late')).toEqual({ id: 'late', is_low: false });
+  });
+
+  it('where the read matched none, nothing is written', async () => {
+    const s = scene(0, [], LOCKS, { matchedOnly: true });
+    late(s);
+    expect(await s.run()).toEqual({ result: 0, written: [] });
+    expect(s.log).toEqual([]);
+  });
+
+  it('of the rows an expression was settled on, only those the first read had, at either side of the limit', async () => {
+    for (const idLimit of [2, 500]) {
+      const s = scene(3, [], LOCKS, { idLimit, matchedOnly: true, settled: [...Array.from({ length: 3 }, (_, i) => ({ id: `r${i}` })), { id: 'late' }] });
+      late(s);
+      expect((await s.run()).result).toBe(3);
+      expect(s.store.get('late')).toEqual({ id: 'late', is_low: false });
+    }
+  });
+});

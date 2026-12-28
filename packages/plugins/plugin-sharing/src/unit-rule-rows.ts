@@ -47,7 +47,10 @@ import { DeclaredRuleReconcileStopped, type DeclaredRuleReconcileHalf, type Keys
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import { criteriaReadsADay, SharingRuleObjectNotEnforcedError } from './rule-criteria.js';
 import { recordUnitRefusal } from './record-unit-object.js';
+import { ruleWriteWaitMs, takeObjectLock } from './record-unit-lock.js';
+import { RecordUnitOwing } from './record-unit-owing.js';
 import { expandAsOf, namesUnitOnRecord, UNIT_WORDS, unitWordOf, type RuleRecipient, type ServedSharingRule } from './record-unit-rule.js';
+import { RecordUnitWrite } from './record-unit-write.js';
 import { SHARING_RULE_PASS_OBJECT, type RulePass, type RulePassProgress } from './rule-pass-progress.js';
 import type { DeclaredRulePassResult, SharingRuleReconcilePassResult } from './sharing-rule-service.js';
 import {
@@ -72,14 +75,21 @@ export interface UnitRuleHost {
   readonly logger?: OptionalSharingLogger;
   readonly pageSize?: number;
   readonly patienceMs?: number;
-  /** [ADR-0172] Are rules that take their unit from the record served? ⛔ The start says no until a rule can be written that way. */
-  readonly recordUnits?: boolean;
+  /**
+   * [ADR-0172] Are rules that take their unit from the record served? ⛔ The start says no until a
+   * rule can be written that way. The waits are the shipped ones, unless a test shortens them.
+   */
+  readonly recordUnits?: RecordUnitWaits;
   passes(): RulePassProgress;
   shouldStop(): boolean;
   /** The rule read afresh: its rows in the scopes of `rules`, one switched off or gone left out or inactive. */
   now(rules: readonly SharingRuleRow[]): Promise<readonly SharingRuleRow[]>;
-  /** The rules on `object` that name a unit, off ones included, as they are now. Rejects when they cannot be read. */
+  /** The rules on `object` that name a unit themselves, off ones included, as they are now. Rejects when they cannot be read. */
   rulesOn(object: string): Promise<readonly SharingRuleRow[]>;
+  /** The same for those that take it from the record; `all` as in `RecordUnitWriteHost`. */
+  recordRulesOn(object: string, all?: boolean): Promise<readonly SharingRuleRow[]>;
+  /** Run the whole pass of each of `rules` in the background. */
+  queuePasses(object: string, rules: readonly SharingRuleRow[]): void;
   isDeclared(rule: SharingRuleRow): boolean;
   isDeploymentWide(rule: SharingRuleRow): boolean;
   /** The version of the rule a place is kept for, told apart from one kept for person rows. */
@@ -97,12 +107,23 @@ export interface UnitRuleHost {
   expand(rule: SharingRuleRow): Promise<string[]>;
 }
 
+/** How long each write of a rule or a record waits for the lock of the object, where not as long as in `record-unit-lock.ts`. */
+export interface RecordUnitWaits {
+  readonly ruleWriteMs?: number;
+  readonly updateMs?: number;
+  readonly followMs?: number;
+}
+
 /** Who made the write a removal belongs to, as far as its hook can say. */
 interface Actor { readonly userId?: string }
 
 export class UnitRuleRows {
   /** What the write of one record does to these rows. */
   readonly records: UnitRuleRecordWrite;
+  /** The same for the rules that take their unit from the record; absent where none is served. */
+  readonly recordUnits?: RecordUnitWrite;
+  /** The rules a save of a record could not settle. */
+  readonly owing: RecordUnitOwing;
   private readonly unservedReported = new Set<string>();
 
   constructor(private readonly host: UnitRuleHost) {
@@ -111,6 +132,12 @@ export class UnitRuleRows {
       readsFor: (rules) => this.readsFor(rules),
       serves: (object) => host.objectRefusal(object) === null && unitGrantsCount(host.engine, object),
     });
+    this.owing = new RecordUnitOwing(host);
+    if (host.recordUnits) {
+      this.recordUnits = new RecordUnitWrite({
+        ...host, readsFor: (rules) => this.readsFor(rules), withdrawFrom: (object, rules) => this.withdrawFrom(object, rules),
+      }, this.owing);
+    }
   }
 
   /**
@@ -119,7 +146,12 @@ export class UnitRuleRows {
    * by rows that name people.
    */
   covers(rule: RuleRecipient | null | undefined): boolean {
-    return rule != null && unitWordOf(rule) !== null && (expandAsOf(rule) === null || this.host.recordUnits === true);
+    return rule != null && unitWordOf(rule) !== null && (expandAsOf(rule) === null || this.host.recordUnits !== undefined);
+  }
+
+  /** [ADR-0172] Is `rule` one of {@link covers} that takes its unit from the record? Its rows follow a save under the object's lock (`record-unit-write.ts`). */
+  takesUnitFromRecord(rule: RuleRecipient | null | undefined): boolean {
+    return rule != null && this.host.recordUnits !== undefined && namesUnitOnRecord(rule);
   }
 
   /** Why `rule`, one of {@link covers}, gives nothing on its object, or `null` (ADR-0170 D3, "Where it cannot run"; ADR-0172 D4, D5). */
@@ -175,12 +207,15 @@ export class UnitRuleRows {
   /**
    * The declared rule `name` was switched. Off: its rows go, with the lock on its
    * ordering row, in the transaction of the switch when there is one. On: it is
-   * owed a pass, which the caller asks for outside that transaction.
+   * owed a pass, which the caller asks for outside that transaction. `repeated`: after
+   * the commit of the switch, which had the object's lock.
    */
-  async followSwitch(rule: SharingRuleRow, served: () => Promise<boolean>): Promise<'on' | 'off'> {
+  async followSwitch(rule: SharingRuleRow, served: () => Promise<boolean>, repeated = false): Promise<'on' | 'off'> {
     const { engine } = this.host;
     const on = await engine.transaction(async (context) => {
       const holder = await this.host.passes().hold(rule.id);
+      // Also for a switch to on: a record saved meanwhile would be without its row. The repeat after the commit is no switch.
+      if (!repeated) await this.lockForRuleWrite([rule]);
       // Read under the lock: a switch the other way has committed, or waits for this one.
       if (await served()) return true;
       await this.host.passes().release(rule.id, holder);
@@ -211,6 +246,8 @@ export class UnitRuleRows {
     const after = current && host.fromStored({ ...current, id });
     const same = (a: SharingRuleRow, b: SharingRuleRow) => host.versionOf(a) === host.versionOf(b);
     if (before && after && same(before, after)) return;
+    // ⛔ Before the row that says where its pass stands is written: whoever saves a record may want that one.
+    await this.lockForRuleWrite([before, after]);
     if (after) await host.passes().owe([id]);
     // Without the row as it was, nothing says that the rule had no rows that name a unit.
     if (before && !this.covers(before) && !this.covers(after)) return;
@@ -232,6 +269,35 @@ export class UnitRuleRows {
       const why = !after ? 'deleted' : after.active ? 'changed' : 'switched off';
       await this.audit(after ?? before ?? { id, name: id }, { removed }, why, actor);
     }, SYSTEM_CTX, { require: true });
+  }
+
+  /**
+   * [ADR-0172 D2] A stored rule was added, in this transaction. One that takes its unit from the
+   * record waits for the saves in flight, which did not see it, and is owed the pass that finds
+   * what they stored. ⛔ A failure is thrown, as in {@link followRuleWrite}.
+   */
+  async followRuleCreation(current: Record<string, unknown>, id: string): Promise<void> {
+    if (await this.lockForRuleWrite([this.host.fromStored({ ...current, id })])) await this.host.passes().hold(id);
+  }
+
+  /**
+   * [ADR-0172 D2] Take the lock of each object of `rules`, a rule before and after its write,
+   * when one of them takes its unit from the record: alone, in the order of their names, in the
+   * open transaction, which holds the row that orders the rule. Answers whether one does.
+   */
+  private async lockForRuleWrite(rules: ReadonlyArray<SharingRuleRow | null>): Promise<boolean> {
+    const named = rules.flatMap((rule) => rule ?? []);
+    if (!named.some((rule) => this.takesUnitFromRecord(rule))) return false;
+    const { engine, recordUnits } = this.host;
+    const [rule] = named;
+    await engine.transaction(async (context) => {
+      for (const object of [...new Set(named.map(({ object_name }) => object_name))].sort()) {
+        await takeObjectLock(engine, object, context, {
+          mode: 'exclusive', waitMs: recordUnits?.ruleWriteMs ?? ruleWriteWaitMs(), write: `The change of the sharing rule '${rule!.name ?? rule!.id}'`,
+        });
+      }
+    }, SYSTEM_CTX, { require: true });
+    return true;
   }
 
   /**
@@ -588,31 +654,40 @@ export const RULE_WRITE_OBJECTS: readonly string[] = [RULE_TABLE, METADATA_ACTIV
 /**
  * Bind {@link UnitRuleRows.followRuleWrite} to the writes of `sys_sharing_rule`,
  * each in a transaction the engine opens when the caller has none.
+ *
+ * [ADR-0172 D2] Where rules that take their unit from the record are served
+ * (`recordUnits`), the creation of a rule is followed as well, and inside a caller's
+ * transaction each write has a savepoint of its own: one that fails there leaves the rule
+ * and its rows as they were, also when the caller commits.
  */
 export function bindUnitRuleWriteOrder(
   engine: {
     registerHook(event: string, handler: (ctx: any) => any, options?: Record<string, any>): void;
     unregisterHooksByPackage?(packageId: string): number;
   },
-  rows: Pick<UnitRuleRows, 'followRuleWrite'>,
+  rows: Pick<UnitRuleRows, 'followRuleWrite' | 'followRuleCreation'>,
+  { recordUnits = false }: { recordUnits?: boolean } = {},
 ): void {
   engine.unregisterHooksByPackage?.(UNIT_RULE_ORDER_PACKAGE);
-  const handler = (deleted: boolean) => async (ctx: any) => {
+  const handler = (wrote: 'added' | 'updated' | 'deleted') => async (ctx: any) => {
     // The rule as stored, before and after the write; the payload speaks only where no row was read back.
     const stored = storedHookRow(ctx) as { previous: any; result: any };
     const previous = stored.previous && typeof stored.previous === 'object' ? stored.previous as Record<string, unknown> : null;
     const written = stored.result && typeof stored.result === 'object' ? stored.result : ctx?.input?.data ?? {};
     const id = String(previous?.id ?? written.id ?? ctx?.input?.id ?? '');
     if (!id) throw new Error('[sharing-rule] a write of a sharing rule names no rule, so the rows it shares cannot follow it');
-    await rows.followRuleWrite(previous, deleted ? null : { ...previous, ...written }, id, { userId: ctx?.session?.userId });
+    if (wrote === 'added') await rows.followRuleCreation(written, id);
+    else await rows.followRuleWrite(previous, wrote === 'deleted' ? null : { ...previous, ...written }, id, { userId: ctx?.session?.userId });
   };
-  for (const [event, deleted] of [['afterUpdate', false], ['afterDelete', true]] as const) {
-    engine.registerHook(event, handler(deleted), {
+  for (const [event, wrote] of [
+    ...(recordUnits ? [['afterInsert', 'added'] as const] : []), ['afterUpdate', 'updated'], ['afterDelete', 'deleted'],
+  ] as const) {
+    engine.registerHook(event, handler(wrote), {
       object: RULE_TABLE,
       packageId: UNIT_RULE_ORDER_PACKAGE,
       // Before the hook that recomputes the rule (200), which must find the rows gone.
       priority: 150,
-      requireTransaction: true,
+      requireTransaction: recordUnits ? 'savepoint' : true,
     });
   }
 }
