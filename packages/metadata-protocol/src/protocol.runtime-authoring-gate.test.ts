@@ -5439,6 +5439,44 @@ describe('the connector doors refuse a credential reference that names a platfor
     });
 });
 
+describe('the flow doors refuse a hook secret named after a platform setting', () => {
+    const PATH = 'flows[0].nodes[0].config.secretRef';
+    const hook = (secretRef: string, over: Record<string, unknown> = {}) => ({
+        name: 'vendor_hook', label: 'Vendor hook', type: 'api', runAs: 'system', status: 'active',
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start', config: { hookId: 'vendor', secretRef } },
+            { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'end' }],
+        ...over,
+    });
+    const save = (protocol: any, item: unknown, mode?: string) =>
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'flow', name: 'vendor_hook', item, ...(mode ? { mode } : {}) });
+    const refusal = (write: Promise<unknown>): Promise<any> =>
+        write.then(() => { throw new Error('the write was not refused'); }, (error) => error);
+    const ruled = (findings: any[] | undefined) =>
+        (findings ?? []).filter((f) => f.rule === 'flow-secret-platform-name').map((f) => [f.path, f.severity]);
+
+    it.each(['OBJECTSTACK_HOOK_SECRET', 'AUTH_SECRET', 'PGPASSWORD'])('a new flow naming %s is refused, and a name of the app is taken', async (name) => {
+        const { protocol } = makeProtocol();
+        const error = await refusal(save(protocol, hook(name)));
+        expect(error).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+        expect(ruled(error.issues)).toEqual([[PATH, 'error']]);
+        expect(ruled((await save(protocol, hook('VENDOR_HOOK_SECRET'))).advisories)).toEqual([]);
+    });
+
+    it('a stored flow is saved and published with the name as an advisory, and takes no other platform name', async () => {
+        const { protocol, rows } = makeProtocol();
+        await save(protocol, hook('VENDOR_HOOK_SECRET'));
+        for (const row of rows.values()) if (row.type === 'flow') row.metadata = JSON.stringify(hook('AUTH_SECRET'));
+        expect(ruled((await save(protocol, hook('AUTH_SECRET', { label: 'Renamed' }))).advisories)).toEqual([[PATH, 'warning']]);
+        await save(protocol, hook('AUTH_SECRET', { label: 'Edited' }), 'draft');
+        const published = await protocol.publishMetaItem({ type: 'flow', name: 'vendor_hook' });
+        expect(ruled(published.advisories)).toEqual([[PATH, 'warning']]);
+        expect(ruled((await refusal(save(protocol, hook('DATABASE_URL')))).issues)).toHaveLength(1);
+    });
+});
+
 // #30023 — a stored sort naming a field whose author declared `sortable: false`
 // is refused at the publish door, judged by the sortability projection the
 // Data API list door refuses by (`400 INVALID_SORT`, reason `author-declared`,

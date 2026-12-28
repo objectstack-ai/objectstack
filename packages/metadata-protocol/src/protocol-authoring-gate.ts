@@ -60,7 +60,7 @@ import { noPendingDraftError, runtimeJobRefusal } from './protocol-authoring-ref
 import { memberOption } from './protocol-bundle-members.js';
 import { evaluateRuntimeAuthoringGate, flowCallsAnotherFlow } from './runtime-authoring-gate.js';
 import { unreadableFlowVariableNames } from './flow-variable-names-held.js';
-import { platformCredentialNamesOf } from './connector-credential-names-held.js';
+import { holdsCredentialReference, platformCredentialNamesOf } from './credential-names-held.js';
 import { toolRecordPublishOpenings } from './protocol-tool-record-publish-openings.js';
 import { toolRecordReachOf, toolRecordUnjudged } from './protocol-tool-record-targets.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
@@ -924,11 +924,11 @@ export async function judgeRuntimeAuthoringRules(
         ? unreadableFlowVariableNames(await liveServedBody.call(this, { type: 'flow', name: evt.name, body: evt.body, packageId: replacedPackageId }))
         : undefined;
 
-    // On a connector write that names a platform setting as its credential: the
-    // names the live connector this write replaces already holds, so its other
-    // keys stay editable. Any other connector write pays no read.
-    const heldConnectorCredentialNames = singular === 'connector' && platformCredentialNamesOf(evt.body).size > 0
-        ? platformCredentialNamesOf(await liveServedBody.call(this, { type: 'connector', name: evt.name, body: evt.body, packageId: replacedPackageId }))
+    // On a connector or flow write that names a platform setting as its
+    // credential: the names the live item this write replaces already holds, so
+    // its other keys stay editable. Any other write pays no read.
+    const heldCredentialNames = holdsCredentialReference(singular) && platformCredentialNamesOf(singular, evt.body).size > 0
+        ? platformCredentialNamesOf(singular, await liveServedBody.call(this, { type: singular, name: evt.name, body: evt.body, packageId: replacedPackageId }))
         : undefined;
 
     // [#26188] Is a hierarchy resolver mounted — a host fact of the same kind,
@@ -1068,8 +1068,8 @@ export async function judgeRuntimeAuthoringRules(
         ...(deploymentFlowNames !== undefined ? { deploymentFlowNames } : {}),
         // [#43647] With it an unreadable variable name the live flow already binds is an advisory.
         ...(heldFlowVariableNames !== undefined ? { heldFlowVariableNames } : {}),
-        // With it a platform name the live connector already holds is an advisory.
-        ...(heldConnectorCredentialNames !== undefined ? { heldConnectorCredentialNames } : {}),
+        // With it a platform name the live item already holds is an advisory.
+        ...(heldCredentialNames !== undefined ? { heldCredentialNames } : {}),
         // [#26188] With it the gate refuses a hierarchy scope no resolver enforces.
         ...(hierarchyResolverMounted !== undefined ? { hierarchyResolverMounted } : {}),
         // [#28448] With it the gate refuses a rule copy that changes what the package owns.
@@ -1417,11 +1417,11 @@ export async function draftPublishJudgement(
     // [#43823] A package-unbound draft of an item that is live in a package is
     // promoted into that package, so that row is the one it replaces. Resolved
     // only for a webhook that never fires, ([#43647]) a flow with a variable
-    // name no hole reads and a connector whose credential names a platform
-    // setting, whose verdict turns on it.
+    // name no hole reads and a connector or flow whose credential names a
+    // platform setting, whose verdict turns on it.
     const turnsOnReplaced = (singular === 'webhook' && isActiveWebhookThatNeverFires(body))
         || (singular === 'flow' && unreadableFlowVariableNames(judged).size > 0)
-        || (singular === 'connector' && platformCredentialNamesOf(judged).size > 0);
+        || platformCredentialNamesOf(singular, judged).size > 0;
     const landsAt = turnsOnReplaced && draft.packageId === null
         ? await this.packagelessDraftAddress(singular, draft.name)
         : undefined;

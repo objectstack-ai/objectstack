@@ -68,7 +68,7 @@ describe('a reference in metadata names a credential of the app, never a setting
         }
     }
 
-    it('a platform name: the receiver is never called, and the instance is degraded', async () => {
+    it('a platform name is not read from the environment, and the instance is degraded', async () => {
         vi.stubEnv(PLATFORM_NAME, DUMMY);
         const reason = await dispatch(PLATFORM_NAME);
         expect(received).toEqual([]);

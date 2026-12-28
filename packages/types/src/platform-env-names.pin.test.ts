@@ -8,7 +8,9 @@
  * `packages/`, comments blanked. A name with an `OS_` or `OBJECTSTACK_` prefix
  * needs no list. Any other name read there, a new alias included, is red until it
  * is on `PLATFORM_ENV_OLDER_NAMES` (`@objectstack/spec/shared`) or on
- * {@link LEFT_OPEN}. A name reached only through a variable is not seen.
+ * {@link LEFT_OPEN}. A name held in a constant or in an array before it is read is
+ * seen; one that is put together at run time is not. Nor is a name that only a
+ * client library reads: {@link READ_BY_A_LIBRARY} says those by hand.
  *
  * A push credential's reference is held here too: it comes from the host's own
  * configuration alone, never from a metadata document.
@@ -28,7 +30,7 @@ import { maskComments } from '../../../scripts/js-comment-mask.mjs';
 const REPO_ROOT = resolve(__dirname, '../../..');
 
 const VENDOR = 'a vendor credential, the app\'s as much as the platform\'s';
-const OPENS_NOTHING = 'an older spelling of a setting that opens nothing';
+const NOT_A_CREDENTIAL = 'an older spelling of a setting that is no credential';
 const PROCESS = 'a convention of the process or the hosting platform';
 
 /** Names the platform reads and does not keep for itself, each with the reason. */
@@ -37,18 +39,18 @@ const LEFT_OPEN: Record<string, string> = {
   GITHUB_CLIENT_SECRET: VENDOR,
   GOOGLE_CLIENT_ID: VENDOR,
   GOOGLE_CLIENT_SECRET: VENDOR,
-  BETTER_AUTH_URL: OPENS_NOTHING,
-  CORS_CREDENTIALS: OPENS_NOTHING,
-  CORS_ENABLED: OPENS_NOTHING,
-  CORS_MAX_AGE: OPENS_NOTHING,
-  CORS_ORIGIN: OPENS_NOTHING,
-  LOG_LEVEL: OPENS_NOTHING,
-  MCP_SERVER_ENABLED: OPENS_NOTHING,
-  MCP_SERVER_NAME: OPENS_NOTHING,
-  MCP_SERVER_TRANSPORT: OPENS_NOTHING,
-  OBJECTQL_STRICT_HOOKS: OPENS_NOTHING,
-  OBJECTQL_WARN_LEGACY_HANDLER: OPENS_NOTHING,
-  ROOT_DOMAIN: OPENS_NOTHING,
+  BETTER_AUTH_URL: NOT_A_CREDENTIAL,
+  CORS_CREDENTIALS: NOT_A_CREDENTIAL,
+  CORS_ENABLED: NOT_A_CREDENTIAL,
+  CORS_MAX_AGE: NOT_A_CREDENTIAL,
+  CORS_ORIGIN: NOT_A_CREDENTIAL,
+  LOG_LEVEL: NOT_A_CREDENTIAL,
+  MCP_SERVER_ENABLED: NOT_A_CREDENTIAL,
+  MCP_SERVER_NAME: NOT_A_CREDENTIAL,
+  MCP_SERVER_TRANSPORT: NOT_A_CREDENTIAL,
+  OBJECTQL_STRICT_HOOKS: NOT_A_CREDENTIAL,
+  OBJECTQL_WARN_LEGACY_HANDLER: NOT_A_CREDENTIAL,
+  ROOT_DOMAIN: NOT_A_CREDENTIAL,
   AWS_LAMBDA_FUNCTION_NAME: PROCESS,
   DEBUG: PROCESS,
   DENO_DEPLOYMENT_ID: PROCESS,
@@ -72,10 +74,20 @@ const LEFT_OPEN: Record<string, string> = {
   VERCEL_ENV: PROCESS,
 };
 
+/** Names on `PLATFORM_ENV_OLDER_NAMES` that no source here reads, each with the library that does. */
+const READ_BY_A_LIBRARY: Record<string, string> = {
+  PGPASSWORD: 'the Postgres client reads it when the database address holds no password',
+};
+
 /** `env.NAME` and `env['NAME']`; then the string arguments of a call to a function named for the environment. */
 const READS = /\benv\??\.([A-Z][A-Z0-9_]+)\b|\benv(?:\?\.)?\[\s*['"`]([A-Z][A-Z0-9_]+)['"`]/g;
 const READER_CALLS = /\b(?:read|resolve|get)\w*Env\w*\(([^()]*)\)/g;
 const NAME_LITERAL = /['"`]([A-Z][A-Z0-9_]+)['"`]/g;
+/** `const X = 'NAME'`, `const X = ['NAME', …]`, and an array iterated where it is written. */
+const CONSTANTS = /\bconst (\w+)(?:\s*:[^=;]+)?\s*=\s*['"`]([A-Z][A-Z0-9_]+)['"`]/g;
+const ARRAYS = /\bconst \w+(?:\s*:[^=;]+)?\s*=\s*(?:Object\.freeze\()?\[([^\]]*)\]|\bof \[([^\]]*)\]|\[([^[\]]*)\]\s*\.(?:find|some|map|every|filter|flatMap)\(/g;
+/** `env[x]`: read by a constant's name, or by a variable that walks an array. */
+const VARIABLE_READS = /\benv(?:\?\.)?\[\s*([A-Za-z_]\w*)\s*\]/g;
 
 const read = (path: string) => readFileSync(join(REPO_ROOT, path), 'utf8');
 
@@ -87,32 +99,52 @@ const sources = (pattern: string) => execFileSync(
   path.includes('/src/') && !/^packages\/(?:qa|apps)\//.test(path)
   && !/\.(?:d|test|spec|bench|test-support|testkit)\.ts$/.test(path) && !/\/(?:__tests__|__fixtures__)\//.test(path));
 
-/** Every environment name `source` reads. */
-function namesRead(source: string): string[] {
-  const code = maskComments(source);
+const namesIn = (text: string) => [...text.matchAll(NAME_LITERAL)].map((m) => m[1]!);
+
+/** The names each constant of `sources` holds, by the constant's name: a source may read by one it imports. */
+function constantsOf(...codes: string[]): Map<string, Set<string>> {
+  const held = new Map<string, Set<string>>();
+  for (const code of codes) for (const [, id, name] of code.matchAll(CONSTANTS)) held.set(id!, (held.get(id!) ?? new Set()).add(name!));
+  return held;
+}
+
+/** Every environment name `code`, its comments blanked, reads. */
+function namesRead(code: string, constants = constantsOf(code)): string[] {
+  const variables = [...code.matchAll(VARIABLE_READS)].map((m) => m[1]!);
+  const passed = [...code.matchAll(READER_CALLS)].flatMap((call) => call[1]!.match(/\w+/g) ?? []);
   return [
+    ...[...variables, ...passed].flatMap((id) => [...constants.get(id) ?? []]),
+    ...(variables.length > 0 ? [...code.matchAll(ARRAYS)].flatMap((m) => namesIn((m[1] ?? m[2] ?? m[3])!)) : []),
     ...[...code.matchAll(READS)].map((m) => (m[1] ?? m[2])!),
-    ...[...code.matchAll(READER_CALLS)].flatMap((call) => [...call[1]!.matchAll(NAME_LITERAL)].map((m) => m[1]!)),
+    ...[...code.matchAll(READER_CALLS)].flatMap((call) => namesIn(call[1]!)),
   ];
 }
 
 describe('the environment names the platform reads', () => {
   it('are its own, or are left open for a reason', () => {
     const readBy = new Map<string, string>();
-    for (const path of sources('[eE]nv')) for (const name of namesRead(read(path))) readBy.set(name, path);
+    const codes = new Map(sources('[eE]nv').map((path) => [path, maskComments(read(path))]));
+    const constants = constantsOf(...codes.values());
+    for (const [path, code] of codes) for (const name of namesRead(code, constants)) readBy.set(name, path);
     const bare = [...readBy.keys()].filter((name) => !/^(?:OS|OBJECTSTACK)_/.test(name));
     expect(
       bare.sort(),
-      'an environment name with no OS_ prefix: put it on PLATFORM_ENV_OLDER_NAMES if it opens the server, else here with the reason',
-    ).toEqual([...PLATFORM_ENV_OLDER_NAMES, ...Object.keys(LEFT_OPEN)].sort());
+      'an environment name with no OS_ prefix: put it on PLATFORM_ENV_OLDER_NAMES if it is one of the platform\'s own settings, else here with the reason',
+    ).toEqual([...PLATFORM_ENV_OLDER_NAMES.filter((name) => !(name in READ_BY_A_LIBRARY)), ...Object.keys(LEFT_OPEN)].sort());
+    expect(PLATFORM_ENV_OLDER_NAMES, 'read by a client library').toEqual(expect.arrayContaining(Object.keys(READ_BY_A_LIBRARY)));
     expect([...readBy.keys()].filter((name) => /^(?:OS|OBJECTSTACK)_/.test(name) && !isPlatformEnvName(name))).toEqual([]);
   }, 60_000);
 
   it('are found in each spelling a source reads them by', () => {
-    expect(namesRead([
+    expect(namesRead(maskComments([
       "process.env.A_ONE; process.env['A_TWO']; env?.A_THREE; // env.IN_A_COMMENT",
       "readEnvWithDeprecation(\n 'OS_X',\n ['A_FOUR', 'A_FIVE'],\n)",
-    ].join('\n'))).toEqual(['A_ONE', 'A_TWO', 'A_THREE', 'OS_X', 'A_FOUR', 'A_FIVE']);
+    ].join('\n')))).toEqual(['A_ONE', 'A_TWO', 'A_THREE', 'OS_X', 'A_FOUR', 'A_FIVE']);
+    expect(namesRead("const HELD = 'B_ONE';\nenv[HELD];\nconst OTHER = 'NOT_READ';")).toEqual(['B_ONE']);
+    expect(namesRead("const HELD = 'B_TWO';\nreadEnvWithDeprecation(HELD);")).toEqual(['B_TWO']);
+    expect(namesRead('env[IMPORTED]', constantsOf("export const IMPORTED = 'B_THREE';"))).toEqual(['B_THREE']);
+    expect(namesRead("const NAMES = ['C_ONE', 'C_TWO'] as const;\nNAMES.find((name) => env[name]);")).toEqual(['C_ONE', 'C_TWO']);
+    expect(namesRead("['C_THREE'].find((name) => env[name]);\nfor (const name of ['C_FOUR']) env[name];")).toEqual(['C_THREE', 'C_FOUR']);
   });
 });
 

@@ -19,7 +19,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { SysSecret } from '@objectstack/platform-objects';
 import type { CryptoContext, CryptoHandle, ICryptoProvider } from '@objectstack/spec/contracts';
 import type { Connector, ConnectorProviderContext } from '@objectstack/spec/integration';
-import { platformEnvNameReason } from '@objectstack/spec/shared';
+import { PLATFORM_ENV_OLDER_NAMES, platformEnvNameReason } from '@objectstack/spec/shared';
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, type IConnectorCredentialSource } from '@objectstack/types';
 
 import { AutomationEngine, type FlowTriggerBinding } from './engine.js';
@@ -28,8 +28,8 @@ import { SysConnectorConnection } from './sys-connector-connection.object.js';
 import { SysConnectorCredential } from './sys-connector-credential.object.js';
 import { SysFlowCredential } from './sys-flow-credential.object.js';
 
-/** One name of each kind the platform owns: a prefix, the older prefix, an older bare name, another case. */
-const PLATFORM_NAMES = ['OS_PIN_SETTING', 'OBJECTSTACK_PIN_SETTING', 'AUTH_SECRET', 'BETTER_AUTH_SECRET', 'DATABASE_URL', 'TURSO_AUTH_TOKEN', 'os_pin_setting'];
+/** One name of each kind the platform owns: a prefix, the older prefix, each older bare name, another case. */
+const PLATFORM_NAMES = ['OS_PIN_SETTING', 'OBJECTSTACK_PIN_SETTING', ...PLATFORM_ENV_OLDER_NAMES, 'os_pin_setting'];
 const PLATFORM_NAME = 'OS_PIN_SETTING';
 const APP_NAME = 'PIN_APP_TOKEN';
 const DUMMY = 'dummy-env-value-0001';
@@ -134,6 +134,24 @@ describe('a reference in metadata names a credential of the app, never a setting
     it.each(PLATFORM_NAMES)('the environment answers nothing for %s', (name) => {
         vi.stubEnv(name, DUMMY);
         expect(defaultEnvCredentialResolver(name)).toBeUndefined();
+    });
+
+    it.each([...PLATFORM_ENV_OLDER_NAMES, APP_NAME].flatMap((name) => [`${name}\0`, `${name}\0_REST`, `${name}\n`, `${name}=`]))(
+        'a reference that is no variable name is not read from the environment: %j', (ref) => {
+            vi.stubEnv(ref.replace(/[\0\n=].*$/s, ''), DUMMY);
+            expect(defaultEnvCredentialResolver(ref)).toBeUndefined();
+        });
+
+    it.each(['PIN-APP-TOKEN', 'pin.app.token'])('CONTROL: the environment answers for a name with a dash or a dot: %s', (name) => {
+        vi.stubEnv(name, DUMMY);
+        expect(defaultEnvCredentialResolver(name)).toBe(DUMMY);
+    });
+
+    it('an instance whose reference is no variable name is degraded, and never materialized', async () => {
+        vi.stubEnv('PGPASSWORD', DUMMY);
+        const { engine, materialized } = await boot([bearer('PGPASSWORD\0')]);
+        expect(materialized).toEqual([]);
+        expect(engine.getConnectorDegradedReason('billing')).toContain('names a setting of the platform');
     });
 
     it('CONTROL: the environment answers for a name of the app', () => {

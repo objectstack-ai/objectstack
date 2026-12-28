@@ -228,7 +228,7 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   APP_SHELL_REACH_USER_TEXT,
   // The flow writes: a variable name no text can read.
   FLOW_VARIABLE_NAMES_USER_TEXT,
-  // The connector writes: a credential reference that names a platform setting.
+  // The connector and flow writes: a credential reference that names a platform setting.
   CONNECTOR_CREDENTIAL_NAMES_USER_TEXT,
 );
 

@@ -117,6 +117,11 @@ export type { AgentSkillCatalog, CustomerAgentBoundViolation } from './validate-
 export { FLOW_VARIABLE_NAME_UNREADABLE, unreadableFlowVariableNameSites } from './validate-flow-variable-names.js';
 
 // The credential references that name a platform setting, for the publish gate's
-// same question about a connector: which of them the live connector already
+// same question about a connector or a flow: which of them the live item already
 // holds, and so are advisories on its edit instead of refusals.
-export { CONNECTOR_CREDENTIAL_PLATFORM_NAME, connectorPlatformCredentialNameSites } from './validate-connector-credential-names.js';
+export {
+  CONNECTOR_CREDENTIAL_PLATFORM_NAME,
+  FLOW_SECRET_PLATFORM_NAME,
+  connectorPlatformCredentialNameSites,
+  flowPlatformSecretNameSites,
+} from './validate-connector-credential-names.js';

@@ -8,14 +8,15 @@
  * the environment variable of that name. A reference in metadata names a
  * credential of the app, never a setting of the platform. This module is the one
  * place that says which names are the platform's: the automation service asks it
- * before it reads the environment, and the authoring rule
- * `connector-credential-platform-name` (`@objectstack/lint`) asks it where the
- * name is written.
+ * before it reads the environment, and the authoring rules
+ * `connector-credential-platform-name` and `flow-secret-platform-name`
+ * (`@objectstack/lint`) ask it where the name is written.
  *
  * The older bare names are held complete by
  * `packages/types/src/platform-env-names.pin.test.ts`, which reads the sources:
  * an unprefixed name read anywhere there is on {@link PLATFORM_ENV_OLDER_NAMES}
- * or on that test's list of names left open, with its reason.
+ * or on that test's list of names left open, with its reason. A name only a client
+ * library reads is on that test's second list.
  *
  * Pure; imports nothing.
  */
@@ -23,18 +24,22 @@
 /** Every name that starts with one of these is the platform's. */
 export const PLATFORM_ENV_PREFIXES: readonly string[] = Object.freeze(['OS_', 'OBJECTSTACK_']);
 
-/** The older spellings, with no prefix, of what opens the server itself. */
+/** The platform's own settings that carry no prefix. */
 export const PLATFORM_ENV_OLDER_NAMES: readonly string[] = Object.freeze([
   'AUTH_SECRET',
   'BETTER_AUTH_SECRET',
   'DATABASE_URL',
+  'PGPASSWORD',
   'TURSO_AUTH_TOKEN',
   'TURSO_DATABASE_URL',
 ]);
 
-/** Whether `name` is a setting of the platform, in any case (an environment may ignore case). */
+/**
+ * Whether `name` is a setting of the platform, in any case (an environment may
+ * ignore case). Judged up to the first NUL, where an environment ends a name.
+ */
 export function isPlatformEnvName(name: string): boolean {
-  const upper = name.toUpperCase();
+  const upper = name.split('\0', 1)[0]!.toUpperCase();
   return PLATFORM_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix)) || PLATFORM_ENV_OLDER_NAMES.includes(upper);
 }
 
