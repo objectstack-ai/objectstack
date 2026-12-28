@@ -78,6 +78,7 @@ import { PAGE_FIELD_BINDINGS_USER_TEXT } from './validate-page-field-bindings.us
 import { RECORD_PAGE_HEADER_USER_TEXT } from './validate-record-page-header.user-text.js';
 import { FORM_TOTAL_VISIBILITY_USER_TEXT } from './validate-form-total-visibility.user-text.js';
 import { CONNECTOR_CREDENTIAL_LITERALS_USER_TEXT } from './lint-connector-credential-literals.user-text.js';
+import { CONNECTOR_CREDENTIAL_NAMES_USER_TEXT } from './validate-connector-credential-names.user-text.js';
 import { RETIRED_PERMISSION_RESIDUE_USER_TEXT } from './validate-retired-permission-residue.user-text.js';
 import { PREDICATE_PATH_REFS_USER_TEXT } from './validate-predicate-path-refs.user-text.js';
 import { DATASET_MEMBER_VOCABULARY_USER_TEXT } from './validate-dataset-member-vocabulary.user-text.js';
@@ -227,6 +228,8 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   APP_SHELL_REACH_USER_TEXT,
   // The flow writes: a variable name no text can read.
   FLOW_VARIABLE_NAMES_USER_TEXT,
+  // The connector writes: a credential reference that names a platform setting.
+  CONNECTOR_CREDENTIAL_NAMES_USER_TEXT,
 );
 
 /**

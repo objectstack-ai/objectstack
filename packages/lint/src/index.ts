@@ -1502,6 +1502,14 @@ export { isCredentialShapedLiteral } from './credential-literal.js';
 // The same predicate over a declarative connector's four header/env maps.
 export { lintConnectorCredentialLiterals, CONNECTOR_CREDENTIAL_LITERAL } from './lint-connector-credential-literals.js';
 export type { ConnectorCredentialLiteralFinding } from './lint-connector-credential-literals.js';
+// A connector's credential reference that is the name of a platform setting.
+export {
+  validateConnectorCredentialNames,
+  connectorPlatformCredentialNameSites,
+  CONNECTOR_CREDENTIAL_PLATFORM_NAME,
+  type ConnectorCredentialNameFinding,
+  type ConnectorPlatformCredentialNameSite,
+} from './validate-connector-credential-names.js';
 
 export { lintLivenessProperties } from './lint-liveness-properties.js';
 // #11624 — the ledger's warn set, as a decision procedure. `os lint` runs the

@@ -189,6 +189,7 @@ import { validateInertObjectDeclarations } from './validate-inert-object-declara
 import { lintFlowPatterns } from './lint-flow-patterns.js';
 import { lintFlowCredentialLiterals } from './lint-flow-credential-literals.js';
 import { validateFlowRegionShape } from './validate-flow-region-shape.js';
+import { validateConnectorCredentialNames } from './validate-connector-credential-names.js';
 import { lintConnectorCredentialLiterals } from './lint-connector-credential-literals.js';
 import { lintLivenessProperties } from './lint-liveness-properties.js';
 import { lintAutonumberFormats } from './lint-autonumber-formats.js';
@@ -2975,6 +2976,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
         // can render this advisory in the request's language.
         ...(f.userTextParams !== undefined ? { userTextParams: f.userTextParams } : {}),
       })),
+  },
+  // A connector's credential reference that is the name of a platform setting: a
+  // reference in metadata names a credential of the app, never a setting of the
+  // platform. The automation service reads no such name from the environment
+  // (`isPlatformEnvName`, asked there and here). The publish gate reports a name
+  // the live connector already holds as an advisory (`heldConnectorCredentialNames`),
+  // so a connector in use stays editable.
+  {
+    name: 'validateConnectorCredentialNames',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-connector-credential-names.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['connector'],
+    run: (stack) => validateConnectorCredentialNames(stack),
   },
   // The spec-liveness loop on the author side: a property the ledger marks
   // dead, live-elsewhere or experimental is set hopefully and does nothing

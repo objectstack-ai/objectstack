@@ -30,6 +30,7 @@ import type { FlowParsed } from '@objectstack/spec/automation';
 import { openTransactionKind, resolvePackageScopedName, resolveTenantFieldName } from '@objectstack/objectql';
 import { MemoryLock } from '@objectstack/service-cluster';
 import { describeThrownForLog, thrownMessageText } from './thrown-cause-diagnostics.js';
+import { isPlatformEnvName, platformEnvNameReason } from '@objectstack/spec/shared';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 import { flowCredentialClassList, flowCredentialPositions, registerFlowCredentialRedactor } from './flow-credential-projection.js';
 import { resolveFlowPrecedence, renderFlowContender, type FlowPrecedenceWinner } from './flow-precedence.js';
@@ -5560,12 +5561,15 @@ export class AutomationServicePlugin implements Plugin {
         return { chain: { store: this.connectorCredentialStoreOrNone(), vault } };
     }
 
-    /** [#27237] The walled refusal of a credential write — S1 on #27230 — naming the posture. */
-    private walledCredentialRefusal(posture: TenancyPosture): Error {
+    /** [#27237] The walled refusal of a credential write to `ref` — S1 on #27230 — naming the posture. */
+    private walledCredentialRefusal(posture: TenancyPosture, ref: string): Error {
         return credentialDoorRefusal(
             `Connector credentials are environment-level, and this environment runs the '${posture}' tenancy posture, `
-                + "where several organizations share it, so none is stored here. A declarative connector's credentialRef "
-                + "still resolves from a server environment variable of the same name, or the host's credential resolver. "
+                + 'where several organizations share it, so none is stored here. '
+                + (isPlatformEnvName(ref)
+                    ? `And ${platformEnvNameReason(ref)}. `
+                    : "A declarative connector's credentialRef still resolves from a server environment variable of the same "
+                        + "name, or the host's credential resolver. ")
                 + 'Nothing was changed.',
             'PERMISSION_DENIED',
             403,
@@ -5779,7 +5783,7 @@ export class AutomationServicePlugin implements Plugin {
     private async setConnectorCredential(ctx: PluginContext, request: ConnectorCredentialSetRequest): Promise<ConnectorCredentialRef> {
         const ref = this.credentialRefOfRequest(request?.ref);
         const door = await this.doorCredentialChain(ctx);
-        if (door.walled !== undefined) throw this.walledCredentialRefusal(door.walled);
+        if (door.walled !== undefined) throw this.walledCredentialRefusal(door.walled, ref);
         const { chain } = door;
         const store = chain.store;
         const value: unknown = request?.value;
@@ -5853,7 +5857,7 @@ export class AutomationServicePlugin implements Plugin {
     private async clearConnectorCredential(ctx: PluginContext, request: ConnectorCredentialClearRequest): Promise<ConnectorCredentialRef> {
         const ref = this.credentialRefOfRequest(request?.ref);
         const door = await this.doorCredentialChain(ctx);
-        if (door.walled !== undefined) throw this.walledCredentialRefusal(door.walled);
+        if (door.walled !== undefined) throw this.walledCredentialRefusal(door.walled, ref);
         const { chain } = door;
         const store = chain.store;
         const userId = request?.context?.userId;

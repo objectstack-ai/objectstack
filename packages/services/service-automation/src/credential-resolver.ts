@@ -1,5 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { isPlatformEnvName } from '@objectstack/spec/shared';
+
 /**
  * Resolves a credential REFERENCE to its plaintext secret, or `undefined`/empty
  * when unknown. Two references go through it: a declarative connector's
@@ -19,6 +21,12 @@ export type CredentialResolver = (ref: string) => string | undefined | Promise<s
  * degraded-but-honest story for environments without a managed secrets service —
  * static credentials from env/config are open source; managed vaulting, OAuth2
  * refresh, and per-tenant connection lifecycle are the enterprise tier.
+ *
+ * A reference in metadata names a credential of the app, never a setting of the
+ * platform: a name the platform owns (`isPlatformEnvName`) answers nothing,
+ * whether or not it is set. Every road from metadata to the environment ends in
+ * this function, so it is the one place that asks. The stored value and the
+ * host's own resolver are asked for such a name as for any other.
  */
 export const defaultEnvCredentialResolver: CredentialResolver = (ref) =>
-    typeof process !== 'undefined' ? process.env?.[ref] : undefined;
+    typeof process !== 'undefined' && !isPlatformEnvName(ref) ? process.env?.[ref] : undefined;

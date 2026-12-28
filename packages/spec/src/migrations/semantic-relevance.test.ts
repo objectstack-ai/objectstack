@@ -131,6 +131,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:flow-sequential-branch-durable-pause-refused': ['flows'],
   '19:flow-value-envelope-macro-date-read-date-text-fault-refused': ['flows'],
   '19:flow-variable-name-unreadable-refused': ['flows'],
+  '19:connector-credential-platform-name-refused': ['connectors', 'flows'],
   '19:form-page-predicates-option-label-refused': ['forms', 'pages'],
   '19:form-required-hidden-by-identity-visible-when': ['forms'],
   '19:form-required-in-gated-section': ['forms'],

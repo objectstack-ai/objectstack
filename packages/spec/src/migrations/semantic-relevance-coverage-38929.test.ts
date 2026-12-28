@@ -593,6 +593,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-sequential-branch-durable-pause-refused',
       'flow-value-envelope-macro-date-read-date-text-fault-refused',
       'flow-variable-name-unreadable-refused',
+      'connector-credential-platform-name-refused',
       'injected-column-field-type-judged',
       'publish-refuses-flows-that-save-and-do-not-run',
       'revise-window-way-back-label-refused',

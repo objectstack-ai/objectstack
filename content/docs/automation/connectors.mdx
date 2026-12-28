@@ -474,6 +474,16 @@ first and gets its credentials after, so that one instance registers
 **degraded**: it is listed on `GET /api/v1/automation/connectors` with a reason
 that names the reference, and a dispatch to it fails with the same reason.
 
+A reference names a credential of the app, never a setting of the platform. The
+environment is not read for a name the platform keeps: any name that starts with
+`OS_` or `OBJECTSTACK_`, and `AUTH_SECRET`, `BETTER_AUTH_SECRET`,
+`DATABASE_URL`, `TURSO_AUTH_TOKEN` and `TURSO_DATABASE_URL`, in any case. An
+instance that names one is degraded with a reason that says to choose another
+name. `objectstack validate` and `build`, and the save and the publish, refuse
+such a name in a connector (rule `connector-credential-platform-name`); on a
+connector that already has it, saving other keys still works, with a warning.
+Name the credential for what it opens, such as `BILLING_API_TOKEN`.
+
 #### Setting a credential
 
 **In the Console**, an administrator sets them in **Setup → Integrations & Developer →
