@@ -1034,12 +1034,74 @@ const ENUM_VALUE_NAME_KEY: Record<string, Record<string, string>> = {
 };
 
 /**
+ * Whole value lists the strings table names already, for a setting that a
+ * designer's own panel offers too: value -> key. Known by the list and not by
+ * the field, as `type` and `variant` hold other lists elsewhere.
+ */
+const ENUM_LIST_NAME_KEY: ReadonlyArray<Record<string, string>> = [
+  // A sort row's direction.
+  {
+    asc: 'engine.inspector.pageBlock.option.order.asc',
+    desc: 'engine.inspector.pageBlock.option.order.desc',
+  },
+  // The type of a report's block, and of a report.
+  {
+    tabular: 'engine.inspector.report.type.tabular',
+    summary: 'engine.inspector.report.type.summary',
+    matrix: 'engine.inspector.report.type.matrix',
+  },
+  {
+    tabular: 'engine.inspector.report.type.tabular',
+    summary: 'engine.inspector.report.type.summary',
+    matrix: 'engine.inspector.report.type.matrix',
+    joined: 'engine.inspector.report.type.joined',
+  },
+  // An action's variant.
+  {
+    primary: 'engine.inspector.action.variant.primary',
+    secondary: 'engine.inspector.action.variant.secondary',
+    danger: 'engine.inspector.action.variant.danger',
+    ghost: 'engine.inspector.action.variant.ghost',
+    link: 'engine.inspector.action.variant.link',
+  },
+  // A dashboard widget's color.
+  {
+    default: 'engine.inspector.pageBlock.option.colorVariant.default',
+    blue: 'engine.inspector.pageBlock.option.colorVariant.blue',
+    teal: 'engine.inspector.pageBlock.option.colorVariant.teal',
+    orange: 'engine.inspector.pageBlock.option.colorVariant.orange',
+    purple: 'engine.inspector.pageBlock.option.colorVariant.purple',
+    success: 'engine.inspector.pageBlock.option.colorVariant.success',
+    warning: 'engine.inspector.pageBlock.option.colorVariant.warning',
+    danger: 'engine.inspector.pageBlock.option.colorVariant.danger',
+  },
+  // The badge of a menu entry.
+  {
+    default: 'engine.inspector.appNav.badgeVariant.default',
+    secondary: 'engine.inspector.appNav.badgeVariant.secondary',
+    destructive: 'engine.inspector.appNav.badgeVariant.destructive',
+    outline: 'engine.inspector.appNav.badgeVariant.outline',
+  },
+  // How a menu entry opens its record.
+  {
+    view: 'engine.inspector.appNav.recordModeView',
+    edit: 'engine.inspector.appNav.recordModeEdit',
+  },
+];
+
+function enumListNameKey(value: string, values: readonly unknown[]): string | undefined {
+  return ENUM_LIST_NAME_KEY.find(
+    (names) => Object.keys(names).length === values.length && values.every((v) => names[String(v)] !== undefined),
+  )?.[value];
+}
+
+/**
  * Localized label for a raw JSON-Schema enum option in the metadata SchemaForm
  * (e.g. the flow `type` picker: `autolaunched` → 自动启动). Keyed by field name
  * so it's unambiguous; English (and any value not translated) shows the raw
  * value, so unknown enums across the metadata types are never hidden, except a
- * value {@link ENUM_VALUE_NAME_KEY} names, which reads its name in every
- * language. Reuses {@link FLOW_META_ZH} for type/status/runAs, plus an `engine.enum.<field>.<value>`
+ * value {@link ENUM_VALUE_NAME_KEY} or {@link ENUM_LIST_NAME_KEY} names, which
+ * reads its name in every language. Reuses {@link FLOW_META_ZH} for type/status/runAs, plus an `engine.enum.<field>.<value>`
  * strings-table extension point for anything else.
  *
  * `values` is the field's whole list. When every one of them is a chart type,
@@ -1054,7 +1116,9 @@ export function translateEnumOption(
 ): string {
   const isChartType =
     fieldName === 'type' && !!values?.length && values.every((v) => CHART_TYPE_NAME_KEY[String(v)] !== undefined);
-  const nameKey = isChartType ? CHART_TYPE_NAME_KEY[value] : ENUM_VALUE_NAME_KEY[fieldName]?.[value];
+  const nameKey = isChartType
+    ? CHART_TYPE_NAME_KEY[value]
+    : ENUM_VALUE_NAME_KEY[fieldName]?.[value] ?? (values && enumListNameKey(value, values));
   if (nameKey) return lookupString(nameKey, locale) ?? value;
   if (!isZhLocale(locale)) return value;
   const kind = ENUM_FIELD_TO_META[fieldName];

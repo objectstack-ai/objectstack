@@ -874,3 +874,43 @@ describe('ActionResultDialog — a table can be printed and exported (objectstac
     expect(screen.getByRole('button', { name: 'list.export' })).toHaveAttribute('aria-busy', 'false');
   });
 });
+
+/**
+ * objectstack#39768. Two of its hosts drop the answer as they close the
+ * dialog, which then fades out: it read "Save this value now" over a raw
+ * `undefined` for that moment.
+ */
+describe('ActionResultDialog — it keeps its words while it fades out', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('draws the answer until it is off the page, and lets go of it then', async () => {
+    const read = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      const style = read(element, pseudo);
+      if (!element.hasAttribute('data-state')) return style;
+      // Read live, as the browser's own style is.
+      return new Proxy(style, {
+        get: (target, key) => {
+          if (key === 'animationName') return element.getAttribute('data-state') === 'open' ? 'enter' : 'exit';
+          const value = Reflect.get(target, key, target) as unknown;
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    });
+    const spec = { title: 'New key', acknowledge: 'Done', fields: [{ path: 'key', label: 'Key', format: 'text' as const }] };
+    const { rerender } = render(<ActionResultDialog state={{ open: true, spec, data: { key: 'k-1' } }} onAcknowledge={() => {}} />);
+    const dialog = screen.getByRole('dialog', { name: 'New key' });
+
+    const closed = { open: false };
+    rerender(<ActionResultDialog state={closed} onAcknowledge={() => {}} />);
+    expect(dialog).toHaveAttribute('data-state', 'closed');
+    expect(dialog).toHaveTextContent(/New key.*Key.*k-1.*Done/);
+
+    fireEvent.animationEnd(dialog, { animationName: 'exit' });
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+
+    // The next answer is its own.
+    rerender(<ActionResultDialog state={{ open: true, spec: { ...spec, title: 'Second key' }, data: { key: 'k-2' } }} onAcknowledge={() => {}} />);
+    expect(screen.getByRole('dialog', { name: 'Second key' })).toHaveTextContent('k-2');
+  });
+});

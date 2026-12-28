@@ -209,6 +209,18 @@ describe('report export control (exportOptions, #25873)', () => {
     expect(downloads[0].blob.type).toContain('text/csv');
   });
 
+  it('a total that cannot be added up says why in the file, which has no hint to hover (objectstack#39768)', async () => {
+    renderReport(SUMMARY, {
+      result: { ...SUMMARY_RESULT, totals: [{ dimensions: [], rows: [{ amount: null, n: 6 }], notAdded: { amount: 'currency' } }] },
+    });
+    await screen.findByTestId('dataset-report-total-row');
+    await openMenu();
+    fireEvent.click(await screen.findByTestId('report-export-csv'));
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    const csv = parseCsv(await blobText(downloads[0].blob));
+    expect(csv.at(-1)).toEqual(['Total', '— (Not added up: different currencies)', '6']);
+  });
+
   it('CSV of a two-level summary is the drawn grouped table: headers, inner rows, subtotals, total', async () => {
     // objectstack-ai/objectstack#27975 — the export writes the grouped face cell for cell.
     renderReport(
