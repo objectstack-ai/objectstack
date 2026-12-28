@@ -60,7 +60,7 @@
  * object at all: a declared skip, silent.
  */
 
-import { findDefaultOrganization } from '@objectstack/core';
+import { findDefaultOrganization, keepWhileSessionHolds, type AdmittingSessionAsk } from '@objectstack/core';
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import { withSystemContext } from './objectql-adapter.js';
 import type { PlatformAdminActor } from './platform-admin-gate.js';
@@ -124,6 +124,8 @@ export interface ScimCredentialAdminDeps {
    * write authorizes as the system, the gate already authorized the caller).
    */
   attributed: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** Does the administrator's session still hold in the store? Asked once the credential is stored. */
+  sessionHolds?: AdmittingSessionAsk;
   logger?: { warn: (message: string) => void; error: (message: string) => void };
 }
 
@@ -315,6 +317,9 @@ export async function runMintScimCredential(
     );
     return fail(500, 'INTERNAL_ERROR', 'The credential was not stored, so no bearer was issued. Nothing needs revoking; mint again.');
   }
+
+  await keepWhileSessionHolds(deps.sessionHolds, () =>
+    deps.attributed(() => revokeScimConnectionCredential(withSystemContext(engine), minted.credentialId)));
 
   await writeCredentialAudit(deps, engine, {
     action: 'create',

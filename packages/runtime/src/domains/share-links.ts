@@ -50,9 +50,10 @@
 
 import {
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
-    resolveFoundUserSecurityContext,
+    resolveFoundUserSecurityContext, admittingSessionAsk, keepWhileSessionHolds,
 } from '@objectstack/core';
 import { SHARE_LINK_SERVICE } from '@objectstack/spec/contracts';
+import { sessionHeadersOf } from '../security/session-headers.js';
 // [#14637 -> #14935] The standing `publicSharing.enabled` switch, read through
 // the ONE predicate the package that DECLARES the key exports. This file used
 // to carry a documented MIRROR of `isPublicSharingEnabled` from
@@ -530,6 +531,16 @@ async function handleShareLinksRequestBody(
                 },
                 ec,
             );
+            // The link outlives the request: it is answered only while the
+            // session that admitted the caller holds in the store, and revoked
+            // otherwise. An API key has no session to ask about.
+            if (context.admission?.credential === 'session') {
+                const authService = await deps.resolveIdentityAuth?.(context, { faultIsOutage: true });
+                await keepWhileSessionHolds(
+                    admittingSessionAsk({ authService, headers: sessionHeadersOf(context.request?.headers), userId: ec.userId }),
+                    () => svc.revokeLink(link.id, { isSystem: true }),
+                );
+            }
             // Hand-built rather than `deps.success(...)` for the 201 alone — that
             // helper hardcodes 200. Same shape the `/keys` domain builds for its
             // own 201, and nothing more: the duplicate top-level `link` this used
