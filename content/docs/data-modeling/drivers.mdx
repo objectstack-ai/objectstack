@@ -1177,8 +1177,9 @@ export default defineStack({
 OS_DATASOURCE_CRM_PRIMARY_PASSWORD='…' os dev
 ```
 
-`OS_DATABASE_URL`, `--database` and `--database-url` still win over the declared
-default. The URL they name carries its own password, so the variable is not read
+`--database`, `--database-url`, `OS_DATABASE_URL`, `DATABASE_URL` and
+`TURSO_DATABASE_URL` still win over the declared default, and so does the
+temporary database of `os dev --fresh`. The URL they name carries its own password, so the variable is not read
 for it.
 
 The URL replaces the **default** only, for every command: `os dev`, `os start`,
@@ -1194,7 +1195,8 @@ The URL replaces the **default** only, for every command: `os dev`, `os start`,
   (`objectPattern: '*'`), the URL would hold nothing. The command stops before it
   writes, and says so.
 
-To work on the declared datasource, name no database.
+To work on the declared datasource, name no database in any of these ways. Some
+hosts set `DATABASE_URL` themselves: unset it there.
 
 Then in your object definition:
 

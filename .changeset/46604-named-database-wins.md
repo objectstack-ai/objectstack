@@ -5,10 +5,10 @@
 
 fix(runtime,cli)!: the database a command names is the one it works on, also when the project declares a default datasource
 
-Clause-②: yes (widening)
+Clause-②: yes (narrowing)
 Metadata-protocol: none
 
-On a project whose `datasourceMapping` has a `default: true` rule, `--database`, `--database-url` and `OS_DATABASE_URL` decided which database a command named in its output, while the tables, the records and `os migrate apply --allow-destructive` went to the declared datasource. They now go to the database the command names. This is what the drivers guide already said.
+On a project whose `datasourceMapping` has a `default: true` rule, `--database`, `--database-url`, `OS_DATABASE_URL`, `DATABASE_URL` and `TURSO_DATABASE_URL` decided which database a command named in its output, while the tables, the records and `os migrate apply --allow-destructive` went to the declared datasource. They now go to the database the command names. This is what the drivers guide already said. `os dev --fresh` likewise keeps its objects in its temporary database.
 
 - **Only the default is replaced.** An object placed by its own `datasource`, or by a rule with `namespace`, `package` or `objectPattern`, stays in that datasource.
 - **The boot says which database it took**: one warning that names the declared datasource it replaced.
@@ -22,7 +22,7 @@ TO: the same command works on `other`.
 
 Before you upgrade, decide which database is the right one:
 
-- To stay on the declared datasource, remove the URL: unset `OS_DATABASE_URL` (look in `.env` files too) and drop `--database` / `--database-url`.
+- To stay on the declared datasource, name no database: unset `OS_DATABASE_URL`, `DATABASE_URL` and `TURSO_DATABASE_URL` (look in `.env` files too, and some hosts set `DATABASE_URL` themselves), and drop `--database`, `--database-url`, `--fresh` and a host's `databaseUrl`.
 - To move to the database the URL names, remove the `default: true` rule, and copy the records first if you need them there.
 - With a rule `objectPattern: '*'` and a URL that names another database, the command now stops. Remove the URL or the rule.
 

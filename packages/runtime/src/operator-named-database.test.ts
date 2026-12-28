@@ -86,6 +86,9 @@ describe('[#46604] yieldDefaultRules', () => {
     const notice = operatorNamedDatabaseNotice(['qa_home']);
     expect(notice).toContain("'qa_home'");
     expect(notice).toContain('name no database');
+    for (const source of ['--database-url', '--fresh', 'OS_DATABASE_URL', ' DATABASE_URL', 'TURSO_DATABASE_URL']) {
+      expect(notice).toContain(source);
+    }
     expect(notice).not.toMatch(/:\/\//);
   });
 });

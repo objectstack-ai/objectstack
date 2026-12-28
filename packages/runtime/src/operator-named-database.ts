@@ -135,13 +135,17 @@ export function yieldDefaultRules<R extends MappingRule>(
     return { rules: out, yielded: [...yielded] };
 }
 
+/** Every way an operator names a database (`resolveProjectDatabaseUrl`'s `explicit` and `env` rungs). */
+const NAMING_SOURCES =
+    '--database, --database-url, --fresh, databaseUrl, OS_DATABASE_URL, DATABASE_URL or TURSO_DATABASE_URL';
+
 /** What the boot says once: which database it took, and what to do when that is not the one meant. */
 export function operatorNamedDatabaseNotice(yielded: readonly string[]): string {
     const names = yielded.map((name) => `'${name}'`).join(', ');
     return (
-        `The database named on this run (--database, --database-url, OS_DATABASE_URL or databaseUrl) is used in place of `
+        `The database named on this run (by ${NAMING_SOURCES}) is used in place of `
         + `the project's declared default datasource ${names}: every object the default datasourceMapping rule covers is `
-        + `read and written there. Records already in ${names} are not moved. To use ${names}, name no database.`
+        + `read and written there. Records already in ${names} are not moved. To use ${names}, name no database in any of these ways.`
     );
 }
 
@@ -177,8 +181,8 @@ export function namedDatabaseRefusal(
     return (
         `The database named on this run (${redactUrlCredentials(named.url)}) would hold none of this project's objects: `
         + `its datasourceMapping rules place every one of them, by name, in ${names}. The run would report the first and `
-        + `change the second, so it stopped before it wrote anything. Name no database (--database, --database-url, `
-        + `OS_DATABASE_URL, databaseUrl) to work on ${names}, or change the rules. If both are one database, spell its `
+        + `change the second, so it stopped before it wrote anything. Name no database (by ${NAMING_SOURCES}) `
+        + `to work on ${names}, or change the rules. If both are one database, spell its `
         + 'address the same way in both places.'
     );
 }
