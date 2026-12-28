@@ -689,9 +689,10 @@ export function UnifiedSidebar({
   const desktopHome = useDesktopHome();
   const homeMenu = workbench && shellChrome && desktopHome && !designMode && !docsNav;
   // The feeds the bell reads: held, and asked once for every reader of them.
-  const { value: inboxMessages } = useSharedInboxFeed();
+  // Asked for only where this menu shows their counts.
+  const { value: inboxMessages } = useSharedInboxFeed({ enabled: homeMenu });
   const approvalsServed = useApprovalsServed(apps);
-  const { value: approvalPage } = useSharedPendingApprovalRequests();
+  const { value: approvalPage } = useSharedPendingApprovalRequests({ enabled: homeMenu });
   const unreadTopics = React.useMemo(
     () => (homeMenu ? groupNotifications(inboxMessages).filter((topic) => topic.unreadCount > 0).length : 0),
     [homeMenu, inboxMessages],

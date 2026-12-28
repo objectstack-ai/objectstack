@@ -236,7 +236,9 @@ function AppMenuList({
   const navigate = useNavigate();
   const rootHref = useHref('/');
   const openApp = (app: any, opening: AppOpening) => {
-    if (opening.state) {
+    // A page inside the app: the remembered one, or the desktop's home, whose
+    // own address crosses no redirect. Everything else is the host's landing.
+    if (opening.state || opening.to !== `/apps/${appAddressSegment(apps, app) ?? app.name}`) {
       confirmUnsavedLeave(() => navigate(opening.to, { state: opening.state }), documentHref(rootHref, opening.to));
     } else {
       onAppChange(appAddressSegment(apps, app) ?? app.name);
