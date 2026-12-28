@@ -208,9 +208,11 @@ const DEFAULT_COPY: Record<string, string> = {
   'fields.filePreview.passwordProtected': 'This file is password-protected and cannot be previewed. Please download it.',
   'fields.filePreview.previewFailed': 'A preview of this file could not be generated. Please download it.',
   'fields.filePreview.converterBusy': 'The preview service is busy. Try again in a moment, or download the file.',
+  'fields.filePreview.limitReached': "This month's online previews are used up. Please download the file.",
   'fields.filePreview.viewOnlyCannotShow':
     'This file cannot be shown here, and you do not have permission to download it. Ask someone who can edit this record.',
   'fields.filePreview.viewOnlyBusy': 'The preview service is busy. Try again in a moment.',
+  'fields.filePreview.viewOnlyLimitReached': "This month's online previews are used up.",
   'fields.filePreview.viewOnlySheets': 'Showing the first {{limit}} rows of each sheet.',
   'fields.filePreview.retry': 'Try again',
   'fields.filePreview.print': 'Print',
@@ -315,7 +317,7 @@ function limitFor(kind: PreviewKind): number {
 }
 
 /** What the preview door said instead of a PDF copy, as the state it draws. */
-type PreviewDoorRefusal = 'unsupported' | 'tooLarge' | 'passwordProtected' | 'previewFailed' | 'converterBusy';
+type PreviewDoorRefusal = 'unsupported' | 'tooLarge' | 'passwordProtected' | 'previewFailed' | 'converterBusy' | 'limitReached';
 
 /**
  * The preview door's refusal codes (`service-storage`'s `preview-copy.ts`),
@@ -329,6 +331,7 @@ const PREVIEW_DOOR_CODES: Record<string, PreviewDoorRefusal> = {
   PREVIEW_CONVERSION_FAILED: 'previewFailed',
   PREVIEW_CONVERTER_TIMEOUT: 'previewFailed',
   PREVIEW_CONVERTER_BUSY: 'converterBusy',
+  PREVIEW_LIMIT_REACHED: 'limitReached',
   PREVIEW_CONVERTER_UNREACHABLE: 'converterBusy',
 };
 
@@ -933,7 +936,7 @@ export function FilePreviewDialog({
     tooLargeByDeclaration ||
     state.status === 'tooLarge' ||
     state.status === 'blocked' ||
-    (state.status === 'door' && state.refusal !== 'converterBusy') ||
+    (state.status === 'door' && state.refusal !== 'converterBusy' && state.refusal !== 'limitReached') ||
     ((kind === 'pdf' || kind === 'office') && state.status === 'ready' && undrawable === state.url);
   let body: React.ReactNode;
   if (access === 'checking' && state.status === 'error') {
@@ -953,6 +956,13 @@ export function FilePreviewDialog({
     body = notice(<Loader2 className="size-6 animate-spin" aria-hidden="true" />, t('fields.filePreview.generating'), 'generating');
   } else if (doorRefusal === 'passwordProtected') {
     body = notice(<Lock className="size-10" aria-hidden="true" />, t('fields.filePreview.passwordProtected'), 'password-protected', downloadButton);
+  } else if (doorRefusal === 'limitReached') {
+    body = notice(
+      <FileX className="size-10" aria-hidden="true" />,
+      t(access === 'view' ? 'fields.filePreview.viewOnlyLimitReached' : 'fields.filePreview.limitReached'),
+      'limit-reached',
+      access === 'view' ? null : downloadButton,
+    );
   } else if (doorRefusal === 'converterBusy') {
     body = notice(
       <AlertTriangle className="size-10" aria-hidden="true" />,
